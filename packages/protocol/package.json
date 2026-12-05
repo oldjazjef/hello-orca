@@ -2,8 +2,27 @@
   "name": "@orca/protocol",
   "version": "0.0.0",
   "private": true,
-  "main": "src/index.ts",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint ."
+  },
   "dependencies": {
-    "zod": "^3.24.0"
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.9"
   }
 }

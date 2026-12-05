@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { ConfigError, parseConfig } from "../src/config/env.js";
+
+const validEnv = { DATABASE_URL: "postgres://orca:secret@localhost:5432/orca" };
+
+describe("parseConfig", () => {
+  it("übernimmt Defaults, wenn nur DATABASE_URL gesetzt ist", () => {
+    const config = parseConfig(validEnv);
+    expect(config).toEqual({
+      nodeEnv: "development",
+      port: 3000,
+      databaseUrl: validEnv.DATABASE_URL,
+      publicUrl: "localhost",
+      tlsMode: "auto",
+      adminEmail: undefined,
+    });
+  });
+
+  it("parst alle Variablen und coerct PORT zur Zahl", () => {
+    const config = parseConfig({
+      ...validEnv,
+      PORT: "8080",
+      NODE_ENV: "production",
+      ORCA_PUBLIC_URL: "orca.example.com",
+      ORCA_TLS_MODE: "internal",
+      ORCA_ADMIN_EMAIL: "admin@example.com",
+    });
+    expect(config.port).toBe(8080);
+    expect(config.nodeEnv).toBe("production");
+    expect(config.tlsMode).toBe("internal");
+    expect(config.adminEmail).toBe("admin@example.com");
+  });
+
+  it("behandelt leere Variablen als nicht gesetzt", () => {
+    const config = parseConfig({ ...validEnv, ORCA_ADMIN_EMAIL: "", PORT: "" });
+    expect(config.adminEmail).toBeUndefined();
+    expect(config.port).toBe(3000);
+  });
+
+  it("listet alle ungültigen Variablen im Fehler auf", () => {
+    const run = (): unknown =>
+      parseConfig({ PORT: "99999", ORCA_TLS_MODE: "bogus", ORCA_ADMIN_EMAIL: "kein-email", NODE_ENV: "staging" });
+    expect(run).toThrow(ConfigError);
+    try {
+      run();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      const message = error instanceof Error ? error.message : "";
+      for (const name of ["DATABASE_URL", "PORT", "ORCA_TLS_MODE", "ORCA_ADMIN_EMAIL", "NODE_ENV"]) {
+        expect(message).toContain(name);
+      }
+    }
+  });
+
+  it("lehnt eine DATABASE_URL mit falschem Protokoll ab", () => {
+    expect(() => parseConfig({ DATABASE_URL: "mysql://localhost/db" })).toThrow(/DATABASE_URL/);
+  });
+});
