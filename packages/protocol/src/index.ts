@@ -2,3 +2,4 @@
 export * from "./auth.js";
 export * from "./health.js";
 export * from "./setup.js";
+export * from "./workspaces.js";

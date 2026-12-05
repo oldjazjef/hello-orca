@@ -2,7 +2,7 @@ import { HttpErrorResponse } from "@angular/common/http";
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { Router } from "@angular/router";
+import { ActivatedRoute, Router } from "@angular/router";
 import { LoginRequest } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
@@ -58,6 +58,7 @@ export class LoginPage {
   private readonly api = inject(ApiClient);
   private readonly authState = inject(AuthState);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly form = inject(NonNullableFormBuilder).group({
@@ -88,7 +89,7 @@ export class LoginPage {
       .subscribe({
         next: (user) => {
           this.authState.setUser(user);
-          void this.router.navigateByUrl("/");
+          void this.router.navigateByUrl(safeReturnUrl(this.route.snapshot.queryParamMap.get("returnUrl")));
         },
         error: (error: unknown) => {
           this.submitting.set(false);
@@ -96,6 +97,11 @@ export class LoginPage {
         },
       });
   }
+}
+
+/** Nach der Anmeldung nur zu Einladungsseiten dieser App zurück (kein Open Redirect auf fremde Adressen). */
+export function safeReturnUrl(value: string | null): string {
+  return value !== null && /^\/invite\/[A-Za-z0-9_%-]+$/.test(value) ? value : "/";
 }
 
 function loginErrorMessage(error: unknown): string {

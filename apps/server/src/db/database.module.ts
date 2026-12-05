@@ -9,6 +9,8 @@ import * as schema from "./schema.js";
 
 export type Database = PostgresJsDatabase<typeof schema>;
 export type SqlClient = postgres.Sql;
+/** Der Datenbankzugriff innerhalb von `db.transaction(...)`. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 export const SQL_CLIENT = Symbol("ORCA_SQL_CLIENT");
 export const DATABASE = Symbol("ORCA_DATABASE");

@@ -1,7 +1,7 @@
 # @orca/server
 
 Backend von Orca (NestJS 12, ESM, TypeScript strict): Chat, Verbindungen zu den Hosts und API.
-Aktueller Umfang: typisierte Konfiguration, PostgreSQL-Anbindung (Drizzle ORM, postgres.js), automatische Migrationen beim Start, Health-Endpoint, lokale Konten mit Cookie-Sessions und der Setup-Assistent für die Ersteinrichtung.
+Aktueller Umfang: typisierte Konfiguration, PostgreSQL-Anbindung (Drizzle ORM, postgres.js), automatische Migrationen beim Start, Health-Endpoint, lokale Konten mit Cookie-Sessions, der Setup-Assistent für die Ersteinrichtung, Workspaces mit Rollen, Einladungslinks, Projekte mit Git-Repositories und ein Audit-Log.
 
 ## Lokal starten
 
@@ -40,7 +40,7 @@ Die Variablen werden einmalig beim Start mit Zod validiert (`src/config/env.ts`)
 | `start` | startet `node dist/main.js` |
 | `typecheck` | `tsc --noEmit` inkl. Tests und Konfigurationsdateien |
 | `lint` | ESLint (typescript-eslint, `strictTypeChecked`) |
-| `test` | Vitest: Unit-Tests (Konfiguration, Zod-Schemas, Passwort-Hashing) immer; die e2e-Tests (Health, Setup, Login, Sessions, Rate-Limit) nur mit `DATABASE_URL`. Sie **leeren die Tabellen** `users`, `sessions`, `workspaces`, `workspace_members` und `instance_settings`: eine eigene Test-Datenbank verwenden, z. B. `createdb orca_test` und `DATABASE_URL=postgres://orca:…@localhost:5432/orca_test` |
+| `test` | Vitest: Unit-Tests (Konfiguration, Zod-Schemas, Passwort-Hashing) immer; die e2e-Tests (Health, Setup, Login, Sessions, Rate-Limit, Einladungen, Workspaces und Rollen, Projekte und Repositories, Audit) nur mit `DATABASE_URL`. Sie **leeren alle Tabellen** (u. a. `users`, `sessions`, `workspaces`, `invitations`, `projects`, `audit_log`): eine eigene Test-Datenbank verwenden, z. B. `createdb orca_test` und `DATABASE_URL=postgres://orca:…@localhost:5432/orca_test` |
 | `db:generate` | erzeugt nach Schema-Änderungen in `src/db/schema.ts` eine neue SQL-Migration in `drizzle/` (diese einchecken) |
 
 ## Aufbau
@@ -54,7 +54,10 @@ src/
 ├── common/            `ZodBody(schema)` (Body-Validierung mit Schemas aus @orca/protocol), `JsonOnlyGuard`
 ├── auth/              Login/Logout/Me, Sessions, Argon2id, globaler `AuthGuard`, `@Public()`, `@CurrentUser()`
 ├── setup/             Setup-Assistent: GET /api/setup/status, POST /api/setup
-├── workspaces/        GET /api/workspaces (Workspaces des angemeldeten Benutzers)
+├── workspaces/        Workspaces, Mitglieder und Rollen; `WorkspaceAccessGuard` mit `@RequireRole()` und `@Membership()`
+├── invitations/       Einladungslinks verwalten und annehmen (öffentlich)
+├── projects/          Projekte und Repositories
+├── audit/             Audit-Log pro Workspace (`AuditService.record` in der Transaktion der Änderung)
 └── health/            GET /api/health (Terminus, DB-Ping)
 drizzle/               generierte SQL-Migrationen
 ```
@@ -77,8 +80,35 @@ drizzle/               generierte SQL-Migrationen
 - **Sessions:** 32 zufällige Bytes als Token im Cookie `orca_session` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` in `production`). In der Datenbank steht nur der SHA-256 des Tokens. Eine Session läuft nach 30 Tagen ab; bei Aktivität (höchstens alle 5 Minuten) werden `last_seen_at` und Ablaufdatum verlängert und das Cookie erneuert.
 - **Autorisierung:** Ein globaler `AuthGuard` verlangt für jeden Endpunkt eine gültige Session, ausser er ist mit `@Public()` markiert. `@CurrentUser()` liefert den Benutzer typisiert.
 - **Validierung:** Jeder Request-Body wird mit `@ZodBody(Schema)` gegen ein Schema aus `@orca/protocol` geprüft (`400` mit Liste `issues`). Das Web parst jede Antwort mit dem passenden Schema.
-- **Registrierung:** Der Modus `invite_only` (Standard, `instance_settings.registration_mode`) ist gesetzt; es gibt bewusst keinen Registrierungs-Endpunkt. Einladungen folgen im nächsten Schritt.
+- **Registrierung:** Der Modus `invite_only` (Standard, `instance_settings.registration_mode`) ist gesetzt; es gibt bewusst keinen freien Registrierungs-Endpunkt. Neue Konten entstehen nur über `POST /api/invitations/:token/accept` (siehe unten).
 - **Rate-Limit:** `@nestjs/throttler` mit dem Standard-Speicher im Arbeitsspeicher. Der Zähler ist pro Prozess und geht bei einem Neustart verloren; bei mehreren Replikas wäre er nicht gemeinsam und müsste in die Datenbank wandern (FR-SRV-04b). Hinter einem Reverse-Proxy im privaten Netz wird `X-Forwarded-For` ausgewertet (`trust proxy`).
+
+## Workspaces, Einladungen, Projekte, Audit
+
+Alle Endpunkte verlangen eine Anmeldung, ausser die beiden öffentlichen Einladungs-Endpunkte. Body-Schemas stehen in `@orca/protocol` (`workspaces.ts`).
+
+| Endpunkt | Rolle | Beschreibung |
+|---|---|---|
+| `POST /api/workspaces` | angemeldet | erstellt einen Workspace, der Ersteller wird Owner (FR-WS-01) |
+| `GET /api/workspaces/:id` | Mitglied | Workspace mit eigener Rolle und allen Mitgliedern |
+| `PATCH /api/workspaces/:id/members/:userId` | Owner, Admin | Rolle ändern, Body `{ "role": "owner"\|"admin"\|"member" }` |
+| `DELETE /api/workspaces/:id/members/:userId` | Owner, Admin | Mitglied entfernen (auch sich selbst) |
+| `POST /api/workspaces/:id/invitations` | Owner, Admin | erstellt einen Einladungslink; Body (alle Felder optional): `role` (`member`\|`admin`, Standard `member`), `expiresInDays` (Standard 7), `maxUses` (Standard 1). Der volle Link `${publicUrl}/invite/<token>` steht **nur in dieser Antwort** |
+| `GET /api/workspaces/:id/invitations` | Owner, Admin | Einladungen mit Status (`active`, `expired`, `revoked`, `exhausted`), ohne Token |
+| `DELETE /api/workspaces/:id/invitations/:invitationId` | Owner, Admin | widerruft eine Einladung |
+| `GET /api/invitations/:token` | öffentlich | Instanz-Name, Workspace-Name, `requiresRegistration` (keine gültige Session) |
+| `POST /api/invitations/:token/accept` | öffentlich | angemeldet (Body `{}`): tritt bei. Nicht angemeldet: Body `{ email, displayName, password }` legt das Konto an, tritt bei und setzt das Session-Cookie |
+| `POST/GET /api/workspaces/:id/projects` | Mitglied | Projekt anlegen (Name, Beschreibung) bzw. aktive Projekte auflisten |
+| `GET /api/workspaces/:id/projects/:projectId` | Mitglied | Projekt mit Repositories |
+| `POST/GET /api/workspaces/:id/projects/:projectId/repositories` | Mitglied | Repository hinzufügen (`url`, `alias`, `defaultBranch`, Standard `main`) bzw. auflisten |
+| `DELETE /api/workspaces/:id/projects/:projectId/repositories/:repositoryId` | Mitglied | Repository entfernen |
+| `GET /api/workspaces/:id/audit` | Owner, Admin | die neuesten 200 Audit-Einträge |
+
+- **404 statt 403:** Der `WorkspaceAccessGuard` (`@UseGuards`, optional `@RequireRole("owner", "admin")`) antwortet Nicht-Mitgliedern und bei ungültigen IDs mit `404`, damit fremde Workspaces nicht auffindbar sind. Mitglieder mit zu geringer Rolle bekommen `403`. `@Membership()` liefert die geprüfte Mitgliedschaft typisiert.
+- **Rollenregeln:** Nur Owner dürfen Owner ernennen, ändern oder entfernen. Der letzte Owner kann weder herabgestuft noch entfernt werden (`409`); die Prüfung läuft unter einer Zeilensperre auf dem Workspace, parallele Änderungen können sie nicht umgehen.
+- **Einladungen:** Der Token (32 zufällige Bytes, base64url) wird nie gespeichert, nur sein SHA-256 (`invitations.token_hash`). Beim Annehmen wird die Einladungszeile mit `SELECT … FOR UPDATE` gesperrt; Nutzungszähler und `CHECK use_count <= max_uses` verhindern Überbuchung. Unbekannter Token: `404`. Abgelaufen, widerrufen oder aufgebraucht: `410`. Bereits Mitglied oder E-Mail-Adresse schon vergeben: `409` (die Einladung wird dann nicht verbraucht).
+- **Repositories:** `url` muss `https://host/pfad`, `ssh://[benutzer@]host[:port]/pfad` oder `git@host:pfad` sein; Zugangsdaten in der URL werden abgelehnt (es werden keine Geheimnisse gespeichert). `alias` muss `^[a-z0-9][a-z0-9-]{0,62}$` entsprechen (wird im Runner als Ordnername verwendet; zusätzlich als `CHECK` in der Datenbank) und ist pro Projekt eindeutig (`409`).
+- **Audit-Log:** `invitation.created`, `invitation.revoked`, `invitation.accepted`, `member.role_changed`, `member.removed`, jeweils in derselben Transaktion wie die Änderung.
 
 ### CSRF-Schutz
 

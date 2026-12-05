@@ -4,9 +4,11 @@ Angular-Frontend von Orca (Angular 22, Standalone-Komponenten, zoneless mit Sign
 
 ## Stand
 
-Setup-Assistent, Anmeldung und Startseite:
+Setup-Assistent, Anmeldung, Workspaces, Projekte und Einladungen:
 
 - **Routen:** `/setup` (Einrichtung, nur solange offen), `/login`, `/` (Startseite mit Name des Benutzers, Workspaces, Abmelden und «Überall abmelden», Systemstatus). Funktionale Guards in `src/app/auth/guards.ts`: Einrichtung offen -> `/setup`, nicht angemeldet -> `/login`, sonst Startseite. Der `AuthState` fragt dafür `GET /api/setup/status` und `GET /api/auth/me` ab.
+- **Workspaces:** Der Workspace-Wechsler in der Kopfzeile (`WorkspaceState`) listet alle Workspaces des Benutzers (FR-WS-05). Die Startseite verlinkt sie und erstellt neue. `/w/:workspaceId` zeigt Projekte und das Formular für neue Projekte, `/w/:workspaceId/members` Mitglieder (Rolle ändern, entfernen) und Einladungen (Link erstellen, einmalig anzeigen und kopieren, Liste, widerrufen); die Verwaltung sehen nur Owner und Admins. `/w/:workspaceId/p/:projectId` zeigt ein Projekt mit seinen Repositories (hinzufügen mit Alias, URL und Default-Branch, entfernen). Die Formulare prüfen mit denselben Zod-Schemas wie der Server.
+- **Einladungsseite:** `/invite/:token` ist bewusst ohne Guard erreichbar. Sie zeigt Instanz und Workspace und je nach Session «Beitreten» oder ein Registrierungsformular (Name, E-Mail, Passwort). Ungültige Links (`404`) und nicht mehr gültige (`410`) bekommen eine eigene Meldung. «Anmelden» führt mit `?returnUrl=/invite/<token>` zur Anmeldung und danach zurück (nur Einladungsadressen sind als Ziel erlaubt).
 - **401 überall:** `unauthorizedInterceptor` leitet bei abgelaufener oder beendeter Session zu `/login` (ausser bei Login, `/api/auth/me` und Setup, die selbst reagieren).
 - **Setup-Assistent:** vier Schritte (Instanz, Admin-Konto, Adresse bestätigen mit dem aktuellen Origin als Vorgabe, erster Workspace) als typisierte Reactive Forms. Die Validierung nutzt über `zodValidator` direkt die Schemas aus `@orca/protocol` und ist damit identisch zum Server.
 - **ApiClient:** parst jede Antwort mit dem Zod-Schema aus `@orca/protocol`. Verändernde Anfragen senden immer einen JSON-Body. Cookies gehen same-origin automatisch mit.
