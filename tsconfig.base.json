@@ -1,13 +1,16 @@
 {
   "compilerOptions": {
     "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "declaration": true,
-    "skipLibCheck": true,
-    "paths": {
-      "@orca/protocol": ["packages/protocol/src/index.ts"]
-    }
+    "skipLibCheck": true
   }
 }

@@ -1,0 +1,13 @@
+.git
+.github
+**/node_modules
+**/dist
+**/coverage
+.env
+.env.*
+!.env.example
+*.log
+docs
+images
+apps/mobile
+.DS_Store
