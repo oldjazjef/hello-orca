@@ -1,0 +1,13 @@
+{
+  "name": "@orca/host",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "orca-host": "dist/index.js"
+  },
+  "scripts": {
+    "build": "echo \"TODO\"",
+    "dev": "echo \"TODO\"",
+    "start": "echo \"TODO\""
+  }
+}
