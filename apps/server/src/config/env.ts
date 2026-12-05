@@ -1,4 +1,12 @@
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+/** Paketwurzel des Servers (`apps/server`, im Docker-Image `/app`), unabhängig von `src/` oder `dist/`. */
+const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+/** Lokaler Standard: Ausgabe des Angular-Builds von `apps/web`. */
+const defaultWebDistDir = resolve(serverRoot, "../web/dist/web/browser");
 
 const envSchema = z
   .object({
@@ -8,6 +16,7 @@ const envSchema = z
     ORCA_PUBLIC_URL: z.string().min(1).default("localhost"),
     ORCA_TLS_MODE: z.enum(["auto", "internal", "off"]).default("auto"),
     ORCA_ADMIN_EMAIL: z.email().optional(),
+    WEB_DIST_DIR: z.string().min(1).default(defaultWebDistDir),
   })
   .transform((env) => ({
     nodeEnv: env.NODE_ENV,
@@ -16,6 +25,7 @@ const envSchema = z
     publicUrl: env.ORCA_PUBLIC_URL,
     tlsMode: env.ORCA_TLS_MODE,
     adminEmail: env.ORCA_ADMIN_EMAIL,
+    webDistDir: resolve(env.WEB_DIST_DIR),
   }));
 
 /** Validierte, unveränderliche Konfiguration der Instanz. */
