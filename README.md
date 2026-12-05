@@ -1,13 +1,98 @@
 # hello-orca
 
-Orca ist eine selbst gehostete Web-App, die Claude Code CLI und Codex CLI als Agenten orchestriert, einzeln und in Teams, gesteuert über einen Online-Chat.
-Die Anforderungen stehen in [docs/functional-requirements.md](docs/functional-requirements.md).
+Orca ist eine selbst gehostete Web-App, in der Menschen und KI-Agenten (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten, einzeln oder in Teams.
 
-Status: leeres Gerüst
+> **Status:** Gerüst. Die Monorepo-Struktur, Docker-Compose, Caddy und das Runner-Image stehen, die Anwendungen selbst sind noch leer. Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md) und wie es sich auf die Ordner im Repo verteilt.
+
+## Konzept
+
+**Self-hosted, kein zentraler Cloud-Dienst.** Eine Orca-*Instanz* läuft als Docker-Compose-Stack auf einer beliebigen Maschine: eigener Rechner, Heimserver oder VPS. Dort liegen alle Daten (Benutzer, Workspaces, Chat, Jobs, Audit-Log).
+
+**Jeder bringt seine eigene Maschine mit.** Die Agenten laufen nicht auf dem Server, sondern auf den Maschinen der Benutzer. Dort läuft der Daemon `orca-host`, der sich **ausgehend** mit der Instanz verbindet (keine offenen Ports nötig). Die CLI-Logins für Claude und Codex bleiben auf dem Host und werden nie an Orca übertragen.
+
+**Runner pro Projekt.** Für ein Projekt startet der Host einen *Runner*, zwingend als eigenen Docker-Container. Der Runner klont alle Repositories des Projekts, bekommt die CLI-Logins read-only gemountet und führt Jobs aus. Der Besitzer legt per Policy fest, wer seinen Runner nutzen darf (`nur eigene Jobs`, `mit Freigabe`, `alle im Projekt`).
+
+**Chat als Steuerzentrale.** Jedes Projekt hat einen Echtzeit-Chat. Per @mention an ein Team oder einen Agenten entsteht ein *Job*. Ein optionaler *Koordinator*-Agent zerlegt grössere Aufgaben und verteilt sie an Teams. Jeder Job hat seinen eigenen Thread mit Live-Output.
+
+**Ablauf eines Jobs:**
+
+1. Ein Mensch, der Koordinator oder ein anderer Agent erstellt einen Job.
+2. Der Server plant ihn auf einen Runner ein, der online ist, die nötige Capability hat (`claude`, `codex`, `gpu`, …), freie Kapazität besitzt und dessen Policy den Ersteller zulässt.
+3. Der Runner legt pro Repository einen Worktree mit Branch `orca/job-<id>` an und startet die CLI headless (`claude -p` bzw. `codex exec`).
+4. Der Output wird live in den Chat gestreamt. Über einen lokalen MCP-Server kann der Agent in den Chat schreiben (`post_message`), Menschen fragen (`ask_human`), Verlauf lesen (`read_messages`) oder andere Teams beauftragen (`request_job`).
+5. Nach Erfolg pusht der Runner die Branches, Orca erstellt pro geändertem Repository einen PR und fasst sie zu einem *Change Set* zusammen. Gemergt wird nur durch einen berechtigten Menschen.
+
+## Systemarchitektur
+
+```mermaid
+flowchart LR
+    subgraph Clients["Clients"]
+        Browser["Browser<br/>apps/web (Angular)"]
+        Mobile["Mobile-App<br/>apps/mobile (Flutter, letzte Phase)"]
+    end
+
+    subgraph Instanz["Orca-Instanz (docker-compose.yml)"]
+        Caddy["Caddy<br/>Reverse-Proxy + TLS<br/>:80 / :443"]
+        Server["Orca-Server<br/>apps/server (NestJS)<br/>Chat · API · Scheduling · Host-Verbindungen"]
+        PG[("PostgreSQL 17<br/>Daten + Pub/Sub<br/>(LISTEN/NOTIFY)")]
+        Vol[("Volume orca-data<br/>Artefakte, Konfiguration")]
+    end
+
+    subgraph Host["Maschine eines Benutzers"]
+        Daemon["orca-host Daemon<br/>apps/host"]
+        Logins[["CLI-Logins<br/>Claude / Codex"]]
+        GitCreds[["Git-Credentials"]]
+        subgraph Runner["Runner-Container pro Projekt<br/>images/runner"]
+            CLI["Claude Code CLI<br/>Codex CLI"]
+            MCP["Orca MCP-Server<br/>post_message · ask_human<br/>read_messages · request_job"]
+            WT["Worktrees<br/>Branch orca/job-&lt;id&gt;"]
+        end
+    end
+
+    Git[("Git-Provider<br/>GitHub u. a.")]
+    Proto{{"packages/protocol<br/>Zod-Schemas"}}
+
+    Browser -- "HTTPS / WebSocket" --> Caddy
+    Mobile -- "HTTPS / WebSocket" --> Caddy
+    Caddy -- "reverse_proxy :3000" --> Server
+    Server --> PG
+    Server --> Vol
+
+    Daemon -- "ausgehende, dauerhafte Verbindung<br/>Capabilities, Heartbeats, Jobs, Output" --> Caddy
+    Daemon -- "startet / stoppt" --> Runner
+    Logins -. "read-only gemountet" .-> CLI
+    GitCreds -.-> WT
+    CLI <--> MCP
+    CLI --> WT
+    MCP -- "Chat-Tools via Host" --> Daemon
+    WT -- "clone / push" --> Git
+    Server -- "PRs, Change Sets" --> Git
+
+    Proto -. "gemeinsame Typen" .- Server
+    Proto -. "gemeinsame Typen" .- Daemon
+    Proto -. "gemeinsame Typen" .- MCP
+```
+
+Wichtige Grundsätze aus den Anforderungen:
+
+- Der Server-Container führt **keine** Agenten aus. Soll die Server-Maschine auch Runner betreiben, läuft dort zusätzlich ein normaler `orca-host`.
+- Kein fachlicher Zustand nur im Arbeitsspeicher, damit der Server später mit mehreren Replikas laufen kann.
+- Fällt die Instanz aus, laufen Jobs lokal zu Ende, der Output wird gepuffert und nach dem Reconnect nachgeliefert.
 
 ## Stack
 
-TypeScript durchgängig, pnpm Workspaces (ohne Nx und Turborepo).
+TypeScript durchgängig, pnpm Workspaces (ohne Nx und Turborepo), Node 22.
+
+| Teil | Technik |
+|---|---|
+| Server | NestJS |
+| Web | Angular, Build wird vom Server ausgeliefert |
+| Host | Node, später Single-Binary via Bun |
+| Protokoll | Zod-Schemas in `@orca/protocol` |
+| Datenbank | PostgreSQL 17 |
+| Reverse-Proxy | Caddy 2 (automatisches TLS) |
+| Runner | Docker-Image auf `node:22-bookworm-slim` mit git und git-lfs |
+| Mobile | Flutter (nicht Teil des pnpm-Workspace) |
 
 ## Struktur
 
@@ -27,3 +112,35 @@ hello-orca/
 ├── docker-compose.yml
 └── .env.example     Vorlage für die Umgebungsvariablen
 ```
+
+## Schnellstart (sobald lauffähig)
+
+```bash
+cp .env.example .env     # Werte anpassen (öffentliche URL, Postgres-Zugang, Admin-E-Mail)
+docker compose up -d     # startet server, postgres und caddy
+```
+
+Danach führt ein Setup-Assistent im Browser durch die Einrichtung. Weitere Maschinen treten über einen Einladungslink mit `orca-host join <link>` bei.
+
+Entwicklung:
+
+```bash
+pnpm install
+pnpm build
+```
+
+## Begriffe
+
+| Begriff | Bedeutung |
+|---|---|
+| Instanz | Eine laufende Orca-Installation (Server + Datenbank). |
+| Workspace | Oberste Einheit mit Mitgliedern, Hosts, Team-Vorlagen und Projekten. |
+| Projekt | Arbeitseinheit mit eigenen Repositories, Teams, Chat und Jobs. |
+| Host | Maschine eines Benutzers mit `orca-host`. |
+| Runner | Docker-Container pro Projekt auf einem Host, führt Jobs aus. |
+| Team / Agent | Gruppe von KI-Rollen mit gemeinsamem Prompt; ein Agent nutzt eine CLI. |
+| Koordinator | Agent, der Aufgaben zerlegt und an Teams verteilt. |
+| Job | Konkreter Auftrag an einen Agenten, mit eigenem Branch. |
+| Change Set | Zusammengehörige PRs eines Jobs über mehrere Repositories. |
+
+Details und Prioritäten stehen in [docs/functional-requirements.md](docs/functional-requirements.md).
