@@ -6,7 +6,9 @@ const validEnv = { DATABASE_URL: "postgres://orca:secret@localhost:5432/orca" };
 describe("parseConfig", () => {
   it("übernimmt Defaults, wenn nur DATABASE_URL gesetzt ist", () => {
     const config = parseConfig(validEnv);
-    expect(config).toEqual({
+    expect(config.webDistDir).toMatch(/apps[\\/]web[\\/]dist[\\/]web[\\/]browser$/);
+    expect({ ...config, webDistDir: undefined }).toEqual({
+      webDistDir: undefined,
       nodeEnv: "development",
       port: 3000,
       databaseUrl: validEnv.DATABASE_URL,
@@ -24,7 +26,9 @@ describe("parseConfig", () => {
       ORCA_PUBLIC_URL: "orca.example.com",
       ORCA_TLS_MODE: "internal",
       ORCA_ADMIN_EMAIL: "admin@example.com",
+      WEB_DIST_DIR: "/srv/web",
     });
+    expect(config.webDistDir).toBe("/srv/web");
     expect(config.port).toBe(8080);
     expect(config.nodeEnv).toBe("production");
     expect(config.tlsMode).toBe("internal");

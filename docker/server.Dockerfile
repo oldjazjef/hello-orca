@@ -19,8 +19,10 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 COPY packages/protocol packages/protocol
 COPY apps/server apps/server
+COPY apps/web apps/web
 RUN pnpm --filter @orca/protocol build \
     && pnpm --filter @orca/server exec tsc -p tsconfig.build.json \
+    && pnpm --filter @orca/web exec ng build \
     && pnpm --filter @orca/server deploy --prod /out
 
 # ---- Runtime ----
@@ -28,6 +30,9 @@ FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out/ ./
+# Angular-Build, wird vom Server ausgeliefert (siehe WEB_DIST_DIR).
+COPY --from=build --chown=node:node /repo/apps/web/dist/web/browser/ ./web/
+ENV WEB_DIST_DIR=/app/web
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \

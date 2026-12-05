@@ -2,9 +2,33 @@
   "name": "@orca/web",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "build": "echo \"TODO\"",
-    "dev": "echo \"TODO\"",
-    "start": "echo \"TODO\""
+    "build": "pnpm --filter @orca/protocol build && ng build",
+    "dev": "pnpm --filter @orca/protocol build && ng serve --proxy-config proxy.conf.json",
+    "start": "pnpm dev",
+    "typecheck": "pnpm --filter @orca/protocol build && tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit",
+    "lint": "pnpm --filter @orca/protocol build && eslint .",
+    "test": "pnpm --filter @orca/protocol build && ng test --watch=false"
+  },
+  "dependencies": {
+    "@angular/common": "^22.3.2",
+    "@angular/compiler": "^22.3.2",
+    "@angular/core": "^22.3.2",
+    "@angular/platform-browser": "^22.3.2",
+    "@angular/router": "^22.3.2",
+    "@orca/protocol": "workspace:*",
+    "rxjs": "^7.8.2",
+    "tslib": "^2.9.1",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.0",
+    "@angular/cli": "^22.3.0",
+    "@angular/compiler-cli": "^22.3.2",
+    "angular-eslint": "^22.8.0",
+    "jsdom": "^31.0.1",
+    "typescript": "~6.0",
+    "vitest": "^5.1.2"
   }
 }
