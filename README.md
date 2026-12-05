@@ -2,7 +2,7 @@
 
 Orca ist eine selbst gehostete Web-App, in der Menschen und KI-Agenten (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten, einzeln oder in Teams.
 
-> **Status:** Der Server (`apps/server`) läuft als NestJS-Grundgerüst mit typisierter Konfiguration, PostgreSQL-Anbindung (Drizzle, automatische Migrationen), Health-Endpoint, lokalen Konten (Argon2id, Cookie-Sessions) und dem Setup-Assistenten für die Ersteinrichtung (Instanz, Admin-Konto, Adresse, erster Workspace). Das Web-Frontend (`apps/web`, Angular) bietet Setup, Anmeldung und eine Startseite mit Workspaces und wird vom Server ausgeliefert. Registrierung ist nur per Einladung vorgesehen (Einladungen folgen). Host und Mobile sind noch leer. Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
+> **Status:** Der Server (`apps/server`) läuft als NestJS-Grundgerüst mit typisierter Konfiguration, PostgreSQL-Anbindung (Drizzle, automatische Migrationen), Health-Endpoint, lokalen Konten (Argon2id, Cookie-Sessions) und dem Setup-Assistenten für die Ersteinrichtung. Dazu kommen Workspaces mit Rollen (Owner, Admin, Member), Einladungslinks als einziger Registrierungsweg, Projekte mit Git-Repositories und ein Audit-Log für administrative Aktionen. Das Web-Frontend (`apps/web`, Angular) bietet Setup, Anmeldung, Workspace-Wechsler, Mitglieder- und Einladungsverwaltung, Projekte mit Repositories und die Einladungsseite und wird vom Server ausgeliefert. Host, Runner, Chat und Jobs sowie Mobile sind noch leer. Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
 
 ## Konzept
 

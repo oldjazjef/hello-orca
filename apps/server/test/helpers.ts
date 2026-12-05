@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Logger } from "@nestjs/common";
-import { SetupRequestInput } from "@orca/protocol";
+import { AcceptInvitationResponse, CreateInvitationResponse, type InvitationRole, SetupRequestInput, WorkspaceListResponse } from "@orca/protocol";
 import postgres from "postgres";
 
 export const databaseUrl = process.env["DATABASE_URL"];
@@ -41,7 +41,7 @@ export async function startServer(): Promise<TestServer> {
   await app.listen(0);
   const baseUrl = await app.getUrl();
   const sql = postgres(databaseUrl, { max: 2 });
-  await sql`TRUNCATE sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
+  await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
   return {
     baseUrl,
     sql,
@@ -70,11 +70,62 @@ export async function startServer(): Promise<TestServer> {
       };
     },
     async truncate() {
-      await sql`TRUNCATE sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
+      await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
     },
     async close() {
       await app.close();
       await sql.end({ timeout: 2 });
     },
   };
+}
+
+/** Führt das Setup aus und liefert Cookie und ID des ersten Workspace (Admin ist dort Owner). */
+export async function setupAdmin(server: TestServer): Promise<{ cookie: string; workspaceId: string }> {
+  const res = await server.request("POST", "/api/setup", { body: validSetup });
+  if (res.status !== 201 || res.cookie === undefined) {
+    throw new Error(`Setup fehlgeschlagen: ${String(res.status)}`);
+  }
+  const list = await server.request("GET", "/api/workspaces", { cookie: res.cookie });
+  const workspace = WorkspaceListResponse.parse(list.body).workspaces[0];
+  if (workspace === undefined) {
+    throw new Error("Kein Workspace nach dem Setup");
+  }
+  return { cookie: res.cookie, workspaceId: workspace.id };
+}
+
+/** Erstellt eine Einladung und liefert Token (aus dem Link) und ID. */
+export async function createInvite(
+  server: TestServer,
+  cookie: string,
+  workspaceId: string,
+  body: Record<string, unknown> = {},
+): Promise<{ token: string; id: string; link: string }> {
+  const res = await server.request("POST", `/api/workspaces/${workspaceId}/invitations`, { body, cookie });
+  if (res.status !== 201) {
+    throw new Error(`Einladung fehlgeschlagen: ${String(res.status)}`);
+  }
+  const parsed = CreateInvitationResponse.parse(res.body);
+  const token = parsed.link.split("/invite/")[1];
+  if (token === undefined) {
+    throw new Error("Link ohne Token");
+  }
+  return { token, id: parsed.invitation.id, link: parsed.link };
+}
+
+/** Legt per Einladung ein neues Konto mit der Rolle an und liefert dessen Cookie und Benutzer-ID. */
+export async function registerMember(
+  server: TestServer,
+  ownerCookie: string,
+  workspaceId: string,
+  role: InvitationRole,
+  email: string,
+): Promise<{ cookie: string; userId: string }> {
+  const invite = await createInvite(server, ownerCookie, workspaceId, { role });
+  const res = await server.request("POST", `/api/invitations/${invite.token}/accept`, {
+    body: { email, displayName: email.split("@")[0], password: "ein-langes-passwort" },
+  });
+  if (res.status !== 200 || res.cookie === undefined) {
+    throw new Error(`Beitritt fehlgeschlagen: ${String(res.status)}`);
+  }
+  return { cookie: res.cookie, userId: AcceptInvitationResponse.parse(res.body).user.id };
 }

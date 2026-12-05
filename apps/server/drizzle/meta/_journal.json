@@ -15,6 +15,13 @@
       "when": 1796475249227,
       "tag": "0001_regular_zuras",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796476011412,
+      "tag": "0002_chemical_butterfly",
+      "breakpoints": true
     }
   ]
 }
