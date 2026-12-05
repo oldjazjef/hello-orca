@@ -1,7 +1,7 @@
 # hello-orca
 
 Orca ist eine selbst gehostete Web-App, die Claude Code CLI und Codex CLI als Agenten orchestriert, einzeln und in Teams, gesteuert über einen Online-Chat.
-Die Anforderungen stehen in [docs/functional-requirements.md](docs/functional-requirements.md).
+Die Anforderungen stehen in [docs/functional-requirements.md](docs/functional-requirements.md). Die Frontend-Architektur ist in [docs/frontend-architecture.md](docs/frontend-architecture.md) beschrieben.
 
 Status: leeres Gerüst
 
