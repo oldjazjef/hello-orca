@@ -1,0 +1,10 @@
+{
+  "name": "@orca/server",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "echo \"TODO\"",
+    "dev": "echo \"TODO\"",
+    "start": "echo \"TODO\""
+  }
+}

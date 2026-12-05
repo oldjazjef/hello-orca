@@ -1,0 +1,30 @@
+services:
+  server:
+    build:
+      context: .
+      dockerfile: docker/server.Dockerfile
+    env_file: .env
+    depends_on:
+      - postgres
+    volumes:
+      - orca-data:/data
+
+  postgres:
+    image: postgres:17
+    env_file: .env
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  orca-data:
+  pg-data:
+  caddy-data:

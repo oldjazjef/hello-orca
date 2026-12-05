@@ -1,0 +1,3 @@
+{$ORCA_PUBLIC_URL:localhost} {
+  reverse_proxy server:3000
+}

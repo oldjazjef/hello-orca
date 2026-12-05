@@ -1,6 +1,8 @@
 # hello-orca – Funktionale Anforderungen
 
-Version 0.3 · Stand 2026-12-05 · Status: Entwurf
+Version 0.4 · Stand 2026-12-05 · Status: Entwurf
+
+**Änderungen in 0.4:** Mobile-App (Flutter) als letzte Phase ergänzt (Abschnitt 4.16).
 
 **Änderungen in 0.3:** Offene Fragen entschieden (Abschnitt 7): Runner-Policy, Container-Pflicht, PostgreSQL, Koordinator-Freigabe, Gäste, Agent-Kontext, HA-Fähigkeit, freie Capabilities.
 
@@ -233,6 +235,22 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 | FR-AUD-03 | Ein Audit-Log pro Workspace protokolliert administrative Aktionen (Mitglieder, Rollen, Hosts, Tokens, Policies). | S |
 | FR-AUD-04 | Pro Host bzw. Runner ist einsehbar, wie viele Jobs für wen ausgeführt wurden. | S |
 
+### 4.16 Mobile-App (Flutter) – letzte Phase
+
+Die Mobile-App wird erst in der **letzten Ausbauphase** umgesetzt, nachdem die Webapp vollständig läuft. Sie nutzt dieselbe API wie die Webapp und führt selbst keine Runner aus.
+
+| ID | Anforderung | Prio |
+|---|---|---|
+| FR-MOB-01 | Die App wird mit Flutter für iOS und Android entwickelt. | C |
+| FR-MOB-02 | Beim ersten Start gibt der Benutzer die Adresse seiner Instanz ein (oder öffnet einen Einladungslink bzw. scannt einen QR-Code) und meldet sich an. Mehrere Instanzen sind möglich. | C |
+| FR-MOB-03 | Der Benutzer kann zwischen seinen **Workspaces** navigieren. | C |
+| FR-MOB-04 | Innerhalb eines Workspaces sieht er die **Projekte**, auf die er Zugriff hat. | C |
+| FR-MOB-05 | Pro Projekt kann er den **Chat** inklusive Job-Threads lesen und Nachrichten schreiben (inkl. @mentions). | C |
+| FR-MOB-06 | Status von Jobs und Runnern wird angezeigt (nur lesend). | C |
+| FR-MOB-07 | Push-Benachrichtigungen für @mentions, `ask_human`-Fragen und Freigaben. | C |
+| FR-MOB-08 | Freigaben (Koordinator-Pläne, Jobs auf eigenem Runner, Change Sets) können direkt in der App erteilt werden. | C |
+| FR-MOB-09 | Verwaltung (Workspaces, Mitglieder, Hosts, Teams) bleibt der Webapp vorbehalten. | C |
+
 ## 5. MVP-Schnitt
 
 Der erste lauffähige Durchstich umfasst nur **Must**-Anforderungen in dieser Reihenfolge:
@@ -244,6 +262,7 @@ Der erste lauffähige Durchstich umfasst nur **Must**-Anforderungen in dieser Re
 5. Job-Ausführung im Worktree, Live-Output und PR-Erstellung
 6. Runner-MCP mit `post_message` und `ask_human`
 7. Danach: Capability `codex` (Team Grafiken), mehrere Repositories, Change Sets, Koordinator
+8. **Letzte Phase:** Mobile-App (Flutter) zum Navigieren von Workspaces, Projekten und Chats (Abschnitt 4.16)
 
 ## 6. Abgrenzung
 
