@@ -16,7 +16,8 @@ hello-orca/
 ├── apps/
 │   ├── server/      NestJS-Server: Chat, Host-Verbindungen, API
 │   ├── web/         Angular-Frontend (Build wird vom Server ausgeliefert)
-│   └── host/        orca-host Daemon: verbindet sich zur Instanz, startet Runner
+│   ├── host/        orca-host Daemon: verbindet sich zur Instanz, startet Runner
+│   └── mobile/      Flutter-App (letzte Phase): Workspaces, Projekte, Chats
 ├── packages/
 │   └── protocol/    Gemeinsame Zod-Schemas für Server, Host und Runner
 ├── images/
