@@ -29,6 +29,7 @@
     "postgres": "^4.2.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "ws": "^8.23.0",
     "zod": "^4.6.0"
   },
   "devDependencies": {
@@ -36,6 +37,7 @@
     "@swc/core": "^1.16.30",
     "@types/express": "^5",
     "@types/node": "^22",
+    "@types/ws": "^8.18.2",
     "drizzle-kit": "^0.31.11",
     "typescript": "~5.9",
     "unplugin-swc": "^2.0.0",

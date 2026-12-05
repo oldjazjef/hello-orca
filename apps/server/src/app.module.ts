@@ -4,6 +4,7 @@ import { AuthModule } from "./auth/auth.module.js";
 import { ConfigModule } from "./config/config.module.js";
 import { DatabaseModule } from "./db/database.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { HostsModule } from "./hosts/hosts.module.js";
 import { InvitationsModule } from "./invitations/invitations.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
 import { SetupModule } from "./setup/setup.module.js";
@@ -20,6 +21,7 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     WorkspacesModule,
     InvitationsModule,
     ProjectsModule,
+    HostsModule,
     HealthModule,
     WebModule,
   ],

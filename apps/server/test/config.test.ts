@@ -16,6 +16,9 @@ describe("parseConfig", () => {
       tlsMode: "auto",
       adminEmail: undefined,
       loginRateLimit: 10,
+      hostHeartbeatIntervalMs: 15_000,
+      hostOfflineTimeoutMs: 45_000,
+      hostSweepIntervalMs: 5_000,
     });
   });
 
@@ -34,6 +37,12 @@ describe("parseConfig", () => {
     expect(config.nodeEnv).toBe("production");
     expect(config.tlsMode).toBe("internal");
     expect(config.adminEmail).toBe("admin@example.com");
+  });
+
+  it("liest die Host-Zeitgrenzen und lehnt zu kleine Werte ab", () => {
+    const config = parseConfig({ ...validEnv, ORCA_HOST_HEARTBEAT_INTERVAL_MS: "200", ORCA_HOST_OFFLINE_TIMEOUT_MS: "900", ORCA_HOST_SWEEP_INTERVAL_MS: "100" });
+    expect([config.hostHeartbeatIntervalMs, config.hostOfflineTimeoutMs, config.hostSweepIntervalMs]).toEqual([200, 900, 100]);
+    expect(() => parseConfig({ ...validEnv, ORCA_HOST_OFFLINE_TIMEOUT_MS: "1" })).toThrow(ConfigError);
   });
 
   it("behandelt leere Variablen als nicht gesetzt", () => {

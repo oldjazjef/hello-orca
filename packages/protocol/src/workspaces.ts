@@ -223,6 +223,9 @@ export const AuditAction = z.enum([
   "invitation.accepted",
   "member.role_changed",
   "member.removed",
+  "host.enrolled",
+  "host.revoked",
+  "runner.policy_changed",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

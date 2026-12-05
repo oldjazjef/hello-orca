@@ -1,7 +1,7 @@
 # @orca/server
 
 Backend von Orca (NestJS 12, ESM, TypeScript strict): Chat, Verbindungen zu den Hosts und API.
-Aktueller Umfang: typisierte Konfiguration, PostgreSQL-Anbindung (Drizzle ORM, postgres.js), automatische Migrationen beim Start, Health-Endpoint, lokale Konten mit Cookie-Sessions, der Setup-Assistent für die Ersteinrichtung, Workspaces mit Rollen, Einladungslinks, Projekte mit Git-Repositories und ein Audit-Log.
+Aktueller Umfang: typisierte Konfiguration, PostgreSQL-Anbindung (Drizzle ORM, postgres.js), automatische Migrationen beim Start, Health-Endpoint, lokale Konten mit Cookie-Sessions, der Setup-Assistent für die Ersteinrichtung, Workspaces mit Rollen, Einladungslinks, Projekte mit Git-Repositories, ein Audit-Log sowie Hosts und Runner (Beitritt per Token, WebSocket-Verbindung der Hosts, Runner pro Projekt).
 
 ## Lokal starten
 
@@ -30,6 +30,9 @@ Die Variablen werden einmalig beim Start mit Zod validiert (`src/config/env.ts`)
 | `ORCA_ADMIN_EMAIL` | nein | – | E-Mail-Adresse des Instanz-Admins |
 | `NODE_ENV` | nein | `development` | `development`, `production` oder `test`; nur in `production` bekommt das Session-Cookie das Attribut `Secure` |
 | `ORCA_LOGIN_RATE_LIMIT` | nein | `10` | erlaubte Login-Versuche pro IP und Minute |
+| `ORCA_HOST_HEARTBEAT_INTERVAL_MS` | nein | `15000` | Heartbeat-Intervall, das der Server den Hosts im `welcome` mitteilt (mindestens 50) |
+| `ORCA_HOST_OFFLINE_TIMEOUT_MS` | nein | `45000` | ohne Heartbeat in dieser Zeit gilt ein Host als offline, seine Runner als gestoppt (mindestens 50) |
+| `ORCA_HOST_SWEEP_INTERVAL_MS` | nein | `5000` | Intervall der Offline-Prüfung (mindestens 50) |
 
 ## Skripte
 
@@ -40,7 +43,7 @@ Die Variablen werden einmalig beim Start mit Zod validiert (`src/config/env.ts`)
 | `start` | startet `node dist/main.js` |
 | `typecheck` | `tsc --noEmit` inkl. Tests und Konfigurationsdateien |
 | `lint` | ESLint (typescript-eslint, `strictTypeChecked`) |
-| `test` | Vitest: Unit-Tests (Konfiguration, Zod-Schemas, Passwort-Hashing) immer; die e2e-Tests (Health, Setup, Login, Sessions, Rate-Limit, Einladungen, Workspaces und Rollen, Projekte und Repositories, Audit) nur mit `DATABASE_URL`. Sie **leeren alle Tabellen** (u. a. `users`, `sessions`, `workspaces`, `invitations`, `projects`, `audit_log`): eine eigene Test-Datenbank verwenden, z. B. `createdb orca_test` und `DATABASE_URL=postgres://orca:…@localhost:5432/orca_test` |
+| `test` | Vitest: Unit-Tests (Konfiguration, Zod-Schemas inkl. Host-Protokoll, Passwort-Hashing) immer; die e2e-Tests (Health, Setup, Login, Sessions, Rate-Limit, Einladungen, Workspaces und Rollen, Projekte und Repositories, Audit, Hosts und Runner inkl. WebSocket) nur mit `DATABASE_URL`. Sie **leeren alle Tabellen** (u. a. `users`, `sessions`, `workspaces`, `invitations`, `projects`, `audit_log`): eine eigene Test-Datenbank verwenden, z. B. `createdb orca_test` und `DATABASE_URL=postgres://orca:…@localhost:5432/orca_test` |
 | `db:generate` | erzeugt nach Schema-Änderungen in `src/db/schema.ts` eine neue SQL-Migration in `drizzle/` (diese einchecken) |
 
 ## Aufbau
@@ -57,6 +60,7 @@ src/
 ├── workspaces/        Workspaces, Mitglieder und Rollen; `WorkspaceAccessGuard` mit `@RequireRole()` und `@Membership()`
 ├── invitations/       Einladungslinks verwalten und annehmen (öffentlich)
 ├── projects/          Projekte und Repositories
+├── hosts/             Hosts (Beitritt, Verwaltung), Runner pro Projekt, WebSocket-Gateway der Hosts
 ├── audit/             Audit-Log pro Workspace (`AuditService.record` in der Transaktion der Änderung)
 └── health/            GET /api/health (Terminus, DB-Ping)
 drizzle/               generierte SQL-Migrationen
@@ -108,7 +112,46 @@ Alle Endpunkte verlangen eine Anmeldung, ausser die beiden öffentlichen Einladu
 - **Rollenregeln:** Nur Owner dürfen Owner ernennen, ändern oder entfernen. Der letzte Owner kann weder herabgestuft noch entfernt werden (`409`); die Prüfung läuft unter einer Zeilensperre auf dem Workspace, parallele Änderungen können sie nicht umgehen.
 - **Einladungen:** Der Token (32 zufällige Bytes, base64url) wird nie gespeichert, nur sein SHA-256 (`invitations.token_hash`). Beim Annehmen wird die Einladungszeile mit `SELECT … FOR UPDATE` gesperrt; Nutzungszähler und `CHECK use_count <= max_uses` verhindern Überbuchung. Unbekannter Token: `404`. Abgelaufen, widerrufen oder aufgebraucht: `410`. Bereits Mitglied oder E-Mail-Adresse schon vergeben: `409` (die Einladung wird dann nicht verbraucht).
 - **Repositories:** `url` muss `https://host/pfad`, `ssh://[benutzer@]host[:port]/pfad` oder `git@host:pfad` sein; Zugangsdaten in der URL werden abgelehnt (es werden keine Geheimnisse gespeichert). `alias` muss `^[a-z0-9][a-z0-9-]{0,62}$` entsprechen (wird im Runner als Ordnername verwendet; zusätzlich als `CHECK` in der Datenbank) und ist pro Projekt eindeutig (`409`).
-- **Audit-Log:** `invitation.created`, `invitation.revoked`, `invitation.accepted`, `member.role_changed`, `member.removed`, jeweils in derselben Transaktion wie die Änderung.
+- **Audit-Log:** `invitation.created`, `invitation.revoked`, `invitation.accepted`, `member.role_changed`, `member.removed`, `host.enrolled`, `host.revoked`, `runner.policy_changed`, jeweils in derselben Transaktion wie die Änderung.
+
+## Hosts und Runner
+
+Ein *Host* ist eine Maschine eines Benutzers mit `orca-host` (siehe [apps/host](../host/README.md)), ein *Runner* ein Docker-Container pro Projekt auf einem Host. Alle Schemas stehen in `@orca/protocol` (`host-api.ts` für REST, `host.ts` für das Drahtprotokoll).
+
+| Endpunkt | Zugriff | Beschreibung |
+|---|---|---|
+| `POST /api/workspaces/:id/hosts/registration-tokens` | Mitglied | erzeugt einen einmaligen Token (1 Stunde gültig) und gibt `{ join, expiresAt }` zurück; `join` ist der Befehl `orca-host join <publicUrl>/hosts/join/<token>` und steht **nur in dieser Antwort**. In der Datenbank liegt nur der SHA-256 |
+| `POST /api/hosts/enroll` | öffentlich (Token) | Body `{ registrationToken, name }`; tauscht den Token einmalig gegen `{ hostId, hostToken, workspaceId }` (Host-Token langlebig, nur der Hash wird gespeichert). Unbekannt `404`, benutzt oder abgelaufen `410`. Audit `host.enrolled` |
+| `GET /api/workspaces/:id/hosts` | Mitglied | Hosts mit Status (`online`, `offline`, `paused`), Besitzer, Capabilities, Ressourcen, Limit und aktiven Runnern |
+| `PATCH /api/workspaces/:id/hosts/:hostId` | Besitzer des Hosts | `{ paused?, maxRunners? }` (1 bis 32); der verbundene Host bekommt die neuen Einstellungen sofort. Andere Mitglieder: `403` |
+| `DELETE /api/workspaces/:id/hosts/:hostId` | Besitzer des Hosts | widerruft das Token, stoppt die Runner, trennt die Verbindung (Close-Code 4403). Audit `host.revoked` |
+| `POST /api/workspaces/:id/projects/:projectId/runners` | Mitglied, nur auf eigenem Host | Body `{ hostId }`; legt den Runner (`starting`, Policy `own_only`) an und sendet `startRunner`. `409`, wenn der Host offline, pausiert, nicht verbunden oder ausgelastet ist oder für das Projekt dort schon ein Runner läuft; `403` bei fremdem Host |
+| `GET /api/workspaces/:id/projects/:projectId/runners` | Mitglied | alle Runner des Projekts inkl. Host, Besitzer, Zustand und Policy (aktive zuerst) |
+| `PATCH .../runners/:runnerId` | Besitzer des Runners | `{ policy: "own_only" \| "approval" \| "everyone" }`; Audit `runner.policy_changed` |
+| `POST .../runners/:runnerId/stop` | Besitzer des Runners | setzt den Runner auf `stopped` und sendet `stopRunner` |
+
+Die Policy wird gespeichert und angezeigt; durchgesetzt wird sie erst, wenn es Jobs gibt. Beim Entfernen eines Mitglieds werden dessen Hosts und Runner noch **nicht** automatisch gestoppt (FR-WS-04, offen).
+
+### WebSocket-Protokoll der Hosts (`/api/hosts/connect`)
+
+Der Host verbindet sich **ausgehend** per WebSocket (FR-SRV-08). Der Endpunkt hängt als `ws`-Server (`noServer`) am `upgrade`-Ereignis des Nest-HTTP-Servers, läuft also auf demselben Port wie die API; Caddy reicht WebSockets mit `reverse_proxy` ohne weitere Konfiguration durch. Bewusst kein `@nestjs/platform-ws`/Gateway: Dessen Nachrichtenformat (`{ event, data }`) und die Handler-Dekoratoren liessen sich nicht ohne Type-Assertions an die Zod-Unions anbinden; so wird jede Nachricht direkt mit `HostToServerMessage` bzw. `ServerToHostMessage` geparst. Alle Nachrichten sind JSON-Text mit Diskriminator `type`; ungültige Nachrichten schliessen die Verbindung (4400).
+
+| Richtung | `type` | Inhalt |
+|---|---|---|
+| Host → Server | `hello` | `protocolVersion`, `hostId`, `token`, `version`, `capabilities[{name, version?}]`, `resources{cpus, memoryMb}`, `runners[]` (Zustand der Container auf dem Host); muss die erste Nachricht sein (Timeout 10 s) |
+| Host → Server | `heartbeat` | `runners[]`; alle 15 s |
+| Host → Server | `runnerStatus` | `runnerId`, `state` (`starting`, `running`, `stopped`, `failed`), `error?` |
+| Server → Host | `welcome` | `protocolVersion`, `heartbeatIntervalMs`, `settings{maxRunners, paused}` |
+| Server → Host | `reject` | `code` (`unauthorized`, `revoked`, `incompatible_version`, `protocol_violation`), `reason` (deutsch), danach schliesst der Server (Codes 4401, 4403, 4426, 4400) |
+| Server → Host | `heartbeatAck`, `settings` | Bestätigung bzw. geänderte Einstellungen |
+| Server → Host | `startRunner` | `runnerId`, `projectId`, `repositories[{alias, url, defaultBranch}]` |
+| Server → Host | `stopRunner` | `runnerId` |
+
+- **Version (FR-SRV-13):** Vor allem anderen wird `protocolVersion` geprüft (`HOST_PROTOCOL_VERSION`, aktuell 1); bei Abweichung kommt `reject` mit klarer Begründung, bevor die übrigen Felder geparst werden.
+- **Authentifizierung:** `hostId` plus Token im `hello`; der SHA-256 des Tokens wird zeitkonstant mit `hosts.token_hash` verglichen. Unbekannt oder falsch `unauthorized`, widerrufen `revoked`. Eine neue Verbindung desselben Hosts ersetzt die alte (4409).
+- **Heartbeat und Offline (FR-RUN-06):** Der Host sendet alle 15 s `heartbeat`, der Server aktualisiert `hosts.last_seen_at` und antwortet mit `heartbeatAck`. Eine periodische Prüfung setzt Hosts ohne Heartbeat seit 45 s auf `offline` und ihre aktiven Runner auf `stopped`; ein späterer Heartbeat macht den Host wieder `online`. Alle Werte sind über die `ORCA_HOST_*`-Variablen einstellbar. Das Neu-Einplanen laufender Jobs kommt mit den Jobs.
+- **Abgleich nach `hello`:** Runner, die der Server als `starting` kennt, der Host aber nicht, bekommen `startRunner` erneut; als `running` bekannte, aber fehlende gelten als `stopped`; Container, die der Server nicht (mehr) als aktiv kennt, bekommen `stopRunner`.
+- **HA-Hinweis (FR-SRV-04b):** Die Datenbank ist die Quelle der Wahrheit für Status, Heartbeats und Runner. Die offenen Sockets liegen nur als Transport-Handle in `HostConnections` im Arbeitsspeicher. Mit mehreren Replikas müsste `HostConnections.send` über Postgres LISTEN/NOTIFY an die Replika weiterreichen, die den Socket hält (derzeit nicht umgesetzt); die Offline-Prüfung ist rein datenbankbasiert und idempotent.
 
 ### CSRF-Schutz
 

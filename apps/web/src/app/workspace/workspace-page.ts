@@ -33,7 +33,8 @@ type PageState =
         <h1 data-testid="workspace-name">{{ current.workspace.name }}</h1>
         <p>
           Ihre Rolle: {{ roleLabel(current.workspace.role) }} ·
-          <a [routerLink]="['/w', current.workspace.id, 'members']">Mitglieder und Einladungen</a>
+          <a [routerLink]="['/w', current.workspace.id, 'members']">Mitglieder und Einladungen</a> ·
+          <a [routerLink]="['/w', current.workspace.id, 'hosts']">Hosts</a>
         </p>
 
         <h2>Projekte</h2>

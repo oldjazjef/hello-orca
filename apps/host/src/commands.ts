@@ -1,0 +1,245 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpus, hostname, totalmem } from "node:os";
+import { join } from "node:path";
+import type { HostCapability } from "@orca/protocol";
+import { z } from "zod";
+import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabilityOption } from "./capabilities.js";
+import { type ConnectionState, FatalHostError, HostClient, type StatusUpdate } from "./client.js";
+import { ConfigStore, DEFAULT_RUNNER_IMAGE, type InstanceConfig, stateFileName } from "./config.js";
+import { CliDocker, type DockerAdapter, type DockerCheck } from "./docker.js";
+import { enrollHost, type FetchFn } from "./enroll.js";
+import { CliError, errorText } from "./errors.js";
+import { parseJoinLink } from "./link.js";
+import { loginMounts } from "./mounts.js";
+import { type Logger, RunnerManager } from "./runner-manager.js";
+import { readHostVersion } from "./version.js";
+
+export interface Io {
+  readonly out: (line: string) => void;
+}
+
+export interface CommandContext {
+  readonly store: ConfigStore;
+  readonly docker: DockerAdapter;
+  readonly io: Io;
+  readonly fetch?: FetchFn;
+}
+
+/** Übersetzt ein Docker-Prüfergebnis in eine verständliche Fehlermeldung (FR-HOST-03a). */
+export function dockerProblemMessage(check: Extract<DockerCheck, { ok: false }>): string {
+  switch (check.problem) {
+    case "not_installed":
+      return "Docker wurde nicht gefunden. Orca startet Runner als Docker-Container, daher ist Docker auf jedem Host Voraussetzung. Bitte Docker installieren (https://docs.docker.com/get-docker/) und erneut versuchen.";
+    case "permission_denied":
+      return "Der Zugriff auf Docker wurde verweigert. Bitte den Benutzer zur Gruppe «docker» hinzufügen (sudo usermod -aG docker $USER, danach neu anmelden) oder Docker Desktop verwenden.";
+    case "daemon_unreachable":
+      return `Der Docker-Daemon antwortet nicht. Bitte Docker starten (Docker Desktop öffnen bzw. sudo systemctl start docker) und erneut versuchen.${check.detail === "" ? "" : `\nDetails: ${check.detail}`}`;
+  }
+}
+
+/** `orca-host join <link>`: Voraussetzungen prüfen, beitreten, Konfiguration speichern (FR-SRV-07, FR-HOST-02/03). */
+export async function joinCommand(
+  context: CommandContext,
+  options: { readonly link: string; readonly name: string | undefined; readonly capabilities: readonly string[]; readonly image: string | undefined },
+): Promise<void> {
+  const { io } = context;
+  const link = parseJoinLink(options.link);
+
+  const docker = await context.docker.check();
+  if (!docker.ok) {
+    throw new CliError(dockerProblemMessage(docker));
+  }
+  io.out(`Docker ${docker.version} gefunden.`);
+
+  const custom: HostCapability[] = [];
+  for (const value of options.capabilities) {
+    const capability = parseCapabilityOption(value);
+    if (capability === undefined) {
+      throw new CliError(`Ungültige Capability «${value}». Erlaubt ist name oder name=version, z. B. gpu oder comfyui=1.2 (Kleinbuchstaben, Ziffern, Punkt, Unterstrich, Bindestrich).`);
+    }
+    custom.push(capability);
+  }
+  for (const cli of AUTO_DETECTED_CLIS) {
+    const version = await detectCliVersion(cli);
+    io.out(version === undefined ? `${cli}: nicht gefunden (Capability wird nicht gemeldet).` : `${cli}: Version ${version} erkannt.`);
+  }
+
+  const image = options.image ?? DEFAULT_RUNNER_IMAGE;
+  if (!(await context.docker.imageExists(image))) {
+    io.out(`Hinweis: Das Runner-Image «${image}» ist lokal noch nicht vorhanden. Bitte bauen: docker build -t ${image} images/runner`);
+  }
+
+  const name = options.name ?? hostname();
+  const enrolled = await enrollHost(link, name, context.fetch);
+  const instance: InstanceConfig = {
+    serverUrl: link.serverUrl,
+    hostId: enrolled.hostId,
+    hostToken: enrolled.hostToken,
+    name,
+    workspaceId: enrolled.workspaceId,
+    capabilities: custom,
+    runnerImage: image,
+  };
+  context.store.save(instance);
+  io.out(`Host «${name}» ist ${link.serverUrl} beigetreten. Konfiguration: ${context.store.filePath} (nur für Sie lesbar).`);
+  io.out("Zum Verbinden: orca-host run");
+}
+
+const RuntimeState = z.object({
+  pid: z.number().int(),
+  connection: z.enum(["connecting", "connected", "disconnected", "stopped"]),
+  detail: z.string().nullable(),
+  since: z.string(),
+  runners: z.array(z.object({ runnerId: z.string(), state: z.string() })),
+});
+type RuntimeState = z.infer<typeof RuntimeState>;
+
+const CONNECTION_LABELS: Record<ConnectionState, string> = {
+  connecting: "verbindet …",
+  connected: "verbunden",
+  disconnected: "getrennt, versucht erneut",
+  stopped: "gestoppt",
+};
+
+export function timestampedLogger(out: (line: string) => void, now: () => Date = () => new Date()): Logger {
+  const write = (level: string, message: string): void => {
+    out(`${now().toISOString()} ${level} ${message}`);
+  };
+  return {
+    info: (message) => {
+      write("INFO ", message);
+    },
+    warn: (message) => {
+      write("WARN ", message);
+    },
+    error: (message) => {
+      write("ERROR", message);
+    },
+  };
+}
+
+/** `orca-host run`: verbindet sich und bedient Runner-Aufträge bis SIGINT/SIGTERM (FR-SRV-09). */
+export async function runCommand(context: CommandContext, options: { readonly server: string | undefined }, signal: AbortSignal): Promise<void> {
+  const instance = context.store.select(options.server);
+  const docker = await context.docker.check();
+  if (!docker.ok) {
+    throw new CliError(dockerProblemMessage(docker));
+  }
+  const logger = timestampedLogger(context.io.out);
+  const stateFile = join(context.store.dir, stateFileName(instance.serverUrl));
+  let latest: StatusUpdate = { state: "connecting", detail: undefined, at: new Date() };
+
+  const writeState = (): void => {
+    const state: RuntimeState = {
+      pid: process.pid,
+      connection: latest.state,
+      detail: latest.detail ?? null,
+      since: latest.at.toISOString(),
+      runners: manager.reports().map((report) => ({ runnerId: report.runnerId, state: report.state })),
+    };
+    writeFileSync(stateFile, `${JSON.stringify(state)}\n`, { mode: 0o600 });
+  };
+
+  const clientRef: { current: HostClient | undefined } = { current: undefined };
+  const manager = new RunnerManager({
+    docker: context.docker,
+    image: instance.runnerImage,
+    mounts: () => loginMounts(),
+    user: typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined,
+    logger,
+    onReport: (report) => {
+      clientRef.current?.send({ type: "runnerStatus", ...report });
+      writeState();
+    },
+  });
+  const client = new HostClient({
+    serverUrl: instance.serverUrl,
+    hostId: instance.hostId,
+    hostToken: instance.hostToken,
+    version: readHostVersion(),
+    manager,
+    collectCapabilities: () => collectCapabilities(instance.capabilities),
+    resources: () => ({ cpus: Math.max(1, cpus().length), memoryMb: Math.max(1, Math.round(totalmem() / (1024 * 1024))) }),
+    logger,
+    onStatus: (update) => {
+      const changed = update.state !== latest.state || update.detail !== latest.detail;
+      latest = update;
+      if (changed && update.detail !== undefined) {
+        logger.info(`${CONNECTION_LABELS[update.state]}: ${update.detail}`);
+      }
+      writeState();
+    },
+  });
+
+  clientRef.current = client;
+  await manager.adoptExisting();
+  logger.info(`Host «${instance.name}» verbindet sich mit ${instance.serverUrl} (Image ${instance.runnerImage}).`);
+  const poller = setInterval(() => {
+    manager.poll().catch((error: unknown) => {
+      logger.error(`Runner-Abgleich fehlgeschlagen: ${errorText(error)}`);
+    });
+  }, 5000);
+  try {
+    await client.run(signal);
+  } catch (error) {
+    if (error instanceof FatalHostError) {
+      throw new CliError(`Verbindung endgültig abgewiesen: ${error.message}`);
+    }
+    throw error;
+  } finally {
+    clearInterval(poller);
+    latest = { state: "stopped", detail: "Beendet.", at: new Date() };
+    writeState();
+  }
+  logger.info("Beendet. Laufende Runner-Container bleiben bestehen und werden beim nächsten Start übernommen.");
+}
+
+function readRuntimeState(file: string): RuntimeState | undefined {
+  if (!existsSync(file)) {
+    return undefined;
+  }
+  try {
+    const parsed = RuntimeState.safeParse(JSON.parse(readFileSync(file, "utf8")));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `orca-host status`: beigetretene Instanzen, Verbindungsstand eines laufenden `run` und Docker. */
+export async function statusCommand(context: CommandContext): Promise<void> {
+  const { io } = context;
+  const docker = await context.docker.check();
+  io.out(docker.ok ? `Docker: bereit (Version ${docker.version})` : `Docker: nicht verfügbar. ${dockerProblemMessage(docker)}`);
+  const instances = context.store.instances();
+  if (instances.length === 0) {
+    io.out("Noch keiner Instanz beigetreten. Zuerst: orca-host join <link>");
+    return;
+  }
+  for (const instance of instances) {
+    io.out(`\nInstanz ${instance.serverUrl}`);
+    io.out(`  Host: ${instance.name} (${instance.hostId})`);
+    io.out(`  Runner-Image: ${instance.runnerImage}`);
+    io.out(`  Eigene Capabilities: ${instance.capabilities.length === 0 ? "keine" : instance.capabilities.map((c) => (c.version === undefined ? c.name : `${c.name}=${c.version}`)).join(", ")}`);
+    const state = readRuntimeState(join(context.store.dir, stateFileName(instance.serverUrl)));
+    if (state === undefined || !processAlive(state.pid)) {
+      io.out("  Daemon: läuft nicht (orca-host run)");
+      continue;
+    }
+    io.out(`  Daemon: PID ${String(state.pid)}, ${CONNECTION_LABELS[state.connection]} seit ${state.since}${state.detail === null ? "" : ` (${state.detail})`}`);
+    io.out(`  Runner: ${state.runners.length === 0 ? "keine" : state.runners.map((r) => `${r.runnerId} (${r.state})`).join(", ")}`);
+  }
+}
+
+export function defaultContext(): CommandContext {
+  return { store: new ConfigStore(), docker: new CliDocker(), io: { out: (line) => { console.log(line); } } };
+}

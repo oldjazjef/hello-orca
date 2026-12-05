@@ -2,12 +2,33 @@
   "name": "@orca/host",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "bin": {
     "orca-host": "dist/index.js"
   },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
-    "build": "echo \"TODO\"",
-    "dev": "echo \"TODO\"",
-    "start": "echo \"TODO\""
+    "build": "pnpm --filter @orca/protocol build && tsc -p tsconfig.build.json",
+    "dev": "pnpm --filter @orca/protocol build && tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "start": "node dist/index.js",
+    "typecheck": "pnpm --filter @orca/protocol build && tsc -p tsconfig.json --noEmit",
+    "lint": "pnpm --filter @orca/protocol build && eslint .",
+    "test": "pnpm --filter @orca/protocol build && vitest run"
+  },
+  "dependencies": {
+    "@orca/protocol": "workspace:*",
+    "ws": "^8.23.0",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8.18.2",
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
   }
 }

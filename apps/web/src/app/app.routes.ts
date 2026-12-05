@@ -1,5 +1,6 @@
 import type { Routes } from "@angular/router";
 import { authenticatedGuard, loginGuard, setupGuard } from "./auth/guards";
+import { HostsPage } from "./host/hosts-page";
 import { InvitePage } from "./invite/invite-page";
 import { LoginPage } from "./login/login-page";
 import { SetupPage } from "./setup/setup-page";
@@ -14,6 +15,7 @@ export const routes: Routes = [
   { path: "login", component: LoginPage, title: "Anmelden – Orca", canActivate: [loginGuard] },
   { path: "w/:workspaceId", component: WorkspacePage, title: "Workspace – Orca", canActivate: [authenticatedGuard] },
   { path: "w/:workspaceId/members", component: MembersPage, title: "Mitglieder – Orca", canActivate: [authenticatedGuard] },
+  { path: "w/:workspaceId/hosts", component: HostsPage, title: "Hosts – Orca", canActivate: [authenticatedGuard] },
   { path: "w/:workspaceId/p/:projectId", component: ProjectPage, title: "Projekt – Orca", canActivate: [authenticatedGuard] },
   // Bewusst ohne Guard: Eingeladene sind noch nicht angemeldet. Die Seite fragt die Session selbst über den Server ab.
   { path: "invite/:token", component: InvitePage, title: "Einladung – Orca" },

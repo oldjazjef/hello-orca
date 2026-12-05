@@ -5,8 +5,11 @@ import {
   type AddRepositoryRequestInput,
   type CreateInvitationRequestInput,
   CreateInvitationResponse,
+  CreateRegistrationTokenResponse,
   type CreateProjectRequestInput,
   HealthResponse,
+  Host,
+  HostListResponse,
   Invitation,
   InvitationListResponse,
   InvitationPreview,
@@ -18,8 +21,12 @@ import {
   ProjectDetail,
   ProjectListResponse,
   Repository,
+  Runner,
+  RunnerListResponse,
+  type RunnerPolicy,
   type SetupRequestInput,
   SetupStatus,
+  type UpdateHostRequest,
   UserProfile,
   WorkspaceDetail,
   WorkspaceListResponse,
@@ -152,5 +159,50 @@ export class ApiClient {
     return this.http
       .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/repositories/${repositoryId}`, { body: {} })
       .pipe(map((body) => OkResponse.parse(body)));
+  }
+
+  /** FR-HOST-01: erzeugt einen einmaligen Join-Befehl; er wird nur in dieser Antwort ausgegeben. */
+  createHostRegistrationToken(workspaceId: string): Observable<CreateRegistrationTokenResponse> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/hosts/registration-tokens`, {})
+      .pipe(map((body) => CreateRegistrationTokenResponse.parse(body)));
+  }
+
+  listHosts(workspaceId: string): Observable<HostListResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/hosts`).pipe(map((body) => HostListResponse.parse(body)));
+  }
+
+  updateHost(workspaceId: string, hostId: string, request: UpdateHostRequest): Observable<Host> {
+    return this.http.patch<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}`, request).pipe(map((body) => Host.parse(body)));
+  }
+
+  removeHost(workspaceId: string, hostId: string): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}`, { body: {} })
+      .pipe(map((body) => OkResponse.parse(body)));
+  }
+
+  listRunners(workspaceId: string, projectId: string): Observable<RunnerListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/runners`)
+      .pipe(map((body) => RunnerListResponse.parse(body)));
+  }
+
+  startRunner(workspaceId: string, projectId: string, hostId: string): Observable<Runner> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/runners`, { hostId })
+      .pipe(map((body) => Runner.parse(body)));
+  }
+
+  updateRunnerPolicy(workspaceId: string, projectId: string, runnerId: string, policy: RunnerPolicy): Observable<Runner> {
+    return this.http
+      .patch<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}`, { policy })
+      .pipe(map((body) => Runner.parse(body)));
+  }
+
+  stopRunner(workspaceId: string, projectId: string, runnerId: string): Observable<Runner> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}/stop`, {})
+      .pipe(map((body) => Runner.parse(body)));
   }
 }
