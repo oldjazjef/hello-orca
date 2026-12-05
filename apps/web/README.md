@@ -4,7 +4,12 @@ Angular-Frontend von Orca (Angular 22, Standalone-Komponenten, zoneless mit Sign
 
 ## Stand
 
-Grundgerüst mit App-Shell (Header «Orca»), Startseite und Systemstatus. Der `ApiClient` ruft `GET /api/health` auf und validiert die Antwort zur Laufzeit mit dem Zod-Schema `HealthResponse` aus `@orca/protocol`.
+Setup-Assistent, Anmeldung und Startseite:
+
+- **Routen:** `/setup` (Einrichtung, nur solange offen), `/login`, `/` (Startseite mit Name des Benutzers, Workspaces, Abmelden und «Überall abmelden», Systemstatus). Funktionale Guards in `src/app/auth/guards.ts`: Einrichtung offen -> `/setup`, nicht angemeldet -> `/login`, sonst Startseite. Der `AuthState` fragt dafür `GET /api/setup/status` und `GET /api/auth/me` ab.
+- **401 überall:** `unauthorizedInterceptor` leitet bei abgelaufener oder beendeter Session zu `/login` (ausser bei Login, `/api/auth/me` und Setup, die selbst reagieren).
+- **Setup-Assistent:** vier Schritte (Instanz, Admin-Konto, Adresse bestätigen mit dem aktuellen Origin als Vorgabe, erster Workspace) als typisierte Reactive Forms. Die Validierung nutzt über `zodValidator` direkt die Schemas aus `@orca/protocol` und ist damit identisch zum Server.
+- **ApiClient:** parst jede Antwort mit dem Zod-Schema aus `@orca/protocol`. Verändernde Anfragen senden immer einen JSON-Body. Cookies gehen same-origin automatisch mit.
 
 ## Befehle
 

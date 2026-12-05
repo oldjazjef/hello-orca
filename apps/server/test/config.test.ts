@@ -15,6 +15,7 @@ describe("parseConfig", () => {
       publicUrl: "localhost",
       tlsMode: "auto",
       adminEmail: undefined,
+      loginRateLimit: 10,
     });
   });
 

@@ -15,5 +15,7 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     testTimeout: 20_000,
+    // Die e2e-Tests teilen sich eine Datenbank und leeren sie zwischen den Tests.
+    fileParallelism: false,
   },
 });
