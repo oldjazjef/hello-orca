@@ -1,6 +1,6 @@
 import { boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AuditAction, type AuditTarget } from "@orca/protocol";
+import { AuditAction, type AuditTarget, type HostCapability, type HostResources, HostStatus, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -9,6 +9,10 @@ export const workspaceRoleEnum = pgEnum("workspace_role", ["owner", "admin", "me
 export const invitationRoleEnum = pgEnum("invitation_role", ["member", "admin"]);
 
 /** Werte kommen aus `AuditAction` in `@orca/protocol`, damit Protokoll und Datenbank nicht auseinanderlaufen. */
+export const hostStatusEnum = pgEnum("host_status", HostStatus.enum);
+export const runnerPolicyEnum = pgEnum("runner_policy", RunnerPolicy.enum);
+export const runnerStateEnum = pgEnum("runner_state", RunnerState.enum);
+
 export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
@@ -180,3 +184,90 @@ export const auditLog = pgTable(
 );
 
 export type AuditLogEntry = typeof auditLog.$inferSelect;
+
+/**
+ * Maschinen der Benutzer mit `orca-host` (FR-HOST-01..06). Die Datenbank ist die Quelle der Wahrheit für den Status;
+ * die offenen WebSockets im Arbeitsspeicher sind nur Transportobjekte (FR-SRV-04b).
+ */
+export const hosts = pgTable(
+  "hosts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** SHA-256 (hex) des Host-Tokens; das Token selbst wird nie gespeichert. */
+    tokenHash: text("token_hash").notNull(),
+    status: hostStatusEnum("status").notNull().default("offline"),
+    capabilities: jsonb("capabilities").$type<HostCapability[]>().notNull().default([]),
+    resources: jsonb("resources").$type<HostResources>(),
+    version: text("version"),
+    maxRunners: integer("max_runners").notNull().default(2),
+    lastSeenAt: timestamptz("last_seen_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    revokedAt: timestamptz("revoked_at"),
+  },
+  (table) => [
+    uniqueIndex("hosts_token_hash_unique").on(table.tokenHash),
+    index("hosts_workspace_id_idx").on(table.workspaceId),
+    index("hosts_owner_user_id_idx").on(table.ownerUserId),
+    check("hosts_max_runners_positive", sql`${table.maxRunners} >= 1`),
+  ],
+);
+
+export type Host = typeof hosts.$inferSelect;
+
+/** Einmalige Tokens, mit denen `orca-host join` einen Host anlegt (FR-HOST-01/02). */
+export const hostRegistrationTokens = pgTable(
+  "host_registration_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** SHA-256 (hex) des Tokens im Join-Link. */
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamptz("expires_at")
+      .notNull()
+      .default(sql`now() + interval '1 hour'`),
+    usedAt: timestamptz("used_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("host_registration_tokens_token_hash_unique").on(table.tokenHash)],
+);
+
+export type HostRegistrationToken = typeof hostRegistrationTokens.$inferSelect;
+
+/** Ein Runner ist ein Docker-Container pro Projekt auf einem Host (FR-RUN-01/02). */
+export const runners = pgTable(
+  "runners",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    hostId: uuid("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    policy: runnerPolicyEnum("policy").notNull().default("own_only"),
+    state: runnerStateEnum("state").notNull().default("starting"),
+    /** Fehlermeldung des Hosts bei `failed`. */
+    error: text("error"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    stoppedAt: timestamptz("stopped_at"),
+    lastHeartbeatAt: timestamptz("last_heartbeat_at"),
+  },
+  (table) => [index("runners_project_id_idx").on(table.projectId), index("runners_host_id_idx").on(table.hostId)],
+);
+
+export type Runner = typeof runners.$inferSelect;

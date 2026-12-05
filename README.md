@@ -2,7 +2,7 @@
 
 Orca ist eine selbst gehostete Web-App, in der Menschen und KI-Agenten (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten, einzeln oder in Teams.
 
-> **Status:** Der Server (`apps/server`) läuft als NestJS-Grundgerüst mit typisierter Konfiguration, PostgreSQL-Anbindung (Drizzle, automatische Migrationen), Health-Endpoint, lokalen Konten (Argon2id, Cookie-Sessions) und dem Setup-Assistenten für die Ersteinrichtung. Dazu kommen Workspaces mit Rollen (Owner, Admin, Member), Einladungslinks als einziger Registrierungsweg, Projekte mit Git-Repositories und ein Audit-Log für administrative Aktionen. Das Web-Frontend (`apps/web`, Angular) bietet Setup, Anmeldung, Workspace-Wechsler, Mitglieder- und Einladungsverwaltung, Projekte mit Repositories und die Einladungsseite und wird vom Server ausgeliefert. Host, Runner, Chat und Jobs sowie Mobile sind noch leer. Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
+> **Status:** Der Server (`apps/server`) läuft als NestJS-Grundgerüst mit typisierter Konfiguration, PostgreSQL-Anbindung (Drizzle, automatische Migrationen), Health-Endpoint, lokalen Konten (Argon2id, Cookie-Sessions) und dem Setup-Assistenten für die Ersteinrichtung. Dazu kommen Workspaces mit Rollen (Owner, Admin, Member), Einladungslinks als einziger Registrierungsweg, Projekte mit Git-Repositories und ein Audit-Log für administrative Aktionen. Das Web-Frontend (`apps/web`, Angular) bietet Setup, Anmeldung, Workspace-Wechsler, Mitglieder- und Einladungsverwaltung, Projekte mit Repositories und die Einladungsseite und wird vom Server ausgeliefert. Der Host-Daemon (`apps/host`) tritt per `orca-host join <link>` bei, verbindet sich ausgehend per WebSocket und startet pro Projekt Runner als Docker-Container (Capability `claude`, Repositories werden geklont, CLI-Logins read-only gemountet); das Web zeigt Hosts und Runner mit Policy. Chat und Jobs sowie Mobile sind noch leer. Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
 
 ## Konzept
 
@@ -120,7 +120,7 @@ cp .env.example .env     # Werte anpassen (öffentliche URL, Postgres-Zugang, Ad
 docker compose up -d     # startet server, postgres und caddy
 ```
 
-Danach führt ein Setup-Assistent im Browser durch die Einrichtung. Weitere Maschinen treten über einen Einladungslink mit `orca-host join <link>` bei.
+Danach führt ein Setup-Assistent im Browser durch die Einrichtung. Mitglieder laden weitere Benutzer per Einladungslink ein; eigene Maschinen verbinden sie unter «Hosts» im Workspace mit `orca-host join <link>` (siehe [apps/host](apps/host/README.md)).
 
 Entwicklung:
 

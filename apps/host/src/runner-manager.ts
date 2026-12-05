@@ -1,0 +1,196 @@
+import { isValidGitUrl, type RunnerReport, type StartRunnerMessage } from "@orca/protocol";
+import { type BindMount, type ContainerInfo, type ContainerSpec, type DockerAdapter, LABEL_MANAGED, LABEL_PROJECT_ID, LABEL_RUNNER_ID } from "./docker.js";
+import { errorText } from "./errors.js";
+
+export const CONTAINER_PREFIX = "orca-runner-";
+/** Datei, die der Entrypoint des Runner-Images anlegt, sobald alle Repositories geklont sind. */
+export const READY_FILE = "/tmp/orca-ready";
+
+export interface Logger {
+  info(message: string): void;
+  warn(message: string): void;
+  error(message: string): void;
+}
+
+export interface RunnerManagerOptions {
+  readonly docker: DockerAdapter;
+  readonly image: string;
+  readonly mounts: () => readonly BindMount[];
+  /** `uid:gid` des Host-Benutzers (nicht unter Windows). */
+  readonly user: string | undefined;
+  readonly logger: Logger;
+  /** Wird bei jeder Zustandsänderung eines Runners aufgerufen (z. B. um `runnerStatus` zu senden). */
+  readonly onReport: (report: RunnerReport) => void;
+  /** Anfangswert für das Limit, bis der Server per `welcome` das echte Limit mitteilt. */
+  readonly maxRunners?: number;
+}
+
+interface Tracked {
+  state: RunnerReport["state"];
+  error: string | undefined;
+}
+
+export function containerName(runnerId: string): string {
+  return `${CONTAINER_PREFIX}${runnerId}`;
+}
+
+/**
+ * Startet und überwacht die Runner-Container dieses Hosts (FR-RUN-02/03). Hält den Zustand pro Runner und meldet
+ * nur Änderungen. Das Limit gleichzeitiger Runner (FR-HOST-05) wird hier lokal durchgesetzt, unabhängig vom Server.
+ */
+export class RunnerManager {
+  private readonly runners = new Map<string, Tracked>();
+  private maxRunners: number;
+  private paused = false;
+
+  constructor(private readonly options: RunnerManagerOptions) {
+    this.maxRunners = options.maxRunners ?? 1;
+  }
+
+  applySettings(settings: { readonly maxRunners: number; readonly paused: boolean }): void {
+    this.maxRunners = settings.maxRunners;
+    this.paused = settings.paused;
+  }
+
+  /** Aktueller Zustand aller bekannten Runner (für `hello` und Heartbeats). */
+  reports(): RunnerReport[] {
+    return [...this.runners].map(([runnerId, tracked]) => toReport(runnerId, tracked));
+  }
+
+  /** Entfernt beendete Runner aus dem Gedächtnis, sobald der Server sie per Heartbeat-Bestätigung kennt. */
+  pruneTerminal(): void {
+    for (const [runnerId, tracked] of [...this.runners]) {
+      if (!isActive(tracked.state)) {
+        this.runners.delete(runnerId);
+      }
+    }
+  }
+
+  activeCount(): number {
+    return [...this.runners.values()].filter((tracked) => isActive(tracked.state)).length;
+  }
+
+  /** Übernimmt Container, die schon laufen (Neustart des Daemons), damit sie weiter überwacht werden. */
+  async adoptExisting(): Promise<void> {
+    for (const container of await this.options.docker.listManaged()) {
+      if (container.status === "running" || container.status === "created" || container.status === "restarting") {
+        this.runners.set(container.runnerId, { state: stateOf(container), error: undefined });
+      } else {
+        await this.options.docker.stopAndRemove(container.name);
+      }
+    }
+  }
+
+  async handleStart(message: StartRunnerMessage): Promise<void> {
+    const existing = this.runners.get(message.runnerId);
+    if (existing !== undefined && isActive(existing.state)) {
+      this.options.onReport(toReport(message.runnerId, existing)); // doppelt zugestellt (z. B. nach Reconnect): idempotent
+      return;
+    }
+    if (this.paused) {
+      this.fail(message.runnerId, "Der Host ist pausiert.");
+      return;
+    }
+    if (this.activeCount() >= this.maxRunners) {
+      this.fail(message.runnerId, `Das lokale Limit von ${String(this.maxRunners)} gleichzeitigen Runnern ist erreicht.`);
+      return;
+    }
+    // Dieselbe Prüfung wie der Server: nur https, ssh oder git@host:pfad, nie etwas, das git als Option oder Transport deutet.
+    const unsafe = message.repositories.find((repository) => !isValidGitUrl(repository.url));
+    if (unsafe !== undefined) {
+      this.fail(message.runnerId, `Ungültige Repository-URL für «${unsafe.alias}».`);
+      return;
+    }
+    this.set(message.runnerId, { state: "starting", error: undefined });
+    try {
+      if (!(await this.options.docker.imageExists(this.options.image))) {
+        throw new Error(`Das Docker-Image «${this.options.image}» existiert nicht. Bitte bauen: docker build -t ${this.options.image} images/runner`);
+      }
+      await this.options.docker.start(this.specFor(message));
+      this.options.logger.info(`Runner ${message.runnerId} gestartet (${containerName(message.runnerId)}).`);
+    } catch (error) {
+      this.fail(message.runnerId, errorText(error));
+    }
+  }
+
+  /** Stoppt und entfernt den Container; meldet `stopped`, auch wenn er nicht (mehr) existierte. */
+  async handleStop(runnerId: string): Promise<void> {
+    try {
+      await this.options.docker.stopAndRemove(containerName(runnerId));
+    } catch (error) {
+      this.options.logger.error(`Runner ${runnerId} konnte nicht gestoppt werden: ${errorText(error)}`);
+      this.fail(runnerId, errorText(error));
+      return;
+    }
+    this.set(runnerId, { state: "stopped", error: undefined });
+    this.options.logger.info(`Runner ${runnerId} gestoppt.`);
+  }
+
+  /** Gleicht den Zustand mit Docker ab: `starting` -> `running` (Healthcheck), beendete Container -> `stopped`/`failed`. */
+  async poll(): Promise<void> {
+    for (const [runnerId, tracked] of [...this.runners]) {
+      if (!isActive(tracked.state)) {
+        continue;
+      }
+      const container = await this.options.docker.inspect(containerName(runnerId));
+      if (container === undefined) {
+        this.set(runnerId, { state: "stopped", error: undefined });
+      } else if (container.status === "running") {
+        const next = stateOf(container);
+        if (next !== tracked.state) {
+          this.set(runnerId, { state: next, error: undefined });
+        }
+      } else {
+        await this.finish(runnerId, container);
+      }
+    }
+  }
+
+  private async finish(runnerId: string, container: ContainerInfo): Promise<void> {
+    if (container.exitCode === 0) {
+      this.set(runnerId, { state: "stopped", error: undefined });
+      return;
+    }
+    const logs = await this.options.docker.logsTail(container.name, 15).catch(() => "");
+    this.fail(runnerId, `Der Container ist mit Code ${String(container.exitCode)} beendet.${logs === "" ? "" : `\n${logs}`}`);
+  }
+
+  private specFor(message: StartRunnerMessage): ContainerSpec {
+    return {
+      name: containerName(message.runnerId),
+      image: this.options.image,
+      labels: { [LABEL_MANAGED]: "true", [LABEL_RUNNER_ID]: message.runnerId, [LABEL_PROJECT_ID]: message.projectId },
+      env: {
+        ORCA_RUNNER_ID: message.runnerId,
+        ORCA_PROJECT_ID: message.projectId,
+        ORCA_REPOSITORIES: JSON.stringify(message.repositories),
+        HOME: "/home/runner",
+      },
+      mounts: this.options.mounts(),
+      user: this.options.user,
+      healthCommand: `test -f ${READY_FILE}`,
+    };
+  }
+
+  private fail(runnerId: string, error: string): void {
+    this.options.logger.warn(`Runner ${runnerId}: ${error}`);
+    this.set(runnerId, { state: "failed", error: error.slice(0, 2000) });
+  }
+
+  private set(runnerId: string, next: Tracked): void {
+    this.runners.set(runnerId, next);
+    this.options.onReport(toReport(runnerId, next));
+  }
+}
+
+function isActive(state: RunnerReport["state"]): boolean {
+  return state === "starting" || state === "running";
+}
+
+function stateOf(container: ContainerInfo): RunnerReport["state"] {
+  return container.status === "running" && container.health === "healthy" ? "running" : "starting";
+}
+
+function toReport(runnerId: string, tracked: Tracked): RunnerReport {
+  return tracked.error === undefined ? { runnerId, state: tracked.state } : { runnerId, state: tracked.state, error: tracked.error };
+}

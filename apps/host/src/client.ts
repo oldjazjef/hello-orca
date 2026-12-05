@@ -1,0 +1,261 @@
+import {
+  DEFAULT_HEARTBEAT_INTERVAL_MS,
+  type HelloMessage,
+  HOST_CONNECT_PATH,
+  HOST_PROTOCOL_VERSION,
+  type HostCapability,
+  type HostResources,
+  type HostToServerMessage,
+  parseWireMessage,
+  ServerToHostMessage,
+} from "@orca/protocol";
+import { WebSocket } from "ws";
+import { errorText } from "./errors.js";
+import type { Logger, RunnerManager } from "./runner-manager.js";
+
+export type ConnectionState = "connecting" | "connected" | "disconnected" | "stopped";
+
+export interface StatusUpdate {
+  readonly state: ConnectionState;
+  readonly detail: string | undefined;
+  readonly at: Date;
+}
+
+export interface BackoffOptions {
+  readonly initialMs: number;
+  readonly maxMs: number;
+  readonly factor: number;
+  /** Anteil Zufall (0–1) auf die Wartezeit, damit nicht alle Hosts gleichzeitig verbinden. */
+  readonly jitter: number;
+}
+
+export const DEFAULT_BACKOFF: BackoffOptions = { initialMs: 1000, maxMs: 60_000, factor: 2, jitter: 0.2 };
+
+/** Wartezeit vor dem Versuch Nr. `attempt` (ab 0): exponentiell, gedeckelt, mit Jitter. `random` liefert 0–1. */
+export function backoffDelay(attempt: number, options: BackoffOptions, random: () => number = Math.random): number {
+  const base = Math.min(options.maxMs, options.initialMs * options.factor ** attempt);
+  const spread = base * options.jitter;
+  return Math.round(Math.min(options.maxMs, Math.max(0, base - spread + random() * 2 * spread)));
+}
+
+export interface HostClientOptions {
+  readonly serverUrl: string;
+  readonly hostId: string;
+  readonly hostToken: string;
+  readonly version: string;
+  readonly manager: RunnerManager;
+  readonly collectCapabilities: () => Promise<HostCapability[]>;
+  readonly resources: () => HostResources;
+  readonly logger: Logger;
+  readonly onStatus: (update: StatusUpdate) => void;
+  readonly backoff?: BackoffOptions;
+  /** Wie lange auf `welcome` gewartet wird. */
+  readonly welcomeTimeoutMs?: number;
+}
+
+/** `reject`-Gründe, bei denen ein erneuter Verbindungsversuch nichts ändert; der Daemon endet mit einer Meldung. */
+const FATAL_REJECTIONS: ReadonlySet<string> = new Set(["unauthorized", "revoked", "incompatible_version"]);
+
+interface SessionOutcome {
+  reason: string;
+  welcomed: boolean;
+  fatal: string | undefined;
+}
+
+export class FatalHostError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FatalHostError";
+  }
+}
+
+/** URL des WebSocket-Endpunkts zu einer Server-URL (http -> ws, https -> wss). */
+export function connectUrl(serverUrl: string): string {
+  const url = new URL(HOST_CONNECT_PATH, serverUrl);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  return url.toString();
+}
+
+/**
+ * Hält die ausgehende Verbindung zum Server (FR-SRV-08/09): verbindet, authentifiziert per `hello`, sendet Heartbeats,
+ * reicht `startRunner`/`stopRunner` an den `RunnerManager` und verbindet bei Abbruch mit exponentiellem Backoff neu.
+ * Jede empfangene Nachricht wird mit `ServerToHostMessage` geparst.
+ */
+export class HostClient {
+  private socket: WebSocket | undefined;
+  private connected = false;
+  private readonly backoff: BackoffOptions;
+
+  constructor(private readonly options: HostClientOptions) {
+    this.backoff = options.backoff ?? DEFAULT_BACKOFF;
+  }
+
+  /** Läuft bis `signal` abbricht oder die Verbindung endgültig abgewiesen wird (dann `FatalHostError`). */
+  async run(signal: AbortSignal): Promise<void> {
+    let attempt = 0;
+    while (!isAborted(signal)) {
+      this.status("connecting", undefined);
+      const outcome = await this.session(signal);
+      if (isAborted(signal)) {
+        break;
+      }
+      if (outcome.fatal !== undefined) {
+        this.status("stopped", outcome.fatal);
+        throw new FatalHostError(outcome.fatal);
+      }
+      attempt = outcome.welcomed ? 0 : attempt;
+      const delay = backoffDelay(attempt, this.backoff);
+      attempt += 1;
+      this.status("disconnected", `${outcome.reason} Neuer Versuch in ${String(Math.ceil(delay / 1000))} s.`);
+      await sleep(delay, signal);
+    }
+    this.status("stopped", "Beendet.");
+  }
+
+  /** Sendet eine Nachricht, wenn verbunden; sonst verfällt sie (der nächste `hello` enthält den vollen Zustand). */
+  send(message: HostToServerMessage): void {
+    if (this.connected && this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(message));
+    }
+  }
+
+  private session(signal: AbortSignal): Promise<SessionOutcome> {
+    return new Promise((resolve) => {
+      const ws = new WebSocket(connectUrl(this.options.serverUrl), { handshakeTimeout: 15_000 });
+      this.socket = ws;
+      // Ein veränderliches Ergebnisobjekt: die Event-Handler unten füllen es, `close` liefert es ab.
+      const outcome: SessionOutcome = { reason: "Verbindung getrennt.", welcomed: false, fatal: undefined };
+      let heartbeat: NodeJS.Timeout | undefined;
+      let watchdog: NodeJS.Timeout | undefined;
+      let welcomeTimer: NodeJS.Timeout | undefined;
+      let lastMessageAt = Date.now();
+      let queue: Promise<void> = Promise.resolve();
+
+      const cleanup = (): void => {
+        clearInterval(heartbeat);
+        clearInterval(watchdog);
+        clearTimeout(welcomeTimer);
+        signal.removeEventListener("abort", onAbort);
+      };
+      const onAbort = (): void => {
+        ws.close(1000, "Host wird beendet.");
+      };
+      signal.addEventListener("abort", onAbort);
+
+      ws.on("open", () => {
+        this.sendHello(ws).catch((error: unknown) => {
+          outcome.reason = `hello fehlgeschlagen: ${errorText(error)}`;
+          ws.close();
+        });
+        welcomeTimer = setTimeout(() => {
+          outcome.reason = "Der Server hat nicht mit welcome geantwortet.";
+          ws.terminate();
+        }, this.options.welcomeTimeoutMs ?? 10_000);
+      });
+
+      ws.on("message", (data) => {
+        lastMessageAt = Date.now();
+        const message = parseWireMessage(ServerToHostMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
+        if (message === undefined) {
+          this.options.logger.warn("Ungültige Nachricht vom Server ignoriert.");
+          return;
+        }
+        switch (message.type) {
+          case "welcome": {
+            clearTimeout(welcomeTimer);
+            outcome.welcomed = true;
+            this.connected = true;
+            this.options.manager.applySettings(message.settings);
+            this.status("connected", `Verbunden (Heartbeat alle ${String(Math.round(message.heartbeatIntervalMs / 1000))} s).`);
+            const interval = Math.max(100, message.heartbeatIntervalMs || DEFAULT_HEARTBEAT_INTERVAL_MS);
+            heartbeat = setInterval(() => {
+              this.send({ type: "heartbeat", runners: this.options.manager.reports() });
+            }, interval);
+            // Der Server antwortet auf jeden Heartbeat; bleibt das drei Intervalle aus, gilt die Verbindung als tot.
+            watchdog = setInterval(() => {
+              if (Date.now() - lastMessageAt > interval * 3) {
+                outcome.reason = "Der Server antwortet nicht mehr.";
+                ws.terminate();
+              }
+            }, interval);
+            break;
+          }
+          case "reject":
+            outcome.reason = message.reason;
+            if (FATAL_REJECTIONS.has(message.code)) {
+              outcome.fatal = message.reason;
+            }
+            break;
+          case "heartbeatAck":
+            this.options.manager.pruneTerminal();
+            break;
+          case "settings":
+            this.options.manager.applySettings(message);
+            break;
+          case "startRunner":
+            queue = queue.then(() => this.options.manager.handleStart(message)).catch(this.logFailure("startRunner"));
+            break;
+          case "stopRunner":
+            queue = queue.then(() => this.options.manager.handleStop(message.runnerId)).catch(this.logFailure("stopRunner"));
+            break;
+        }
+      });
+
+      ws.on("error", (error) => {
+        outcome.reason = `Verbindungsfehler: ${error.message}`;
+      });
+
+      ws.on("close", (code, closeReason) => {
+        cleanup();
+        this.connected = false;
+        this.socket = undefined;
+        const text = closeReason.toString("utf8");
+        if (outcome.fatal === undefined && text !== "" && outcome.reason === "Verbindung getrennt.") {
+          outcome.reason = `Verbindung getrennt (${String(code)}: ${text}).`;
+        }
+        resolve(outcome);
+      });
+    });
+  }
+
+  private async sendHello(ws: WebSocket): Promise<void> {
+    const hello: HelloMessage = {
+      type: "hello",
+      protocolVersion: HOST_PROTOCOL_VERSION,
+      hostId: this.options.hostId,
+      token: this.options.hostToken,
+      version: this.options.version,
+      capabilities: await this.options.collectCapabilities(),
+      resources: this.options.resources(),
+      runners: this.options.manager.reports(),
+    };
+    ws.send(JSON.stringify(hello));
+  }
+
+  private logFailure(what: string): (error: unknown) => void {
+    return (error) => {
+      this.options.logger.error(`${what} fehlgeschlagen: ${errorText(error)}`);
+    };
+  }
+
+  private status(state: ConnectionState, detail: string | undefined): void {
+    this.options.onStatus({ state, detail, at: new Date() });
+  }
+}
+
+/** `signal.aborted` als Funktion, damit TypeScript den Wert nach `await` nicht als unveränderlich annimmt. */
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done);
+  });
+}

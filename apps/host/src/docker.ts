@@ -1,0 +1,167 @@
+import { z } from "zod";
+import { CommandNotFoundError, type CommandRunner, runCommand } from "./exec.js";
+
+/** Label, an dem `orca-host` seine Runner-Container erkennt. */
+export const LABEL_MANAGED = "orca.managed";
+export const LABEL_RUNNER_ID = "orca.runner-id";
+export const LABEL_PROJECT_ID = "orca.project-id";
+
+export interface BindMount {
+  readonly hostPath: string;
+  readonly containerPath: string;
+  readonly readOnly: boolean;
+}
+
+export interface ContainerSpec {
+  readonly name: string;
+  readonly image: string;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly env: Readonly<Record<string, string>>;
+  readonly mounts: readonly BindMount[];
+  /** `uid:gid`, damit gemountete Logins auch mit restriktiven Rechten lesbar sind; `undefined` unter Windows. */
+  readonly user: string | undefined;
+  /** Shell-Befehl, der erfolgreich endet, sobald der Runner bereit ist (Repositories geklont). */
+  readonly healthCommand: string;
+}
+
+export type DockerCheck =
+  | { readonly ok: true; readonly version: string }
+  | { readonly ok: false; readonly problem: "not_installed" | "permission_denied" | "daemon_unreachable"; readonly detail: string };
+
+export interface ContainerInfo {
+  readonly name: string;
+  readonly runnerId: string;
+  /** Docker-Zustand: `running`, `exited`, `created`, … */
+  readonly status: string;
+  /** Ergebnis des Healthchecks (`healthy`, `starting`, `unhealthy`) oder `none`. */
+  readonly health: string;
+  readonly exitCode: number;
+}
+
+/** Schmale Schnittstelle zu Docker; die Produktivimplementierung ruft das `docker`-CLI auf, Tests nutzen ein Fake. */
+export interface DockerAdapter {
+  check(): Promise<DockerCheck>;
+  imageExists(image: string): Promise<boolean>;
+  start(spec: ContainerSpec): Promise<void>;
+  inspect(name: string): Promise<ContainerInfo | undefined>;
+  /** Alle von `orca-host` angelegten Container (auch beendete). */
+  listManaged(): Promise<readonly ContainerInfo[]>;
+  /** Stoppt und entfernt den Container; ein nicht vorhandener Container ist kein Fehler. */
+  stopAndRemove(name: string): Promise<void>;
+  logsTail(name: string, lines: number): Promise<string>;
+}
+
+const InspectOutput = z.object({
+  Name: z.string(),
+  Config: z.object({ Labels: z.record(z.string(), z.string()).nullable() }),
+  State: z.object({
+    Status: z.string(),
+    ExitCode: z.number(),
+    Health: z.object({ Status: z.string() }).optional(),
+  }),
+});
+
+/**
+ * `DockerAdapter` über das `docker`-CLI (`child_process.execFile`, ohne Shell).
+ *
+ * Bewusst kein `dockerode`: Das CLI ist auf jedem Host ohnehin vorhanden (Voraussetzung FR-HOST-03a), respektiert
+ * `DOCKER_HOST`, Docker-Kontexte und Rootless-Setups wie der Benutzer sie eingerichtet hat, und braucht weder
+ * zusätzliche Abhängigkeiten noch Typ-Definitionen. Die Ausgaben werden mit Zod geparst, es gibt keine Type-Assertions.
+ */
+export class CliDocker implements DockerAdapter {
+  constructor(private readonly run: CommandRunner = runCommand) {}
+
+  async check(): Promise<DockerCheck> {
+    try {
+      const result = await this.run("docker", ["version", "--format", "{{.Server.Version}}"], { timeoutMs: 15_000 });
+      if (result.exitCode === 0) {
+        return { ok: true, version: result.stdout.trim() };
+      }
+      const detail = result.stderr.trim();
+      return { ok: false, problem: /permission denied/i.test(detail) ? "permission_denied" : "daemon_unreachable", detail };
+    } catch (error) {
+      if (error instanceof CommandNotFoundError) {
+        return { ok: false, problem: "not_installed", detail: error.message };
+      }
+      throw error;
+    }
+  }
+
+  async imageExists(image: string): Promise<boolean> {
+    const result = await this.run("docker", ["image", "inspect", "--format", "{{.Id}}", image]);
+    return result.exitCode === 0;
+  }
+
+  async start(spec: ContainerSpec): Promise<void> {
+    const args = ["run", "--detach", "--init", "--name", spec.name];
+    if (spec.user !== undefined) {
+      args.push("--user", spec.user);
+    }
+    for (const [key, value] of Object.entries(spec.labels)) {
+      args.push("--label", `${key}=${value}`);
+    }
+    for (const [key, value] of Object.entries(spec.env)) {
+      args.push("--env", `${key}=${value}`);
+    }
+    for (const mount of spec.mounts) {
+      args.push("--volume", `${mount.hostPath}:${mount.containerPath}${mount.readOnly ? ":ro" : ""}`);
+    }
+    args.push("--health-cmd", spec.healthCommand, "--health-interval", "2s", "--health-retries", "3", spec.image);
+    const result = await this.run("docker", args);
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || `docker run endete mit Code ${String(result.exitCode)}`);
+    }
+  }
+
+  async inspect(name: string): Promise<ContainerInfo | undefined> {
+    const result = await this.run("docker", ["inspect", "--format", "{{json .}}", name]);
+    if (result.exitCode !== 0) {
+      return undefined;
+    }
+    return parseInspect(result.stdout);
+  }
+
+  async listManaged(): Promise<readonly ContainerInfo[]> {
+    const result = await this.run("docker", ["ps", "--all", "--filter", `label=${LABEL_MANAGED}=true`, "--format", "{{.Names}}"]);
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || "docker ps fehlgeschlagen");
+    }
+    const infos: ContainerInfo[] = [];
+    for (const name of result.stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "")) {
+      const info = await this.inspect(name);
+      if (info !== undefined) {
+        infos.push(info);
+      }
+    }
+    return infos;
+  }
+
+  async stopAndRemove(name: string): Promise<void> {
+    await this.run("docker", ["stop", "--time", "5", name]);
+    await this.run("docker", ["rm", "--force", name]);
+  }
+
+  async logsTail(name: string, lines: number): Promise<string> {
+    const result = await this.run("docker", ["logs", "--tail", String(lines), name]);
+    return `${result.stdout}${result.stderr}`.trim();
+  }
+}
+
+/** Parst die Ausgabe von `docker inspect --format '{{json .}}'`; `undefined`, wenn es kein Runner-Container ist. */
+export function parseInspect(stdout: string): ContainerInfo | undefined {
+  const parsed = InspectOutput.safeParse(JSON.parse(stdout));
+  if (!parsed.success) {
+    return undefined;
+  }
+  const runnerId = parsed.data.Config.Labels?.[LABEL_RUNNER_ID];
+  if (runnerId === undefined) {
+    return undefined;
+  }
+  return {
+    name: parsed.data.Name.replace(/^\//, ""),
+    runnerId,
+    status: parsed.data.State.Status,
+    health: parsed.data.State.Health?.Status ?? "none",
+    exitCode: parsed.data.State.ExitCode,
+  };
+}

@@ -1,5 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS } from "@orca/protocol";
 import { z } from "zod";
 
 /** Paketwurzel des Servers (`apps/server`, im Docker-Image `/app`), unabhängig von `src/` oder `dist/`. */
@@ -7,6 +8,9 @@ const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Lokaler Standard: Ausgabe des Angular-Builds von `apps/web`. */
 const defaultWebDistDir = resolve(serverRoot, "../web/dist/web/browser");
+
+/** Intervall in Millisekunden; die Untergrenze erlaubt schnelle Tests, die Vorgaben stehen in `@orca/protocol`. */
+const intervalMs = (fallback: number) => z.coerce.number().int().min(50).default(fallback);
 
 const envSchema = z
   .object({
@@ -18,6 +22,9 @@ const envSchema = z
     ORCA_ADMIN_EMAIL: z.email().optional(),
     WEB_DIST_DIR: z.string().min(1).default(defaultWebDistDir),
     ORCA_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
+    ORCA_HOST_HEARTBEAT_INTERVAL_MS: intervalMs(DEFAULT_HEARTBEAT_INTERVAL_MS),
+    ORCA_HOST_OFFLINE_TIMEOUT_MS: intervalMs(DEFAULT_HOST_OFFLINE_TIMEOUT_MS),
+    ORCA_HOST_SWEEP_INTERVAL_MS: intervalMs(5_000),
   })
   .transform((env) => ({
     nodeEnv: env.NODE_ENV,
@@ -28,6 +35,9 @@ const envSchema = z
     adminEmail: env.ORCA_ADMIN_EMAIL,
     webDistDir: resolve(env.WEB_DIST_DIR),
     loginRateLimit: env.ORCA_LOGIN_RATE_LIMIT,
+    hostHeartbeatIntervalMs: env.ORCA_HOST_HEARTBEAT_INTERVAL_MS,
+    hostOfflineTimeoutMs: env.ORCA_HOST_OFFLINE_TIMEOUT_MS,
+    hostSweepIntervalMs: env.ORCA_HOST_SWEEP_INTERVAL_MS,
   }));
 
 /** Validierte, unveränderliche Konfiguration der Instanz. */

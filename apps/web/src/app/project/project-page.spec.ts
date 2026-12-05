@@ -26,7 +26,7 @@ const repository = {
   createdAt: "2026-12-05T10:01:00.000Z",
 };
 
-describe("ProjectPage (Repository-Formular)", () => {
+describe("ProjectPage (Repository-Formular und Runner)", () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
   let page: ProjectPage;
@@ -40,6 +40,10 @@ describe("ProjectPage (Repository-Formular)", () => {
     page = await harness.navigateByUrl(`/w/${WORKSPACE_ID}/p/${PROJECT_ID}`, ProjectPage);
     http.expectOne(PROJECT_URL).flush(project);
     harness.detectChanges();
+    // Der Runner-Abschnitt lädt Hosts und Runner des Projekts.
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [] });
+    http.expectOne(`${PROJECT_URL}/runners`).flush({ runners: [] });
+    harness.detectChanges();
   });
 
   afterEach(() => {
@@ -50,6 +54,11 @@ describe("ProjectPage (Repository-Formular)", () => {
     const element: unknown = harness.routeNativeElement;
     return element instanceof HTMLElement ? element.querySelector<HTMLElement>(selector) : null;
   }
+
+  it("zeigt den Runner-Abschnitt mit Hinweis, solange kein Host verfügbar ist", () => {
+    expect(query("orca-runner-section")?.textContent).toContain("noch kein Runner");
+    expect(query("[data-testid=no-host]")).not.toBeNull();
+  });
 
   it("füllt den Default-Branch mit «main» vor und verlangt Alias und URL", () => {
     expect(page.form.controls.defaultBranch.value).toBe("main");
