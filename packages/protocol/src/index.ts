@@ -1,2 +1,4 @@
 // Gemeinsame Zod-Schemas für Server ↔ Host ↔ Runner.
+export * from "./auth.js";
 export * from "./health.js";
+export * from "./setup.js";

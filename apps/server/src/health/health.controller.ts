@@ -1,8 +1,10 @@
 import { Controller, Get } from "@nestjs/common";
 import { HealthCheck, HealthCheckService } from "@nestjs/terminus";
 import { HealthResponse } from "@orca/protocol";
+import { Public } from "../auth/public.decorator.js";
 import { DatabaseHealthIndicator } from "./database.health.js";
 
+@Public()
 @Controller("health")
 export class HealthController {
   constructor(

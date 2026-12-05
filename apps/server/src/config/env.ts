@@ -17,6 +17,7 @@ const envSchema = z
     ORCA_TLS_MODE: z.enum(["auto", "internal", "off"]).default("auto"),
     ORCA_ADMIN_EMAIL: z.email().optional(),
     WEB_DIST_DIR: z.string().min(1).default(defaultWebDistDir),
+    ORCA_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
   })
   .transform((env) => ({
     nodeEnv: env.NODE_ENV,
@@ -26,6 +27,7 @@ const envSchema = z
     tlsMode: env.ORCA_TLS_MODE,
     adminEmail: env.ORCA_ADMIN_EMAIL,
     webDistDir: resolve(env.WEB_DIST_DIR),
+    loginRateLimit: env.ORCA_LOGIN_RATE_LIMIT,
   }));
 
 /** Validierte, unveränderliche Konfiguration der Instanz. */
