@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, viewChild } from "@angular/core";
-import { type ChangeSet, type Job, type JobRepository, isActiveJobStatus } from "@orca/protocol";
+import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from "@angular/core";
+import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
+import { type ChangeSet, type Job, type JobRepository, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
 import { ChangeSetView } from "./change-set";
 import { ChatComposer } from "./chat-composer";
 import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
-import { canRetryJob, JOB_STATUS_LABELS } from "./job-labels";
+import { canRetargetJob, canRetryJob, JOB_STATUS_LABELS } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 
 /**
@@ -14,7 +15,7 @@ import { JobOutputView } from "./job-output-view";
  */
 @Component({
   selector: "orca-thread-panel",
-  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView],
+  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="thread" aria-labelledby="thread-heading" data-testid="thread-panel">
@@ -51,6 +52,16 @@ import { JobOutputView } from "./job-output-view";
         }
         @if (retryable(job)) {
           <button type="button" (click)="store.retryJob(job)" data-testid="retry-job">Erneut versuchen</button>
+        }
+        @if (retargetable(job)) {
+          <form class="retarget" [formGroup]="retargetForm" (ngSubmit)="retarget(job)" data-testid="retarget-form">
+            <label for="retarget-target">Einem anderen Team oder Agent zuweisen (Handle, ohne @)</label>
+            <input id="retarget-target" formControlName="target" autocomplete="off" data-testid="retarget-target" />
+            <button type="submit" data-testid="retarget-job">Zuweisen</button>
+            @if (retargetError(); as message) {
+              <p class="field-error" role="alert" data-testid="retarget-error">{{ message }}</p>
+            }
+          </form>
         }
         <orca-change-set
           [repositories]="changeSet()"
@@ -136,6 +147,9 @@ export class ThreadPanel {
   private readonly composer = viewChild.required(ChatComposer);
 
   protected readonly job = computed<Job | undefined>(() => this.store.openJob());
+  private readonly fb = inject(NonNullableFormBuilder);
+  protected readonly retargetForm = this.fb.group({ target: "" });
+  protected readonly retargetError = signal<string | null>(null);
   /** Der Change Set gehört nur dann zum offenen Job, wenn das geladene Detail zu ihm passt. */
   protected readonly changeSet = computed<readonly JobRepository[]>(() => {
     const detail = this.store.openJobDetail();
@@ -174,6 +188,22 @@ export class ThreadPanel {
   /** Erneut versuchen nur für fehlgeschlagene und abgebrochene Jobs (FR-JOB-10). */
   protected retryable(job: Job): boolean {
     return canRetryJob(job);
+  }
+
+  /** Umverteilen (FR-KOOR-04) für wartende Jobs; ob der Benutzer es darf, entscheidet der Server. */
+  protected retargetable(job: Job): boolean {
+    return canRetargetJob(job);
+  }
+
+  protected retarget(job: Job): void {
+    const parsed = RetargetJobRequest.safeParse({ target: this.retargetForm.getRawValue().target });
+    if (!parsed.success) {
+      this.retargetError.set(parsed.error.issues[0]?.message ?? "Ungültiges Handle.");
+      return;
+    }
+    this.retargetError.set(null);
+    this.store.retargetJob(job, parsed.data.target);
+    this.retargetForm.reset({ target: "" });
   }
 
   /** Abbrechen ist nur für laufende Jobs sinnvoll; ob der Benutzer es darf, entscheidet der Server. */

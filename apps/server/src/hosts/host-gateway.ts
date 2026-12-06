@@ -26,6 +26,7 @@ import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { JobsService } from "../jobs/jobs.service.js";
+import { CoordinatorToolsService } from "../plans/coordinator-tools.service.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { UpgradeRouter } from "../realtime/upgrade-router.js";
 import { HostConnections } from "./host-connections.js";
@@ -66,6 +67,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
     private readonly agents: AgentToolsService,
+    private readonly coordinatorTools: CoordinatorToolsService,
     private readonly changeSets: ChangeSetsService,
   ) {}
 
@@ -255,7 +257,11 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         return;
       case "agentRequest": {
         // Antwort sofort, außer bei einer offenen Frage: die kommt, sobald ein Mensch geantwortet hat (`hostAgentResponse`).
-        const response = await this.agents.handle(state.hostId, message);
+        // Koordinator-Werkzeuge (FR-MCP-04, FR-KOOR-03) laufen über ihren eigenen Dienst; die übrigen über `AgentToolsService`.
+        const response =
+          message.call.tool === "request_job" || message.call.tool === "propose_plan"
+            ? await this.coordinatorTools.handle(state.hostId, message)
+            : await this.agents.handle(state.hostId, message);
         if (response !== undefined) {
           this.connections.send(state.hostId, response);
         }

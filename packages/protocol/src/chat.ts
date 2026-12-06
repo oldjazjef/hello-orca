@@ -47,6 +47,8 @@ export const ChatMessage = z.object({
   jobId: z.uuid().nullable(),
   /** Gesetzt, wenn die Nachricht eine Frage eines Agents ist (`ask_human`); sonst `null`. */
   question: ChatQuestion.nullable(),
+  /** Gesetzt, wenn die Nachricht den Plan eines Koordinators zeigt (FR-KOOR-03); sonst `null`. */
+  planId: z.uuid().nullable(),
   createdAt: IsoTimestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

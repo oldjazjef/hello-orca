@@ -4,21 +4,26 @@ import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
+import { createCoordinator } from "../plans/coordinator.js";
 import { projectRepositories, type Project as ProjectRow, type ProjectRepository, projects } from "../db/schema.js";
 
 @Injectable()
 export class ProjectsService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
+  /** Legt das Projekt mit seinem Koordinator an (FR-KOOR-01) in einer Transaktion. */
   async create(workspaceId: string, userId: string, request: CreateProjectRequest): Promise<Project> {
-    const [row] = await this.db
-      .insert(projects)
-      .values({ workspaceId, name: request.name, description: request.description, createdBy: userId })
-      .returning();
-    if (row === undefined) {
-      throw new Error("Projekt nicht angelegt.");
-    }
-    return toProject(row);
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(projects)
+        .values({ workspaceId, name: request.name, description: request.description, createdBy: userId })
+        .returning();
+      if (row === undefined) {
+        throw new Error("Projekt nicht angelegt.");
+      }
+      await createCoordinator(tx, workspaceId, row.id);
+      return toProject(row);
+    });
   }
 
   /** Aktive (nicht archivierte) Projekte, neueste zuerst. */

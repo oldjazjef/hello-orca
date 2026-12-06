@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ChatMessage, MESSAGE_MAX_LENGTH } from "./chat.js";
+import { ProposePlanInput, ProposePlanResult, RequestJobInput, RequestJobResult } from "./plan-tools.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
 // Runner-MCP (FR-MCP-01..05): Die Orca-Werkzeuge, die Claude im Runner aufruft. Der MCP-Server im Container spricht
@@ -7,8 +8,11 @@ import { HANDLE_PATTERN } from "./workspaces.js";
 // `agentRequest` an den Server weiter und liefert dessen `agentResponse` zurück. Der Host ordnet jede Anfrage dem Job zu,
 // dessen Socket sie kam: Der Container kann nie für einen anderen Job sprechen.
 
-/** Werkzeuge, die der Runner-MCP-Server bereitstellt. `request_job`, `report_artifact` folgen später (FR-MCP-04/06). */
-export const AgentToolName = z.enum(["post_message", "ask_human", "read_messages"]);
+/**
+ * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan` ist dem Koordinator vorbehalten (FR-KOOR-03); andere
+ * Agents bekommen dafür einen Fehler. `report_artifact` folgt später (FR-MCP-06).
+ */
+export const AgentToolName = z.enum(["post_message", "ask_human", "read_messages", "request_job", "propose_plan"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
 
 /** Höchstzahl Nachrichten je `read_messages`-Aufruf. */
@@ -53,6 +57,8 @@ export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("post_message"), input: PostMessageInput }),
   z.object({ tool: z.literal("ask_human"), input: AskHumanInput }),
   z.object({ tool: z.literal("read_messages"), input: ReadMessagesInput }),
+  z.object({ tool: z.literal("request_job"), input: RequestJobInput }),
+  z.object({ tool: z.literal("propose_plan"), input: ProposePlanInput }),
 ]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 
@@ -79,7 +85,7 @@ export const ReadMessagesResult = z.object({
 });
 export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 
-export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, AskHumanResult, ReadMessagesResult]);
+export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 /** Antwort auf einen Werkzeugaufruf: Erfolg mit Ergebnis oder Fehler mit deutscher Meldung für Claude. */

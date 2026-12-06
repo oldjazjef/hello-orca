@@ -3,6 +3,11 @@ import { inject, Injectable } from "@angular/core";
 import {
   AcceptInvitationResponse,
   ChangeSet,
+  CoordinatorSettings,
+  type EditPlanRequest,
+  Plan,
+  type RetargetJobRequest,
+  type UpdateCoordinatorSettingsRequest,
   type UpdateMergeSettingsRequestInput,
   MergeSettings,
   type AddRepositoryRequestInput,
@@ -371,6 +376,41 @@ export class ApiClient {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/change-set/conflict-job`, {})
       .pipe(map((body) => Job.parse(body)));
+  }
+
+  /** Ein Plan des Koordinators mit dem Stand seiner Teilaufgaben (FR-KOOR-03/05). */
+  getPlan(workspaceId: string, projectId: string, planId: string): Observable<Plan> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}`).pipe(map((body) => Plan.parse(body)));
+  }
+
+  /** Freigabe eines Plans (FR-KOOR-03); der Server legt die Jobs mit ihren Abhängigkeiten an. */
+  approvePlan(workspaceId: string, projectId: string, planId: string): Observable<Plan> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}/approve`, {}).pipe(map((body) => Plan.parse(body)));
+  }
+
+  /** Ablehnen eines Plans; er wird nicht ausgeführt. */
+  rejectPlan(workspaceId: string, projectId: string, planId: string): Observable<Plan> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}/reject`, {}).pipe(map((body) => Plan.parse(body)));
+  }
+
+  /** Bearbeiten eines Plans vor der Freigabe (FR-KOOR-04): die verbleibenden Teilaufgaben komplett. */
+  editPlan(workspaceId: string, projectId: string, planId: string, request: EditPlanRequest): Observable<Plan> {
+    return this.http.put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}/tasks`, request).pipe(map((body) => Plan.parse(body)));
+  }
+
+  getCoordinatorSettings(workspaceId: string, projectId: string): Observable<CoordinatorSettings> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/coordinator`).pipe(map((body) => CoordinatorSettings.parse(body)));
+  }
+
+  updateCoordinatorSettings(workspaceId: string, projectId: string, request: UpdateCoordinatorSettingsRequest): Observable<CoordinatorSettings> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/coordinator`, request)
+      .pipe(map((body) => CoordinatorSettings.parse(body)));
+  }
+
+  /** Einem anderen Team bzw. Agent zuweisen (FR-KOOR-04); nur wartende Jobs. */
+  retargetJob(workspaceId: string, projectId: string, jobId: string, request: RetargetJobRequest): Observable<Job> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retarget`, request).pipe(map((body) => Job.parse(body)));
   }
 
   getMergeSettings(workspaceId: string, projectId: string): Observable<MergeSettings> {

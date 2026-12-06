@@ -64,9 +64,12 @@ describe.skipIf(databaseUrl === undefined)("Projekt-Chat (mit Postgres)", () => 
     await registerMember(server, owner, workspaceId, "member", "mia@example.com");
     const res = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/mention-candidates`, { cookie: owner });
     const { candidates } = MentionCandidateListResponse.parse(res.body);
+    // Der Koordinator jedes Projekts (FR-KOOR-01) ist mit Agent und Team dabei.
     expect(candidates.map((candidate) => [candidate.kind, candidate.handle])).toEqual([
       ["agent", "code-reviewer"],
+      ["agent", "koordinator"],
       ["team", "code"],
+      ["team", "koordinator"],
       ["user", "ada-admin"],
       ["user", "mia"],
     ]);

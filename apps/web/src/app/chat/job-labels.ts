@@ -15,6 +15,11 @@ export function jobChipText(job: Pick<Job, "number" | "status">): string {
   return `#${String(job.number)} · ${JOB_STATUS_LABELS[job.status]}`;
 }
 
+/** Umverteilen (FR-KOOR-04) ist nur für wartende Jobs möglich; Koordinator-Läufe nicht. */
+export function canRetargetJob(job: Pick<Job, "status" | "coordinator">): boolean {
+  return job.status === "queued" && !job.coordinator;
+}
+
 export function canCancelJob(job: Pick<Job, "status">): boolean {
   return isActiveJobStatus(job.status);
 }

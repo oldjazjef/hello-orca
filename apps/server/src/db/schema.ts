@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -26,6 +26,8 @@ export const changeSetStatusEnum = pgEnum("change_set_status", ChangeSetStatus.e
 export const pullRequestStateEnum = pgEnum("pull_request_state", PullRequestState.enum);
 /** Merge-Methode eines Projekts (FR-MERGE-03); Werte aus `MergeMethod`. */
 export const mergeMethodEnum = pgEnum("merge_method", MergeMethod.enum);
+/** Zustand eines Koordinator-Plans (FR-KOOR-03); Werte aus `PlanStatus`. */
+export const planStatusEnum = pgEnum("plan_status", PlanStatus.enum);
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -164,6 +166,8 @@ export const projects = pgTable(
     mergeMethod: mergeMethodEnum("merge_method").notNull().default("squash"),
     /** Mitglieder dürfen Change Sets ihrer eigenen Jobs freigeben und mergen (Standard: nein, FR-MERGE-03). */
     membersMayMerge: boolean("members_may_merge").notNull().default(false),
+    /** Freigabe von Koordinator-Plänen durch einen Menschen (FR-KOOR-03); Standard: erforderlich. */
+    planApprovalRequired: boolean("plan_approval_required").notNull().default(true),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
 );
@@ -398,9 +402,12 @@ export const projectAgents = pgTable(
     permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     position: integer("position").notNull().default(0),
+    /** Der Koordinator des Projekts (FR-KOOR-01): genau einer je Projekt, nicht löschbar, Rechte fest. */
+    coordinator: boolean("coordinator").notNull().default(false),
   },
   (table) => [
     uniqueIndex("project_agents_project_handle_unique").on(table.projectId, table.handle),
+    uniqueIndex("project_agents_project_coordinator_unique").on(table.projectId).where(sql`${table.coordinator}`),
     index("project_agents_team_id_idx").on(table.teamId),
     check("project_agents_handle_format", sql`${table.handle} ~ ${HANDLE_SQL}`),
   ],
@@ -487,6 +494,12 @@ export const jobs = pgTable(
     retryOfJobId: uuid("retry_of_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
     /** Konfliktjob (FR-MERGE-05): der Host checkt den bestehenden Remote-Branch aus statt ihn neu anzulegen. */
     existingBranch: boolean("existing_branch").notNull().default(false),
+    /** Koordinator-Job (FR-KOOR-02): er liefert einen Plan statt Code, s. `propose_plan`. */
+    coordinator: boolean("coordinator").notNull().default(false),
+    /** Der Job, der diesen Auftrag per `request_job` gestellt hat (FR-MCP-04); `null` bei Aufträgen von Menschen. */
+    requestedByJobId: uuid("requested_by_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /** Tiefe der Kette von `request_job`-Aufträgen (0 = von einem Menschen); höchstens 3 (FR-MCP-04). */
+    requestDepth: integer("request_depth").notNull().default(0),
   },
   (table) => [
     uniqueIndex("jobs_project_number_unique").on(table.projectId, table.number),
@@ -621,3 +634,75 @@ export const agentQuestions = pgTable(
 );
 
 export type AgentQuestionRow = typeof agentQuestions.$inferSelect;
+
+/**
+ * Abhängigkeiten zwischen Jobs (FR-JOB-12): der Job `job_id` startet erst, wenn `depends_on_job_id` erfolgreich war.
+ * Zyklen verhindert die Anlage (Pläne und `request_job` erzeugen nur Vorwärtskanten).
+ */
+export const jobDependencies = pgTable(
+  "job_dependencies",
+  {
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    dependsOnJobId: uuid("depends_on_job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ name: "job_dependencies_pk", columns: [table.jobId, table.dependsOnJobId] }),
+    index("job_dependencies_depends_on_idx").on(table.dependsOnJobId),
+    check("job_dependencies_not_self", sql`${table.jobId} <> ${table.dependsOnJobId}`),
+  ],
+);
+
+/** Ein Koordinator-Plan (FR-KOOR-03): Vorschlag im Thread des Koordinator-Jobs, Freigabe, Ausführung und Ergebnis. */
+export const plans = pgTable(
+  "plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    coordinatorJobId: uuid("coordinator_job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    /** Die Nachricht, die den Plan im Thread zeigt. */
+    messageId: uuid("message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
+    status: planStatusEnum("status").notNull().default("proposed"),
+    summary: text("summary").notNull(),
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+    approvedAt: timestamptz("approved_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("plans_coordinator_job_unique").on(table.coordinatorJobId),
+    uniqueIndex("plans_message_unique").on(table.messageId),
+    index("plans_project_status_idx").on(table.projectId, table.status),
+  ],
+);
+
+export type PlanRow = typeof plans.$inferSelect;
+
+/** Teilaufgabe eines Plans; `job_id` ist gesetzt, sobald der Plan freigegeben und der Job angelegt ist. */
+export const planTasks = pgTable(
+  "plan_tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => plans.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    /** Handle des Teams bzw. Agents, wie vorgeschlagen (wird bei der Freigabe aufgelöst). */
+    target: text("target").notNull(),
+    instruction: text("instruction").notNull(),
+    repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
+    /** Schlüssel der Vorgänger-Teilaufgaben. */
+    dependsOn: jsonb("depends_on").$type<string[]>().notNull().default([]),
+    position: integer("position").notNull().default(0),
+    jobId: uuid("job_id").references(() => jobs.id, { onDelete: "set null" }),
+  },
+  (table) => [uniqueIndex("plan_tasks_plan_key_unique").on(table.planId, table.key), index("plan_tasks_job_idx").on(table.jobId)],
+);
+
+export type PlanTaskRow = typeof planTasks.$inferSelect;

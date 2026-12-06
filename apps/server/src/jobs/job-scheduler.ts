@@ -5,7 +5,7 @@ import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { hosts, type JobRow, jobs, runners, users } from "../db/schema.js";
+import { hosts, type JobRow, jobDependencies, jobs, runners, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { hostHasCapability, policyAllows, reasonFor, type SchedulingRunner } from "./scheduling.js";
 
@@ -74,6 +74,14 @@ export class JobScheduler {
     if (queued.length === 0) {
       return { scanned: 0, assignments: [], notices: [] };
     }
+    // Abhängigkeiten (FR-JOB-12): Ein Job wartet, bis alle Vorgänger erfolgreich sind; ein fehlgeschlagener Vorgänger
+    // hält ihn dauerhaft in der Queue, bis der Vorgänger neu gestartet oder der Job umverteilt wird.
+    const blockers = await tx
+      .select({ jobId: jobDependencies.jobId, number: jobs.number, status: jobs.status })
+      .from(jobDependencies)
+      .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
+      .where(inArray(jobDependencies.jobId, queued.map((job) => job.id)))
+      .orderBy(asc(jobs.number));
     const candidates = await tx
       .select({
         runner: runners,
@@ -117,6 +125,18 @@ export class JobScheduler {
     const assignments: Assignment[] = [];
     const notices: { job: JobRow; body: string }[] = [];
     for (const job of queued) {
+      const waitingFor = blockers.filter((blocker) => blocker.jobId === job.id && blocker.status !== "succeeded");
+      const firstWaiting = waitingFor[0];
+      if (firstWaiting !== undefined) {
+        const failedWaiting = waitingFor.find((blocker) => blocker.status === "failed" || blocker.status === "cancelled");
+        const reason =
+          failedWaiting === undefined ? `Wartet auf #${String(firstWaiting.number)}` : `Wartet auf #${String(failedWaiting.number)} (fehlgeschlagen)`;
+        if (job.queueReason !== reason) {
+          await tx.update(jobs).set({ queueReason: reason }).where(eq(jobs.id, job.id));
+          notices.push({ job, body: `Job #${String(job.number)}: ${reason}.` });
+        }
+        continue;
+      }
       const capable = available.filter((runner) => hostHasCapability(runner, job.capability));
       const allowed = capable.filter((runner) => policyAllows(runner, job.createdByUserId));
       const target = allowed.find((runner) => (load.get(runner.id) ?? 0) < capacity);

@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
 import type { ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
+import { PlanCard } from "./plan-card";
 import { jobChipText } from "./job-labels";
 
 /** Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Agents sind klar erkennbar. */
 @Component({
   selector: "orca-chat-message",
+  imports: [PlanCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
@@ -25,6 +27,9 @@ import { jobChipText } from "./job-labels";
         <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
       }
       <p class="body">{{ message().body }}</p>
+      @if (message().planId; as planId) {
+        <orca-plan-card [planId]="planId" />
+      }
       @if (question(); as question) {
         <p class="question-status" [attr.data-status]="question.status" data-testid="question-status">
           {{ questionStatusLabel(question.status) }}

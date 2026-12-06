@@ -1,0 +1,426 @@
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, type ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, ProjectTeamListResponse } from "@orca/protocol";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { connectHost, enrollHost, type EnrolledHost, TestHostSocket } from "./host-client.js";
+import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
+import { agentBody, createProject, createTemplate, instantiate, listMessages, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
+
+process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
+
+const MIGRATION_FILE = new URL("../drizzle/0009_coordinator_plans.sql", import.meta.url);
+
+/** Eine Teilaufgabe für Pläne in den Tests. */
+function task(key: string, target: string, dependsOn: string[] = [], instruction = `Auftrag ${key}`) {
+  return { key, target, instruction, repositories: [], dependsOn };
+}
+
+describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten und request_job (mit Postgres)", () => {
+  let server: TestServer;
+  let owner: string;
+  let workspaceId: string;
+  let projectId: string;
+  let host: EnrolledHost;
+  let socket: TestHostSocket;
+  const sockets: TestHostSocket[] = [];
+
+  beforeAll(async () => {
+    server = await startServer();
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
+
+  beforeEach(async () => {
+    for (const open of sockets.splice(0)) {
+      open.close();
+    }
+    await server.truncate();
+    ({ cookie: owner, workspaceId } = await setupAdmin(server));
+    projectId = await createProject(server, owner, workspaceId);
+    await instantiate(server, owner, workspaceId, projectId, (await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }))).id);
+    await instantiate(server, owner, workspaceId, projectId, (await createTemplate(server, owner, workspaceId, teamBody({ name: "Grafik", handle: "grafik", agents: [agentBody("grafiker")] }))).id);
+    host = await enrollHost(server, owner, workspaceId, "Laptop");
+    socket = await connectHost(server, host);
+    sockets.push(socket);
+    await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
+  });
+
+  const base = () => `/api/workspaces/${workspaceId}/projects/${projectId}`;
+
+  async function jobsList(): Promise<Job[]> {
+    const res = await server.request("GET", `${base()}/jobs`, { cookie: owner });
+    expect(res.status).toBe(200);
+    return JobListResponse.parse(res.body).jobs;
+  }
+
+  async function jobOf(jobId: string): Promise<Job> {
+    const res = await server.request("GET", `${base()}/jobs/${jobId}`, { cookie: owner });
+    expect(res.status).toBe(200);
+    return Job.parse(res.body);
+  }
+
+  /** Wartet, bis der Host den Job zugewiesen bekommt, und liefert die Zuweisung. */
+  async function assignedTo(jobId: string, target: TestHostSocket = socket): Promise<AssignJobMessage> {
+    const isAssign = (message: unknown): message is AssignJobMessage =>
+      typeof message === "object" && message !== null && "type" in message && message.type === "assignJob" && "jobId" in message && message.jobId === jobId;
+    await expect.poll(() => target.messages.some(isAssign), { timeout: 3000 }).toBe(true);
+    const found = target.messages.find(isAssign);
+    if (found === undefined) {
+      throw new Error("unerreichbar");
+    }
+    return found;
+  }
+
+  /** Startet einen Job wie der Host: zugewiesen, dann laufend. */
+  async function runJob(jobId: string): Promise<void> {
+    await assignedTo(jobId);
+    socket.send({ type: "jobStatus", jobId, status: "running" });
+    await expect.poll(async () => (await jobOf(jobId)).status, { timeout: 2000 }).toBe("running");
+  }
+
+  async function finishJob(jobId: string, status: "succeeded" | "failed", error?: string): Promise<void> {
+    socket.send(status === "succeeded" ? { type: "jobResult", jobId, status, repositories: [], summary: "Fertig." } : { type: "jobResult", jobId, status, repositories: [], error: error ?? "Fehler" });
+    await expect.poll(async () => (await jobOf(jobId)).status, { timeout: 2000 }).toBe(status);
+  }
+
+  function callTool(jobId: string, call: AgentToolCall): string {
+    const requestId = randomUUID();
+    const message: AgentRequestMessage = { type: "agentRequest", jobId, requestId, call };
+    socket.send(message);
+    return requestId;
+  }
+
+  async function outcomeOf(requestId: string): Promise<AgentOutcome> {
+    const isResponse = (message: unknown): message is AgentResponseMessage =>
+      typeof message === "object" && message !== null && "type" in message && message.type === "agentResponse" && "requestId" in message && message.requestId === requestId;
+    await expect.poll(() => socket.messages.some(isResponse), { timeout: 3000 }).toBe(true);
+    const found = socket.messages.find(isResponse);
+    if (found === undefined) {
+      throw new Error("unerreichbar");
+    }
+    return found.outcome;
+  }
+
+  async function planOf(planId: string, cookie = owner): Promise<Plan> {
+    const res = await server.request("GET", `${base()}/plans/${planId}`, { cookie });
+    expect(res.status).toBe(200);
+    return Plan.parse(res.body);
+  }
+
+  async function threadOf(threadId: string): Promise<ChatMessage[]> {
+    const res = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/messages?threadId=${threadId}`, { cookie: owner });
+    expect(res.status).toBe(200);
+    return ChatMessageListResponse.parse(res.body).messages;
+  }
+
+  /** `@koordinator` im Hauptkanal; der Koordinator-Job läuft und schlägt den Plan vor. Liefert Plan, Job und Nachricht. */
+  async function proposeViaCoordinator(tasks: ReturnType<typeof task>[], summary = "Das Menü bauen"): Promise<{ planId: string; jobId: string; threadId: string }> {
+    const message = await postMessage(server, owner, workspaceId, projectId, "@koordinator Baue ein Menü");
+    const jobId = String(message.jobId);
+    await runJob(jobId);
+    const requestId = callTool(jobId, { tool: "propose_plan", input: { summary, tasks } });
+    const outcome = await outcomeOf(requestId);
+    if (!outcome.ok || outcome.result.tool !== "propose_plan") {
+      throw new Error(`Plan abgelehnt: ${outcome.ok ? "falsches Ergebnis" : outcome.error}`);
+    }
+    return { planId: outcome.result.planId, jobId, threadId: message.id };
+  }
+
+  async function setApprovalRequired(required: boolean): Promise<void> {
+    const res = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: required, prompt: "Koordinator-Prompt" }, cookie: owner });
+    expect(res.status).toBe(200);
+  }
+
+  describe("Koordinator pro Projekt (FR-KOOR-01)", () => {
+    it("legt beim Anlegen des Projekts ein Koordinator-Team mit Agent an", async () => {
+      const teams = ProjectTeamListResponse.parse((await server.request("GET", `${base()}/teams`, { cookie: owner })).body).teams;
+      const coordinator = teams.flatMap((team) => team.agents).find((agent) => agent.handle === "koordinator");
+      expect(coordinator).toMatchObject({ capability: "claude", permissions: { mode: "read_only", allowedCommands: [] } });
+      const settings = CoordinatorSettings.parse((await server.request("GET", `${base()}/coordinator`, { cookie: owner })).body);
+      expect(settings).toMatchObject({ planApprovalRequired: true, handle: "koordinator" });
+      expect(settings.prompt).toContain("propose_plan");
+    });
+
+    it("ergänzt den Koordinator für bestehende Projekte mit dem Datenschritt der Migration", async () => {
+      await server.sql`DELETE FROM project_teams WHERE project_id = ${projectId} AND handle = 'koordinator'`;
+      const before = await server.sql`SELECT count(*)::int AS count FROM project_agents WHERE project_id = ${projectId} AND coordinator`;
+      expect(before[0]?.["count"]).toBe(0);
+      const migration = readFileSync(MIGRATION_FILE, "utf8");
+      const step = migration.slice(migration.indexOf("WITH targets AS ("));
+      await server.sql.unsafe(step);
+      const after = await server.sql`SELECT handle, capability, permission_mode FROM project_agents WHERE project_id = ${projectId} AND coordinator`;
+      expect(after).toHaveLength(1);
+      expect(after[0]).toMatchObject({ handle: "koordinator", capability: "claude", permission_mode: "read_only" });
+    });
+
+    it("schützt das Koordinator-Team vor Löschen und Ändern über die Teams-Verwaltung", async () => {
+      const teams = ProjectTeamListResponse.parse((await server.request("GET", `${base()}/teams`, { cookie: owner })).body).teams;
+      const coordinatorTeam = teams.find((team) => team.handle === "koordinator");
+      expect(coordinatorTeam).toBeDefined();
+      const id = coordinatorTeam?.id ?? "";
+      expect((await server.request("DELETE", `${base()}/teams/${id}`, { body: {}, cookie: owner })).status).toBe(409);
+      expect((await server.request("PUT", `${base()}/teams/${id}`, { body: teamBody({ handle: "koordinator", agents: [] }), cookie: owner })).status).toBe(409);
+    });
+
+    it("ändert die Koordinator-Einstellungen nur für Owner und Admins", async () => {
+      const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      const denied = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: false, prompt: "x" }, cookie: mia.cookie });
+      expect(denied.status).toBe(403);
+      const allowed = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: false, prompt: "Neuer Prompt" }, cookie: owner });
+      expect(CoordinatorSettings.parse(allowed.body)).toMatchObject({ planApprovalRequired: false, prompt: "Neuer Prompt" });
+    });
+  });
+
+  describe("@koordinator und propose_plan (FR-KOOR-02/03)", () => {
+    it("legt bei @koordinator einen Koordinator-Job an, dessen Prompt die Teams und das Werkzeug nennt", async () => {
+      const message = await postMessage(server, owner, workspaceId, projectId, "@koordinator Baue ein Menü");
+      const jobId = String(message.jobId);
+      const assigned = await assignedTo(jobId);
+      expect(assigned.prompt.team).toContain("@code-reviewer");
+      expect(assigned.prompt.team).toContain("@grafiker");
+      expect(assigned.prompt.team).toContain("@grafik");
+      expect(assigned.prompt.team).toContain("propose_plan");
+      expect(assigned.prompt.instruction).toBe("@koordinator Baue ein Menü");
+      expect(assigned.permissions.mode).toBe("read_only");
+      const job = (await jobsList()).find((row) => row.id === jobId);
+      expect(job).toMatchObject({ agentHandle: "koordinator", createdByName: "Ada Admin" });
+    });
+
+    it("lehnt propose_plan von einem gewöhnlichen Agent ab", async () => {
+      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
+      const jobId = String(message.jobId);
+      await runJob(jobId);
+      const requestId = callTool(jobId, { tool: "propose_plan", input: { summary: "x", tasks: [task("a", "code")] } });
+      expect(await outcomeOf(requestId)).toEqual({ ok: false, error: "Nur der Koordinator kann einen Plan vorschlagen." });
+    });
+
+    it("zeigt den Plan im Thread des Koordinators und wartet auf Freigabe; Freigabe legt die Jobs mit Abhängigkeiten an", async () => {
+      const { planId, jobId, threadId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const plan = await planOf(planId);
+      expect(plan).toMatchObject({ status: "proposed", canApprove: true, canEdit: true, requestedByName: "Ada Admin" });
+      expect(plan.tasks.every((row) => row.jobId === null)).toBe(true);
+      const thread = await threadOf(threadId);
+      expect(thread.some((message) => message.planId === planId)).toBe(true);
+      expect(await jobsList()).toHaveLength(1);
+
+      const res = await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
+      expect(res.status).toBe(200);
+      const approved = Plan.parse(res.body);
+      expect(approved).toMatchObject({ status: "executing", approvedByName: "Ada Admin" });
+      const sprite = approved.tasks.find((row) => row.key === "sprite");
+      const code = approved.tasks.find((row) => row.key === "code");
+      expect(sprite?.jobId).toBeTruthy();
+      expect(code?.jobId).toBeTruthy();
+
+      // Der Sprite-Job bekommt den Runner; der Code-Job wartet auf ihn (FR-JOB-12).
+      await assignedTo(String(sprite?.jobId));
+      const waiting = await jobOf(String(code?.jobId));
+      expect(waiting).toMatchObject({ status: "queued", queueReason: `Wartet auf #${String(sprite?.jobNumber)}`, createdByName: "Ada Admin" });
+      expect(socket.messages.some((message) => message.type === "assignJob" && message.jobId === code?.jobId)).toBe(false);
+    });
+
+    it("startet den nächsten Schritt nach dem Erfolg des Vorgängers und meldet den Abschluss im Koordinator-Thread", async () => {
+      const { planId, jobId, threadId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      const code = String(approved.tasks.find((row) => row.key === "code")?.jobId);
+      await runJob(sprite);
+      await finishJob(sprite, "succeeded");
+      await runJob(code);
+      await finishJob(code, "succeeded");
+
+      await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("done");
+      const summary = (await threadOf(threadId)).find((message) => message.body.startsWith("Plan abgeschlossen"));
+      expect(summary?.body).toContain("alle Teilaufgaben sind erfolgreich");
+      expect(summary?.body).toContain("- sprite (@grafik)");
+    });
+
+    it("hält den Nachfolger nach einem fehlgeschlagenen Vorgänger mit einem klaren Grund; der Plan endet als fehlgeschlagen", async () => {
+      const { planId, jobId, threadId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      const code = String(approved.tasks.find((row) => row.key === "code")?.jobId);
+      await runJob(sprite);
+      await finishJob(sprite, "failed", "Grafik-Tool kaputt");
+
+      const failedNumber = String(approved.tasks[0]?.jobNumber);
+      await expect.poll(async () => (await jobOf(code)).queueReason, { timeout: 2000 }).toBe(`Wartet auf #${failedNumber} (fehlgeschlagen)`);
+      expect(await jobOf(code)).toMatchObject({ status: "queued" });
+      expect(socket.messages.some((message) => message.type === "assignJob" && message.jobId === code)).toBe(false);
+
+      await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
+      const summary = (await threadOf(threadId)).find((message) => message.body.startsWith("Plan abgeschlossen"));
+      expect(summary?.body).toContain("nicht alle Teilaufgaben sind erfolgreich");
+      expect(summary?.body).toContain("nicht gestartet");
+    });
+
+    it("startet ohne Freigabepflicht sofort und legt die Jobs direkt an", async () => {
+      await setApprovalRequired(false);
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const plan = await planOf(planId);
+      expect(plan).toMatchObject({ status: "executing", canApprove: false, canEdit: false });
+      expect(plan.tasks.every((row) => row.jobId !== null)).toBe(true);
+      expect(await jobsList()).toHaveLength(3);
+    });
+
+    it("erlaubt nur einen Plan je Koordinator-Lauf", async () => {
+      const { jobId } = await proposeViaCoordinator([task("a", "code")]);
+      const requestId = callTool(jobId, { tool: "propose_plan", input: { summary: "zweiter", tasks: [task("b", "code")] } });
+      const outcome = await outcomeOf(requestId);
+      expect(outcome.ok).toBe(false);
+    });
+
+    it("lehnt unbekannte Ziele und Repositories im Plan ab und legt nichts an", async () => {
+      const message = await postMessage(server, owner, workspaceId, projectId, "@koordinator Plan bitte");
+      const jobId = String(message.jobId);
+      await runJob(jobId);
+      const unknownTarget = callTool(jobId, { tool: "propose_plan", input: { summary: "x", tasks: [task("a", "niemand")] } });
+      expect(await outcomeOf(unknownTarget)).toMatchObject({ ok: false });
+      const unknownRepo = callTool(jobId, { tool: "propose_plan", input: { summary: "x", tasks: [{ ...task("a", "code"), repositories: ["gibt-es-nicht"] }] } });
+      const repoOutcome = await outcomeOf(unknownRepo);
+      expect(repoOutcome.ok).toBe(false);
+      expect(repoOutcome.ok ? "" : repoOutcome.error).toContain("gibt-es-nicht");
+      expect(await jobsList()).toHaveLength(1);
+    });
+  });
+
+  describe("Plan bearbeiten, freigeben und ablehnen (FR-KOOR-04)", () => {
+    it("entfernt Teilaufgaben und ändert Ziel und Auftrag vor der Freigabe; Unbekanntes wird abgewiesen", async () => {
+      const { planId, jobId, threadId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"]), task("test", "code", ["code"])]);
+      await finishJob(jobId, "succeeded");
+      const bad = await server.request("PUT", `${base()}/plans/${planId}/tasks`, { body: { tasks: [task("sprite", "niemand")] }, cookie: owner });
+      expect(bad.status).toBe(400);
+      const dangling = await server.request("PUT", `${base()}/plans/${planId}/tasks`, { body: { tasks: [task("code", "code", ["sprite"])] }, cookie: owner });
+      expect(dangling.status).toBe(400);
+
+      const res = await server.request("PUT", `${base()}/plans/${planId}/tasks`, {
+        body: { tasks: [task("sprite", "code", [], "Neuer Auftrag"), task("code", "code", ["sprite"])] },
+        cookie: owner,
+      });
+      expect(res.status).toBe(200);
+      const edited = Plan.parse(res.body);
+      expect(edited.tasks.map((row) => row.key)).toEqual(["sprite", "code"]);
+      expect(edited.tasks[0]).toMatchObject({ target: "code", instruction: "Neuer Auftrag" });
+      const thread = await threadOf(threadId);
+      expect(thread.some((message) => message.body.includes("Neuer Auftrag"))).toBe(true);
+    });
+
+    it("erlaubt das Bearbeiten nur Owner, Admins und dem Auftraggeber", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(jobId, "succeeded");
+      const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      const res = await server.request("PUT", `${base()}/plans/${planId}/tasks`, { body: { tasks: [task("a", "grafik")] }, cookie: mia.cookie });
+      expect(res.status).toBe(409);
+      expect((await planOf(planId, mia.cookie)).canEdit).toBe(false);
+    });
+
+    it("lässt keine Änderung nach der Freigabe zu", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(jobId, "succeeded");
+      await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
+      const res = await server.request("PUT", `${base()}/plans/${planId}/tasks`, { body: { tasks: [task("a", "grafik")] }, cookie: owner });
+      expect(res.status).toBe(409);
+      const again = await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
+      expect(again.status).toBe(409);
+    });
+
+    it("Ablehnen beendet den Plan ohne Jobs und hinterlässt einen Hinweis im Thread", async () => {
+      const { planId, jobId, threadId } = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(jobId, "succeeded");
+      const res = await server.request("POST", `${base()}/plans/${planId}/reject`, { body: {}, cookie: owner });
+      expect(Plan.parse(res.body).status).toBe("rejected");
+      expect(await jobsList()).toHaveLength(1);
+      expect((await threadOf(threadId)).some((message) => message.body.startsWith("Plan abgelehnt"))).toBe(true);
+    });
+  });
+
+  describe("request_job (FR-MCP-04)", () => {
+    async function runningJob(text = "@code-reviewer prüfe das Modul"): Promise<string> {
+      const message = await postMessage(server, owner, workspaceId, projectId, text);
+      const jobId = String(message.jobId);
+      await runJob(jobId);
+      return jobId;
+    }
+
+    it("legt einen Auftrag für das Ziel an, dem Auftraggeber zugerechnet, und wartet auf den aktuellen Job", async () => {
+      const origin = await runningJob();
+      const requestId = callTool(origin, { tool: "request_job", input: { target: "grafik", instruction: "Ein Sprite", dependsOnCurrent: true } });
+      const outcome = await outcomeOf(requestId);
+      expect(outcome.ok && outcome.result.tool === "request_job").toBe(true);
+      const jobId = outcome.ok && outcome.result.tool === "request_job" ? outcome.result.jobId : "";
+      const requested = await jobOf(jobId);
+      const originJob = await jobOf(origin);
+      expect(requested).toMatchObject({ agentHandle: "grafiker", createdByName: "Ada Admin", requestedByJobId: origin, status: "queued" });
+      expect(requested.queueReason).toBe(`Wartet auf #${String(originJob.number)}`);
+      const root = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body.startsWith("Auftrag von @code-reviewer"));
+      expect(root).toMatchObject({ kind: "agent", body: "Auftrag von @code-reviewer: Ein Sprite", threadId: null });
+
+      // Der Auftraggeber endet erfolgreich: der Auftrag startet.
+      await finishJob(origin, "succeeded");
+      await assignedTo(jobId);
+    });
+
+    it("ohne dependsOnCurrent startet der Auftrag nach der Queue-Logik, nicht nach dem Auftraggeber", async () => {
+      const origin = await runningJob();
+      const outcome = await outcomeOf(callTool(origin, { tool: "request_job", input: { dependsOnCurrent: false, target: "grafik", instruction: "Sofort" } }));
+      const jobId = outcome.ok && outcome.result.tool === "request_job" ? outcome.result.jobId : "";
+      const requested = await jobOf(jobId);
+      expect(requested.queueReason).not.toContain("Wartet auf");
+    });
+
+    it("höchstens 10 Aufträge je Job", async () => {
+      const origin = await runningJob();
+      for (let index = 0; index < 10; index += 1) {
+        const outcome = await outcomeOf(callTool(origin, { tool: "request_job", input: { dependsOnCurrent: false, target: "grafik", instruction: `Auftrag ${String(index)}` } }));
+        expect(outcome.ok).toBe(true);
+      }
+      const eleventh = await outcomeOf(callTool(origin, { tool: "request_job", input: { dependsOnCurrent: false, target: "grafik", instruction: "zu viel" } }));
+      expect(eleventh).toEqual({ ok: false, error: "Dieser Job hat schon 10 Aufträge gestellt; mehr sind nicht erlaubt." });
+    });
+
+    it("höchstens drei Stufen: ein Auftrag der Tiefe 3 darf keinen weiteren stellen", async () => {
+      const origin = await runningJob();
+      await server.sql`UPDATE jobs SET request_depth = 3 WHERE id = ${origin}`;
+      const outcome = await outcomeOf(callTool(origin, { tool: "request_job", input: { dependsOnCurrent: false, target: "grafik", instruction: "Tief" } }));
+      expect(outcome.ok).toBe(false);
+      expect(outcome.ok ? "" : outcome.error).toContain("zu tief");
+    });
+
+    it("meldet unbekannte Ziele und Repositories", async () => {
+      const origin = await runningJob();
+      expect(await outcomeOf(callTool(origin, { tool: "request_job", input: { dependsOnCurrent: false, target: "niemand", instruction: "x" } }))).toMatchObject({ ok: false });
+      expect(await outcomeOf(callTool(origin, { tool: "request_job", input: { dependsOnCurrent: false, target: "grafik", instruction: "x", repositories: ["fehlt"] } }))).toMatchObject({ ok: false });
+    });
+  });
+
+  describe("Umverteilen wartender Jobs (FR-KOOR-04)", () => {
+    it("ein wartender Job kann vom Ersteller einem anderen Agent zugewiesen werden", async () => {
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erster Auftrag");
+      const waiting = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zweiter Auftrag");
+      const jobId = String(waiting.jobId);
+      expect(await jobOf(jobId)).toMatchObject({ status: "queued" });
+      const res = await server.request("POST", `${base()}/jobs/${jobId}/retarget`, { body: { target: "grafik" }, cookie: owner });
+      expect(res.status).toBe(200);
+      expect(Job.parse(res.body)).toMatchObject({ agentHandle: "grafiker", teamName: "Grafik" });
+    });
+
+    it("Mitglieder ohne Rechte dürfen nicht umverteilen; laufende Jobs lassen sich nicht umverteilen", async () => {
+      const running = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer läuft");
+      await runJob(String(running.jobId));
+      const waiting = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wartet");
+      const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      const denied = await server.request("POST", `${base()}/jobs/${String(waiting.jobId)}/retarget`, { body: { target: "grafik" }, cookie: mia.cookie });
+      expect(denied.status).toBe(403);
+      const conflict = await server.request("POST", `${base()}/jobs/${String(running.jobId)}/retarget`, { body: { target: "grafik" }, cookie: owner });
+      expect(conflict.status).toBe(409);
+      const unknown = await server.request("POST", `${base()}/jobs/${String(waiting.jobId)}/retarget`, { body: { target: "niemand" }, cookie: owner });
+      expect(unknown.status).toBe(400);
+    });
+  });
+});

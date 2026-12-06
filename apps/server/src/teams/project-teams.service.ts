@@ -85,6 +85,7 @@ export class ProjectTeamsService {
         if (team === undefined) {
           throw new NotFoundException("Team nicht gefunden.");
         }
+        await assertNotCoordinatorTeam(tx, teamId);
         const existing = await tx.select({ id: projectAgents.id, mode: projectAgents.permissionMode }).from(projectAgents).where(eq(projectAgents.teamId, teamId));
         const existingIds = new Set(existing.map((agent) => agent.id));
         const alreadyFull = new Set(existing.filter((agent) => agent.mode === "full").map((agent) => agent.id));
@@ -131,6 +132,7 @@ export class ProjectTeamsService {
 
   async remove(workspaceId: string, projectId: string, teamId: string): Promise<OkResponse> {
     await requireProject(this.db, workspaceId, projectId);
+    await assertNotCoordinatorTeam(this.db, teamId);
     const removed = await this.db
       .delete(projectTeams)
       .where(and(eq(projectTeams.id, teamId), eq(projectTeams.projectId, projectId)))
@@ -188,5 +190,17 @@ export class ProjectTeamsService {
       }
       throw error;
     }
+  }
+}
+
+/** Das Koordinator-Team und sein Agent werden über die Projekteinstellungen gepflegt (FR-KOOR-01), nicht hier. */
+async function assertNotCoordinatorTeam(executor: Database | Transaction, teamId: string): Promise<void> {
+  const [coordinator] = await executor
+    .select({ id: projectAgents.id })
+    .from(projectAgents)
+    .where(and(eq(projectAgents.teamId, teamId), eq(projectAgents.coordinator, true)))
+    .limit(1);
+  if (coordinator !== undefined) {
+    throw new ConflictException("Das Koordinator-Team wird über die Projekteinstellungen gepflegt.");
   }
 }

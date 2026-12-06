@@ -82,6 +82,12 @@ Die Mounts sind je Runner, nicht je Job, weil sich Mounts an einem laufenden Con
 
 **Praxistest:** Der Ablauf wurde gegen einen echten Container (`node:22-bookworm` mit Git, lokales Bare-Repository als `origin`, eine Fake-CLI an Stelle von `claude`) geprüft: Erfolg mit Commit und Push, keine Änderungen, Zeitlimit, Nutzungslimit und Abbruch. Die echte Claude-CLI und `gh` waren dabei nicht verfügbar.
 
+## Koordinator und Abhängigkeiten (Schritt 7c)
+
+- **Werkzeuge:** Alle Orca-Werkzeuge, auch `request_job` und `propose_plan`, stehen in `--allowedTools` (`ORCA_TOOLS` ist das Enum `AgentToolName` des Protokolls). Der Prompt erklärt `request_job` nur mit dem Hinweis, es sparsam zu nutzen. Ob ein Job den Plan vorlegen darf, entscheidet der Server (nur der Koordinator).
+- **Protokoll:** Der Host meldet Version 7 (`HOST_PROTOCOL_VERSION`). Die neuen Werkzeuge laufen über den bekannten `agentRequest`-Weg; der Host ändert dafür nichts an der Ausführung.
+- **Tests:** `test/job-plan.test.ts` (Hinweis zu `request_job`, Werkzeugliste) und `test/permissions-argv.test.ts` (`--allowedTools` mit den neuen Werkzeugen).
+
 ## Change Sets und Merge (Schritt 7b)
 
 - **Merge (`mergeChangeSet`):** `ChangeSetExecutor` (`src/change-set-executor.ts`) führt die Befehle im Runner-Container aus, im Ordner `/project/<alias>` als Argumentliste ohne Shell (`docker exec`). Zuerst prüft er **alle** PRs mit `gh pr view <n> --json state,mergeable,mergeStateStatus`. Ist einer in Konflikt (`CONFLICTING` oder `DIRTY`), endet der Lauf mit `conflict`; ist einer blockiert (z. B. `BLOCKED`, `DRAFT`, `UNKNOWN`) oder nicht offen, endet er mit `failed`. In beiden Fällen wird nichts gemergt. Nur wenn alle mergebar sind, mergt er in der Reihenfolge `mergeOrder` mit `gh pr merge <n> --<methode> --delete-branch=false`.

@@ -72,6 +72,8 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       threadRootMessageId: "2f6a1c2e-7d1b-4c1e-9a55-0f1c2d3e4f51",
       branch: "orca/job-3",
       retryOfJobId: null,
+      requestedByJobId: null,
+      coordinator: false,
       createdAt: "2026-12-06T10:00:00.000Z",
       startedAt: null,
       finishedAt: "2026-12-06T10:05:00.000Z",
