@@ -3,6 +3,7 @@ import type { SetupRequest, SetupStatus, UserProfile } from "@orca/protocol";
 import { isNotNull, sql } from "drizzle-orm";
 import { PasswordService } from "../auth/password.service.js";
 import { type IssuedSession, SessionService } from "../auth/session.service.js";
+import { UserHandleService } from "../auth/user-handles.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { instanceSettings, users, workspaceMembers, workspaces } from "../db/schema.js";
 
@@ -20,6 +21,7 @@ export class SetupService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
+    private readonly handles: UserHandleService,
   ) {}
 
   async status(): Promise<SetupStatus> {
@@ -55,7 +57,13 @@ export class SetupService {
       });
       const [user] = await tx
         .insert(users)
-        .values({ email: input.adminEmail, displayName: input.adminDisplayName, passwordHash, isInstanceAdmin: true })
+        .values({
+          email: input.adminEmail,
+          displayName: input.adminDisplayName,
+          handle: await this.handles.allocate(tx, input.adminDisplayName),
+          passwordHash,
+          isInstanceAdmin: true,
+        })
         .returning();
       const [workspace] = await tx.insert(workspaces).values({ name: input.workspaceName }).returning();
       if (user === undefined || workspace === undefined) {

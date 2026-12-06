@@ -1,6 +1,6 @@
-import { boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AuditAction, type AuditTarget, type HostCapability, type HostResources, HostStatus, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AuditAction, type AuditTarget, ChatMessageKind, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobStatus, type Mention, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -12,6 +12,9 @@ export const invitationRoleEnum = pgEnum("invitation_role", ["member", "admin"])
 export const hostStatusEnum = pgEnum("host_status", HostStatus.enum);
 export const runnerPolicyEnum = pgEnum("runner_policy", RunnerPolicy.enum);
 export const runnerStateEnum = pgEnum("runner_state", RunnerState.enum);
+
+export const jobStatusEnum = pgEnum("job_status", JobStatus.enum);
+export const chatMessageKindEnum = pgEnum("chat_message_kind", ChatMessageKind.enum);
 
 export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
 
@@ -41,6 +44,8 @@ export const users = pgTable(
     /** Immer kleingeschrieben gespeichert. */
     email: text("email").notNull(),
     displayName: text("display_name").notNull(),
+    /** Handle für @mentions: aus dem Anzeigenamen abgeleitet, pro Instanz eindeutig. */
+    handle: text("handle").notNull(),
     passwordHash: text("password_hash").notNull(),
     isInstanceAdmin: boolean("is_instance_admin").notNull().default(false),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -51,6 +56,8 @@ export const users = pgTable(
   },
   (table) => [
     uniqueIndex("users_email_unique").on(table.email),
+    uniqueIndex("users_handle_unique").on(table.handle),
+    check("users_handle_format", sql`${table.handle} ~ '^[a-z0-9][a-z0-9-]{0,31}$'`),
     // Schützt davor, dass ein Konto mit anderer Gross-/Kleinschreibung angelegt wird.
     check("users_email_lowercase", sql`${table.email} = lower(${table.email})`),
   ],
@@ -140,6 +147,8 @@ export const projects = pgTable(
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     archivedAt: timestamptz("archived_at"),
+    /** Zähler für die fortlaufende Job-Nummer pro Projekt (`#142`). */
+    jobCounter: integer("job_counter").notNull().default(0),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
 );
@@ -271,3 +280,185 @@ export const runners = pgTable(
 );
 
 export type Runner = typeof runners.$inferSelect;
+
+const HANDLE_SQL = sql.raw(`'${HANDLE_PATTERN.source}'`);
+
+/** Workspace-weite Team-Vorlage (FR-TEAM-01). */
+export const teamTemplates = pgTable(
+  "team_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    handle: text("handle").notNull(),
+    task: text("task").notNull().default(""),
+    goal: text("goal").notNull().default(""),
+    description: text("description").notNull().default(""),
+    workingMode: text("working_mode").notNull().default(""),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [
+    index("team_templates_workspace_id_idx").on(table.workspaceId),
+    uniqueIndex("team_templates_workspace_handle_unique").on(table.workspaceId, table.handle),
+    check("team_templates_handle_format", sql`${table.handle} ~ ${HANDLE_SQL}`),
+  ],
+);
+
+export type TeamTemplateRow = typeof teamTemplates.$inferSelect;
+
+export const teamTemplateAgents = pgTable(
+  "team_template_agents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    templateId: uuid("template_id")
+      .notNull()
+      .references(() => teamTemplates.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    handle: text("handle").notNull(),
+    rolePrompt: text("role_prompt").notNull().default(""),
+    /** Frei definierbare Capability (FR-HOST-03b), z. B. `claude`. */
+    capability: text("capability").notNull(),
+    /** Erlaubte Repository-Aliasse; leer = alle. */
+    repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("team_template_agents_template_handle_unique").on(table.templateId, table.handle),
+    check("team_template_agents_handle_format", sql`${table.handle} ~ ${HANDLE_SQL}`),
+  ],
+);
+
+export type TeamTemplateAgentRow = typeof teamTemplateAgents.$inferSelect;
+
+/** Team eines Projekts, als Kopie einer Vorlage oder direkt angelegt (FR-TEAM-03). */
+export const projectTeams = pgTable(
+  "project_teams",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    templateId: uuid("template_id").references(() => teamTemplates.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    handle: text("handle").notNull(),
+    task: text("task").notNull().default(""),
+    goal: text("goal").notNull().default(""),
+    description: text("description").notNull().default(""),
+    workingMode: text("working_mode").notNull().default(""),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("project_teams_project_handle_unique").on(table.projectId, table.handle),
+    check("project_teams_handle_format", sql`${table.handle} ~ ${HANDLE_SQL}`),
+  ],
+);
+
+export type ProjectTeamRow = typeof projectTeams.$inferSelect;
+
+export const projectAgents = pgTable(
+  "project_agents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => projectTeams.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    handle: text("handle").notNull(),
+    rolePrompt: text("role_prompt").notNull().default(""),
+    capability: text("capability").notNull(),
+    repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
+    position: integer("position").notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex("project_agents_project_handle_unique").on(table.projectId, table.handle),
+    index("project_agents_team_id_idx").on(table.teamId),
+    check("project_agents_handle_format", sql`${table.handle} ~ ${HANDLE_SQL}`),
+  ],
+);
+
+export type ProjectAgentRow = typeof projectAgents.$inferSelect;
+
+/** Nachrichten des Projekt-Chats (FR-CHAT-01..04). */
+export const chatMessages = pgTable(
+  "chat_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Fortlaufende Reihenfolge; dient als stabiler Cursor für die Paginierung. */
+    seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** `null` = Hauptkanal; sonst die Wurzelnachricht des Job-Threads. */
+    threadId: uuid("thread_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
+    kind: chatMessageKindEnum("kind").notNull(),
+    authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
+    authorAgentId: uuid("author_agent_id").references(() => projectAgents.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    mentions: jsonb("mentions").$type<Mention[]>().notNull().default([]),
+    jobId: uuid("job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("chat_messages_seq_unique").on(table.seq),
+    index("chat_messages_project_thread_seq_idx").on(table.projectId, table.threadId, table.seq),
+    index("chat_messages_thread_id_idx").on(table.threadId),
+  ],
+);
+
+export type ChatMessageRow = typeof chatMessages.$inferSelect;
+
+/** Auftrag an einen Agent (FR-JOB-01..04). Jeder Job hat seinen Thread; die auslösende Nachricht ist die Wurzel. */
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** Fortlaufende Nummer pro Projekt. */
+    number: integer("number").notNull(),
+    agentId: uuid("agent_id").references(() => projectAgents.id, { onDelete: "set null" }),
+    teamId: uuid("team_id").references(() => projectTeams.id, { onDelete: "set null" }),
+    /** Namen zum Zeitpunkt der Erstellung, damit der Job nach dem Löschen des Agents lesbar bleibt. */
+    agentHandle: text("agent_handle").notNull(),
+    agentName: text("agent_name").notNull(),
+    teamName: text("team_name").notNull(),
+    /** Benötigte Capability des Agents zum Zeitpunkt der Erstellung (FR-JOB-03). */
+    capability: text("capability").notNull(),
+    /** Prompt-Teile zum Zeitpunkt der Erstellung; spätere Änderungen am Team wirken nicht auf bestehende Jobs. */
+    teamPrompt: text("team_prompt").notNull().default(""),
+    agentPrompt: text("agent_prompt").notNull().default(""),
+    instruction: text("instruction").notNull(),
+    repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    priority: integer("priority").notNull().default(0),
+    status: jobStatusEnum("status").notNull().default("queued"),
+    runnerId: uuid("runner_id").references(() => runners.id, { onDelete: "set null" }),
+    queueReason: text("queue_reason"),
+    error: text("error"),
+    threadRootMessageId: uuid("thread_root_message_id")
+      .notNull()
+      .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
+    branch: text("branch").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    startedAt: timestamptz("started_at"),
+    finishedAt: timestamptz("finished_at"),
+  },
+  (table) => [
+    uniqueIndex("jobs_project_number_unique").on(table.projectId, table.number),
+    uniqueIndex("jobs_thread_root_unique").on(table.threadRootMessageId),
+    index("jobs_project_status_idx").on(table.projectId, table.status),
+    index("jobs_runner_id_idx").on(table.runnerId),
+  ],
+);
+
+export type JobRow = typeof jobs.$inferSelect;

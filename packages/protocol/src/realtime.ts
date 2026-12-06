@@ -1,0 +1,79 @@
+import { z } from "zod";
+import { ChatMessage } from "./chat.js";
+import { Runner } from "./host-api.js";
+import { Job } from "./jobs.js";
+
+// Echtzeit: Browser-WebSocket (`/api/projects/stream`) und interner Pub/Sub-Bus (FR-SRV-04b).
+
+/** Pfad des Browser-WebSockets (derselbe Origin und Port wie die API). Authentifizierung per Session-Cookie. */
+export const PROJECT_STREAM_PATH = "/api/projects/stream";
+
+/** Höchstzahl Projekte, die ein Client in einer Nachricht abonnieren darf. */
+export const MAX_SUBSCRIBED_PROJECTS = 50;
+
+// ---------------------------------------------------------------- Browser → Server
+
+export const SubscribeMessage = z.object({ type: z.literal("subscribe"), projectIds: z.array(z.uuid()).min(1).max(MAX_SUBSCRIBED_PROJECTS) });
+export type SubscribeMessage = z.infer<typeof SubscribeMessage>;
+
+export const UnsubscribeMessage = z.object({ type: z.literal("unsubscribe"), projectIds: z.array(z.uuid()).min(1).max(MAX_SUBSCRIBED_PROJECTS) });
+export type UnsubscribeMessage = z.infer<typeof UnsubscribeMessage>;
+
+export const ProjectClientMessage = z.discriminatedUnion("type", [SubscribeMessage, UnsubscribeMessage]);
+export type ProjectClientMessage = z.infer<typeof ProjectClientMessage>;
+
+// ---------------------------------------------------------------- Server → Browser
+
+export const MessageCreatedEvent = z.object({ type: z.literal("messageCreated"), projectId: z.uuid(), message: ChatMessage });
+export type MessageCreatedEvent = z.infer<typeof MessageCreatedEvent>;
+
+export const JobUpdatedEvent = z.object({ type: z.literal("jobUpdated"), projectId: z.uuid(), job: Job });
+export type JobUpdatedEvent = z.infer<typeof JobUpdatedEvent>;
+
+export const RunnerUpdatedEvent = z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runner: Runner });
+export type RunnerUpdatedEvent = z.infer<typeof RunnerUpdatedEvent>;
+
+/** Ereignisse eines Projekts, die der Server an abonnierte Browser sendet. */
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent]);
+export type ProjectEvent = z.infer<typeof ProjectEvent>;
+
+export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
+export type SubscribedMessage = z.infer<typeof SubscribedMessage>;
+
+export const StreamErrorCode = z.enum(["forbidden", "invalid_message"]);
+export type StreamErrorCode = z.infer<typeof StreamErrorCode>;
+
+/** Fehler zu einer Client-Nachricht (z. B. Abo eines Projekts, in dem der Benutzer kein Mitglied ist); die Verbindung bleibt offen. */
+export const StreamErrorMessage = z.object({
+  type: z.literal("error"),
+  code: StreamErrorCode,
+  message: z.string(),
+  projectIds: z.array(z.uuid()).optional(),
+});
+export type StreamErrorMessage = z.infer<typeof StreamErrorMessage>;
+
+export const ProjectServerMessage = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, SubscribedMessage, StreamErrorMessage]);
+export type ProjectServerMessage = z.infer<typeof ProjectServerMessage>;
+
+// ---------------------------------------------------------------- Interner Pub/Sub
+
+/** Name des PostgreSQL-Kanals für `LISTEN`/`NOTIFY`. */
+export const PUBSUB_CHANNEL = "orca_events";
+
+/** Obergrenze für die Nutzlast einer Benachrichtigung; PostgreSQL erlaubt höchstens 8000 Bytes. */
+export const PUBSUB_MAX_PAYLOAD_BYTES = 7500;
+
+/**
+ * Ereignisse zwischen Server-Replikas. Sie enthalten nur IDs; die Empfänger laden die Daten aus der Datenbank
+ * (FR-SRV-04b), damit die Nutzlast klein bleibt.
+ */
+export const PubSubEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("messageCreated"), projectId: z.uuid(), messageId: z.uuid() }),
+  z.object({ type: z.literal("jobUpdated"), projectId: z.uuid(), jobId: z.uuid() }),
+  z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runnerId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: `assignJob` für den Job senden. */
+  z.object({ type: z.literal("hostAssignJob"), hostId: z.uuid(), jobId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: `cancelJob` für den Job senden. */
+  z.object({ type: z.literal("hostCancelJob"), hostId: z.uuid(), jobId: z.uuid() }),
+]);
+export type PubSubEvent = z.infer<typeof PubSubEvent>;

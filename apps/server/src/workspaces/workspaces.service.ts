@@ -40,7 +40,7 @@ export class WorkspacesService {
       throw new NotFoundException();
     }
     const members = await this.db
-      .select({ userId: users.id, email: users.email, displayName: users.displayName, role: workspaceMembers.role })
+      .select({ userId: users.id, email: users.email, displayName: users.displayName, handle: users.handle, role: workspaceMembers.role })
       .from(workspaceMembers)
       .innerJoin(users, eq(users.id, workspaceMembers.userId))
       .where(eq(workspaceMembers.workspaceId, membership.workspaceId))
@@ -74,7 +74,7 @@ export class WorkspacesService {
           target: { userId: targetUserId, from: target.role, to: role },
         });
       }
-      return { userId: target.userId, email: target.email, displayName: target.displayName, role };
+      return { userId: target.userId, email: target.email, displayName: target.displayName, handle: target.handle, role };
     });
   }
 
@@ -108,7 +108,7 @@ export class WorkspacesService {
 
   private async findMember(tx: Transaction, workspaceId: string, userId: string): Promise<WorkspaceMember> {
     const [member] = await tx
-      .select({ userId: users.id, email: users.email, displayName: users.displayName, role: workspaceMembers.role })
+      .select({ userId: users.id, email: users.email, displayName: users.displayName, handle: users.handle, role: workspaceMembers.role })
       .from(workspaceMembers)
       .innerJoin(users, eq(users.id, workspaceMembers.userId))
       .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))

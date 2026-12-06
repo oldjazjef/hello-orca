@@ -25,6 +25,7 @@ const envSchema = z
     ORCA_HOST_HEARTBEAT_INTERVAL_MS: intervalMs(DEFAULT_HEARTBEAT_INTERVAL_MS),
     ORCA_HOST_OFFLINE_TIMEOUT_MS: intervalMs(DEFAULT_HOST_OFFLINE_TIMEOUT_MS),
     ORCA_HOST_SWEEP_INTERVAL_MS: intervalMs(5_000),
+    ORCA_RUNNER_MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(32).default(1),
   })
   .transform((env) => ({
     nodeEnv: env.NODE_ENV,
@@ -38,6 +39,8 @@ const envSchema = z
     hostHeartbeatIntervalMs: env.ORCA_HOST_HEARTBEAT_INTERVAL_MS,
     hostOfflineTimeoutMs: env.ORCA_HOST_OFFLINE_TIMEOUT_MS,
     hostSweepIntervalMs: env.ORCA_HOST_SWEEP_INTERVAL_MS,
+    /** Gleichzeitige Jobs pro Runner (FR-JOB-03, freie Kapazität). */
+    runnerMaxConcurrentJobs: env.ORCA_RUNNER_MAX_CONCURRENT_JOBS,
   }));
 
 /** Validierte, unveränderliche Konfiguration der Instanz. */
