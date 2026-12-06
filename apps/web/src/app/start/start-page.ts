@@ -46,8 +46,7 @@ type WorkspacesState =
           <ul data-testid="workspace-list">
             @for (workspace of current.workspaces; track workspace.id) {
               <li>
-                <a [routerLink]="['/w', workspace.id]">{{ workspace.name }}</a>
-                <small>({{ roleLabel(workspace.role) }})</small>
+                <a [routerLink]="['/w', workspace.id]">{{ workspace.name }}</a>{{ " " }}<small>({{ roleLabel(workspace.role) }})</small>
               </li>
             }
           </ul>

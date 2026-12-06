@@ -20,11 +20,27 @@ export function activeMention(text: string, caret: number): ActiveMention | unde
   return { start: before.length - query.length - 1, query: query.toLowerCase() };
 }
 
-/** Passende Vorschläge: Handle-Treffer zuerst, dann Namenstreffer; höchstens `limit` Stück. */
+/** Vorrang bei gleichem Handle: Agent vor Team vor Mitglied, wie beim Auflösen einer @mention im Server. */
+const KIND_RANK: Record<MentionCandidate["kind"], number> = { agent: 0, team: 1, user: 2 };
+
+/** Je Handle nur ein Vorschlag (Gross- und Kleinschreibung egal); die Reihenfolge des ersten Auftretens bleibt erhalten. */
+export function uniqueByHandle(candidates: readonly MentionCandidate[]): MentionCandidate[] {
+  const best = new Map<string, MentionCandidate>();
+  for (const candidate of candidates) {
+    const key = candidate.handle.toLowerCase();
+    const current = best.get(key);
+    if (current === undefined || KIND_RANK[candidate.kind] < KIND_RANK[current.kind]) {
+      best.set(key, candidate);
+    }
+  }
+  return [...best.values()];
+}
+
+/** Passende Vorschläge: Handle-Treffer zuerst, dann Namenstreffer; je Handle einer; höchstens `limit` Stück. */
 export function filterCandidates(candidates: readonly MentionCandidate[], query: string, limit = 8): MentionCandidate[] {
   const needle = query.toLowerCase();
   const scored: { readonly candidate: MentionCandidate; readonly rank: number }[] = [];
-  for (const candidate of candidates) {
+  for (const candidate of uniqueByHandle(candidates)) {
     const handle = candidate.handle.toLowerCase();
     const label = candidate.label.toLowerCase();
     if (needle === "" || handle.startsWith(needle)) {

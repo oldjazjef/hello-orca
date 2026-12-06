@@ -40,10 +40,6 @@ import { WorkspaceState, workspaceIdFromUrl } from "./workspace/workspace-state"
       text-decoration: none;
       margin-right: auto;
     }
-    select {
-      padding: 0.25rem 0.5rem;
-      font: inherit;
-    }
     .content {
       max-width: 48rem;
       margin: 0 auto;

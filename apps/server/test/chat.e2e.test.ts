@@ -69,7 +69,7 @@ describe.skipIf(databaseUrl === undefined)("Projekt-Chat (mit Postgres)", () => 
       ["agent", "code-reviewer"],
       ["agent", "koordinator"],
       ["team", "code"],
-      ["team", "koordinator"],
+      ["team", "koordination"],
       ["user", "ada-admin"],
       ["user", "mia"],
     ]);

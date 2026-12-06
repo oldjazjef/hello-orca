@@ -18,16 +18,32 @@ a {
   max-width: 28rem;
 }
 
-.form input,
-.form select,
-.form textarea {
-  padding: 0.5rem;
+/*
+ * Formularelemente einheitlich: gleiche Schrift, Höhe und Innenabstand, überall (auch in Tabellen wie der
+ * Rollen-Auswahl der Mitglieder). Checkboxen behalten ihre Browser-Grösse.
+ */
+input,
+select,
+textarea,
+button {
   font: inherit;
+  box-sizing: border-box;
 }
 
+input:not([type="checkbox"]):not([type="radio"]),
+select,
 button {
-  padding: 0.5rem 1rem;
-  font: inherit;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+}
+
+textarea {
+  padding: 0.5rem 0.75rem;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  margin: 0 0.25rem 0 0;
 }
 
 .field-error,

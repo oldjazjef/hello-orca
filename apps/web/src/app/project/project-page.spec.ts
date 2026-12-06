@@ -1,9 +1,10 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
-import { provideRouter } from "@angular/router";
+import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
+import { WorkspaceState } from "../workspace/workspace-state";
 import { ProjectPage } from "./project-page";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -160,5 +161,87 @@ describe("ProjectPage (Repository-Formular und Runner)", () => {
     request.flush({ ok: true });
     harness.detectChanges();
     expect(query("[data-testid=repo-list]")).toBeNull();
+  });
+  describe("Reiter (URL-Parameter tab)", () => {
+    async function settle(): Promise<void> {
+      await harness.fixture.whenStable();
+      harness.detectChanges();
+    }
+
+    function tab(id: string): HTMLElement | null {
+      return query(`[data-testid=tab-${id}]`);
+    }
+
+    it("zeigt den Chat als Standardreiter und blendet die übrigen Tafeln aus", () => {
+      expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
+      expect(query("#panel-chat")?.hidden).toBe(false);
+      expect(query("#panel-teams")?.hidden).toBe(true);
+      expect(query("#panel-runner")?.hidden).toBe(true);
+      expect(query("#panel-repositories")?.hidden).toBe(true);
+      expect(query("#panel-settings")?.hidden).toBe(true);
+    });
+
+    it("bietet die Reiter Chat, Teams, Runner, Repositories und Einstellungen als Tablist an", () => {
+      const list = query("[role=tablist]");
+      expect(list).not.toBeNull();
+      const labels = Array.from(list?.querySelectorAll("[role=tab]") ?? []).map((element) => element.textContent.trim());
+      expect(labels).toEqual(["Chat", "Teams", "Runner", "Repositories", "Einstellungen"]);
+    });
+
+    it("wechselt den Reiter per Klick über die URL, sodass Zurück und Neuladen ihn behalten", async () => {
+      tab("teams")?.click();
+      await settle();
+      expect(TestBed.inject(Router).url).toContain("tab=teams");
+      expect(tab("teams")?.getAttribute("aria-selected")).toBe("true");
+      expect(tab("chat")?.getAttribute("aria-selected")).toBe("false");
+      expect(query("#panel-teams")?.hidden).toBe(false);
+      expect(query("#panel-chat")?.hidden).toBe(true);
+    });
+
+    it("liest den Reiter aus der URL und fällt bei Unbekanntem auf den Chat zurück", async () => {
+      await harness.navigateByUrl(`/w/${WORKSPACE_ID}/p/${PROJECT_ID}?tab=repositories`);
+      await settle();
+      expect(tab("repositories")?.getAttribute("aria-selected")).toBe("true");
+      expect(query("#panel-repositories")?.hidden).toBe(false);
+
+      await harness.navigateByUrl(`/w/${WORKSPACE_ID}/p/${PROJECT_ID}?tab=gibt-es-nicht`);
+      await settle();
+      expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
+    });
+
+    it("bedient die Reiter mit Pfeiltasten, Pos1 und Ende", async () => {
+      const press = (key: string): void => {
+        query("[role=tab][aria-selected=true]")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      };
+      press("ArrowRight");
+      await settle();
+      expect(tab("teams")?.getAttribute("aria-selected")).toBe("true");
+      expect(document.activeElement).toBe(tab("teams"));
+
+      press("End");
+      await settle();
+      expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
+
+      press("ArrowRight");
+      await settle();
+      expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
+
+      press("ArrowLeft");
+      await settle();
+      expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
+
+      press("Home");
+      await settle();
+      expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
+    });
+
+    it("blendet den Reiter Einstellungen für Mitglieder aus", async () => {
+      expect(tab("settings")).not.toBeNull();
+      TestBed.inject(WorkspaceState).add({ id: WORKSPACE_ID, name: "Firma", role: "member" });
+      await settle();
+      expect(tab("settings")).toBeNull();
+      expect(query("#panel-settings")).toBeNull();
+      expect(query("[role=tablist]")?.querySelectorAll("[role=tab]").length).toBe(4);
+    });
   });
 });
