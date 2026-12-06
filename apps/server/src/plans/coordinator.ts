@@ -1,0 +1,160 @@
+import { randomBytes } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { type Database, type Transaction } from "../db/database.module.js";
+
+/** Lesender Zugriff: die Datenbank selbst oder eine Transaktion. */
+type Executor = Database | Transaction;
+import { type ProjectAgentRow, projectAgents, type ProjectTeamRow, projectTeams, users, workspaceMembers } from "../db/schema.js";
+import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+
+// Koordinator pro Projekt (FR-KOOR-01..03): Handle, Standardprompt, Team-Anleitung für den Koordinator-Job und die
+// Berechtigungen für Pläne. Die Konstanten für Team und Agent stehen auch im Migrationsschritt 0009; beide Stellen
+// müssen zusammenpassen.
+
+/** Handle des Koordinators (`@koordinator`); weicht nur aus, wenn er im Projekt schon vergeben ist. */
+export const COORDINATOR_HANDLE = "koordinator";
+export const COORDINATOR_TEAM_NAME = "Koordination";
+export const COORDINATOR_AGENT_NAME = "Koordinator";
+export const COORDINATOR_CAPABILITY = "claude";
+
+/** Standardprompt des Koordinators (Rolle); in den Projekteinstellungen bearbeitbar. */
+export const DEFAULT_COORDINATOR_PROMPT =
+  "Du bist der Koordinator dieses Projekts. Du nimmst Aufträge aus dem Chat entgegen, zerlegst sie in Teilaufgaben und verteilst sie an die passenden Teams. Du änderst keine Dateien und committest nichts. Antworte immer mit dem Werkzeug propose_plan: eine kurze Zusammenfassung und die Teilaufgaben mit Ziel-Handle, Auftrag, Repositories und Abhängigkeiten.";
+
+/** Ein Team des Projekts mit seinen Agents, wie der Koordinator es sehen muss. */
+export interface TeamOverview {
+  readonly team: ProjectTeamRow;
+  readonly agents: readonly ProjectAgentRow[];
+}
+
+/** Die Anleitung für den Koordinator-Job: Teams, Agents (Handle, Rolle, Capability, Repositories) und das Werkzeug. */
+export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repositoryAliases: readonly string[]): string {
+  const lines: string[] = [
+    "Projekt-Teams und Agents, an die du Teilaufgaben vergeben kannst. Ziel-Handle ist das Handle eines Teams (dann geht der Auftrag an dessen ersten Agent) oder eines Agents.",
+  ];
+  if (teams.length === 0) {
+    lines.push("- Im Projekt gibt es noch keine Teams. Du kannst keinen Plan vorschlagen; antworte stattdessen kurz im Thread.");
+  }
+  for (const overview of teams) {
+    lines.push("", `Team ${overview.team.name} (Ziel-Handle @${overview.team.handle})${overview.team.task === "" ? "" : `: ${overview.team.task}`}`);
+    for (const agent of overview.agents) {
+      const repos = agent.repositoryAliases.length === 0 ? "alle Repositories des Projekts" : agent.repositoryAliases.join(", ");
+      const role = agent.rolePrompt.split("\n")[0]?.trim() ?? "";
+      lines.push(`- Agent @${agent.handle} (${agent.name}, Capability ${agent.capability}, Repositories: ${repos})${role === "" ? "" : `: ${role}`}`);
+    }
+  }
+  lines.push("", `Repositories des Projekts: ${repositoryAliases.length === 0 ? "keine" : repositoryAliases.join(", ")}.`);
+  lines.push(
+    "",
+    "Antworte mit dem Werkzeug mcp__orca__propose_plan. Teilaufgaben haben einen eindeutigen Schlüssel, und dependsOn nennt die Schlüssel der Vorgänger (ohne Zyklen).",
+    "Stelle keine Fragen, bevor du den Plan vorschlägst; ein Mensch prüft und gibt ihn frei.",
+  );
+  return lines.join("\n");
+}
+
+/** Ein freies Handle für den Koordinator: `koordinator`, sonst mit einem Kürzel angehängt. */
+export async function freeCoordinatorHandle(tx: Executor, workspaceId: string, projectId: string): Promise<string> {
+  const taken = new Set<string>();
+  const teams = await tx.select({ handle: projectTeams.handle }).from(projectTeams).where(eq(projectTeams.projectId, projectId));
+  const agents = await tx.select({ handle: projectAgents.handle }).from(projectAgents).where(eq(projectAgents.projectId, projectId));
+  const members = await tx
+    .select({ handle: users.handle })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(eq(workspaceMembers.workspaceId, workspaceId));
+  for (const row of [...teams, ...agents, ...members]) {
+    taken.add(row.handle);
+  }
+  if (!taken.has(COORDINATOR_HANDLE)) {
+    return COORDINATOR_HANDLE;
+  }
+  return `${COORDINATOR_HANDLE}-${randomBytes(3).toString("hex")}`;
+}
+
+/** Legt Team und Koordinator-Agent eines Projekts an (FR-KOOR-01). Die Aufrufer laufen in der Transaktion des Projekts. */
+export async function createCoordinator(tx: Executor, workspaceId: string, projectId: string): Promise<void> {
+  const handle = await freeCoordinatorHandle(tx, workspaceId, projectId);
+  const [team] = await tx
+    .insert(projectTeams)
+    .values({
+      projectId,
+      name: COORDINATOR_TEAM_NAME,
+      handle,
+      description: "Zerlegt Aufträge in Teilaufgaben und schlägt einen Plan vor.",
+    })
+    .returning({ id: projectTeams.id });
+  if (team === undefined) {
+    throw new Error("Koordinator-Team nicht angelegt.");
+  }
+  await tx.insert(projectAgents).values({
+    projectId,
+    teamId: team.id,
+    name: COORDINATOR_AGENT_NAME,
+    handle,
+    rolePrompt: DEFAULT_COORDINATOR_PROMPT,
+    capability: COORDINATOR_CAPABILITY,
+    repositoryAliases: [],
+    permissionMode: "read_only",
+    allowedCommands: [],
+    position: 0,
+    coordinator: true,
+  });
+}
+
+/** Der Koordinator-Agent des Projekts; `undefined` nur bei Projekten ohne Koordinator (sollte es nicht geben). */
+export async function coordinatorAgentOf(tx: Executor, projectId: string): Promise<ProjectAgentRow | undefined> {
+  const [row] = await tx
+    .select()
+    .from(projectAgents)
+    .where(and(eq(projectAgents.projectId, projectId), eq(projectAgents.coordinator, true)))
+    .limit(1);
+  return row;
+}
+
+/** Teams des Projekts ohne das Koordinator-Team, mit ihren Agents in Reihenfolge. */
+export async function teamOverviews(tx: Executor, projectId: string): Promise<TeamOverview[]> {
+  const teams = await tx.select().from(projectTeams).where(eq(projectTeams.projectId, projectId)).orderBy(projectTeams.name, projectTeams.id);
+  const agents = await tx.select().from(projectAgents).where(eq(projectAgents.projectId, projectId)).orderBy(projectAgents.position, projectAgents.handle);
+  const coordinatorTeamIds = new Set(agents.filter((agent) => agent.coordinator).map((agent) => agent.teamId));
+  return teams
+    .filter((team) => !coordinatorTeamIds.has(team.id))
+    .map((team) => ({ team, agents: agents.filter((agent) => agent.teamId === team.id) }));
+}
+
+/** Die Team- und Agent-Zeilen zu einem Ziel-Handle (Agent vor Team, wie bei @mentions); `undefined`, wenn es keinen gibt. */
+export interface ResolvedTarget {
+  readonly agent: ProjectAgentRow;
+  readonly team: ProjectTeamRow;
+}
+
+/**
+ * Löst das Ziel-Handle einer Teilaufgabe oder eines `request_job` auf: ein Agent des Projekts, sonst der erste Agent eines
+ * Teams. Der Koordinator selbst ist kein Ziel. `undefined`, wenn nichts passt oder das Team keinen Agent hat.
+ */
+export async function resolveTarget(tx: Executor, projectId: string, handle: string): Promise<ResolvedTarget | undefined> {
+  const [agentRow] = await tx
+    .select({ agent: projectAgents, team: projectTeams })
+    .from(projectAgents)
+    .innerJoin(projectTeams, eq(projectTeams.id, projectAgents.teamId))
+    .where(and(eq(projectAgents.projectId, projectId), eq(projectAgents.handle, handle)))
+    .limit(1);
+  if (agentRow !== undefined) {
+    return agentRow.agent.coordinator ? undefined : agentRow;
+  }
+  const [team] = await tx.select().from(projectTeams).where(and(eq(projectTeams.projectId, projectId), eq(projectTeams.handle, handle))).limit(1);
+  if (team === undefined) {
+    return undefined;
+  }
+  const [first] = await tx
+    .select()
+    .from(projectAgents)
+    .where(and(eq(projectAgents.teamId, team.id), eq(projectAgents.coordinator, false)))
+    .orderBy(projectAgents.position, projectAgents.handle)
+    .limit(1);
+  return first === undefined ? undefined : { agent: first, team };
+}
+
+/** Darf der Benutzer einen Plan bearbeiten bzw. einen wartenden Job umverteilen: Owner, Admins und der Auftraggeber. */
+export function mayChangePlan(membership: WorkspaceMembership, requestedByUserId: string | null): boolean {
+  return MANAGER_ROLES.includes(membership.role) || (requestedByUserId !== null && requestedByUserId === membership.userId);
+}

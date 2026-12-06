@@ -8,6 +8,7 @@ export * from "./host-api.js";
 export * from "./host.js";
 export * from "./jobs.js";
 export * from "./permissions.js";
+export * from "./plans.js";
 export * from "./realtime.js";
 export * from "./setup.js";
 export * from "./teams.js";

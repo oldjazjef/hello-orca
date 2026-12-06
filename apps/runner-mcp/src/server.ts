@@ -1,6 +1,15 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { type AgentOutcome, type AgentToolResult, AskHumanInput, type ChatMessage, PostMessageInput, ReadMessagesInput } from "@orca/protocol";
+import {
+  type AgentOutcome,
+  type AgentToolResult,
+  AskHumanInput,
+  type ChatMessage,
+  PostMessageInput,
+  ProposePlanInput,
+  ReadMessagesInput,
+  RequestJobInput,
+} from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
 
 /** Name des Servers, wie Claude ihn in `mcp__<name>__<tool>` sieht (siehe `ORCA_MCP_SERVER` im Host). */
@@ -47,6 +56,40 @@ export function createRunnerMcpServer(caller: AgentCaller): McpServer {
     async (input) => toToolResult(await caller.call({ tool: "read_messages", input })),
   );
 
+  server.registerTool(
+    "request_job",
+    {
+      title: "Auftrag an ein Team",
+      description:
+        "Beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). Der Auftrag läuft als eigener Job und gehört dem Menschen, der den aktuellen Auftrag ausgelöst hat. Mit dependsOnCurrent startet er erst, wenn dein Auftrag erfolgreich war. Höchstens 10 Aufträge je Job, höchstens 3 Stufen.",
+      inputSchema: RequestJobInput.shape,
+    },
+    async (input) => {
+      const parsed = RequestJobInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "request_job", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "propose_plan",
+    {
+      title: "Plan vorschlagen",
+      description:
+        "Nur für den Koordinator: schlägt dem Projekt einen Plan vor. tasks sind 1 bis 20 Teilaufgaben mit eindeutigem key, target (Handle eines Teams oder Agents), instruction, optional repositories und dependsOn (Schlüssel der Vorgänger, ohne Zyklen). Der Plan wird im Chat gezeigt und nach der Freigabe durch einen Menschen ausgeführt.",
+      inputSchema: ProposePlanInput.shape,
+    },
+    async (input) => {
+      const parsed = ProposePlanInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "propose_plan", input: parsed.data }));
+    },
+  );
+
   return server;
 }
 
@@ -67,6 +110,12 @@ export function describeResult(result: AgentToolResult): string {
       return `Antwort von ${result.author ?? "einem Menschen"}:\n${result.answer}`;
     case "read_messages":
       return JSON.stringify({ messages: result.messages.map(compactMessage), nextCursor: result.nextCursor }, null, 2);
+    case "request_job":
+      return `Auftrag #${String(result.jobNumber)} angelegt (ID ${result.jobId}).`;
+    case "propose_plan":
+      return result.status === "proposed"
+        ? `Plan gespeichert (ID ${result.planId}). Er wartet auf die Freigabe durch einen Menschen im Chat.`
+        : `Plan gespeichert (ID ${result.planId}) und gestartet.`;
   }
 }
 

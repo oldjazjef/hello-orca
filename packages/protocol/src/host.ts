@@ -26,10 +26,13 @@ import { AgentPermissions } from "./permissions.js";
  * Version 6 (Schritt 7b, Change Sets): Server → Host `mergeChangeSet` (PRs in Merge-Reihenfolge mergen) und
  * `refreshChangeSet` (Status der PRs abfragen); Host → Server `prStatus` und `mergeResult`. `assignJob` trägt den optionalen
  * Schalter `existingBranch` (Konfliktjob: vorhandenen Remote-Branch auschecken statt neu anlegen).
+ *
+ * Version 7 (Schritt 7c, Koordinator): `agentRequest` kennt die Werkzeuge `request_job` (FR-MCP-04) und `propose_plan`
+ * (FR-KOOR-03). Hosts unter Version 7 kennen diese Werkzeuge nicht und werden mit `incompatible_version` abgewiesen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 6;
+export const HOST_PROTOCOL_VERSION = 7;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";

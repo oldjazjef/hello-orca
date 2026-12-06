@@ -1,0 +1,129 @@
+import { z } from "zod";
+import { MESSAGE_MAX_LENGTH } from "./chat.js";
+import { HANDLE_PATTERN, RepositoryAlias } from "./workspaces.js";
+
+// Werkzeuge des Koordinators und `request_job` (FR-KOOR-03, FR-MCP-04). Diese Datei hängt nur von Zod und den
+// Grundtypen ab, damit `agent.ts` sie einbinden kann, ohne dass ein Importzyklus über `host.ts` entsteht.
+
+/** Höchstzahl Teilaufgaben eines Plans. */
+export const PLAN_MAX_TASKS = 20;
+/** Höchstzahl Aufträge, die ein Job per `request_job` stellen darf (FR-MCP-04). */
+export const REQUEST_JOB_MAX_PER_JOB = 10;
+/** Höchsttiefe einer Kette von `request_job`-Aufträgen: ein Auftrag der Tiefe 3 darf keinen weiteren stellen. */
+export const REQUEST_JOB_MAX_DEPTH = 3;
+
+/** Schlüssel einer Teilaufgabe im Plan (z. B. `asset`, `code`): wie ein Handle, eindeutig je Plan. */
+export const PLAN_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+export const PlanTaskKey = z.string().regex(PLAN_KEY_PATTERN, {
+  error: "Ein Schlüssel besteht aus Kleinbuchstaben, Ziffern und Bindestrichen, höchstens 32 Zeichen.",
+});
+export type PlanTaskKey = z.infer<typeof PlanTaskKey>;
+
+/** Eine Teilaufgabe, wie der Koordinator sie vorschlägt (und wie sie vor der Freigabe bearbeitet wird). */
+export const PlanTaskInput = z.object({
+  key: PlanTaskKey,
+  /** Handle eines Teams oder Agents des Projekts (Team: erster Agent des Teams). */
+  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
+  instruction: z
+    .string()
+    .trim()
+    .min(1, { error: "Der Auftrag ist leer." })
+    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
+  /** Repositories der Teilaufgabe; leer = die Repositories des Agents bzw. alle des Projekts. */
+  repositories: z.array(RepositoryAlias).max(50).default([]),
+  /** Schlüssel der Teilaufgaben, die zuerst erfolgreich sein müssen (FR-JOB-12). */
+  dependsOn: z.array(PlanTaskKey).max(PLAN_MAX_TASKS).default([]),
+});
+export type PlanTaskInput = z.output<typeof PlanTaskInput>;
+export type PlanTaskInputRaw = z.input<typeof PlanTaskInput>;
+
+/** Ein Problem im Aufbau eines Plans; `undefined`, wenn er in Ordnung ist. Meldung auf Deutsch. */
+export function planGraphProblem(tasks: readonly Pick<PlanTaskInput, "key" | "dependsOn">[]): string | undefined {
+  const keys = new Set<string>();
+  for (const task of tasks) {
+    if (keys.has(task.key)) {
+      return `Der Schlüssel «${task.key}» kommt im Plan mehrfach vor.`;
+    }
+    keys.add(task.key);
+  }
+  for (const task of tasks) {
+    for (const dependency of task.dependsOn) {
+      if (dependency === task.key) {
+        return `Die Teilaufgabe «${task.key}» kann nicht von sich selbst abhängen.`;
+      }
+      if (!keys.has(dependency)) {
+        return `Die Teilaufgabe «${task.key}» hängt von «${dependency}» ab, das es im Plan nicht gibt.`;
+      }
+    }
+  }
+  // Kahn: Übrig bleiben die Aufgaben auf einem Zyklus.
+  const remaining = new Map(tasks.map((task) => [task.key, new Set(task.dependsOn)]));
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const [key, dependencies] of remaining) {
+      if (dependencies.size === 0) {
+        remaining.delete(key);
+        for (const other of remaining.values()) {
+          other.delete(key);
+        }
+        progress = true;
+      }
+    }
+  }
+  const cyclic = [...remaining.keys()][0];
+  return cyclic === undefined ? undefined : `Die Abhängigkeiten des Plans haben einen Zyklus (betroffen ist «${cyclic}»).`;
+}
+
+/** Ein Plan mit Zusammenfassung und 1..20 Teilaufgaben; Schlüssel eindeutig, Abhängigkeiten ohne Zyklus (FR-KOOR-03). */
+export const ProposePlanInput = z
+  .object({
+    summary: z
+      .string()
+      .trim()
+      .min(1, { error: "Die Zusammenfassung ist leer." })
+      .max(2000, { error: "Höchstens 2000 Zeichen erlaubt." }),
+    tasks: z
+      .array(PlanTaskInput)
+      .min(1, { error: "Ein Plan braucht mindestens eine Teilaufgabe." })
+      .max(PLAN_MAX_TASKS, { error: `Höchstens ${String(PLAN_MAX_TASKS)} Teilaufgaben erlaubt.` }),
+  })
+  .superRefine((plan, context) => {
+    const problem = planGraphProblem(plan.tasks);
+    if (problem !== undefined) {
+      context.addIssue({ code: "custom", message: problem, path: ["tasks"] });
+    }
+  });
+export type ProposePlanInput = z.output<typeof ProposePlanInput>;
+
+/** Ergebnis von `propose_plan`: der gespeicherte Plan und sein Zustand nach dem Vorschlag. */
+export const ProposePlanResult = z.object({
+  tool: z.literal("propose_plan"),
+  planId: z.uuid(),
+  /** `proposed`: wartet auf Freigabe; `executing`: ohne Freigabepflicht sofort gestartet. */
+  status: z.enum(["proposed", "executing"]),
+});
+export type ProposePlanResult = z.infer<typeof ProposePlanResult>;
+
+/** Eingabe von `request_job` (FR-MCP-04): ein Auftrag an ein anderes Team bzw. einen anderen Agent. */
+export const RequestJobInput = z.object({
+  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
+  instruction: z
+    .string()
+    .trim()
+    .min(1, { error: "Der Auftrag ist leer." })
+    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
+  repositories: z.array(RepositoryAlias).max(50).optional(),
+  /** Der neue Auftrag startet erst, wenn der auftraggebende Job erfolgreich war. */
+  dependsOnCurrent: z.boolean().default(false),
+});
+export type RequestJobInput = z.output<typeof RequestJobInput>;
+
+/** Ergebnis von `request_job`: der neue Job. */
+export const RequestJobResult = z.object({
+  tool: z.literal("request_job"),
+  jobId: z.uuid(),
+  jobNumber: z.number().int().min(1),
+});
+export type RequestJobResult = z.infer<typeof RequestJobResult>;

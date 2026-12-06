@@ -44,10 +44,10 @@ function textOf(result: unknown): string {
 }
 
 describe("Runner-MCP: Werkzeuge und Schemas", () => {
-  it("stellt genau die drei Orca-Werkzeuge mit Eingabeschemas bereit", async () => {
+  it("stellt die Orca-Werkzeuge mit Eingabeschemas bereit (inkl. request_job und propose_plan)", async () => {
     const { client, close } = await connectClient(new RecordingCaller());
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "ask_human", "read_messages"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "ask_human", "read_messages", "request_job", "propose_plan"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
     expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention"]);
@@ -109,6 +109,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
       mentions: [],
       jobId: null,
       question: null,
+      planId: null,
       createdAt: "2026-12-06T10:00:00.000Z",
     };
     caller.outcome = { ok: true, result: { tool: "read_messages", messages: [message], nextCursor: "41" } };
@@ -145,5 +146,62 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
   it("beschreibt jedes Ergebnis lesbar", () => {
     expect(describeResult({ tool: "post_message", messageId: MESSAGE_ID })).toBe(`Nachricht gespeichert (ID ${MESSAGE_ID}).`);
     expect(describeResult({ tool: "ask_human", messageId: MESSAGE_ID, answer: "Ja", author: null })).toBe("Antwort von einem Menschen:\nJa");
+  });
+});
+
+describe("Runner-MCP: request_job und propose_plan (FR-MCP-04, FR-KOOR-03)", () => {
+  it("reicht request_job an den Host weiter und meldet Job-Nummer und ID", async () => {
+    const caller = new RecordingCaller();
+    caller.outcome = { ok: true, result: { tool: "request_job", jobId: MESSAGE_ID, jobNumber: 7 } };
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "request_job", arguments: { target: "grafik", instruction: "Ein Sprite", dependsOnCurrent: true } });
+    expect(caller.calls).toEqual([{ tool: "request_job", input: { target: "grafik", instruction: "Ein Sprite", dependsOnCurrent: true } }]);
+    expect(textOf(result)).toBe(`Auftrag #7 angelegt (ID ${MESSAGE_ID}).`);
+    await close();
+  });
+
+  it("weist ein ungültiges Ziel bei request_job ab, ohne den Host zu fragen", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "request_job", arguments: { target: "Grafik Team", instruction: "x" } });
+    expect(caller.calls).toEqual([]);
+    expect(result.isError).toBe(true);
+    await close();
+  });
+
+  it("weist einen Plan mit Zyklus ab, ohne den Host zu fragen, und nennt den Grund auf Deutsch", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    const plan = {
+      summary: "Zyklisch",
+      tasks: [
+        { key: "a", target: "code", instruction: "a", dependsOn: ["b"] },
+        { key: "b", target: "code", instruction: "b", dependsOn: ["a"] },
+      ],
+    };
+    const result = await client.callTool({ name: "propose_plan", arguments: plan });
+    expect(caller.calls).toEqual([]);
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("Zyklus");
+    await close();
+  });
+
+  it("reicht einen gültigen Plan an den Host weiter", async () => {
+    const caller = new RecordingCaller();
+    const planId = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
+    caller.outcome = { ok: true, result: { tool: "propose_plan", planId, status: "proposed" } };
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({
+      name: "propose_plan",
+      arguments: { summary: "Grafik und Code", tasks: [{ key: "sprite", target: "grafik", instruction: "Sprite malen", dependsOn: [] }, { key: "code", target: "code", instruction: "Einbauen", dependsOn: ["sprite"] }] },
+    });
+    expect(caller.calls[0]).toMatchObject({ tool: "propose_plan", input: { summary: "Grafik und Code" } });
+    expect(textOf(result)).toContain("wartet auf die Freigabe");
+    await close();
+  });
+
+  it("beschreibt die Ergebnisse der beiden Werkzeuge", () => {
+    expect(describeResult({ tool: "propose_plan", planId: MESSAGE_ID, status: "executing" })).toContain("gestartet");
+    expect(describeResult({ tool: "request_job", jobId: MESSAGE_ID, jobNumber: 3 })).toBe(`Auftrag #3 angelegt (ID ${MESSAGE_ID}).`);
   });
 });

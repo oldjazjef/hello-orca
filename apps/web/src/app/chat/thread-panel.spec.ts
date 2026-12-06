@@ -44,6 +44,8 @@ function jobWith(overrides: Partial<Job>): Job {
     error: null,
     threadRootMessageId: ROOT_ID,
     retryOfJobId: null,
+    requestedByJobId: null,
+    coordinator: false,
     branch: "orca/job-142",
     createdAt: "2026-12-06T10:00:00.000Z",
     startedAt: null,
@@ -233,6 +235,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         mentions: [],
         createdAt: "2026-12-06T10:02:00.000Z",
         question: { status: "pending", answerMessageId: null },
+        planId: null,
       },
     ]);
     fixture.detectChanges();

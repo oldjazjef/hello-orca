@@ -9,6 +9,7 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { type ChatMessageRow, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
+import { PlansService } from "../plans/plans.service.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
 /**
@@ -24,6 +25,7 @@ export class MessagesService {
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
     private readonly agentTools: AgentToolsService,
+    private readonly plans: PlansService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -63,7 +65,14 @@ export class MessagesService {
       const answer: AnswerEffects | undefined =
         request.threadId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId: request.threadId, answer: message, authorName: author ?? null });
       const notes: ChatMessageRow[] = [];
-      const job = primary === undefined ? undefined : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId });
+      // Eine Erwähnung des Koordinators legt einen Koordinator-Job an (FR-KOOR-02); sonst ein gewöhnlicher Auftrag.
+      const coordinatorTarget = primary?.kind === "agent" && primary.agent.coordinator ? primary : undefined;
+      const job =
+        primary === undefined
+          ? undefined
+          : coordinatorTarget !== undefined
+            ? await this.plans.createCoordinatorJob(tx, { projectId, message, createdByUserId: membership.userId })
+            : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId });
       if (primary !== undefined && job === undefined) {
         notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team ohne Agents: kein Auftrag für die Erwähnung ${primary.team.handle} angelegt.` }));
       }

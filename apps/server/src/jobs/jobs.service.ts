@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   type AssignJobMessage,
   type CancelJobMessage,
@@ -40,6 +40,7 @@ import {
   changeSets,
   chatMessages,
   hosts,
+  jobDependencies,
   type JobOutputRow,
   type JobRepositoryRow,
   type JobRow,
@@ -57,6 +58,8 @@ import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { mayManageJob } from "./job-permissions.js";
 import { JobScheduler } from "./job-scheduler.js";
+import { mayChangePlan, resolveTarget } from "../plans/coordinator.js";
+import { PlanProgressService } from "../plans/plan-progress.service.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 const RUNNER_BOUND_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
@@ -73,6 +76,24 @@ export interface NewJobFromMention {
   readonly message: ChatMessageRow;
   readonly target: MentionTarget;
   readonly createdByUserId: string;
+}
+
+/** Alles, was ein neuer Job braucht; die Wurzelnachricht ist schon gespeichert (`insertJob`). */
+export interface NewJobSpec {
+  readonly projectId: string;
+  readonly agent: ProjectAgentRow;
+  readonly team: ProjectTeamRow;
+  readonly instruction: string;
+  readonly repositoryAliases: readonly string[];
+  readonly createdByUserId: string | null;
+  readonly threadRoot: ChatMessageRow;
+  /** Team-Prompt; ohne Angabe der Prompt des Teams. */
+  readonly teamPrompt?: string | undefined;
+  readonly coordinator?: boolean | undefined;
+  readonly requestedByJobId?: string | undefined;
+  readonly requestDepth?: number | undefined;
+  /** Vorgänger-Jobs, die erfolgreich sein müssen (FR-JOB-12). */
+  readonly dependsOn?: readonly string[] | undefined;
 }
 
 /** Die Job-Zeile mit dem Host und dem Besitzer des Runners (sofern noch zugeordnet). */
@@ -97,12 +118,12 @@ export class JobsService {
     private readonly scheduler: JobScheduler,
     private readonly audit: AuditService,
     private readonly agents: AgentToolsService,
+    private readonly planProgress: PlanProgressService,
   ) {}
 
   /**
    * Legt den Job zu einer Hauptkanal-Nachricht an (FR-CHAT-03). Bei einem Team ist der erste Agent des Teams der
-   * Ziel-Agent. Der Job bekommt die nächste Nummer des Projekts, den Branch `orca/job-<nummer>` und die
-   * Nachricht als Thread-Wurzel. `undefined`, wenn das Team keinen Agent hat.
+   * Ziel-Agent. Die Nachricht wird Wurzel des Job-Threads. `undefined`, wenn das Team keinen Agent hat.
    */
   async createFromMention(tx: Transaction, input: NewJobFromMention): Promise<JobRow | undefined> {
     const agent: ProjectAgentRow | undefined = input.target.kind === "agent" ? input.target.agent : input.target.agents[0];
@@ -110,49 +131,140 @@ export class JobsService {
     if (agent === undefined) {
       return undefined;
     }
+    return this.insertJob(tx, {
+      projectId: input.projectId,
+      agent,
+      team,
+      instruction: input.message.body,
+      repositoryAliases: await this.repositoryAliasesFor(tx, input.projectId, agent),
+      createdByUserId: input.createdByUserId,
+      threadRoot: input.message,
+    });
+  }
+
+  /**
+   * Legt einen Job mit Nummer, Branch und Prompt an (gemeinsame Stelle für Chat, `request_job`, Pläne und den Koordinator).
+   * Die Wurzelnachricht ist bereits gespeichert; sie bekommt den Job als `jobId`. Abhängigkeiten (FR-JOB-12) sind vorher
+   * geprüft: `dependsOn` nennt Jobs desselben Projekts. Läuft in der Transaktion des Aufrufers.
+   */
+  async insertJob(tx: Transaction, spec: NewJobSpec): Promise<JobRow> {
     const [counter] = await tx
       .update(projects)
       .set({ jobCounter: sql`${projects.jobCounter} + 1` })
-      .where(eq(projects.id, input.projectId))
+      .where(eq(projects.id, spec.projectId))
       .returning({ jobCounter: projects.jobCounter });
     if (counter === undefined) {
       throw new NotFoundException("Projekt nicht gefunden.");
     }
     const number = counter.jobCounter;
-    // Ohne eigene Liste darf der Agent alle Repositories des Projekts nutzen.
-    const aliases =
-      agent.repositoryAliases.length > 0
-        ? agent.repositoryAliases
-        : (await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, input.projectId))).map((row) => row.alias);
     const [job] = await tx
       .insert(jobs)
       .values({
-        projectId: input.projectId,
+        projectId: spec.projectId,
         number,
-        agentId: agent.id,
-        teamId: team.id,
-        agentHandle: agent.handle,
-        agentName: agent.name,
-        teamName: team.name,
-        capability: agent.capability,
-        permissionMode: agent.permissionMode,
-        allowedCommands: agent.allowedCommands,
-        teamPrompt: teamPromptText(team),
-        agentPrompt: agent.rolePrompt,
-        instruction: input.message.body,
-        repositoryAliases: aliases,
-        createdByUserId: input.createdByUserId,
-        threadRootMessageId: input.message.id,
+        agentId: spec.agent.id,
+        teamId: spec.team.id,
+        agentHandle: spec.agent.handle,
+        agentName: spec.agent.name,
+        teamName: spec.team.name,
+        capability: spec.agent.capability,
+        permissionMode: spec.agent.permissionMode,
+        allowedCommands: spec.agent.allowedCommands,
+        teamPrompt: spec.teamPrompt ?? teamPromptText(spec.team),
+        agentPrompt: spec.agent.rolePrompt,
+        instruction: spec.instruction,
+        repositoryAliases: [...spec.repositoryAliases],
+        createdByUserId: spec.createdByUserId,
+        threadRootMessageId: spec.threadRoot.id,
         branch: jobBranchName(number),
         timeoutMs: this.config.jobLimits.timeoutMs,
         maxTurns: this.config.jobLimits.maxTurns,
+        coordinator: spec.coordinator ?? false,
+        requestedByJobId: spec.requestedByJobId ?? null,
+        requestDepth: spec.requestDepth ?? 0,
       })
       .returning();
     if (job === undefined) {
       throw new Error("Job nicht angelegt.");
     }
-    await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, input.message.id));
+    await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, spec.threadRoot.id));
+    if (spec.dependsOn !== undefined && spec.dependsOn.length > 0) {
+      await tx.insert(jobDependencies).values(spec.dependsOn.map((dependsOnJobId) => ({ jobId: job.id, dependsOnJobId })));
+    }
     return job;
+  }
+
+  /** Repositories eines Agents; ohne eigene Liste alle Repositories des Projekts. */
+  async repositoryAliasesFor(tx: Database | Transaction, projectId: string, agent: Pick<ProjectAgentRow, "repositoryAliases">): Promise<string[]> {
+    if (agent.repositoryAliases.length > 0) {
+      return agent.repositoryAliases;
+    }
+    const rows = await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, projectId));
+    return rows.map((row) => row.alias);
+  }
+
+  /**
+   * Umverteilen eines wartenden Jobs (FR-KOOR-04): der Job geht an ein anderes Team bzw. einen anderen Agent. Nur
+   * Jobs in der Queue, nicht Koordinator-Jobs. Berechtigt sind Owner, Admins und der Ersteller des Jobs.
+   */
+  async retarget(membership: WorkspaceMembership, projectId: string, jobId: string, handle: string): Promise<Job> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const row = await this.accessRow(projectId, jobId);
+    if (!mayChangePlan(membership, row.job.createdByUserId)) {
+      throw new ForbiddenException("Nur Owner, Admins oder der Ersteller des Jobs können ihn einem anderen Agent zuweisen.");
+    }
+    if (row.job.coordinator) {
+      throw new ConflictException("Der Koordinator-Lauf kann nicht umverteilt werden.");
+    }
+    if (row.job.status !== "queued") {
+      throw new ConflictException("Nur wartende Jobs können einem anderen Agent zugewiesen werden.");
+    }
+    const target = await resolveTarget(this.db, projectId, handle);
+    if (target === undefined) {
+      throw new BadRequestException(`Kein Team oder Agent mit dem Handle @${handle} im Projekt.`);
+    }
+    const aliases = await this.repositoryAliasesFor(this.db, projectId, target.agent);
+    const updated = await this.db.transaction(async (tx) => {
+      const rows = await tx
+        .update(jobs)
+        .set({
+          agentId: target.agent.id,
+          teamId: target.team.id,
+          agentHandle: target.agent.handle,
+          agentName: target.agent.name,
+          teamName: target.team.name,
+          capability: target.agent.capability,
+          permissionMode: target.agent.permissionMode,
+          allowedCommands: target.agent.allowedCommands,
+          teamPrompt: teamPromptText(target.team),
+          agentPrompt: target.agent.rolePrompt,
+          repositoryAliases: aliases,
+        })
+        .where(and(eq(jobs.id, jobId), eq(jobs.status, "queued")))
+        .returning({ id: jobs.id });
+      if (rows.length === 0) {
+        throw new ConflictException("Der Job hat sich inzwischen geändert; bitte neu laden.");
+      }
+      await this.audit.record(tx, {
+        workspaceId: membership.workspaceId,
+        actorUserId: membership.userId,
+        action: "job.retargeted",
+        target: { jobId, projectId, number: row.job.number },
+      });
+      return true;
+    });
+    if (updated) {
+      await this.chat.post({
+        projectId,
+        threadId: row.job.threadRootMessageId,
+        kind: "job_status",
+        body: `Job #${String(row.job.number)} wurde @${target.agent.handle} zugewiesen.`,
+        jobId,
+      });
+      await this.announce(projectId, jobId);
+      await this.scheduler.schedule(projectId);
+    }
+    return this.requireView(jobId);
   }
 
   async list(workspaceId: string, projectId: string): Promise<JobListResponse> {
@@ -247,6 +359,7 @@ export class JobsService {
       jobId,
     });
     await this.announce(projectId, jobId);
+    await this.planProgress.jobFinished(jobId);
     await this.scheduler.schedule(projectId);
     return this.requireView(jobId);
   }
@@ -266,6 +379,9 @@ export class JobsService {
     const origin = row.job;
     if (origin.status !== "failed" && origin.status !== "cancelled") {
       throw new ConflictException("Nur fehlgeschlagene oder abgebrochene Jobs können erneut gestartet werden.");
+    }
+    if (origin.coordinator) {
+      throw new ConflictException("Ein Koordinator-Lauf wird nicht erneut gestartet; bitte den Auftrag erneut im Chat stellen.");
     }
     const created = await this.db.transaction(async (tx) => {
       const [counter] = await tx
@@ -483,6 +599,7 @@ export class JobsService {
     });
     await this.announce(row.job.projectId, row.job.id);
     if (terminal) {
+      await this.planProgress.jobFinished(row.job.id);
       await this.scheduler.schedule(row.job.projectId);
     }
   }
@@ -586,6 +703,7 @@ export class JobsService {
       });
     }
     await this.announce(job.projectId, job.id);
+    await this.planProgress.jobFinished(job.id);
     await this.scheduler.schedule(job.projectId);
   }
 
@@ -620,6 +738,7 @@ export class JobsService {
       }
       await this.chat.post({ projectId: job.projectId, threadId: job.threadRootMessageId, kind: "job_status", body: statusText(job.number, "failed", reason), jobId: job.id });
       await this.announce(job.projectId, job.id);
+      await this.planProgress.jobFinished(job.id);
       await this.scheduler.schedule(job.projectId);
     }
   }
@@ -811,6 +930,8 @@ export function toJob(row: { job: JobRow; hostName: string | null; runnerOwnerNa
     threadRootMessageId: job.threadRootMessageId,
     branch: job.branch,
     retryOfJobId: job.retryOfJobId,
+    requestedByJobId: job.requestedByJobId,
+    coordinator: job.coordinator,
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

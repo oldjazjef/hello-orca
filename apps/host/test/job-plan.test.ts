@@ -88,14 +88,22 @@ describe("Claude-Aufruf", () => {
       "mcp__orca__post_message",
       "mcp__orca__ask_human",
       "mcp__orca__read_messages",
+      "mcp__orca__request_job",
+      "mcp__orca__propose_plan",
       "--",
       buildPrompt(assignment()),
     ]);
   });
 
-  it("erlaubt nur die drei Orca-Werkzeuge und lädt ausschliesslich den Orca-MCP-Server", () => {
+  it("erlaubt nur die Orca-Werkzeuge und lädt ausschliesslich den Orca-MCP-Server", () => {
     const argv = claudeArgv(assignment(), CONFIG_PATH);
-    expect(argv.filter((arg) => arg.startsWith("mcp__"))).toEqual(["mcp__orca__post_message", "mcp__orca__ask_human", "mcp__orca__read_messages"]);
+    expect(argv.filter((arg) => arg.startsWith("mcp__"))).toEqual([
+      "mcp__orca__post_message",
+      "mcp__orca__ask_human",
+      "mcp__orca__read_messages",
+      "mcp__orca__request_job",
+      "mcp__orca__propose_plan",
+    ]);
     expect(argv).toContain("--strict-mcp-config");
   });
 
@@ -111,6 +119,7 @@ describe("Claude-Aufruf", () => {
     expect(prompt).toContain("mcp__orca__post_message");
     expect(prompt).toContain("mcp__orca__ask_human");
     expect(prompt).toContain("mcp__orca__read_messages");
+    expect(prompt).toContain("mcp__orca__request_job");
     expect(prompt.startsWith("Team-Prompt\n\nAgent-Prompt\n\nFüge eine Funktion hinzu")).toBe(true);
   });
 

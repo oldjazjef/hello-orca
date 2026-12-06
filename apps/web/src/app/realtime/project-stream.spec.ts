@@ -17,6 +17,7 @@ const MESSAGE = {
   body: "hallo",
   mentions: [],
   jobId: null,
+  planId: null,
   createdAt: "2026-12-06T10:00:00.000Z",
 };
 

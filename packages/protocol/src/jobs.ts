@@ -42,6 +42,10 @@ export const Job = z.object({
   branch: z.string(),
   /** Bei einem erneuten Versuch (FR-JOB-10) der ursprüngliche Job. */
   retryOfJobId: z.uuid().nullable(),
+  /** Der Job, der diesen Auftrag per `request_job` gestellt hat (FR-MCP-04); `null` bei Aufträgen von Menschen. */
+  requestedByJobId: z.uuid().nullable(),
+  /** Koordinator-Lauf (FR-KOOR-02): er liefert einen Plan statt Code; nicht umverteilbar. */
+  coordinator: z.boolean(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),

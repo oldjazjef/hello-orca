@@ -1,7 +1,7 @@
 import { Controller, Get, HttpCode, Param, Post, Query, UseGuards } from "@nestjs/common";
-import { type Job, type JobDetail, type JobListResponse, type JobOutputPage, JobOutputQuery } from "@orca/protocol";
+import { type Job, type JobDetail, type JobListResponse, type JobOutputPage, JobOutputQuery, RetargetJobRequest } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
-import { ZodValidationPipe } from "../common/zod-validation.pipe.js";
+import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { JobsService } from "./jobs.service.js";
 
@@ -42,5 +42,17 @@ export class JobsController {
   @Post(":jobId/retry")
   retry(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("jobId", UuidPipe) jobId: string): Promise<Job> {
     return this.jobs.retry(membership, projectId, jobId);
+  }
+
+  /** Umverteilen eines wartenden Jobs auf ein anderes Team oder einen anderen Agent (FR-KOOR-04). */
+  @Post(":jobId/retarget")
+  @HttpCode(200)
+  retarget(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("jobId", UuidPipe) jobId: string,
+    @ZodBody(RetargetJobRequest) body: RetargetJobRequest,
+  ): Promise<Job> {
+    return this.jobs.retarget(membership, projectId, jobId, body.target);
   }
 }

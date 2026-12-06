@@ -142,7 +142,9 @@ describe.skipIf(databaseUrl === undefined)("Team-Vorlagen und Projekt-Teams (mit
       expect(res.status).toBe(400);
 
       expect((await server.request("DELETE", `${teamsPath(projectId)}/${team.id}`, { body: {}, cookie: owner })).status).toBe(200);
-      expect(ProjectTeamListResponse.parse((await server.request("GET", teamsPath(projectId), { cookie: owner })).body).teams).toHaveLength(0);
+      // Übrig bleibt nur das Koordinator-Team des Projekts (FR-KOOR-01).
+      const left = ProjectTeamListResponse.parse((await server.request("GET", teamsPath(projectId), { cookie: owner })).body).teams;
+      expect(left.map((row) => row.handle)).toEqual(["koordinator"]);
     });
 
     it("zeigt Projekt-Teams nur Mitgliedern des Workspace", async () => {

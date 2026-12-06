@@ -57,7 +57,11 @@ describe("ProjectPage (Repository-Formular und Runner)", () => {
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/team-templates`).flush({ templates: [] });
     // Die Merge-Einstellungen lädt der Abschnitt und die Rolle des Benutzers im Workspace.
     http.expectOne(`${PROJECT_URL}/merge-settings`).flush({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false });
-    http.expectOne(`/api/workspaces/${WORKSPACE_ID}`).flush({ id: WORKSPACE_ID, name: "Firma", role: "owner", members: [] });
+    // Der Koordinator-Abschnitt lädt seine Einstellungen; Merge- und Koordinator-Abschnitt lesen die Rolle.
+    http.expectOne(`${PROJECT_URL}/coordinator`).flush({ handle: "koordinator", planApprovalRequired: true, prompt: "" });
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}`)) {
+      request.flush({ id: WORKSPACE_ID, name: "Firma", role: "owner", members: [] });
+    }
     harness.detectChanges();
   });
 

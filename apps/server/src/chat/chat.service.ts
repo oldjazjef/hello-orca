@@ -4,7 +4,7 @@ import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, projectAgents, users } from "../db/schema.js";
+import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, plans, projectAgents, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 export interface NewChatMessage {
@@ -142,11 +142,12 @@ export class ChatService {
 
   private select() {
     return this.db
-      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions })
+      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions, planId: plans.id })
       .from(chatMessages)
       .leftJoin(users, eq(users.id, chatMessages.authorUserId))
       .leftJoin(projectAgents, eq(projectAgents.id, chatMessages.authorAgentId))
-      .leftJoin(agentQuestions, eq(agentQuestions.messageId, chatMessages.id));
+      .leftJoin(agentQuestions, eq(agentQuestions.messageId, chatMessages.id))
+      .leftJoin(plans, eq(plans.messageId, chatMessages.id));
   }
 }
 
@@ -156,7 +157,7 @@ export function questionStateOf(row: Pick<AgentQuestionRow, "answeredAt" | "clos
   return { status, answerMessageId: row.answeredMessageId };
 }
 
-function toChatMessage(row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null }): ChatMessage {
+function toChatMessage(row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; planId: string | null }): ChatMessage {
   const { message } = row;
   return {
     id: message.id,
@@ -170,6 +171,7 @@ function toChatMessage(row: { message: ChatMessageRow; userName: string | null; 
     mentions: message.mentions,
     jobId: message.jobId,
     question: row.question === null ? null : questionStateOf(row.question),
+    planId: row.planId,
     createdAt: toIso(message.createdAt),
   };
 }

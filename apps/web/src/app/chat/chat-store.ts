@@ -29,6 +29,8 @@ export class ChatStore {
   readonly jobActionError = signal<string | null>(null);
   /** Läuft gerade eine Aktion am Change Set (Freigabe, Abfrage, Konfliktjob)? */
   readonly changeSetBusy = signal(false);
+  /** Zählt jede Änderung an Nachrichten oder Jobs; Pläne im Chat laden dann ihren Stand neu (FR-KOOR-05). */
+  readonly planRefresh = signal(0);
 
   /** Thread-Wurzel (die auslösende Nachricht eines Jobs), deren Thread gerade offen ist. */
   readonly openThreadId = signal<string | null>(null);
@@ -66,13 +68,16 @@ export class ChatStore {
         switch (event.type) {
           case "messageCreated":
             this.onMessageCreated(event.message);
+            this.planRefresh.update((value) => value + 1);
             break;
           case "messageUpdated":
             // Eine Frage wurde beantwortet oder geschlossen: die neue Fassung ersetzt die alte (FR-MCP-03).
             this.onMessageCreated(event.message);
+            this.planRefresh.update((value) => value + 1);
             break;
           case "jobUpdated":
             this.upsertJob(event.job);
+            this.planRefresh.update((value) => value + 1);
             break;
           case "runnerUpdated":
             // Runner-Ereignisse gehören zum Runner-Abschnitt auf der Projektseite.
@@ -193,6 +198,22 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht erneut gestartet werden."));
+        },
+      });
+  }
+
+  /** Umverteilen eines wartenden Jobs (FR-KOOR-04); der Job bleibt in der Queue und bekommt den neuen Agent. */
+  retargetJob(job: Job, target: string): void {
+    this.jobActionError.set(null);
+    this.api
+      .retargetJob(this.workspaceId, this.projectId, job.id, { target })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.upsertJob(updated);
+        },
+        error: (error: unknown) => {
+          this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht umverteilt werden."));
         },
       });
   }

@@ -9,6 +9,7 @@ import { apiErrorMessage } from "../api/error-message";
 import { visibleError, zodValidator } from "../auth/zod-validator";
 import { ProjectChat } from "../chat/project-chat";
 import { RunnerSection } from "../host/runner-section";
+import { CoordinatorSettingsSection } from "./coordinator-settings-section";
 import { MergeSettingsSection } from "./merge-settings-section";
 import { ProjectTeamsSection } from "../teams/project-teams-section";
 
@@ -20,7 +21,15 @@ type PageState =
 /** Projekt mit seinen Repositories (FR-REPO-01/02). Der Alias wird im Runner als Ordnername verwendet. */
 @Component({
   selector: "orca-project-page",
-  imports: [ReactiveFormsModule, RouterLink, ProjectChat, RunnerSection, ProjectTeamsSection, MergeSettingsSection],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    ProjectChat,
+    RunnerSection,
+    ProjectTeamsSection,
+    MergeSettingsSection,
+    CoordinatorSettingsSection,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let current = state();
@@ -95,6 +104,7 @@ type PageState =
         </form>
 
         <orca-merge-settings [workspaceId]="current.workspaceId" [projectId]="current.project.id" />
+        <orca-coordinator-settings [workspaceId]="current.workspaceId" [projectId]="current.project.id" />
       }
     }
   `,
