@@ -99,7 +99,9 @@ CREATE TABLE "team_templates" (
 );
 --> statement-breakpoint
 ALTER TABLE "projects" ADD COLUMN "job_counter" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "users" ADD COLUMN "handle" text NOT NULL;--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN "handle" text;--> statement-breakpoint
+UPDATE "users" SET "handle" = left(coalesce(nullif(regexp_replace(regexp_replace(lower("display_name"), '[^a-z0-9]+', '-', 'g'), '^-+|-+$', '', 'g'), ''), 'user'), 23) || '-' || substr(md5("id"::text), 1, 8) WHERE "handle" IS NULL;--> statement-breakpoint
+ALTER TABLE "users" ALTER COLUMN "handle" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_thread_id_chat_messages_id_fk" FOREIGN KEY ("thread_id") REFERENCES "public"."chat_messages"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "chat_messages" ADD CONSTRAINT "chat_messages_author_user_id_users_id_fk" FOREIGN KEY ("author_user_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

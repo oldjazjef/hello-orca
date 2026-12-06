@@ -7,6 +7,9 @@ import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { hosts, projectRepositories, projects, type Runner as RunnerRow, runners, users } from "../db/schema.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { JobScheduler } from "../jobs/job-scheduler.js";
+import { JobsService } from "../jobs/jobs.service.js";
+import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { HostConnections } from "./host-connections.js";
 
 const ACTIVE_STATES = ["starting", "running"] as const;
@@ -18,6 +21,9 @@ export class RunnersService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly audit: AuditService,
     private readonly connections: HostConnections,
+    private readonly jobs: JobsService,
+    private readonly scheduler: JobScheduler,
+    @Inject(PUBSUB) private readonly pubsub: PubSub,
   ) {}
 
   /** FR-RUN-01: Runner auf einem eigenen, online verbundenen Host starten; der Host bekommt `startRunner`. */
@@ -61,6 +67,7 @@ export class RunnersService {
         .set({ state: "failed", error: "Der Host war beim Start nicht erreichbar.", stoppedAt: new Date() })
         .where(eq(runners.id, created.id));
     }
+    await this.announce(projectId, created.id);
     return this.get(created.id);
   }
 
@@ -83,6 +90,9 @@ export class RunnersService {
         target: { runnerId, projectId, from: current.policy, to: policy },
       });
     });
+    await this.announce(projectId, runnerId);
+    // Eine geänderte Policy kann wartende Jobs freigeben (oder nicht mehr zulassen).
+    await this.scheduler.schedule(projectId);
     return this.get(runnerId);
   }
 
@@ -92,6 +102,8 @@ export class RunnersService {
     if (current.state === "starting" || current.state === "running") {
       await this.db.update(runners).set({ state: "stopped", stoppedAt: new Date() }).where(eq(runners.id, runnerId));
       this.connections.send(current.hostId, { type: "stopRunner", runnerId });
+      await this.jobs.releaseRunners([runnerId], "Runner gestoppt");
+      await this.announce(projectId, runnerId);
     }
     return this.get(runnerId);
   }
@@ -106,7 +118,13 @@ export class RunnersService {
     return { type: "startRunner", runnerId: runner.id, projectId: runner.projectId, repositories };
   }
 
-  private async get(runnerId: string): Promise<Runner> {
+  /** Meldet die Änderung allen Replikas (Stream-Abonnenten laden den Runner neu). */
+  async announce(projectId: string, runnerId: string): Promise<void> {
+    await this.pubsub.publish({ type: "runnerUpdated", projectId, runnerId });
+  }
+
+  /** Ein Runner mit Host- und Besitzernamen (für Antworten und Ereignisse). */
+  async get(runnerId: string): Promise<Runner> {
     const [row] = await this.selectViews(eq(runners.id, runnerId)).limit(1);
     if (row === undefined) {
       throw new NotFoundException("Runner nicht gefunden.");

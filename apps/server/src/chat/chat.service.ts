@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ListMessagesQuery, type Mention } from "@orca/protocol";
-import { and, desc, eq, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
@@ -82,11 +82,13 @@ export class ChatService {
         throw new NotFoundException("Thread nicht gefunden.");
       }
     }
+    // Im Thread gehört die Wurzelnachricht selbst dazu (sie ist die auslösende Nachricht des Jobs).
+    const scope = query.threadId === undefined ? isNull(chatMessages.threadId) : or(eq(chatMessages.threadId, query.threadId), eq(chatMessages.id, query.threadId));
     const rows = await this.select()
       .where(
         and(
           eq(chatMessages.projectId, projectId),
-          query.threadId === undefined ? isNull(chatMessages.threadId) : eq(chatMessages.threadId, query.threadId),
+          scope,
           query.before === undefined ? undefined : lt(chatMessages.seq, Number(query.before)),
         ),
       )

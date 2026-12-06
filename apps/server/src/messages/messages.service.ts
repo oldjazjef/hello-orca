@@ -1,0 +1,81 @@
+import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest } from "@orca/protocol";
+import { ChatService } from "../chat/chat.service.js";
+import { MentionsService } from "../chat/mentions.service.js";
+import { requireProject } from "../common/project-lookup.js";
+import { DATABASE, type Database } from "../db/database.module.js";
+import type { ChatMessageRow } from "../db/schema.js";
+import { JobsService } from "../jobs/jobs.service.js";
+import { JobScheduler } from "../jobs/job-scheduler.js";
+import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+
+/**
+ * Chat-Nachrichten von Menschen (FR-CHAT-01..03). Eine Nachricht im Hauptkanal, die einen Agent oder ein Team
+ * erwähnt, legt einen Job an (FR-CHAT-03); die Nachricht wird Wurzel des Job-Threads (FR-CHAT-04).
+ */
+@Injectable()
+export class MessagesService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly chat: ChatService,
+    private readonly mentions: MentionsService,
+    private readonly jobs: JobsService,
+    private readonly scheduler: JobScheduler,
+  ) {}
+
+  async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
+    return this.chat.list(membership.workspaceId, projectId, query);
+  }
+
+  async candidates(membership: WorkspaceMembership, projectId: string): Promise<MentionCandidateListResponse> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    return { candidates: await this.mentions.candidates(membership.workspaceId, projectId) };
+  }
+
+  /**
+   * Speichert die Nachricht. Erwähnt sie im Hauptkanal einen Agent oder ein Team, entsteht im selben Commit ein Job
+   * (erster erwähnter Agent bzw. erster Agent des erwähnten Teams). Mehr als ein Auftrag pro Nachricht ist nicht
+   * vorgesehen: der Unique-Index auf der Thread-Wurzel erlaubt nur einen Job; weitere Erwähnungen bekommen einen Hinweis.
+   */
+  async post(membership: WorkspaceMembership, projectId: string, request: PostMessageRequest): Promise<ChatMessage> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    if (request.threadId !== null) {
+      await this.chat.requireThreadRoot(projectId, request.threadId);
+    }
+    const resolved = await this.mentions.resolve(membership.workspaceId, projectId, request.body);
+    const primary = request.threadId === null ? resolved.targets[0] : undefined;
+    const extraTargets = request.threadId === null ? resolved.targets.slice(1) : [];
+
+    const result = await this.db.transaction(async (tx) => {
+      const message = await this.chat.insert(tx, {
+        projectId,
+        threadId: request.threadId,
+        kind: "human",
+        authorUserId: membership.userId,
+        body: request.body,
+        mentions: resolved.mentions,
+      });
+      const notes: ChatMessageRow[] = [];
+      const job = primary === undefined ? undefined : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId });
+      if (primary !== undefined && job === undefined) {
+        notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team ohne Agents: kein Auftrag für die Erwähnung ${primary.team.handle} angelegt.` }));
+      }
+      for (const extra of extraTargets) {
+        const handle = extra.kind === "agent" ? extra.agent.handle : extra.team.handle;
+        notes.push(await this.chat.insert(tx, { projectId, threadId: message.id, kind: "system", body: `Pro Nachricht wird nur ein Auftrag erstellt; @${handle} wurde nicht beauftragt.` }));
+      }
+      return { message, job, notes };
+    });
+
+    await this.chat.announce([result.message, ...result.notes]);
+    if (result.job !== undefined) {
+      await this.jobs.announce(projectId, result.job.id);
+      await this.scheduler.schedule(projectId);
+    }
+    const stored = await this.chat.get(result.message.id);
+    if (stored === undefined) {
+      throw new NotFoundException("Nachricht nicht gefunden.");
+    }
+    return stored;
+  }
+}

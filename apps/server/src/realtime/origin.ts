@@ -12,7 +12,7 @@ export function isAllowedOrigin(origin: string | undefined, hostHeader: string |
     return false;
   }
   const parsed = new URL(origin);
-  if (hostHeader !== undefined && parsed.host.toLowerCase() === hostHeader.toLowerCase()) {
+  if (parsed.host.toLowerCase() === hostHeader?.toLowerCase()) {
     return true;
   }
   return publicOrigins.includes(parsed.origin);

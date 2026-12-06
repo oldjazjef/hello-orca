@@ -47,3 +47,11 @@ export type Job = z.infer<typeof Job>;
 
 export const JobListResponse = z.object({ jobs: z.array(Job) });
 export type JobListResponse = z.infer<typeof JobListResponse>;
+
+/** Branch-Name eines Jobs in allen betroffenen Repositories (FR-JOB-05): `orca/job-<nummer>`. */
+export function jobBranchName(jobNumber: number): string {
+  return `orca/job-${String(jobNumber)}`;
+}
+
+/** Vorgabe für `GET .../jobs`: die neuesten Jobs zuerst. */
+export const JOB_LIST_LIMIT = 100;

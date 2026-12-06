@@ -6,8 +6,12 @@ import { DatabaseModule } from "./db/database.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { HostsModule } from "./hosts/hosts.module.js";
 import { InvitationsModule } from "./invitations/invitations.module.js";
+import { MessagesModule } from "./messages/messages.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
+import { RealtimeModule } from "./realtime/realtime.module.js";
+import { ProjectStreamModule } from "./realtime/project-stream.module.js";
 import { SetupModule } from "./setup/setup.module.js";
+import { TeamsModule } from "./teams/teams.module.js";
 import { WebModule } from "./web/web.module.js";
 import { WorkspacesModule } from "./workspaces/workspaces.module.js";
 
@@ -22,6 +26,10 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     InvitationsModule,
     ProjectsModule,
     HostsModule,
+    TeamsModule,
+    MessagesModule,
+    RealtimeModule,
+    ProjectStreamModule,
     HealthModule,
     WebModule,
   ],
