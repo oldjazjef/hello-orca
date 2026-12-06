@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
 
 /**
  * Drahtprotokoll zwischen `orca-host` und Server (WebSocket `/api/hosts/connect`, FR-SRV-08).
@@ -12,10 +13,14 @@ import { z } from "zod";
  *
  * Version 3 (Schritt 5): `assignJob` trägt `limits` und `commitTrailer`; neu sind `jobOutput` (Live-Ausgabe, mit `seq`
  * je Job für die Deduplizierung nach einem Reconnect) und `jobResult` (Endergebnis mit den Repositories).
+ *
+ * Version 4 (Schritt 6, Runner-MCP): `agentRequest` (Host → Server, Werkzeugaufruf eines Jobs) und `agentResponse`
+ * (Server → Host, Ergebnis). Der Host wiederholt unbeantwortete `agentRequest` nach jedem `welcome`; der Server
+ * dedupliziert über (jobId, requestId).
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 3;
+export const HOST_PROTOCOL_VERSION = 4;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -199,6 +204,7 @@ export const HostToServerMessage = z.discriminatedUnion("type", [
   JobStatusMessage,
   JobOutputMessage,
   JobResultMessage,
+  AgentRequestMessage,
 ]);
 export type HostToServerMessage = z.infer<typeof HostToServerMessage>;
 
@@ -295,6 +301,7 @@ export const ServerToHostMessage = z.discriminatedUnion("type", [
   StopRunnerMessage,
   AssignJobMessage,
   CancelJobMessage,
+  AgentResponseMessage,
 ]);
 export type ServerToHostMessage = z.infer<typeof ServerToHostMessage>;
 

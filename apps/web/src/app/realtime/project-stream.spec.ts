@@ -13,6 +13,7 @@ const MESSAGE = {
   authorUserId: null,
   authorName: "Ada",
   authorAgentId: null,
+  question: null,
   body: "hallo",
   mentions: [],
   jobId: null,

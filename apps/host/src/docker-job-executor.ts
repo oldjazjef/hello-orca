@@ -2,11 +2,12 @@ import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultM
 import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
 import type { JobExecutorConfig } from "./job-config.js";
-import { type JobExecutor, type JobSender } from "./job-executor.js";
+import { type AgentChannel, type JobExecutor, type JobSender } from "./job-executor.js";
 import {
   addAllArgv,
   aheadCountArgv,
   claudeArgv,
+  claudeEnv,
   commitArgv,
   commitSubject,
   compareUrlFor,
@@ -70,6 +71,8 @@ export interface DockerJobExecutorOptions {
   readonly exec: ContainerExec;
   readonly config: JobExecutorConfig;
   readonly logger: Logger;
+  /** Werkzeugkanal der Jobs zum Runner-MCP-Server (FR-MCP-01); pro Job geöffnet und nach dem Job geschlossen. */
+  readonly agents: AgentChannel;
   /** Name des Runner-Containers zu einer Runner-ID; Standard ist die Namenskonvention von `orca-host`. */
   readonly containerOf?: (runnerId: string) => string;
 }
@@ -164,6 +167,9 @@ export class DockerJobExecutor implements JobExecutor {
     const outcome = await this.runSafely(ctx);
     clearTimeout(timer);
     await this.cleanup(ctx);
+    await this.options.agents.close(job.jobId).catch((error: unknown) => {
+      this.options.logger.warn(`Job #${String(job.jobNumber)}: Werkzeugkanal nicht vollständig geschlossen (${errorText(error)}).`);
+    });
     batcher.add(outcome.status === "failed" ? "error" : "status", outcomeText(outcome));
     batcher.flush();
 
@@ -189,8 +195,9 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   private async run(ctx: JobContext): Promise<Outcome> {
+    const mcpConfigPath = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId);
     await this.prepare(ctx);
-    const claude = await this.runClaude(ctx);
+    const claude = await this.runClaude(ctx, mcpConfigPath);
     const stopped = stoppedOutcome(ctx.running);
     if (stopped !== undefined) {
       return stopped;
@@ -236,7 +243,7 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /** Startet Claude headless und streamt seine Ausgabe; bei Abbruch oder Zeitlimit wird der Prozess im Container beendet. */
-  private async runClaude(ctx: JobContext): Promise<ClaudeRun> {
+  private async runClaude(ctx: JobContext, mcpConfigPath: string): Promise<ClaudeRun> {
     const { job, container, batcher, running } = ctx;
     const pidFile = pidFilePath(job.jobNumber);
     const splitter = new LineSplitter();
@@ -266,6 +273,7 @@ export class DockerJobExecutor implements JobExecutor {
 
     const options: ExecOptions = {
       cwd: workingDirectory(job),
+      env: claudeEnv(),
       onStdout: (text) => {
         for (const line of splitter.push(text)) {
           handleLine(line);
@@ -277,7 +285,7 @@ export class DockerJobExecutor implements JobExecutor {
         }
       },
     };
-    const proc = this.options.exec.start(container, launchArgv(pidFile, claudeArgv(job)), options);
+    const proc = this.options.exec.start(container, launchArgv(pidFile, claudeArgv(job, mcpConfigPath)), options);
     const signal = running.controller.signal;
     const stop = (): void => {
       void this.terminate(ctx, pidFile, proc);

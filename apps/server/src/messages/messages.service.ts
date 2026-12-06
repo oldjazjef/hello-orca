@@ -1,10 +1,12 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest } from "@orca/protocol";
+import { eq } from "drizzle-orm";
+import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import type { ChatMessageRow } from "../db/schema.js";
+import { type ChatMessageRow, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -21,6 +23,7 @@ export class MessagesService {
     private readonly mentions: MentionsService,
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
+    private readonly agentTools: AgentToolsService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -46,6 +49,8 @@ export class MessagesService {
     const primary = request.threadId === null ? resolved.targets[0] : undefined;
     const extraTargets = request.threadId === null ? resolved.targets.slice(1) : [];
 
+    // Eine Antwort im Thread beantwortet eine offene Frage des Agents (FR-MCP-03); dazu wird der Anzeigename gebraucht.
+    const author = request.threadId === null ? undefined : await this.displayNameOf(membership.userId);
     const result = await this.db.transaction(async (tx) => {
       const message = await this.chat.insert(tx, {
         projectId,
@@ -55,6 +60,8 @@ export class MessagesService {
         body: request.body,
         mentions: resolved.mentions,
       });
+      const answer: AnswerEffects | undefined =
+        request.threadId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId: request.threadId, answer: message, authorName: author ?? null });
       const notes: ChatMessageRow[] = [];
       const job = primary === undefined ? undefined : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId });
       if (primary !== undefined && job === undefined) {
@@ -64,10 +71,13 @@ export class MessagesService {
         const handle = extra.kind === "agent" ? extra.agent.handle : extra.team.handle;
         notes.push(await this.chat.insert(tx, { projectId, threadId: message.id, kind: "system", body: `Pro Nachricht wird nur ein Auftrag erstellt; @${handle} wurde nicht beauftragt.` }));
       }
-      return { message, job, notes };
+      return { message, job, notes, answer };
     });
 
     await this.chat.announce([result.message, ...result.notes]);
+    if (result.answer !== undefined) {
+      await this.agentTools.announceAnswer(result.answer);
+    }
     if (result.job !== undefined) {
       await this.jobs.announce(projectId, result.job.id);
       await this.scheduler.schedule(projectId);
@@ -77,5 +87,10 @@ export class MessagesService {
       throw new NotFoundException("Nachricht nicht gefunden.");
     }
     return stored;
+  }
+
+  private async displayNameOf(userId: string): Promise<string | undefined> {
+    const [row] = await this.db.select({ name: users.displayName }).from(users).where(eq(users.id, userId)).limit(1);
+    return row?.name;
   }
 }

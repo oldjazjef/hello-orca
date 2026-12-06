@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { HostCapability } from "@orca/protocol";
 import { z } from "zod";
 import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabilityOption } from "./capabilities.js";
+import { AgentRelay } from "./agent-relay.js";
 import { type ConnectionState, FatalHostError, HostClient, type StatusUpdate } from "./client.js";
 import { ConfigStore, DEFAULT_RUNNER_IMAGE, type InstanceConfig, stateFileName } from "./config.js";
 import { DockerExec } from "./container-exec.js";
@@ -14,7 +15,7 @@ import { enrollHost, type FetchFn } from "./enroll.js";
 import { CliError, errorText } from "./errors.js";
 import { parseJoinLink } from "./link.js";
 import { loginMounts } from "./mounts.js";
-import { type Logger, RunnerManager } from "./runner-manager.js";
+import { imageBuildCommand, type Logger, RunnerManager } from "./runner-manager.js";
 import { readHostVersion } from "./version.js";
 
 export interface Io {
@@ -69,7 +70,7 @@ export async function joinCommand(
 
   const image = options.image ?? DEFAULT_RUNNER_IMAGE;
   if (!(await context.docker.imageExists(image))) {
-    io.out(`Hinweis: Das Runner-Image «${image}» ist lokal noch nicht vorhanden. Bitte bauen: docker build -t ${image} images/runner`);
+    io.out(`Hinweis: Das Runner-Image «${image}» ist lokal noch nicht vorhanden. Bitte bauen: ${imageBuildCommand(image)}`);
   }
 
   const name = options.name ?? hostname();
@@ -130,6 +131,8 @@ export async function runCommand(context: CommandContext, options: { readonly se
   }
   const logger = timestampedLogger(context.io.out);
   const stateFile = join(context.store.dir, stateFileName(instance.serverUrl));
+  // Werkzeugkanal der Jobs (FR-MCP-01): je Runner ein Ordner mit den Job-Sockets, in den Container gemountet.
+  const agents = new AgentRelay({ runsDir: join(context.store.dir, "run"), logger });
   let latest: StatusUpdate = { state: "connecting", detail: undefined, at: new Date() };
 
   const writeState = (): void => {
@@ -147,7 +150,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
   const manager = new RunnerManager({
     docker: context.docker,
     image: instance.runnerImage,
-    mounts: () => loginMounts(),
+    mounts: (runnerId) => [...loginMounts(), agents.mountFor(runnerId)],
     user: typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined,
     logger,
     onReport: (report) => {
@@ -161,7 +164,8 @@ export async function runCommand(context: CommandContext, options: { readonly se
     hostToken: instance.hostToken,
     version: readHostVersion(),
     manager,
-    jobs: new DockerJobExecutor({ exec: new DockerExec(), config: DEFAULT_JOB_EXECUTOR_CONFIG, logger }),
+    jobs: new DockerJobExecutor({ exec: new DockerExec(), config: DEFAULT_JOB_EXECUTOR_CONFIG, logger, agents }),
+    agents,
     collectCapabilities: () => collectCapabilities(instance.capabilities),
     resources: () => ({ cpus: Math.max(1, cpus().length), memoryMb: Math.max(1, Math.round(totalmem() / (1024 * 1024))) }),
     logger,

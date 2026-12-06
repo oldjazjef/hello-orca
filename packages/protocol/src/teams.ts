@@ -1,11 +1,10 @@
 import { z } from "zod";
 import { CapabilityName } from "./host.js";
+import { HANDLE_PATTERN } from "./workspaces.js";
 import { IsoTimestamp, RepositoryAlias } from "./workspaces.js";
 
 // Team-Vorlagen und Projekt-Teams mit Agents (FR-TEAM-01..05).
 
-/** Handle eines Teams, Agents oder Benutzers für @mentions (FR-TEAM-05): Kleinbuchstaben, Ziffern, Bindestrich. */
-export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const Handle = z
   .string()
   .trim()

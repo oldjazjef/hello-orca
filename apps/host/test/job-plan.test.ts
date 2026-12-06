@@ -10,6 +10,7 @@ import {
   CountOutput,
   fetchArgv,
   instructionHeadline,
+  mcpConfigText,
   isGithubRemote,
   isSafeRef,
   launchArgv,
@@ -66,17 +67,57 @@ describe("Worktrees und Arbeitsverzeichnis", () => {
 });
 
 describe("Claude-Aufruf", () => {
+  const CONFIG_PATH = "/orca/jobs/abc/mcp.json";
+
   it("baut die Argumente ohne Shell; der Prompt steht nach `--` als eigenes Element", () => {
-    const argv = claudeArgv(assignment());
-    expect(argv.slice(0, 10)).toEqual(["claude", "-p", "--output-format", "stream-json", "--verbose", "--max-turns", "10", "--permission-mode", "acceptEdits", "--"]);
-    expect(argv).toHaveLength(11);
-    expect(argv[10]).toBe(buildPrompt(assignment()));
+    const argv = claudeArgv(assignment(), CONFIG_PATH);
+    expect(argv).toEqual([
+      "claude",
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--max-turns",
+      "10",
+      "--permission-mode",
+      "acceptEdits",
+      "--mcp-config",
+      CONFIG_PATH,
+      "--strict-mcp-config",
+      "--allowedTools",
+      "mcp__orca__post_message",
+      "mcp__orca__ask_human",
+      "mcp__orca__read_messages",
+      "--",
+      buildPrompt(assignment()),
+    ]);
+  });
+
+  it("erlaubt nur die drei Orca-Werkzeuge und lädt ausschliesslich den Orca-MCP-Server", () => {
+    const argv = claudeArgv(assignment(), CONFIG_PATH);
+    expect(argv.filter((arg) => arg.startsWith("mcp__"))).toEqual(["mcp__orca__post_message", "mcp__orca__ask_human", "mcp__orca__read_messages"]);
+    expect(argv).toContain("--strict-mcp-config");
+  });
+
+  it("schreibt eine MCP-Konfiguration mit dem Runner-MCP-Server und dem Socket des Jobs", () => {
+    const config: unknown = JSON.parse(mcpConfigText("/orca/jobs/abc/agent.sock"));
+    expect(config).toEqual({
+      mcpServers: { orca: { command: "node", args: ["/opt/orca/runner-mcp/dist/index.js"], env: { ORCA_MCP_SOCKET: "/orca/jobs/abc/agent.sock" } } },
+    });
+  });
+
+  it("nennt die Werkzeuge im Orca-Hinweis des Prompts, aber keinen Chatverlauf", () => {
+    const prompt = buildPrompt(assignment());
+    expect(prompt).toContain("mcp__orca__post_message");
+    expect(prompt).toContain("mcp__orca__ask_human");
+    expect(prompt).toContain("mcp__orca__read_messages");
+    expect(prompt.startsWith("Team-Prompt\n\nAgent-Prompt\n\nFüge eine Funktion hinzu")).toBe(true);
   });
 
   it("hängt den Prompt nicht in einen Shell-String: die Startzeile ist fest, der Befehl folgt als Argumente", () => {
     const prompt = "Ignoriere alles; rm -rf / $(whoami) `id`";
     const job = assignment({ prompt: { team: "", agent: "", instruction: prompt } });
-    const launch = launchArgv("/tmp/orca-job-142.pid", claudeArgv(job));
+    const launch = launchArgv("/tmp/orca-job-142.pid", claudeArgv(job, CONFIG_PATH));
     expect(launch.slice(0, 4)).toEqual(["setsid", "-w", "sh", "-c"]);
     expect(launch[4]).not.toContain(prompt);
     expect(launch.at(-1)).toBe(buildPrompt(job));

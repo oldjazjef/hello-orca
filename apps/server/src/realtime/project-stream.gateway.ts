@@ -140,7 +140,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
 
   /** Zustellung eines Pub/Sub-Ereignisses an die lokal abonnierten Sockets (Daten frisch aus der Datenbank). */
   private async deliver(event: PubSubEvent): Promise<void> {
-    if (event.type === "hostAssignJob" || event.type === "hostCancelJob") {
+    if (event.type === "hostAssignJob" || event.type === "hostCancelJob" || event.type === "hostAgentResponse") {
       return;
     }
     const targets = [...this.subscriptions].filter(([, projectIds]) => projectIds.has(event.projectId)).map(([ws]) => ws);
@@ -164,6 +164,10 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       case "messageCreated": {
         const message = await this.chat.get(event.messageId);
         return message === undefined ? undefined : { type: "messageCreated", projectId: event.projectId, message };
+      }
+      case "messageUpdated": {
+        const message = await this.chat.get(event.messageId);
+        return message === undefined ? undefined : { type: "messageUpdated", projectId: event.projectId, message };
       }
       case "jobUpdated": {
         const job = await this.jobs.view(event.jobId);

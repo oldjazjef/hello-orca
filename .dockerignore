@@ -9,6 +9,7 @@
 !.env.example
 *.log
 docs
-images
+images/*
+!images/runner
 apps/mobile
 .DS_Store

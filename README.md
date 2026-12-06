@@ -2,7 +2,7 @@
 
 Orca ist eine selbst gehostete Web-App, in der Menschen und KI-Agenten (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten, einzeln oder in Teams.
 
-> **Status:** Der Server (`apps/server`) läuft als NestJS-Grundgerüst mit typisierter Konfiguration, PostgreSQL-Anbindung (Drizzle, automatische Migrationen), Health-Endpoint, lokalen Konten (Argon2id, Cookie-Sessions) und dem Setup-Assistenten für die Ersteinrichtung. Dazu kommen Workspaces mit Rollen (Owner, Admin, Member), Einladungslinks als einziger Registrierungsweg, Projekte mit Git-Repositories und ein Audit-Log für administrative Aktionen. Das Web-Frontend (`apps/web`, Angular) bietet Setup, Anmeldung, Workspace-Wechsler, Mitglieder- und Einladungsverwaltung, Projekte mit Repositories und die Einladungsseite und wird vom Server ausgeliefert. Der Host-Daemon (`apps/host`) tritt per `orca-host join <link>` bei, verbindet sich ausgehend per WebSocket und startet pro Projekt Runner als Docker-Container (Capability `claude`, Repositories werden geklont, CLI-Logins read-only gemountet); das Web zeigt Hosts und Runner mit Policy. Dazu kommen Teams und Team-Vorlagen mit Agents, ein Projekt-Chat mit @mentions, Threads und Live-Updates, die Jobs mit Warteschlange und Queue-Grund, die der Host als Docker-Runner ausführt: Live-Ausgabe im Job-Thread, Change Set mit PR- bzw. Vergleichslinks je Repository, Zeit- und Rundenlimit (Watchdog), Abbrechen und erneuter Versuch. Die Mobile-App ist noch leer. Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
+> **Status:** Der Server (`apps/server`) läuft als NestJS-Grundgerüst mit typisierter Konfiguration, PostgreSQL-Anbindung (Drizzle, automatische Migrationen), Health-Endpoint, lokalen Konten (Argon2id, Cookie-Sessions) und dem Setup-Assistenten für die Ersteinrichtung. Dazu kommen Workspaces mit Rollen (Owner, Admin, Member), Einladungslinks als einziger Registrierungsweg, Projekte mit Git-Repositories und ein Audit-Log für administrative Aktionen. Das Web-Frontend (`apps/web`, Angular) bietet Setup, Anmeldung, Workspace-Wechsler, Mitglieder- und Einladungsverwaltung, Projekte mit Repositories und die Einladungsseite und wird vom Server ausgeliefert. Der Host-Daemon (`apps/host`) tritt per `orca-host join <link>` bei, verbindet sich ausgehend per WebSocket und startet pro Projekt Runner als Docker-Container (Capability `claude`, Repositories werden geklont, CLI-Logins read-only gemountet); das Web zeigt Hosts und Runner mit Policy. Dazu kommen Teams und Team-Vorlagen mit Agents, ein Projekt-Chat mit @mentions, Threads und Live-Updates, die Jobs mit Warteschlange und Queue-Grund, die der Host als Docker-Runner ausführt: Live-Ausgabe im Job-Thread, Change Set mit PR- bzw. Vergleichslinks je Repository, Zeit- und Rundenlimit (Watchdog), Abbrechen und erneuter Versuch. Dazu kommt der Runner-MCP-Server (`apps/runner-mcp`): Er läuft als stdio-Server im Runner-Container und stellt Claude die Werkzeuge `post_message` (Nachricht in den Job-Thread), `ask_human` (Frage an einen Menschen; der Job wartet im Status `waiting_for_input`, bis im Thread geantwortet wird) und `read_messages` (Chatverlauf lesen) bereit. Die Werkzeuge laufen über den Host und den Server; die Fragen erscheinen im Thread hervorgehoben. `request_job` und `report_artifact` sind noch offen. Die Mobile-App ist noch leer. Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
 
 ## Konzept
 
@@ -102,6 +102,7 @@ hello-orca/
 │   ├── server/      NestJS-Server: Chat, Host-Verbindungen, API
 │   ├── web/         Angular-Frontend (Build wird vom Server ausgeliefert)
 │   ├── host/        orca-host Daemon: verbindet sich zur Instanz, startet Runner
+│   ├── runner-mcp/  Orca-MCP-Server im Runner: Werkzeuge für Agenten (stdio)
 │   └── mobile/      Flutter-App (letzte Phase): Workspaces, Projekte, Chats
 ├── packages/
 │   └── protocol/    Gemeinsame Zod-Schemas für Server, Host und Runner
@@ -127,6 +128,12 @@ Entwicklung:
 ```bash
 pnpm install
 pnpm build
+```
+
+Das Runner-Image wird aus dem Repository-Wurzelverzeichnis gebaut, weil der Orca-MCP-Server aus dem Workspace kommt:
+
+```bash
+docker build -f images/runner/Dockerfile -t orca-runner .
 ```
 
 ## Begriffe

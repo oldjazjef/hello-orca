@@ -1,4 +1,4 @@
-import type { AssignJobMessage, RepositorySpec } from "@orca/protocol";
+import { type AssignJobMessage, AgentToolName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 
 // Reine Funktionen für die Schritte eines Jobs: Pfade, Argumentlisten (ohne Shell), Prompt, Commit-Texte und Links.
@@ -8,6 +8,18 @@ import { z } from "zod";
 export const PROJECT_ROOT = "/project";
 /** Ordner im Container für die Worktrees der Jobs (vom Runner-Image angelegt, beschreibbar). */
 export const WORK_ROOT = "/work";
+
+/** Name des Orca-MCP-Servers in der MCP-Konfiguration; Claude nennt seine Werkzeuge `mcp__<name>__<tool>`. */
+export const ORCA_MCP_SERVER = "orca";
+/** Ort des Runner-MCP-Servers im Runner-Image (siehe `images/runner/Dockerfile`). */
+export const ORCA_MCP_ENTRY = "/opt/orca/runner-mcp/dist/index.js";
+/** Werkzeuge des Runner-MCP, die Claude ohne Rückfrage nutzen darf (FR-MCP-02/03/05). */
+export const ORCA_TOOLS = AgentToolName.options;
+/**
+ * Obergrenze für einen Werkzeugaufruf, bevor Claude ihn abbricht. Eine Frage an einen Menschen kann lange offen sein;
+ * deshalb eine Stunde. Das Zeitlimit des Jobs gilt weiter (es zählt auch während einer Frage).
+ */
+export const MCP_TOOL_TIMEOUT_MS = 60 * 60 * 1000;
 /**
  * Startvorlage innerhalb von `setsid`: Der Befehl ist danach Anführer seiner eigenen Prozessgruppe. Seine PID steht in
  * `$0` und ist zugleich die Gruppen-ID; ersetzt sich dann durch den Befehl `$@` (kein Shell-Parsing von Benutzerdaten).
@@ -74,7 +86,30 @@ export function commitSubject(job: AssignJobMessage): string {
   return `Orca-Job #${String(job.jobNumber)}: ${instructionHeadline(job.prompt.instruction)}`;
 }
 
-/** Hinweis an die CLI: Ordnerstruktur, Commit-Trailer und dass nicht gepusht wird. */
+/** Name eines Werkzeugs, wie Claude es in `--allowedTools` und im Prompt sieht. */
+export function mcpToolName(tool: (typeof ORCA_TOOLS)[number]): string {
+  return `mcp__${ORCA_MCP_SERVER}__${tool}`;
+}
+
+/**
+ * Inhalt der MCP-Konfiguration für `claude --mcp-config`: startet den Runner-MCP-Server und übergibt ihm den Socket des
+ * Jobs. Der Server bekommt keine Zugangsdaten; er spricht nur mit dem Host über den Socket.
+ */
+export function mcpConfigText(socketPath: string): string {
+  const config = {
+    mcpServers: {
+      [ORCA_MCP_SERVER]: { command: "node", args: [ORCA_MCP_ENTRY], env: { ORCA_MCP_SOCKET: socketPath } },
+    },
+  };
+  return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+/** Umgebung für `claude` im Container: das Zeitlimit für Werkzeugaufrufe (Frage an einen Menschen). */
+export function claudeEnv(): Record<string, string> {
+  return { MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS) };
+}
+
+/** Hinweis an die CLI: Ordnerstruktur, Commit-Trailer, Werkzeuge von Orca und dass nicht gepusht wird. */
 export function orcaNote(job: AssignJobMessage): string {
   const lines = ["Hinweise von Orca:"];
   if (job.repositories.length === 0) {
@@ -88,6 +123,7 @@ export function orcaNote(job: AssignJobMessage): string {
       lines.push(`  - ${repository.alias}/`);
     }
   }
+  lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
   lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
   lines.push("- Push nicht. Orca pusht den Branch und erstellt die Pull Requests nach deinem Lauf.");
   return lines.join("\n");
@@ -101,10 +137,11 @@ export function buildPrompt(job: AssignJobMessage): string {
 }
 
 /**
- * Argumente für `claude` im Headless-Modus. Der Prompt steht nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als
+ * Argumente für `claude` im Headless-Modus. Nur der Orca-MCP-Server ist geladen (`--strict-mcp-config`), und seine drei
+ * Werkzeuge sind ohne Rückfrage erlaubt. Der Prompt steht nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als
  * Option gelesen wird. Es gibt keinen Shell-String: jedes Element ist ein eigenes Argument.
  */
-export function claudeArgv(job: AssignJobMessage): string[] {
+export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string[] {
   return [
     "claude",
     "-p",
@@ -115,6 +152,11 @@ export function claudeArgv(job: AssignJobMessage): string[] {
     String(job.limits.maxTurns),
     "--permission-mode",
     "acceptEdits",
+    "--mcp-config",
+    mcpConfigPath,
+    "--strict-mcp-config",
+    "--allowedTools",
+    ...ORCA_TOOLS.map(mcpToolName),
     "--",
     buildPrompt(job),
   ];

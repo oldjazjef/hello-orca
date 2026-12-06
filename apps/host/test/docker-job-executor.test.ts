@@ -3,7 +3,7 @@ import type { JobReportMessage, JobResultMessage } from "@orca/protocol";
 import { dockerExecArgs } from "../src/container-exec.js";
 import { DockerJobExecutor } from "../src/docker-job-executor.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG, type JobExecutorConfig } from "../src/job-config.js";
-import { type Script, FakeExec, JOB_ID, assignment, outputTexts } from "./fakes-job.js";
+import { type Script, FakeAgents, FakeExec, JOB_ID, assignment, outputTexts } from "./fakes-job.js";
 import { RUNNER_A, silentLogger } from "./fakes.js";
 
 const CONTAINER = `orca-runner-${RUNNER_A}`;
@@ -57,9 +57,10 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
 
 function setup(scenario: Scenario = {}, config: JobExecutorConfig = CONFIG) {
   const exec = new FakeExec(scriptFor(scenario));
-  const executor = new DockerJobExecutor({ exec, config, logger: silentLogger() });
+  const agents = new FakeAgents();
+  const executor = new DockerJobExecutor({ exec, config, logger: silentLogger(), agents });
   const sent: JobReportMessage[] = [];
-  return { exec, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
+  return { exec, agents, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
 }
 
 function resultOf(sent: readonly JobReportMessage[]): JobResultMessage {
@@ -274,6 +275,36 @@ async function waitFor(condition: () => boolean): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
+
+describe("Werkzeugkanal im Job", () => {
+  it("öffnet den Kanal vor dem Lauf, startet Claude mit der MCP-Konfiguration und schliesst den Kanal danach", async () => {
+    const { exec, agents, sent } = await runJob({});
+    expect(agents.opened).toEqual([{ jobId: JOB_ID, runnerId: RUNNER_A }]);
+    expect(agents.closed).toEqual([JOB_ID]);
+    const claude = exec.calls.find((call) => call.argv.includes("claude"));
+    expect(claude?.argv).toContain("--mcp-config");
+    expect(claude?.argv[claude.argv.indexOf("--mcp-config") + 1]).toBe("/orca/jobs/fake/mcp.json");
+    expect(claude?.env).toEqual({ MCP_TOOL_TIMEOUT: String(60 * 60 * 1000) });
+    expect(resultOf(sent).status).toBe("succeeded");
+  });
+
+  it("meldet einen Fehler, wenn der Kanal nicht geöffnet werden kann, und startet Claude nicht", async () => {
+    const env = setup({});
+    const broken = new DockerJobExecutor({
+      exec: env.exec,
+      config: CONFIG,
+      logger: silentLogger(),
+      agents: {
+        open: () => Promise.reject(new Error("Socket belegt")),
+        close: () => Promise.resolve(),
+      },
+    });
+    await broken.assign(assignment(), env.send);
+    await broken.drain();
+    expect(resultOf(env.sent)).toMatchObject({ status: "failed", error: "Socket belegt" });
+    expect(env.exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
+  });
+});
 
 describe("dockerExecArgs", () => {
   it("baut docker exec ohne Shell und mit Arbeitsverzeichnis als eigenes Argument", () => {

@@ -121,8 +121,8 @@ describe("Host-Drahtprotokoll für Jobs", () => {
   const jobId = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
   const runnerId = "11111111-2222-4333-8444-555555555555";
 
-  it("ist in Version 3", () => {
-    expect(HOST_PROTOCOL_VERSION).toBe(3);
+  it("ist in Version 4", () => {
+    expect(HOST_PROTOCOL_VERSION).toBe(4);
   });
 
   it("akzeptiert assignJob und cancelJob vom Server", () => {

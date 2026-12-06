@@ -11,6 +11,8 @@ export interface ExecResult {
 export interface ExecOptions {
   /** Arbeitsverzeichnis im Container. */
   readonly cwd?: string;
+  /** Zusätzliche Umgebungsvariablen nur für diesen Befehl. */
+  readonly env?: Readonly<Record<string, string>>;
   /** Live-Ausgabe (Textstücke, nicht unbedingt Zeilen). */
   readonly onStdout?: (text: string) => void;
   readonly onStderr?: (text: string) => void;
@@ -31,14 +33,15 @@ export interface ContainerExec {
 }
 
 /** Argumente für `docker exec`; rein, damit der Aufbau testbar ist. */
-export function dockerExecArgs(container: string, argv: readonly string[], cwd: string | undefined): string[] {
-  return ["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), container, ...argv];
+export function dockerExecArgs(container: string, argv: readonly string[], cwd: string | undefined, env: Readonly<Record<string, string>> = {}): string[] {
+  const envArgs = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
+  return ["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), ...envArgs, container, ...argv];
 }
 
 /** `ContainerExec` über das `docker`-CLI (`spawn` ohne Shell). */
 export class DockerExec implements ContainerExec {
   start(container: string, argv: readonly string[], options: ExecOptions = {}): ExecProcess {
-    const child = spawn("docker", dockerExecArgs(container, argv, options.cwd), { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("docker", dockerExecArgs(container, argv, options.cwd, options.env), { stdio: ["ignore", "pipe", "pipe"] });
     const outDecoder = new StringDecoder("utf8");
     const errDecoder = new StringDecoder("utf8");
     let stdout = "";

@@ -179,4 +179,29 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(items[2]?.textContent).toContain("keine Änderungen");
     expect(items[2]?.querySelector("a")).toBeNull();
   });
+  it("zeigt bei wartenden Jobs eine Frage des Agents mit Status und lädt die Antwort in den Composer (FR-MCP-03)", () => {
+    show(jobWith({ status: "waiting_for_input", hostName: "Mein Laptop", runnerOwnerName: "Ada" }));
+    store.threadMessages.set([
+      {
+        id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        projectId: PROJECT_ID,
+        threadId: ROOT_ID,
+        kind: "agent",
+        authorUserId: null,
+        authorName: "Coder",
+        authorAgentId: AGENT_ID,
+        body: "Welche Branch-Strategie soll ich nehmen?",
+        jobId: JOB_ID,
+        mentions: [],
+        createdAt: "2026-12-06T10:02:00.000Z",
+        question: { status: "pending", answerMessageId: null },
+      },
+    ]);
+    fixture.detectChanges();
+    expect(hostElement(fixture).querySelector<HTMLTextAreaElement>("#thread-composer")?.placeholder).toBe("Antwort auf die Frage …");
+    const message = query("[data-testid=chat-message]");
+    expect(message?.classList.contains("message--question")).toBe(true);
+    expect(query("[data-testid=question-heading]")?.textContent).toContain("Frage von @coder");
+    expect(query("[data-testid=question-status]")?.textContent).toContain("Wartet auf Antwort");
+  });
 });

@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AuditAction, type AuditTarget, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, type Mention, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, type Mention, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -17,6 +17,7 @@ export const jobStatusEnum = pgEnum("job_status", JobStatus.enum);
 export const chatMessageKindEnum = pgEnum("chat_message_kind", ChatMessageKind.enum);
 
 export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
+export const agentToolEnum = pgEnum("agent_tool", AgentToolName.enum);
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -508,3 +509,56 @@ export const jobRepositories = pgTable(
 );
 
 export type JobRepositoryRow = typeof jobRepositories.$inferSelect;
+
+/**
+ * Werkzeugaufrufe eines Jobs aus dem Runner (FR-MCP-02/03/05). Der Schlüssel (Job, Anfrage) dedupliziert Wiederholungen
+ * nach einem Reconnect (der Host sendet unbeantwortete Anfragen erneut). `outcome` ist `null`, solange die Anfrage offen
+ * ist (z. B. eine Frage ohne Antwort); danach wird dieselbe Antwort erneut ausgeliefert.
+ */
+export const agentRequests = pgTable(
+  "agent_requests",
+  {
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    tool: agentToolEnum("tool").notNull(),
+    outcome: jsonb("outcome").$type<AgentOutcome>(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    completedAt: timestamptz("completed_at"),
+  },
+  (table) => [primaryKey({ name: "agent_requests_job_request_pk", columns: [table.jobId, table.requestId] })],
+);
+
+export type AgentRequestRow = typeof agentRequests.$inferSelect;
+
+/**
+ * Fragen eines Agents an einen Menschen (FR-MCP-03). Eine Frage ist offen, solange weder `answered_at` noch `closed_at`
+ * gesetzt ist. Die Frage selbst steht als Agent-Nachricht im Thread (`message_id`); je Job ist höchstens eine offen.
+ */
+export const agentQuestions = pgTable(
+  "agent_questions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    /** Die Antwort-Nachricht des Menschen im Thread. */
+    answeredMessageId: uuid("answered_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
+    answeredAt: timestamptz("answered_at"),
+    /** Gesetzt, wenn der Job vor einer Antwort endet oder abgebrochen wird. */
+    closedAt: timestamptz("closed_at"),
+  },
+  (table) => [
+    uniqueIndex("agent_questions_job_request_unique").on(table.jobId, table.requestId),
+    uniqueIndex("agent_questions_message_unique").on(table.messageId),
+    index("agent_questions_job_open_idx").on(table.jobId, table.answeredAt, table.closedAt),
+  ],
+);
+
+export type AgentQuestionRow = typeof agentQuestions.$inferSelect;

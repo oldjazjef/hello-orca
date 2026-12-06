@@ -1,0 +1,57 @@
+# @orca/runner-mcp
+
+Orca-MCP-Server im Runner-Container: Er stellt Claude Code die Werkzeuge bereit, mit denen ein Agent in den Orca-Chat schreibt, einen Menschen fragt und den Chatverlauf liest (FR-MCP-01 bis 05). Der Server spricht MCP über **stdio** und leitet jeden Werkzeugaufruf über einen **Unix-Socket** an den Host weiter; der Host gibt ihn an den Server weiter. Node 22, ESM, TypeScript strict, Zod für alle Nachrichten.
+
+Nicht enthalten (noch offen): `request_job` (FR-MCP-04) und `report_artifact` (FR-MCP-06).
+
+## Werkzeuge
+
+| Werkzeug | Eingabe | Ergebnis |
+|---|---|---|
+| `post_message` | `text` | Nachricht im Thread des Jobs (Zwischenstände, Ergebnisse) |
+| `ask_human` | `question`, optional `mention` | stellt die Frage im Thread und wartet, bis ein Mensch antwortet; die Antwort kommt als Ergebnis zurück |
+| `read_messages` | `scope` (`thread` oder `main`), optional `limit` (Standard 20, höchstens 100), `before` (Cursor für ältere Seiten), `mentionsMe` (nur Erwähnungen des Agenten) | Nachrichten und `nextCursor` |
+
+Claude sieht die Werkzeuge als `mcp__orca__post_message`, `mcp__orca__ask_human` und `mcp__orca__read_messages`. Der Host erlaubt genau diese drei per `--allowedTools` und startet den Server mit `--strict-mcp-config`, sodass keine weiteren MCP-Server dazukommen.
+
+Fehler des Servers oder Ablehnungen durch Orca kommen als Werkzeugergebnis mit `isError` und einer deutschen Meldung für Claude zurück, zum Beispiel «Der Orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.» oder bei einer zweiten offenen Frage im selben Job eine Meldung, dass schon eine Frage auf Antwort wartet.
+
+## Start
+
+Der Host setzt die Umgebungsvariable `ORCA_MCP_SOCKET` auf den Socket des Jobs im Container (`/orca/jobs/<zufällig>/agent.sock`) und startet den Server über die von ihm geschriebene `mcp.json`:
+
+```bash
+ORCA_MCP_SOCKET=/orca/jobs/<token>/agent.sock node /opt/orca/runner-mcp/dist/index.js
+```
+
+Fehlt `ORCA_MCP_SOCKET`, beendet sich der Prozess mit Code 2 und einer Meldung auf stderr. stdout gehört ausschliesslich dem MCP-Protokoll; Meldungen gehen nach stderr.
+
+Das Image baut den Server in der Build-Stufe von `images/runner/Dockerfile` (`pnpm deploy --prod` nach `/opt/orca/runner-mcp`). Der Pfad dorthin steht in `apps/host/src/job-plan.ts` (`ORCA_MCP_ENTRY`).
+
+## Socket-Protokoll
+
+Der Socket nimmt JSON-Zeilen entgegen. Der Client schickt `AgentSocketRequest` (`requestId`, `call{tool, input}`) und bekommt eine `AgentSocketResponse` (`requestId`, `outcome`) mit derselben `requestId` zurück. Die Schemas stehen in `packages/protocol/src/agent.ts`. Die `requestId` erzeugt der Client je Aufruf neu. Sendet der Host eine offene Anfrage erneut (etwa nach einem Verbindungsabbruch zwischen Host und Server), nutzt der Server das gespeicherte Ergebnis, sodass nichts doppelt im Chat steht.
+
+Bricht die Verbindung zum Host ab, bevor eine Antwort kommt, meldet der Client einen Fehler. Einen eigenen Zeitlimit-Timer im Client gibt es nicht: Wartet ein Aufruf auf die Antwort eines Menschen, begrenzt der Lauf der Zeit (Watchdog des Servers) und die Werkzeug-Zeitgrenze der CLI `MCP_TOOL_TIMEOUT` (eine Stunde, siehe `apps/host`) das Warten.
+
+## Prüfung
+
+| Skript | Beschreibung |
+|---|---|
+| `build` | baut `@orca/protocol` und kompiliert nach `dist/` |
+| `typecheck`, `lint` | `tsc --noEmit`, ESLint (`strictTypeChecked`) |
+| `test` | baut zuerst (der Stdio-Test startet `dist/index.js`) und führt Vitest aus: Socket-Client gegen einen Fake-Host, Werkzeuge und Schemas über ein In-Memory-Transport, Start über stdio mit der MCP-SDK-Client-Bibliothek |
+
+## Aufbau
+
+```
+src/
+├── index.ts          Einstieg (Shebang, ORCA_MCP_SOCKET prüfen, stdio)
+├── server.ts         MCP-Server: die drei Werkzeuge, Schemas, Umwandlung der Ergebnisse
+└── socket-client.ts  Unix-Socket: JSON-Zeilen, Zuordnung nach requestId, Fehlermeldungen
+test/
+├── fake-host.ts      Fake-Host auf einem Unix-Socket für die Tests
+├── socket-client.test.ts
+├── server.test.ts
+└── stdio.test.ts
+```

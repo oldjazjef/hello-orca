@@ -1,12 +1,14 @@
 # Runner-Image
 
-Container-Image, in dem die Agenten laufen. Basis ist `node:22-bookworm-slim` mit `git`, `git-lfs`, `openssh-client` und der **GitHub-CLI** `gh` sowie der **Claude Code CLI** (`@anthropic-ai/claude-code`, Version per `--build-arg CLAUDE_CODE_VERSION=…`, Standard `2.1.337`). Codex und der Orca-MCP-Server sind noch offen (TODOs im Dockerfile).
+Container-Image, in dem die Agenten laufen. Basis ist `node:22-bookworm-slim` mit `git`, `git-lfs`, `openssh-client` und der **GitHub-CLI** `gh` sowie der **Claude Code CLI** (`@anthropic-ai/claude-code`, Version per `--build-arg CLAUDE_CODE_VERSION=…`, Standard `2.1.337`). Eingebaut ist ausserdem der Orca-MCP-Server `apps/runner-mcp` (Werkzeuge `post_message`, `ask_human`, `read_messages`); Codex ist noch offen (TODO im Dockerfile).
 
 **`gh`** kommt aus dem offiziellen GitHub-apt-Repository (`cli.github.com/packages`, signiert mit dessen Schlüssel). Es installiert die jeweils aktuelle Version dieses Repositories; eine feste Version wäre `apt-get install gh=<version>` (Paketversion mit Debian-Suffix, z. B. `2.x.y-1`). Die Claude-CLI ist dagegen fest auf `2.1.337` gepinnt. `gh` ist nur für Pull Requests da: `gh pr create` läuft, wenn der Host `~/.config/gh` gemountet hat und das Remote auf GitHub liegt (siehe [apps/host](../../apps/host/README.md)).
 
 ```bash
-docker build -t orca-runner images/runner
+docker build -f images/runner/Dockerfile -t orca-runner .
 ```
+
+Der Build-Kontext ist das Repository-Wurzelverzeichnis, weil der MCP-Server aus dem pnpm-Workspace stammt. `.dockerignore` lässt davon nur `images/runner` und die Pakete durch, die die Build-Stufe braucht. Die erste Stufe `runner-mcp-build` installiert pnpm (`npm install -g pnpm@9.15.0`), baut `@orca/runner-mcp` mit `@orca/protocol` und kopiert ihn mit `pnpm deploy --prod` nach `/opt/orca/runner-mcp`. Die Laufzeitstufe übernimmt diesen Ordner; der Server startet als `node /opt/orca/runner-mcp/dist/index.js`, der Host setzt dafür den Socket über `ORCA_MCP_SOCKET`.
 
 Den Container startet nicht man selbst, sondern `orca-host` (siehe [apps/host](../../apps/host/README.md)), als `orca-runner-<runnerId>`.
 
@@ -24,5 +26,5 @@ Der Container läuft als Benutzer `runner`; der Host startet ihn zusätzlich mit
 
 ## Prüfung
 
-- Das Dockerfile ist für `docker build -t orca-runner images/runner` gedacht; die apt-Quellen brauchen Netzzugang zu `deb.debian.org` und `cli.github.com`.
+- Das Dockerfile ist für `docker build -f images/runner/Dockerfile -t orca-runner .` gedacht; die apt-Quellen brauchen Netzzugang zu `deb.debian.org` und `cli.github.com`, npm braucht `registry.npmjs.org`.
 - Die Startbefehle der CLI wurden gegen `@anthropic-ai/claude-code@2.1.337` geprüft: `--max-turns`, `--permission-mode acceptEdits` und `--output-format stream-json --verbose` werden akzeptiert. `--max-turns` steht nicht in `claude --help`, ist aber in dieser Version gültig.

@@ -65,6 +65,10 @@ export class ChatStore {
           case "messageCreated":
             this.onMessageCreated(event.message);
             break;
+          case "messageUpdated":
+            // Eine Frage wurde beantwortet oder geschlossen: die neue Fassung ersetzt die alte (FR-MCP-03).
+            this.onMessageCreated(event.message);
+            break;
           case "jobUpdated":
             this.upsertJob(event.job);
             break;
@@ -293,10 +297,13 @@ export class ChatStore {
   }
 }
 
-/** Fügt Nachrichten zusammen, ohne Doppelte, aufsteigend nach Erstellungszeit. */
+/**
+ * Fügt Nachrichten zusammen, ohne Doppelte, aufsteigend nach Erstellungszeit. Bei gleicher ID gewinnt die neue Fassung
+ * (`incoming`), damit z. B. der Status einer Frage nach einer Änderung aktuell wird.
+ */
 export function mergeMessages(incoming: readonly ChatMessage[], current: readonly ChatMessage[]): ChatMessage[] {
   const byId = new Map<string, ChatMessage>();
-  for (const message of [...incoming, ...current]) {
+  for (const message of [...current, ...incoming]) {
     byId.set(message.id, message);
   }
   return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
