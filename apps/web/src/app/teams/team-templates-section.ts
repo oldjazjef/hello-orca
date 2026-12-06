@@ -30,7 +30,7 @@ import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
     <ul class="template-list" data-testid="template-list">
       @for (template of templates(); track template.id) {
         <li>
-          <strong>{{ template.name }}</strong> <small>&#64;{{ template.handle }}</small>
+          <strong>{{ template.name }}</strong>{{ " " }}<small>&#64;{{ template.handle }}</small>
           · {{ template.agents.length }} {{ template.agents.length === 1 ? "Agent" : "Agents" }}
           <div class="inline-actions">
             <button type="button" (click)="editingId.set(template.id)" [attr.aria-label]="template.name + ' bearbeiten'">Bearbeiten</button>

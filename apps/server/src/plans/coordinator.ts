@@ -1,18 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { type Database, type Transaction } from "../db/database.module.js";
-
-/** Lesender Zugriff: die Datenbank selbst oder eine Transaktion. */
-type Executor = Database | Transaction;
-import { type ProjectAgentRow, projectAgents, type ProjectTeamRow, projectTeams, users, workspaceMembers } from "../db/schema.js";
+import { handlesTakenInProject, type HandleExecutor } from "../common/project-handles.js";
+import { type ProjectAgentRow, projectAgents, type ProjectTeamRow, projectTeams } from "../db/schema.js";
 import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
-// Koordinator pro Projekt (FR-KOOR-01..03): Handle, Standardprompt, Team-Anleitung für den Koordinator-Job und die
-// Berechtigungen für Pläne. Die Konstanten für Team und Agent stehen auch im Migrationsschritt 0009; beide Stellen
-// müssen zusammenpassen.
+/** Lesender Zugriff: die Datenbank selbst oder eine Transaktion. */
+type Executor = HandleExecutor;
 
-/** Handle des Koordinators (`@koordinator`); weicht nur aus, wenn er im Projekt schon vergeben ist. */
+// Koordinator pro Projekt (FR-KOOR-01..03): Handle, Standardprompt, Team-Anleitung für den Koordinator-Job und die
+// Berechtigungen für Pläne. Die Konstanten für Team und Agent stehen auch im Migrationsschritt 0009 und 0010; beide
+// Stellen müssen zusammenpassen. Team und Agent haben verschiedene Handles, damit `@` im Composer nur einen Vorschlag zeigt.
+
+/** Handle des Koordinators (`@koordinator`), also des Agents; weicht nur aus, wenn es im Projekt schon vergeben ist. */
 export const COORDINATOR_HANDLE = "koordinator";
+/** Handle des Koordinator-Teams (`@koordination`); eigener Name, damit er nicht mit dem Agent kollidiert. */
+export const COORDINATOR_TEAM_HANDLE = "koordination";
 export const COORDINATOR_TEAM_NAME = "Koordination";
 export const COORDINATOR_AGENT_NAME = "Koordinator";
 export const COORDINATOR_CAPABILITY = "claude";
@@ -52,34 +54,22 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
   return lines.join("\n");
 }
 
-/** Ein freies Handle für den Koordinator: `koordinator`, sonst mit einem Kürzel angehängt. */
-export async function freeCoordinatorHandle(tx: Executor, workspaceId: string, projectId: string): Promise<string> {
-  const taken = new Set<string>();
-  const teams = await tx.select({ handle: projectTeams.handle }).from(projectTeams).where(eq(projectTeams.projectId, projectId));
-  const agents = await tx.select({ handle: projectAgents.handle }).from(projectAgents).where(eq(projectAgents.projectId, projectId));
-  const members = await tx
-    .select({ handle: users.handle })
-    .from(workspaceMembers)
-    .innerJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(eq(workspaceMembers.workspaceId, workspaceId));
-  for (const row of [...teams, ...agents, ...members]) {
-    taken.add(row.handle);
-  }
-  if (!taken.has(COORDINATOR_HANDLE)) {
-    return COORDINATOR_HANDLE;
-  }
-  return `${COORDINATOR_HANDLE}-${randomBytes(3).toString("hex")}`;
+/** Ein freies Handle im Projekt: `base`, sonst mit einem zufälligen Kürzel angehängt. */
+async function freeHandle(tx: Executor, workspaceId: string, projectId: string, base: string): Promise<string> {
+  const taken = await handlesTakenInProject(tx, workspaceId, projectId, [base]);
+  return taken.has(base) ? `${base}-${randomBytes(3).toString("hex")}` : base;
 }
 
 /** Legt Team und Koordinator-Agent eines Projekts an (FR-KOOR-01). Die Aufrufer laufen in der Transaktion des Projekts. */
 export async function createCoordinator(tx: Executor, workspaceId: string, projectId: string): Promise<void> {
-  const handle = await freeCoordinatorHandle(tx, workspaceId, projectId);
+  const teamHandle = await freeHandle(tx, workspaceId, projectId, COORDINATOR_TEAM_HANDLE);
+  const agentHandle = await freeHandle(tx, workspaceId, projectId, COORDINATOR_HANDLE);
   const [team] = await tx
     .insert(projectTeams)
     .values({
       projectId,
       name: COORDINATOR_TEAM_NAME,
-      handle,
+      handle: teamHandle,
       description: "Zerlegt Aufträge in Teilaufgaben und schlägt einen Plan vor.",
     })
     .returning({ id: projectTeams.id });
@@ -90,7 +80,7 @@ export async function createCoordinator(tx: Executor, workspaceId: string, proje
     projectId,
     teamId: team.id,
     name: COORDINATOR_AGENT_NAME,
-    handle,
+    handle: agentHandle,
     rolePrompt: DEFAULT_COORDINATOR_PROMPT,
     capability: COORDINATOR_CAPABILITY,
     repositoryAliases: [],

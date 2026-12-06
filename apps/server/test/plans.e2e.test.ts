@@ -9,6 +9,7 @@ import { agentBody, createProject, createTemplate, instantiate, listMessages, po
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
 const MIGRATION_FILE = new URL("../drizzle/0009_coordinator_plans.sql", import.meta.url);
+const MIGRATION_FILE_0010 = new URL("../drizzle/0010_coordinator_team_handles.sql", import.meta.url);
 
 /** Eine Teilaufgabe für Pläne in den Tests. */
 function task(key: string, target: string, dependsOn: string[] = [], instruction = `Auftrag ${key}`) {
@@ -144,24 +145,26 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
     });
 
     it("ergänzt den Koordinator für bestehende Projekte mit dem Datenschritt der Migration", async () => {
-      await server.sql`DELETE FROM project_teams WHERE project_id = ${projectId} AND handle = 'koordinator'`;
+      await server.sql`DELETE FROM project_teams WHERE project_id = ${projectId} AND handle = 'koordination'`;
       const before = await server.sql`SELECT count(*)::int AS count FROM project_agents WHERE project_id = ${projectId} AND coordinator`;
       expect(before[0]?.["count"]).toBe(0);
       const migration = readFileSync(MIGRATION_FILE, "utf8");
       const step = migration.slice(migration.indexOf("WITH targets AS ("));
       await server.sql.unsafe(step);
-      const after = await server.sql`SELECT handle, capability, permission_mode FROM project_agents WHERE project_id = ${projectId} AND coordinator`;
+      // Der Schritt von 0009 legt Team und Agent beide mit `koordinator` an; 0010 gibt dem Team sein eigenes Handle.
+      await server.sql.unsafe(readFileSync(MIGRATION_FILE_0010, "utf8"));
+      const after = await server.sql`SELECT t.handle AS team_handle, a.handle, a.capability, a.permission_mode FROM project_agents a JOIN project_teams t ON t.id = a.team_id WHERE a.project_id = ${projectId} AND a.coordinator`;
       expect(after).toHaveLength(1);
-      expect(after[0]).toMatchObject({ handle: "koordinator", capability: "claude", permission_mode: "read_only" });
+      expect(after[0]).toMatchObject({ team_handle: "koordination", handle: "koordinator", capability: "claude", permission_mode: "read_only" });
     });
 
     it("schützt das Koordinator-Team vor Löschen und Ändern über die Teams-Verwaltung", async () => {
       const teams = ProjectTeamListResponse.parse((await server.request("GET", `${base()}/teams`, { cookie: owner })).body).teams;
-      const coordinatorTeam = teams.find((team) => team.handle === "koordinator");
+      const coordinatorTeam = teams.find((team) => team.handle === "koordination");
       expect(coordinatorTeam).toBeDefined();
       const id = coordinatorTeam?.id ?? "";
       expect((await server.request("DELETE", `${base()}/teams/${id}`, { body: {}, cookie: owner })).status).toBe(409);
-      expect((await server.request("PUT", `${base()}/teams/${id}`, { body: teamBody({ handle: "koordinator", agents: [] }), cookie: owner })).status).toBe(409);
+      expect((await server.request("PUT", `${base()}/teams/${id}`, { body: teamBody({ handle: "koordination", agents: [] }), cookie: owner })).status).toBe(409);
     });
 
     it("ändert die Koordinator-Einstellungen nur für Owner und Admins", async () => {

@@ -22,8 +22,11 @@ import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./
               (mousedown)="$event.preventDefault(); choose(candidate)"
             >
               <strong>&#64;{{ candidate.handle }}</strong>
+              <span class="kind" [attr.data-kind]="candidate.kind" data-testid="mention-kind">{{ kindLabel(candidate) }}</span>
               <span>{{ candidate.label }}</span>
-              <small class="hint">{{ kindLabel(candidate) }}{{ candidate.detail === null ? "" : " · " + candidate.detail }}</small>
+              @if (candidate.detail !== null) {
+                <small class="hint">{{ candidate.detail }}</small>
+              }
             </li>
           }
         </ul>
@@ -99,6 +102,23 @@ import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./
     }
     .suggestions li.active {
       background: #eef6fb;
+    }
+    .kind {
+      flex: none;
+      padding: 0 0.375rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      line-height: 1.25rem;
+      background: #e6e9ee;
+      color: #24292f;
+    }
+    .kind[data-kind="agent"] {
+      background: #ddf4ff;
+      color: #0b3d5c;
+    }
+    .kind[data-kind="team"] {
+      background: #dafbe1;
+      color: #116329;
     }
     .visually-hidden {
       position: absolute;

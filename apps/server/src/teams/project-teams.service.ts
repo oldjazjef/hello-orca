@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { InstantiateTemplateRequest, OkResponse, ProjectTeam, TeamInput, WorkspaceRole } from "@orca/protocol";
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
+import { assertProjectHandlesFree } from "../common/project-handles.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { projectAgents, projects, projectTeams, teamTemplateAgents, teamTemplates, users, workspaceMembers } from "../db/schema.js";
+import { projectAgents, projects, projectTeams, teamTemplateAgents, teamTemplates } from "../db/schema.js";
 import { assertMayGrantFull } from "./permission-rules.js";
 import { toProjectTeam } from "./team-views.js";
 
@@ -41,7 +42,7 @@ export class ProjectTeamsService {
         const agents = await tx.select().from(teamTemplateAgents).where(eq(teamTemplateAgents.templateId, template.id)).orderBy(asc(teamTemplateAgents.position));
         const handle = request.handle ?? template.handle;
         assertMayGrantFull(role, agents.map((agent) => ({ id: undefined, mode: agent.permissionMode })));
-        await this.assertHandlesFree(tx, workspaceId, projectId, [handle, ...agents.map((agent) => agent.handle)], undefined);
+        await assertProjectHandlesFree(tx, workspaceId, projectId, [handle, ...agents.map((agent) => agent.handle)]);
         const [team] = await tx
           .insert(projectTeams)
           .values({ projectId, templateId: template.id, name: template.name, handle, task: template.task, goal: template.goal, description: template.description, workingMode: template.workingMode })
@@ -94,7 +95,7 @@ export class ProjectTeamsService {
           input.agents.map((agent) => ({ id: agent.id, mode: agent.permissions.mode })),
           alreadyFull,
         );
-        await this.assertHandlesFree(tx, workspaceId, projectId, [input.handle, ...input.agents.map((agent) => agent.handle)], teamId);
+        await assertProjectHandlesFree(tx, workspaceId, projectId, [input.handle, ...input.agents.map((agent) => agent.handle)], teamId);
         await tx
           .update(projectTeams)
           .set({ name: input.name, handle: input.handle, task: input.task, goal: input.goal, description: input.description, workingMode: input.workingMode })
@@ -153,32 +154,6 @@ export class ProjectTeamsService {
 
   private async lockProject(tx: Transaction, projectId: string): Promise<void> {
     await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for("update");
-  }
-
-  /** 409, wenn ein Handle schon einem anderen Team, Agent oder einem Mitglied des Workspace gehört. */
-  private async assertHandlesFree(tx: Transaction, workspaceId: string, projectId: string, handles: readonly string[], ownTeamId: string | undefined): Promise<void> {
-    const wanted = [...new Set(handles)];
-    const taken = new Set<string>();
-    const teams = await tx
-      .select({ handle: projectTeams.handle })
-      .from(projectTeams)
-      .where(and(eq(projectTeams.projectId, projectId), inArray(projectTeams.handle, wanted), ownTeamId === undefined ? undefined : ne(projectTeams.id, ownTeamId)));
-    const agents = await tx
-      .select({ handle: projectAgents.handle })
-      .from(projectAgents)
-      .where(and(eq(projectAgents.projectId, projectId), inArray(projectAgents.handle, wanted), ownTeamId === undefined ? undefined : ne(projectAgents.teamId, ownTeamId)));
-    const members = await tx
-      .select({ handle: users.handle })
-      .from(workspaceMembers)
-      .innerJoin(users, eq(users.id, workspaceMembers.userId))
-      .where(and(eq(workspaceMembers.workspaceId, workspaceId), inArray(users.handle, wanted)));
-    for (const row of [...teams, ...agents, ...members]) {
-      taken.add(row.handle);
-    }
-    const duplicate = wanted.find((handle) => taken.has(handle));
-    if (duplicate !== undefined) {
-      throw new ConflictException(`Der Handle «${duplicate}» ist in diesem Projekt schon vergeben (Team, Agent oder Mitglied).`);
-    }
   }
 
   private async guarded<T>(run: () => Promise<T>): Promise<T> {

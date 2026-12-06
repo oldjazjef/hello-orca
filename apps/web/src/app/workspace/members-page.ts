@@ -152,8 +152,6 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
     }
     .link-box input {
       flex: 1;
-      padding: 0.5rem;
-      font: inherit;
     }
   `,
 })

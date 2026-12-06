@@ -1,6 +1,6 @@
 import type { MentionCandidate } from "@orca/protocol";
 import { extractMentionHandles } from "@orca/protocol";
-import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./mention-autocomplete";
+import { activeMention, filterCandidates, insertMention, jobTargetsIn, uniqueByHandle } from "./mention-autocomplete";
 
 const CANDIDATES: MentionCandidate[] = [
   { kind: "agent", handle: "coder", label: "Coder", detail: "Team Entwicklung · claude" },
@@ -63,5 +63,29 @@ describe("Parsing der @mentions wie im Server", () => {
   it("liefert nur Agents und Teams als Auftragsziele", () => {
     const targets = jobTargetsIn(extractMentionHandles("@ada @coder @grafik"), CANDIDATES);
     expect(targets.map((c) => c.handle)).toEqual(["coder", "grafik"]);
+  });
+});
+
+describe("Vorschläge je Handle", () => {
+  it("zeigt jedes Handle nur einmal; Agent gewinnt vor Team vor Mitglied", () => {
+    const doubled: MentionCandidate[] = [
+      { kind: "team", handle: "koordination", label: "Koordination", detail: "Team" },
+      { kind: "agent", handle: "koordinator", label: "Koordinator", detail: "Agent im Team Koordination (claude)" },
+      { kind: "team", handle: "koordinator", label: "Koordinator (Team)", detail: "Team" },
+      { kind: "user", handle: "koordinator", label: "Koordinator Person", detail: "Mitglied" },
+    ];
+    expect(filterCandidates(doubled, "koordin").map((c) => [c.kind, c.handle])).toEqual([
+      ["team", "koordination"],
+      ["agent", "koordinator"],
+    ]);
+    expect(uniqueByHandle(doubled).map((c) => c.kind)).toEqual(["team", "agent"]);
+  });
+
+  it("vergleicht Handles ohne Beachtung der Gross- und Kleinschreibung", () => {
+    const mixed: MentionCandidate[] = [
+      { kind: "team", handle: "Grafik", label: "Grafik", detail: "Team" },
+      { kind: "agent", handle: "grafik", label: "Grafiker", detail: "Agent im Team Grafik (codex)" },
+    ];
+    expect(uniqueByHandle(mixed).map((c) => c.label)).toEqual(["Grafiker"]);
   });
 });

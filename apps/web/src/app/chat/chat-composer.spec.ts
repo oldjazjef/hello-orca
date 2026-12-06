@@ -93,4 +93,17 @@ describe("ChatComposer", () => {
     type("@coder bitte");
     expect(hostElement(fixture).querySelector("[data-testid=composer-job-hint]")?.textContent).toContain("Startet einen Auftrag für @coder");
   });
+  it("zeigt bei jedem vorschlag die Art (Agent, Team, Mitglied) und jedes Handle nur einmal", () => {
+    fixture.componentRef.setInput("candidates", [
+      { kind: "team", handle: "grafik-team", label: "Team Grafik", detail: "Team" },
+      { kind: "agent", handle: "grafik", label: "Grafiker", detail: "Agent im Team Grafik-Team (codex)" },
+      { kind: "team", handle: "grafik", label: "Team Grafik alt", detail: "Team" },
+      { kind: "user", handle: "mia", label: "Mia Muster", detail: "Mitglied" },
+    ]);
+    fixture.detectChanges();
+    type("@");
+    expect(suggestionHandles()).toEqual(["grafik", "grafik-team", "mia"]);
+    const kinds = Array.from(hostElement(fixture).querySelectorAll("[data-testid=mention-kind]")).map((element) => element.textContent.trim());
+    expect(kinds).toEqual(["Agent", "Team", "Mitglied"]);
+  });
 });
