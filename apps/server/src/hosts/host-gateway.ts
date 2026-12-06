@@ -23,6 +23,7 @@ import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { type Host, hosts, runners } from "../db/schema.js";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
+import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -65,6 +66,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
     private readonly agents: AgentToolsService,
+    private readonly changeSets: ChangeSetsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -140,6 +142,26 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
           return;
         }
         const message = await this.jobs.cancelMessage(event.hostId, event.jobId);
+        if (message !== undefined) {
+          this.connections.send(event.hostId, message);
+        }
+        return;
+      }
+      case "hostMergeChangeSet": {
+        if (!this.connections.has(event.hostId)) {
+          return;
+        }
+        const message = await this.changeSets.mergeMessage(event.hostId, event.jobId, event.changeSetId);
+        if (message !== undefined) {
+          this.connections.send(event.hostId, message);
+        }
+        return;
+      }
+      case "hostRefreshChangeSet": {
+        if (!this.connections.has(event.hostId)) {
+          return;
+        }
+        const message = await this.changeSets.refreshMessage(event.hostId, event.jobId, event.changeSetId);
         if (message !== undefined) {
           this.connections.send(event.hostId, message);
         }
@@ -223,6 +245,13 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         return;
       case "jobResult":
         await this.jobs.applyResult(state.hostId, message);
+        await this.changeSets.onJobResult(state.hostId, message.jobId);
+        return;
+      case "prStatus":
+        await this.changeSets.applyPrStatus(state.hostId, message);
+        return;
+      case "mergeResult":
+        await this.changeSets.applyMergeResult(state.hostId, message);
         return;
       case "agentRequest": {
         // Antwort sofort, außer bei einer offenen Frage: die kommt, sobald ein Mensch geantwortet hat (`hostAgentResponse`).

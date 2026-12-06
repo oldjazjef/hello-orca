@@ -1,7 +1,7 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
-import type { Job, JobDetail } from "@orca/protocol";
+import type { ChangeSet, Job, JobDetail } from "@orca/protocol";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { ChatStore } from "./chat-store";
 import { ThreadPanel } from "./thread-panel";
@@ -18,7 +18,7 @@ const PROJECT_URL = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}`;
 
 /** Das Detail (mit Change Set) zu einem Job, wie es der Server liefert. */
 function detailOf(job: Job): JobDetail {
-  return { ...job, repositories: [], summaryLength: null };
+  return { ...job, repositories: [], summaryLength: null, changeSet: null };
 }
 
 function jobWith(overrides: Partial<Job>): Job {
@@ -163,11 +163,12 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     store.openJobDetail.set({
       ...jobWith({ status: "succeeded", finishedAt: "2026-12-06T10:05:00.000Z" }),
       repositories: [
-        { alias: "game-client", branch: "orca/job-142", pushed: true, commitCount: 2, pullRequestUrl: "https://github.com/o/game-client/pull/7", compareUrl: null, error: null },
-        { alias: "assets", branch: "orca/job-142", pushed: true, commitCount: 1, pullRequestUrl: null, compareUrl: "https://github.com/o/assets/compare/main...orca/job-142", error: "PR fehlgeschlagen" },
-        { alias: "docs", branch: "orca/job-142", pushed: false, commitCount: 0, pullRequestUrl: null, compareUrl: null, error: null },
+        { alias: "game-client", branch: "orca/job-142", pushed: true, commitCount: 2, pullRequestUrl: "https://github.com/o/game-client/pull/7", compareUrl: null, error: null, prNumber: 7, prState: "open", mergeable: true, mergeCommitSha: null, mergeError: null, mergeOrder: 0 },
+        { alias: "assets", branch: "orca/job-142", pushed: true, commitCount: 1, pullRequestUrl: null, compareUrl: "https://github.com/o/assets/compare/main...orca/job-142", error: "PR fehlgeschlagen", prNumber: null, prState: null, mergeable: null, mergeCommitSha: null, mergeError: null, mergeOrder: null },
+        { alias: "docs", branch: "orca/job-142", pushed: false, commitCount: 0, pullRequestUrl: null, compareUrl: null, error: null, prNumber: null, prState: null, mergeable: null, mergeCommitSha: null, mergeError: null, mergeOrder: null },
       ],
       summaryLength: 10,
+      changeSet: null,
     });
     fixture.detectChanges();
     const items = hostElement(fixture).querySelectorAll<HTMLElement>("[data-testid=change-set-item]");
@@ -179,6 +180,43 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(items[2]?.textContent).toContain("keine Änderungen");
     expect(items[2]?.querySelector("a")).toBeNull();
   });
+  it("zeigt «Freigeben und mergen» nur, wenn der Server die Freigabe erlaubt, und löst sie über die API aus", () => {
+    const changeSet: ChangeSet = {
+      id: "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b02",
+      jobId: JOB_ID,
+      status: "open",
+      mergeMethod: "squash",
+      approvedById: null,
+      approvedByName: null,
+      approvedAt: null,
+      mergedAt: null,
+      error: null,
+      mergeableByOrca: true,
+      canApprove: true,
+      canResolveConflicts: false,
+    };
+    const job = jobWith({ status: "succeeded", finishedAt: "2026-12-06T10:05:00.000Z" });
+    show(job);
+    store.openJobDetail.set({ ...detailOf(job), changeSet });
+    fixture.detectChanges();
+    expect(query("[data-testid=approve-merge]")).not.toBeNull();
+    expect(query("[data-testid=change-set-status]")?.textContent).toContain("offen");
+
+    query("[data-testid=approve-merge]")?.click();
+    http.expectOne(`${PROJECT_URL}/jobs/${JOB_ID}/change-set/approve-and-merge`).flush({ ...changeSet, status: "merging" });
+    for (const request of http.match(() => true)) {
+      if (request.request.url.endsWith("/output")) {
+        request.flush({ entries: [], nextAfterSeq: null });
+      } else if (request.request.url.endsWith("/messages")) {
+        request.flush({ messages: [], nextCursor: null });
+      } else {
+        request.flush({ ...detailOf(job), changeSet: { ...changeSet, status: "merging" } });
+      }
+    }
+    fixture.detectChanges();
+    expect(query("[data-testid=approve-merge]")).toBeNull();
+  });
+
   it("zeigt bei wartenden Jobs eine Frage des Agents mit Status und lädt die Antwort in den Composer (FR-MCP-03)", () => {
     show(jobWith({ status: "waiting_for_input", hostName: "Mein Laptop", runnerOwnerName: "Ada" }));
     store.threadMessages.set([

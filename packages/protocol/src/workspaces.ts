@@ -235,6 +235,9 @@ export const AuditAction = z.enum([
   "team_template.updated",
   "team_template.deleted",
   "job.cancelled",
+  "change_set.approved",
+  "change_set.merged",
+  "change_set.merge_failed",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

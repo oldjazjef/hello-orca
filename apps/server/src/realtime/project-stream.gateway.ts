@@ -140,7 +140,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
 
   /** Zustellung eines Pub/Sub-Ereignisses an die lokal abonnierten Sockets (Daten frisch aus der Datenbank). */
   private async deliver(event: PubSubEvent): Promise<void> {
-    if (event.type === "hostAssignJob" || event.type === "hostCancelJob" || event.type === "hostAgentResponse") {
+    if (event.type === "hostAssignJob" || event.type === "hostCancelJob" || event.type === "hostAgentResponse" || event.type === "hostMergeChangeSet" || event.type === "hostRefreshChangeSet") {
       return;
     }
     const targets = [...this.subscriptions].filter(([, projectIds]) => projectIds.has(event.projectId)).map(([ws]) => ws);

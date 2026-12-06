@@ -33,6 +33,7 @@ import {
   workingDirectory,
 } from "./job-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
+import { GhPrUrl, parseGhJson, prUrlOfBranchArgv } from "./change-set-plan.js";
 import { JobOutputBatcher } from "./output-batcher.js";
 import { type FinalResult, LineSplitter } from "./stream-json.js";
 
@@ -241,11 +242,9 @@ export class DockerJobExecutor implements JobExecutor {
     for (const repository of job.repositories) {
       const repo = repoPath(repository.alias);
       await this.mustRun(ctx, fetchArgv(repo), `Fetch von «${repository.alias}»`);
-      await this.mustRun(
-        ctx,
-        worktreeAddArgv(repo, job.branch, worktreePath(job.jobNumber, repository.alias), repository.defaultBranch),
-        `Worktree für «${repository.alias}»`,
-      );
+      // Konfliktjob (FR-MERGE-05): den bestehenden Remote-Branch auschecken, sonst frisch ab dem Standard-Branch.
+      const startPoint = job.existingBranch === true ? job.branch : repository.defaultBranch;
+      await this.mustRun(ctx, worktreeAddArgv(repo, job.branch, worktreePath(job.jobNumber, repository.alias), startPoint), `Worktree für «${repository.alias}»`);
     }
   }
 
@@ -393,6 +392,14 @@ export class DockerJobExecutor implements JobExecutor {
 
   private async createPullRequest(ctx: JobContext, worktree: string, defaultBranch: string): Promise<{ url: string | undefined; error: string | undefined }> {
     const { job } = ctx;
+    if (job.existingBranch === true) {
+      // Der PR zum Branch existiert schon (Konfliktjob): der Push aktualisiert ihn, hier wird nur seine Adresse gelesen.
+      const existing = await this.start(ctx.container, prUrlOfBranchArgv(job.branch), { cwd: worktree }, ctx.running.controller.signal);
+      const parsed = existing.exitCode === 0 ? parseGhJson(GhPrUrl, existing.stdout) : undefined;
+      return parsed === undefined
+        ? { url: undefined, error: `Pull Request zum Branch «${job.branch}» nicht gefunden${detail(existing)}` }
+        : { url: parsed.url, error: undefined };
+    }
     const body = `Orca-Job #${String(job.jobNumber)}\n\nAuftrag:\n${job.prompt.instruction}`;
     const result = await this.start(
       ctx.container,

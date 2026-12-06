@@ -25,6 +25,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { AuditService } from "../audit/audit.service.js";
+import { changeSetViewOf, loadChangeSetContext } from "../change-sets/change-set-loader.js";
+import { pullRequestNumber } from "../change-sets/change-set-rules.js";
 import type { MentionTarget } from "../chat/mentions.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
@@ -35,6 +37,7 @@ import { teamPromptText } from "../teams/team-views.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import {
   type ChatMessageRow,
+  changeSets,
   chatMessages,
   hosts,
   type JobOutputRow,
@@ -51,7 +54,8 @@ import {
   users,
 } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
-import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { mayManageJob } from "./job-permissions.js";
 import { JobScheduler } from "./job-scheduler.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
@@ -164,16 +168,18 @@ export class JobsService {
   }
 
   /** Wie `view`, aber nur für Jobs des angegebenen Projekts im Workspace (sonst 404), mit Change Set (FR-MERGE-02). */
-  async get(workspaceId: string, projectId: string, jobId: string): Promise<JobDetail> {
-    await requireProject(this.db, workspaceId, projectId);
+  async get(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<JobDetail> {
+    await requireProject(this.db, membership.workspaceId, projectId);
     const [row] = await this.selectViews(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId))).limit(1);
     if (row === undefined) {
       throw new NotFoundException("Job nicht gefunden.");
     }
+    const context = await loadChangeSetContext(this.db, jobId);
     return {
       ...toJob(row),
       repositories: await this.repositoriesOf(jobId),
       summaryLength: row.job.summary === null ? null : row.job.summary.length,
+      changeSet: context === undefined ? null : changeSetViewOf(context, membership),
     };
   }
 
@@ -315,6 +321,87 @@ export class JobsService {
     return this.requireView(created.job.id);
   }
 
+  /**
+   * Konfliktjob (FR-MERGE-05): Derselbe Agent arbeitet auf dem bestehenden Branch des Jobs (`existingBranch`), merged die
+   * Basis-Branches hinein und löst die Konflikte. Der Job bekommt eine neue Nummer und einen Thread; berechtigt sind die
+   * Rollen wie beim erneuten Versuch. Nur möglich, wenn das Change Set im Zustand `conflict` ist.
+   */
+  async resolveConflicts(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<Job> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const row = await this.accessRow(projectId, jobId);
+    if (!mayAct(membership, row)) {
+      throw new ForbiddenException("Nur der Ersteller, der Besitzer des Runners oder ein Admin kann den Konflikt lösen lassen.");
+    }
+    const origin = row.job;
+    const [changeSet] = await this.db.select({ status: changeSets.status }).from(changeSets).where(eq(changeSets.jobId, jobId)).limit(1);
+    if (changeSet?.status !== "conflict") {
+      throw new ConflictException("Konfliktlösung ist nur bei einem Merge-Konflikt möglich.");
+    }
+    const members = await this.db
+      .select({ alias: jobRepositories.alias })
+      .from(jobRepositories)
+      .where(and(eq(jobRepositories.jobId, jobId), eq(jobRepositories.pushed, true)))
+      .orderBy(asc(jobRepositories.alias));
+    const aliases = members.map((member) => member.alias);
+    const defaults = await this.db
+      .select({ alias: projectRepositories.alias, defaultBranch: projectRepositories.defaultBranch })
+      .from(projectRepositories)
+      .where(and(eq(projectRepositories.projectId, projectId), inArray(projectRepositories.alias, aliases)))
+      .orderBy(asc(projectRepositories.alias));
+    const created = await this.db.transaction(async (tx) => {
+      const [counter] = await tx
+        .update(projects)
+        .set({ jobCounter: sql`${projects.jobCounter} + 1` })
+        .where(eq(projects.id, projectId))
+        .returning({ jobCounter: projects.jobCounter });
+      if (counter === undefined) {
+        throw new NotFoundException("Projekt nicht gefunden.");
+      }
+      const number = counter.jobCounter;
+      const note = await this.chat.insert(tx, { projectId, threadId: origin.threadRootMessageId, kind: "system", body: `Konfliktlösung: #${String(number)}` });
+      const root = await this.chat.insert(tx, {
+        projectId,
+        threadId: null,
+        kind: "system",
+        body: `Job #${String(number)} (Konfliktlösung für #${String(origin.number)}).`,
+      });
+      const [job] = await tx
+        .insert(jobs)
+        .values({
+          projectId,
+          number,
+          agentId: origin.agentId,
+          teamId: origin.teamId,
+          agentHandle: origin.agentHandle,
+          agentName: origin.agentName,
+          teamName: origin.teamName,
+          capability: origin.capability,
+          permissionMode: origin.permissionMode,
+          allowedCommands: origin.allowedCommands,
+          teamPrompt: origin.teamPrompt,
+          agentPrompt: origin.agentPrompt,
+          instruction: conflictInstruction(origin.branch, defaults),
+          repositoryAliases: aliases,
+          createdByUserId: membership.userId,
+          threadRootMessageId: root.id,
+          branch: origin.branch,
+          existingBranch: true,
+          timeoutMs: origin.timeoutMs,
+          maxTurns: origin.maxTurns,
+        })
+        .returning();
+      if (job === undefined) {
+        throw new Error("Job nicht angelegt.");
+      }
+      await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, root.id));
+      return { job, notes: [note, root] };
+    });
+    await this.chat.announce(created.notes);
+    await this.announce(projectId, created.job.id);
+    await this.scheduler.schedule(projectId);
+    return this.requireView(created.job.id);
+  }
+
   /** Die `assignJob`-Nachricht für einen dem Host zugewiesenen Job; `undefined`, wenn der Job nicht (mehr) auf diesem Host liegt. */
   async assignMessage(hostId: string, jobId: string): Promise<AssignJobMessage | undefined> {
     const [row] = await this.db
@@ -329,6 +416,7 @@ export class JobsService {
     const repositories = await this.repositoriesFor(row.job.projectId, row.job.repositoryAliases);
     return {
       type: "assignJob",
+      ...(row.job.existingBranch ? { existingBranch: true } : {}),
       jobId: row.job.id,
       jobNumber: row.job.number,
       projectId: row.job.projectId,
@@ -454,7 +542,7 @@ export class JobsService {
         await tx
           .insert(jobRepositories)
           .values(
-            message.repositories.map((repository) => ({
+            message.repositories.map((repository): typeof jobRepositories.$inferInsert => ({
               jobId: job.id,
               alias: repository.alias,
               branch: repository.branch,
@@ -463,6 +551,8 @@ export class JobsService {
               pullRequestUrl: repository.pullRequestUrl ?? null,
               compareUrl: repository.compareUrl ?? null,
               error: repository.error ?? null,
+              prNumber: pullRequestNumber(repository.pullRequestUrl ?? null),
+              prState: repository.pullRequestUrl === undefined ? null : "open",
             })),
           )
           .onConflictDoNothing({ target: [jobRepositories.jobId, jobRepositories.alias] });
@@ -658,7 +748,19 @@ export class JobsService {
 
 /** Darf der Benutzer den Job abbrechen bzw. erneut starten (FR-JOB-08): Ersteller, Runner-Besitzer, Admins. */
 function mayAct(membership: WorkspaceMembership, row: JobAccessRow): boolean {
-  return MANAGER_ROLES.includes(membership.role) || row.job.createdByUserId === membership.userId || row.runnerOwnerId === membership.userId;
+  return mayManageJob(membership, row.job.createdByUserId, row.runnerOwnerId);
+}
+
+/** Auftrag des Konfliktjobs: Basis-Branches der Repositories in den bestehenden Branch mergen und Konflikte lösen. */
+function conflictInstruction(branch: string, defaults: readonly { readonly alias: string; readonly defaultBranch: string }[]): string {
+  const bases = defaults.map((repository) => `- ${repository.alias}: origin/${repository.defaultBranch}`).join("\n");
+  return [
+    `Der Branch ${branch} hat Merge-Konflikte mit den Basis-Branches. Arbeite auf dem bestehenden Branch ${branch}, nicht auf einem neuen.`,
+    'Hole mit "git fetch origin" den Stand der Basis-Branches, merge sie in den Branch und löse alle Konflikte sinnvoll auf.',
+    "Führe danach die Tests aus, soweit möglich, und schliesse den Merge mit einem Commit ab. Orca committet und pusht den Branch danach selbst, du musst nicht pushen.",
+    "Basis-Branches je Repository:",
+    bases,
+  ].join("\n");
 }
 
 function toOutputEntry(row: JobOutputRow): JobOutputEntry {
@@ -674,6 +776,12 @@ function toRepository(row: JobRepositoryRow): JobRepository {
     pullRequestUrl: row.pullRequestUrl,
     compareUrl: row.compareUrl,
     error: row.error,
+    prNumber: row.prNumber,
+    prState: row.prState,
+    mergeable: row.mergeable,
+    mergeCommitSha: row.mergeCommitSha,
+    mergeError: row.mergeError,
+    mergeOrder: row.mergeOrder,
   };
 }
 

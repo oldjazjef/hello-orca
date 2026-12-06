@@ -171,6 +171,8 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       const detail = await jobDetail(jobId);
       expect(detail.finishedAt).not.toBeNull();
       expect(detail.summaryLength).toBe("Modul geprüft, ein Fehler behoben.".length);
+      // Ohne Änderungen kein PR und keine Freigabe; der PR-Stand kommt erst nach der Abfrage des Hosts.
+      const noPr = { prNumber: null, prState: null, mergeable: null, mergeCommitSha: null, mergeError: null, mergeOrder: null };
       expect(detail.repositories).toEqual([
         {
           alias: "docs",
@@ -180,6 +182,7 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
           pullRequestUrl: null,
           compareUrl: null,
           error: null,
+          ...noPr,
         },
         {
           alias: "hello",
@@ -189,6 +192,12 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
           pullRequestUrl: "https://github.com/octocat/Hello-World/pull/7",
           compareUrl: "https://github.com/octocat/Hello-World/compare/master...orca/job-1",
           error: null,
+          prNumber: 7,
+          prState: "open",
+          mergeable: null,
+          mergeCommitSha: null,
+          mergeError: null,
+          mergeOrder: null,
         },
       ]);
 

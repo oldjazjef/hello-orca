@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
+import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets.js";
 import { AgentPermissions } from "./permissions.js";
 
 /**
@@ -21,10 +22,14 @@ import { AgentPermissions } from "./permissions.js";
  *
  * Version 5 (Schritt 7a): `assignJob` trägt `capability` (welche CLI der Host startet: `claude` oder `codex`) und
  * `permissions` (Berechtigungsmodus des Agents). Hosts unter Version 5 werden mit `incompatible_version` abgewiesen.
+ *
+ * Version 6 (Schritt 7b, Change Sets): Server → Host `mergeChangeSet` (PRs in Merge-Reihenfolge mergen) und
+ * `refreshChangeSet` (Status der PRs abfragen); Host → Server `prStatus` und `mergeResult`. `assignJob` trägt den optionalen
+ * Schalter `existingBranch` (Konfliktjob: vorhandenen Remote-Branch auschecken statt neu anlegen).
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 5;
+export const HOST_PROTOCOL_VERSION = 6;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -172,6 +177,45 @@ export const JobOutputMessage = z
   });
 export type JobOutputMessage = z.infer<typeof JobOutputMessage>;
 
+/** Stand eines Repositories nach `prStatus` oder `mergeResult` (FR-MERGE-03/04, FR-CHAT-06). */
+export const ChangeSetRepositoryReport = z.object({
+  alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+  prState: PullRequestState,
+  /** GitHub-Mergeability; `null`, solange GitHub sie nicht ermittelt hat. */
+  mergeable: z.boolean().nullable().optional(),
+  /** SHA des Merge-Commits, sobald das Repository gemergt ist. */
+  mergeCommitSha: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/)
+    .optional(),
+  error: z.string().max(2000).optional(),
+});
+export type ChangeSetRepositoryReport = z.infer<typeof ChangeSetRepositoryReport>;
+
+/** Aktueller Stand der Pull Requests eines Change Sets (Antwort auf `refreshChangeSet`, FR-CHAT-06). */
+export const PrStatusMessage = z.object({
+  type: z.literal("prStatus"),
+  jobId: z.uuid(),
+  changeSetId: z.uuid(),
+  repositories: z.array(ChangeSetRepositoryReport).max(100),
+});
+export type PrStatusMessage = z.infer<typeof PrStatusMessage>;
+
+/**
+ * Ergebnis eines Merge-Laufs (Antwort auf `mergeChangeSet`). Orca mergt nur, wenn alle PRs vorab mergebar sind; ein
+ * Fehler beim Merge selbst ergibt `partially_merged`, weil GitHub Merges über mehrere Repositories nicht atomar kann.
+ */
+export const MergeResultMessage = z.object({
+  type: z.literal("mergeResult"),
+  jobId: z.uuid(),
+  changeSetId: z.uuid(),
+  status: MergeOutcomeStatus,
+  /** Bei `failed`, `partially_merged` und `conflict` der Grund (deutsch). */
+  error: z.string().max(2000).optional(),
+  repositories: z.array(ChangeSetRepositoryReport).max(100),
+});
+export type MergeResultMessage = z.infer<typeof MergeResultMessage>;
+
 /** Ergebnis eines Repositories im Job: Commits, Push und Pull Request bzw. Vergleichslink (FR-MERGE-01). */
 export const JobResultRepository = z.object({
   alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
@@ -199,7 +243,7 @@ export const JobResultMessage = z.object({
 export type JobResultMessage = z.infer<typeof JobResultMessage>;
 
 /** Nachrichten zu einem Job, die der Host zwischenspeichert und nach einem Reconnect nachliefert. */
-export type JobReportMessage = JobStatusMessage | JobOutputMessage | JobResultMessage;
+export type JobReportMessage = JobStatusMessage | JobOutputMessage | JobResultMessage | PrStatusMessage | MergeResultMessage;
 
 export const HostToServerMessage = z.discriminatedUnion("type", [
   HelloMessage,
@@ -208,6 +252,8 @@ export const HostToServerMessage = z.discriminatedUnion("type", [
   JobStatusMessage,
   JobOutputMessage,
   JobResultMessage,
+  PrStatusMessage,
+  MergeResultMessage,
   AgentRequestMessage,
 ]);
 export type HostToServerMessage = z.infer<typeof HostToServerMessage>;
@@ -287,6 +333,8 @@ export const AssignJobMessage = z.object({
   repositories: z.array(RepositorySpec).max(100),
   prompt: JobPrompt,
   limits: JobLimits,
+  /** Konfliktjob (FR-MERGE-05): den bestehenden Remote-Branch `branch` auschecken statt ihn von der Basis neu anzulegen. */
+  existingBranch: z.boolean().optional(),
   /** Benötigte Capability des Agents; bestimmt die CLI im Runner (`claude` oder `codex`). */
   capability: CapabilityName,
   /** Berechtigungen des Agents zum Zeitpunkt der Erstellung des Jobs (FR-TEAM-02, Schritt 7a). */
@@ -300,6 +348,40 @@ export type AssignJobMessage = z.infer<typeof AssignJobMessage>;
 export const CancelJobMessage = z.object({ type: z.literal("cancelJob"), jobId: z.uuid(), runnerId: z.uuid() });
 export type CancelJobMessage = z.infer<typeof CancelJobMessage>;
 
+/** Ein Pull Request, den der Host in einem Change Set ansprechen soll. */
+export const MergeRepositorySpec = z.object({
+  alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+  prNumber: z.number().int().min(1),
+  url: z.url().max(500),
+  /** Position in der Merge-Reihenfolge des Projekts (FR-MERGE-04), 0 zuerst. */
+  mergeOrder: z.number().int().min(0),
+});
+export type MergeRepositorySpec = z.infer<typeof MergeRepositorySpec>;
+
+/**
+ * Change Set in Merge-Reihenfolge mergen (FR-MERGE-03/04). Der Host prüft zuerst alle PRs (`gh pr view`), mergt nur,
+ * wenn alle mergebar sind, und antwortet mit `mergeResult`. `runnerId` adressiert den Container des Jobs.
+ */
+export const MergeChangeSetMessage = z.object({
+  type: z.literal("mergeChangeSet"),
+  jobId: z.uuid(),
+  changeSetId: z.uuid(),
+  runnerId: z.uuid(),
+  repositories: z.array(MergeRepositorySpec).min(1).max(100),
+  method: MergeMethod,
+});
+export type MergeChangeSetMessage = z.infer<typeof MergeChangeSetMessage>;
+
+/** Den Stand der PRs eines Change Sets abfragen (FR-CHAT-06); der Host antwortet mit `prStatus`. */
+export const RefreshChangeSetMessage = z.object({
+  type: z.literal("refreshChangeSet"),
+  jobId: z.uuid(),
+  changeSetId: z.uuid(),
+  runnerId: z.uuid(),
+  repositories: z.array(MergeRepositorySpec).min(1).max(100),
+});
+export type RefreshChangeSetMessage = z.infer<typeof RefreshChangeSetMessage>;
+
 export const ServerToHostMessage = z.discriminatedUnion("type", [
   WelcomeMessage,
   RejectMessage,
@@ -309,6 +391,8 @@ export const ServerToHostMessage = z.discriminatedUnion("type", [
   StopRunnerMessage,
   AssignJobMessage,
   CancelJobMessage,
+  MergeChangeSetMessage,
+  RefreshChangeSetMessage,
   AgentResponseMessage,
 ]);
 export type ServerToHostMessage = z.infer<typeof ServerToHostMessage>;

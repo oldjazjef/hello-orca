@@ -18,7 +18,7 @@ export class JobsController {
 
   @Get(":jobId")
   get(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("jobId", UuidPipe) jobId: string): Promise<JobDetail> {
-    return this.jobs.get(membership.workspaceId, projectId, jobId);
+    return this.jobs.get(membership, projectId, jobId);
   }
 
   /** Live-Ausgabe ab `afterSeq` (FR-JOB-06); der Browser lädt nach `jobOutput`-Ereignissen hier nach. */

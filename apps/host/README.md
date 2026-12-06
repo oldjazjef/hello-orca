@@ -82,6 +82,16 @@ Die Mounts sind je Runner, nicht je Job, weil sich Mounts an einem laufenden Con
 
 **Praxistest:** Der Ablauf wurde gegen einen echten Container (`node:22-bookworm` mit Git, lokales Bare-Repository als `origin`, eine Fake-CLI an Stelle von `claude`) geprüft: Erfolg mit Commit und Push, keine Änderungen, Zeitlimit, Nutzungslimit und Abbruch. Die echte Claude-CLI und `gh` waren dabei nicht verfügbar.
 
+## Change Sets und Merge (Schritt 7b)
+
+- **Merge (`mergeChangeSet`):** `ChangeSetExecutor` (`src/change-set-executor.ts`) führt die Befehle im Runner-Container aus, im Ordner `/project/<alias>` als Argumentliste ohne Shell (`docker exec`). Zuerst prüft er **alle** PRs mit `gh pr view <n> --json state,mergeable,mergeStateStatus`. Ist einer in Konflikt (`CONFLICTING` oder `DIRTY`), endet der Lauf mit `conflict`; ist einer blockiert (z. B. `BLOCKED`, `DRAFT`, `UNKNOWN`) oder nicht offen, endet er mit `failed`. In beiden Fällen wird nichts gemergt. Nur wenn alle mergebar sind, mergt er in der Reihenfolge `mergeOrder` mit `gh pr merge <n> --<methode> --delete-branch=false`.
+- **Teilerfolg:** Schlägt ein Merge nach dem ersten fehl, endet der Lauf mit `partially_merged` (sonst `failed`, wenn noch nichts gemergt war). GitHub kann Merges über mehrere Repositories nicht atomar ausführen; das ist die bekannte Grenze. Der Bericht nennt je Repository den Zustand und den Merge-Commit (aus `gh pr view <n> --json state,mergeCommit`, fehlt er, bleibt er weg).
+- **PR-Stand (`refreshChangeSet`):** Dieselbe Einstufung ohne Merge; der Bericht geht als `prStatus` an den Server. Ein Fehler oder eine unerwartete Antwort betrifft nur das Repository (Zustand `unknown` mit Grund).
+- **Gh-Antworten:** Jede Antwort von `gh` wird mit Zod geprüft (`GhPrView`, `GhMergedPrView`, `GhPrUrl`), auch die Ausgabe `--json`. Eine nicht passende Antwort ist ein Fehler, kein Stillstand.
+- **Konfliktjob:** Bei `assignJob` mit `existingBranch` checkt der Host `origin/<branch>` aus (`git worktree add -B <branch> … origin/<branch>`), und statt `gh pr create` liest er den bestehenden PR (`gh pr view <branch> --json url`).
+- **Ablage:** `DockerJobExecutor` und `ChangeSetExecutor` teilen sich den Container-Namen des Runners (`containerOf`). Ohne Change-Set-Ausführung im Client meldet der Host `failed` mit «Dieser Host kann Change Sets nicht mergen.».
+- **Tests:** `test/change-set-executor.test.ts` (Vorab-Prüfung, Reihenfolge, Konflikt, Blockade, Teilerfolg, unerwartete Ausgabe), `test/change-set-plan.test.ts` (Einstufung, Argumentlisten, Zod-Parsing), `test/docker-job-executor.test.ts` (Konfliktjob auf bestehendem Branch).
+
 ## Was der Runner bekommt
 
 Pro `startRunner` startet der Host `docker run --init --name orca-runner-<runnerId>` mit den Labels `orca.managed`, `orca.runner-id` und `orca.project-id`, den Umgebungsvariablen `ORCA_RUNNER_ID`, `ORCA_PROJECT_ID` und `ORCA_REPOSITORIES` (JSON-Liste aus Alias, URL und Default-Branch), einem Healthcheck (`/tmp/orca-ready`, vom Entrypoint nach dem Klonen angelegt; erst dann meldet der Host `running`) und `--user <uid>:<gid>` des Host-Benutzers (nicht unter Windows). Der Entrypoint klont jedes Repository nach `/project/<alias>`.

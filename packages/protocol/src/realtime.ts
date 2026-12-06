@@ -93,6 +93,10 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hostAssignJob"), hostId: z.uuid(), jobId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `cancelJob` für den Job senden. */
   z.object({ type: z.literal("hostCancelJob"), hostId: z.uuid(), jobId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: `mergeChangeSet` für das Change Set senden (FR-MERGE-03). */
+  z.object({ type: z.literal("hostMergeChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: `refreshChangeSet` für das Change Set senden (FR-CHAT-06). */
+  z.object({ type: z.literal("hostRefreshChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: das gespeicherte `agentResponse` zu dieser Anfrage senden. */
   z.object({ type: z.literal("hostAgentResponse"), hostId: z.uuid(), jobId: z.uuid(), requestId: z.uuid() }),
 ]);

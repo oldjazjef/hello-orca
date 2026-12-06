@@ -1,7 +1,7 @@
 import { DestroyRef, computed, inject, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import type { ChatMessage, Job, JobDetail, MentionCandidate } from "@orca/protocol";
-import { filter } from "rxjs";
+import type { ChangeSet, ChatMessage, Job, JobDetail, MentionCandidate } from "@orca/protocol";
+import { filter, type Observable } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { ProjectStream } from "../realtime/project-stream";
@@ -27,6 +27,8 @@ export class ChatStore {
   readonly candidates = signal<readonly MentionCandidate[]>([]);
   readonly jobs = signal<readonly Job[]>([]);
   readonly jobActionError = signal<string | null>(null);
+  /** Läuft gerade eine Aktion am Change Set (Freigabe, Abfrage, Konfliktjob)? */
+  readonly changeSetBusy = signal(false);
 
   /** Thread-Wurzel (die auslösende Nachricht eines Jobs), deren Thread gerade offen ist. */
   readonly openThreadId = signal<string | null>(null);
@@ -209,6 +211,73 @@ export class ChatStore {
           this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht abgebrochen werden."));
         },
       });
+  }
+
+  /** Freigeben und mergen (FR-MERGE-03). Der Server prüft Berechtigung und Zustand; seine Meldung wird angezeigt. */
+  approveChangeSet(job: Job): void {
+    this.runChangeSetAction(
+      job,
+      (workspaceId, projectId) => this.api.approveChangeSet(workspaceId, projectId, job.id),
+      "Das Change Set konnte nicht freigegeben werden.",
+    );
+  }
+
+  /** Stand der PRs neu abfragen (FR-CHAT-06). */
+  refreshChangeSet(job: Job): void {
+    this.runChangeSetAction(
+      job,
+      (workspaceId, projectId) => this.api.refreshChangeSet(workspaceId, projectId, job.id),
+      "Der Status konnte nicht aktualisiert werden.",
+    );
+  }
+
+  /** Konfliktjob (FR-MERGE-05): der neue Job öffnet sich im Thread. */
+  resolveConflicts(job: Job): void {
+    this.jobActionError.set(null);
+    this.changeSetBusy.set(true);
+    this.api
+      .startConflictJob(this.workspaceId, this.projectId, job.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (created) => {
+          this.changeSetBusy.set(false);
+          this.upsertJob(created);
+          this.openThread(created.threadRootMessageId);
+        },
+        error: (error: unknown) => {
+          this.changeSetBusy.set(false);
+          this.jobActionError.set(apiErrorMessage(error, "Der Konfliktjob konnte nicht gestartet werden."));
+        },
+      });
+  }
+
+  private runChangeSetAction(
+    job: Job,
+    request: (workspaceId: string, projectId: string) => Observable<ChangeSet>,
+    fallback: string,
+  ): void {
+    this.jobActionError.set(null);
+    this.changeSetBusy.set(true);
+    request(this.workspaceId, this.projectId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.changeSetBusy.set(false);
+          this.loadOpenJobDetailFor(job.id);
+        },
+        error: (error: unknown) => {
+          this.changeSetBusy.set(false);
+          this.jobActionError.set(apiErrorMessage(error, fallback));
+          this.loadOpenJobDetailFor(job.id);
+        },
+      });
+  }
+
+  /** Lädt das Detail neu, wenn der Job noch offen ist. */
+  private loadOpenJobDetailFor(jobId: string): void {
+    if (this.openJob()?.id === jobId) {
+      this.loadOpenJobDetail();
+    }
   }
 
   private loadMain(): void {

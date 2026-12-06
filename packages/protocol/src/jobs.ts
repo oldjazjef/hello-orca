@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChangeSet, PullRequestState } from "./change-sets.js";
 import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
 import { IsoTimestamp } from "./workspaces.js";
 
@@ -60,12 +61,25 @@ export const JobRepository = z.object({
   pullRequestUrl: z.url().max(500).nullable(),
   compareUrl: z.url().max(500).nullable(),
   error: z.string().nullable(),
+  /** Nummer des Pull Requests, aus der URL gelesen; `null` ohne PR. */
+  prNumber: z.number().int().min(1).nullable(),
+  /** Stand des PRs (FR-CHAT-06); `null` ohne PR. */
+  prState: PullRequestState.nullable(),
+  /** GitHub-Mergeability des PRs; `null`, solange unbekannt. */
+  mergeable: z.boolean().nullable(),
+  mergeCommitSha: z.string().nullable(),
+  /** Fehler beim Merge dieses Repositories. */
+  mergeError: z.string().nullable(),
+  /** Position in der Merge-Reihenfolge (FR-MERGE-04); `null`, bevor das Change Set freigegeben wurde. */
+  mergeOrder: z.number().int().min(0).nullable(),
 });
 export type JobRepository = z.infer<typeof JobRepository>;
 
 /** Detailansicht eines Jobs (`GET .../jobs/:jobId`): Change Set und Länge der Ergebnis-Zusammenfassung. */
 export const JobDetail = Job.extend({
   repositories: z.array(JobRepository),
+  /** Change Set des Jobs (FR-MERGE-02); `null`, wenn kein Repository einen PR hat. */
+  changeSet: ChangeSet.nullable(),
   /** Länge der Abschlussmeldung in Zeichen; `null`, solange der Job kein Ergebnis hat. */
   summaryLength: z.number().int().min(0).nullable(),
 });
