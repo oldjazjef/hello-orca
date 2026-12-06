@@ -1,0 +1,149 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import type { AgentOutcome, AgentToolCall, ChatMessage } from "@orca/protocol";
+import { describe, expect, it } from "vitest";
+import { createRunnerMcpServer, describeResult } from "../src/server.js";
+import type { AgentCaller } from "../src/socket-client.js";
+
+const MESSAGE_ID = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
+const PROJECT = "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+
+/** Fälschung des Hosts: zeichnet die Aufrufe auf und antwortet mit `outcome`. */
+class RecordingCaller implements AgentCaller {
+  readonly calls: AgentToolCall[] = [];
+  outcome: AgentOutcome = { ok: true, result: { tool: "post_message", messageId: MESSAGE_ID } };
+
+  call(call: AgentToolCall): Promise<AgentOutcome> {
+    this.calls.push(call);
+    return Promise.resolve(this.outcome);
+  }
+}
+
+async function connectClient(caller: AgentCaller): Promise<{ client: Client; close: () => Promise<void> }> {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = createRunnerMcpServer(caller);
+  await server.connect(serverTransport);
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(clientTransport);
+  return {
+    client,
+    close: async () => {
+      await client.close();
+      await server.close();
+    },
+  };
+}
+
+function textOf(result: unknown): string {
+  const parsed = CallToolResultSchema.safeParse(result);
+  if (!parsed.success) {
+    return "";
+  }
+  return parsed.data.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+}
+
+describe("Runner-MCP: Werkzeuge und Schemas", () => {
+  it("stellt genau die drei Orca-Werkzeuge mit Eingabeschemas bereit", async () => {
+    const { client, close } = await connectClient(new RecordingCaller());
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "ask_human", "read_messages"]);
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
+    expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention"]);
+    expect(byName.get("ask_human")?.inputSchema.required).toEqual(["question"]);
+    expect(Object.keys(byName.get("read_messages")?.inputSchema.properties ?? {})).toEqual(["scope", "limit", "before", "mentionsMe"]);
+    expect(byName.get("read_messages")?.inputSchema.required).toEqual(["scope"]);
+    await close();
+  });
+
+  it("reicht post_message an den Host weiter und meldet die gespeicherte Nachricht", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "post_message", arguments: { text: "  Zwischenstand  " } });
+    expect(caller.calls).toEqual([{ tool: "post_message", input: { text: "Zwischenstand" } }]);
+    expect(result.isError).toBeFalsy();
+    expect(textOf(result)).toBe(`Nachricht gespeichert (ID ${MESSAGE_ID}).`);
+    await close();
+  });
+
+  it("lehnt eine leere Nachricht ab, bevor etwas an den Host geht", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "post_message", arguments: { text: "   " } });
+    expect(result.isError).toBe(true);
+    expect(caller.calls).toEqual([]);
+    await close();
+  });
+
+  it("gibt die Antwort einer Frage als Text zurück, mit dem Namen des Antwortenden", async () => {
+    const caller = new RecordingCaller();
+    caller.outcome = { ok: true, result: { tool: "ask_human", messageId: MESSAGE_ID, answer: "Die Datei a.ts.", author: "Ada Admin" } };
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "ask_human", arguments: { question: "Welche Datei?", mention: "ada-admin" } });
+    expect(caller.calls).toEqual([{ tool: "ask_human", input: { question: "Welche Datei?", mention: "ada-admin" } }]);
+    expect(textOf(result)).toBe("Antwort von Ada Admin:\nDie Datei a.ts.");
+    await close();
+  });
+
+  it("weist ein ungültiges Handle bei ask_human ab", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "ask_human", arguments: { question: "Hallo?", mention: "Kein Handle!" } });
+    expect(result.isError).toBe(true);
+    expect(caller.calls).toEqual([]);
+    await close();
+  });
+
+  it("setzt beim Chatverlauf die Vorgaben (limit 20, nur Hauptkanal-Filter aus) und gibt die Seite als JSON zurück", async () => {
+    const caller = new RecordingCaller();
+    const message: ChatMessage = {
+      id: MESSAGE_ID,
+      projectId: PROJECT,
+      threadId: null,
+      kind: "human",
+      authorUserId: null,
+      authorName: "Ada",
+      authorAgentId: null,
+      body: "Bitte prüfen",
+      mentions: [],
+      jobId: null,
+      question: null,
+      createdAt: "2026-12-06T10:00:00.000Z",
+    };
+    caller.outcome = { ok: true, result: { tool: "read_messages", messages: [message], nextCursor: "41" } };
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "read_messages", arguments: { scope: "main" } });
+    expect(caller.calls).toEqual([{ tool: "read_messages", input: { scope: "main", limit: 20, mentionsMe: false } }]);
+    const parsed: unknown = JSON.parse(textOf(result));
+    expect(parsed).toEqual({
+      messages: [{ id: MESSAGE_ID, kind: "human", author: "Ada", createdAt: "2026-12-06T10:00:00.000Z", threadId: null, body: "Bitte prüfen" }],
+      nextCursor: "41",
+    });
+    await close();
+  });
+
+  it("begrenzt das Limit auf 100 und lehnt einen unbekannten Bereich ab", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    expect((await client.callTool({ name: "read_messages", arguments: { scope: "thread", limit: 500 } })).isError).toBe(true);
+    expect((await client.callTool({ name: "read_messages", arguments: { scope: "projekt" } })).isError).toBe(true);
+    expect(caller.calls).toEqual([]);
+    await close();
+  });
+
+  it("macht einen Fehler des Hosts zu einer Werkzeugantwort mit isError und der deutschen Meldung", async () => {
+    const caller = new RecordingCaller();
+    caller.outcome = { ok: false, error: "Es wartet bereits eine Frage auf Antwort." };
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "ask_human", arguments: { question: "Noch eine?" } });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe("Es wartet bereits eine Frage auf Antwort.");
+    await close();
+  });
+
+  it("beschreibt jedes Ergebnis lesbar", () => {
+    expect(describeResult({ tool: "post_message", messageId: MESSAGE_ID })).toBe(`Nachricht gespeichert (ID ${MESSAGE_ID}).`);
+    expect(describeResult({ tool: "ask_human", messageId: MESSAGE_ID, answer: "Ja", author: null })).toBe("Antwort von einem Menschen:\nJa");
+  });
+});

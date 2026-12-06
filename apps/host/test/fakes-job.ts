@@ -1,6 +1,23 @@
 import type { AssignJobMessage, JobReportMessage } from "@orca/protocol";
 import type { ContainerExec, ExecOptions, ExecProcess, ExecResult } from "../src/container-exec.js";
+import type { AgentChannel } from "../src/job-executor.js";
 import { PROJECT, RUNNER_A } from "./fakes.js";
+
+/** Kanal zum Runner-MCP im Speicher: liefert einen festen Pfad und protokolliert Öffnen und Schliessen. */
+export class FakeAgents implements AgentChannel {
+  readonly opened: { jobId: string; runnerId: string }[] = [];
+  readonly closed: string[] = [];
+
+  open(jobId: string, runnerId: string): Promise<string> {
+    this.opened.push({ jobId, runnerId });
+    return Promise.resolve("/orca/jobs/fake/mcp.json");
+  }
+
+  close(jobId: string): Promise<void> {
+    this.closed.push(jobId);
+    return Promise.resolve();
+  }
+}
 
 export const JOB_ID = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
 
@@ -34,6 +51,7 @@ export interface RecordedCall {
   readonly container: string;
   readonly argv: readonly string[];
   readonly cwd: string | undefined;
+  readonly env: Readonly<Record<string, string>>;
 }
 
 /** `ContainerExec` im Speicher: die Antwort kommt aus `script(argv)`, alle Aufrufe werden protokolliert. */
@@ -44,7 +62,7 @@ export class FakeExec implements ContainerExec {
   constructor(private readonly script: (argv: readonly string[]) => Script) {}
 
   start(container: string, argv: readonly string[], options: ExecOptions = {}): ExecProcess {
-    this.calls.push({ container, argv, cwd: options.cwd });
+    this.calls.push({ container, argv, cwd: options.cwd, env: options.env ?? {} });
     const state: { resolve: (result: ExecResult) => void } = { resolve: () => undefined };
     const finished = new Promise<ExecResult>((resolve) => {
       state.resolve = resolve;

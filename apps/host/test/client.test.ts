@@ -6,11 +6,18 @@ import {
   type ServerToHostMessage,
 } from "@orca/protocol";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
+import { createConnection } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
+import { AGENT_SOCKET_NAME, AgentRelay } from "../src/agent-relay.js";
 import { backoffDelay, connectUrl, DEFAULT_BACKOFF, FatalHostError, HostClient, type StatusUpdate } from "../src/client.js";
 import type { JobExecutor, JobSender } from "../src/job-executor.js";
 import { RunnerManager } from "../src/runner-manager.js";
 import { collectReports, FakeDocker, PROJECT, RUNNER_A, silentLogger } from "./fakes.js";
+import { JOB_ID } from "./fakes-job.js";
 
 const HOST_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
 
@@ -88,7 +95,7 @@ afterEach(() => {
   }
 });
 
-function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor: 2, jitter: 0 }, jobs?: JobExecutor) {
+function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor: 2, jitter: 0 }, jobs?: JobExecutor, agents?: AgentRelay) {
   servers.push(server);
   const docker = new FakeDocker();
   const sink = collectReports();
@@ -118,6 +125,7 @@ function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor:
     backoff,
     welcomeTimeoutMs: 500,
     ...(jobs === undefined ? {} : { jobs }),
+    ...(agents === undefined ? {} : { agents }),
   });
   holder.client = client;
   const controller = new AbortController();
@@ -370,5 +378,55 @@ describe("HostClient", () => {
     controller.abort();
     await expect(done).resolves.toBeUndefined();
     expect(statuses.at(-1)?.state).toBe("stopped");
+  });
+});
+
+describe("HostClient mit Werkzeugkanal (FR-MCP-01)", () => {
+  it("sendet einen unbeantworteten Werkzeugaufruf nach dem Reconnect erneut und reicht die Antwort an den Job weiter", async () => {
+    const runsDir = mkdtempSync(join(tmpdir(), "orca-client-relay-"));
+    const agents = new AgentRelay({ runsDir, logger: silentLogger() });
+    const messageId = randomUUID();
+    const config = await agents.open(JOB_ID, RUNNER_A);
+    const socketPath = join(runsDir, RUNNER_A, config.split("/")[3] ?? "", AGENT_SOCKET_NAME);
+    const received: string[] = [];
+    const mcp = createConnection(socketPath);
+    mcp.setEncoding("utf8");
+    mcp.on("data", (chunk: string) => {
+      received.push(...chunk.split("\n").filter((line) => line !== ""));
+    });
+    await new Promise<void>((resolve, reject) => {
+      mcp.once("connect", resolve);
+      mcp.once("error", reject);
+    });
+    const requestId = randomUUID();
+    mcp.write(`${JSON.stringify({ requestId, call: { tool: "post_message", input: { text: "Hallo" } } })}\n`);
+
+    // Der erste Server bricht die Verbindung nach der Anfrage ab; der zweite beantwortet sie.
+    const server = await FakeServer.start((ws, index) => {
+      ws.on("message", (data: RawData) => {
+        const message = parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
+        if (message?.type === "hello") {
+          send(ws, welcome);
+        } else if (message?.type === "agentRequest" && index === 0) {
+          ws.terminate();
+        } else if (message?.type === "agentRequest") {
+          send(ws, { type: "agentResponse", jobId: message.jobId, requestId: message.requestId, outcome: { ok: true, result: { tool: "post_message", messageId } } });
+        }
+      });
+    });
+    setup(server, undefined, undefined, agents);
+    try {
+      await waitUntil(() => received.length === 1);
+      const requests = server.received.filter((message) => message.type === "agentRequest");
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toEqual(requests[0]);
+      expect(requests[0]).toMatchObject({ type: "agentRequest", jobId: JOB_ID, requestId });
+      expect(JSON.parse(received[0] ?? "null")).toEqual({ requestId, outcome: { ok: true, result: { tool: "post_message", messageId } } });
+      expect(agents.pendingCount).toBe(0);
+    } finally {
+      mcp.destroy();
+      await agents.close(JOB_ID);
+      rmSync(runsDir, { recursive: true, force: true });
+    }
   });
 });

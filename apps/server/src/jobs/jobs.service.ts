@@ -23,6 +23,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import type { MentionTarget } from "../chat/mentions.service.js";
 import { ChatService } from "../chat/chat.service.js";
@@ -55,8 +56,11 @@ import { JobScheduler } from "./job-scheduler.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 const RUNNER_BOUND_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
-/** Status, in denen das Zeitlimit greift (FR-JOB-09): der Job liegt beim Host und hat noch kein Ergebnis. */
-const WATCHED_STATUSES: readonly JobStatus[] = ["assigned", "running"];
+/**
+ * Status, in denen das Zeitlimit greift (FR-JOB-09): der Job liegt beim Host und hat noch kein Ergebnis. Auch während
+ * einer Frage an einen Menschen (`waiting_for_input`) läuft die Zeit weiter: Das Zeitlimit zählt ab der Zuweisung.
+ */
+const WATCHED_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
 /** Wie viele Blöcke rückwärts nach dem letzten Text gesucht werden, wenn der Host keine Zusammenfassung meldet. */
 const TEXT_LOOKBACK_ROWS = 50;
 
@@ -88,6 +92,7 @@ export class JobsService {
     private readonly chat: ChatService,
     private readonly scheduler: JobScheduler,
     private readonly audit: AuditService,
+    private readonly agents: AgentToolsService,
   ) {}
 
   /**
@@ -222,6 +227,7 @@ export class JobsService {
         target: { jobId, projectId, number: row.job.number },
       });
     });
+    await this.agents.closeOpenQuestions(jobId, "Der Job wurde abgebrochen.");
     if (row.hostId !== null && row.job.runnerId !== null) {
       await this.pubsub.publish({ type: "hostCancelJob", hostId: row.hostId, jobId });
     }
@@ -460,6 +466,7 @@ export class JobsService {
     if (!applied) {
       return;
     }
+    await this.agents.closeOpenQuestions(job.id, "Der Job ist beendet.");
 
     const summary = message.summary?.trim() ?? "";
     const text = summary !== "" ? summary : await this.lastTextOutput(job.id);
@@ -511,6 +518,7 @@ export class JobsService {
       if (updated.length === 0) {
         continue;
       }
+      await this.agents.closeOpenQuestions(job.id, "Das Zeitlimit des Jobs wurde überschritten.");
       if (candidate.hostId !== null && job.runnerId !== null) {
         await this.pubsub.publish({ type: "hostCancelJob", hostId: candidate.hostId, jobId: job.id });
       }
@@ -535,6 +543,7 @@ export class JobsService {
     const projectIds = new Set<string>();
     for (const job of released) {
       projectIds.add(job.projectId);
+      await this.agents.closeOpenQuestions(job.id, "Der Runner ist nicht mehr verfügbar.");
       await this.chat.post({
         projectId: job.projectId,
         threadId: job.threadRootMessageId,

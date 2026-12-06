@@ -15,7 +15,8 @@ export interface Logger {
 export interface RunnerManagerOptions {
   readonly docker: DockerAdapter;
   readonly image: string;
-  readonly mounts: () => readonly BindMount[];
+  /** Zusätzliche Bind-Mounts je Runner (Logins, Job-Sockets); wird beim Start des Containers ausgewertet. */
+  readonly mounts: (runnerId: string) => readonly BindMount[];
   /** `uid:gid` des Host-Benutzers (nicht unter Windows). */
   readonly user: string | undefined;
   readonly logger: Logger;
@@ -32,6 +33,11 @@ interface Tracked {
 
 export function containerName(runnerId: string): string {
   return `${CONTAINER_PREFIX}${runnerId}`;
+}
+
+/** Befehl zum Bauen des Runner-Images. Der Build-Kontext ist das Repo-Root, weil das Image den Runner-MCP-Server enthält. */
+export function imageBuildCommand(image: string): string {
+  return `docker build -f images/runner/Dockerfile -t ${image} .`;
 }
 
 /**
@@ -104,7 +110,7 @@ export class RunnerManager {
     this.set(message.runnerId, { state: "starting", error: undefined });
     try {
       if (!(await this.options.docker.imageExists(this.options.image))) {
-        throw new Error(`Das Docker-Image «${this.options.image}» existiert nicht. Bitte bauen: docker build -t ${this.options.image} images/runner`);
+        throw new Error(`Das Docker-Image «${this.options.image}» existiert nicht. Bitte bauen: ${imageBuildCommand(this.options.image)}`);
       }
       await this.options.docker.start(this.specFor(message));
       this.options.logger.info(`Runner ${message.runnerId} gestartet (${containerName(message.runnerId)}).`);
@@ -166,7 +172,7 @@ export class RunnerManager {
         ORCA_REPOSITORIES: JSON.stringify(message.repositories),
         HOME: "/home/runner",
       },
-      mounts: this.options.mounts(),
+      mounts: this.options.mounts(message.runnerId),
       user: this.options.user,
       healthCommand: `test -f ${READY_FILE}`,
     };

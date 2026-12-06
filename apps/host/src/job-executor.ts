@@ -4,6 +4,15 @@ import type { AssignJobMessage, CancelJobMessage, JobReportMessage } from "@orca
 export type JobSender = (message: JobReportMessage) => void;
 
 /**
+ * Der Kanal zwischen dem Runner-MCP-Server eines Jobs und dem Server (FR-MCP-01). `open` richtet den Socket des Jobs ein
+ * und liefert den Pfad der MCP-Konfiguration im Container; `close` entfernt Socket und Ordner, wenn der Job endet.
+ */
+export interface AgentChannel {
+  open(jobId: string, runnerId: string): Promise<string>;
+  close(jobId: string): Promise<void>;
+}
+
+/**
  * Führt Jobs auf diesem Host aus (FR-JOB-05/06). Der Client reicht `assignJob` und `cancelJob` an diese Schnittstelle
  * weiter. `assign` kehrt zurück, sobald der Job angenommen ist; die Ausführung läuft im Hintergrund und meldet sich über
  * `send`. So blockiert ein langer Job nicht die Verarbeitung von `cancelJob`.

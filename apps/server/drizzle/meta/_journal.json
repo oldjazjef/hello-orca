@@ -43,6 +43,13 @@
       "when": 1796565045448,
       "tag": "0005_square_sauron",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796566326027,
+      "tag": "0006_agent_tools",
+      "breakpoints": true
     }
   ]
 }

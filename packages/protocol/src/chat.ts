@@ -18,6 +18,20 @@ export const MESSAGE_MAX_LENGTH = 10_000;
 export const MESSAGE_PAGE_SIZE = 50;
 export const MESSAGE_MAX_PAGE_SIZE = 100;
 
+/**
+ * Zustand einer Frage eines Agents (`ask_human`, FR-MCP-03). `pending`: wartet auf eine Antwort (Job `waiting_for_input`);
+ * `answered`: beantwortet; `closed`: ohne Antwort geschlossen, weil der Job beendet oder abgebrochen wurde.
+ */
+export const QuestionStatus = z.enum(["pending", "answered", "closed"]);
+export type QuestionStatus = z.infer<typeof QuestionStatus>;
+
+export const ChatQuestion = z.object({
+  status: QuestionStatus,
+  /** Die Antwort-Nachricht, sobald beantwortet. */
+  answerMessageId: z.uuid().nullable(),
+});
+export type ChatQuestion = z.infer<typeof ChatQuestion>;
+
 export const ChatMessage = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -31,6 +45,8 @@ export const ChatMessage = z.object({
   body: z.string(),
   mentions: z.array(Mention),
   jobId: z.uuid().nullable(),
+  /** Gesetzt, wenn die Nachricht eine Frage eines Agents ist (`ask_human`); sonst `null`. */
+  question: ChatQuestion.nullable(),
   createdAt: IsoTimestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

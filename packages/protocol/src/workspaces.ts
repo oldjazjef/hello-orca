@@ -8,6 +8,9 @@ export type OkResponse = z.infer<typeof OkResponse>;
 /** Zeitstempel als ISO-8601-String (UTC), wie ihn `Date#toISOString` liefert. */
 export const IsoTimestamp = z.iso.datetime();
 
+/** Handle eines Teams, Agents oder Benutzers für @mentions (FR-TEAM-05): Kleinbuchstaben, Ziffern, Bindestrich. */
+export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
 /** Name eines Workspaces, Projekts usw.: nicht leer, höchstens 100 Zeichen. */
 const entityName = (label: string) =>
   z

@@ -83,7 +83,7 @@ describe("RunnerManager", () => {
     const { docker, manager, reports } = setup(5);
     docker.imagePresent = false;
     await manager.handleStart(start(RUNNER_A));
-    expect(reports.at(-1)?.error).toContain("docker build -t orca-runner");
+    expect(reports.at(-1)?.error).toContain("docker build -f images/runner/Dockerfile -t orca-runner .");
     docker.imagePresent = true;
     docker.startError = "port belegt";
     await manager.handleStart(start(RUNNER_B));

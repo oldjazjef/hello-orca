@@ -11,6 +11,7 @@ import {
   ServerToHostMessage,
 } from "@orca/protocol";
 import { WebSocket } from "ws";
+import { AgentRelay } from "./agent-relay.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG } from "./job-config.js";
 import { errorText } from "./errors.js";
 import { type JobExecutor, JobExecutorStub } from "./job-executor.js";
@@ -59,6 +60,8 @@ export interface HostClientOptions {
   readonly jobs?: JobExecutor;
   /** Wie viele Job-Nachrichten während einer Unterbrechung gepuffert werden. */
   readonly outboxLimit?: number;
+  /** Werkzeugkanal der Jobs (Runner-MCP); ohne ihn gibt es keine Werkzeugaufrufe. */
+  readonly agents?: AgentRelay;
 }
 
 /** `reject`-Gründe, bei denen ein erneuter Verbindungsversuch nichts ändert; der Daemon endet mit einer Meldung. */
@@ -100,6 +103,9 @@ export class HostClient {
     this.backoff = options.backoff ?? DEFAULT_BACKOFF;
     this.jobs = options.jobs ?? new JobExecutorStub();
     this.outbox = new Outbox(options.outboxLimit ?? DEFAULT_JOB_EXECUTOR_CONFIG.outboxLimit);
+    options.agents?.attach((message) => {
+      this.send(message);
+    });
   }
 
   /** Läuft bis `signal` abbricht oder die Verbindung endgültig abgewiesen wird (dann `FatalHostError`). */
@@ -200,6 +206,11 @@ export class HostClient {
             if (resent > 0) {
               this.options.logger.info(`${String(resent)} während der Unterbrechung gepufferte Job-Nachricht(en) nachgeliefert.`);
             }
+            // Werkzeugaufrufe ohne Antwort (auch offene Fragen) gehen erneut raus; der Server antwortet mit dem Gespeicherten.
+            const repeated = this.options.agents?.resend() ?? 0;
+            if (repeated > 0) {
+              this.options.logger.info(`${String(repeated)} Werkzeugaufruf(e) ohne Antwort erneut gesendet.`);
+            }
             const interval = Math.max(100, message.heartbeatIntervalMs || DEFAULT_HEARTBEAT_INTERVAL_MS);
             heartbeat = setInterval(() => {
               this.send({ type: "heartbeat", runners: this.options.manager.reports() });
@@ -242,6 +253,9 @@ export class HostClient {
             break;
           case "cancelJob":
             queue = queue.then(() => this.jobs.cancel(message)).catch(this.logFailure("cancelJob"));
+            break;
+          case "agentResponse":
+            this.options.agents?.deliver(message);
             break;
         }
       });

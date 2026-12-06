@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
-import type { ChatMessage, Job } from "@orca/protocol";
+import type { ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
 import { jobChipText } from "./job-labels";
 
 /** Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Agents sind klar erkennbar. */
@@ -7,7 +7,13 @@ import { jobChipText } from "./job-labels";
   selector: "orca-chat-message",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <article class="message" [class]="'message message--' + message().kind" [attr.data-kind]="message().kind" data-testid="chat-message">
+    <article
+      class="message"
+      [class]="'message message--' + message().kind"
+      [class.message--question]="question() !== null"
+      [attr.data-kind]="message().kind"
+      data-testid="chat-message"
+    >
       <header>
         <strong>{{ authorLabel() }}</strong>
         @if (message().kind === "agent") {
@@ -15,7 +21,15 @@ import { jobChipText } from "./job-labels";
         }
         <time [attr.datetime]="message().createdAt">{{ time() }}</time>
       </header>
+      @if (question(); as question) {
+        <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
+      }
       <p class="body">{{ message().body }}</p>
+      @if (question(); as question) {
+        <p class="question-status" [attr.data-status]="question.status" data-testid="question-status">
+          {{ questionStatusLabel(question.status) }}
+        </p>
+      }
       @if (message().jobId !== null) {
         <button type="button" class="job-chip" (click)="openThread.emit(threadRootId())" data-testid="job-chip">
           {{ chipText() }}
@@ -44,6 +58,24 @@ import { jobChipText } from "./job-labels";
       border-style: dashed;
       font-style: italic;
       color: #57606a;
+    }
+    .message--question {
+      background: #fff8e1;
+      border-left: 4px solid #9a6700;
+    }
+    .question-heading {
+      margin: 0.25rem 0 0;
+      font-weight: 600;
+      color: #7d4e00;
+    }
+    .question-status {
+      margin: 0.25rem 0 0;
+      font-size: 0.8125rem;
+      color: #57606a;
+    }
+    .question-status[data-status="pending"] {
+      color: #7d4e00;
+      font-weight: 600;
     }
     header {
       display: flex;
@@ -81,6 +113,27 @@ export class ChatMessageItem {
   readonly job = input<Job | undefined>(undefined);
   /** Thread-Wurzel öffnen (die auslösende Nachricht des Jobs). */
   readonly openThread = output<string>();
+
+  /** Die Frage des Agents, sofern die Nachricht eine ist (FR-CHAT-05). */
+  protected question(): ChatQuestion | null {
+    return this.message().question;
+  }
+
+  /** Der Agent, der fragt: Handle des Jobs, sonst der Anzeigename der Nachricht. */
+  protected askerHandle(): string {
+    return this.job()?.agentHandle ?? this.message().authorName ?? "Agent";
+  }
+
+  protected questionStatusLabel(status: QuestionStatus): string {
+    switch (status) {
+      case "pending":
+        return "Wartet auf Antwort";
+      case "answered":
+        return "Beantwortet";
+      case "closed":
+        return "Ohne Antwort beendet";
+    }
+  }
 
   protected threadRootId(): string {
     return this.message().threadId ?? this.message().id;

@@ -27,6 +27,10 @@ export type ProjectClientMessage = z.infer<typeof ProjectClientMessage>;
 export const MessageCreatedEvent = z.object({ type: z.literal("messageCreated"), projectId: z.uuid(), message: ChatMessage });
 export type MessageCreatedEvent = z.infer<typeof MessageCreatedEvent>;
 
+/** Eine bestehende Nachricht hat sich geändert, z. B. eine Frage eines Agents wurde beantwortet. */
+export const MessageUpdatedEvent = z.object({ type: z.literal("messageUpdated"), projectId: z.uuid(), message: ChatMessage });
+export type MessageUpdatedEvent = z.infer<typeof MessageUpdatedEvent>;
+
 export const JobUpdatedEvent = z.object({ type: z.literal("jobUpdated"), projectId: z.uuid(), job: Job });
 export type JobUpdatedEvent = z.infer<typeof JobUpdatedEvent>;
 
@@ -38,7 +42,7 @@ export const JobOutputEvent = z.object({ type: z.literal("jobOutput"), projectId
 export type JobOutputEvent = z.infer<typeof JobOutputEvent>;
 
 /** Ereignisse eines Projekts, die der Server an abonnierte Browser sendet. */
-export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent]);
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
 export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
@@ -56,7 +60,15 @@ export const StreamErrorMessage = z.object({
 });
 export type StreamErrorMessage = z.infer<typeof StreamErrorMessage>;
 
-export const ProjectServerMessage = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, SubscribedMessage, StreamErrorMessage]);
+export const ProjectServerMessage = z.discriminatedUnion("type", [
+  MessageCreatedEvent,
+  MessageUpdatedEvent,
+  JobUpdatedEvent,
+  RunnerUpdatedEvent,
+  JobOutputEvent,
+  SubscribedMessage,
+  StreamErrorMessage,
+]);
 export type ProjectServerMessage = z.infer<typeof ProjectServerMessage>;
 
 // ---------------------------------------------------------------- Interner Pub/Sub
@@ -73,6 +85,7 @@ export const PUBSUB_MAX_PAYLOAD_BYTES = 7500;
  */
 export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("messageCreated"), projectId: z.uuid(), messageId: z.uuid() }),
+  z.object({ type: z.literal("messageUpdated"), projectId: z.uuid(), messageId: z.uuid() }),
   z.object({ type: z.literal("jobUpdated"), projectId: z.uuid(), jobId: z.uuid() }),
   z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runnerId: z.uuid() }),
   z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) }),
@@ -80,5 +93,7 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hostAssignJob"), hostId: z.uuid(), jobId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `cancelJob` für den Job senden. */
   z.object({ type: z.literal("hostCancelJob"), hostId: z.uuid(), jobId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: das gespeicherte `agentResponse` zu dieser Anfrage senden. */
+  z.object({ type: z.literal("hostAgentResponse"), hostId: z.uuid(), jobId: z.uuid(), requestId: z.uuid() }),
 ]);
 export type PubSubEvent = z.infer<typeof PubSubEvent>;

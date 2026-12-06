@@ -22,6 +22,7 @@ import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { type Host, hosts, runners } from "../db/schema.js";
+import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -63,6 +64,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     private readonly runnersService: RunnersService,
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
+    private readonly agents: AgentToolsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -143,6 +145,16 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         }
         return;
       }
+      case "hostAgentResponse": {
+        if (!this.connections.has(event.hostId)) {
+          return;
+        }
+        const message = await this.agents.outcomeMessage(event.hostId, event.jobId, event.requestId);
+        if (message !== undefined) {
+          this.connections.send(event.hostId, message);
+        }
+        return;
+      }
       default:
         return;
     }
@@ -212,6 +224,14 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       case "jobResult":
         await this.jobs.applyResult(state.hostId, message);
         return;
+      case "agentRequest": {
+        // Antwort sofort, außer bei einer offenen Frage: die kommt, sobald ein Mensch geantwortet hat (`hostAgentResponse`).
+        const response = await this.agents.handle(state.hostId, message);
+        if (response !== undefined) {
+          this.connections.send(state.hostId, response);
+        }
+        return;
+      }
     }
   }
 

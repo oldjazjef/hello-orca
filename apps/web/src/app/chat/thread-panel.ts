@@ -73,7 +73,7 @@ import { JobOutputView } from "./job-output-view";
       </ol>
       <orca-chat-composer
         inputId="thread-composer"
-        placeholder="Im Thread antworten …"
+        [placeholder]="composerPlaceholder()"
         [startsJobs]="false"
         [disabled]="store.posting()"
         (submitted)="send($event)"
@@ -138,6 +138,10 @@ export class ThreadPanel {
     }
     return detail.repositories;
   });
+  /** Wartet der Job auf eine Antwort, beantwortet der Thread-Composer die Frage (FR-MCP-03). */
+  protected readonly composerPlaceholder = computed(() =>
+    this.job()?.status === "waiting_for_input" ? "Antwort auf die Frage …" : "Im Thread antworten …",
+  );
   protected readonly heading = computed(() => {
     const job = this.job();
     return job === undefined ? "Thread" : `Auftrag #${String(job.number)}`;

@@ -64,7 +64,7 @@ export class ProjectStream {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private destroyed = false;
 
-  /** Alle Ereignisse (`messageCreated`, `jobUpdated`, `runnerUpdated`) der beobachteten Projekte. */
+  /** Alle Ereignisse (`messageCreated`, `messageUpdated`, `jobUpdated`, `runnerUpdated`) der beobachteten Projekte. */
   readonly events: Observable<ProjectEvent> = this.eventsSubject.asObservable();
   readonly status = this.statusSignal.asReadonly();
   readonly connectionLabel = computed(() => connectionLabel(this.statusSignal()));
@@ -155,6 +155,7 @@ export class ProjectStream {
     }
     switch (message.type) {
       case "messageCreated":
+      case "messageUpdated":
       case "jobUpdated":
       case "runnerUpdated":
       case "jobOutput":
