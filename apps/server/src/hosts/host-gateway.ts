@@ -206,6 +206,12 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       case "jobStatus":
         await this.jobs.applyHostStatus(state.hostId, message);
         return;
+      case "jobOutput":
+        await this.jobs.applyOutput(state.hostId, message);
+        return;
+      case "jobResult":
+        await this.jobs.applyResult(state.hostId, message);
+        return;
     }
   }
 

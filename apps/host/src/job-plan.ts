@@ -1,0 +1,273 @@
+import type { AssignJobMessage, RepositorySpec } from "@orca/protocol";
+import { z } from "zod";
+
+// Reine Funktionen für die Schritte eines Jobs: Pfade, Argumentlisten (ohne Shell), Prompt, Commit-Texte und Links.
+// Nichts hier führt etwas aus; das macht `DockerJobExecutor`.
+
+/** Ordner im Container, in dem die Repositories geklont liegen (vom Entrypoint des Runner-Images angelegt). */
+export const PROJECT_ROOT = "/project";
+/** Ordner im Container für die Worktrees der Jobs (vom Runner-Image angelegt, beschreibbar). */
+export const WORK_ROOT = "/work";
+/**
+ * Startvorlage innerhalb von `setsid`: Der Befehl ist danach Anführer seiner eigenen Prozessgruppe. Seine PID steht in
+ * `$0` und ist zugleich die Gruppen-ID; ersetzt sich dann durch den Befehl `$@` (kein Shell-Parsing von Benutzerdaten).
+ */
+const LAUNCH_SCRIPT = 'echo $$ > "$0" && exec "$@"';
+/** Sendet das Signal `$1` an die ganze Prozessgruppe aus der PID-Datei `$0` (inkl. Kindprozessen); fehlt sie, ist das kein Fehler. */
+const SIGNAL_SCRIPT = 'pid="$(cat "$0")" && kill -s "$1" -- "-$pid" 2>/dev/null; exit 0';
+
+/** Git-Refs und Branch-Namen, die als Argument übergeben werden: kein Bindestrich vorne, keine Leerzeichen, keine `..`. */
+const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
+export function isSafeRef(value: string): boolean {
+  return SAFE_REF.test(value) && !value.includes("..") && !value.endsWith("/") && !value.endsWith(".lock");
+}
+
+/** Prüft die Eingaben eines Jobs, bevor etwas im Container passiert; `undefined`, wenn alles passt. */
+export function validateJob(job: AssignJobMessage): string | undefined {
+  if (!isSafeRef(job.branch)) {
+    return `Ungültiger Branch-Name «${job.branch}».`;
+  }
+  const unsafe = job.repositories.find((repository) => !isSafeRef(repository.defaultBranch));
+  if (unsafe !== undefined) {
+    return `Ungültiger Standard-Branch für «${unsafe.alias}».`;
+  }
+  return undefined;
+}
+
+export function jobWorkDir(jobNumber: number): string {
+  return `${WORK_ROOT}/job-${String(jobNumber)}`;
+}
+
+export function repoPath(alias: string): string {
+  return `${PROJECT_ROOT}/${alias}`;
+}
+
+export function worktreePath(jobNumber: number, alias: string): string {
+  return `${jobWorkDir(jobNumber)}/${alias}`;
+}
+
+export function pidFilePath(jobNumber: number): string {
+  return `/tmp/orca-job-${String(jobNumber)}.pid`;
+}
+
+/** Arbeitsverzeichnis der CLI: bei einem Repository dessen Worktree, sonst der Job-Ordner mit einem Unterordner je Repository. */
+export function workingDirectory(job: AssignJobMessage): string {
+  const [only, ...others] = job.repositories;
+  if (only !== undefined && others.length === 0) {
+    return worktreePath(job.jobNumber, only.alias);
+  }
+  return jobWorkDir(job.jobNumber);
+}
+
+/** Erster Zeile des Auftrags, gekürzt; Grundlage für Commit-Betreff und PR-Titel. */
+export function instructionHeadline(instruction: string): string {
+  const first = instruction.split("\n")[0]?.trim() ?? "";
+  if (first === "") {
+    return "Auftrag";
+  }
+  return first.length > 72 ? `${first.slice(0, 71)}…` : first;
+}
+
+/** Betreff jedes Commits des Jobs (FR-AUD-02): `Orca-Job #<n>: <Auftrag>`. */
+export function commitSubject(job: AssignJobMessage): string {
+  return `Orca-Job #${String(job.jobNumber)}: ${instructionHeadline(job.prompt.instruction)}`;
+}
+
+/** Hinweis an die CLI: Ordnerstruktur, Commit-Trailer und dass nicht gepusht wird. */
+export function orcaNote(job: AssignJobMessage): string {
+  const lines = ["Hinweise von Orca:"];
+  if (job.repositories.length === 0) {
+    lines.push(`- Du arbeitest in ${jobWorkDir(job.jobNumber)}. Es ist kein Repository mit dem Job verknüpft.`);
+  } else if (job.repositories.length === 1) {
+    const [only] = job.repositories;
+    lines.push(`- Du arbeitest im Git-Worktree des Repositories «${only?.alias ?? ""}» auf dem Branch «${job.branch}».`);
+  } else {
+    lines.push(`- Das Arbeitsverzeichnis enthält je ein Git-Worktree-Verzeichnis pro Repository, alle auf dem Branch «${job.branch}»:`);
+    for (const repository of job.repositories) {
+      lines.push(`  - ${repository.alias}/`);
+    }
+  }
+  lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
+  lines.push("- Push nicht. Orca pusht den Branch und erstellt die Pull Requests nach deinem Lauf.");
+  return lines.join("\n");
+}
+
+/** Prompt der CLI: Team-Prompt, Agent-Prompt, Auftrag und der Orca-Hinweis (FR-JOB-05). */
+export function buildPrompt(job: AssignJobMessage): string {
+  const sections = [job.prompt.team, job.prompt.agent, job.prompt.instruction].map((section) => section.trim()).filter((section) => section !== "");
+  sections.push(orcaNote(job));
+  return sections.join("\n\n");
+}
+
+/**
+ * Argumente für `claude` im Headless-Modus. Der Prompt steht nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als
+ * Option gelesen wird. Es gibt keinen Shell-String: jedes Element ist ein eigenes Argument.
+ */
+export function claudeArgv(job: AssignJobMessage): string[] {
+  return [
+    "claude",
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--max-turns",
+    String(job.limits.maxTurns),
+    "--permission-mode",
+    "acceptEdits",
+    "--",
+    buildPrompt(job),
+  ];
+}
+
+/**
+ * Startet einen Befehl als eigene Prozessgruppe (`setsid -w`, wartet und liefert den Exit-Code des Befehls). Die PID der
+ * Gruppe landet in `pidFile`, damit Zeitlimit und Abbruch die ganze Gruppe beenden können.
+ */
+export function launchArgv(pidFile: string, command: readonly string[]): string[] {
+  return ["setsid", "-w", "sh", "-c", LAUNCH_SCRIPT, pidFile, ...command];
+}
+
+/** Sendet `signal` (z. B. `TERM`, `KILL`) an die Prozessgruppe aus `pidFile`. */
+export function signalArgv(pidFile: string, signal: "TERM" | "KILL"): string[] {
+  return ["sh", "-c", SIGNAL_SCRIPT, pidFile, signal];
+}
+
+export function mkdirArgv(path: string): string[] {
+  return ["mkdir", "-p", path];
+}
+
+export function removeTreeArgv(path: string): string[] {
+  return ["rm", "-rf", "--", path];
+}
+
+/** Git ohne interaktive Nachfragen (Zugangsdaten kommen aus den gemounteten Logins). */
+function gitArgv(repo: string, args: readonly string[]): string[] {
+  return ["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", repo, ...args];
+}
+
+export function pruneArgv(repo: string): string[] {
+  return ["git", "-C", repo, "worktree", "prune"];
+}
+
+export function fetchArgv(repo: string): string[] {
+  return gitArgv(repo, ["fetch", "origin"]);
+}
+
+/** Worktree auf einem frischen Branch (`-B` setzt einen gleichnamigen, verwaisten Branch zurück) ab `origin/<default>`. */
+export function worktreeAddArgv(repo: string, branch: string, path: string, defaultBranch: string): string[] {
+  return ["git", "-C", repo, "worktree", "add", "-B", branch, path, `origin/${defaultBranch}`];
+}
+
+export function worktreeRemoveArgv(repo: string, path: string): string[] {
+  return ["git", "-C", repo, "worktree", "remove", "--force", path];
+}
+
+export function statusArgv(worktree: string): string[] {
+  return ["git", "-C", worktree, "status", "--porcelain"];
+}
+
+export function addAllArgv(worktree: string): string[] {
+  return ["git", "-C", worktree, "add", "-A"];
+}
+
+export function commitArgv(worktree: string, subject: string, trailer: string): string[] {
+  return ["git", "-C", worktree, "commit", "-m", subject, "-m", trailer];
+}
+
+/** Zahl der Commits des Branches vor `origin/<default>`. */
+export function aheadCountArgv(worktree: string, defaultBranch: string): string[] {
+  return ["git", "-C", worktree, "rev-list", "--count", `origin/${defaultBranch}..HEAD`];
+}
+
+export function pushArgv(worktree: string, branch: string): string[] {
+  return gitArgv(worktree, ["push", "-u", "origin", branch]);
+}
+
+/** Prüft, ob `gh` installiert und angemeldet ist (Exit-Code 0). */
+export function ghAuthArgv(): string[] {
+  return ["gh", "auth", "status"];
+}
+
+export function prCreateArgv(branch: string, base: string, title: string, body: string): string[] {
+  return ["gh", "pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body];
+}
+
+/** Die URL eines Pull Requests auf GitHub, wie `gh pr create` sie ausgibt. */
+export const GithubPullRequestUrl = z.string().regex(/^https:\/\/github\.com\/[^\s]+\/pull\/\d+$/);
+
+/** Liest die PR-URL aus der Ausgabe von `gh pr create` (letzte Zeile mit einer https-Adresse). */
+export function parsePullRequestUrl(stdout: string): string | undefined {
+  const line = stdout
+    .split("\n")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.startsWith("https://"))
+    .pop();
+  const parsed = GithubPullRequestUrl.safeParse(line);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Zahl aus der Ausgabe eines Befehls (z. B. `git rev-list --count`). */
+export const CountOutput = z
+  .string()
+  .trim()
+  .regex(/^\d+$/)
+  .transform((value) => Number(value));
+
+const SCP_LIKE_REMOTE = /^(?:[^@/\s]+@)?(?<host>[^:/\s]+):(?!\/\/)(?<path>[^\s]+)$/;
+
+/**
+ * Web-Adresse eines Repositories aus seiner Git-URL: `https://host/owner/repo`, `ssh://git@host/owner/repo.git` und
+ * die scp-ähnliche Form `git@host:owner/repo.git` ergeben alle `https://host/owner/repo`. Andere Formen: `undefined`.
+ */
+export function webBaseOf(remoteUrl: string): string | undefined {
+  let host: string;
+  let path: string;
+  if (remoteUrl.startsWith("https://") || remoteUrl.startsWith("ssh://")) {
+    if (!URL.canParse(remoteUrl)) {
+      return undefined;
+    }
+    const url = new URL(remoteUrl);
+    // Bei ssh ist der Port der SSH-Port, nicht der des Webs; bei https bleibt er erhalten.
+    host = url.protocol === "https:" ? url.host : url.hostname;
+    path = url.pathname;
+  } else {
+    const match = SCP_LIKE_REMOTE.exec(remoteUrl);
+    const scpHost = match?.groups?.["host"];
+    const scpPath = match?.groups?.["path"];
+    if (scpHost === undefined || scpPath === undefined) {
+      return undefined;
+    }
+    host = scpHost;
+    path = scpPath.startsWith("/") ? scpPath : `/${scpPath}`;
+  }
+  const cleaned = path.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/, "");
+  if (host === "" || cleaned.split("/").filter((segment) => segment !== "").length < 2) {
+    return undefined;
+  }
+  return `https://${host}/${cleaned}`;
+}
+
+/**
+ * Link zum Vergleichen eines Branches mit dem Standard-Branch, ohne PR (FR-MERGE-01). GitLab bekommt die Adresse für
+ * eine neue Merge-Request, GitHub und Gitea/Forgejo die Vergleichsseite.
+ */
+export function compareUrlFor(remoteUrl: string, defaultBranch: string, branch: string): string | undefined {
+  const base = webBaseOf(remoteUrl);
+  if (base === undefined) {
+    return undefined;
+  }
+  const host = new URL(base).hostname;
+  if (host.includes("gitlab")) {
+    const params = new URLSearchParams({ "merge_request[source_branch]": branch, "merge_request[target_branch]": defaultBranch });
+    return `${base}/-/merge_requests/new?${params.toString()}`;
+  }
+  const range = `${encodeURI(defaultBranch)}...${encodeURI(branch)}`;
+  return host === "github.com" ? `${base}/compare/${range}?expand=1` : `${base}/compare/${range}`;
+}
+
+/** Ist das Repository auf GitHub (dort erstellt Orca einen PR mit `gh`)? */
+export function isGithubRemote(repository: RepositorySpec): boolean {
+  const base = webBaseOf(repository.url);
+  return base !== undefined && new URL(base).hostname === "github.com";
+}

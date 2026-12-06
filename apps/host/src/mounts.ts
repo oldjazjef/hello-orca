@@ -15,7 +15,8 @@ interface LoginSource {
 
 /**
  * Logins und Git-Zugangsdaten, die (falls vorhanden) read-only in den Runner gemountet werden:
- * Claude-Login (FR-RUN-03, FR-HOST-08) und Git-Konfiguration/Schlüssel für das Klonen (FR-REPO-03).
+ * Claude-Login (FR-RUN-03, FR-HOST-08), Git-Konfiguration/Schlüssel für das Klonen und Push (FR-REPO-03) sowie das
+ * GitHub-CLI-Login für Pull Requests (FR-MERGE-01).
  * Sie bleiben auf dem Host und werden nie an den Server übertragen.
  */
 export const LOGIN_SOURCES: readonly LoginSource[] = [
@@ -24,6 +25,7 @@ export const LOGIN_SOURCES: readonly LoginSource[] = [
   { source: ".gitconfig", target: "gitconfig" },
   { source: ".git-credentials", target: "git-credentials" },
   { source: ".ssh", target: "ssh" },
+  { source: ".config/gh", target: "gh" },
 ];
 
 export function loginMounts(home: string = homedir(), exists: (path: string) => boolean = existsSync): BindMount[] {

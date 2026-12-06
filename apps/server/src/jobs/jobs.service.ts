@@ -4,29 +4,61 @@ import {
   type CancelJobMessage,
   type HostJobStatus,
   type Job,
+  type JobDetail,
   type JobListResponse,
   JOB_LIST_LIMIT,
+  JobOutputChunk,
+  type JobOutputEntry,
+  type JobOutputMessage,
+  type JobOutputPage,
+  type JobOutputQuery,
+  type JobRepository,
+  type JobResultMessage,
   jobBranchName,
+  jobCommitTrailer,
   type JobStatusMessage,
   type JobStatus,
   type RepositorySpec,
 } from "@orca/protocol";
-import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
 import { AuditService } from "../audit/audit.service.js";
 import type { MentionTarget } from "../chat/mentions.service.js";
 import { ChatService } from "../chat/chat.service.js";
+import { CONFIG } from "../config/config.module.js";
+import type { AppConfig } from "../config/env.js";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { teamPromptText } from "../teams/team-views.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type ChatMessageRow, chatMessages, hosts, type JobRow, jobs, type ProjectAgentRow, type ProjectTeamRow, projectRepositories, projects, runners, users } from "../db/schema.js";
+import {
+  type ChatMessageRow,
+  chatMessages,
+  hosts,
+  type JobOutputRow,
+  type JobRepositoryRow,
+  type JobRow,
+  jobOutput,
+  jobRepositories,
+  jobs,
+  type ProjectAgentRow,
+  type ProjectTeamRow,
+  projectRepositories,
+  projects,
+  runners,
+  users,
+} from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { JobScheduler } from "./job-scheduler.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 const RUNNER_BOUND_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
+/** Status, in denen das Zeitlimit greift (FR-JOB-09): der Job liegt beim Host und hat noch kein Ergebnis. */
+const WATCHED_STATUSES: readonly JobStatus[] = ["assigned", "running"];
+/** Wie viele Blöcke rückwärts nach dem letzten Text gesucht werden, wenn der Host keine Zusammenfassung meldet. */
+const TEXT_LOOKBACK_ROWS = 50;
 
 export interface NewJobFromMention {
   readonly projectId: string;
@@ -35,15 +67,24 @@ export interface NewJobFromMention {
   readonly createdByUserId: string;
 }
 
+/** Die Job-Zeile mit dem Host und dem Besitzer des Runners (sofern noch zugeordnet). */
+interface JobAccessRow {
+  readonly job: JobRow;
+  readonly hostId: string | null;
+  readonly runnerOwnerId: string | null;
+}
+
 /**
- * Jobs (FR-JOB-01..04, 07, 08, 11): anlegen aus Chat-Nachrichten, Statuswechsel vom Host, Abbruch, Anzeige.
- * Die Zuweisung selbst macht der `JobScheduler`; dieser Dienst löst sie aus und hält die Statusübergänge fest.
+ * Jobs (FR-JOB-01..04, 06, 07, 08, 09, 10, 11, MERGE-01/02): anlegen aus Chat-Nachrichten, Ausgabe und Ergebnis
+ * vom Host, Abbruch, erneuter Versuch, Zeitlimit und Anzeige. Die Zuweisung selbst macht der `JobScheduler`;
+ * dieser Dienst löst sie aus und hält die Statusübergänge fest.
  */
 @Injectable()
 export class JobsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
+    @Inject(CONFIG) private readonly config: AppConfig,
     private readonly chat: ChatService,
     private readonly scheduler: JobScheduler,
     private readonly audit: AuditService,
@@ -92,6 +133,8 @@ export class JobsService {
         createdByUserId: input.createdByUserId,
         threadRootMessageId: input.message.id,
         branch: jobBranchName(number),
+        timeoutMs: this.config.jobLimits.timeoutMs,
+        maxTurns: this.config.jobLimits.maxTurns,
       })
       .returning();
     if (job === undefined) {
@@ -113,32 +156,50 @@ export class JobsService {
     return row === undefined ? undefined : toJob(row);
   }
 
-  /** Wie `view`, aber nur für Jobs des angegebenen Projekts im Workspace (sonst 404). */
-  async get(workspaceId: string, projectId: string, jobId: string): Promise<Job> {
+  /** Wie `view`, aber nur für Jobs des angegebenen Projekts im Workspace (sonst 404), mit Change Set (FR-MERGE-02). */
+  async get(workspaceId: string, projectId: string, jobId: string): Promise<JobDetail> {
     await requireProject(this.db, workspaceId, projectId);
     const [row] = await this.selectViews(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId))).limit(1);
     if (row === undefined) {
       throw new NotFoundException("Job nicht gefunden.");
     }
-    return toJob(row);
+    return {
+      ...toJob(row),
+      repositories: await this.repositoriesOf(jobId),
+      summaryLength: row.job.summary === null ? null : row.job.summary.length,
+    };
+  }
+
+  /** Ausgabe eines Jobs ab `afterSeq` (FR-JOB-06), Cursor-Paginierung über `seq` (FR-SRV-09). */
+  async output(workspaceId: string, projectId: string, jobId: string, query: JobOutputQuery): Promise<JobOutputPage> {
+    await requireProject(this.db, workspaceId, projectId);
+    const [job] = await this.db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId)))
+      .limit(1);
+    if (job === undefined) {
+      throw new NotFoundException("Job nicht gefunden.");
+    }
+    const rows = await this.db
+      .select()
+      .from(jobOutput)
+      .where(and(eq(jobOutput.jobId, jobId), gt(jobOutput.seq, query.afterSeq)))
+      .orderBy(asc(jobOutput.seq))
+      .limit(query.limit + 1);
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      entries: page.map(toOutputEntry),
+      nextAfterSeq: rows.length > query.limit && last !== undefined ? last.seq : null,
+    };
   }
 
   /** Abbruch (FR-JOB-08): Ersteller, Runner-Besitzer, Workspace-Owner und -Admins. Der Host bekommt `cancelJob`. */
   async cancel(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<Job> {
     await requireProject(this.db, membership.workspaceId, projectId);
-    const [row] = await this.db
-      .select({ job: jobs, hostId: hosts.id, runnerOwnerId: runners.ownerUserId })
-      .from(jobs)
-      .leftJoin(runners, eq(runners.id, jobs.runnerId))
-      .leftJoin(hosts, eq(hosts.id, runners.hostId))
-      .where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId)))
-      .limit(1);
-    if (row === undefined) {
-      throw new NotFoundException("Job nicht gefunden.");
-    }
-    const isManager = MANAGER_ROLES.includes(membership.role);
-    const allowed = isManager || row.job.createdByUserId === membership.userId || row.runnerOwnerId === membership.userId;
-    if (!allowed) {
+    const row = await this.accessRow(projectId, jobId);
+    if (!mayAct(membership, row)) {
       throw new ForbiddenException("Nur der Ersteller, der Besitzer des Runners oder ein Admin kann diesen Job abbrechen.");
     }
     if (!ACTIVE_JOB_STATUSES.includes(row.job.status)) {
@@ -173,11 +234,75 @@ export class JobsService {
     });
     await this.announce(projectId, jobId);
     await this.scheduler.schedule(projectId);
-    const view = await this.view(jobId);
-    if (view === undefined) {
-      throw new NotFoundException("Job nicht gefunden.");
+    return this.requireView(jobId);
+  }
+
+  /**
+   * Erneuter Versuch (FR-JOB-10) für fehlgeschlagene oder abgebrochene Jobs. Der neue Job übernimmt Agent, Auftrag,
+   * Repositories und Limits, bekommt eine neue Nummer und Branch und verweist auf den ursprünglichen Job.
+   * Thread-Entscheidung: Die Thread-Wurzel ist je Job eindeutig. Im alten Thread steht ein Hinweis, der neue Job
+   * bekommt eine eigene Systemnachricht im Hauptkanal als Wurzel. Berechtigt sind dieselben Rollen wie beim Abbruch.
+   */
+  async retry(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<Job> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const row = await this.accessRow(projectId, jobId);
+    if (!mayAct(membership, row)) {
+      throw new ForbiddenException("Nur der Ersteller, der Besitzer des Runners oder ein Admin kann diesen Job erneut starten.");
     }
-    return view;
+    const origin = row.job;
+    if (origin.status !== "failed" && origin.status !== "cancelled") {
+      throw new ConflictException("Nur fehlgeschlagene oder abgebrochene Jobs können erneut gestartet werden.");
+    }
+    const created = await this.db.transaction(async (tx) => {
+      const [counter] = await tx
+        .update(projects)
+        .set({ jobCounter: sql`${projects.jobCounter} + 1` })
+        .where(eq(projects.id, projectId))
+        .returning({ jobCounter: projects.jobCounter });
+      if (counter === undefined) {
+        throw new NotFoundException("Projekt nicht gefunden.");
+      }
+      const number = counter.jobCounter;
+      const note = await this.chat.insert(tx, { projectId, threadId: origin.threadRootMessageId, kind: "system", body: `Neuer Versuch: #${String(number)}` });
+      const root = await this.chat.insert(tx, {
+        projectId,
+        threadId: null,
+        kind: "system",
+        body: `Job #${String(number)} (neuer Versuch von #${String(origin.number)}).`,
+      });
+      const [job] = await tx
+        .insert(jobs)
+        .values({
+          projectId,
+          number,
+          agentId: origin.agentId,
+          teamId: origin.teamId,
+          agentHandle: origin.agentHandle,
+          agentName: origin.agentName,
+          teamName: origin.teamName,
+          capability: origin.capability,
+          teamPrompt: origin.teamPrompt,
+          agentPrompt: origin.agentPrompt,
+          instruction: origin.instruction,
+          repositoryAliases: origin.repositoryAliases,
+          createdByUserId: membership.userId,
+          threadRootMessageId: root.id,
+          branch: jobBranchName(number),
+          timeoutMs: origin.timeoutMs,
+          maxTurns: origin.maxTurns,
+          retryOfJobId: origin.id,
+        })
+        .returning();
+      if (job === undefined) {
+        throw new Error("Job nicht angelegt.");
+      }
+      await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, root.id));
+      return { job, notes: [note, root] };
+    });
+    await this.chat.announce(created.notes);
+    await this.announce(projectId, created.job.id);
+    await this.scheduler.schedule(projectId);
+    return this.requireView(created.job.id);
   }
 
   /** Die `assignJob`-Nachricht für einen dem Host zugewiesenen Job; `undefined`, wenn der Job nicht (mehr) auf diesem Host liegt. */
@@ -201,6 +326,8 @@ export class JobsService {
       branch: row.job.branch,
       repositories,
       prompt: { team: row.job.teamPrompt, agent: row.job.agentPrompt, instruction: row.job.instruction },
+      limits: { timeoutMs: row.job.timeoutMs, maxTurns: row.job.maxTurns },
+      commitTrailer: jobCommitTrailer(row.job.number),
     };
   }
 
@@ -261,6 +388,139 @@ export class JobsService {
   }
 
   /**
+   * Übernimmt die Live-Ausgabe eines Jobs (FR-JOB-06). Jeder Block ist eine Zeile mit `seq`; ein bereits bekannter
+   * `seq` (Wiederholung nach einem Reconnect, FR-SRV-09) wird ignoriert und nicht erneut gemeldet.
+   */
+  async applyOutput(hostId: string, message: JobOutputMessage): Promise<void> {
+    const [row] = await this.db
+      .select({ jobId: jobs.id, projectId: jobs.projectId })
+      .from(jobs)
+      .innerJoin(runners, eq(runners.id, jobs.runnerId))
+      .where(and(eq(jobs.id, message.jobId), eq(runners.hostId, hostId)))
+      .limit(1);
+    if (row === undefined) {
+      return;
+    }
+    const inserted = await this.db
+      .insert(jobOutput)
+      .values({ jobId: row.jobId, seq: message.seq, chunks: message.chunks })
+      .onConflictDoNothing({ target: [jobOutput.jobId, jobOutput.seq] })
+      .returning({ seq: jobOutput.seq });
+    if (inserted.length === 0) {
+      return;
+    }
+    await this.pubsub.publish({ type: "jobOutput", projectId: row.projectId, jobId: row.jobId, seq: message.seq });
+  }
+
+  /**
+   * Endergebnis des Hosts (FR-JOB-07, FR-MERGE-01/02): Status, Zusammenfassung und Change Set werden übernommen; im
+   * Thread stehen die Zusammenfassung des Agents und der Stand je Repository. Ergebnisse zu abgebrochenen oder schon
+   * abgeschlossenen Jobs bleiben wirkungslos. Bei einem Nutzungslimit (FR-RUN-09) folgt eine Systemnachricht.
+   */
+  async applyResult(hostId: string, message: JobResultMessage): Promise<void> {
+    const [row] = await this.db
+      .select({ job: jobs })
+      .from(jobs)
+      .innerJoin(runners, eq(runners.id, jobs.runnerId))
+      .where(and(eq(jobs.id, message.jobId), eq(runners.hostId, hostId)))
+      .limit(1);
+    if (row === undefined || !RUNNER_BOUND_STATUSES.includes(row.job.status)) {
+      return;
+    }
+    const job = row.job;
+    const error = message.status === "failed" ? (message.error ?? null) : null;
+    const applied = await this.db.transaction(async (tx) => {
+      const updated = await tx
+        .update(jobs)
+        .set({ status: message.status, finishedAt: new Date(), error, summary: message.summary ?? null })
+        .where(and(eq(jobs.id, job.id), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
+        .returning({ id: jobs.id });
+      if (updated.length === 0) {
+        return false;
+      }
+      if (message.repositories.length > 0) {
+        await tx
+          .insert(jobRepositories)
+          .values(
+            message.repositories.map((repository) => ({
+              jobId: job.id,
+              alias: repository.alias,
+              branch: repository.branch,
+              pushed: repository.pushed,
+              commitCount: repository.commitCount,
+              pullRequestUrl: repository.pullRequestUrl ?? null,
+              compareUrl: repository.compareUrl ?? null,
+              error: repository.error ?? null,
+            })),
+          )
+          .onConflictDoNothing({ target: [jobRepositories.jobId, jobRepositories.alias] });
+      }
+      return true;
+    });
+    if (!applied) {
+      return;
+    }
+
+    const summary = message.summary?.trim() ?? "";
+    const text = summary !== "" ? summary : await this.lastTextOutput(job.id);
+    if (text !== undefined && text !== "") {
+      await this.chat.post({ projectId: job.projectId, threadId: job.threadRootMessageId, kind: "agent", authorAgentId: job.agentId ?? undefined, body: text, jobId: job.id });
+    }
+    const repositories = await this.repositoriesOf(job.id);
+    await this.chat.post({
+      projectId: job.projectId,
+      threadId: job.threadRootMessageId,
+      kind: "job_status",
+      body: resultText(job.number, message.status, error ?? undefined, repositories),
+      jobId: job.id,
+    });
+    if (message.status === "failed" && /nutzungslimit/i.test(error ?? "")) {
+      await this.chat.post({
+        projectId: job.projectId,
+        threadId: null,
+        kind: "system",
+        body: `Die Capability „${job.capability}“ ist vorübergehend nicht verfügbar: Nutzungslimit erreicht.`,
+      });
+    }
+    await this.announce(job.projectId, job.id);
+    await this.scheduler.schedule(job.projectId);
+  }
+
+  /**
+   * Zeitwächter (FR-JOB-09): Ein Job in `assigned` oder `running`, der länger als Zeitlimit plus Nachfrist ohne
+   * Ergebnis des Hosts ist, wird `failed`; der Host bekommt `cancelJob`, damit der Prozess beendet wird.
+   */
+  async expireOverdue(now: Date = new Date()): Promise<void> {
+    const candidates = await this.db
+      .select({ job: jobs, hostId: hosts.id })
+      .from(jobs)
+      .leftJoin(runners, eq(runners.id, jobs.runnerId))
+      .leftJoin(hosts, eq(hosts.id, runners.hostId))
+      .where(and(inArray(jobs.status, WATCHED_STATUSES), isNotNull(jobs.assignedAt)));
+    for (const candidate of candidates) {
+      const { job } = candidate;
+      if (job.assignedAt === null || now.getTime() < job.assignedAt.getTime() + job.timeoutMs + this.config.jobWatchdogGraceMs) {
+        continue;
+      }
+      const reason = `Zeitlimit von ${String(Math.round(job.timeoutMs / 1000))} Sekunden überschritten; der Host hat kein Ergebnis gemeldet.`;
+      const updated = await this.db
+        .update(jobs)
+        .set({ status: "failed", finishedAt: now, error: reason })
+        .where(and(eq(jobs.id, job.id), inArray(jobs.status, WATCHED_STATUSES)))
+        .returning({ id: jobs.id });
+      if (updated.length === 0) {
+        continue;
+      }
+      if (candidate.hostId !== null && job.runnerId !== null) {
+        await this.pubsub.publish({ type: "hostCancelJob", hostId: candidate.hostId, jobId: job.id });
+      }
+      await this.chat.post({ projectId: job.projectId, threadId: job.threadRootMessageId, kind: "job_status", body: statusText(job.number, "failed", reason), jobId: job.id });
+      await this.announce(job.projectId, job.id);
+      await this.scheduler.schedule(job.projectId);
+    }
+  }
+
+  /**
    * Runner sind weg (gestoppt, ausgefallen, Host offline): ihre laufenden Jobs gehen zurück in die Queue (FR-RUN-06).
    */
   async releaseRunners(runnerIds: readonly string[], reason: string): Promise<void> {
@@ -269,7 +529,7 @@ export class JobsService {
     }
     const released = await this.db
       .update(jobs)
-      .set({ status: "queued", runnerId: null, startedAt: null, queueReason: null })
+      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, queueReason: null })
       .where(and(inArray(jobs.runnerId, [...runnerIds]), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
       .returning();
     const projectIds = new Set<string>();
@@ -316,6 +576,48 @@ export class JobsService {
     await this.pubsub.publish({ type: "jobUpdated", projectId, jobId });
   }
 
+  /** Der Job mit Host und Besitzer des Runners; 404, wenn er im Projekt nicht existiert. */
+  private async accessRow(projectId: string, jobId: string): Promise<JobAccessRow> {
+    const [row] = await this.db
+      .select({ job: jobs, hostId: hosts.id, runnerOwnerId: runners.ownerUserId })
+      .from(jobs)
+      .leftJoin(runners, eq(runners.id, jobs.runnerId))
+      .leftJoin(hosts, eq(hosts.id, runners.hostId))
+      .where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId)))
+      .limit(1);
+    if (row === undefined) {
+      throw new NotFoundException("Job nicht gefunden.");
+    }
+    return row;
+  }
+
+  private async requireView(jobId: string): Promise<Job> {
+    const view = await this.view(jobId);
+    if (view === undefined) {
+      throw new NotFoundException("Job nicht gefunden.");
+    }
+    return view;
+  }
+
+  private async repositoriesOf(jobId: string): Promise<JobRepository[]> {
+    const rows = await this.db.select().from(jobRepositories).where(eq(jobRepositories.jobId, jobId)).orderBy(asc(jobRepositories.alias));
+    return rows.map(toRepository);
+  }
+
+  /** Der letzte Text-Block der Ausgabe; Grundlage der Agent-Nachricht, wenn der Host keine Zusammenfassung meldet. */
+  private async lastTextOutput(jobId: string): Promise<string | undefined> {
+    const rows = await this.db.select({ chunks: jobOutput.chunks }).from(jobOutput).where(eq(jobOutput.jobId, jobId)).orderBy(desc(jobOutput.seq)).limit(TEXT_LOOKBACK_ROWS);
+    for (const row of rows) {
+      const chunks = z.array(JobOutputChunk).parse(row.chunks);
+      for (const chunk of [...chunks].reverse()) {
+        if (chunk.kind === "text" && chunk.text.trim() !== "") {
+          return chunk.text.trim();
+        }
+      }
+    }
+    return undefined;
+  }
+
   private async repositoriesFor(projectId: string, aliases: readonly string[]): Promise<RepositorySpec[]> {
     const rows = await this.db
       .select({ alias: projectRepositories.alias, url: projectRepositories.url, defaultBranch: projectRepositories.defaultBranch })
@@ -337,6 +639,27 @@ export class JobsService {
       .leftJoin(creators, eq(creators.id, jobs.createdByUserId))
       .where(where);
   }
+}
+
+/** Darf der Benutzer den Job abbrechen bzw. erneut starten (FR-JOB-08): Ersteller, Runner-Besitzer, Admins. */
+function mayAct(membership: WorkspaceMembership, row: JobAccessRow): boolean {
+  return MANAGER_ROLES.includes(membership.role) || row.job.createdByUserId === membership.userId || row.runnerOwnerId === membership.userId;
+}
+
+function toOutputEntry(row: JobOutputRow): JobOutputEntry {
+  return { seq: row.seq, chunks: z.array(JobOutputChunk).parse(row.chunks), createdAt: toIso(row.createdAt) };
+}
+
+function toRepository(row: JobRepositoryRow): JobRepository {
+  return {
+    alias: row.alias,
+    branch: row.branch,
+    pushed: row.pushed,
+    commitCount: row.commitCount,
+    pullRequestUrl: row.pullRequestUrl,
+    compareUrl: row.compareUrl,
+    error: row.error,
+  };
 }
 
 /** Die Message-Projektion des Jobs für die Anzeige (FR-JOB-11). */
@@ -364,6 +687,7 @@ export function toJob(row: { job: JobRow; hostName: string | null; runnerOwnerNa
     error: job.error,
     threadRootMessageId: job.threadRootMessageId,
     branch: job.branch,
+    retryOfJobId: job.retryOfJobId,
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),
@@ -405,4 +729,29 @@ function statusText(number: number, status: JobStatus, error: string | undefined
     case "assigned":
       return `${label}: ${status}.`;
   }
+}
+
+/** Der Chat-Text eines Ergebnisses: Status plus je Repository der Stand (PR, Vergleich, keine Änderungen, Fehler). */
+function resultText(number: number, status: JobStatus, error: string | undefined, repositories: readonly JobRepository[]): string {
+  const lines = [statusText(number, status, error)];
+  for (const repository of repositories) {
+    lines.push(`- ${repository.alias}: ${repositoryText(repository)}`);
+  }
+  return lines.join("\n");
+}
+
+function repositoryText(repository: JobRepository): string {
+  const parts: string[] = [];
+  if (repository.pullRequestUrl !== null) {
+    parts.push(`PR: ${repository.pullRequestUrl}`);
+  } else if (repository.compareUrl !== null) {
+    parts.push(`Vergleich: ${repository.compareUrl}`);
+  }
+  if (repository.error !== null) {
+    parts.push(`Fehler: ${repository.error}`);
+  }
+  if (parts.length === 0) {
+    parts.push(repository.commitCount === 0 ? "keine Änderungen" : `${String(repository.commitCount)} Commits, nicht gepusht`);
+  }
+  return parts.join(" · ");
 }

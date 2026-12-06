@@ -1,0 +1,513 @@
+import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository } from "@orca/protocol";
+import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
+import { errorText } from "./errors.js";
+import type { JobExecutorConfig } from "./job-config.js";
+import { type JobExecutor, type JobSender } from "./job-executor.js";
+import {
+  addAllArgv,
+  aheadCountArgv,
+  claudeArgv,
+  commitArgv,
+  commitSubject,
+  compareUrlFor,
+  CountOutput,
+  fetchArgv,
+  ghAuthArgv,
+  isGithubRemote,
+  jobWorkDir,
+  launchArgv,
+  mkdirArgv,
+  parsePullRequestUrl,
+  pidFilePath,
+  prCreateArgv,
+  pruneArgv,
+  pushArgv,
+  removeTreeArgv,
+  repoPath,
+  signalArgv,
+  statusArgv,
+  validateJob,
+  worktreeAddArgv,
+  worktreePath,
+  worktreeRemoveArgv,
+  workingDirectory,
+} from "./job-plan.js";
+import { containerName, type Logger } from "./runner-manager.js";
+import { JobOutputBatcher } from "./output-batcher.js";
+import { errorOutput, type FinalResult, LineSplitter, parseStreamLine } from "./stream-json.js";
+
+type AbortKind = "cancel" | "timeout";
+
+/** Zustand eines laufenden Jobs; `abortKind` ist gesetzt, sobald Abbruch oder Zeitlimit ausgelöst wurde. */
+interface RunningJob {
+  readonly controller: AbortController;
+  abortKind: AbortKind | undefined;
+}
+
+interface JobContext {
+  readonly job: AssignJobMessage;
+  readonly container: string;
+  readonly running: RunningJob;
+  readonly batcher: JobOutputBatcher;
+  /** Stand der Repositories; wird während des Veröffentlichens fortgeschrieben. */
+  readonly repositories: JobResultRepository[];
+}
+
+interface Outcome {
+  readonly status: HostJobFinalStatus;
+  readonly error: string | undefined;
+  readonly summary: string | undefined;
+}
+
+interface ClaudeRun {
+  readonly exitCode: number;
+  readonly final: FinalResult | undefined;
+  readonly usageLimit: boolean;
+  readonly stderrTail: string;
+}
+
+export interface DockerJobExecutorOptions {
+  readonly exec: ContainerExec;
+  readonly config: JobExecutorConfig;
+  readonly logger: Logger;
+  /** Name des Runner-Containers zu einer Runner-ID; Standard ist die Namenskonvention von `orca-host`. */
+  readonly containerOf?: (runnerId: string) => string;
+}
+
+const MAX_ERROR = 2000;
+const MAX_SUMMARY = 8000;
+const STDERR_TAIL_LINES = 5;
+
+/**
+ * Führt Jobs im Runner-Container aus (FR-JOB-05..09, FR-MERGE-01, FR-AUD-02): Worktrees anlegen, Claude headless starten,
+ * die Ausgabe streamen, Änderungen committen, pushen, PR oder Vergleichslink erzeugen und die Worktrees aufräumen.
+ * Jeder Befehl läuft als Argumentliste über `ContainerExec`; es gibt keinen Shell-String mit Benutzerdaten.
+ */
+export class DockerJobExecutor implements JobExecutor {
+  private readonly running = new Map<string, RunningJob>();
+  private readonly completed = new Map<string, JobResultMessage>();
+  private readonly tasks = new Set<Promise<void>>();
+
+  constructor(private readonly options: DockerJobExecutorOptions) {}
+
+  /** Wartet, bis alle laufenden Jobs abgeschlossen und gemeldet sind. */
+  async drain(): Promise<void> {
+    while (this.tasks.size > 0) {
+      await Promise.all([...this.tasks]);
+    }
+  }
+
+  assign(job: AssignJobMessage, send: JobSender): Promise<void> {
+    // Nach einem Reconnect weist der Server noch nicht bestätigte Jobs erneut zu: Ergebnisse werden nochmals gesendet, nichts läuft doppelt.
+    const done = this.completed.get(job.jobId);
+    if (done !== undefined) {
+      send(done);
+      return Promise.resolve();
+    }
+    if (this.running.has(job.jobId)) {
+      return Promise.resolve();
+    }
+    const invalid = validateJob(job);
+    if (invalid !== undefined) {
+      this.complete(job.jobId, send, { type: "jobResult", jobId: job.jobId, status: "failed", error: invalid, repositories: [] });
+      return Promise.resolve();
+    }
+    const running: RunningJob = { controller: new AbortController(), abortKind: undefined };
+    this.running.set(job.jobId, running);
+    this.options.logger.info(`Job #${String(job.jobNumber)} wird ausgeführt (Runner ${job.runnerId}).`);
+    // Ein unerwarteter Fehler darf den Daemon nicht beenden: er wird protokolliert, der Job ist dann beendet.
+    const task = this.execute(job, send, running).catch((error: unknown) => {
+      this.options.logger.error(`Job #${String(job.jobNumber)} unerwartet abgebrochen: ${errorText(error)}`);
+      this.running.delete(job.jobId);
+    });
+    this.tasks.add(task);
+    void task.then(() => {
+      this.tasks.delete(task);
+    });
+    return Promise.resolve();
+  }
+
+  cancel(message: CancelJobMessage): Promise<void> {
+    this.abort(message.jobId, "cancel");
+    return Promise.resolve();
+  }
+
+  private abort(jobId: string, kind: AbortKind): void {
+    const running = this.running.get(jobId);
+    if (running === undefined || running.abortKind !== undefined) {
+      return;
+    }
+    running.abortKind = kind;
+    running.controller.abort();
+  }
+
+  private async execute(job: AssignJobMessage, send: JobSender, running: RunningJob): Promise<void> {
+    const { config } = this.options;
+    const batcher = new JobOutputBatcher({
+      jobId: job.jobId,
+      send,
+      intervalMs: config.outputBatchIntervalMs,
+      maxBytes: config.outputMaxBatchBytes,
+    });
+    const ctx: JobContext = {
+      job,
+      container: (this.options.containerOf ?? containerName)(job.runnerId),
+      running,
+      batcher,
+      repositories: job.repositories.map((repository) => toEntry(repository.alias, job.branch, false, 0, undefined, undefined, undefined)),
+    };
+    const timer = setTimeout(() => {
+      this.abort(job.jobId, "timeout");
+    }, job.limits.timeoutMs);
+    send({ type: "jobStatus", jobId: job.jobId, status: "running" });
+
+    const outcome = await this.runSafely(ctx);
+    clearTimeout(timer);
+    await this.cleanup(ctx);
+    batcher.add(outcome.status === "failed" ? "error" : "status", outcomeText(outcome));
+    batcher.flush();
+
+    this.running.delete(job.jobId);
+    this.options.logger.info(`Job #${String(job.jobNumber)} beendet: ${outcome.status}.`);
+    this.complete(job.jobId, send, {
+      type: "jobResult",
+      jobId: job.jobId,
+      status: outcome.status,
+      repositories: ctx.repositories,
+      ...(outcome.error === undefined ? {} : { error: clip(outcome.error, MAX_ERROR) }),
+      ...(outcome.summary === undefined ? {} : { summary: clip(outcome.summary, MAX_SUMMARY) }),
+    });
+  }
+
+  /** Führt den Job aus; Ausnahmen werden zu einem Ergebnis, ein Abbruch zu `cancelled` bzw. dem Zeitlimit. */
+  private async runSafely(ctx: JobContext): Promise<Outcome> {
+    try {
+      return await this.run(ctx);
+    } catch (error: unknown) {
+      return stoppedOutcome(ctx.running) ?? { status: "failed", error: errorText(error), summary: undefined };
+    }
+  }
+
+  private async run(ctx: JobContext): Promise<Outcome> {
+    await this.prepare(ctx);
+    const claude = await this.runClaude(ctx);
+    const stopped = stoppedOutcome(ctx.running);
+    if (stopped !== undefined) {
+      return stopped;
+    }
+    if (claude.usageLimit) {
+      return failed("Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Bitte später erneut versuchen.");
+    }
+    if (claude.exitCode !== 0 || claude.final?.isError === true) {
+      return failed(claudeFailure(claude, ctx.job.limits.maxTurns));
+    }
+    await this.publish(ctx);
+    const afterPublish = stoppedOutcome(ctx.running);
+    if (afterPublish !== undefined) {
+      return afterPublish;
+    }
+    // Ein Fehler vor dem Push (Commit, Push) macht den Job fehlgeschlagen; ein fehlender PR nach erfolgreichem Push nicht.
+    const broken = ctx.repositories.filter((repository) => repository.error !== undefined && !repository.pushed);
+    if (broken.length > 0) {
+      return failed(`Veröffentlichen fehlgeschlagen für: ${broken.map((repository) => repository.alias).join(", ")}.`);
+    }
+    const summary = claude.final?.isError === false ? claude.final.text : undefined;
+    return { status: "succeeded", error: undefined, summary };
+  }
+
+  /** Worktrees anlegen: je Repository `git fetch origin` und `git worktree add -B <branch> … origin/<default>`. */
+  private async prepare(ctx: JobContext): Promise<void> {
+    const { job } = ctx;
+    // Reste eines früheren, abgebrochenen Laufs entfernen, sonst scheitert `-B` an einem belegten Branch.
+    await this.mustRun(ctx, removeTreeArgv(jobWorkDir(job.jobNumber)), "Aufräumen");
+    for (const repository of job.repositories) {
+      await this.mustRun(ctx, pruneArgv(repoPath(repository.alias)), `Git-Status von «${repository.alias}»`);
+    }
+    await this.mustRun(ctx, mkdirArgv(jobWorkDir(job.jobNumber)), "Arbeitsordner");
+    for (const repository of job.repositories) {
+      const repo = repoPath(repository.alias);
+      await this.mustRun(ctx, fetchArgv(repo), `Fetch von «${repository.alias}»`);
+      await this.mustRun(
+        ctx,
+        worktreeAddArgv(repo, job.branch, worktreePath(job.jobNumber, repository.alias), repository.defaultBranch),
+        `Worktree für «${repository.alias}»`,
+      );
+    }
+  }
+
+  /** Startet Claude headless und streamt seine Ausgabe; bei Abbruch oder Zeitlimit wird der Prozess im Container beendet. */
+  private async runClaude(ctx: JobContext): Promise<ClaudeRun> {
+    const { job, container, batcher, running } = ctx;
+    const pidFile = pidFilePath(job.jobNumber);
+    const splitter = new LineSplitter();
+    const stderrSplitter = new LineSplitter();
+    const stderr: string[] = [];
+    const seen: { final: FinalResult | undefined; usageLimit: boolean } = { final: undefined, usageLimit: false };
+
+    const handleLine = (line: string): void => {
+      const parsed = parseStreamLine(line);
+      for (const chunk of parsed.chunks) {
+        batcher.add(chunk.kind, chunk.text);
+      }
+      if (parsed.final !== undefined) {
+        seen.final = parsed.final;
+      }
+      seen.usageLimit ||= parsed.usageLimit;
+    };
+    const handleStderr = (line: string): void => {
+      if (line.trim() === "") {
+        return;
+      }
+      stderr.push(line);
+      const { chunk, usageLimit } = errorOutput(line);
+      batcher.add(chunk.kind, chunk.text);
+      seen.usageLimit ||= usageLimit;
+    };
+
+    const options: ExecOptions = {
+      cwd: workingDirectory(job),
+      onStdout: (text) => {
+        for (const line of splitter.push(text)) {
+          handleLine(line);
+        }
+      },
+      onStderr: (text) => {
+        for (const line of stderrSplitter.push(text)) {
+          handleStderr(line);
+        }
+      },
+    };
+    const proc = this.options.exec.start(container, launchArgv(pidFile, claudeArgv(job)), options);
+    const signal = running.controller.signal;
+    const stop = (): void => {
+      void this.terminate(ctx, pidFile, proc);
+    };
+    if (signal.aborted) {
+      stop();
+    }
+    signal.addEventListener("abort", stop, { once: true });
+    let result: ExecResult;
+    try {
+      result = await proc.finished;
+    } finally {
+      signal.removeEventListener("abort", stop);
+    }
+    for (const line of splitter.flush()) {
+      handleLine(line);
+    }
+    for (const line of stderrSplitter.flush()) {
+      handleStderr(line);
+    }
+    return { exitCode: result.exitCode, final: seen.final, usageLimit: seen.usageLimit, stderrTail: stderr.slice(-STDERR_TAIL_LINES).join("\n") };
+  }
+
+  /** SIGTERM an den Prozess im Container, nach `killGraceMs` SIGKILL; der Client-Prozess wird dabei ebenfalls beendet. */
+  private async terminate(ctx: JobContext, pidFile: string, proc: ExecProcess): Promise<void> {
+    await quiet(this.options.exec.start(ctx.container, signalArgv(pidFile, "TERM")).finished);
+    const timer = setTimeout(() => {
+      proc.kill();
+      void quiet(this.options.exec.start(ctx.container, signalArgv(pidFile, "KILL")).finished);
+    }, this.options.config.killGraceMs);
+    await quiet(proc.finished);
+    clearTimeout(timer);
+  }
+
+  /** Commit, Push und PR bzw. Vergleichslink je Repository mit Änderungen (FR-MERGE-01). Fehler betreffen nur dieses Repository. */
+  private async publish(ctx: JobContext): Promise<void> {
+    const { job, repositories } = ctx;
+    let githubReady: boolean | undefined;
+    for (const [index, repository] of job.repositories.entries()) {
+      if (ctx.running.controller.signal.aborted) {
+        return;
+      }
+      const worktree = worktreePath(job.jobNumber, repository.alias);
+      let pushed = false;
+      let commitCount = 0;
+      try {
+        const status = await this.mustRun(ctx, statusArgv(worktree), `Status von «${repository.alias}»`);
+        if (status.stdout.trim() !== "") {
+          await this.mustRun(ctx, addAllArgv(worktree), `git add («${repository.alias}»)`);
+          await this.mustRun(ctx, commitArgv(worktree, commitSubject(job), job.commitTrailer), `Commit («${repository.alias}»)`);
+        }
+        const counted = CountOutput.safeParse((await this.mustRun(ctx, aheadCountArgv(worktree, repository.defaultBranch), "Zählen der Commits")).stdout);
+        if (!counted.success) {
+          throw new Error(`Die Commit-Zahl von «${repository.alias}» ist ungültig.`);
+        }
+        commitCount = counted.data;
+        if (commitCount === 0) {
+          repositories[index] = toEntry(repository.alias, job.branch, false, 0, undefined, undefined, undefined);
+          continue;
+        }
+        const push = await this.start(ctx.container, pushArgv(worktree, job.branch), {}, ctx.running.controller.signal);
+        if (push.exitCode !== 0) {
+          repositories[index] = toEntry(repository.alias, job.branch, false, commitCount, undefined, undefined, `Push fehlgeschlagen${detail(push)}`);
+          continue;
+        }
+        pushed = true;
+        let pullRequestUrl: string | undefined;
+        let prError: string | undefined;
+        if (isGithubRemote(repository)) {
+          githubReady ??= await this.ghReady(ctx);
+          if (githubReady) {
+            const pr = await this.createPullRequest(ctx, worktree, repository.defaultBranch);
+            pullRequestUrl = pr.url;
+            prError = pr.error;
+          }
+        }
+        const compareUrl = pullRequestUrl === undefined ? compareUrlFor(repository.url, repository.defaultBranch, job.branch) : undefined;
+        repositories[index] = toEntry(repository.alias, job.branch, true, commitCount, pullRequestUrl, compareUrl, prError);
+      } catch (error: unknown) {
+        repositories[index] = toEntry(repository.alias, job.branch, pushed, commitCount, undefined, undefined, errorText(error));
+      }
+    }
+  }
+
+  private async ghReady(ctx: JobContext): Promise<boolean> {
+    const result = await this.start(ctx.container, ghAuthArgv(), {}, ctx.running.controller.signal).catch(() => undefined);
+    return result?.exitCode === 0;
+  }
+
+  private async createPullRequest(ctx: JobContext, worktree: string, defaultBranch: string): Promise<{ url: string | undefined; error: string | undefined }> {
+    const { job } = ctx;
+    const body = `Orca-Job #${String(job.jobNumber)}\n\nAuftrag:\n${job.prompt.instruction}`;
+    const result = await this.start(
+      ctx.container,
+      prCreateArgv(job.branch, defaultBranch, commitSubject(job), body),
+      { cwd: worktree },
+      ctx.running.controller.signal,
+    );
+    if (result.exitCode !== 0) {
+      return { url: undefined, error: `Pull Request konnte nicht erstellt werden${detail(result)}` };
+    }
+    const url = parsePullRequestUrl(result.stdout);
+    return url === undefined ? { url: undefined, error: "gh hat keine Pull-Request-Adresse ausgegeben." } : { url, error: undefined };
+  }
+
+  /** Räumt die Worktrees auf; der Branch bleibt (FR-JOB-05). Läuft auch nach Abbruch, daher ohne Abbruchsignal. */
+  private async cleanup(ctx: JobContext): Promise<void> {
+    const { job, container } = ctx;
+    const commands: string[][] = [];
+    for (const repository of job.repositories) {
+      commands.push(worktreeRemoveArgv(repoPath(repository.alias), worktreePath(job.jobNumber, repository.alias)));
+      commands.push(pruneArgv(repoPath(repository.alias)));
+    }
+    commands.push(removeTreeArgv(jobWorkDir(job.jobNumber)));
+    commands.push(["rm", "-f", "--", pidFilePath(job.jobNumber)]);
+    for (const argv of commands) {
+      const result = await this.start(container, argv, {}, undefined).catch((error: unknown) => errorText(error));
+      if (typeof result === "string" || result.exitCode !== 0) {
+        this.options.logger.warn(`Job #${String(job.jobNumber)}: Aufräumen unvollständig (${argv.slice(0, 4).join(" ")}).`);
+      }
+    }
+  }
+
+  private async mustRun(ctx: JobContext, argv: readonly string[], label: string): Promise<ExecResult> {
+    const result = await this.start(ctx.container, argv, {}, ctx.running.controller.signal);
+    if (result.exitCode !== 0) {
+      throw new Error(`${label} fehlgeschlagen${detail(result)}`);
+    }
+    return result;
+  }
+
+  /** Startet einen Befehl; bei Abbruchsignal wird der lokale Client beendet (der Aufrufer beendet den Prozess im Container). */
+  private start(container: string, argv: readonly string[], options: ExecOptions, signal: AbortSignal | undefined): Promise<ExecResult> {
+    const proc = this.options.exec.start(container, argv, options);
+    if (signal === undefined) {
+      return proc.finished;
+    }
+    const kill = (): void => {
+      proc.kill();
+    };
+    if (signal.aborted) {
+      kill();
+    }
+    signal.addEventListener("abort", kill, { once: true });
+    return proc.finished.finally(() => {
+      signal.removeEventListener("abort", kill);
+    });
+  }
+
+  private complete(jobId: string, send: JobSender, result: JobResultMessage): void {
+    this.completed.set(jobId, result);
+    if (this.completed.size > this.options.config.completedMemory) {
+      const oldest = this.completed.keys().next();
+      if (oldest.done !== true) {
+        this.completed.delete(oldest.value);
+      }
+    }
+    send(result);
+  }
+}
+
+function toEntry(
+  alias: string,
+  branch: string,
+  pushed: boolean,
+  commitCount: number,
+  pullRequestUrl: string | undefined,
+  compareUrl: string | undefined,
+  error: string | undefined,
+): JobResultRepository {
+  return {
+    alias,
+    branch,
+    pushed,
+    commitCount,
+    ...(pullRequestUrl === undefined ? {} : { pullRequestUrl }),
+    ...(compareUrl === undefined ? {} : { compareUrl }),
+    ...(error === undefined ? {} : { error: clip(error, MAX_ERROR) }),
+  };
+}
+
+function failed(error: string): Outcome {
+  return { status: "failed", error, summary: undefined };
+}
+
+function stoppedOutcome(running: RunningJob): Outcome | undefined {
+  switch (running.abortKind) {
+    case undefined:
+      return undefined;
+    case "cancel":
+      return { status: "cancelled", error: undefined, summary: undefined };
+    case "timeout":
+      return failed("Das Zeitlimit des Jobs wurde überschritten.");
+  }
+}
+
+function outcomeText(outcome: Outcome): string {
+  switch (outcome.status) {
+    case "succeeded":
+      return "Job erfolgreich abgeschlossen.";
+    case "cancelled":
+      return "Job abgebrochen.";
+    case "failed":
+      return outcome.error ?? "Job fehlgeschlagen.";
+  }
+}
+
+function claudeFailure(claude: ClaudeRun, maxTurns: number): string {
+  if (claude.final?.subtype === "error_max_turns") {
+    return `Das Rundenlimit von ${String(maxTurns)} Runden wurde erreicht.`;
+  }
+  if (claude.final?.isError === true) {
+    return `Claude meldete einen Fehler: ${claude.final.text ?? (claude.final.subtype === "" ? "unbekannt" : claude.final.subtype)}`;
+  }
+  return `Claude beendete sich mit Code ${String(claude.exitCode)}.${claude.stderrTail === "" ? "" : `\n${claude.stderrTail}`}`;
+}
+
+/** Kurzer Hinweis aus der Ausgabe eines fehlgeschlagenen Befehls. */
+function detail(result: ExecResult): string {
+  const text = result.stderr.trim() || result.stdout.trim();
+  return text === "" ? ` (Code ${String(result.exitCode)})` : `: ${clip(text, 500)}`;
+}
+
+function clip(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function quiet(promise: Promise<unknown>): Promise<void> {
+  return promise.then(
+    () => undefined,
+    () => undefined,
+  );
+}

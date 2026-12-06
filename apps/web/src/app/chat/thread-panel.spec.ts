@@ -1,7 +1,7 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
-import type { Job } from "@orca/protocol";
+import type { Job, JobDetail } from "@orca/protocol";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { ChatStore } from "./chat-store";
 import { ThreadPanel } from "./thread-panel";
@@ -15,6 +15,11 @@ const AGENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const TEAM_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const ME = "11111111-1111-4111-8111-111111111111";
 const PROJECT_URL = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}`;
+
+/** Das Detail (mit Change Set) zu einem Job, wie es der Server liefert. */
+function detailOf(job: Job): JobDetail {
+  return { ...job, repositories: [], summaryLength: null };
+}
 
 function jobWith(overrides: Partial<Job>): Job {
   return {
@@ -38,6 +43,7 @@ function jobWith(overrides: Partial<Job>): Job {
     queueReason: null,
     error: null,
     threadRootMessageId: ROOT_ID,
+    retryOfJobId: null,
     branch: "orca/job-142",
     createdAt: "2026-12-06T10:00:00.000Z",
     startedAt: null,
@@ -73,6 +79,10 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     store.jobs.set([job]);
     store.openThreadId.set(ROOT_ID);
     fixture.detectChanges();
+    // Die Ausgabe des Jobs lädt die Ansicht beim Öffnen; die Antwort ist hier leer.
+    for (const request of http.match((req) => req.url.endsWith("/output"))) {
+      request.flush({ entries: [], nextAfterSeq: null });
+    }
   }
 
   function query(selector: string): HTMLElement | null {
@@ -112,5 +122,61 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
       .flush({ message: "Nur der Ersteller, der Besitzer des Runners oder ein Admin kann diesen Job abbrechen." }, { status: 403, statusText: "Forbidden" });
     fixture.detectChanges();
     expect(query("[data-testid=cancel-error]")?.textContent).toContain("Nur der Ersteller");
+  });
+
+  it("zeigt «Erneut versuchen» nur für fehlgeschlagene und abgebrochene Jobs (FR-JOB-10)", () => {
+    show(jobWith({ status: "failed", error: "CLI beendet mit Code 1", hostName: "Mein Laptop" }));
+    expect(query("[data-testid=retry-job]")?.textContent).toContain("Erneut versuchen");
+    expect(query("[data-testid=job-error]")?.textContent).toContain("CLI beendet mit Code 1");
+    expect(query("[data-testid=cancel-job]")).toBeNull();
+  });
+
+  it("blendet «Erneut versuchen» bei laufenden und erfolgreichen Jobs aus", () => {
+    show(jobWith({ status: "running", hostName: "Mein Laptop" }));
+    expect(query("[data-testid=retry-job]")).toBeNull();
+  });
+
+  it("startet den erneuten Versuch über die API und öffnet den neuen Job", () => {
+    show(jobWith({ status: "cancelled", finishedAt: "2026-12-06T10:05:00.000Z" }));
+    query("[data-testid=retry-job]")?.click();
+    const newRoot = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    http.expectOne(`${PROJECT_URL}/jobs/${JOB_ID}/retry`).flush(
+      jobWith({ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", number: 143, status: "queued", threadRootMessageId: newRoot, branch: "orca/job-143", retryOfJobId: JOB_ID }),
+    );
+    fixture.detectChanges();
+    expect(store.openThreadId()).toBe(newRoot);
+    expect(store.jobs().map((job) => job.number)).toEqual([142, 143]);
+    // Der neue Thread lädt seine Nachrichten, sein Detail und seine Ausgabe.
+    for (const request of http.match(() => true)) {
+      if (request.request.url.endsWith("/output")) {
+        request.flush({ entries: [], nextAfterSeq: null });
+      } else if (request.request.url.endsWith("/messages")) {
+        request.flush({ messages: [], nextCursor: null });
+      } else {
+        request.flush(detailOf(jobWith({ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", number: 143, status: "queued", threadRootMessageId: newRoot, branch: "orca/job-143", retryOfJobId: JOB_ID })));
+      }
+    }
+  });
+
+  it("zeigt den Change Set des Jobs mit PR- und Vergleichslink und ohne Änderungen", () => {
+    show(jobWith({ status: "succeeded", finishedAt: "2026-12-06T10:05:00.000Z" }));
+    store.openJobDetail.set({
+      ...jobWith({ status: "succeeded", finishedAt: "2026-12-06T10:05:00.000Z" }),
+      repositories: [
+        { alias: "game-client", branch: "orca/job-142", pushed: true, commitCount: 2, pullRequestUrl: "https://github.com/o/game-client/pull/7", compareUrl: null, error: null },
+        { alias: "assets", branch: "orca/job-142", pushed: true, commitCount: 1, pullRequestUrl: null, compareUrl: "https://github.com/o/assets/compare/main...orca/job-142", error: "PR fehlgeschlagen" },
+        { alias: "docs", branch: "orca/job-142", pushed: false, commitCount: 0, pullRequestUrl: null, compareUrl: null, error: null },
+      ],
+      summaryLength: 10,
+    });
+    fixture.detectChanges();
+    const items = hostElement(fixture).querySelectorAll<HTMLElement>("[data-testid=change-set-item]");
+    expect(items).toHaveLength(3);
+    expect(items[0]?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/o/game-client/pull/7");
+    expect(items[0]?.textContent).toContain("2 Commits");
+    expect(items[1]?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/o/assets/compare/main...orca/job-142");
+    expect(items[1]?.querySelector("[data-testid=change-set-error]")?.textContent).toContain("PR fehlgeschlagen");
+    expect(items[2]?.textContent).toContain("keine Änderungen");
+    expect(items[2]?.querySelector("a")).toBeNull();
   });
 });

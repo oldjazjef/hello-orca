@@ -173,6 +173,9 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         const runner = await this.runners.get(event.runnerId).catch(() => undefined);
         return runner === undefined ? undefined : { type: "runnerUpdated", projectId: event.projectId, runner };
       }
+      case "jobOutput":
+        // Nur IDs: der Browser lädt die Blöcke ab seinem letzten `seq` über die REST-Schnittstelle nach.
+        return { type: "jobOutput", projectId: event.projectId, jobId: event.jobId, seq: event.seq };
     }
   }
 

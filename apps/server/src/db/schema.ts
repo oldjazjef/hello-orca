@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AuditAction, type AuditTarget, ChatMessageKind, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobStatus, type Mention, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AuditAction, type AuditTarget, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, type Mention, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -452,6 +452,15 @@ export const jobs = pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     startedAt: timestamptz("started_at"),
     finishedAt: timestamptz("finished_at"),
+    /** Zeitpunkt der letzten Zuweisung an einen Runner; Grundlage des Zeitlimits (FR-JOB-09). */
+    assignedAt: timestamptz("assigned_at"),
+    /** Zeit- und Rundenlimit zum Zeitpunkt der Erstellung (FR-JOB-09). */
+    timeoutMs: integer("timeout_ms").notNull().default(DEFAULT_JOB_LIMITS.timeoutMs),
+    maxTurns: integer("max_turns").notNull().default(DEFAULT_JOB_LIMITS.maxTurns),
+    /** Abschlussbericht der CLI (gekürzt), sofern der Host einen gemeldet hat. */
+    summary: text("summary"),
+    /** Bei einem erneuten Versuch (FR-JOB-10) der ursprüngliche Job. */
+    retryOfJobId: uuid("retry_of_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("jobs_project_number_unique").on(table.projectId, table.number),
@@ -462,3 +471,40 @@ export const jobs = pgTable(
 );
 
 export type JobRow = typeof jobs.$inferSelect;
+
+/** Live-Ausgabe eines Jobs in Blöcken (FR-JOB-06). `seq` ist je Job eindeutig; Duplikate nach einem Reconnect entfallen (FR-SRV-09). */
+export const jobOutput = pgTable(
+  "job_output",
+  {
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    chunks: jsonb("chunks").$type<JobOutputChunk[]>().notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ name: "job_output_job_seq_pk", columns: [table.jobId, table.seq] })],
+);
+
+export type JobOutputRow = typeof jobOutput.$inferSelect;
+
+/** Ergebnis je Repository eines Jobs: der Change Set (FR-MERGE-01/02, FR-AUD-01). */
+export const jobRepositories = pgTable(
+  "job_repositories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    alias: text("alias").notNull(),
+    branch: text("branch").notNull(),
+    pushed: boolean("pushed").notNull(),
+    commitCount: integer("commit_count").notNull().default(0),
+    pullRequestUrl: text("pull_request_url"),
+    compareUrl: text("compare_url"),
+    error: text("error"),
+  },
+  (table) => [uniqueIndex("job_repositories_job_alias_unique").on(table.jobId, table.alias)],
+);
+
+export type JobRepositoryRow = typeof jobRepositories.$inferSelect;

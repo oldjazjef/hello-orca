@@ -1,8 +1,13 @@
 import {
+  AssignJobMessage,
   EnrollHostRequest,
   HelloEnvelope,
   HOST_PROTOCOL_VERSION,
   HostToServerMessage,
+  JOB_OUTPUT_MAX_BYTES,
+  jobCommitTrailer,
+  JobOutputMessage,
+  JobResultMessage,
   parseWireMessage,
   RunnerPolicy,
   ServerToHostMessage,
@@ -52,6 +57,78 @@ describe("Host-Protokoll (Server -> Host)", () => {
     expect(ServerToHostMessage.parse({ type: "startRunner", runnerId, projectId: hostId, repositories }).type).toBe("startRunner");
     expect(ServerToHostMessage.parse({ type: "stopRunner", runnerId }).type).toBe("stopRunner");
     expect(ServerToHostMessage.safeParse({ type: "startRunner", runnerId, projectId: hostId, repositories: [{ ...repositories[0], alias: "../x" }] }).success).toBe(false);
+  });
+});
+
+const jobId = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
+
+describe("Job-Nachrichten (Protokoll Version 3)", () => {
+  it("nimmt jobOutput mit Chunks und seq an und lehnt seq 0 und unbekannte Chunk-Arten ab", () => {
+    const output = { type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hallo" }, { kind: "tool", text: "Read {}" }] };
+    expect(HostToServerMessage.parse(output).type).toBe("jobOutput");
+    expect(HostToServerMessage.safeParse({ ...output, seq: 0 }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ ...output, chunks: [{ kind: "shell", text: "x" }] }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ ...output, chunks: [] }).success).toBe(false);
+  });
+
+  it("begrenzt jobOutput auf 16 KB UTF-8 insgesamt (nicht nur Zeichen)", () => {
+    const fits = "a".repeat(JOB_OUTPUT_MAX_BYTES);
+    expect(JobOutputMessage.safeParse({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: fits }] }).success).toBe(true);
+    const tooMany = "ä".repeat(JOB_OUTPUT_MAX_BYTES / 2 + 1);
+    expect(JobOutputMessage.safeParse({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: tooMany }] }).success).toBe(false);
+    expect(
+      JobOutputMessage.safeParse({
+        type: "jobOutput",
+        jobId,
+        seq: 2,
+        chunks: [
+          { kind: "text", text: "a".repeat(10_000) },
+          { kind: "text", text: "b".repeat(10_000) },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("nimmt jobResult mit Repositories, PR- und Vergleichslinks an", () => {
+    const result = {
+      type: "jobResult",
+      jobId,
+      status: "succeeded",
+      summary: "Fertig.",
+      repositories: [
+        { alias: "app", branch: "orca/job-142", pushed: true, commitCount: 2, pullRequestUrl: "https://github.com/o/app/pull/7" },
+        { alias: "api", branch: "orca/job-142", pushed: true, commitCount: 1, compareUrl: "https://gitlab.com/o/api/-/merge_requests/new" },
+        { alias: "web", branch: "orca/job-142", pushed: false, commitCount: 0, error: "Push fehlgeschlagen" },
+      ],
+    };
+    expect(HostToServerMessage.parse(result).type).toBe("jobResult");
+    expect(JobResultMessage.parse(result).repositories).toHaveLength(3);
+    expect(HostToServerMessage.safeParse({ ...result, status: "running" }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ ...result, repositories: [{ alias: "app", branch: "b", pushed: true, commitCount: -1 }] }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ ...result, repositories: [{ alias: "app", branch: "b", pushed: true, commitCount: 0, compareUrl: "kein link" }] }).success).toBe(false);
+  });
+
+  it("hält jobStatus für running und waiting_for_input bereit und lässt jobResult dafür nicht zu", () => {
+    expect(HostToServerMessage.parse({ type: "jobStatus", jobId, status: "waiting_for_input" }).type).toBe("jobStatus");
+    expect(HostToServerMessage.safeParse({ type: "jobResult", jobId, status: "running", repositories: [] }).success).toBe(false);
+  });
+
+  it("verlangt in assignJob Limits und den Commit-Trailer", () => {
+    const assign = {
+      type: "assignJob",
+      jobId,
+      jobNumber: 142,
+      projectId: "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01",
+      runnerId: "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c",
+      branch: "orca/job-142",
+      repositories: [],
+      prompt: { team: "", agent: "", instruction: "Auftrag" },
+      limits: { timeoutMs: 60_000, maxTurns: 5 },
+      commitTrailer: jobCommitTrailer(142),
+    };
+    expect(AssignJobMessage.parse(assign).commitTrailer).toBe("Orca-Job: #142");
+    expect(AssignJobMessage.safeParse({ ...assign, limits: { timeoutMs: 1000, maxTurns: 5 } }).success).toBe(false);
+    expect(AssignJobMessage.safeParse({ ...assign, commitTrailer: undefined }).success).toBe(false);
   });
 });
 

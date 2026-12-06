@@ -8,6 +8,7 @@ import {
 import { type RawData, WebSocket, WebSocketServer } from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import { backoffDelay, connectUrl, DEFAULT_BACKOFF, FatalHostError, HostClient, type StatusUpdate } from "../src/client.js";
+import type { JobExecutor, JobSender } from "../src/job-executor.js";
 import { RunnerManager } from "../src/runner-manager.js";
 import { collectReports, FakeDocker, PROJECT, RUNNER_A, silentLogger } from "./fakes.js";
 
@@ -87,7 +88,7 @@ afterEach(() => {
   }
 });
 
-function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor: 2, jitter: 0 }) {
+function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor: 2, jitter: 0 }, jobs?: JobExecutor) {
   servers.push(server);
   const docker = new FakeDocker();
   const sink = collectReports();
@@ -116,6 +117,7 @@ function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor:
     onStatus: (update) => statuses.push(update),
     backoff,
     welcomeTimeoutMs: 500,
+    ...(jobs === undefined ? {} : { jobs }),
   });
   holder.client = client;
   const controller = new AbortController();
@@ -252,6 +254,8 @@ describe("HostClient", () => {
             branch: "orca/job-1",
             repositories: [],
             prompt: { team: "", agent: "", instruction: "hallo" },
+            limits: { timeoutMs: 60_000, maxTurns: 5 },
+            commitTrailer: "Orca-Job: #1",
           });
         }
       });
@@ -262,6 +266,55 @@ describe("HostClient", () => {
     expect(reports).toEqual([
       { type: "jobStatus", jobId, status: "running" },
       { type: "jobStatus", jobId, status: "failed", error: "Ausführung folgt in einem späteren Schritt" },
+    ]);
+  });
+
+  it("puffert Job-Nachrichten ohne Verbindung und liefert sie nach dem welcome in Reihenfolge nach (FR-SRV-09)", async () => {
+    const jobId = "7d2b9c2a-0b20-4e75-8b8f-3f4a5b6c7d8e";
+    const holder: { send?: JobSender } = {};
+    const jobs: JobExecutor = {
+      assign: (_job, sender) => {
+        holder.send = sender;
+        return Promise.resolve();
+      },
+      cancel: () => Promise.resolve(),
+    };
+    const server = await FakeServer.start((ws) => {
+      ws.on("message", (data: RawData) => {
+        if (parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "")?.type === "hello") {
+          // Kein welcome: der Host gilt als nicht verbunden, bis der Test es sendet.
+          send(ws, {
+            type: "assignJob",
+            jobId,
+            jobNumber: 1,
+            projectId: PROJECT,
+            runnerId: RUNNER_A,
+            branch: "orca/job-1",
+            repositories: [],
+            prompt: { team: "", agent: "", instruction: "hallo" },
+            limits: { timeoutMs: 60_000, maxTurns: 5 },
+            commitTrailer: "Orca-Job: #1",
+          });
+        }
+      });
+    });
+    setup(server, undefined, jobs);
+    await waitUntil(() => holder.send !== undefined);
+    holder.send?.({ type: "jobStatus", jobId, status: "running" });
+    holder.send?.({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hallo" }] });
+    holder.send?.({ type: "jobResult", jobId, status: "succeeded", repositories: [] });
+    expect(server.received.some((m) => m.type === "jobResult")).toBe(false);
+
+    const socket = server.connections[0];
+    if (socket === undefined) {
+      throw new Error("Keine Verbindung");
+    }
+    send(socket, welcome);
+    await waitUntil(() => server.received.some((m) => m.type === "jobResult"));
+    expect(server.received.filter((m) => m.type === "jobStatus" || m.type === "jobOutput" || m.type === "jobResult")).toEqual([
+      { type: "jobStatus", jobId, status: "running" },
+      { type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hallo" }] },
+      { type: "jobResult", jobId, status: "succeeded", repositories: [] },
     ]);
   });
 

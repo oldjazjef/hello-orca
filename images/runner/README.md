@@ -1,6 +1,8 @@
 # Runner-Image
 
-Container-Image, in dem die Agenten laufen. Basis ist `node:22-bookworm-slim` mit `git`, `git-lfs` und `openssh-client` sowie der **Claude Code CLI** (`@anthropic-ai/claude-code`, Version per `--build-arg CLAUDE_CODE_VERSION=…`, Standard `2.1.337`). Codex und der Orca-MCP-Server sind noch offen (TODOs im Dockerfile).
+Container-Image, in dem die Agenten laufen. Basis ist `node:22-bookworm-slim` mit `git`, `git-lfs`, `openssh-client` und der **GitHub-CLI** `gh` sowie der **Claude Code CLI** (`@anthropic-ai/claude-code`, Version per `--build-arg CLAUDE_CODE_VERSION=…`, Standard `2.1.337`). Codex und der Orca-MCP-Server sind noch offen (TODOs im Dockerfile).
+
+**`gh`** kommt aus dem offiziellen GitHub-apt-Repository (`cli.github.com/packages`, signiert mit dessen Schlüssel). Es installiert die jeweils aktuelle Version dieses Repositories; eine feste Version wäre `apt-get install gh=<version>` (Paketversion mit Debian-Suffix, z. B. `2.x.y-1`). Die Claude-CLI ist dagegen fest auf `2.1.337` gepinnt. `gh` ist nur für Pull Requests da: `gh pr create` läuft, wenn der Host `~/.config/gh` gemountet hat und das Remote auf GitHub liegt (siehe [apps/host](../../apps/host/README.md)).
 
 ```bash
 docker build -t orca-runner images/runner
@@ -12,8 +14,15 @@ Den Container startet nicht man selbst, sondern `orca-host` (siehe [apps/host](.
 
 `entrypoint.sh` ist bewusst ein kleines POSIX-`sh`-Skript (kein eigener TypeScript-Build für drei Schritte). Es braucht nur `node` für das Parsen von JSON:
 
-1. Kopiert die read-only unter `/orca/host-login` gemounteten Logins des Hosts (Claude, Git-Konfiguration, SSH-Schlüssel, `.git-credentials`) in ein beschreibbares `$HOME` und setzt die Rechte (`~/.ssh` 700, Schlüssel 600). Von `~/.claude` werden nur Zugangsdaten und Einstellungen übernommen, nicht der Verlauf.
+1. Kopiert die read-only unter `/orca/host-login` gemounteten Logins des Hosts (Claude, Git-Konfiguration, SSH-Schlüssel, `.git-credentials`, GitHub-CLI) in ein beschreibbares `$HOME` und setzt die Rechte (`~/.ssh` 700, Schlüssel 600, `~/.config/gh` 700 mit Dateien 600). Von `~/.claude` werden nur Zugangsdaten und Einstellungen übernommen, nicht der Verlauf.
 2. Liest `ORCA_REPOSITORIES` (JSON-Liste aus `{alias, url, defaultBranch}`), prüft jeden Eintrag (Alias `^[a-z0-9][a-z0-9-]{0,62}$`, URL und Branch nicht mit `-` beginnend) und klont nach `/project/<alias>`. Schlägt ein Klon fehl, endet der Container mit Fehlercode, und der Host meldet `failed` samt Log-Auszug.
-3. Legt `/tmp/orca-ready` an (Healthcheck: der Host meldet erst dann `running`) und wartet (`sleep infinity`) auf Jobs.
+3. Legt `/tmp/orca-ready` an (Healthcheck: der Host meldet erst dann `running`) und wartet (`sleep infinity`).
 
-Der Container läuft als Benutzer `runner`; der Host startet ihn zusätzlich mit seiner `uid:gid`, damit gemountete Dateien lesbar sind. Darum sind `/project` und `$HOME` für beliebige uids beschreibbar und `/etc/passwd` ergänzbar (ssh verlangt einen passwd-Eintrag). Das gilt nur innerhalb des Containers.
+Jobs laufen nicht über den Entrypoint: Der Host startet sie per `docker exec` (Benutzer des Containers, Argumentlisten ohne Shell). Dafür legt das Image `/work` an (beschreibbar für beliebige uids). Dort liegen die Worktrees der Jobs (`/work/job-<n>/<alias>`); die Klone unter `/project/<alias>` bleiben bestehen und liefern die Git-Historie.
+
+Der Container läuft als Benutzer `runner`; der Host startet ihn zusätzlich mit seiner `uid:gid`, damit gemountete Dateien lesbar sind. Darum sind `/project`, `/work` und `$HOME` für beliebige uids beschreibbar und `/etc/passwd` ergänzbar (ssh verlangt einen passwd-Eintrag). Das gilt nur innerhalb des Containers.
+
+## Prüfung
+
+- Das Dockerfile ist für `docker build -t orca-runner images/runner` gedacht; die apt-Quellen brauchen Netzzugang zu `deb.debian.org` und `cli.github.com`.
+- Die Startbefehle der CLI wurden gegen `@anthropic-ai/claude-code@2.1.337` geprüft: `--max-turns`, `--permission-mode acceptEdits` und `--output-format stream-json --verbose` werden akzeptiert. `--max-turns` steht nicht in `claude --help`, ist aber in dieser Version gültig.

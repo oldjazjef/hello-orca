@@ -9,10 +9,13 @@ import { z } from "zod";
  *
  * Version 2 (Schritt 4): `assignJob`/`cancelJob` (Server → Host) und `jobStatus` (Host → Server). Version-1-Hosts
  * werden mit `incompatible_version` und der Aufforderung zum Aktualisieren abgewiesen.
+ *
+ * Version 3 (Schritt 5): `assignJob` trägt `limits` und `commitTrailer`; neu sind `jobOutput` (Live-Ausgabe, mit `seq`
+ * je Job für die Deduplizierung nach einem Reconnect) und `jobResult` (Endergebnis mit den Repositories).
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 2;
+export const HOST_PROTOCOL_VERSION = 3;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -76,6 +79,13 @@ export type JobStatus = z.infer<typeof JobStatus>;
 export const HostJobStatus = z.enum(["running", "waiting_for_input", "succeeded", "failed", "cancelled"]);
 export type HostJobStatus = z.infer<typeof HostJobStatus>;
 
+/** Endstatus eines Jobs, wie ihn der Host im `jobResult` meldet (FR-JOB-07). */
+export const HostJobFinalStatus = z.enum(["succeeded", "failed", "cancelled"]);
+export type HostJobFinalStatus = z.infer<typeof HostJobFinalStatus>;
+
+/** Obergrenze für den Text einer `jobOutput`-Nachricht (UTF-8-Bytes, alle Chunks zusammen). */
+export const JOB_OUTPUT_MAX_BYTES = 16 * 1024;
+
 export const RepositorySpec = z.object({
   alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
   url: z.string().min(1).max(500),
@@ -127,7 +137,69 @@ export const JobStatusMessage = z.object({
 });
 export type JobStatusMessage = z.infer<typeof JobStatusMessage>;
 
-export const HostToServerMessage = z.discriminatedUnion("type", [HelloMessage, HeartbeatMessage, RunnerStatusMessage, JobStatusMessage]);
+/** Art eines Ausgabe-Chunks: Text der CLI, Werkzeugaufruf, Statusmeldung oder Fehler (FR-JOB-06). */
+export const JobOutputKind = z.enum(["text", "tool", "status", "error"]);
+export type JobOutputKind = z.infer<typeof JobOutputKind>;
+
+export const JobOutputChunk = z.object({
+  kind: JobOutputKind,
+  text: z.string().max(JOB_OUTPUT_MAX_BYTES),
+});
+export type JobOutputChunk = z.infer<typeof JobOutputChunk>;
+
+/**
+ * Live-Ausgabe eines Jobs, gebündelt (etwa alle 500 ms oder 16 KB). `seq` zählt pro Job ab 1 und steigt ohne Lücke;
+ * der Server verwirft nach einem Reconnect bereits gesehene Sequenznummern (FR-SRV-09).
+ */
+export const JobOutputMessage = z
+  .object({
+    type: z.literal("jobOutput"),
+    jobId: z.uuid(),
+    seq: z.number().int().min(1),
+    chunks: z.array(JobOutputChunk).min(1).max(256),
+  })
+  .refine((message) => message.chunks.reduce((sum, chunk) => sum + new TextEncoder().encode(chunk.text).byteLength, 0) <= JOB_OUTPUT_MAX_BYTES, {
+    error: "Eine jobOutput-Nachricht darf höchstens 16 KB Text enthalten.",
+  });
+export type JobOutputMessage = z.infer<typeof JobOutputMessage>;
+
+/** Ergebnis eines Repositories im Job: Commits, Push und Pull Request bzw. Vergleichslink (FR-MERGE-01). */
+export const JobResultRepository = z.object({
+  alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+  branch: z.string().min(1).max(200),
+  pushed: z.boolean(),
+  /** Anzahl Commits des Jobs vor `origin/<default>`; 0 bedeutet: keine Änderungen, also kein PR. */
+  commitCount: z.number().int().min(0),
+  pullRequestUrl: z.url().max(500).optional(),
+  compareUrl: z.url().max(500).optional(),
+  error: z.string().max(2000).optional(),
+});
+export type JobResultRepository = z.infer<typeof JobResultRepository>;
+
+/** Endergebnis eines Jobs; wird genau einmal pro Job gesendet, nach dem letzten `jobOutput`. */
+export const JobResultMessage = z.object({
+  type: z.literal("jobResult"),
+  jobId: z.uuid(),
+  status: HostJobFinalStatus,
+  /** Bei `failed` der Grund (deutsch, für Menschen). */
+  error: z.string().max(2000).optional(),
+  /** Abschlussbericht der CLI, gekürzt. */
+  summary: z.string().max(8000).optional(),
+  repositories: z.array(JobResultRepository).max(100),
+});
+export type JobResultMessage = z.infer<typeof JobResultMessage>;
+
+/** Nachrichten zu einem Job, die der Host zwischenspeichert und nach einem Reconnect nachliefert. */
+export type JobReportMessage = JobStatusMessage | JobOutputMessage | JobResultMessage;
+
+export const HostToServerMessage = z.discriminatedUnion("type", [
+  HelloMessage,
+  HeartbeatMessage,
+  RunnerStatusMessage,
+  JobStatusMessage,
+  JobOutputMessage,
+  JobResultMessage,
+]);
 export type HostToServerMessage = z.infer<typeof HostToServerMessage>;
 
 // ---------------------------------------------------------------- Server → Host
@@ -186,6 +258,13 @@ export const JobPrompt = z.object({
 });
 export type JobPrompt = z.infer<typeof JobPrompt>;
 
+/** Zeit- und Rundenlimit eines Jobs (FR-JOB-09). */
+export const JobLimits = z.object({
+  timeoutMs: z.number().int().min(60_000).max(24 * 60 * 60 * 1000),
+  maxTurns: z.number().int().min(1).max(1000),
+});
+export type JobLimits = z.infer<typeof JobLimits>;
+
 /** Der Server hat den Job diesem Runner zugewiesen (FR-JOB-03). Wird nach einem Reconnect erneut gesendet, bis der Host `running` meldet. */
 export const AssignJobMessage = z.object({
   type: z.literal("assignJob"),
@@ -197,6 +276,9 @@ export const AssignJobMessage = z.object({
   branch: z.string().min(1).max(200),
   repositories: z.array(RepositorySpec).max(100),
   prompt: JobPrompt,
+  limits: JobLimits,
+  /** Zeile, die jeder Commit des Jobs als Trailer trägt, z. B. `Orca-Job: #142` (FR-AUD-02). */
+  commitTrailer: z.string().min(1).max(200),
 });
 export type AssignJobMessage = z.infer<typeof AssignJobMessage>;
 

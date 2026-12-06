@@ -20,6 +20,9 @@ describe("parseConfig", () => {
       hostOfflineTimeoutMs: 45_000,
       hostSweepIntervalMs: 5_000,
       runnerMaxConcurrentJobs: 1,
+      jobLimits: { timeoutMs: 3_600_000, maxTurns: 100 },
+      jobWatchdogGraceMs: 60_000,
+      jobWatchdogIntervalMs: 5_000,
     });
   });
 

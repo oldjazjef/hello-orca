@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, viewChild } from "@angular/core";
-import { type Job, isActiveJobStatus } from "@orca/protocol";
+import { type Job, type JobRepository, isActiveJobStatus } from "@orca/protocol";
+import { ChangeSetView } from "./change-set";
 import { ChatComposer } from "./chat-composer";
 import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
-import { JOB_STATUS_LABELS } from "./job-labels";
+import { canRetryJob, JOB_STATUS_LABELS } from "./job-labels";
+import { JobOutputView } from "./job-output-view";
 
 /**
  * Thread eines Jobs (FR-CHAT-04): Auftrag mit Status, Warteschlangengrund, Branch, Agent, Host und Besitzer
@@ -12,7 +14,7 @@ import { JOB_STATUS_LABELS } from "./job-labels";
  */
 @Component({
   selector: "orca-thread-panel",
-  imports: [ChatMessageItem, ChatComposer],
+  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="thread" aria-labelledby="thread-heading" data-testid="thread-panel">
@@ -34,7 +36,7 @@ import { JOB_STATUS_LABELS } from "./job-labels";
           <dt>Branch</dt>
           <dd><code>{{ job.branch }}</code></dd>
           <dt>Repositories</dt>
-          <dd>{{ repositories(job) }}</dd>
+          <dd>{{ repositoryAliases(job) }}</dd>
           <dt>Host</dt>
           <dd data-testid="job-host">{{ job.hostName ?? "Noch kein Host zugewiesen" }}</dd>
           <dt>Runner-Besitzer</dt>
@@ -47,6 +49,15 @@ import { JOB_STATUS_LABELS } from "./job-labels";
         @if (active(job)) {
           <button type="button" (click)="store.cancelJob(job)" data-testid="cancel-job">Abbrechen</button>
         }
+        @if (retryable(job)) {
+          <button type="button" (click)="store.retryJob(job)" data-testid="retry-job">Erneut versuchen</button>
+        }
+        <orca-change-set [repositories]="changeSet()" />
+        <orca-job-output
+          [workspaceId]="store.projectScope.workspaceId"
+          [projectId]="store.projectScope.projectId"
+          [jobId]="job.id"
+        />
         @if (store.jobActionError(); as message) {
           <p class="field-error" role="alert" data-testid="cancel-error">{{ message }}</p>
         }
@@ -118,6 +129,15 @@ export class ThreadPanel {
   private readonly composer = viewChild.required(ChatComposer);
 
   protected readonly job = computed<Job | undefined>(() => this.store.openJob());
+  /** Der Change Set gehört nur dann zum offenen Job, wenn das geladene Detail zu ihm passt. */
+  protected readonly changeSet = computed<readonly JobRepository[]>(() => {
+    const detail = this.store.openJobDetail();
+    const job = this.job();
+    if (job === undefined || detail?.id !== job.id) {
+      return [];
+    }
+    return detail.repositories;
+  });
   protected readonly heading = computed(() => {
     const job = this.job();
     return job === undefined ? "Thread" : `Auftrag #${String(job.number)}`;
@@ -127,8 +147,13 @@ export class ThreadPanel {
     return JOB_STATUS_LABELS[job.status];
   }
 
-  protected repositories(job: Job): string {
+  protected repositoryAliases(job: Job): string {
     return job.repositoryAliases.length === 0 ? "–" : job.repositoryAliases.join(", ");
+  }
+
+  /** Erneut versuchen nur für fehlgeschlagene und abgebrochene Jobs (FR-JOB-10). */
+  protected retryable(job: Job): boolean {
+    return canRetryJob(job);
   }
 
   /** Abbrechen ist nur für laufende Jobs sinnvoll; ob der Benutzer es darf, entscheidet der Server. */

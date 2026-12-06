@@ -33,6 +33,10 @@ Die Variablen werden einmalig beim Start mit Zod validiert (`src/config/env.ts`)
 | `ORCA_HOST_HEARTBEAT_INTERVAL_MS` | nein | `15000` | Heartbeat-Intervall, das der Server den Hosts im `welcome` mitteilt (mindestens 50) |
 | `ORCA_HOST_OFFLINE_TIMEOUT_MS` | nein | `45000` | ohne Heartbeat in dieser Zeit gilt ein Host als offline, seine Runner als gestoppt (mindestens 50) |
 | `ORCA_HOST_SWEEP_INTERVAL_MS` | nein | `5000` | Intervall der Offline-Prüfung (mindestens 50) |
+| `ORCA_JOB_TIMEOUT_MS` | nein | `3600000` | Zeitlimit je Job, wird beim Anlegen des Jobs übernommen (60000 bis 86400000) |
+| `ORCA_JOB_MAX_TURNS` | nein | `100` | Rundenlimit je Job, wird im `assignJob` an den Host gesendet (1 bis 1000) |
+| `ORCA_JOB_WATCHDOG_GRACE_MS` | nein | `60000` | Nachfrist nach dem Zeitlimit, bevor ein Job ohne Ergebnis als fehlgeschlagen gilt (mindestens 0) |
+| `ORCA_JOB_WATCHDOG_INTERVAL_MS` | nein | `5000` | Intervall der Zeitlimit-Prüfung (mindestens 50) |
 
 ## Skripte
 
@@ -146,12 +150,26 @@ Der Host verbindet sich **ausgehend** per WebSocket (FR-SRV-08). Der Endpunkt h�
 | Server → Host | `heartbeatAck`, `settings` | Bestätigung bzw. geänderte Einstellungen |
 | Server → Host | `startRunner` | `runnerId`, `projectId`, `repositories[{alias, url, defaultBranch}]` |
 | Server → Host | `stopRunner` | `runnerId` |
+| Server → Host | `assignJob` | `jobId`, `jobNumber`, `projectId`, `runnerId`, `branch` (`orca/job-<nummer>`), `repositories[]`, `prompt{team, agent, instruction}`, `limits{timeoutMs, maxTurns}`, `commitTrailer` (`Orca-Job: #<nummer>`) |
+| Server → Host | `cancelJob` | `jobId`, `runnerId` |
+| Host → Server | `jobStatus` | `jobId`, `status` (`running`, `waiting_for_input`, …), `error?` |
+| Host → Server | `jobOutput` | `jobId`, `seq` (je Job ab 1, ohne Lücke), `chunks[{kind: text, tool, status, error; text}]` (höchstens 16 KB) |
+| Host → Server | `jobResult` | `jobId`, `status` (`succeeded`, `failed`, `cancelled`), `error?`, `summary?`, `repositories[{alias, branch, pushed, commitCount, pullRequestUrl?, compareUrl?, error?}]` |
 
-- **Version (FR-SRV-13):** Vor allem anderen wird `protocolVersion` geprüft (`HOST_PROTOCOL_VERSION`, aktuell 1); bei Abweichung kommt `reject` mit klarer Begründung, bevor die übrigen Felder geparst werden.
+- **Version (FR-SRV-13):** Vor allem anderen wird `protocolVersion` geprüft (`HOST_PROTOCOL_VERSION`, aktuell 3); bei Abweichung kommt `reject` mit klarer Begründung, bevor die übrigen Felder geparst werden.
 - **Authentifizierung:** `hostId` plus Token im `hello`; der SHA-256 des Tokens wird zeitkonstant mit `hosts.token_hash` verglichen. Unbekannt oder falsch `unauthorized`, widerrufen `revoked`. Eine neue Verbindung desselben Hosts ersetzt die alte (4409).
-- **Heartbeat und Offline (FR-RUN-06):** Der Host sendet alle 15 s `heartbeat`, der Server aktualisiert `hosts.last_seen_at` und antwortet mit `heartbeatAck`. Eine periodische Prüfung setzt Hosts ohne Heartbeat seit 45 s auf `offline` und ihre aktiven Runner auf `stopped`; ein späterer Heartbeat macht den Host wieder `online`. Alle Werte sind über die `ORCA_HOST_*`-Variablen einstellbar. Das Neu-Einplanen laufender Jobs kommt mit den Jobs.
+- **Heartbeat und Offline (FR-RUN-06):** Der Host sendet alle 15 s `heartbeat`, der Server aktualisiert `hosts.last_seen_at` und antwortet mit `heartbeatAck`. Eine periodische Prüfung setzt Hosts ohne Heartbeat seit 45 s auf `offline` und ihre aktiven Runner auf `stopped`; ein späterer Heartbeat macht den Host wieder `online`. Alle Werte sind über die `ORCA_HOST_*`-Variablen einstellbar. Laufende Jobs dieser Runner gehen zurück in die Queue (FR-RUN-06).
 - **Abgleich nach `hello`:** Runner, die der Server als `starting` kennt, der Host aber nicht, bekommen `startRunner` erneut; als `running` bekannte, aber fehlende gelten als `stopped`; Container, die der Server nicht (mehr) als aktiv kennt, bekommen `stopRunner`.
 - **HA-Hinweis (FR-SRV-04b):** Die Datenbank ist die Quelle der Wahrheit für Status, Heartbeats und Runner. Die offenen Sockets liegen nur als Transport-Handle in `HostConnections` im Arbeitsspeicher. Mit mehreren Replikas müsste `HostConnections.send` über Postgres LISTEN/NOTIFY an die Replika weiterreichen, die den Socket hält (derzeit nicht umgesetzt); die Offline-Prüfung ist rein datenbankbasiert und idempotent.
+
+## Jobs, Ausgabe und Change Set
+
+- **Ausgabe (FR-JOB-06, FR-SRV-09):** Jeder `jobOutput` wird als Zeile in `job_output` gespeichert (Primärschlüssel `(job_id, seq)`). Ein bereits bekannter `seq` (Wiederholung nach einem Reconnect des Hosts) wird verworfen und nicht erneut gemeldet. Neue Blöcke gehen als Pub/Sub-Ereignis `jobOutput {projectId, jobId, seq}` an die Replikas; die Browser laden die Blöcke ab ihrem letzten `seq` über `GET .../jobs/:jobId/output?afterSeq=&limit=` nach. Die Antwort nennt `nextAfterSeq` (`null` am Ende). Einzelne Blöcke landen **nicht** im Chat.
+- **Ergebnis (FR-JOB-07, FR-MERGE-01/02):** Das `jobResult` setzt Status, `finished_at`, `error` und die Zusammenfassung (`jobs.summary`) und legt je Repository eine Zeile in `job_repositories` an (Change Set). Im Thread stehen eine Agent-Nachricht (Zusammenfassung, ersatzweise der letzte Textblock der Ausgabe) und eine `job_status`-Nachricht mit je Repository «PR: …», «Vergleich: …», «keine Änderungen» oder dem Fehler. Ergebnisse zu abgebrochenen oder bereits abgeschlossenen Jobs bleiben wirkungslos. Danach wird neu eingeplant, weil der Runner frei ist.
+- **Nutzungslimit (FR-RUN-09):** Meldet ein fehlgeschlagener Job ein «Nutzungslimit», erscheint eine Systemnachricht im Hauptkanal: die Capability ist vorübergehend nicht verfügbar. Die Capability wird dabei nicht automatisch gesperrt; ein Eingriff ins Scheduling fehlt noch.
+- **Zeitlimit (FR-JOB-09):** Jeder Job übernimmt Zeit- und Rundenlimit bei der Erstellung (Snapshot in `jobs.timeout_ms`, `jobs.max_turns`) und sendet sie im `assignJob`. Der Watchdog (`JobWatchdog`) prüft periodisch Jobs in `assigned` oder `running`: Ist seit `assigned_at` mehr als Zeitlimit plus Nachfrist vergangen und liegt kein Ergebnis vor, wird der Job `failed` und der Host bekommt `cancelJob`.
+- **Erneuter Versuch (FR-JOB-10):** `POST .../jobs/:jobId/retry` ist für `failed` und `cancelled` erlaubt und liefert `201` mit dem neuen Job. Der neue Job übernimmt Agent, Auftrag, Repositories und Limits, bekommt eine neue Nummer und den Branch `orca/job-<nummer>`, verweist über `retry_of_job_id` auf den Ursprung und erhält einen eigenen Thread. Die Thread-Wurzel ist je Job eindeutig: Im alten Thread steht «Neuer Versuch: #<nummer>», die neue Wurzel ist eine Systemnachricht im Hauptkanal. Berechtigt sind wie beim Abbrechen der Ersteller, der Besitzer des Runners und Admins; sonst `403`, laufende Jobs `409`.
+- **Detail:** `GET .../jobs/:jobId` liefert `repositories` (Change Set) und `summaryLength`.
 
 ### CSRF-Schutz
 
