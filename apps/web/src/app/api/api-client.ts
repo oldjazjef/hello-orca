@@ -3,6 +3,8 @@ import { inject, Injectable } from "@angular/core";
 import {
   AcceptInvitationResponse,
   type AddRepositoryRequestInput,
+  ChatMessage,
+  ChatMessageListResponse,
   type CreateInvitationRequestInput,
   CreateInvitationResponse,
   CreateRegistrationTokenResponse,
@@ -10,22 +12,33 @@ import {
   HealthResponse,
   Host,
   HostListResponse,
+  type InstantiateTemplateRequest,
   Invitation,
   InvitationListResponse,
   InvitationPreview,
   type InvitationRegistrationInput,
+  Job,
+  JobListResponse,
+  type ListMessagesQuery,
   type LoginRequest,
   LogoutResponse,
+  MentionCandidateListResponse,
   OkResponse,
+  type PostMessageRequestInput,
   Project,
   ProjectDetail,
   ProjectListResponse,
+  ProjectTeam,
+  ProjectTeamListResponse,
   Repository,
   Runner,
   RunnerListResponse,
   type RunnerPolicy,
   type SetupRequestInput,
   SetupStatus,
+  type TeamInputInput,
+  TeamTemplate,
+  TeamTemplateListResponse,
   type UpdateHostRequest,
   UserProfile,
   WorkspaceDetail,
@@ -204,5 +217,111 @@ export class ApiClient {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}/stop`, {})
       .pipe(map((body) => Runner.parse(body)));
+  }
+  // ---------------------------------------------------------------- Team-Vorlagen (FR-TEAM-01/02)
+
+  listTeamTemplates(workspaceId: string): Observable<TeamTemplateListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/team-templates`)
+      .pipe(map((body) => TeamTemplateListResponse.parse(body)));
+  }
+
+  createTeamTemplate(workspaceId: string, team: TeamInputInput): Observable<TeamTemplate> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/team-templates`, team)
+      .pipe(map((body) => TeamTemplate.parse(body)));
+  }
+
+  updateTeamTemplate(workspaceId: string, templateId: string, team: TeamInputInput): Observable<TeamTemplate> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/team-templates/${templateId}`, team)
+      .pipe(map((body) => TeamTemplate.parse(body)));
+  }
+
+  deleteTeamTemplate(workspaceId: string, templateId: string): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`/api/workspaces/${workspaceId}/team-templates/${templateId}`, { body: {} })
+      .pipe(map((body) => OkResponse.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Teams im Projekt (FR-TEAM-03/04)
+
+  listProjectTeams(workspaceId: string, projectId: string): Observable<ProjectTeamListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/teams`)
+      .pipe(map((body) => ProjectTeamListResponse.parse(body)));
+  }
+
+  /** Kopiert eine Vorlage ins Projekt (FR-TEAM-03). */
+  instantiateTeamTemplate(workspaceId: string, projectId: string, request: InstantiateTemplateRequest): Observable<ProjectTeam> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/teams`, request)
+      .pipe(map((body) => ProjectTeam.parse(body)));
+  }
+
+  /** Passt ein Projekt-Team inkl. Agents an (projektspezifisch, FR-TEAM-03). */
+  updateProjectTeam(workspaceId: string, projectId: string, teamId: string, team: TeamInputInput): Observable<ProjectTeam> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/teams/${teamId}`, team)
+      .pipe(map((body) => ProjectTeam.parse(body)));
+  }
+
+  deleteProjectTeam(workspaceId: string, projectId: string, teamId: string): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/teams/${teamId}`, { body: {} })
+      .pipe(map((body) => OkResponse.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Chat (FR-CHAT-01..04)
+
+  /** Nachrichten des Hauptkanals (ohne `threadId`) oder eines Job-Threads. `before` ist der `nextCursor` der vorigen Antwort. */
+  listMessages(workspaceId: string, projectId: string, query: Partial<ListMessagesQuery> = {}): Observable<ChatMessageListResponse> {
+    const params: Record<string, string> = {};
+    if (query.threadId !== undefined) {
+      params["threadId"] = query.threadId;
+    }
+    if (query.before !== undefined) {
+      params["before"] = query.before;
+    }
+    if (query.limit !== undefined) {
+      params["limit"] = String(query.limit);
+    }
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { params })
+      .pipe(map((body) => ChatMessageListResponse.parse(body)));
+  }
+
+  postMessage(workspaceId: string, projectId: string, request: PostMessageRequestInput): Observable<ChatMessage> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/messages`, request)
+      .pipe(map((body) => ChatMessage.parse(body)));
+  }
+
+  /** Vorschläge für @mentions: Mitglieder, Teams und Agents des Projekts (FR-TEAM-05). */
+  listMentionCandidates(workspaceId: string, projectId: string): Observable<MentionCandidateListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/mention-candidates`)
+      .pipe(map((body) => MentionCandidateListResponse.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Jobs (FR-JOB-01..11)
+
+  listJobs(workspaceId: string, projectId: string): Observable<JobListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs`)
+      .pipe(map((body) => JobListResponse.parse(body)));
+  }
+
+  getJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}`)
+      .pipe(map((body) => Job.parse(body)));
+  }
+
+  /** Abbrechen (FR-JOB-08). Berechtigungen prüft der Server; 403 kommt mit deutscher Meldung. */
+  cancelJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/cancel`, {})
+      .pipe(map((body) => Job.parse(body)));
   }
 }

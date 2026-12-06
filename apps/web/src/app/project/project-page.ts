@@ -7,7 +7,9 @@ import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { visibleError, zodValidator } from "../auth/zod-validator";
+import { ProjectChat } from "../chat/project-chat";
 import { RunnerSection } from "../host/runner-section";
+import { ProjectTeamsSection } from "../teams/project-teams-section";
 
 type PageState =
   | { readonly kind: "loading" }
@@ -17,7 +19,7 @@ type PageState =
 /** Projekt mit seinen Repositories (FR-REPO-01/02). Der Alias wird im Runner als Ordnername verwendet. */
 @Component({
   selector: "orca-project-page",
-  imports: [ReactiveFormsModule, RouterLink, RunnerSection],
+  imports: [ReactiveFormsModule, RouterLink, ProjectChat, RunnerSection, ProjectTeamsSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let current = state();
@@ -36,7 +38,11 @@ type PageState =
           <p>{{ current.project.description }}</p>
         }
 
+        <orca-project-chat [workspaceId]="current.workspaceId" [projectId]="current.project.id" />
+
         <orca-runner-section [workspaceId]="current.workspaceId" [projectId]="current.project.id" />
+
+        <orca-project-teams [workspaceId]="current.workspaceId" [projectId]="current.project.id" />
 
         <h2>Repositories</h2>
         @if (actionError(); as message) {

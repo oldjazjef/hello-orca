@@ -7,6 +7,7 @@ import { catchError, filter, forkJoin, map, type Observable, of, switchMap, tap 
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { visibleError, zodValidator } from "../auth/zod-validator";
+import { TeamTemplatesSection } from "../teams/team-templates-section";
 import { ROLE_LABELS } from "./role-labels";
 
 type PageState =
@@ -17,7 +18,7 @@ type PageState =
 /** Ein Workspace: Projektliste und Formular für neue Projekte (FR-PRJ-01). */
 @Component({
   selector: "orca-workspace-page",
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, TeamTemplatesSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let current = state();
@@ -70,6 +71,10 @@ type PageState =
           }
           <button type="submit" [disabled]="creating()">Projekt erstellen</button>
         </form>
+
+        @if (current.workspace.role !== "member") {
+          <orca-team-templates [workspaceId]="current.workspace.id" />
+        }
       }
     }
   `,

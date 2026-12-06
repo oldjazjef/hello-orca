@@ -237,6 +237,34 @@ describe("HostClient", () => {
     expect(manager.activeCount()).toBe(0);
   });
 
+  it("nimmt assignJob an und meldet running, dann failed mit dem Platzhalter-Grund (JobExecutorStub)", async () => {
+    const jobId = "7d2b9c2a-0b20-4e75-8b8f-3f4a5b6c7d8e";
+    const server = await FakeServer.start((ws) => {
+      ws.on("message", (data: RawData) => {
+        if (parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "")?.type === "hello") {
+          send(ws, welcome);
+          send(ws, {
+            type: "assignJob",
+            jobId,
+            jobNumber: 1,
+            projectId: PROJECT,
+            runnerId: RUNNER_A,
+            branch: "orca/job-1",
+            repositories: [],
+            prompt: { team: "", agent: "", instruction: "hallo" },
+          });
+        }
+      });
+    });
+    setup(server);
+    await waitUntil(() => server.received.filter((m) => m.type === "jobStatus").length === 2);
+    const reports = server.received.filter((m) => m.type === "jobStatus");
+    expect(reports).toEqual([
+      { type: "jobStatus", jobId, status: "running" },
+      { type: "jobStatus", jobId, status: "failed", error: "Ausführung folgt in einem späteren Schritt" },
+    ]);
+  });
+
   it("beendet sich bei einem endgültigen reject (falsches Token) und versucht nicht erneut", async () => {
     const server = await FakeServer.start((ws) => {
       ws.on("message", () => {

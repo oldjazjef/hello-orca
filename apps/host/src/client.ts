@@ -11,6 +11,7 @@ import {
 } from "@orca/protocol";
 import { WebSocket } from "ws";
 import { errorText } from "./errors.js";
+import { type JobExecutor, JobExecutorStub } from "./job-executor.js";
 import type { Logger, RunnerManager } from "./runner-manager.js";
 
 export type ConnectionState = "connecting" | "connected" | "disconnected" | "stopped";
@@ -51,6 +52,8 @@ export interface HostClientOptions {
   readonly backoff?: BackoffOptions;
   /** Wie lange auf `welcome` gewartet wird. */
   readonly welcomeTimeoutMs?: number;
+  /** Ausführung der Jobs; Standard ist der Platzhalter `JobExecutorStub`. */
+  readonly jobs?: JobExecutor;
 }
 
 /** `reject`-Gründe, bei denen ein erneuter Verbindungsversuch nichts ändert; der Daemon endet mit einer Meldung. */
@@ -79,15 +82,17 @@ export function connectUrl(serverUrl: string): string {
 /**
  * Hält die ausgehende Verbindung zum Server (FR-SRV-08/09): verbindet, authentifiziert per `hello`, sendet Heartbeats,
  * reicht `startRunner`/`stopRunner` an den `RunnerManager` und verbindet bei Abbruch mit exponentiellem Backoff neu.
- * Jede empfangene Nachricht wird mit `ServerToHostMessage` geparst.
+ * Reicht `assignJob`/`cancelJob` an den `JobExecutor` weiter. Jede empfangene Nachricht wird mit `ServerToHostMessage` geparst.
  */
 export class HostClient {
   private socket: WebSocket | undefined;
   private connected = false;
   private readonly backoff: BackoffOptions;
+  private readonly jobs: JobExecutor;
 
   constructor(private readonly options: HostClientOptions) {
     this.backoff = options.backoff ?? DEFAULT_BACKOFF;
+    this.jobs = options.jobs ?? new JobExecutorStub();
   }
 
   /** Läuft bis `signal` abbricht oder die Verbindung endgültig abgewiesen wird (dann `FatalHostError`). */
@@ -197,6 +202,18 @@ export class HostClient {
             break;
           case "stopRunner":
             queue = queue.then(() => this.options.manager.handleStop(message.runnerId)).catch(this.logFailure("stopRunner"));
+            break;
+          case "assignJob":
+            queue = queue
+              .then(() =>
+                this.jobs.assign(message, (update) => {
+                  this.send({ type: "jobStatus", ...update });
+                }),
+              )
+              .catch(this.logFailure("assignJob"));
+            break;
+          case "cancelJob":
+            queue = queue.then(() => this.jobs.cancel(message)).catch(this.logFailure("cancelJob"));
             break;
         }
       });

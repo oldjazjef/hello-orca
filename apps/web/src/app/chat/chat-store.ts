@@ -1,0 +1,249 @@
+import { DestroyRef, computed, inject, Injectable, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import type { ChatMessage, Job, MentionCandidate } from "@orca/protocol";
+import { filter } from "rxjs";
+import { ApiClient } from "../api/api-client";
+import { apiErrorMessage } from "../api/error-message";
+import { ProjectStream } from "../realtime/project-stream";
+
+/**
+ * Zustand des Projekt-Chats: Hauptkanal, geöffneter Job-Thread, Jobs und @mention-Vorschläge. Wird pro Chat-Ansicht
+ * bereitgestellt (nicht global). Live-Updates kommen über den `ProjectStream` (`messageCreated`, `jobUpdated`).
+ */
+@Injectable()
+export class ChatStore {
+  private readonly api = inject(ApiClient);
+  private readonly stream = inject(ProjectStream);
+  private readonly destroyRef = inject(DestroyRef);
+  private workspaceId = "";
+  private projectId = "";
+
+  readonly messages = signal<readonly ChatMessage[]>([]);
+  readonly nextCursor = signal<string | null>(null);
+  readonly loadingOlder = signal(false);
+  readonly loadError = signal<string | null>(null);
+  readonly posting = signal(false);
+  readonly postError = signal<string | null>(null);
+  readonly candidates = signal<readonly MentionCandidate[]>([]);
+  readonly jobs = signal<readonly Job[]>([]);
+  readonly jobActionError = signal<string | null>(null);
+
+  /** Thread-Wurzel (die auslösende Nachricht eines Jobs), deren Thread gerade offen ist. */
+  readonly openThreadId = signal<string | null>(null);
+  readonly threadMessages = signal<readonly ChatMessage[]>([]);
+  readonly threadError = signal<string | null>(null);
+
+  /** Jobs nach ID; für Chips im Chat. */
+  readonly jobById = computed(() => new Map(this.jobs().map((job): [string, Job] => [job.id, job])));
+
+  /** Der Job, dessen Thread gerade offen ist (`undefined`, wenn der Thread zu keinem Job gehört). */
+  readonly openJob = computed(() => {
+    const threadId = this.openThreadId();
+    return threadId === null ? undefined : this.jobs().find((job) => job.threadRootMessageId === threadId);
+  });
+
+  /** Lädt Nachrichten, Jobs und Vorschläge und beobachtet das Projekt. Einmal pro Ansicht aufrufen. */
+  start(workspaceId: string, projectId: string): void {
+    this.workspaceId = workspaceId;
+    this.projectId = projectId;
+    const release = this.stream.follow(projectId);
+    this.destroyRef.onDestroy(release);
+    this.stream.events
+      .pipe(
+        filter((event) => event.projectId === projectId),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((event) => {
+        switch (event.type) {
+          case "messageCreated":
+            this.onMessageCreated(event.message);
+            break;
+          case "jobUpdated":
+            this.upsertJob(event.job);
+            break;
+          case "runnerUpdated":
+            // Runner-Ereignisse gehören zum Runner-Abschnitt auf der Projektseite.
+            break;
+        }
+      });
+    this.loadMain();
+    this.loadJobs();
+    this.refreshCandidates();
+  }
+
+  /** Vorschläge neu laden, z. B. wenn der Composer den Fokus bekommt (Teams und Agents können sich geändert haben). */
+  refreshCandidates(): void {
+    this.api
+      .listMentionCandidates(this.workspaceId, this.projectId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.candidates.set(response.candidates);
+        },
+        error: () => {
+          // Ohne Vorschläge funktioniert das Schreiben weiterhin; die @mention wird dann von Hand getippt.
+        },
+      });
+  }
+
+  loadOlder(): void {
+    const cursor = this.nextCursor();
+    if (cursor === null || this.loadingOlder()) {
+      return;
+    }
+    this.loadingOlder.set(true);
+    this.api
+      .listMessages(this.workspaceId, this.projectId, { before: cursor })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.loadingOlder.set(false);
+          this.nextCursor.set(response.nextCursor);
+          this.messages.update((current) => mergeMessages(response.messages, current));
+        },
+        error: (error: unknown) => {
+          this.loadingOlder.set(false);
+          this.loadError.set(apiErrorMessage(error, "Ältere Nachrichten konnten nicht geladen werden."));
+        },
+      });
+  }
+
+  /** Schreibt in den Hauptkanal (`threadId` `null`) oder in den Thread eines Jobs. `onSent` läuft bei Erfolg. */
+  post(body: string, threadId: string | null, onSent: () => void): void {
+    if (this.posting()) {
+      return;
+    }
+    this.posting.set(true);
+    this.postError.set(null);
+    this.api
+      .postMessage(this.workspaceId, this.projectId, { body, threadId })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (message) => {
+          this.posting.set(false);
+          this.onMessageCreated(message);
+          onSent();
+        },
+        error: (error: unknown) => {
+          this.posting.set(false);
+          this.postError.set(apiErrorMessage(error, "Die Nachricht konnte nicht gesendet werden."));
+        },
+      });
+  }
+
+  openThread(rootId: string): void {
+    if (this.openThreadId() === rootId) {
+      return;
+    }
+    this.openThreadId.set(rootId);
+    this.threadMessages.set([]);
+    this.threadError.set(null);
+    this.jobActionError.set(null);
+    this.api
+      .listMessages(this.workspaceId, this.projectId, { threadId: rootId })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          if (this.openThreadId() === rootId) {
+            this.threadMessages.set(mergeMessages(response.messages, this.threadMessages()));
+          }
+        },
+        error: (error: unknown) => {
+          if (this.openThreadId() === rootId) {
+            this.threadError.set(apiErrorMessage(error, "Der Thread konnte nicht geladen werden."));
+          }
+        },
+      });
+  }
+
+  closeThread(): void {
+    this.openThreadId.set(null);
+    this.threadMessages.set([]);
+  }
+
+  /** Abbrechen (FR-JOB-08). Der Server prüft die Berechtigung; eine 403-Meldung wird angezeigt. */
+  cancelJob(job: Job): void {
+    this.jobActionError.set(null);
+    this.api
+      .cancelJob(this.workspaceId, this.projectId, job.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.upsertJob(updated);
+        },
+        error: (error: unknown) => {
+          this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht abgebrochen werden."));
+        },
+      });
+  }
+
+  private loadMain(): void {
+    this.api
+      .listMessages(this.workspaceId, this.projectId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.messages.set(mergeMessages(response.messages, this.messages()));
+          this.nextCursor.set(response.nextCursor);
+          this.loadError.set(null);
+        },
+        error: (error: unknown) => {
+          this.loadError.set(apiErrorMessage(error, "Der Chat konnte nicht geladen werden."));
+        },
+      });
+  }
+
+  private loadJobs(): void {
+    this.api
+      .listJobs(this.workspaceId, this.projectId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          for (const job of response.jobs) {
+            this.upsertJob(job);
+          }
+        },
+        error: () => {
+          // Chips zeigen dann nur «Auftrag»; Details lädt der Thread bei Bedarf.
+        },
+      });
+  }
+
+  private onMessageCreated(message: ChatMessage): void {
+    if (message.threadId === null) {
+      this.messages.update((current) => mergeMessages([message], current));
+    } else if (message.threadId === this.openThreadId()) {
+      this.threadMessages.update((current) => mergeMessages([message], current));
+    }
+    if (message.jobId !== null && this.jobById().get(message.jobId) === undefined) {
+      this.fetchJob(message.jobId);
+    }
+  }
+
+  private fetchJob(jobId: string): void {
+    this.api
+      .getJob(this.workspaceId, this.projectId, jobId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (job) => {
+          this.upsertJob(job);
+        },
+        error: () => {
+          // Ohne Details bleibt der Chip bei «Auftrag».
+        },
+      });
+  }
+
+  private upsertJob(job: Job): void {
+    this.jobs.update((current) => [...current.filter((existing) => existing.id !== job.id), job].sort((a, b) => a.number - b.number));
+  }
+}
+
+/** Fügt Nachrichten zusammen, ohne Doppelte, aufsteigend nach Erstellungszeit. */
+export function mergeMessages(incoming: readonly ChatMessage[], current: readonly ChatMessage[]): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>();
+  for (const message of [...incoming, ...current]) {
+    byId.set(message.id, message);
+  }
+  return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}

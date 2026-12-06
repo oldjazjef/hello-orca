@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
+import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { ProjectPage } from "./project-page";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -33,7 +34,12 @@ describe("ProjectPage (Repository-Formular und Runner)", () => {
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([{ path: "w/:workspaceId/p/:projectId", component: ProjectPage }])],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([{ path: "w/:workspaceId/p/:projectId", component: ProjectPage }]),
+        ...fakeStreamProviders().providers,
+      ],
     });
     http = TestBed.inject(HttpTestingController);
     harness = await RouterTestingHarness.create();
@@ -43,6 +49,12 @@ describe("ProjectPage (Repository-Formular und Runner)", () => {
     // Der Runner-Abschnitt lädt Hosts und Runner des Projekts.
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [] });
     http.expectOne(`${PROJECT_URL}/runners`).flush({ runners: [] });
+    // Der Chat lädt Nachrichten, Jobs und @mention-Vorschläge; die Teams-Abschnitte Teams und Vorlagen.
+    http.expectOne(`${PROJECT_URL}/messages`).flush({ messages: [], nextCursor: null });
+    http.expectOne(`${PROJECT_URL}/jobs`).flush({ jobs: [] });
+    http.expectOne(`${PROJECT_URL}/mention-candidates`).flush({ candidates: [] });
+    http.expectOne(`${PROJECT_URL}/teams`).flush({ teams: [] });
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/team-templates`).flush({ templates: [] });
     harness.detectChanges();
   });
 

@@ -2,10 +2,11 @@ import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, 
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { FormsModule } from "@angular/forms";
 import { type Host, type Runner, RunnerPolicy } from "@orca/protocol";
-import { catchError, forkJoin, of, startWith, Subscription, switchMap, timer } from "rxjs";
+import { catchError, filter, forkJoin, of, startWith, Subscription, switchMap, timer } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
+import { ProjectStream } from "../realtime/project-stream";
 import { ALL_POLICIES, isActiveRunner, POLICY_LABELS, RUNNER_STATE_LABELS, startableHosts } from "./host-labels";
 
 interface Loaded {
@@ -92,6 +93,7 @@ export class RunnerSection {
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly authState = inject(AuthState);
+  private readonly stream = inject(ProjectStream);
 
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
@@ -104,10 +106,29 @@ export class RunnerSection {
   private poller: Subscription | undefined;
 
   constructor() {
-    effect(() => {
+    effect((onCleanup) => {
       const workspaceId = this.workspaceId();
       const projectId = this.projectId();
       untracked(() => {
+        // Runner-Änderungen kommen live über den Stream; die Hosts (ohne Ereignis) werden weiter abgefragt.
+        const release = this.stream.follow(projectId);
+        const live = this.stream.events
+          .pipe(filter((event) => event.type === "runnerUpdated" && event.projectId === projectId))
+          .subscribe((event) => {
+            if (event.type === "runnerUpdated") {
+              const updated = event.runner;
+              this.refresh((loaded) => ({
+                ...loaded,
+                runners: loaded.runners.some((r) => r.id === updated.id)
+                  ? loaded.runners.map((r) => (r.id === updated.id ? updated : r))
+                  : [updated, ...loaded.runners],
+              }));
+            }
+          });
+        onCleanup(() => {
+          live.unsubscribe();
+          release();
+        });
         this.poller?.unsubscribe();
         this.poller = timer(REFRESH_MS, REFRESH_MS)
           .pipe(

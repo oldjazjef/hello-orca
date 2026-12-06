@@ -1,0 +1,116 @@
+import { provideHttpClient } from "@angular/common/http";
+import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import { type ComponentFixture, TestBed } from "@angular/core/testing";
+import type { Job } from "@orca/protocol";
+import { fakeStreamProviders } from "../realtime/stream-test-helpers";
+import { ChatStore } from "./chat-store";
+import { ThreadPanel } from "./thread-panel";
+import { hostElement } from "../test-dom";
+
+const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
+const PROJECT_ID = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
+const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
+const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const AGENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const TEAM_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ME = "11111111-1111-4111-8111-111111111111";
+const PROJECT_URL = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}`;
+
+function jobWith(overrides: Partial<Job>): Job {
+  return {
+    id: JOB_ID,
+    projectId: PROJECT_ID,
+    number: 142,
+    agentId: AGENT_ID,
+    agentHandle: "coder",
+    agentName: "Coder",
+    teamId: TEAM_ID,
+    teamName: "Entwicklung",
+    instruction: "hallo",
+    repositoryAliases: ["game-client"],
+    createdById: ME,
+    createdByName: "Ada",
+    priority: 0,
+    status: "queued",
+    runnerId: null,
+    hostName: null,
+    runnerOwnerName: null,
+    queueReason: null,
+    error: null,
+    threadRootMessageId: ROOT_ID,
+    branch: "orca/job-142",
+    createdAt: "2026-12-06T10:00:00.000Z",
+    startedAt: null,
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
+describe("ThreadPanel (Zustände eines Auftrags)", () => {
+  let http: HttpTestingController;
+  let fixture: ComponentFixture<ThreadPanel>;
+  let store: ChatStore;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), ChatStore, ...fakeStreamProviders().providers],
+    });
+    http = TestBed.inject(HttpTestingController);
+    store = TestBed.inject(ChatStore);
+    fixture = TestBed.createComponent(ThreadPanel);
+    // Der Chat-Zustand ist mit Projekt verbunden (Abbrechen braucht die IDs); die Ladeanfragen beantworten wir leer.
+    store.start(WORKSPACE_ID, PROJECT_ID);
+    http.expectOne(`${PROJECT_URL}/messages`).flush({ messages: [], nextCursor: null });
+    http.expectOne(`${PROJECT_URL}/jobs`).flush({ jobs: [] });
+    http.expectOne(`${PROJECT_URL}/mention-candidates`).flush({ candidates: [] });
+  });
+
+  afterEach(() => {
+    http.verify();
+  });
+
+  function show(job: Job): void {
+    store.jobs.set([job]);
+    store.openThreadId.set(ROOT_ID);
+    fixture.detectChanges();
+  }
+
+  function query(selector: string): HTMLElement | null {
+    return hostElement(fixture).querySelector<HTMLElement>(selector);
+  }
+
+  it("zeigt wartende Jobs mit dem Grund aus der Queue (FR-JOB-04)", () => {
+    show(jobWith({ status: "queued", queueReason: "Kein Claude-Runner verfügbar" }));
+    expect(query("[data-testid=job-status]")?.textContent).toContain("In der Warteschlange");
+    expect(query("[data-testid=queue-reason]")?.textContent).toContain("Kein Claude-Runner verfügbar");
+    expect(query("[data-testid=job-host]")?.textContent).toContain("Noch kein Host zugewiesen");
+    expect(query("[data-testid=cancel-job]")).not.toBeNull();
+    expect(query("h3")?.textContent).toContain("Auftrag #142");
+  });
+
+  it("zeigt laufende Jobs mit Branch, Host und Besitzer des Runners (FR-JOB-11)", () => {
+    show(jobWith({ status: "running", queueReason: null, hostName: "Mein Laptop", runnerOwnerName: "Ada" }));
+    expect(query("[data-testid=job-status]")?.textContent).toContain("Läuft");
+    expect(query("[data-testid=queue-reason]")).toBeNull();
+    expect(query("[data-testid=job-host]")?.textContent).toContain("Mein Laptop");
+    expect(query("[data-testid=job-owner]")?.textContent).toContain("Ada");
+    expect(query("[data-testid=job-facts]")?.textContent).toContain("orca/job-142");
+    expect(query("[data-testid=cancel-job]")).not.toBeNull();
+  });
+
+  it("zeigt abgebrochene Jobs ohne Abbrechen-Knopf", () => {
+    show(jobWith({ status: "cancelled", hostName: "Mein Laptop", runnerOwnerName: "Ada", finishedAt: "2026-12-06T10:05:00.000Z" }));
+    expect(query("[data-testid=job-status]")?.textContent).toContain("Abgebrochen");
+    expect(query("[data-testid=cancel-job]")).toBeNull();
+  });
+
+  it("zeigt eine Fehlermeldung des Servers beim Abbrechen (z. B. 403)", () => {
+    show(jobWith({ status: "running", hostName: "Mein Laptop" }));
+    query("[data-testid=cancel-job]")?.click();
+    http
+      .expectOne(`${PROJECT_URL}/jobs/${JOB_ID}/cancel`)
+      .flush({ message: "Nur der Ersteller, der Besitzer des Runners oder ein Admin kann diesen Job abbrechen." }, { status: 403, statusText: "Forbidden" });
+    fixture.detectChanges();
+    expect(query("[data-testid=cancel-error]")?.textContent).toContain("Nur der Ersteller");
+  });
+});
