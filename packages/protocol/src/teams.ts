@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CapabilityName } from "./host.js";
+import { AgentPermissions, DEFAULT_AGENT_PERMISSIONS } from "./permissions.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 import { IsoTimestamp, RepositoryAlias } from "./workspaces.js";
 
@@ -32,6 +33,8 @@ export const AgentInput = z.object({
   capability: CapabilityName,
   /** Erlaubte Repository-Aliasse; leer bedeutet alle Repositories des Projekts. */
   repositoryAliases: z.array(RepositoryAlias).max(100).default([]),
+  /** Berechtigungsmodus und freigegebene Befehle (FR-TEAM-02); ohne Angabe `edit`. */
+  permissions: AgentPermissions.default(DEFAULT_AGENT_PERMISSIONS),
 });
 export type AgentInput = z.output<typeof AgentInput>;
 export type AgentInputInput = z.input<typeof AgentInput>;
@@ -54,6 +57,13 @@ export const TeamInput = z
         context.addIssue({ code: "custom", path: ["agents", index, "handle"], message: `Der Handle «${agent.handle}» wird mehrfach verwendet.` });
       }
       seen.add(agent.handle);
+      if (agent.capability === "codex" && agent.permissions.mode === "edit_and_run") {
+        context.addIssue({
+          code: "custom",
+          path: ["agents", index, "permissions", "mode"],
+          message: "Der Modus «Dateien ändern und freigegebene Befehle ausführen» ist für Codex-Agents noch nicht verfügbar.",
+        });
+      }
     });
   });
 export type TeamInput = z.output<typeof TeamInput>;
@@ -66,6 +76,7 @@ export const Agent = z.object({
   rolePrompt: z.string(),
   capability: z.string(),
   repositoryAliases: z.array(z.string()),
+  permissions: AgentPermissions,
 });
 export type Agent = z.infer<typeof Agent>;
 

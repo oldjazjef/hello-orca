@@ -1,6 +1,6 @@
 import type { AssignJobMessage, JobReportMessage } from "@orca/protocol";
 import type { ContainerExec, ExecOptions, ExecProcess, ExecResult } from "../src/container-exec.js";
-import type { AgentChannel } from "../src/job-executor.js";
+import type { AgentChannel, AgentPaths } from "../src/job-executor.js";
 import { PROJECT, RUNNER_A } from "./fakes.js";
 
 /** Kanal zum Runner-MCP im Speicher: liefert einen festen Pfad und protokolliert Öffnen und Schliessen. */
@@ -8,9 +8,9 @@ export class FakeAgents implements AgentChannel {
   readonly opened: { jobId: string; runnerId: string }[] = [];
   readonly closed: string[] = [];
 
-  open(jobId: string, runnerId: string): Promise<string> {
+  open(jobId: string, runnerId: string): Promise<AgentPaths> {
     this.opened.push({ jobId, runnerId });
-    return Promise.resolve("/orca/jobs/fake/mcp.json");
+    return Promise.resolve({ mcpConfigPath: "/orca/jobs/fake/mcp.json", socketPath: "/orca/jobs/fake/agent.sock" });
   }
 
   close(jobId: string): Promise<void> {
@@ -33,6 +33,8 @@ export function assignment(overrides: Partial<AssignJobMessage> = {}): AssignJob
     repositories: [{ alias: "app", url: "https://github.com/owner/app.git", defaultBranch: "main" }],
     prompt: { team: "Team-Prompt", agent: "Agent-Prompt", instruction: "Füge eine Funktion hinzu\nMit Details" },
     limits: { timeoutMs: 60_000, maxTurns: 10 },
+    capability: "claude",
+    permissions: { mode: "edit", allowedCommands: [] },
     commitTrailer: "Orca-Job: #142",
     ...overrides,
   };

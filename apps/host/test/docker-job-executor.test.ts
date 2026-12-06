@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { JobReportMessage, JobResultMessage } from "@orca/protocol";
+import type { AgentPermissions, JobReportMessage, JobResultMessage } from "@orca/protocol";
 import { dockerExecArgs } from "../src/container-exec.js";
 import { DockerJobExecutor } from "../src/docker-job-executor.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG, type JobExecutorConfig } from "../src/job-config.js";
@@ -16,9 +16,18 @@ const SUCCESS_LINES = [
   '{"type":"result","subtype":"success","is_error":false,"result":"Die Funktion ist da.","num_turns":2}',
 ];
 
+const CODEX_LINES = [
+  '{"type":"thread.started","thread_id":"t"}',
+  '{"type":"turn.started"}',
+  '{"type":"item.started","item":{"id":"i1","type":"command_execution","command":"ls"}}',
+  '{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"Die Datei ist geändert."}}',
+  '{"type":"turn.completed","usage":{"input_tokens":1}}',
+];
+
 /** Skript für einen Lauf: Git-Befehle gelingen, `claude` liefert `claude`, `gh`-Verhalten und Commit-Zahl sind steuerbar. */
 interface Scenario {
   readonly claude?: Script;
+  readonly codex?: Script;
   readonly dirty?: boolean;
   readonly ahead?: string;
   readonly pushExit?: number;
@@ -32,6 +41,9 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
   return (argv) => {
     if (argv.includes("claude")) {
       return scenario.claude ?? { lines: SUCCESS_LINES };
+    }
+    if (argv.includes("codex")) {
+      return scenario.codex ?? { lines: CODEX_LINES };
     }
     if (argv.includes("fetch") && scenario.failFetch === true) {
       return { exitCode: 128, stderr: "fatal: could not read from remote repository" };
@@ -317,5 +329,99 @@ describe("dockerExecArgs", () => {
       "status",
     ]);
     expect(dockerExecArgs("orca-runner-x", ["true"], undefined)).toEqual(["exec", "orca-runner-x", "true"]);
+  });
+});
+
+describe("DockerJobExecutor: Berechtigungsmodi und CLI-Auswahl (Schritt 7a)", () => {
+  const READ_ONLY: AgentPermissions = { mode: "read_only", allowedCommands: [] };
+
+  it("read_only: startet Claude nur mit Lesewerkzeugen, committet und pusht nicht", async () => {
+    const { exec, sent } = await runJob({}, { permissions: READ_ONLY });
+    const launch = exec.calls.find((call) => call.argv.includes("claude"));
+    expect(launch?.argv).toContain("dontAsk");
+    expect(launch?.argv).not.toContain("acceptEdits");
+    expect(exec.callsWith("commit")).toHaveLength(0);
+    expect(exec.callsWith("push")).toHaveLength(0);
+    const result = resultOf(sent);
+    expect(result.status).toBe("succeeded");
+    expect(result.repositories[0]?.pushed).toBe(false);
+    expect(result.repositories[0]?.commitCount).toBe(0);
+  });
+
+  it("edit mit Änderungen committet und pusht wie bisher", async () => {
+    const { exec, sent } = await runJob({}, { permissions: { mode: "edit", allowedCommands: [] } });
+    expect(exec.callsWith("commit").length).toBeGreaterThan(0);
+    expect(resultOf(sent).status).toBe("succeeded");
+  });
+
+  it("startet mit capability codex die CLI codex im Worktree und committet wie bei Claude", async () => {
+    const { exec, sent } = await runJob({}, { capability: "codex", permissions: { mode: "edit", allowedCommands: [] } });
+    const launch = exec.calls.find((call) => call.argv.includes("codex"));
+    expect(launch?.cwd).toBe("/work/job-142/app");
+    expect(launch?.argv).not.toContain("claude");
+    expect(launch?.argv).toContain("workspace-write");
+    expect(exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
+    expect(outputTexts(sent)).toContain("Die Datei ist geändert.");
+    expect(resultOf(sent).summary).toBe("Die Datei ist geändert.");
+    expect(exec.callsWith("commit").length).toBeGreaterThan(0);
+    expect(resultOf(sent).status).toBe("succeeded");
+  });
+
+  it("codex mit read_only committet nie", async () => {
+    const { exec, sent } = await runJob({}, { capability: "codex", permissions: READ_ONLY });
+    expect(exec.callsWith("codex")).not.toHaveLength(0);
+    expect(exec.callsWith("commit")).toHaveLength(0);
+    expect(resultOf(sent).status).toBe("succeeded");
+  });
+
+  it("schlägt fehl, wenn für die Capability keine CLI existiert, und legt nichts an", async () => {
+    const { exec, sent, agents } = await runJob({}, { capability: "gpu" });
+    expect(resultOf(sent).status).toBe("failed");
+    expect(resultOf(sent).error).toContain("keine CLI für die Capability «gpu»");
+    expect(agents.opened).toHaveLength(0);
+    expect(exec.calls.some((call) => call.argv.includes("claude") || call.argv.includes("codex"))).toBe(false);
+  });
+
+  it("codex mit edit_and_run wird vor dem Start abgelehnt", async () => {
+    const { exec, sent } = await runJob({}, { capability: "codex", permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
+    expect(resultOf(sent).status).toBe("failed");
+    expect(resultOf(sent).error).toContain("nicht unterstützt");
+    expect(exec.calls.some((call) => call.argv.includes("codex"))).toBe(false);
+  });
+
+  it("bricht Codex beim Überschreiten des Rundenlimits ab, weil die CLI es nicht selbst durchsetzt", async () => {
+    const lines = [
+      '{"type":"turn.started"}',
+      '{"type":"turn.started"}',
+      '{"type":"turn.started"}',
+      '{"type":"turn.completed"}',
+    ];
+    const { sent } = await runJob({ codex: { lines } }, { capability: "codex", limits: { timeoutMs: 60_000, maxTurns: 2 } });
+    expect(resultOf(sent).status).toBe("failed");
+    expect(resultOf(sent).error).toBe("Das Rundenlimit von 2 Runden wurde erreicht.");
+  });
+
+  it("meldet einen Codex-Fehler mit dem Grund aus turn.failed", async () => {
+    const lines = ['{"type":"turn.failed","error":{"message":"Modell weg"}}'];
+    const { sent } = await runJob({ codex: { exitCode: 1, lines } }, { capability: "codex" });
+    expect(resultOf(sent).error).toBe("Codex meldete einen Fehler: Modell weg");
+  });
+
+  it("meldet ein Codex-Nutzungslimit mit dem Schlüsselwort «Nutzungslimit»", async () => {
+    const lines = ['{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}'];
+    const { sent } = await runJob({ codex: { exitCode: 1, lines } }, { capability: "codex" });
+    expect(resultOf(sent).error).toContain("Nutzungslimit");
+  });
+
+  it("full startet Claude mit --dangerously-skip-permissions", async () => {
+    const { exec } = await runJob({}, { permissions: { mode: "full", allowedCommands: [] } });
+    const launch = exec.calls.find((call) => call.argv.includes("claude"));
+    expect(launch?.argv).toContain("--dangerously-skip-permissions");
+  });
+
+  it("edit_and_run übergibt die freigegebenen Befehle als Bash-Regeln", async () => {
+    const { exec } = await runJob({}, { permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
+    const launch = exec.calls.find((call) => call.argv.includes("claude"));
+    expect(launch?.argv).toContain("Bash(pnpm test:*)");
   });
 });

@@ -18,6 +18,8 @@ FROM node:22-bookworm-slim
 
 # Version der Claude Code CLI; bei Bedarf mit --build-arg CLAUDE_CODE_VERSION=<x.y.z> überschreiben.
 ARG CLAUDE_CODE_VERSION=2.1.337
+# Version der Codex CLI (@openai/codex); bei Bedarf mit --build-arg CODEX_VERSION=<x.y.z> überschreiben.
+ARG CODEX_VERSION=0.174.0
 
 # GitHub CLI (gh) aus dem offiziellen GitHub-apt-Repository, signiert mit dessen Schlüssel. Die Version folgt dem
 # jeweils aktuellen Paket dieses Repositories; für eine feste Version `gh=<version>` in apt-get install schreiben.
@@ -30,7 +32,7 @@ RUN apt-get update \
     && apt-get update \
     && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+    && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
     && npm cache clean --force
 
 # Nicht-root-Benutzer. Der Host startet den Container zusätzlich mit seiner eigenen uid:gid (docker run --user), damit die
@@ -43,9 +45,9 @@ RUN usermod --login runner --home /home/runner --move-home node \
     && chmod 0666 /etc/passwd
 
 # Jobs laufen nicht über den Entrypoint, sondern per `docker exec` (orca-host): Worktrees liegen unter /work.
-# TODO: Codex CLI installieren
+# Claude (`claude -p`) und Codex (`codex exec`) sind installiert; der Host wählt je Agent die CLI über seine Capability.
 
-# Orca-MCP-Server für Claude (Start: node /opt/orca/runner-mcp/dist/index.js, siehe apps/host job-plan).
+# Orca-MCP-Server für Claude und Codex (Start: node /opt/orca/runner-mcp/dist/index.js, siehe apps/host job-plan).
 COPY --from=runner-mcp-build /opt/orca/runner-mcp /opt/orca/runner-mcp
 
 COPY images/runner/entrypoint.sh /usr/local/bin/orca-runner-entrypoint

@@ -121,7 +121,7 @@ describe("AgentRelay", () => {
   }
 
   async function connectJob(jobId: string, runnerId: string = RUNNER): Promise<{ config: string; client: Client; socket: string }> {
-    const config = await relay.open(jobId, runnerId);
+    const { mcpConfigPath: config } = await relay.open(jobId, runnerId);
     const socket = hostSocketOf(runnerId, config);
     const client = new Client(socket);
     clients.push(client);
@@ -131,7 +131,7 @@ describe("AgentRelay", () => {
 
   describe("Lebenszyklus des Sockets", () => {
     it("legt Socket und MCP-Konfiguration an und entfernt beides beim Schliessen", async () => {
-      const config = await relay.open(JOB_ID, RUNNER);
+      const { mcpConfigPath: config } = await relay.open(JOB_ID, RUNNER);
       const token = config.split("/")[3] ?? "";
       const dir = join(runsDir, RUNNER, token);
       expect(config).toBe(`${CONTAINER_JOBS_DIR}/${token}/${MCP_CONFIG_NAME}`);
@@ -148,7 +148,7 @@ describe("AgentRelay", () => {
     it("öffnet denselben Job nur einmal und ein unbekannter Job ist beim Schliessen kein Fehler", async () => {
       const first = await relay.open(JOB_ID, RUNNER);
       const second = await relay.open(JOB_ID, RUNNER);
-      expect(second).toBe(first);
+      expect(second).toEqual(first);
       await relay.close(OTHER_JOB);
       await expect(relay.close(JOB_ID)).resolves.toBeUndefined();
     });
@@ -242,8 +242,8 @@ describe("AgentRelay", () => {
     });
 
     it("hat je Job einen eigenen Ordner und Socket", async () => {
-      const first = await relay.open(JOB_ID, RUNNER);
-      const second = await relay.open(OTHER_JOB, RUNNER);
+      const { mcpConfigPath: first } = await relay.open(JOB_ID, RUNNER);
+      const { mcpConfigPath: second } = await relay.open(OTHER_JOB, RUNNER);
       expect(hostSocketOf(RUNNER, first)).not.toBe(hostSocketOf(RUNNER, second));
       expect(existsSync(hostSocketOf(RUNNER, first))).toBe(true);
       expect(existsSync(hostSocketOf(RUNNER, second))).toBe(true);

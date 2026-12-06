@@ -131,6 +131,8 @@ export class JobsService {
         agentName: agent.name,
         teamName: team.name,
         capability: agent.capability,
+        permissionMode: agent.permissionMode,
+        allowedCommands: agent.allowedCommands,
         teamPrompt: teamPromptText(team),
         agentPrompt: agent.rolePrompt,
         instruction: input.message.body,
@@ -287,6 +289,8 @@ export class JobsService {
           agentName: origin.agentName,
           teamName: origin.teamName,
           capability: origin.capability,
+          permissionMode: origin.permissionMode,
+          allowedCommands: origin.allowedCommands,
           teamPrompt: origin.teamPrompt,
           agentPrompt: origin.agentPrompt,
           instruction: origin.instruction,
@@ -333,6 +337,8 @@ export class JobsService {
       repositories,
       prompt: { team: row.job.teamPrompt, agent: row.job.agentPrompt, instruction: row.job.instruction },
       limits: { timeoutMs: row.job.timeoutMs, maxTurns: row.job.maxTurns },
+      capability: row.job.capability,
+      permissions: { mode: row.job.permissionMode, allowedCommands: row.job.allowedCommands },
       commitTrailer: jobCommitTrailer(row.job.number),
     };
   }

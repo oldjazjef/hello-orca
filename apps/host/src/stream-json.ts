@@ -44,6 +44,8 @@ export interface ParsedLine {
   readonly final: FinalResult | undefined;
   /** Die Zeile meldet ein erreichtes Nutzungslimit der CLI (FR-RUN-09). */
   readonly usageLimit: boolean;
+  /** Die Zeile beginnt eine neue Runde (nur für CLIs, die das Rundenlimit nicht selbst durchsetzen). */
+  readonly turnStarted?: boolean;
 }
 
 const USAGE_LIMIT_PATTERN = /usage limit reached|nutzungslimit|claude ai usage limit/i;

@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, type Mention, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, type Mention, PermissionMode, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -18,6 +18,8 @@ export const chatMessageKindEnum = pgEnum("chat_message_kind", ChatMessageKind.e
 
 export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
 export const agentToolEnum = pgEnum("agent_tool", AgentToolName.enum);
+/** Berechtigungsmodus eines Agents (FR-TEAM-02); Werte aus `PermissionMode` in `@orca/protocol`. */
+export const permissionModeEnum = pgEnum("permission_mode", PermissionMode.enum);
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -327,6 +329,9 @@ export const teamTemplateAgents = pgTable(
     capability: text("capability").notNull(),
     /** Erlaubte Repository-Aliasse; leer = alle. */
     repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
+    /** Berechtigungsmodus (Standard `edit`) und freigegebene Befehle für `edit_and_run` (Schritt 7a). */
+    permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
+    allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     position: integer("position").notNull().default(0),
   },
   (table) => [
@@ -377,6 +382,9 @@ export const projectAgents = pgTable(
     rolePrompt: text("role_prompt").notNull().default(""),
     capability: text("capability").notNull(),
     repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
+    /** Berechtigungsmodus (Standard `edit`) und freigegebene Befehle für `edit_and_run` (Schritt 7a). */
+    permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
+    allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     position: integer("position").notNull().default(0),
   },
   (table) => [
@@ -435,6 +443,9 @@ export const jobs = pgTable(
     teamName: text("team_name").notNull(),
     /** Benötigte Capability des Agents zum Zeitpunkt der Erstellung (FR-JOB-03). */
     capability: text("capability").notNull(),
+    /** Berechtigungen des Agents zum Zeitpunkt der Erstellung (Schritt 7a); spätere Änderungen wirken nicht auf den Job. */
+    permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
+    allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     /** Prompt-Teile zum Zeitpunkt der Erstellung; spätere Änderungen am Team wirken nicht auf bestehende Jobs. */
     teamPrompt: text("team_prompt").notNull().default(""),
     agentPrompt: text("agent_prompt").notNull().default(""),

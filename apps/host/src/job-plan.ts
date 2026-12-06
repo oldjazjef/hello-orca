@@ -1,4 +1,4 @@
-import { type AssignJobMessage, AgentToolName, type RepositorySpec } from "@orca/protocol";
+import { type AgentPermissions, type AssignJobMessage, AgentToolName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 
 // Reine Funktionen für die Schritte eines Jobs: Pfade, Argumentlisten (ohne Shell), Prompt, Commit-Texte und Links.
@@ -92,6 +92,44 @@ export function mcpToolName(tool: (typeof ORCA_TOOLS)[number]): string {
 }
 
 /**
+ * Werkzeuge, die Claude im Modus `read_only` überhaupt zur Verfügung stehen (`--tools`). Schreibende Werkzeuge (Edit,
+ * Write, MultiEdit, NotebookEdit) und Bash fehlen dann ganz; die CLI kann sie also nicht aufrufen, auch wenn das Modell es
+ * versuchte. Die Orca-Werkzeuge kommen über `--allowedTools` dazu.
+ */
+export const CLAUDE_READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep"];
+
+/** Regel für `--allowedTools`, die einen freigegebenen Befehlsprefix erlaubt, z. B. `Bash(pnpm test:*)`. */
+export function bashRuleFor(prefix: string): string {
+  return `Bash(${prefix}:*)`;
+}
+
+/**
+ * Flags, mit denen Claude den Berechtigungsmodus des Agents durchsetzt (FR-TEAM-02). Keine Shell, jedes Element ist ein
+ * Argument:
+ * - `read_only`: nur die Lesewerkzeuge (`--tools`) und `dontAsk`, also nichts außerhalb der Freigabeliste.
+ * - `edit`: `acceptEdits`; Bash ist ohne Freigabe im Headless-Modus abgelehnt.
+ * - `edit_and_run`: wie `edit`, zusätzlich je freigegebenem Prefix eine `Bash(<prefix>:*)`-Regel.
+ * - `full`: `--dangerously-skip-permissions`; der Runner ist ein isolierter Container (siehe README des Hosts).
+ */
+export function claudePermissionArgs(permissions: AgentPermissions): string[] {
+  switch (permissions.mode) {
+    case "read_only":
+      return ["--tools", CLAUDE_READ_ONLY_TOOLS.join(","), "--permission-mode", "dontAsk"];
+    case "edit":
+    case "edit_and_run":
+      return ["--permission-mode", "acceptEdits"];
+    case "full":
+      return ["--dangerously-skip-permissions"];
+  }
+}
+
+/** Werkzeuge, die Claude ohne Rückfrage nutzen darf: die Orca-Werkzeuge und, im Modus `edit_and_run`, die Befehle. */
+export function claudeAllowedTools(permissions: AgentPermissions): string[] {
+  const commands = permissions.mode === "edit_and_run" ? permissions.allowedCommands.map(bashRuleFor) : [];
+  return [...ORCA_TOOLS.map(mcpToolName), ...commands];
+}
+
+/**
  * Inhalt der MCP-Konfiguration für `claude --mcp-config`: startet den Runner-MCP-Server und übergibt ihm den Socket des
  * Jobs. Der Server bekommt keine Zugangsdaten; er spricht nur mit dem Host über den Socket.
  */
@@ -124,8 +162,12 @@ export function orcaNote(job: AssignJobMessage): string {
     }
   }
   lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
-  lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
-  lines.push("- Push nicht. Orca pusht den Branch und erstellt die Pull Requests nach deinem Lauf.");
+  if (job.permissions.mode === "read_only") {
+    lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
+  } else {
+    lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
+    lines.push("- Push nicht. Orca pusht den Branch und erstellt die Pull Requests nach deinem Lauf.");
+  }
   return lines.join("\n");
 }
 
@@ -137,9 +179,10 @@ export function buildPrompt(job: AssignJobMessage): string {
 }
 
 /**
- * Argumente für `claude` im Headless-Modus. Nur der Orca-MCP-Server ist geladen (`--strict-mcp-config`), und seine drei
- * Werkzeuge sind ohne Rückfrage erlaubt. Der Prompt steht nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als
- * Option gelesen wird. Es gibt keinen Shell-String: jedes Element ist ein eigenes Argument.
+ * Argumente für `claude` im Headless-Modus. Nur der Orca-MCP-Server ist geladen (`--strict-mcp-config`); seine Werkzeuge
+ * sind ohne Rückfrage erlaubt, dazu je nach Modus die freigegebenen Befehle (`claudePermissionArgs`). Der Prompt steht
+ * nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als Option gelesen wird. Es gibt keinen Shell-String: jedes
+ * Element ist ein eigenes Argument.
  */
 export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string[] {
   return [
@@ -150,13 +193,12 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string
     "--verbose",
     "--max-turns",
     String(job.limits.maxTurns),
-    "--permission-mode",
-    "acceptEdits",
+    ...claudePermissionArgs(job.permissions),
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
     "--allowedTools",
-    ...ORCA_TOOLS.map(mcpToolName),
+    ...claudeAllowedTools(job.permissions),
     "--",
     buildPrompt(job),
   ];

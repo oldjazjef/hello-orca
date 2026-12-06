@@ -263,6 +263,8 @@ describe("HostClient", () => {
             repositories: [],
             prompt: { team: "", agent: "", instruction: "hallo" },
             limits: { timeoutMs: 60_000, maxTurns: 5 },
+            capability: "claude",
+            permissions: { mode: "edit", allowedCommands: [] },
             commitTrailer: "Orca-Job: #1",
           });
         }
@@ -301,6 +303,8 @@ describe("HostClient", () => {
             repositories: [],
             prompt: { team: "", agent: "", instruction: "hallo" },
             limits: { timeoutMs: 60_000, maxTurns: 5 },
+            capability: "claude",
+            permissions: { mode: "edit", allowedCommands: [] },
             commitTrailer: "Orca-Job: #1",
           });
         }
@@ -386,7 +390,7 @@ describe("HostClient mit Werkzeugkanal (FR-MCP-01)", () => {
     const runsDir = mkdtempSync(join(tmpdir(), "orca-client-relay-"));
     const agents = new AgentRelay({ runsDir, logger: silentLogger() });
     const messageId = randomUUID();
-    const config = await agents.open(JOB_ID, RUNNER_A);
+    const { mcpConfigPath: config } = await agents.open(JOB_ID, RUNNER_A);
     const socketPath = join(runsDir, RUNNER_A, config.split("/")[3] ?? "", AGENT_SOCKET_NAME);
     const received: string[] = [];
     const mcp = createConnection(socketPath);

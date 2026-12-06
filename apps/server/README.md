@@ -92,6 +92,14 @@ drizzle/               generierte SQL-Migrationen
 - **Registrierung:** Der Modus `invite_only` (Standard, `instance_settings.registration_mode`) ist gesetzt; es gibt bewusst keinen freien Registrierungs-Endpunkt. Neue Konten entstehen nur über `POST /api/invitations/:token/accept` (siehe unten).
 - **Rate-Limit:** `@nestjs/throttler` mit dem Standard-Speicher im Arbeitsspeicher. Der Zähler ist pro Prozess und geht bei einem Neustart verloren; bei mehreren Replikas wäre er nicht gemeinsam und müsste in die Datenbank wandern (FR-SRV-04b). Hinter einem Reverse-Proxy im privaten Netz wird `X-Forwarded-For` ausgewertet (`trust proxy`).
 
+## Team-Vorlagen, Projekt-Teams und Berechtigungen (FR-TEAM-01..03, Schritt 7a)
+
+- **Endpunkte:** `…/team-templates` (Workspace-Vorlagen; Lesen für Mitglieder, Anlegen, Ändern und Löschen für Owner und Admins) und `…/projects/:projectId/teams` (Projekt-Teams: Instanziieren einer Vorlage per `templateId`, Ändern, Entfernen; für alle Mitglieder).
+- **Agents:** Jeder Agent hat `capability` (frei definierbar, z. B. `claude`, `codex`) und `permissions`: `mode` (`read_only`, `edit`, `edit_and_run`, `full`; Standard `edit`) und `allowedCommands` (bis 50 Prefixe, je höchstens 200 Zeichen, keine Zeilenumbrüche und Shell-Operatoren; nur für `edit_and_run`). Die Migration `0007_agent_permissions` setzt bestehende Agents auf `edit`.
+- **`full` nur für Owner und Admins (403):** Ein Mitglied darf `full` weder in einer Vorlage (dort ohnehin nur Owner und Admins) noch beim Instanziieren einer Vorlage, noch im Projekt-Team neu setzen. Ein bestehender `full`-Agent darf es unverändert weiter speichern (`assertMayGrantFull` in `src/teams/permission-rules.ts`).
+- **Codex und `edit_and_run`:** Für Agents mit Capability `codex` wird `edit_and_run` abgelehnt (400); Codex kennt keine Befehlsprefixe je Lauf.
+- **Snapshot am Job:** Modus und Befehle werden beim Anlegen des Jobs in `jobs.permission_mode` und `jobs.allowed_commands` kopiert (wie Prompt und Capability) und mit `assignJob` an den Host gesendet. Eine spätere Änderung am Agent wirkt nur auf neue Jobs; ein erneuter Versuch übernimmt den Stand des ursprünglichen Jobs.
+
 ## Workspaces, Einladungen, Projekte, Audit
 
 Alle Endpunkte verlangen eine Anmeldung, ausser die beiden öffentlichen Einladungs-Endpunkte. Body-Schemas stehen in `@orca/protocol` (`workspaces.ts`).
@@ -151,7 +159,7 @@ Der Host verbindet sich **ausgehend** per WebSocket (FR-SRV-08). Der Endpunkt h�
 | Server → Host | `heartbeatAck`, `settings` | Bestätigung bzw. geänderte Einstellungen |
 | Server → Host | `startRunner` | `runnerId`, `projectId`, `repositories[{alias, url, defaultBranch}]` |
 | Server → Host | `stopRunner` | `runnerId` |
-| Server → Host | `assignJob` | `jobId`, `jobNumber`, `projectId`, `runnerId`, `branch` (`orca/job-<nummer>`), `repositories[]`, `prompt{team, agent, instruction}`, `limits{timeoutMs, maxTurns}`, `commitTrailer` (`Orca-Job: #<nummer>`) |
+| Server → Host | `assignJob` | `jobId`, `jobNumber`, `projectId`, `runnerId`, `branch` (`orca/job-<nummer>`), `repositories[]`, `prompt{team, agent, instruction}`, `limits{timeoutMs, maxTurns}`, `capability` (`claude` oder `codex`: welche CLI der Host startet), `permissions{mode, allowedCommands[]}` (Berechtigungsmodus des Agents, Schritt 7a), `commitTrailer` (`Orca-Job: #<nummer>`) |
 | Server → Host | `cancelJob` | `jobId`, `runnerId` |
 | Host → Server | `jobStatus` | `jobId`, `status` (`running`, `waiting_for_input`, …), `error?` |
 | Host → Server | `jobOutput` | `jobId`, `seq` (je Job ab 1, ohne Lücke), `chunks[{kind: text, tool, status, error; text}]` (höchstens 16 KB) |
@@ -159,7 +167,7 @@ Der Host verbindet sich **ausgehend** per WebSocket (FR-SRV-08). Der Endpunkt h�
 | Server → Host | `agentResponse` | `jobId`, `requestId`, `outcome`: `{ok: true, result}` oder `{ok: false, error}` (deutsche Meldung für Claude) |
 | Host → Server | `jobResult` | `jobId`, `status` (`succeeded`, `failed`, `cancelled`), `error?`, `summary?`, `repositories[{alias, branch, pushed, commitCount, pullRequestUrl?, compareUrl?, error?}]` |
 
-- **Version (FR-SRV-13):** Vor allem anderen wird `protocolVersion` geprüft (`HOST_PROTOCOL_VERSION`, aktuell 4; Version 4 bringt `agentRequest`/`agentResponse`); bei Abweichung kommt `reject` mit klarer Begründung, bevor die übrigen Felder geparst werden.
+- **Version (FR-SRV-13):** Vor allem anderen wird `protocolVersion` geprüft (`HOST_PROTOCOL_VERSION`, aktuell 5; Version 4 brachte `agentRequest`/`agentResponse`, Version 5 bringt `capability` und `permissions` im `assignJob`). Ein Host unter Version 5 wird mit `incompatible_version` und der deutschen Aufforderung zum Aktualisieren abgewiesen, bevor die übrigen Felder geparst werden.
 - **Authentifizierung:** `hostId` plus Token im `hello`; der SHA-256 des Tokens wird zeitkonstant mit `hosts.token_hash` verglichen. Unbekannt oder falsch `unauthorized`, widerrufen `revoked`. Eine neue Verbindung desselben Hosts ersetzt die alte (4409).
 - **Heartbeat und Offline (FR-RUN-06):** Der Host sendet alle 15 s `heartbeat`, der Server aktualisiert `hosts.last_seen_at` und antwortet mit `heartbeatAck`. Eine periodische Prüfung setzt Hosts ohne Heartbeat seit 45 s auf `offline` und ihre aktiven Runner auf `stopped`; ein späterer Heartbeat macht den Host wieder `online`. Alle Werte sind über die `ORCA_HOST_*`-Variablen einstellbar. Laufende Jobs dieser Runner gehen zurück in die Queue (FR-RUN-06).
 - **Abgleich nach `hello`:** Runner, die der Server als `starting` kennt, der Host aber nicht, bekommen `startRunner` erneut; als `running` bekannte, aber fehlende gelten als `stopped`; Container, die der Server nicht (mehr) als aktiv kennt, bekommen `stopRunner`.
@@ -169,6 +177,7 @@ Der Host verbindet sich **ausgehend** per WebSocket (FR-SRV-08). Der Endpunkt h�
 ## Jobs, Ausgabe und Change Set
 
 - **Ausgabe (FR-JOB-06, FR-SRV-09):** Jeder `jobOutput` wird als Zeile in `job_output` gespeichert (Primärschlüssel `(job_id, seq)`). Ein bereits bekannter `seq` (Wiederholung nach einem Reconnect des Hosts) wird verworfen und nicht erneut gemeldet. Neue Blöcke gehen als Pub/Sub-Ereignis `jobOutput {projectId, jobId, seq}` an die Replikas; die Browser laden die Blöcke ab ihrem letzten `seq` über `GET .../jobs/:jobId/output?afterSeq=&limit=` nach. Die Antwort nennt `nextAfterSeq` (`null` am Ende). Einzelne Blöcke landen **nicht** im Chat.
+- **Capability und Queue (FR-JOB-03/04):** Der Scheduler ordnet einen Job nur Runnern zu, deren Host die Capability des Agents meldet (`claude` oder `codex`). Fehlt sie, steht im Chat und in der Queue «Kein Runner mit Capability codex verfügbar.»; ist ein passender Runner ausgelastet, «Alle Runner mit Capability … sind ausgelastet.».
 - **Ergebnis (FR-JOB-07, FR-MERGE-01/02):** Das `jobResult` setzt Status, `finished_at`, `error` und die Zusammenfassung (`jobs.summary`) und legt je Repository eine Zeile in `job_repositories` an (Change Set). Im Thread stehen eine Agent-Nachricht (Zusammenfassung, ersatzweise der letzte Textblock der Ausgabe) und eine `job_status`-Nachricht mit je Repository «PR: …», «Vergleich: …», «keine Änderungen» oder dem Fehler. Ergebnisse zu abgebrochenen oder bereits abgeschlossenen Jobs bleiben wirkungslos. Danach wird neu eingeplant, weil der Runner frei ist.
 - **Nutzungslimit (FR-RUN-09):** Meldet ein fehlgeschlagener Job ein «Nutzungslimit», erscheint eine Systemnachricht im Hauptkanal: die Capability ist vorübergehend nicht verfügbar. Die Capability wird dabei nicht automatisch gesperrt; ein Eingriff ins Scheduling fehlt noch.
 - **Zeitlimit (FR-JOB-09):** Jeder Job übernimmt Zeit- und Rundenlimit bei der Erstellung (Snapshot in `jobs.timeout_ms`, `jobs.max_turns`) und sendet sie im `assignJob`. Der Watchdog (`JobWatchdog`) prüft periodisch Jobs in `assigned`, `running` oder `waiting_for_input` (die Wartezeit auf eine Antwort zählt also mit): Ist seit `assigned_at` mehr als Zeitlimit plus Nachfrist vergangen und liegt kein Ergebnis vor, wird der Job `failed` und der Host bekommt `cancelJob`.

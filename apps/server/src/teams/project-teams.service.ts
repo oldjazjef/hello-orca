@@ -1,10 +1,11 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { InstantiateTemplateRequest, OkResponse, ProjectTeam, TeamInput } from "@orca/protocol";
+import type { InstantiateTemplateRequest, OkResponse, ProjectTeam, TeamInput, WorkspaceRole } from "@orca/protocol";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { isUniqueViolation } from "../common/db-errors.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { projectAgents, projects, projectTeams, teamTemplateAgents, teamTemplates, users, workspaceMembers } from "../db/schema.js";
+import { assertMayGrantFull } from "./permission-rules.js";
 import { toProjectTeam } from "./team-views.js";
 
 /**
@@ -24,7 +25,7 @@ export class ProjectTeamsService {
   }
 
   /** Kopiert die Vorlage (Team und Agents) ins Projekt. 409, wenn ein Handle im Projekt schon vergeben ist. */
-  async instantiate(workspaceId: string, projectId: string, request: InstantiateTemplateRequest): Promise<ProjectTeam> {
+  async instantiate(role: WorkspaceRole, workspaceId: string, projectId: string, request: InstantiateTemplateRequest): Promise<ProjectTeam> {
     await requireProject(this.db, workspaceId, projectId);
     const teamId = await this.guarded(() =>
       this.db.transaction(async (tx) => {
@@ -39,6 +40,7 @@ export class ProjectTeamsService {
         }
         const agents = await tx.select().from(teamTemplateAgents).where(eq(teamTemplateAgents.templateId, template.id)).orderBy(asc(teamTemplateAgents.position));
         const handle = request.handle ?? template.handle;
+        assertMayGrantFull(role, agents.map((agent) => ({ id: undefined, mode: agent.permissionMode })));
         await this.assertHandlesFree(tx, workspaceId, projectId, [handle, ...agents.map((agent) => agent.handle)], undefined);
         const [team] = await tx
           .insert(projectTeams)
@@ -57,6 +59,8 @@ export class ProjectTeamsService {
               rolePrompt: agent.rolePrompt,
               capability: agent.capability,
               repositoryAliases: agent.repositoryAliases,
+              permissionMode: agent.permissionMode,
+              allowedCommands: agent.allowedCommands,
               position,
             })),
           );
@@ -68,7 +72,7 @@ export class ProjectTeamsService {
   }
 
   /** Projektspezifische Anpassung: ersetzt die Felder des Teams und gleicht die Agents ab (Agents mit `id` werden aktualisiert, neue angelegt, fehlende entfernt). */
-  async update(workspaceId: string, projectId: string, teamId: string, input: TeamInput): Promise<ProjectTeam> {
+  async update(role: WorkspaceRole, workspaceId: string, projectId: string, teamId: string, input: TeamInput): Promise<ProjectTeam> {
     await requireProject(this.db, workspaceId, projectId);
     await this.guarded(() =>
       this.db.transaction(async (tx) => {
@@ -81,19 +85,34 @@ export class ProjectTeamsService {
         if (team === undefined) {
           throw new NotFoundException("Team nicht gefunden.");
         }
+        const existing = await tx.select({ id: projectAgents.id, mode: projectAgents.permissionMode }).from(projectAgents).where(eq(projectAgents.teamId, teamId));
+        const existingIds = new Set(existing.map((agent) => agent.id));
+        const alreadyFull = new Set(existing.filter((agent) => agent.mode === "full").map((agent) => agent.id));
+        assertMayGrantFull(
+          role,
+          input.agents.map((agent) => ({ id: agent.id, mode: agent.permissions.mode })),
+          alreadyFull,
+        );
         await this.assertHandlesFree(tx, workspaceId, projectId, [input.handle, ...input.agents.map((agent) => agent.handle)], teamId);
         await tx
           .update(projectTeams)
           .set({ name: input.name, handle: input.handle, task: input.task, goal: input.goal, description: input.description, workingMode: input.workingMode })
           .where(eq(projectTeams.id, teamId));
-        const existing = await tx.select({ id: projectAgents.id }).from(projectAgents).where(eq(projectAgents.teamId, teamId));
-        const existingIds = new Set(existing.map((agent) => agent.id));
         const keptIds = new Set<string>();
         for (const [position, agent] of input.agents.entries()) {
           if (agent.id !== undefined && !existingIds.has(agent.id)) {
             throw new BadRequestException("Unbekannter Agent in diesem Team.");
           }
-          const values = { name: agent.name, handle: agent.handle, rolePrompt: agent.rolePrompt, capability: agent.capability, repositoryAliases: agent.repositoryAliases, position };
+          const values = {
+            name: agent.name,
+            handle: agent.handle,
+            rolePrompt: agent.rolePrompt,
+            capability: agent.capability,
+            repositoryAliases: agent.repositoryAliases,
+            permissionMode: agent.permissions.mode,
+            allowedCommands: agent.permissions.allowedCommands,
+            position,
+          };
           if (agent.id === undefined) {
             await tx.insert(projectAgents).values({ projectId, teamId, ...values });
           } else {

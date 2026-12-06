@@ -12,6 +12,7 @@ export function toAgent(row: AgentRow): Agent {
     rolePrompt: row.rolePrompt,
     capability: row.capability,
     repositoryAliases: row.repositoryAliases,
+    permissions: { mode: row.permissionMode, allowedCommands: row.allowedCommands },
   };
 }
 

@@ -1,0 +1,78 @@
+import type { AssignJobMessage } from "@orca/protocol";
+import { MCP_TOOL_TIMEOUT_MS, ORCA_MCP_ENTRY, ORCA_MCP_SERVER, PROJECT_ROOT, workingDirectory } from "./job-plan.js";
+
+// Argumente für `codex exec` (Codex CLI 0.174.0, geprüft mit `codex exec --help` und dem Probelauf in
+// `apps/host/test/codex-plan.test.ts`). Wie bei Claude gibt es keinen Shell-String: jedes Element ist ein Argument.
+
+/** Schalter der Codex-Sandbox für `codex exec --sandbox` (nur die Modi, die ohne Freigabe-Rückfrage laufen). */
+export type CodexSandbox = "read-only" | "workspace-write";
+
+/**
+ * Sandbox und Freigaben je Modus:
+ * - `read_only`: Sandbox `read-only`, keine Schreibzugriffe.
+ * - `edit`: Sandbox `workspace-write` (schreibt nur im Arbeitsverzeichnis und in `--add-dir`, ohne Netzwerk).
+ * - `edit_and_run`: von Codex nicht unterstützt (Codex kennt keine Befehlsprefixe je Lauf); der Host lehnt den Job ab,
+ *   der Server verhindert die Einstellung für Codex-Agents.
+ * - `full`: `--dangerously-bypass-approvals-and-sandbox`; nur in isolierten Runnern.
+ */
+export function codexPermissionArgs(job: AssignJobMessage): string[] {
+  const { permissions } = job;
+  switch (permissions.mode) {
+    case "read_only":
+      return ["--sandbox", "read-only"];
+    case "edit":
+      return ["--sandbox", "workspace-write", ...gitDirectoryArgs(job)];
+    case "edit_and_run":
+      throw new Error("Der Modus «Dateien ändern und freigegebene Befehle ausführen» wird für Codex nicht unterstützt.");
+    case "full":
+      return ["--dangerously-bypass-approvals-and-sandbox"];
+  }
+}
+
+/** `--add-dir` für das `.git` jedes Repositories, damit Commits im Worktree in der Sandbox möglich sind. */
+export function gitDirectoryArgs(job: Pick<AssignJobMessage, "repositories">): string[] {
+  return job.repositories.flatMap((repository) => ["--add-dir", `${PROJECT_ROOT}/${repository.alias}/.git`]);
+}
+
+/** Ein TOML-Wert für `codex -c key=value`: Zeichenketten als JSON-Zeichenkette (gültiges TOML für diese Eingaben). */
+function tomlString(value: string): string {
+  return JSON.stringify(value);
+}
+
+/**
+ * Überschreibungen (`-c`), mit denen Codex den Orca-MCP-Server startet: derselbe Server wie bei Claude, mit dem Socket des
+ * Jobs in `ORCA_MCP_SOCKET`. `tool_timeout_sec` gibt einer Frage an einen Menschen dieselbe Zeit wie bei Claude.
+ */
+export function codexMcpOverrides(socketPath: string): string[] {
+  const server = `mcp_servers.${ORCA_MCP_SERVER}`;
+  return [
+    "-c",
+    `${server}.command=${tomlString("node")}`,
+    "-c",
+    `${server}.args=[${tomlString(ORCA_MCP_ENTRY)}]`,
+    "-c",
+    `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)}}`,
+    "-c",
+    `${server}.tool_timeout_sec=${String(Math.ceil(MCP_TOOL_TIMEOUT_MS / 1000))}`,
+  ];
+}
+
+/**
+ * Argumente für `codex exec`. `--json` liefert die Ereignisse als JSONL, `--cd` setzt das Arbeitsverzeichnis, die
+ * Freigaben sind nie interaktiv (`approval_policy="never"`). Der Prompt steht nach `--`.
+ */
+export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: string): string[] {
+  return [
+    "codex",
+    "exec",
+    "--json",
+    "--cd",
+    workingDirectory(job),
+    ...codexPermissionArgs(job),
+    "-c",
+    `approval_policy=${tomlString("never")}`,
+    ...codexMcpOverrides(socketPath),
+    "--",
+    prompt,
+  ];
+}

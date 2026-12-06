@@ -124,6 +124,8 @@ describe("Job-Nachrichten (Protokoll Version 3)", () => {
       repositories: [],
       prompt: { team: "", agent: "", instruction: "Auftrag" },
       limits: { timeoutMs: 60_000, maxTurns: 5 },
+      capability: "claude",
+      permissions: { mode: "edit", allowedCommands: [] },
       commitTrailer: jobCommitTrailer(142),
     };
     expect(AssignJobMessage.parse(assign).commitTrailer).toBe("Orca-Job: #142");

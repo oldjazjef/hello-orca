@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
+import { AgentPermissions } from "./permissions.js";
 
 /**
  * Drahtprotokoll zwischen `orca-host` und Server (WebSocket `/api/hosts/connect`, FR-SRV-08).
@@ -17,10 +18,13 @@ import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
  * Version 4 (Schritt 6, Runner-MCP): `agentRequest` (Host → Server, Werkzeugaufruf eines Jobs) und `agentResponse`
  * (Server → Host, Ergebnis). Der Host wiederholt unbeantwortete `agentRequest` nach jedem `welcome`; der Server
  * dedupliziert über (jobId, requestId).
+ *
+ * Version 5 (Schritt 7a): `assignJob` trägt `capability` (welche CLI der Host startet: `claude` oder `codex`) und
+ * `permissions` (Berechtigungsmodus des Agents). Hosts unter Version 5 werden mit `incompatible_version` abgewiesen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 4;
+export const HOST_PROTOCOL_VERSION = 5;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -283,6 +287,10 @@ export const AssignJobMessage = z.object({
   repositories: z.array(RepositorySpec).max(100),
   prompt: JobPrompt,
   limits: JobLimits,
+  /** Benötigte Capability des Agents; bestimmt die CLI im Runner (`claude` oder `codex`). */
+  capability: CapabilityName,
+  /** Berechtigungen des Agents zum Zeitpunkt der Erstellung des Jobs (FR-TEAM-02, Schritt 7a). */
+  permissions: AgentPermissions,
   /** Zeile, die jeder Commit des Jobs als Trailer trägt, z. B. `Orca-Job: #142` (FR-AUD-02). */
   commitTrailer: z.string().min(1).max(200),
 });

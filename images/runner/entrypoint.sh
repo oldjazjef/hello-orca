@@ -2,9 +2,10 @@
 # Entrypoint des Runner-Containers. Bewusst minimales POSIX-sh: Er macht nur drei Dinge und ist deshalb kein Anlass
 # für eine eigene Build-Kette.
 #   1. Die read-only gemounteten Logins des Hosts (/orca/host-login, u. a. gh) in ein beschreibbares $HOME kopieren.
+#      Von Codex nur auth.json und config.toml, nicht den übrigen Zustand von ~/.codex.
 #   2. Alle Repositories aus $ORCA_REPOSITORIES (JSON-Liste aus {alias, url, defaultBranch}) nach /project/<alias> klonen.
 #   3. /tmp/orca-ready anlegen (der Host wertet das per Healthcheck als «running») und auf Jobs warten.
-# Jobs laufen per `docker exec` vom Host (Worktrees unter /work); Codex und der Orca-MCP-Server folgen später.
+# Jobs laufen per `docker exec` vom Host (Worktrees unter /work).
 set -eu
 
 LOGIN_DIR=/orca/host-login
@@ -28,6 +29,16 @@ if [ -d "$LOGIN_DIR/claude" ]; then
   done
 fi
 [ -f "$LOGIN_DIR/claude.json" ] && cp "$LOGIN_DIR/claude.json" "$HOME/.claude.json"
+# Codex: nur Login (auth.json) und Einstellungen (config.toml); CODEX_HOME bleibt der Standard ~/.codex.
+if [ -d "$LOGIN_DIR/codex" ]; then
+  mkdir -p "$HOME/.codex"
+  for item in auth.json config.toml; do
+    if [ -f "$LOGIN_DIR/codex/$item" ]; then
+      cp "$LOGIN_DIR/codex/$item" "$HOME/.codex/$item"
+      chmod 600 "$HOME/.codex/$item"
+    fi
+  done
+fi
 [ -f "$LOGIN_DIR/gitconfig" ] && cp "$LOGIN_DIR/gitconfig" "$HOME/.gitconfig"
 if [ -f "$LOGIN_DIR/git-credentials" ]; then
   cp "$LOGIN_DIR/git-credentials" "$HOME/.git-credentials"
