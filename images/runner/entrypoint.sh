@@ -1,10 +1,10 @@
 #!/bin/sh
 # Entrypoint des Runner-Containers. Bewusst minimales POSIX-sh: Er macht nur drei Dinge und ist deshalb kein Anlass
 # für eine eigene Build-Kette.
-#   1. Die read-only gemounteten Logins des Hosts (/orca/host-login) in ein beschreibbares $HOME kopieren.
+#   1. Die read-only gemounteten Logins des Hosts (/orca/host-login, u. a. gh) in ein beschreibbares $HOME kopieren.
 #   2. Alle Repositories aus $ORCA_REPOSITORIES (JSON-Liste aus {alias, url, defaultBranch}) nach /project/<alias> klonen.
 #   3. /tmp/orca-ready anlegen (der Host wertet das per Healthcheck als «running») und auf Jobs warten.
-# Jobs, Codex und der Orca-MCP-Server folgen später.
+# Jobs laufen per `docker exec` vom Host (Worktrees unter /work); Codex und der Orca-MCP-Server folgen später.
 set -eu
 
 LOGIN_DIR=/orca/host-login
@@ -32,6 +32,13 @@ fi
 if [ -f "$LOGIN_DIR/git-credentials" ]; then
   cp "$LOGIN_DIR/git-credentials" "$HOME/.git-credentials"
   chmod 600 "$HOME/.git-credentials"
+fi
+# GitHub CLI: Login für Pull Requests (gh pr create); das Original bleibt unverändert.
+if [ -d "$LOGIN_DIR/gh" ]; then
+  mkdir -p "$HOME/.config/gh"
+  cp -R "$LOGIN_DIR/gh/." "$HOME/.config/gh/"
+  chmod 700 "$HOME/.config/gh"
+  find "$HOME/.config/gh" -type f -exec chmod 600 {} +
 fi
 if [ -d "$LOGIN_DIR/ssh" ]; then
   mkdir -p "$HOME/.ssh"

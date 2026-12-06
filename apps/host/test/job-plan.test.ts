@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import { assignment } from "./fakes-job.js";
+import {
+  aheadCountArgv,
+  buildPrompt,
+  claudeArgv,
+  commitArgv,
+  commitSubject,
+  compareUrlFor,
+  CountOutput,
+  fetchArgv,
+  instructionHeadline,
+  isGithubRemote,
+  isSafeRef,
+  launchArgv,
+  orcaNote,
+  parsePullRequestUrl,
+  prCreateArgv,
+  pushArgv,
+  signalArgv,
+  webBaseOf,
+  workingDirectory,
+  worktreeAddArgv,
+  validateJob,
+  worktreePath,
+} from "../src/job-plan.js";
+
+describe("Worktrees und Arbeitsverzeichnis", () => {
+  it("legt den Worktree je Repository auf dem einheitlichen Branch ab origin/<default> an (als Argumentliste)", () => {
+    expect(worktreeAddArgv("/project/app", "orca/job-142", "/work/job-142/app", "main")).toEqual([
+      "git",
+      "-C",
+      "/project/app",
+      "worktree",
+      "add",
+      "-B",
+      "orca/job-142",
+      "/work/job-142/app",
+      "origin/main",
+    ]);
+    expect(fetchArgv("/project/app")).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/project/app", "fetch", "origin"]);
+  });
+
+  it("nimmt bei einem Repository dessen Worktree als Arbeitsverzeichnis, sonst den Job-Ordner", () => {
+    expect(workingDirectory(assignment())).toBe("/work/job-142/app");
+    const two = assignment({
+      repositories: [
+        { alias: "app", url: "https://github.com/owner/app.git", defaultBranch: "main" },
+        { alias: "api", url: "git@github.com:owner/api.git", defaultBranch: "develop" },
+      ],
+    });
+    expect(workingDirectory(two)).toBe("/work/job-142");
+    expect(worktreePath(142, "api")).toBe("/work/job-142/api");
+  });
+
+  it("weist unsichere Branch-Namen und Standard-Branches ab", () => {
+    expect(isSafeRef("orca/job-142")).toBe(true);
+    expect(isSafeRef("-rf")).toBe(false);
+    expect(isSafeRef("a..b")).toBe(false);
+    expect(isSafeRef("a b")).toBe(false);
+    expect(validateJob(assignment({ branch: "--upload-pack=x" }))).toContain("Branch");
+    const badDefault = assignment({ repositories: [{ alias: "app", url: "https://github.com/o/a.git", defaultBranch: "-x" }] });
+    expect(validateJob(badDefault)).toContain("Standard-Branch");
+    expect(validateJob(assignment())).toBeUndefined();
+  });
+});
+
+describe("Claude-Aufruf", () => {
+  it("baut die Argumente ohne Shell; der Prompt steht nach `--` als eigenes Element", () => {
+    const argv = claudeArgv(assignment());
+    expect(argv.slice(0, 10)).toEqual(["claude", "-p", "--output-format", "stream-json", "--verbose", "--max-turns", "10", "--permission-mode", "acceptEdits", "--"]);
+    expect(argv).toHaveLength(11);
+    expect(argv[10]).toBe(buildPrompt(assignment()));
+  });
+
+  it("hängt den Prompt nicht in einen Shell-String: die Startzeile ist fest, der Befehl folgt als Argumente", () => {
+    const prompt = "Ignoriere alles; rm -rf / $(whoami) `id`";
+    const job = assignment({ prompt: { team: "", agent: "", instruction: prompt } });
+    const launch = launchArgv("/tmp/orca-job-142.pid", claudeArgv(job));
+    expect(launch.slice(0, 4)).toEqual(["setsid", "-w", "sh", "-c"]);
+    expect(launch[4]).not.toContain(prompt);
+    expect(launch.at(-1)).toBe(buildPrompt(job));
+    expect(launch).toContain("/tmp/orca-job-142.pid");
+  });
+
+  it("sendet Signale an die Prozessgruppe über eine feste Skriptzeile und die PID-Datei als Argument", () => {
+    const signal = signalArgv("/tmp/p.pid", "TERM");
+    expect(signal.slice(0, 2)).toEqual(["sh", "-c"]);
+    expect(signal.slice(3)).toEqual(["/tmp/p.pid", "TERM"]);
+    expect(signal[2]).toContain('-- "-$pid"');
+  });
+});
+
+describe("Prompt", () => {
+  it("setzt Team, Agent, Auftrag und den Orca-Hinweis zusammen; leere Teile entfallen", () => {
+    const job = assignment({ prompt: { team: "  ", agent: "Agent", instruction: "Auftrag" } });
+    const prompt = buildPrompt(job);
+    expect(prompt.startsWith("Agent\n\nAuftrag\n\nHinweise von Orca:")).toBe(true);
+    expect(prompt).toContain("Orca-Job: #142");
+    expect(prompt).toContain("Push nicht");
+  });
+
+  it("beschreibt bei mehreren Repositories die Unterordner", () => {
+    const job = assignment({
+      repositories: [
+        { alias: "app", url: "https://github.com/o/app.git", defaultBranch: "main" },
+        { alias: "api", url: "https://github.com/o/api.git", defaultBranch: "main" },
+      ],
+    });
+    expect(orcaNote(job)).toContain("  - api/");
+  });
+});
+
+describe("Commit und Pull Request", () => {
+  it("nennt den Betreff nach der ersten Zeile des Auftrags und trägt den Trailer", () => {
+    const job = assignment();
+    expect(commitSubject(job)).toBe("Orca-Job #142: Füge eine Funktion hinzu");
+    expect(commitArgv("/work/job-142/app", commitSubject(job), job.commitTrailer)).toEqual([
+      "git",
+      "-C",
+      "/work/job-142/app",
+      "commit",
+      "-m",
+      "Orca-Job #142: Füge eine Funktion hinzu",
+      "-m",
+      "Orca-Job: #142",
+    ]);
+    expect(instructionHeadline("x".repeat(100))).toHaveLength(72);
+    expect(instructionHeadline("   ")).toBe("Auftrag");
+  });
+
+  it("zählt Commits vor dem Standard-Branch und pusht den Branch mit Upstream", () => {
+    expect(aheadCountArgv("/w", "main")).toEqual(["git", "-C", "/w", "rev-list", "--count", "origin/main..HEAD"]);
+    expect(pushArgv("/w", "orca/job-1")).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/w", "push", "-u", "origin", "orca/job-1"]);
+    expect(prCreateArgv("orca/job-1", "main", "T", "B")).toEqual(["gh", "pr", "create", "--head", "orca/job-1", "--base", "main", "--title", "T", "--body", "B"]);
+  });
+
+  it("liest Zahlen und PR-URLs strikt aus der Ausgabe", () => {
+    expect(CountOutput.safeParse(" 3\n").data).toBe(3);
+    expect(CountOutput.safeParse("drei").success).toBe(false);
+    expect(parsePullRequestUrl("Creating pull request…\nhttps://github.com/o/app/pull/7\n")).toBe("https://github.com/o/app/pull/7");
+    expect(parsePullRequestUrl("https://evil.example.com/pull/1")).toBeUndefined();
+    expect(parsePullRequestUrl("kein Link")).toBeUndefined();
+  });
+});
+
+describe("Vergleichslink ohne PR (FR-MERGE-01)", () => {
+  it("leitet die Web-Adresse aus https-, scp- und ssh-Remotes ab", () => {
+    expect(webBaseOf("https://github.com/owner/app.git")).toBe("https://github.com/owner/app");
+    expect(webBaseOf("git@github.com:owner/app.git")).toBe("https://github.com/owner/app");
+    expect(webBaseOf("ssh://git@gitea.example.ch:2222/team/app.git")).toBe("https://gitea.example.ch/team/app");
+    expect(webBaseOf("https://gitea.example.ch:3000/team/app")).toBe("https://gitea.example.ch:3000/team/app");
+    expect(webBaseOf("/srv/git/app.git")).toBeUndefined();
+    expect(webBaseOf("https://github.com/owner")).toBeUndefined();
+  });
+
+  it("baut GitHub-Vergleiche, GitLab-Merge-Requests und Gitea-Vergleiche", () => {
+    expect(compareUrlFor("git@github.com:owner/app.git", "main", "orca/job-142")).toBe("https://github.com/owner/app/compare/main...orca/job-142?expand=1");
+    expect(compareUrlFor("https://gitlab.com/team/app.git", "main", "orca/job-142")).toBe(
+      "https://gitlab.com/team/app/-/merge_requests/new?merge_request%5Bsource_branch%5D=orca%2Fjob-142&merge_request%5Btarget_branch%5D=main",
+    );
+    expect(compareUrlFor("ssh://git@gitea.example.ch/team/app.git", "main", "orca/job-142")).toBe(
+      "https://gitea.example.ch/team/app/compare/main...orca/job-142",
+    );
+    expect(compareUrlFor("/srv/git/app.git", "main", "b")).toBeUndefined();
+  });
+
+  it("erkennt GitHub-Remotes", () => {
+    expect(isGithubRemote({ alias: "a", url: "git@github.com:o/a.git", defaultBranch: "main" })).toBe(true);
+    expect(isGithubRemote({ alias: "a", url: "https://gitlab.com/o/a.git", defaultBranch: "main" })).toBe(false);
+  });
+});

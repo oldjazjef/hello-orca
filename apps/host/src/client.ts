@@ -6,12 +6,15 @@ import {
   type HostCapability,
   type HostResources,
   type HostToServerMessage,
+  type JobReportMessage,
   parseWireMessage,
   ServerToHostMessage,
 } from "@orca/protocol";
 import { WebSocket } from "ws";
+import { DEFAULT_JOB_EXECUTOR_CONFIG } from "./job-config.js";
 import { errorText } from "./errors.js";
 import { type JobExecutor, JobExecutorStub } from "./job-executor.js";
+import { Outbox } from "./outbox.js";
 import type { Logger, RunnerManager } from "./runner-manager.js";
 
 export type ConnectionState = "connecting" | "connected" | "disconnected" | "stopped";
@@ -54,6 +57,8 @@ export interface HostClientOptions {
   readonly welcomeTimeoutMs?: number;
   /** Ausführung der Jobs; Standard ist der Platzhalter `JobExecutorStub`. */
   readonly jobs?: JobExecutor;
+  /** Wie viele Job-Nachrichten während einer Unterbrechung gepuffert werden. */
+  readonly outboxLimit?: number;
 }
 
 /** `reject`-Gründe, bei denen ein erneuter Verbindungsversuch nichts ändert; der Daemon endet mit einer Meldung. */
@@ -89,10 +94,12 @@ export class HostClient {
   private connected = false;
   private readonly backoff: BackoffOptions;
   private readonly jobs: JobExecutor;
+  private readonly outbox: Outbox;
 
   constructor(private readonly options: HostClientOptions) {
     this.backoff = options.backoff ?? DEFAULT_BACKOFF;
     this.jobs = options.jobs ?? new JobExecutorStub();
+    this.outbox = new Outbox(options.outboxLimit ?? DEFAULT_JOB_EXECUTOR_CONFIG.outboxLimit);
   }
 
   /** Läuft bis `signal` abbricht oder die Verbindung endgültig abgewiesen wird (dann `FatalHostError`). */
@@ -121,6 +128,21 @@ export class HostClient {
   send(message: HostToServerMessage): void {
     if (this.connected && this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
+    }
+  }
+
+  /**
+   * Sendet eine Job-Nachricht (Status, Ausgabe, Ergebnis). Ohne Verbindung wird sie gepuffert und nach dem nächsten
+   * `welcome` nachgeliefert (FR-SRV-09); der Server dedupliziert über `seq`.
+   */
+  sendJobReport(message: JobReportMessage): void {
+    if (this.connected && this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(message));
+      return;
+    }
+    const dropped = this.outbox.enqueue(message);
+    if (dropped > 0) {
+      this.options.logger.warn(`Puffer für Job-Nachrichten voll: ${String(dropped)} ältere Ausgabe(n) verworfen.`);
     }
   }
 
@@ -172,6 +194,12 @@ export class HostClient {
             this.connected = true;
             this.options.manager.applySettings(message.settings);
             this.status("connected", `Verbunden (Heartbeat alle ${String(Math.round(message.heartbeatIntervalMs / 1000))} s).`);
+            const resent = this.outbox.drain((item) => {
+              ws.send(JSON.stringify(item));
+            });
+            if (resent > 0) {
+              this.options.logger.info(`${String(resent)} während der Unterbrechung gepufferte Job-Nachricht(en) nachgeliefert.`);
+            }
             const interval = Math.max(100, message.heartbeatIntervalMs || DEFAULT_HEARTBEAT_INTERVAL_MS);
             heartbeat = setInterval(() => {
               this.send({ type: "heartbeat", runners: this.options.manager.reports() });
@@ -206,8 +234,8 @@ export class HostClient {
           case "assignJob":
             queue = queue
               .then(() =>
-                this.jobs.assign(message, (update) => {
-                  this.send({ type: "jobStatus", ...update });
+                this.jobs.assign(message, (report) => {
+                  this.sendJobReport(report);
                 }),
               )
               .catch(this.logFailure("assignJob"));

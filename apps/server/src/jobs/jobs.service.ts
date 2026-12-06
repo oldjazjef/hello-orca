@@ -6,7 +6,9 @@ import {
   type Job,
   type JobListResponse,
   JOB_LIST_LIMIT,
+  DEFAULT_JOB_LIMITS,
   jobBranchName,
+  jobCommitTrailer,
   type JobStatusMessage,
   type JobStatus,
   type RepositorySpec,
@@ -201,6 +203,8 @@ export class JobsService {
       branch: row.job.branch,
       repositories,
       prompt: { team: row.job.teamPrompt, agent: row.job.agentPrompt, instruction: row.job.instruction },
+      limits: DEFAULT_JOB_LIMITS,
+      commitTrailer: jobCommitTrailer(row.job.number),
     };
   }
 

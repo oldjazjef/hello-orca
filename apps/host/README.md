@@ -38,9 +38,27 @@ orca-host status
 
 **Mehrere Instanzen (FR-SRV-10):** Die Konfiguration ist pro Server-URL aufgebaut; `join` mit einem Link einer weiteren Instanz fügt einen Eintrag hinzu. Gibt es mehrere, wählt `run --server <url>` die Instanz (ein Daemon pro Instanz).
 
-## Jobs (Zwischenstand)
+## Jobs
 
-Der Server weist Jobs über `assignJob` zu und bricht sie über `cancelJob` ab. Der Client reicht beides an einen `JobExecutor` weiter (`src/job-executor.ts`). Die Schnittstelle ist fest verdrahtet, die Ausführung aber noch nicht umgesetzt: Der Standard ist `JobExecutorStub`. Er meldet bei `assignJob` zuerst `running` und danach `failed` mit dem Grund «Ausführung folgt in einem späteren Schritt»; `cancelJob` tut nichts. Die echte Ausführung (Worktrees, `claude -p`, Live-Output) ersetzt den Stub über `HostClientOptions.jobs`, ohne die Verbindungslogik zu ändern.
+Der Server weist Jobs per `assignJob` zu (mit `limits` für Zeit und Runden sowie dem Commit-Trailer `Orca-Job: #<n>`) und bricht sie per `cancelJob` ab. `DockerJobExecutor` (`src/docker-job-executor.ts`) führt sie im Runner-Container aus (FR-JOB-05 bis 09, FR-MERGE-01, FR-AUD-02):
+
+1. **Worktrees:** Je Repository `git fetch origin` und `git worktree add -B orca/job-<n> /work/job-<n>/<alias> origin/<default>`. Reste eines früheren Laufs werden vorher entfernt.
+2. **Claude headless:** `claude -p --output-format stream-json --verbose --max-turns <n> --permission-mode acceptEdits -- <prompt>`. Arbeitsverzeichnis ist der Worktree bei einem Repository, sonst `/work/job-<n>` mit einem Unterordner je Repository. Der Prompt besteht aus Team-Prompt, Agent-Prompt, Auftrag und einem Orca-Hinweis (Ordnerstruktur, Trailer, kein Push). Jedes Argument ist ein eigener Eintrag der Argumentliste; es gibt keine Shell.
+3. **Ausgabe (FR-JOB-06):** Jede Zeile von stdout wird als JSON gelesen. Bekannte Ereignisse (`system`, `assistant`, `result`) werden übersetzt; unbekannte werden als Status-Eintrag mit ihrem Typ weitergereicht, nicht verworfen. Die Ausgabe geht gesammelt als `jobOutput` mit fortlaufender `seq` je Job (alle 500 ms oder bei 16 KB). Stderr erscheint als Fehler.
+4. **Nach Exit 0:** Je Repository mit Änderungen `git add -A` und ein Commit «Orca-Job #<n>: <erste Zeile des Auftrags>» mit dem Trailer. Danach zählt Orca die Commits gegenüber `origin/<default>`; bei mehr als 0 wird `git push -u origin orca/job-<n>` ausgeführt. Ohne Commits gibt es keinen Push und keinen PR (FR-MERGE-01). Ist `gh` im Container angemeldet und das Remote auf `github.com`, erstellt `gh pr create` den PR und meldet dessen URL. Sonst bzw. bei einem Fehler von `gh` gibt es einen Vergleichslink: GitHub (`compare`), GitLab (neue Merge-Request), Gitea/Forgejo (`compare`). Remotes als `https://`, `ssh://` und `git@host:pfad` werden gleich behandelt.
+5. **Ergebnis:** Ein `jobResult` mit Status, Fehler, Kurzfassung der CLI und je Repository Branch, Push, Commit-Zahl, PR- bzw. Vergleichslink. Danach werden die Worktrees entfernt; der Branch bleibt.
+
+**Limits und Abbruch (FR-JOB-08/09):** `limits.timeoutMs` gilt für den ganzen Lauf. Bei Zeitüberschreitung und bei `cancelJob` wird die Prozessgruppe von Claude im Container mit SIGTERM beendet, nach `killGraceMs` (10 s) mit SIGKILL. Abbruch ergibt `cancelled` ohne Commit und Push; Zeitüberschreitung ergibt `failed` mit Begründung. Ein erreichtes Rundenlimit ist ein Fehler. Startet Claude `setsid`-gestützt in eigener Prozessgruppe, erreichen Signale auch Kindprozesse (etwa Werkzeuge der CLI).
+
+**Nutzungslimit (FR-RUN-09):** Meldet die CLI ihr Nutzungslimit, endet der Job als `failed` mit einem Fehlertext, der «Nutzungslimit» enthält. Der Server wertet das noch nicht aus.
+
+**Fehlschlag:** Endet Claude mit Fehler, wird nichts committet. Ungesicherte Änderungen im Worktree gehen dann beim Aufräumen verloren; Commits eines früheren Laufs bleiben im Container auf dem Branch, bis der Container entfernt wird.
+
+**Verbindungsabbruch (FR-SRV-09):** Job-Nachrichten, die ohne Verbindung entstehen, werden gepuffert (höchstens 2000; bei Überlauf fällt die älteste Live-Ausgabe weg) und nach dem nächsten `welcome` in Reihenfolge gesendet. Nachrichten, die schon auf einer gerissenen Verbindung lagen, werden nicht erneut gesendet, weil der Server noch nicht bestätigt; das folgt mit dem Teil B. Wird ein bereits beendeter Job erneut zugewiesen, läuft er nicht noch einmal, sondern sein Ergebnis wird nochmals gesendet.
+
+**Einstellungen** (`src/job-config.ts`, fest im Code): Batch-Intervall 500 ms, höchstens 16 KB je `jobOutput`, Wartezeit vor SIGKILL 10 s, Puffer 2000 Nachrichten, 200 abgeschlossene Jobs im Gedächtnis.
+
+**Praxistest:** Der Ablauf wurde gegen einen echten Container (`node:22-bookworm` mit Git, lokales Bare-Repository als `origin`, eine Fake-CLI an Stelle von `claude`) geprüft: Erfolg mit Commit und Push, keine Änderungen, Zeitlimit, Nutzungslimit und Abbruch. Die echte Claude-CLI und `gh` waren dabei nicht verfügbar.
 
 ## Was der Runner bekommt
 
@@ -55,13 +73,14 @@ Read-only gemountet werden, falls vorhanden (nach `/orca/host-login/…`, der En
 | `~/.gitconfig` | Git-Konfiguration (Name, E-Mail) |
 | `~/.ssh/` | SSH-Schlüssel zum Klonen privater Repositories (`known_hosts` wird mitgenommen, unbekannte Hosts werden beim ersten Kontakt übernommen) |
 | `~/.git-credentials` | HTTPS-Zugangsdaten des `store`-Helpers |
+| `~/.config/gh/` | Login der GitHub-CLI für Pull Requests (FR-MERGE-01); der Entrypoint kopiert sie nach `~/.config/gh` im Container |
 
 ## Sicherheit und Grenzen
 
 - **Logins verlassen den Host nie (FR-HOST-08).** Die Dateien werden nur lokal in den Container gemountet; zum Server gehen ausschliesslich Capabilities, Ressourcen, Versionen und Runner-Zustände. Die Datei `config.json` enthält das Host-Token (Modus `0600`); wer sie liest, kann sich als dieser Host verbinden. Im Web lässt sich das Token jederzeit durch Entfernen des Hosts widerrufen.
 - Im Container liegt eine **Kopie** der Zugangsdaten (im beschreibbaren Container-Dateisystem, mit dem Entfernen des Containers weg). Die Mounts selbst sind read-only. Ein Agent im Container kann diese Zugangsdaten also lesen und nutzen; das ist der Preis dafür, dass er in Ihrem Namen arbeitet. Runner anderer Benutzer (Policy `alle im Projekt`, später) laufen mit **Ihren** Zugangsdaten: vorher die Nutzungsbedingungen von Anthropic und OpenAI prüfen.
 - Aktualisierte OAuth-Tokens der CLI schreibt der Container nicht auf den Host zurück. Läuft das Token ab, hilft ein erneutes `claude /login` auf dem Host und ein neuer Runner.
-- **Nicht unterstützt:** Logins im Betriebssystem-Schlüsselbund (macOS-Keychain), ssh-agent-Weiterleitung, Credential-Helper wie `gh auth` oder `osxkeychain` (nur Dateien werden gemountet), SSH-Schlüssel mit Passphrase (kein interaktives Entsperren). Für private HTTPS-Repositories `~/.git-credentials` oder einen SSH-Schlüssel ohne Passphrase verwenden.
+- **Nicht unterstützt:** Logins im Betriebssystem-Schlüsselbund (macOS-Keychain, `gh auth` mit Schlüsselbund-Speicher), ssh-agent-Weiterleitung, Credential-Helper wie `osxkeychain` (nur Dateien werden gemountet), SSH-Schlüssel mit Passphrase (kein interaktives Entsperren). Für `gh` muss das Token in `~/.config/gh/hosts.yml` stehen (`gh auth login --insecure-storage`). Für private HTTPS-Repositories `~/.git-credentials` oder einen SSH-Schlüssel ohne Passphrase verwenden.
 - Der Docker-Zugriff des Daemons entspricht dem Benutzer, der ihn startet; wer Docker bedienen darf, hat auf der Maschine weitreichende Rechte. Die Repository-URLs vom Server werden vor dem Start mit derselben Regel wie im Server geprüft (nur `https`, `ssh`, `git@host:pfad`).
 - Docker wird über das `docker`-CLI angesteuert (`child_process.execFile`, keine Shell). Das hält die Typsicherheit (Ausgaben werden mit Zod geparst, keine Abhängigkeit mit lückenhaften Typen) und respektiert `DOCKER_HOST` und Kontexte.
 
@@ -73,7 +92,7 @@ Read-only gemountet werden, falls vorhanden (nach `/orca/host-login/…`, der En
 | `dev` | Watch-Build |
 | `start` | `node dist/index.js` |
 | `typecheck`, `lint` | `tsc --noEmit`, ESLint (`strictTypeChecked`) |
-| `test` | Vitest: Docker-Adapter, Runner-Verwaltung (Fake-Docker), WebSocket-Client gegen einen Fake-Server (Reconnect, Backoff, Watchdog), CLI und Konfiguration |
+| `test` | Vitest: Docker-Adapter, Runner-Verwaltung (Fake-Docker), WebSocket-Client gegen einen Fake-Server (Reconnect, Backoff, Watchdog, Puffer), Job-Ausführung gegen einen Fake-Container-Exec (Worktrees, Argumente, Commit/Push/PR, Abbruch, Zeitlimit), Stream-JSON, Batching, CLI und Konfiguration |
 
 ## Aufbau
 
@@ -87,7 +106,14 @@ src/
 ├── docker.ts          DockerAdapter (Schnittstelle) und CliDocker
 ├── mounts.ts          Login-Mounts
 ├── capabilities.ts    claude/codex erkennen, eigene Capabilities
-├── job-executor.ts    JobExecutor (Schnittstelle) und JobExecutorStub (Platzhalter für Jobs)
+├── job-executor.ts    JobExecutor (Schnittstelle) und JobExecutorStub (Platzhalter für Tests)
+├── docker-job-executor.ts  Jobs im Container: Worktrees, Claude, Commit, Push, PR, Aufräumen
+├── container-exec.ts  Befehle im Container (docker exec ohne Shell)
+├── job-plan.ts        Pfade, Argumentlisten, Prompt, Commit- und Vergleichslinks (rein)
+├── stream-json.ts     Zod-Schemas für die Stream-Ausgabe der CLI, Zeilenzerlegung, Nutzungslimit
+├── output-batcher.ts  jobOutput bündeln (Intervall, 16 KB, seq)
+├── outbox.ts          Puffer für Job-Nachrichten während einer Unterbrechung
+├── job-config.ts      Vorgaben für Ausgabe, Wartezeiten und Puffer
 ├── config.ts          Konfigurationsdatei pro Server-URL
 └── enroll.ts, link.ts, exec.ts, errors.ts, version.ts
 ```

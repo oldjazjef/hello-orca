@@ -1,15 +1,16 @@
-import type { AssignJobMessage, CancelJobMessage, JobStatusMessage } from "@orca/protocol";
+import type { AssignJobMessage, CancelJobMessage, JobReportMessage } from "@orca/protocol";
 
-/** Ein Statusbericht für den Server; der Client ergänzt den Nachrichtentyp `jobStatus` (FR-JOB-07). */
-export type JobStatusReport = Omit<JobStatusMessage, "type">;
+/** Nimmt Nachrichten zu einem Job entgegen (Status, Ausgabe, Ergebnis); der Client sendet oder puffert sie. */
+export type JobSender = (message: JobReportMessage) => void;
 
 /**
  * Führt Jobs auf diesem Host aus (FR-JOB-05/06). Der Client reicht `assignJob` und `cancelJob` an diese Schnittstelle
- * weiter; `report` sendet einen Statusbericht an den Server.
+ * weiter. `assign` kehrt zurück, sobald der Job angenommen ist; die Ausführung läuft im Hintergrund und meldet sich über
+ * `send`. So blockiert ein langer Job nicht die Verarbeitung von `cancelJob`.
  */
 export interface JobExecutor {
   /** Der Server hat den Job diesem Runner zugewiesen. */
-  assign(job: AssignJobMessage, report: (update: JobStatusReport) => void): Promise<void>;
+  assign(job: AssignJobMessage, send: JobSender): Promise<void>;
   /** Der Server verlangt den Abbruch (FR-JOB-08). */
   cancel(job: CancelJobMessage): Promise<void>;
 }
@@ -17,13 +18,13 @@ export interface JobExecutor {
 export const EXECUTION_NOT_IMPLEMENTED_MESSAGE = "Ausführung folgt in einem späteren Schritt";
 
 /**
- * Platzhalter, bis die Ausführung im Runner umgesetzt ist (eigener Schritt): meldet `running` und danach `failed` mit
- * einem verständlichen Grund. Abbrechen ist ein No-op. Ersetzt wird er über `HostClientOptions.jobs`.
+ * Platzhalter ohne echte Ausführung: meldet `running` und danach `failed` mit einem verständlichen Grund. Abbrechen ist
+ * ein No-op. Der Host verwendet ihn nur, wenn kein Executor übergeben wird (Tests); im Betrieb ist es `DockerJobExecutor`.
  */
 export class JobExecutorStub implements JobExecutor {
-  assign(job: AssignJobMessage, report: (update: JobStatusReport) => void): Promise<void> {
-    report({ jobId: job.jobId, status: "running" });
-    report({ jobId: job.jobId, status: "failed", error: EXECUTION_NOT_IMPLEMENTED_MESSAGE });
+  assign(job: AssignJobMessage, send: JobSender): Promise<void> {
+    send({ type: "jobStatus", jobId: job.jobId, status: "running" });
+    send({ type: "jobStatus", jobId: job.jobId, status: "failed", error: EXECUTION_NOT_IMPLEMENTED_MESSAGE });
     return Promise.resolve();
   }
 

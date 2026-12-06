@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { JobStatus } from "./host.js";
+import { JobStatus, type JobLimits } from "./host.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // Jobs (FR-JOB-01..04, 07, 08, 11). Das Drahtprotokoll zum Host steht in `host.ts`.
@@ -52,6 +52,14 @@ export type JobListResponse = z.infer<typeof JobListResponse>;
 export function jobBranchName(jobNumber: number): string {
   return `orca/job-${String(jobNumber)}`;
 }
+
+/** Trailer, den jeder Commit eines Jobs trägt (FR-AUD-02), z. B. `Orca-Job: #142`. */
+export function jobCommitTrailer(jobNumber: number): string {
+  return `Orca-Job: #${String(jobNumber)}`;
+}
+
+/** Vorgaben für Zeit- und Rundenlimit (FR-JOB-09); pro Projekt konfigurierbar, sobald es die Einstellungen gibt. */
+export const DEFAULT_JOB_LIMITS: JobLimits = { timeoutMs: 60 * 60 * 1000, maxTurns: 100 };
 
 /** Vorgabe für `GET .../jobs`: die neuesten Jobs zuerst. */
 export const JOB_LIST_LIMIT = 100;

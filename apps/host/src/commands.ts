@@ -6,7 +6,10 @@ import { z } from "zod";
 import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabilityOption } from "./capabilities.js";
 import { type ConnectionState, FatalHostError, HostClient, type StatusUpdate } from "./client.js";
 import { ConfigStore, DEFAULT_RUNNER_IMAGE, type InstanceConfig, stateFileName } from "./config.js";
+import { DockerExec } from "./container-exec.js";
 import { CliDocker, type DockerAdapter, type DockerCheck } from "./docker.js";
+import { DockerJobExecutor } from "./docker-job-executor.js";
+import { DEFAULT_JOB_EXECUTOR_CONFIG } from "./job-config.js";
 import { enrollHost, type FetchFn } from "./enroll.js";
 import { CliError, errorText } from "./errors.js";
 import { parseJoinLink } from "./link.js";
@@ -158,6 +161,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
     hostToken: instance.hostToken,
     version: readHostVersion(),
     manager,
+    jobs: new DockerJobExecutor({ exec: new DockerExec(), config: DEFAULT_JOB_EXECUTOR_CONFIG, logger }),
     collectCapabilities: () => collectCapabilities(instance.capabilities),
     resources: () => ({ cpus: Math.max(1, cpus().length), memoryMb: Math.max(1, Math.round(totalmem() / (1024 * 1024))) }),
     logger,

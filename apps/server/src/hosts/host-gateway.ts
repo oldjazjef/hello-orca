@@ -206,6 +206,13 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       case "jobStatus":
         await this.jobs.applyHostStatus(state.hostId, message);
         return;
+      case "jobOutput":
+        // TODO(Schritt 5, Teil B): Live-Ausgabe in den Job-Thread schreiben, `seq` für die Deduplizierung nach Reconnect nutzen.
+        return;
+      case "jobResult":
+        // Teil A: nur der Status fliesst in den bestehenden Pfad. Repositories (PR-Links, Commits) folgen in Teil B.
+        await this.jobs.applyHostStatus(state.hostId, { type: "jobStatus", jobId: message.jobId, status: message.status, error: message.error });
+        return;
     }
   }
 

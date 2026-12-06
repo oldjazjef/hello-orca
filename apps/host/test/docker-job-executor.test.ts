@@ -1,0 +1,290 @@
+import { describe, expect, it } from "vitest";
+import type { JobReportMessage, JobResultMessage } from "@orca/protocol";
+import { dockerExecArgs } from "../src/container-exec.js";
+import { DockerJobExecutor } from "../src/docker-job-executor.js";
+import { DEFAULT_JOB_EXECUTOR_CONFIG, type JobExecutorConfig } from "../src/job-config.js";
+import { type Script, FakeExec, JOB_ID, assignment, outputTexts } from "./fakes-job.js";
+import { RUNNER_A, silentLogger } from "./fakes.js";
+
+const CONTAINER = `orca-runner-${RUNNER_A}`;
+const CONFIG: JobExecutorConfig = { ...DEFAULT_JOB_EXECUTOR_CONFIG, outputBatchIntervalMs: 50, killGraceMs: 100 };
+
+const SUCCESS_LINES = [
+  '{"type":"system","subtype":"init","session_id":"s"}',
+  '{"type":"assistant","message":{"content":[{"type":"text","text":"Ich ändere die Datei."},{"type":"tool_use","name":"Edit","input":{"file_path":"a.ts"}}]}}',
+  '{"type":"rate_limit_event","x":1}',
+  '{"type":"result","subtype":"success","is_error":false,"result":"Die Funktion ist da.","num_turns":2}',
+];
+
+/** Skript für einen Lauf: Git-Befehle gelingen, `claude` liefert `claude`, `gh`-Verhalten und Commit-Zahl sind steuerbar. */
+interface Scenario {
+  readonly claude?: Script;
+  readonly dirty?: boolean;
+  readonly ahead?: string;
+  readonly pushExit?: number;
+  readonly ghAuthExit?: number;
+  readonly prStdout?: string;
+  readonly prExit?: number;
+  readonly failFetch?: boolean;
+}
+
+function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
+  return (argv) => {
+    if (argv.includes("claude")) {
+      return scenario.claude ?? { lines: SUCCESS_LINES };
+    }
+    if (argv.includes("fetch") && scenario.failFetch === true) {
+      return { exitCode: 128, stderr: "fatal: could not read from remote repository" };
+    }
+    if (argv.includes("status") && argv.includes("--porcelain")) {
+      return { stdout: scenario.dirty === false ? "" : " M a.ts\n" };
+    }
+    if (argv.includes("rev-list")) {
+      return { stdout: `${scenario.ahead ?? "1"}\n` };
+    }
+    if (argv.includes("push")) {
+      return { exitCode: scenario.pushExit ?? 0, stderr: scenario.pushExit === undefined ? "" : "rejected" };
+    }
+    if (argv[0] === "gh" && argv[1] === "auth") {
+      return { exitCode: scenario.ghAuthExit ?? 1 };
+    }
+    if (argv[0] === "gh" && argv[1] === "pr") {
+      return { exitCode: scenario.prExit ?? 0, stdout: scenario.prStdout ?? "https://github.com/owner/app/pull/7\n" };
+    }
+    return { exitCode: 0 };
+  };
+}
+
+function setup(scenario: Scenario = {}, config: JobExecutorConfig = CONFIG) {
+  const exec = new FakeExec(scriptFor(scenario));
+  const executor = new DockerJobExecutor({ exec, config, logger: silentLogger() });
+  const sent: JobReportMessage[] = [];
+  return { exec, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
+}
+
+function resultOf(sent: readonly JobReportMessage[]): JobResultMessage {
+  const found = sent.find((message): message is JobResultMessage => message.type === "jobResult");
+  if (found === undefined) {
+    throw new Error("Kein jobResult gesendet");
+  }
+  return found;
+}
+
+async function runJob(scenario: Scenario, overrides: Parameters<typeof assignment>[0] = {}) {
+  const env = setup(scenario);
+  await env.executor.assign(assignment(overrides), env.send);
+  await env.executor.drain();
+  return env;
+}
+
+describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
+  it("legt Worktree an, startet Claude, committet, pusht und liefert den Vergleichslink ohne PR", async () => {
+    const { exec, sent } = await runJob({});
+    const result = resultOf(sent);
+    expect(result).toEqual({
+      type: "jobResult",
+      jobId: JOB_ID,
+      status: "succeeded",
+      summary: "Die Funktion ist da.",
+      repositories: [
+        {
+          alias: "app",
+          branch: "orca/job-142",
+          pushed: true,
+          commitCount: 1,
+          compareUrl: "https://github.com/owner/app/compare/main...orca/job-142?expand=1",
+        },
+      ],
+    });
+    expect(sent[0]).toEqual({ type: "jobStatus", jobId: JOB_ID, status: "running" });
+
+    // Alle Befehle laufen im richtigen Container; Git mit festen Argumenten.
+    expect(exec.calls.every((call) => call.container === CONTAINER)).toBe(true);
+    const add = exec.callsWith("worktree").find((call) => call.argv.includes("-B"));
+    expect(add?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/main"]);
+    const commit = exec.callsWith("commit")[0];
+    expect(commit?.argv.slice(-4)).toEqual(["-m", "Orca-Job #142: Füge eine Funktion hinzu", "-m", "Orca-Job: #142"]);
+    expect(exec.callsWith("push")[0]?.argv).toContain("orca/job-142");
+    // Aufräumen: Worktree entfernt, Branch bleibt (kein branch -D).
+    expect(exec.callsWith("remove").length).toBe(1);
+    expect(exec.calls.some((call) => call.argv.includes("-D"))).toBe(false);
+  });
+
+  it("startet Claude im Worktree mit den Argumenten aus job-plan, ohne Shell-Interpolation des Prompts", async () => {
+    const { exec } = await runJob({});
+    const launch = exec.calls.find((call) => call.argv.includes("claude"));
+    expect(launch?.cwd).toBe("/work/job-142/app");
+    expect(launch?.argv.slice(0, 4)).toEqual(["setsid", "-w", "sh", "-c"]);
+    expect(launch?.argv).toContain("--output-format");
+    expect(launch?.argv).toContain("acceptEdits");
+    const prompt = launch?.argv.at(-1) ?? "";
+    expect(prompt).toContain("Team-Prompt");
+    expect(prompt).toContain("Orca-Job: #142");
+  });
+
+  it("streamt Text, Werkzeuge und Status; unbekannte Ereignisse erscheinen als Status", async () => {
+    const { sent } = await runJob({});
+    const texts = outputTexts(sent);
+    expect(texts).toContain("Sitzung gestartet.");
+    expect(texts).toContain("Ich ändere die Datei.");
+    expect(texts.some((text) => text.startsWith('Edit {"file_path"'))).toBe(true);
+    expect(texts).toContain("Ereignis «rate_limit_event»");
+    const seqs = sent.flatMap((message) => (message.type === "jobOutput" ? [message.seq] : []));
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+  });
+});
+
+describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
+  it("erstellt keinen PR und keinen Push, wenn es keine Änderungen gibt", async () => {
+    const { exec, sent } = await runJob({ dirty: false, ahead: "0" });
+    expect(resultOf(sent).repositories).toEqual([{ alias: "app", branch: "orca/job-142", pushed: false, commitCount: 0 }]);
+    expect(exec.callsWith("commit")).toHaveLength(0);
+    expect(exec.callsWith("push")).toHaveLength(0);
+    expect(exec.callsWith("pr")).toHaveLength(0);
+  });
+
+  it("erstellt bei verfügbarem und angemeldetem gh einen PR und lässt den Vergleichslink weg", async () => {
+    const { exec, sent } = await runJob({ ghAuthExit: 0 });
+    const [entry] = resultOf(sent).repositories;
+    expect(entry).toEqual({ alias: "app", branch: "orca/job-142", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/owner/app/pull/7" });
+    const pr = exec.callsWith("pr")[0];
+    expect(pr?.argv.slice(0, 6)).toEqual(["gh", "pr", "create", "--head", "orca/job-142", "--base"]);
+    expect(pr?.cwd).toBe("/work/job-142/app");
+  });
+
+  it("meldet einen fehlgeschlagenen PR-Aufruf mit Vergleichslink als Ausweichlösung", async () => {
+    const { sent } = await runJob({ ghAuthExit: 0, prExit: 1, prStdout: "" });
+    const result = resultOf(sent);
+    expect(result.status).toBe("succeeded");
+    const [entry] = result.repositories;
+    expect(entry?.pullRequestUrl).toBeUndefined();
+    expect(entry?.compareUrl).toContain("/compare/main...orca/job-142");
+    expect(entry?.error).toContain("Pull Request konnte nicht erstellt werden");
+  });
+
+  it("erzeugt für einen Nicht-GitHub-Remote nur den Vergleichslink, auch wenn gh angemeldet wäre", async () => {
+    const { exec, sent } = await runJob({ ghAuthExit: 0 }, { repositories: [{ alias: "app", url: "https://gitlab.com/team/app.git", defaultBranch: "main" }] });
+    expect(resultOf(sent).repositories[0]).toMatchObject({
+      pushed: true,
+      compareUrl: "https://gitlab.com/team/app/-/merge_requests/new?merge_request%5Bsource_branch%5D=orca%2Fjob-142&merge_request%5Btarget_branch%5D=main",
+    });
+    expect(exec.callsWith("pr")).toHaveLength(0);
+  });
+
+  it("markiert ein Repository mit fehlgeschlagenem Push als Fehler und den Job als failed", async () => {
+    const { sent } = await runJob({ pushExit: 1 });
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.repositories[0]).toMatchObject({ pushed: false, commitCount: 1 });
+    expect(result.repositories[0]?.error).toContain("Push fehlgeschlagen");
+    expect(result.error).toContain("app");
+  });
+});
+
+describe("DockerJobExecutor: Fehlerfälle", () => {
+  it("schlägt fehl, wenn Claude mit Fehlercode endet, und committet dann nichts", async () => {
+    const { exec, sent } = await runJob({ claude: { exitCode: 1, stderr: "boom\nletzte Zeile" } });
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("Claude beendete sich mit Code 1");
+    expect(result.error).toContain("letzte Zeile");
+    expect(exec.callsWith("commit")).toHaveLength(0);
+    expect(exec.callsWith("remove").length).toBe(1);
+  });
+
+  it("meldet ein erreichtes Nutzungslimit mit dem Schlüsselwort «Nutzungslimit»", async () => {
+    const lines = ['{"type":"result","subtype":"error","is_error":true,"result":"Claude AI usage limit reached|1767000000"}'];
+    const { sent } = await runJob({ claude: { exitCode: 1, lines } });
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("Nutzungslimit");
+    expect(outputTexts(sent).some((text) => text.includes("Nutzungslimit"))).toBe(true);
+  });
+
+  it("meldet ein erreichtes Rundenlimit als Fehler", async () => {
+    const lines = ['{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}'];
+    const { sent } = await runJob({ claude: { exitCode: 0, lines } }, { limits: { timeoutMs: 60_000, maxTurns: 3 } });
+    expect(resultOf(sent).error).toBe("Das Rundenlimit von 3 Runden wurde erreicht.");
+  });
+
+  it("bricht mit failed ab, wenn ein Git-Schritt scheitert", async () => {
+    const { exec, sent } = await runJob({ failFetch: true });
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("Fetch von «app» fehlgeschlagen");
+    expect(exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
+    expect(exec.callsWith("remove").length).toBe(1);
+  });
+
+  it("lehnt ungültige Eingaben ab, ohne etwas im Container zu tun", async () => {
+    const { exec, sent, executor } = setup({});
+    await executor.assign(assignment({ branch: "--evil" }), (message) => sent.push(message));
+    expect(sent).toEqual([{ type: "jobResult", jobId: JOB_ID, status: "failed", error: "Ungültiger Branch-Name «--evil».", repositories: [] }]);
+    expect(exec.calls).toHaveLength(0);
+  });
+});
+
+describe("DockerJobExecutor: Abbruch und Zeitlimit (FR-JOB-08/09)", () => {
+  it("beendet Claude bei Abbruch im Container und meldet cancelled", async () => {
+    const env = setup({ claude: { hang: true } });
+    await env.executor.assign(assignment(), env.send);
+    await waitFor(() => env.exec.calls.some((call) => call.argv.includes("claude")));
+    await env.executor.cancel({ type: "cancelJob", jobId: JOB_ID, runnerId: RUNNER_A });
+    await env.executor.drain();
+    const result = resultOf(env.sent);
+    expect(result.status).toBe("cancelled");
+    expect(result.error).toBeUndefined();
+    expect(env.exec.callsWith("push")).toHaveLength(0);
+    // Der Prozess im Container bekommt SIGTERM über die PID-Datei.
+    expect(env.exec.calls.some((call) => call.argv[0] === "sh" && call.argv.at(-1) === "TERM")).toBe(true);
+  });
+
+  it("beendet Claude beim Zeitlimit im Container und meldet failed mit dem Zeitlimit-Grund", async () => {
+    const env = setup({ claude: { hang: true } });
+    // Der Server garantiert mindestens eine Minute; der Test verkürzt das Limit direkt am Typ `number`.
+    await env.executor.assign(assignment({ limits: { timeoutMs: 50, maxTurns: 10 } }), env.send);
+    await env.executor.drain();
+    const result = resultOf(env.sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toBe("Das Zeitlimit des Jobs wurde überschritten.");
+    expect(env.exec.calls.some((call) => call.argv[0] === "sh" && call.argv.at(-1) === "TERM")).toBe(true);
+    expect(env.exec.callsWith("push")).toHaveLength(0);
+  });
+});
+
+describe("DockerJobExecutor: Wiederholte Zuweisung", () => {
+  it("führt einen bereits beendeten Job nicht noch einmal aus, sondern sendet sein Ergebnis erneut", async () => {
+    const env = await runJob({});
+    const claudeRuns = env.exec.calls.filter((call) => call.argv.includes("claude")).length;
+    const later: JobReportMessage[] = [];
+    await env.executor.assign(assignment(), (message) => later.push(message));
+    expect(later).toEqual([resultOf(env.sent)]);
+    expect(env.exec.calls.filter((call) => call.argv.includes("claude")).length).toBe(claudeRuns);
+  });
+});
+
+/** Wartet, bis `condition` gilt (kurze Abfrage für laufende Hintergrundaufgaben). */
+async function waitFor(condition: () => boolean): Promise<void> {
+  const start = Date.now();
+  while (!condition()) {
+    if (Date.now() - start > 3000) {
+      throw new Error("Zeitüberschreitung im Test");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+describe("dockerExecArgs", () => {
+  it("baut docker exec ohne Shell und mit Arbeitsverzeichnis als eigenes Argument", () => {
+    expect(dockerExecArgs("orca-runner-x", ["git", "status"], "/work/job-1/app")).toEqual([
+      "exec",
+      "--workdir",
+      "/work/job-1/app",
+      "orca-runner-x",
+      "git",
+      "status",
+    ]);
+    expect(dockerExecArgs("orca-runner-x", ["true"], undefined)).toEqual(["exec", "orca-runner-x", "true"]);
+  });
+});
