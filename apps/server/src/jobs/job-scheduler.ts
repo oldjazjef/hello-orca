@@ -130,7 +130,7 @@ export class JobScheduler {
       }
       const updated = await tx
         .update(jobs)
-        .set({ status: "assigned", runnerId: target.id, queueReason: null })
+        .set({ status: "assigned", runnerId: target.id, queueReason: null, assignedAt: new Date() })
         .where(and(eq(jobs.id, job.id), eq(jobs.status, "queued")))
         .returning({ id: jobs.id });
       if (updated.length === 0) {

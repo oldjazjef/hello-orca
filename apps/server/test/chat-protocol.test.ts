@@ -108,6 +108,7 @@ describe("Job und Branch", () => {
       error: null,
       threadRootMessageId: id,
       branch: "orca/job-1",
+      retryOfJobId: null,
       createdAt: "2026-12-06T12:00:00.000Z",
       startedAt: null,
       finishedAt: null,

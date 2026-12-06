@@ -1,6 +1,6 @@
 import { DestroyRef, computed, inject, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import type { ChatMessage, Job, MentionCandidate } from "@orca/protocol";
+import type { ChatMessage, Job, JobDetail, MentionCandidate } from "@orca/protocol";
 import { filter } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
@@ -32,6 +32,8 @@ export class ChatStore {
   readonly openThreadId = signal<string | null>(null);
   readonly threadMessages = signal<readonly ChatMessage[]>([]);
   readonly threadError = signal<string | null>(null);
+  /** Detail (Change Set, Zusammenfassung) des Jobs im offenen Thread; wird bei jeder Änderung des Jobs neu geladen. */
+  readonly openJobDetail = signal<JobDetail | undefined>(undefined);
 
   /** Jobs nach ID; für Chips im Chat. */
   readonly jobById = computed(() => new Map(this.jobs().map((job): [string, Job] => [job.id, job])));
@@ -41,6 +43,11 @@ export class ChatStore {
     const threadId = this.openThreadId();
     return threadId === null ? undefined : this.jobs().find((job) => job.threadRootMessageId === threadId);
   });
+
+  /** Workspace und Projekt dieser Ansicht, z. B. für die Ausgabe eines Jobs. */
+  get projectScope(): { readonly workspaceId: string; readonly projectId: string } {
+    return { workspaceId: this.workspaceId, projectId: this.projectId };
+  }
 
   /** Lädt Nachrichten, Jobs und Vorschläge und beobachtet das Projekt. Einmal pro Ansicht aufrufen. */
   start(workspaceId: string, projectId: string): void {
@@ -63,6 +70,9 @@ export class ChatStore {
             break;
           case "runnerUpdated":
             // Runner-Ereignisse gehören zum Runner-Abschnitt auf der Projektseite.
+            break;
+          case "jobOutput":
+            // Die Ausgabe lädt die Ansicht selbst (`JobOutputStore`).
             break;
         }
       });
@@ -139,6 +149,8 @@ export class ChatStore {
     this.threadMessages.set([]);
     this.threadError.set(null);
     this.jobActionError.set(null);
+    this.openJobDetail.set(undefined);
+    this.loadOpenJobDetail();
     this.api
       .listMessages(this.workspaceId, this.projectId, { threadId: rootId })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -159,6 +171,24 @@ export class ChatStore {
   closeThread(): void {
     this.openThreadId.set(null);
     this.threadMessages.set([]);
+    this.openJobDetail.set(undefined);
+  }
+
+  /** Erneut starten (FR-JOB-10) für fehlgeschlagene oder abgebrochene Jobs; der neue Job öffnet sich im Thread. */
+  retryJob(job: Job): void {
+    this.jobActionError.set(null);
+    this.api
+      .retryJob(this.workspaceId, this.projectId, job.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (created) => {
+          this.upsertJob(created);
+          this.openThread(created.threadRootMessageId);
+        },
+        error: (error: unknown) => {
+          this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht erneut gestartet werden."));
+        },
+      });
   }
 
   /** Abbrechen (FR-JOB-08). Der Server prüft die Berechtigung; eine 403-Meldung wird angezeigt. */
@@ -234,8 +264,32 @@ export class ChatStore {
       });
   }
 
+  /** Lädt das Detail des Jobs im offenen Thread (Change Set, Zusammenfassung). */
+  private loadOpenJobDetail(): void {
+    const job = this.openJob();
+    if (job === undefined) {
+      return;
+    }
+    this.api
+      .getJob(this.workspaceId, this.projectId, job.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (detail) => {
+          if (this.openJob()?.id === detail.id) {
+            this.openJobDetail.set(detail);
+          }
+        },
+        error: () => {
+          // Ohne Detail fehlt nur der Change Set; der Thread bleibt benutzbar.
+        },
+      });
+  }
+
   private upsertJob(job: Job): void {
     this.jobs.update((current) => [...current.filter((existing) => existing.id !== job.id), job].sort((a, b) => a.number - b.number));
+    if (this.openJob()?.id === job.id) {
+      this.loadOpenJobDetail();
+    }
   }
 }
 

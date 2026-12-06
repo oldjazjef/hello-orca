@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { JobStatus, type JobLimits } from "./host.js";
+import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // Jobs (FR-JOB-01..04, 07, 08, 11). Das Drahtprotokoll zum Host steht in `host.ts`.
@@ -39,6 +39,8 @@ export const Job = z.object({
   error: z.string().nullable(),
   threadRootMessageId: z.uuid(),
   branch: z.string(),
+  /** Bei einem erneuten Versuch (FR-JOB-10) der ursprüngliche Job. */
+  retryOfJobId: z.uuid().nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
@@ -47,6 +49,50 @@ export type Job = z.infer<typeof Job>;
 
 export const JobListResponse = z.object({ jobs: z.array(Job) });
 export type JobListResponse = z.infer<typeof JobListResponse>;
+
+/** Ein Repository des Change Sets eines Jobs (FR-MERGE-01/02): Branch, Commits, PR bzw. Vergleichslink oder Fehler. */
+export const JobRepository = z.object({
+  alias: z.string(),
+  branch: z.string(),
+  pushed: z.boolean(),
+  /** 0 bedeutet: keine Änderungen, also kein PR (FR-MERGE-01). */
+  commitCount: z.number().int().min(0),
+  pullRequestUrl: z.url().max(500).nullable(),
+  compareUrl: z.url().max(500).nullable(),
+  error: z.string().nullable(),
+});
+export type JobRepository = z.infer<typeof JobRepository>;
+
+/** Detailansicht eines Jobs (`GET .../jobs/:jobId`): Change Set und Länge der Ergebnis-Zusammenfassung. */
+export const JobDetail = Job.extend({
+  repositories: z.array(JobRepository),
+  /** Länge der Abschlussmeldung in Zeichen; `null`, solange der Job kein Ergebnis hat. */
+  summaryLength: z.number().int().min(0).nullable(),
+});
+export type JobDetail = z.infer<typeof JobDetail>;
+
+/** Ein gespeicherter Output-Block eines Jobs (FR-JOB-06); `seq` ist die Sequenznummer des `jobOutput`. */
+export const JobOutputEntry = z.object({
+  seq: z.number().int().min(1),
+  chunks: z.array(JobOutputChunk),
+  createdAt: IsoTimestamp,
+});
+export type JobOutputEntry = z.infer<typeof JobOutputEntry>;
+
+/** Query von `GET .../jobs/:jobId/output`: Blöcke mit `seq > afterSeq`, aufsteigend. */
+export const JobOutputQuery = z.object({
+  afterSeq: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+export type JobOutputQuery = z.output<typeof JobOutputQuery>;
+export type JobOutputQueryInput = z.input<typeof JobOutputQuery>;
+
+/** Eine Seite der Ausgabe; `nextAfterSeq` ist der Cursor für die nächste Seite, `null` am Ende. */
+export const JobOutputPage = z.object({
+  entries: z.array(JobOutputEntry),
+  nextAfterSeq: z.number().int().min(1).nullable(),
+});
+export type JobOutputPage = z.infer<typeof JobOutputPage>;
 
 /** Branch-Name eines Jobs in allen betroffenen Repositories (FR-JOB-05): `orca/job-<nummer>`. */
 export function jobBranchName(jobNumber: number): string {

@@ -33,8 +33,12 @@ export type JobUpdatedEvent = z.infer<typeof JobUpdatedEvent>;
 export const RunnerUpdatedEvent = z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runner: Runner });
 export type RunnerUpdatedEvent = z.infer<typeof RunnerUpdatedEvent>;
 
+/** Neue Ausgabe eines Jobs (FR-JOB-06). Nur IDs: der Browser lädt die Blöcke ab seinem letzten `seq` nach. */
+export const JobOutputEvent = z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) });
+export type JobOutputEvent = z.infer<typeof JobOutputEvent>;
+
 /** Ereignisse eines Projekts, die der Server an abonnierte Browser sendet. */
-export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent]);
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
 export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
@@ -52,7 +56,7 @@ export const StreamErrorMessage = z.object({
 });
 export type StreamErrorMessage = z.infer<typeof StreamErrorMessage>;
 
-export const ProjectServerMessage = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, SubscribedMessage, StreamErrorMessage]);
+export const ProjectServerMessage = z.discriminatedUnion("type", [MessageCreatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, SubscribedMessage, StreamErrorMessage]);
 export type ProjectServerMessage = z.infer<typeof ProjectServerMessage>;
 
 // ---------------------------------------------------------------- Interner Pub/Sub
@@ -71,6 +75,7 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("messageCreated"), projectId: z.uuid(), messageId: z.uuid() }),
   z.object({ type: z.literal("jobUpdated"), projectId: z.uuid(), jobId: z.uuid() }),
   z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runnerId: z.uuid() }),
+  z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) }),
   /** An die Replika, die den Socket des Hosts hält: `assignJob` für den Job senden. */
   z.object({ type: z.literal("hostAssignJob"), hostId: z.uuid(), jobId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `cancelJob` für den Job senden. */

@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS } from "@orca/protocol";
+import { DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS, DEFAULT_JOB_LIMITS } from "@orca/protocol";
 import { z } from "zod";
 
 /** Paketwurzel des Servers (`apps/server`, im Docker-Image `/app`), unabhängig von `src/` oder `dist/`. */
@@ -26,6 +26,13 @@ const envSchema = z
     ORCA_HOST_OFFLINE_TIMEOUT_MS: intervalMs(DEFAULT_HOST_OFFLINE_TIMEOUT_MS),
     ORCA_HOST_SWEEP_INTERVAL_MS: intervalMs(5_000),
     ORCA_RUNNER_MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(32).default(1),
+    /** Zeitlimit je Job in Millisekunden (FR-JOB-09); die Untergrenze entspricht dem Protokoll (`JobLimits`). */
+    ORCA_JOB_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(24 * 60 * 60 * 1000).default(DEFAULT_JOB_LIMITS.timeoutMs),
+    /** Rundenlimit je Job (FR-JOB-09). */
+    ORCA_JOB_MAX_TURNS: z.coerce.number().int().min(1).max(1000).default(DEFAULT_JOB_LIMITS.maxTurns),
+    /** Nachfrist nach dem Zeitlimit, bevor der Server einen Job ohne Ergebnis als fehlgeschlagen markiert. */
+    ORCA_JOB_WATCHDOG_GRACE_MS: z.coerce.number().int().min(0).default(60_000),
+    ORCA_JOB_WATCHDOG_INTERVAL_MS: intervalMs(5_000),
   })
   .transform((env) => ({
     nodeEnv: env.NODE_ENV,
@@ -41,6 +48,10 @@ const envSchema = z
     hostSweepIntervalMs: env.ORCA_HOST_SWEEP_INTERVAL_MS,
     /** Gleichzeitige Jobs pro Runner (FR-JOB-03, freie Kapazität). */
     runnerMaxConcurrentJobs: env.ORCA_RUNNER_MAX_CONCURRENT_JOBS,
+    /** Limits, die jeder neue Job übernimmt (FR-JOB-09). */
+    jobLimits: { timeoutMs: env.ORCA_JOB_TIMEOUT_MS, maxTurns: env.ORCA_JOB_MAX_TURNS },
+    jobWatchdogGraceMs: env.ORCA_JOB_WATCHDOG_GRACE_MS,
+    jobWatchdogIntervalMs: env.ORCA_JOB_WATCHDOG_INTERVAL_MS,
   }));
 
 /** Validierte, unveränderliche Konfiguration der Instanz. */

@@ -1,0 +1,294 @@
+import { type ChatMessage, Job, JobDetail, JobOutputPage, JobOutputQuery, PROJECT_STREAM_PATH, ProjectServerMessage, parseWireMessage } from "@orca/protocol";
+import { WebSocket } from "ws";
+import { z } from "zod";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { connectHost, enrollHost, TestHostSocket, type EnrolledHost } from "./host-client.js";
+import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
+import { agentBody, createProject, createTemplate, idOf, instantiate, listMessages, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
+
+process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
+
+const RepositoryRow = z.object({
+  alias: z.string(),
+  pushed: z.boolean(),
+  commit_count: z.number(),
+  pull_request_url: z.string().nullable(),
+  compare_url: z.string().nullable(),
+  error: z.string().nullable(),
+});
+
+describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mit Postgres)", () => {
+  let server: TestServer;
+  let owner: string;
+  let workspaceId: string;
+  let projectId: string;
+  let host: EnrolledHost;
+  let socket: TestHostSocket;
+  const sockets: TestHostSocket[] = [];
+  const streams: WebSocket[] = [];
+
+  beforeAll(async () => {
+    server = await startServer();
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
+
+  beforeEach(async () => {
+    for (const open of sockets.splice(0)) {
+      open.close();
+    }
+    for (const stream of streams.splice(0)) {
+      stream.close();
+    }
+    await server.truncate();
+    ({ cookie: owner, workspaceId } = await setupAdmin(server));
+    projectId = await createProject(server, owner, workspaceId);
+    const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
+    await instantiate(server, owner, workspaceId, projectId, template.id);
+    host = await enrollHost(server, owner, workspaceId, "Laptop");
+    socket = await connectHost(server, host);
+    sockets.push(socket);
+    await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
+  });
+
+  const jobsPath = () => `/api/workspaces/${workspaceId}/projects/${projectId}/jobs`;
+
+  /** Legt einen Job an und wartet auf seine Zuweisung an den Host. */
+  async function assignedJob(body = "@code-reviewer prüfe das Modul"): Promise<{ jobId: string; threadId: string; number: number }> {
+    const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, body);
+    const assigned = await socket.waitFor("assignJob", 3000);
+    const jobId = String(message.jobId);
+    expect(assigned.jobId).toBe(jobId);
+    return { jobId, threadId: message.id, number: assigned.jobNumber };
+  }
+
+  async function jobDetail(jobId: string): Promise<JobDetail> {
+    const res = await server.request("GET", `${jobsPath()}/${jobId}`, { cookie: owner });
+    expect(res.status).toBe(200);
+    return JobDetail.parse(res.body);
+  }
+
+  async function outputPage(jobId: string, query = ""): Promise<JobOutputPage> {
+    const res = await server.request("GET", `${jobsPath()}/${jobId}/output${query}`, { cookie: owner });
+    expect(res.status).toBe(200);
+    return JobOutputPage.parse(res.body);
+  }
+
+  async function openStream(): Promise<ProjectServerMessage[]> {
+    const ws = new WebSocket(`${server.baseUrl.replace(/^http/, "ws")}${PROJECT_STREAM_PATH}`, { headers: { cookie: owner } });
+    streams.push(ws);
+    const received: ProjectServerMessage[] = [];
+    ws.on("message", (data) => {
+      const parsed = parseWireMessage(ProjectServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
+      if (parsed !== undefined) {
+        received.push(parsed);
+      }
+    });
+    await new Promise<void>((resolve, reject) => {
+      ws.once("open", () => {
+        resolve();
+      });
+      ws.once("error", reject);
+    });
+    ws.send(JSON.stringify({ type: "subscribe", projectIds: [projectId] }));
+    await expect.poll(() => received.some((message) => message.type === "subscribed"), { timeout: 2000 }).toBe(true);
+    return received;
+  }
+
+  describe("Ausgabe (FR-JOB-06, FR-SRV-09)", () => {
+    it("speichert Blöcke je seq, ignoriert Duplikate und liefert sie seitenweise", async () => {
+      const { jobId, threadId } = await assignedJob();
+      socket.send({ type: "jobStatus", jobId, status: "running" });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "status", text: "Lauf gestartet." }] });
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "Ich prüfe" }, { kind: "tool", text: "Read src/a.ts" }] });
+      // Nach einem Reconnect kommt seq 2 erneut: der Server darf den Inhalt nicht überschreiben oder verdoppeln.
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "ANDERS" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 3, chunks: [{ kind: "text", text: "Fertig." }] });
+
+      await expect.poll(async () => (await outputPage(jobId)).entries.length, { timeout: 2000 }).toBe(3);
+      const all = await outputPage(jobId);
+      expect(all.entries.map((entry) => entry.seq)).toEqual([1, 2, 3]);
+      expect(all.entries[1]?.chunks).toEqual([
+        { kind: "text", text: "Ich prüfe" },
+        { kind: "tool", text: "Read src/a.ts" },
+      ]);
+      expect(all.nextAfterSeq).toBeNull();
+
+      const first = await outputPage(jobId, "?afterSeq=0&limit=2");
+      expect(first.entries.map((entry) => entry.seq)).toEqual([1, 2]);
+      expect(first.nextAfterSeq).toBe(2);
+      const rest = await outputPage(jobId, `?afterSeq=${String(first.nextAfterSeq ?? 0)}&limit=2`);
+      expect(rest.entries.map((entry) => entry.seq)).toEqual([3]);
+      expect(rest.nextAfterSeq).toBeNull();
+
+      // Die Ausgabe landet nicht als Chat-Nachricht im Thread (nur der Auftrag und die Statusmeldungen).
+      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      expect(thread.messages.some((message) => message.body.includes("Ich prüfe"))).toBe(false);
+      expect(JobOutputQuery.parse({})).toEqual({ afterSeq: 0, limit: 100 });
+    });
+
+    it("liefert jobOutput-Ereignisse nur einmal je seq über den Browser-Stream", async () => {
+      const received = await openStream();
+      const { jobId } = await assignedJob();
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "eins" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "eins" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "zwei" }] });
+
+      await expect.poll(() => received.filter((message) => message.type === "jobOutput").length, { timeout: 2000 }).toBe(2);
+      const events = received.filter((message) => message.type === "jobOutput");
+      expect(events).toEqual([
+        { type: "jobOutput", projectId, jobId, seq: 1 },
+        { type: "jobOutput", projectId, jobId, seq: 2 },
+      ]);
+    });
+  });
+
+  describe("Ergebnis und Change Set (FR-MERGE-01/02, FR-CHAT-04)", () => {
+    it("speichert die Repositories, schreibt Zusammenfassung und Stand je Repository in den Thread", async () => {
+      const { jobId, threadId } = await assignedJob();
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Zwischenstand" }] });
+      socket.send({
+        type: "jobResult",
+        jobId,
+        status: "succeeded",
+        summary: "Modul geprüft, ein Fehler behoben.",
+        repositories: [
+          {
+            alias: "hello",
+            branch: "orca/job-1",
+            pushed: true,
+            commitCount: 2,
+            pullRequestUrl: "https://github.com/octocat/Hello-World/pull/7",
+            compareUrl: "https://github.com/octocat/Hello-World/compare/master...orca/job-1",
+          },
+          { alias: "docs", branch: "orca/job-1", pushed: false, commitCount: 0 },
+        ],
+      });
+
+      await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("succeeded");
+      const detail = await jobDetail(jobId);
+      expect(detail.finishedAt).not.toBeNull();
+      expect(detail.summaryLength).toBe("Modul geprüft, ein Fehler behoben.".length);
+      expect(detail.repositories).toEqual([
+        {
+          alias: "docs",
+          branch: "orca/job-1",
+          pushed: false,
+          commitCount: 0,
+          pullRequestUrl: null,
+          compareUrl: null,
+          error: null,
+        },
+        {
+          alias: "hello",
+          branch: "orca/job-1",
+          pushed: true,
+          commitCount: 2,
+          pullRequestUrl: "https://github.com/octocat/Hello-World/pull/7",
+          compareUrl: "https://github.com/octocat/Hello-World/compare/master...orca/job-1",
+          error: null,
+        },
+      ]);
+
+      const rows = z.array(RepositoryRow).parse(await server.sql`SELECT alias, pushed, commit_count, pull_request_url, compare_url, error FROM job_repositories WHERE job_id = ${jobId} ORDER BY alias`);
+      expect(rows).toHaveLength(2);
+      expect(rows[1]?.pull_request_url).toBe("https://github.com/octocat/Hello-World/pull/7");
+
+      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      const agentMessages = thread.messages.filter((message) => message.kind === "agent");
+      expect(agentMessages.map((message) => message.body)).toEqual(["Modul geprüft, ein Fehler behoben."]);
+      const status = thread.messages.filter((message) => message.kind === "job_status").at(-1);
+      expect(status?.body).toContain("Job #1 ist erfolgreich abgeschlossen.");
+      expect(status?.body).toContain("- hello: PR: https://github.com/octocat/Hello-World/pull/7");
+      expect(status?.body).toContain("- docs: keine Änderungen");
+
+    });
+
+    it("nimmt ohne Zusammenfassung den letzten Text der Ausgabe als Agent-Nachricht", async () => {
+      const { jobId, threadId } = await assignedJob();
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Erste Notiz" }, { kind: "tool", text: "Bash ls" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "Letzter Stand" }, { kind: "status", text: "Lauf beendet." }] });
+      socket.send({ type: "jobResult", jobId, status: "succeeded", repositories: [] });
+
+      await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("succeeded");
+      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      expect(thread.messages.filter((message) => message.kind === "agent").map((message) => message.body)).toEqual(["Letzter Stand"]);
+      expect((await jobDetail(jobId)).summaryLength).toBeNull();
+    });
+
+    it("ignoriert ein Ergebnis zu einem abgebrochenen Job", async () => {
+      const { jobId } = await assignedJob();
+      const cancelled = await server.request("POST", `${jobsPath()}/${jobId}/cancel`, { body: {}, cookie: owner });
+      expect(Job.parse(cancelled.body).status).toBe("cancelled");
+
+      socket.send({
+        type: "jobResult",
+        jobId,
+        status: "succeeded",
+        summary: "Zu spät",
+        repositories: [{ alias: "hello", branch: "orca/job-1", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/octocat/Hello-World/pull/9" }],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect((await jobDetail(jobId)).status).toBe("cancelled");
+      expect(z.array(RepositoryRow).parse(await server.sql`SELECT alias, pushed, commit_count, pull_request_url, compare_url, error FROM job_repositories WHERE job_id = ${jobId}`)).toEqual([]);
+    });
+
+    it("schreibt Fehler je Repository und Nutzungslimit als Systemnachricht im Hauptkanal (FR-RUN-09)", async () => {
+      const { jobId, threadId } = await assignedJob();
+      socket.send({
+        type: "jobResult",
+        jobId,
+        status: "failed",
+        error: "Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Bitte später erneut versuchen.",
+        repositories: [{ alias: "hello", branch: "orca/job-1", pushed: false, commitCount: 1, error: "Push fehlgeschlagen" }],
+      });
+
+      await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("failed");
+      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      expect(thread.messages.filter((message) => message.kind === "job_status").at(-1)?.body).toContain("- hello: Fehler: Push fehlgeschlagen");
+
+      const main = await listMessages(server, owner, workspaceId, projectId);
+      const notice = main.messages.find((message) => message.kind === "system" && message.body.includes("vorübergehend nicht verfügbar"));
+      expect(notice?.body).toBe("Die Capability „claude“ ist vorübergehend nicht verfügbar: Nutzungslimit erreicht.");
+    });
+  });
+
+  describe("Erneuter Versuch (FR-JOB-10)", () => {
+    it("startet einen fehlgeschlagenen Job neu: neue Nummer, eigener Branch, Verweis auf den Ursprung, Zuweisung", async () => {
+      const { jobId, threadId, number } = await assignedJob();
+      socket.send({ type: "jobResult", jobId, status: "failed", error: "CLI beendet mit Code 1", repositories: [] });
+      await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("failed");
+
+      const res = await server.request("POST", `${jobsPath()}/${jobId}/retry`, { body: {}, cookie: owner });
+      expect(res.status).toBe(201);
+      const retried = Job.parse(res.body);
+      expect(retried).toMatchObject({ number: number + 1, branch: `orca/job-${String(number + 1)}`, retryOfJobId: jobId, agentHandle: "code-reviewer", instruction: "@code-reviewer prüfe das Modul" });
+      expect(retried.threadRootMessageId).not.toBe(threadId);
+
+      await expect
+        .poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber), { timeout: 2000 })
+        .toEqual([number, number + 1]);
+
+      const origin = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      expect(origin.messages.some((message) => message.kind === "system" && message.body === `Neuer Versuch: #${String(number + 1)}`)).toBe(true);
+      const main = await listMessages(server, owner, workspaceId, projectId);
+      expect(main.messages.some((message) => message.id === retried.threadRootMessageId && message.kind === "system")).toBe(true);
+    });
+
+    it("erlaubt den Neustart abgebrochener Jobs, aber nicht laufender; Unberechtigte bekommen 403", async () => {
+      const { jobId } = await assignedJob();
+      const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      // Der Job läuft (noch nicht fehlgeschlagen): kein erneuter Versuch.
+      expect((await server.request("POST", `${jobsPath()}/${jobId}/retry`, { body: {}, cookie: owner })).status).toBe(409);
+      // Mia ist weder Ersteller noch Runner-Besitzer und kein Admin.
+      expect((await server.request("POST", `${jobsPath()}/${jobId}/cancel`, { body: {}, cookie: mia.cookie })).status).toBe(403);
+
+      await server.request("POST", `${jobsPath()}/${jobId}/cancel`, { body: {}, cookie: owner });
+      const again = await server.request("POST", `${jobsPath()}/${jobId}/retry`, { body: {}, cookie: owner });
+      expect(again.status).toBe(201);
+      expect(idOf(again.body)).not.toBe(jobId);
+    });
+  });
+});

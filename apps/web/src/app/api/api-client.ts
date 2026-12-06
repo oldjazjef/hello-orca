@@ -18,7 +18,9 @@ import {
   InvitationPreview,
   type InvitationRegistrationInput,
   Job,
+  JobDetail,
   JobListResponse,
+  JobOutputPage,
   type ListMessagesQuery,
   type LoginRequest,
   LogoutResponse,
@@ -312,9 +314,31 @@ export class ApiClient {
       .pipe(map((body) => JobListResponse.parse(body)));
   }
 
-  getJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
+  /** Detail mit Change Set (FR-MERGE-02) und Länge der Zusammenfassung. */
+  getJob(workspaceId: string, projectId: string, jobId: string): Observable<JobDetail> {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}`)
+      .pipe(map((body) => JobDetail.parse(body)));
+  }
+
+  /** Ausgabe ab `afterSeq` (FR-JOB-06); `nextAfterSeq` ist der Cursor der nächsten Seite. */
+  jobOutput(workspaceId: string, projectId: string, jobId: string, query: { readonly afterSeq?: number; readonly limit?: number } = {}): Observable<JobOutputPage> {
+    const params: Record<string, string> = {};
+    if (query.afterSeq !== undefined) {
+      params["afterSeq"] = String(query.afterSeq);
+    }
+    if (query.limit !== undefined) {
+      params["limit"] = String(query.limit);
+    }
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/output`, { params })
+      .pipe(map((body) => JobOutputPage.parse(body)));
+  }
+
+  /** Erneuter Versuch (FR-JOB-10); liefert den neuen Job. */
+  retryJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retry`, {})
       .pipe(map((body) => Job.parse(body)));
   }
 
