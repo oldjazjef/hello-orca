@@ -121,8 +121,8 @@ describe("Host-Drahtprotokoll für Jobs", () => {
   const jobId = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
   const runnerId = "11111111-2222-4333-8444-555555555555";
 
-  it("ist in Version 4", () => {
-    expect(HOST_PROTOCOL_VERSION).toBe(4);
+  it("ist in Version 5", () => {
+    expect(HOST_PROTOCOL_VERSION).toBe(5);
   });
 
   it("akzeptiert assignJob und cancelJob vom Server", () => {
@@ -136,6 +136,8 @@ describe("Host-Drahtprotokoll für Jobs", () => {
       repositories: [{ alias: "hello", url: "https://example.com/hello.git", defaultBranch: "main" }],
       prompt: { team: "Team: Code", agent: "", instruction: "Mach es" },
       limits: { timeoutMs: 3_600_000, maxTurns: 100 },
+      capability: "claude",
+      permissions: { mode: "edit", allowedCommands: [] },
       commitTrailer: "Orca-Job: #7",
     };
     expect(AssignJobMessage.parse(assign).jobNumber).toBe(7);

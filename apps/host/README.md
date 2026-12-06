@@ -5,7 +5,8 @@ Daemon `orca-host`: Läuft auf der Maschine eines Benutzers, verbindet sich **au
 ## Voraussetzungen
 
 - **Docker** (Pflicht, auch Rootless oder Docker Desktop). `orca-host join` prüft das zuerst und meldet fehlendes Docker, fehlende Rechte oder einen toten Daemon auf Deutsch.
-- Die **Claude Code CLI** (`claude`), angemeldet. Sie wird beim Beitritt erkannt (`claude --version`) und als Capability `claude` gemeldet; `codex` wird ebenfalls erkannt.
+- Die **Claude Code CLI** (`claude`), angemeldet. Sie wird beim Beitritt erkannt (`claude --version`) und als Capability `claude` gemeldet.
+- Optional die **Codex CLI** (`codex`), angemeldet. Sie wird ebenso erkannt (`codex --version`, Ausgabe `codex-cli 0.174.0`) und als Capability `codex` gemeldet. Fehlt sie, wird keine Capability gemeldet und Codex-Agents bleiben in der Queue (mit Grund).
 - Das **Runner-Image** `orca-runner`: `docker build -f images/runner/Dockerfile -t orca-runner .` aus dem Repository-Wurzelverzeichnis (der Orca-MCP-Server wird aus dem Workspace gebaut; siehe [images/runner](../../images/runner/README.md)).
 
 ## Installation
@@ -40,23 +41,40 @@ orca-host status
 
 ## Jobs
 
-Der Server weist Jobs per `assignJob` zu (mit `limits` für Zeit und Runden sowie dem Commit-Trailer `Orca-Job: #<n>`) und bricht sie per `cancelJob` ab. `DockerJobExecutor` (`src/docker-job-executor.ts`) führt sie im Runner-Container aus (FR-JOB-05 bis 09, FR-MERGE-01, FR-AUD-02):
+Der Server weist Jobs per `assignJob` zu (Protokollversion 5: mit `capability` des Agents, seinem `permissions` (Modus und freigegebene Befehle), `limits` für Zeit und Runden sowie dem Commit-Trailer `Orca-Job: #<n>`) und bricht sie per `cancelJob` ab. `DockerJobExecutor` (`src/docker-job-executor.ts`) führt sie im Runner-Container aus (FR-JOB-05 bis 09, FR-MERGE-01, FR-AUD-02). Welche CLI startet, entscheidet die Capability des Agents über den `CliAdapter` (`src/cli-adapter.ts`): `claude` → `claude -p`, `codex` → `codex exec`. Eine andere Capability hat keine CLI; der Job scheitert dann vor dem Start mit einer Meldung.
 
 1. **Worktrees:** Je Repository `git fetch origin` und `git worktree add -B orca/job-<n> /work/job-<n>/<alias> origin/<default>`. Reste eines früheren Laufs werden vorher entfernt.
-2. **Claude headless:** `claude -p --output-format stream-json --verbose --max-turns <n> --permission-mode acceptEdits --mcp-config <mcp.json> --strict-mcp-config --allowedTools mcp__orca__post_message mcp__orca__ask_human mcp__orca__read_messages -- <prompt>`, mit der Umgebungsvariablen `MCP_TOOL_TIMEOUT=3600000` (eine Stunde, damit ein Frageaufruf nicht vorzeitig abbricht). Arbeitsverzeichnis ist der Worktree bei einem Repository, sonst `/work/job-<n>` mit einem Unterordner je Repository. Der Prompt besteht aus Team-Prompt, Agent-Prompt, Auftrag und einem Orca-Hinweis (Ordnerstruktur, Trailer, Werkzeuge, kein Push). Jedes Argument ist ein eigener Eintrag der Argumentliste; es gibt keine Shell.
-3. **Ausgabe (FR-JOB-06):** Jede Zeile von stdout wird als JSON gelesen. Bekannte Ereignisse (`system`, `assistant`, `result`) werden übersetzt; unbekannte werden als Status-Eintrag mit ihrem Typ weitergereicht, nicht verworfen. Die Ausgabe geht gesammelt als `jobOutput` mit fortlaufender `seq` je Job (alle 500 ms oder bei 16 KB). Stderr erscheint als Fehler.
-4. **Nach Exit 0:** Je Repository mit Änderungen `git add -A` und ein Commit «Orca-Job #<n>: <erste Zeile des Auftrags>» mit dem Trailer. Danach zählt Orca die Commits gegenüber `origin/<default>`; bei mehr als 0 wird `git push -u origin orca/job-<n>` ausgeführt. Ohne Commits gibt es keinen Push und keinen PR (FR-MERGE-01). Ist `gh` im Container angemeldet und das Remote auf `github.com`, erstellt `gh pr create` den PR und meldet dessen URL. Sonst bzw. bei einem Fehler von `gh` gibt es einen Vergleichslink: GitHub (`compare`), GitLab (neue Merge-Request), Gitea/Forgejo (`compare`). Remotes als `https://`, `ssh://` und `git@host:pfad` werden gleich behandelt.
+2. **CLI headless:** Der Prompt besteht aus Team-Prompt, Agent-Prompt, Auftrag und einem Orca-Hinweis (Ordnerstruktur, Trailer, Werkzeuge, kein Push; bei `read_only` stattdessen «nichts ändern, nichts committen»). Arbeitsverzeichnis ist der Worktree bei einem Repository, sonst `/work/job-<n>` mit einem Unterordner je Repository. Jedes Argument ist ein eigener Eintrag der Argumentliste; es gibt keine Shell.
+
+   **Claude** (`claude -p`, Capability `claude`):
+   `claude -p --output-format stream-json --verbose --max-turns <n> <Modusflags> --mcp-config <mcp.json> --strict-mcp-config --allowedTools <Werkzeuge> -- <prompt>`, mit `MCP_TOOL_TIMEOUT=3600000` (eine Stunde, damit ein Frageaufruf nicht vorzeitig abbricht). Das Rundenlimit setzt Claude selbst durch (`--max-turns`).
+
+   **Codex** (`codex exec`, Capability `codex`, Codex CLI 0.174.0):
+   `codex exec --json --cd <Arbeitsverzeichnis> <Modusflags> -c approval_policy="never" -c mcp_servers.orca.command="node" -c mcp_servers.orca.args=["/opt/orca/runner-mcp/dist/index.js"] -c mcp_servers.orca.env={ORCA_MCP_SOCKET="<Socket>"} -c mcp_servers.orca.tool_timeout_sec=3600 [--add-dir <repo>/.git] -- <prompt>`. Der Orca-MCP-Server wird also per `-c` registriert, nicht über eine Datei. Die Codex-CLI kennt kein Rundenlimit; Orca zählt die Ereignisse `turn.started` mit und bricht bei Überschreitung mit «Das Rundenlimit von <n> Runden wurde erreicht.» ab. Nutzt die Konfiguration aus `~/.codex/config.toml` weitere MCP-Server, laufen sie mit (Codex kennt kein `--strict-mcp-config`).
+
+   **Berechtigungsmodus je Agent (FR-TEAM-02)**, pro Job aus dem Agent übernommen:
+
+   | Modus | Claude | Codex |
+   |---|---|---|
+   | `read_only` (Nur lesen) | `--tools Read,Glob,Grep --permission-mode dontAsk`: Bash, Edit, Write und MultiEdit stehen der CLI gar nicht zur Verfügung. Kein Commit, kein Push. | `--sandbox read-only`. Kein Commit, kein Push. |
+   | `edit` (Dateien ändern) | `--permission-mode acceptEdits`; Bash ist im Headless-Modus ohne Freigabe abgelehnt. | `--sandbox workspace-write` (kein Netzwerk; schreibbar sind das Arbeitsverzeichnis und das `.git` jedes Repositories per `--add-dir`). |
+   | `edit_and_run` (Dateien ändern und freigegebene Befehle ausführen) | wie `edit`, dazu je freigegebenem Befehl `--allowedTools Bash(<Befehl>:*)`, z. B. `Bash(pnpm test:*)`. | Nicht unterstützt: Der Host lehnt den Job ab, der Server verhindert die Einstellung für Codex-Agents. |
+   | `full` (Alles erlaubt) | `--dangerously-skip-permissions` (kein `--permission-mode`). | `--dangerously-bypass-approvals-and-sandbox`. Nur in isolierten Runnern verwenden. |
+
+   Die Orca-Werkzeuge (`mcp__orca__post_message`, `mcp__orca__ask_human`, `mcp__orca__read_messages`) bleiben in allen Modi erlaubt. Freigegebene Befehle sind Prefixe nach der Regelsyntax von Claude: `Bash(pnpm test:*)` gilt für Aufrufe, die mit `pnpm test` beginnen, nicht für `pnpm install`. Nicht geprüft ist, wie Claude zusammengesetzte Befehle (`&&`, `;`) gegen eine Prefix-Regel bewertet; deshalb sind Shell-Operatoren, Anführungszeichen und Zeilenumbrüche schon bei der Eingabe ausgeschlossen (siehe `AllowedCommand` in `@orca/protocol`). Die Flags sind gegen `claude --help` und `codex exec --help` der Version 2.1.337 bzw. 0.174.0 gewählt; ein Probelauf ohne Anmeldung hat die Flags akzeptiert (kein Parserfehler), ein Lauf mit Anmeldung ist noch offen.
+3. **Ausgabe (FR-JOB-06):** Jede Zeile von stdout wird als JSON gelesen. Claude: `system`, `assistant`, `result`; Codex (`src/codex-stream.ts`): `thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.started`/`item.completed` (Agent-Nachricht, Befehl, MCP-Aufruf, Dateiänderung) und `error` (Verbindungsmeldungen «Reconnecting …» gelten als Status, nicht als Fehler). Bekannte Ereignisse werden übersetzt; unbekannte werden als Status-Eintrag mit ihrem Namen weitergereicht, nicht verworfen. Erkennt eine der beiden CLIs ein erreichtes Nutzungslimit, steht «Nutzungslimit» im Fehlertext. Die Ausgabe geht gesammelt als `jobOutput` mit fortlaufender `seq` je Job (alle 500 ms oder bei 16 KB). Stderr erscheint als Fehler (bei Codex als Status, weil dort das Verbindungsprotokoll landet).
+4. **Nach Exit 0:** Bei `read_only` endet der Job hier als `succeeded`, ohne Commit und Push. Sonst je Repository mit Änderungen `git add -A` und ein Commit «Orca-Job #<n>: <erste Zeile des Auftrags>» mit dem Trailer. Danach zählt Orca die Commits gegenüber `origin/<default>`; bei mehr als 0 wird `git push -u origin orca/job-<n>` ausgeführt. Ohne Commits gibt es keinen Push und keinen PR (FR-MERGE-01). Ist `gh` im Container angemeldet und das Remote auf `github.com`, erstellt `gh pr create` den PR und meldet dessen URL. Sonst bzw. bei einem Fehler von `gh` gibt es einen Vergleichslink: GitHub (`compare`), GitLab (neue Merge-Request), Gitea/Forgejo (`compare`). Remotes als `https://`, `ssh://` und `git@host:pfad` werden gleich behandelt.
 5. **Ergebnis:** Ein `jobResult` mit Status, Fehler, Kurzfassung der CLI und je Repository Branch, Push, Commit-Zahl, PR- bzw. Vergleichslink. Danach werden die Worktrees entfernt; der Branch bleibt.
 
-**Werkzeuge für Agenten (FR-MCP-01 bis 05):** Jeder Job bekommt einen Unix-Socket, über den der MCP-Server im Container (`/opt/orca/runner-mcp/dist/index.js`, Paket `apps/runner-mcp`) seine Werkzeugaufrufe weitergibt. `AgentRelay` (`src/agent-relay.ts`) legt dafür vor dem Start einen Ordner mit zufälligem Namen unter `<Konfigurationsordner>/run/<runnerId>/` an (Modus `0700`), schreibt darin `mcp.json` (Modus `0600`) mit dem Server `orca`, der die Umgebungsvariable `ORCA_MCP_SOCKET` auf den Socket im Container setzt, und öffnet den Socket (Zeilen mit JSON, Protokoll `agentRequest`/`agentResponse`, Protokollversion 4). Der Host leitet jede Anfrage an den Server weiter und gibt die Antwort an die wartende Verbindung zurück. Ist die Verbindung gerissen, sendet er offene Anfragen nach dem nächsten `welcome` erneut; der Server antwortet dann mit dem gespeicherten Ergebnis, ohne doppelt zu schreiben. Nach dem Job wird der Socket geschlossen und der Ordner entfernt. Der Socketpfad darf höchstens 100 Zeichen lang sein; sonst bricht der Job mit einer Meldung ab.
+**Werkzeuge für Agenten (FR-MCP-01 bis 05):** Jeder Job bekommt einen Unix-Socket, über den der MCP-Server im Container (`/opt/orca/runner-mcp/dist/index.js`, Paket `apps/runner-mcp`) seine Werkzeugaufrufe weitergibt. `AgentRelay` (`src/agent-relay.ts`) legt dafür vor dem Start einen Ordner mit zufälligem Namen unter `<Konfigurationsordner>/run/<runnerId>/` an (Modus `0700`), schreibt darin `mcp.json` (Modus `0600`) für Claude mit dem Server `orca`, der die Umgebungsvariable `ORCA_MCP_SOCKET` auf den Socket im Container setzt, und öffnet den Socket (Zeilen mit JSON, Protokoll `agentRequest`/`agentResponse`, Protokollversion 5). Codex bekommt denselben Socket über `-c` (siehe Schritt 2). Die `open`-Methode liefert beide Pfade. Der Host leitet jede Anfrage an den Server weiter und gibt die Antwort an die wartende Verbindung zurück. Ist die Verbindung gerissen, sendet er offene Anfragen nach dem nächsten `welcome` erneut; der Server antwortet dann mit dem gespeicherten Ergebnis, ohne doppelt zu schreiben. Nach dem Job wird der Socket geschlossen und der Ordner entfernt. Der Socketpfad darf höchstens 100 Zeichen lang sein; sonst bricht der Job mit einer Meldung ab.
 
 Die Mounts sind je Runner, nicht je Job, weil sich Mounts an einem laufenden Container nicht mehr ändern lassen: Der Ordner `run/<runnerId>` ist im Container als `/orca/jobs` eingebunden. Daraus folgen zwei Grenzen. Erstens sehen alle Jobs desselben Runners die Socket-Ordner der anderen Jobs (Namen und Sockets), weil sie im selben Container als derselbe Benutzer laufen. Zweitens funktionieren Unix-Sockets über Bind-Mounts unter Docker Desktop (macOS, Windows) möglicherweise nicht; das ist dort nicht geprüft. Der Start des Claude-Aufrufs mit `--mcp-config` und `--strict-mcp-config` ist gegen die Flags der CLI `2.1.337` geprüft, ein echter Lauf mit Anmeldung ist noch offen.
 
-**Limits und Abbruch (FR-JOB-08/09):** `limits.timeoutMs` gilt für den ganzen Lauf. Bei Zeitüberschreitung und bei `cancelJob` wird die Prozessgruppe von Claude im Container mit SIGTERM beendet, nach `killGraceMs` (10 s) mit SIGKILL. Abbruch ergibt `cancelled` ohne Commit und Push; Zeitüberschreitung ergibt `failed` mit Begründung. Ein erreichtes Rundenlimit ist ein Fehler. Startet Claude `setsid`-gestützt in eigener Prozessgruppe, erreichen Signale auch Kindprozesse (etwa Werkzeuge der CLI).
+**Limits und Abbruch (FR-JOB-08/09):** `limits.timeoutMs` gilt für den ganzen Lauf. Bei Zeitüberschreitung und bei `cancelJob` wird die Prozessgruppe der CLI im Container mit SIGTERM beendet, nach `killGraceMs` (10 s) mit SIGKILL. Abbruch ergibt `cancelled` ohne Commit und Push; Zeitüberschreitung ergibt `failed` mit Begründung. Ein erreichtes Rundenlimit ist ein Fehler (bei Codex zählt Orca die Runden selbst, siehe Schritt 2). Startet Claude `setsid`-gestützt in eigener Prozessgruppe, erreichen Signale auch Kindprozesse (etwa Werkzeuge der CLI).
 
-**Nutzungslimit (FR-RUN-09):** Meldet die CLI ihr Nutzungslimit, endet der Job als `failed` mit einem Fehlertext, der «Nutzungslimit» enthält. Der Server wertet das noch nicht aus.
+**Nutzungslimit (FR-RUN-09):** Meldet die CLI ihr Nutzungslimit (Claude: «usage limit reached» u. ä.; Codex: «You've hit your usage limit»), endet der Job als `failed` mit einem Fehlertext, der «Nutzungslimit» enthält. Der Server wertet das noch nicht aus.
 
-**Fehlschlag:** Endet Claude mit Fehler, wird nichts committet. Ungesicherte Änderungen im Worktree gehen dann beim Aufräumen verloren; Commits eines früheren Laufs bleiben im Container auf dem Branch, bis der Container entfernt wird.
+**Fehlschlag:** Endet die CLI mit Fehler, wird nichts committet. Ungesicherte Änderungen im Worktree gehen dann beim Aufräumen verloren; Commits eines früheren Laufs bleiben im Container auf dem Branch, bis der Container entfernt wird.
 
 **Verbindungsabbruch (FR-SRV-09):** Job-Nachrichten, die ohne Verbindung entstehen, werden gepuffert (höchstens 2000; bei Überlauf fällt die älteste Live-Ausgabe weg) und nach dem nächsten `welcome` in Reihenfolge gesendet. Nachrichten, die schon auf einer gerissenen Verbindung lagen, werden nicht erneut gesendet, weil der Server noch nicht bestätigt; das folgt mit dem Teil B. Wird ein bereits beendeter Job erneut zugewiesen, läuft er nicht noch einmal, sondern sein Ergebnis wird nochmals gesendet.
 
@@ -76,6 +94,7 @@ Read-only gemountet werden, falls vorhanden (nach `/orca/host-login/…`, der En
 |---|---|
 | `~/.claude/` | Claude-Login (FR-RUN-03); kopiert werden nur `.credentials.json`, `settings*.json`, `CLAUDE.md`, `commands/`, `agents/`, nicht der Verlauf |
 | `~/.claude.json` | Kontoeinstellungen der CLI |
+| `~/.codex/` | Codex-Login (FR-HOST-08). Kopiert werden nur `auth.json` und `config.toml`, nicht der übrige Zustand (Sitzungen, Logs) |
 | `~/.gitconfig` | Git-Konfiguration (Name, E-Mail) |
 | `~/.ssh/` | SSH-Schlüssel zum Klonen privater Repositories (`known_hosts` wird mitgenommen, unbekannte Hosts werden beim ersten Kontakt übernommen) |
 | `~/.git-credentials` | HTTPS-Zugangsdaten des `store`-Helpers |
@@ -98,7 +117,7 @@ Read-only gemountet werden, falls vorhanden (nach `/orca/host-login/…`, der En
 | `dev` | Watch-Build |
 | `start` | `node dist/index.js` |
 | `typecheck`, `lint` | `tsc --noEmit`, ESLint (`strictTypeChecked`) |
-| `test` | Vitest: Docker-Adapter, Runner-Verwaltung (Fake-Docker), WebSocket-Client gegen einen Fake-Server (Reconnect, Backoff, Watchdog, Puffer), Job-Ausführung gegen einen Fake-Container-Exec (Worktrees, Argumente, Commit/Push/PR, Abbruch, Zeitlimit), Agent-Relay mit echten Unix-Sockets, Stream-JSON, Batching, CLI und Konfiguration |
+| `test` | Vitest: Docker-Adapter, Runner-Verwaltung (Fake-Docker), WebSocket-Client gegen einen Fake-Server (Reconnect, Backoff, Watchdog, Puffer), Job-Ausführung gegen einen Fake-Container-Exec (Worktrees, Argumente, Modi, Commit/Push/PR, Abbruch, Zeit- und Rundenlimit, CLI-Auswahl), Argumente je Modus und CLI (`permissions-argv.test.ts`), Codex-JSONL (`codex-stream.test.ts`), Capability-Erkennung, Agent-Relay mit echten Unix-Sockets, Stream-JSON, Batching, CLI und Konfiguration |
 
 ## Aufbau
 
@@ -113,11 +132,14 @@ src/
 ├── mounts.ts          Login-Mounts
 ├── capabilities.ts    claude/codex erkennen, eigene Capabilities
 ├── job-executor.ts    JobExecutor (Schnittstelle) und JobExecutorStub (Platzhalter für Tests)
-├── docker-job-executor.ts  Jobs im Container: Worktrees, Claude, Commit, Push, PR, Aufräumen
+├── docker-job-executor.ts  Jobs im Container: Worktrees, CLI, Commit, Push, PR, Aufräumen
+├── cli-adapter.ts     CliAdapter (Schnittstelle), Claude- und Codex-Adapter, Auswahl nach Capability
 ├── container-exec.ts  Befehle im Container (docker exec ohne Shell)
-├── job-plan.ts        Pfade, Argumentlisten, Prompt, MCP-Konfiguration, Commit- und Vergleichslinks (rein)
+├── job-plan.ts        Pfade, Prompt, Claude-Argumente und Modusflags, MCP-Konfiguration, Commit- und Vergleichslinks (rein)
+├── codex-plan.ts      Codex-Argumente, Sandbox- und Freigabeflags je Modus, MCP-Überschreibungen (rein)
 ├── agent-relay.ts     Socket je Job: Werkzeugaufrufe an den Server weiterleiten, Wiederholung nach Reconnect
-├── stream-json.ts     Zod-Schemas für die Stream-Ausgabe der CLI, Zeilenzerlegung, Nutzungslimit
+├── stream-json.ts     Zod-Schemas für die Stream-Ausgabe von Claude, Zeilenzerlegung, Nutzungslimit
+├── codex-stream.ts    Zod-Schemas für die JSONL-Ausgabe von `codex exec --json`
 ├── output-batcher.ts  jobOutput bündeln (Intervall, 16 KB, seq)
 ├── outbox.ts          Puffer für Job-Nachrichten während einer Unterbrechung
 ├── job-config.ts      Vorgaben für Ausgabe, Wartezeiten und Puffer

@@ -11,7 +11,7 @@ import {
 } from "@orca/protocol";
 import type { BindMount } from "./docker.js";
 import { mcpConfigText } from "./job-plan.js";
-import type { AgentChannel } from "./job-executor.js";
+import type { AgentChannel, AgentPaths } from "./job-executor.js";
 import type { Logger } from "./runner-manager.js";
 
 /** Ordner im Runner-Container, unter dem die Jobs ihren Socket finden; je Runner wird ein Host-Ordner hineingemountet. */
@@ -30,6 +30,7 @@ interface JobSocket {
   readonly runnerId: string;
   readonly hostDir: string;
   readonly containerConfig: string;
+  readonly containerSocket: string;
   readonly server: Server;
   readonly connections: Set<Socket>;
 }
@@ -80,10 +81,10 @@ export class AgentRelay implements AgentChannel {
    * Richtet den Socket eines Jobs ein und schreibt seine MCP-Konfiguration. Liefert den Pfad der Konfiguration im Container.
    * Ein zweiter Aufruf für denselben Job liefert den bestehenden Pfad.
    */
-  async open(jobId: string, runnerId: string): Promise<string> {
+  async open(jobId: string, runnerId: string): Promise<AgentPaths> {
     const existing = this.jobs.get(jobId);
     if (existing !== undefined) {
-      return existing.containerConfig;
+      return { mcpConfigPath: existing.containerConfig, socketPath: existing.containerSocket };
     }
     // Ein zufälliger Ordnername statt der Job-ID hält den Pfad kurz (Socket-Limit); der Host ordnet ihn dem Job zu.
     const token = randomBytes(8).toString("hex");
@@ -97,7 +98,7 @@ export class AgentRelay implements AgentChannel {
     const containerConfig = `${CONTAINER_JOBS_DIR}/${token}/${MCP_CONFIG_NAME}`;
     writeFileSync(join(hostDir, MCP_CONFIG_NAME), mcpConfigText(containerSocket), { mode: 0o600 });
 
-    const job: JobSocket = { jobId, runnerId, hostDir, containerConfig, server: createServer(), connections: new Set() };
+    const job: JobSocket = { jobId, runnerId, hostDir, containerConfig, containerSocket, server: createServer(), connections: new Set() };
     job.server.on("connection", (connection) => {
       this.accept(job, connection);
     });
@@ -108,7 +109,7 @@ export class AgentRelay implements AgentChannel {
       throw error;
     }
     this.jobs.set(jobId, job);
-    return containerConfig;
+    return { mcpConfigPath: containerConfig, socketPath: containerSocket };
   }
 
   /**

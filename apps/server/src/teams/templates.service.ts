@@ -99,6 +99,8 @@ export class TemplatesService {
         rolePrompt: agent.rolePrompt,
         capability: agent.capability,
         repositoryAliases: agent.repositoryAliases,
+        permissionMode: agent.permissions.mode,
+        allowedCommands: agent.permissions.allowedCommands,
         position,
       })),
     );

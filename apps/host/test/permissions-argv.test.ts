@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import type { AgentPermissions, AssignJobMessage } from "@orca/protocol";
+import { codexArgv, codexMcpOverrides } from "../src/codex-plan.js";
+import { adapterFor, CLAUDE_ADAPTER, CODEX_ADAPTER } from "../src/cli-adapter.js";
+import { claudeArgv, ORCA_MCP_ENTRY } from "../src/job-plan.js";
+import { assignment } from "./fakes-job.js";
+
+const MCP_CONFIG = "/orca/jobs/abc/mcp.json";
+const SOCKET = "/orca/jobs/abc/agent.sock";
+const ORCA_TOOLS = ["mcp__orca__post_message", "mcp__orca__ask_human", "mcp__orca__read_messages"];
+
+function job(permissions: AgentPermissions, overrides: Partial<AssignJobMessage> = {}): AssignJobMessage {
+  return assignment({ permissions, ...overrides });
+}
+
+/** Der Wert nach einem Flag; `undefined`, wenn das Flag fehlt. */
+function valueAfter(argv: readonly string[], flag: string): string | undefined {
+  const index = argv.indexOf(flag);
+  return index === -1 ? undefined : argv[index + 1];
+}
+
+/** Alle Werte nach einem variadischen Flag bis zum nächsten Flag oder `--`. */
+function valuesAfter(argv: readonly string[], flag: string): string[] {
+  const start = argv.indexOf(flag);
+  if (start === -1) {
+    return [];
+  }
+  const values: string[] = [];
+  for (const entry of argv.slice(start + 1)) {
+    if (entry === "--" || entry.startsWith("--")) {
+      break;
+    }
+    values.push(entry);
+  }
+  return values;
+}
+
+describe("Claude: Flags je Berechtigungsmodus (FR-TEAM-02)", () => {
+  it("read_only: nur Lesewerkzeuge und dontAsk, keine Schreib- oder Shell-Werkzeuge", () => {
+    const argv = claudeArgv(job({ mode: "read_only", allowedCommands: [] }), MCP_CONFIG);
+    expect(valueAfter(argv, "--tools")).toBe("Read,Glob,Grep");
+    expect(valueAfter(argv, "--permission-mode")).toBe("dontAsk");
+    expect(argv).not.toContain("acceptEdits");
+    expect(argv).not.toContain("--dangerously-skip-permissions");
+    expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
+  });
+
+  it("edit: acceptEdits, ohne Befehlsfreigaben", () => {
+    const argv = claudeArgv(job({ mode: "edit", allowedCommands: ["pnpm test"] }), MCP_CONFIG);
+    expect(valueAfter(argv, "--permission-mode")).toBe("acceptEdits");
+    expect(argv).not.toContain("--tools");
+    expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
+  });
+
+  it("edit_and_run: acceptEdits und je freigegebenem Prefix eine Bash-Regel, Orca-Werkzeuge bleiben", () => {
+    const argv = claudeArgv(job({ mode: "edit_and_run", allowedCommands: ["pnpm test", "npm run build"] }), MCP_CONFIG);
+    expect(valueAfter(argv, "--permission-mode")).toBe("acceptEdits");
+    expect(valuesAfter(argv, "--allowedTools")).toEqual([...ORCA_TOOLS, "Bash(pnpm test:*)", "Bash(npm run build:*)"]);
+  });
+
+  it("full: --dangerously-skip-permissions und kein --permission-mode", () => {
+    const argv = claudeArgv(job({ mode: "full", allowedCommands: [] }), MCP_CONFIG);
+    expect(argv).toContain("--dangerously-skip-permissions");
+    expect(argv).not.toContain("--permission-mode");
+    expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
+  });
+
+  it("setzt den Prompt als letztes Argument nach --, ohne Shell-String", () => {
+    const argv = claudeArgv(job({ mode: "edit", allowedCommands: [] }), MCP_CONFIG);
+    expect(argv[0]).toBe("claude");
+    expect(argv.at(-2)).toBe("--");
+    expect(argv.at(-1)).toContain("Team-Prompt");
+    expect(argv).toContain("--strict-mcp-config");
+  });
+});
+
+describe("Codex: Flags je Berechtigungsmodus", () => {
+  it("read_only: Sandbox read-only, keine Freigaben", () => {
+    const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
+    expect(argv.slice(0, 2)).toEqual(["codex", "exec"]);
+    expect(valueAfter(argv, "--sandbox")).toBe("read-only");
+    expect(argv).toContain("--json");
+    expect(valueAfter(argv, "--cd")).toBe("/work/job-142/app");
+    expect(argv).toContain('approval_policy="never"');
+    expect(argv).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(argv.at(-2)).toBe("--");
+    expect(argv.at(-1)).toBe("Prompt");
+  });
+
+  it("edit: workspace-write mit dem .git jedes Repositories als --add-dir", () => {
+    const argv = codexArgv(job({ mode: "edit", allowedCommands: [] }), "Prompt", SOCKET);
+    expect(valueAfter(argv, "--sandbox")).toBe("workspace-write");
+    expect(valueAfter(argv, "--add-dir")).toBe("/project/app/.git");
+  });
+
+  it("edit_and_run wird nicht unterstützt und wirft", () => {
+    expect(() => codexArgv(job({ mode: "edit_and_run", allowedCommands: ["pnpm test"] }), "Prompt", SOCKET)).toThrow("nicht unterstützt");
+  });
+
+  it("full: --dangerously-bypass-approvals-and-sandbox und keine Sandbox", () => {
+    const argv = codexArgv(job({ mode: "full", allowedCommands: [] }), "Prompt", SOCKET);
+    expect(argv).toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(argv).not.toContain("--sandbox");
+  });
+
+  it("registriert den Orca-MCP-Server per -c mit dem Socket des Jobs und gleicher Werkzeugzeit wie bei Claude", () => {
+    const overrides = codexMcpOverrides(SOCKET);
+    expect(overrides).toEqual([
+      "-c",
+      'mcp_servers.orca.command="node"',
+      "-c",
+      `mcp_servers.orca.args=["${ORCA_MCP_ENTRY}"]`,
+      "-c",
+      `mcp_servers.orca.env={ORCA_MCP_SOCKET="${SOCKET}"}`,
+      "-c",
+      "mcp_servers.orca.tool_timeout_sec=3600",
+    ]);
+    const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
+    expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock"}');
+  });
+});
+
+describe("Adapter-Auswahl nach Capability", () => {
+  it("wählt Claude für claude und Codex für codex, sonst keinen Adapter", () => {
+    expect(adapterFor("claude")).toBe(CLAUDE_ADAPTER);
+    expect(adapterFor("codex")).toBe(CODEX_ADAPTER);
+    expect(adapterFor("gpu")).toBeUndefined();
+  });
+
+  it("Claude setzt das Rundenlimit selbst durch, Codex nicht", () => {
+    expect(CLAUDE_ADAPTER.enforcesTurnLimit).toBe(true);
+    expect(CODEX_ADAPTER.enforcesTurnLimit).toBe(false);
+  });
+
+  it("baut den Start je Adapter aus Job und Pfaden; Codex bekommt keine Claude-Umgebung", () => {
+    const paths = { mcpConfigPath: MCP_CONFIG, socketPath: SOCKET };
+    const claude = CLAUDE_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
+    expect(claude.argv[0]).toBe("claude");
+    expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000" });
+    const codex = CODEX_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
+    expect(codex.argv[0]).toBe("codex");
+    expect(codex.env).toEqual({});
+  });
+});

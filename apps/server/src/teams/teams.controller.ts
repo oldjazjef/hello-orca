@@ -63,7 +63,7 @@ export class ProjectTeamsController {
     @Param("projectId", UuidPipe) projectId: string,
     @ZodBody(InstantiateTemplateRequest) body: InstantiateTemplateRequest,
   ): Promise<ProjectTeam> {
-    return this.teams.instantiate(membership.workspaceId, projectId, body);
+    return this.teams.instantiate(membership.role, membership.workspaceId, projectId, body);
   }
 
   @Put(":teamId")
@@ -73,7 +73,7 @@ export class ProjectTeamsController {
     @Param("teamId", UuidPipe) teamId: string,
     @ZodBody(TeamInput) body: TeamInput,
   ): Promise<ProjectTeam> {
-    return this.teams.update(membership.workspaceId, projectId, teamId, body);
+    return this.teams.update(membership.role, membership.workspaceId, projectId, teamId, body);
   }
 
   @Delete(":teamId")

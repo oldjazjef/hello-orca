@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 import { type AbstractControl, type FormArray, ReactiveFormsModule } from "@angular/forms";
 import { visibleError } from "../auth/zod-validator";
-import { type AgentGroup, firstInvalidAlias, newAgentGroup } from "./team-form";
+import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup, PERMISSION_MODE_OPTIONS, permissionHelp } from "./team-form";
 
 /**
  * Editor für die Agents eines Teams (FR-TEAM-02): Name, Handle, Rolle, Capability und erlaubte Repositories.
@@ -50,6 +50,23 @@ import { type AgentGroup, firstInvalidAlias, newAgentGroup } from "./team-form";
             <p class="field-error" role="alert">{{ message }}</p>
           }
 
+          <label [attr.for]="'agent-' + index + '-mode'">Berechtigung</label>
+          <select [id]="'agent-' + index + '-mode'" formControlName="permissionMode">
+            @for (option of permissionOptions; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+          <p class="hint">{{ help(agent.controls.permissionMode.value) }}</p>
+
+          @if (agent.controls.permissionMode.value === "edit_and_run") {
+            <label [attr.for]="'agent-' + index + '-commands'">Freigegebene Befehle</label>
+            <textarea [id]="'agent-' + index + '-commands'" formControlName="allowedCommands" rows="3"></textarea>
+            <p class="hint">Ein Befehl pro Zeile, z. B. pnpm test oder npm run build. Erlaubt ist, was mit diesem Anfang beginnt.</p>
+            @if (commandError(agent); as message) {
+              <p class="field-error" role="alert">{{ message }}</p>
+            }
+          }
+
           <button type="button" (click)="remove(index)" [attr.aria-label]="'Agent ' + (index + 1) + ' entfernen'">Entfernen</button>
         </fieldset>
       } @empty {
@@ -75,8 +92,23 @@ import { type AgentGroup, firstInvalidAlias, newAgentGroup } from "./team-form";
 export class AgentsEditor {
   readonly agents = input.required<FormArray<AgentGroup>>();
 
+  protected readonly permissionOptions = PERMISSION_MODE_OPTIONS;
+
   protected error(control: AbstractControl): string | null {
     return visibleError(control);
+  }
+
+  protected help(mode: string): string {
+    return permissionHelp(mode);
+  }
+
+  protected commandError(agent: AgentGroup): string | null {
+    const control = agent.controls.allowedCommands;
+    if (!control.touched && !control.dirty) {
+      return null;
+    }
+    const invalid = firstInvalidCommand(control.value);
+    return invalid === undefined ? null : `Ungültiger Befehl «${invalid}»: nur Buchstaben, Ziffern und . _ / : = @ + -, keine Zeilenumbrüche oder Shell-Operatoren.`;
   }
 
   protected aliasError(agent: AgentGroup): string | null {

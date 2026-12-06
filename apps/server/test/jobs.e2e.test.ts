@@ -1,4 +1,4 @@
-import { type AssignJobMessage, type ChatMessage, Job, JobListResponse, Runner } from "@orca/protocol";
+import { type AssignJobMessage, type ChatMessage, Job, JobListResponse, ProjectTeamListResponse, Runner } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, TestHostSocket, type EnrolledHost } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -320,6 +320,69 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
       expect((await server.request("GET", `${jobsPath()}/${jobId}`, { cookie: mia.cookie })).status).toBe(200);
       expect((await server.request("GET", `${jobsPath()}/00000000-0000-4000-8000-000000000000`, { cookie: owner })).status).toBe(404);
+    });
+  });
+
+  describe("Berechtigungen und CLI-Wahl (Schritt 7a)", () => {
+    it("schickt capability und Berechtigungen des Agents mit assignJob", async () => {
+      const template = await createTemplate(
+        server,
+        owner,
+        workspaceId,
+        teamBody({ name: "Pflege", handle: "pflege", agents: [agentBody("pfleger", "claude", { permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } })] }),
+      );
+      await instantiate(server, owner, workspaceId, projectId, template.id);
+      const { socket } = await hostWithRunner();
+      await postMessage(server, owner, workspaceId, projectId, "@pfleger aufräumen");
+
+      const sent = await socket.waitFor("assignJob");
+      expect(sent).toMatchObject({ capability: "claude", permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
+    });
+
+    it("legt den Modus des Agents zum Zeitpunkt des Auftrags am Job fest; spätere Änderungen wirken nicht", async () => {
+      const { socket } = await hostWithRunner();
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erste Runde");
+      await socket.waitFor("assignJob");
+      expect(assignments(socket).map((message) => message.permissions.mode)).toEqual(["edit"]);
+
+      const teams = ProjectTeamListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/teams`, { cookie: owner })).body).teams;
+      const team = teams[0];
+      const agent = team?.agents[0];
+      const changed = await server.request("PUT", `/api/workspaces/${workspaceId}/projects/${projectId}/teams/${team?.id ?? ""}`, {
+        body: teamBody({ agents: [{ id: agent?.id, ...agentBody("code-reviewer", "claude", { permissions: { mode: "read_only", allowedCommands: [] } }) }] }),
+        cookie: owner,
+      });
+      expect(changed.status).toBe(200);
+
+      // Der Runner hat nur einen Platz: der erste Job muss erst abgeschlossen sein, bevor der zweite zugewiesen wird.
+      const firstJobId = assignments(socket)[0]?.jobId ?? "";
+      socket.send({ type: "jobStatus", jobId: firstJobId, status: "running" });
+      socket.send({ type: "jobStatus", jobId: firstJobId, status: "succeeded" });
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zweite Runde");
+      await expect.poll(() => assignments(socket).length, { timeout: 2000 }).toBe(2);
+      expect(assignments(socket).map((message) => message.permissions.mode)).toEqual(["edit", "read_only"]);
+    });
+
+    it("schickt einen Codex-Agent nur an Hosts mit Capability codex; sonst bleibt er mit Grund in der Queue", async () => {
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Grafik", handle: "grafik", agents: [agentBody("sprite", "codex")] }));
+      await instantiate(server, owner, workspaceId, projectId, template.id);
+      const { socket: claudeSocket } = await hostWithRunner();
+      const message = await postMessage(server, owner, workspaceId, projectId, "@sprite ein Sprite");
+
+      expect((await jobByNumber(1)).queueReason).toBe("Kein Runner mit Capability codex verfügbar.");
+      expect(assignments(claudeSocket)).toHaveLength(0);
+      expect(await threadStatuses(message.id)).toEqual(["Job #1 wartet: Kein Runner mit Capability codex verfügbar."]);
+
+      const host = await enrollHost(server, owner, workspaceId, "Codex-Maschine");
+      const codexSocket = await TestHostSocket.connect(server.baseUrl);
+      sockets.push(codexSocket);
+      codexSocket.send(helloFor(host, { capabilities: [{ name: "codex" }] }));
+      await codexSocket.waitFor("welcome");
+      await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, codexSocket);
+
+      const sent = await codexSocket.waitFor("assignJob");
+      expect(sent).toMatchObject({ jobNumber: 1, capability: "codex", permissions: { mode: "edit", allowedCommands: [] } });
+      expect(assignments(claudeSocket)).toHaveLength(0);
     });
   });
 });

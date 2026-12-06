@@ -1,5 +1,18 @@
 import { FormArray, FormControl, FormGroup } from "@angular/forms";
-import { type Agent, AgentInput, CapabilityName, Handle, RepositoryAlias, type TeamInput, TeamInput as TeamInputSchema, type TeamTemplate } from "@orca/protocol";
+import {
+  type Agent,
+  AgentInput,
+  AllowedCommand,
+  type AgentPermissions,
+  CapabilityName,
+  DEFAULT_AGENT_PERMISSIONS,
+  Handle,
+  PermissionMode,
+  RepositoryAlias,
+  type TeamInput,
+  TeamInput as TeamInputSchema,
+  type TeamTemplate,
+} from "@orca/protocol";
 import { zodValidator } from "../auth/zod-validator";
 
 // Dieselben Regeln wie der Server (Schemas aus @orca/protocol), damit Formular und API gleich prüfen.
@@ -19,6 +32,31 @@ const TEAM_VALIDATORS = {
   workingMode: zodValidator(TeamInputSchema.shape.workingMode),
 };
 
+/** Auswahl des Berechtigungsmodus mit den Bezeichnungen aus dem Lastenheft und einer kurzen Erklärung (FR-TEAM-02). */
+export const PERMISSION_MODE_OPTIONS: readonly { readonly value: PermissionMode; readonly label: string; readonly help: string }[] = [
+  { value: "read_only", label: "Nur lesen", help: "Der Agent liest und antwortet, ändert aber keine Dateien. Es gibt keinen Commit und keinen Pull Request." },
+  {
+    value: "edit",
+    label: "Dateien ändern",
+    help: "Der Agent darf Dateien ändern, aber keine Befehle ausführen. Orca committet und pusht danach.",
+  },
+  {
+    value: "edit_and_run",
+    label: "Dateien ändern und freigegebene Befehle ausführen",
+    help: "Wie «Dateien ändern», zusätzlich die unten freigegebenen Befehle. Für Codex-Agents noch nicht verfügbar.",
+  },
+  {
+    value: "full",
+    label: "Alles erlaubt (nur in isolierten Runnern empfohlen)",
+    help: "Der Agent darf alles, ohne Rückfrage. Nur Owner und Admins dürfen diesen Modus setzen.",
+  },
+];
+
+/** Erklärung zu einem Modus; für unbekannte Werte leer. */
+export function permissionHelp(mode: string): string {
+  return PERMISSION_MODE_OPTIONS.find((option) => option.value === mode)?.help ?? "";
+}
+
 /** Ein Agent, wie ihn der Server liefert (Vorlage oder Projekt-Team). */
 export interface AgentFormSource {
   readonly id: string;
@@ -27,6 +65,7 @@ export interface AgentFormSource {
   readonly rolePrompt: string;
   readonly capability: string;
   readonly repositoryAliases: readonly string[];
+  readonly permissions: AgentPermissions;
 }
 
 /** Ein Team, wie es Vorlagen und Projekt-Teams liefern. */
@@ -40,7 +79,7 @@ export interface TeamFormSource {
   readonly agents: readonly AgentFormSource[];
 }
 
-/** Rohwerte des Formulars: Aliasse als Text, komma- oder leerzeichengetrennt. */
+/** Rohwerte des Formulars: Aliasse als Text, komma- oder leerzeichengetrennt; Befehle je Zeile. */
 export interface AgentFormRaw {
   readonly id: string;
   readonly name: string;
@@ -48,6 +87,8 @@ export interface AgentFormRaw {
   readonly rolePrompt: string;
   readonly capability: string;
   readonly repositoryAliases: string;
+  readonly permissionMode: string;
+  readonly allowedCommands: string;
 }
 
 export interface TeamFormRaw {
@@ -67,6 +108,8 @@ export type AgentGroup = FormGroup<{
   rolePrompt: FormControl<string>;
   capability: FormControl<string>;
   repositoryAliases: FormControl<string>;
+  permissionMode: FormControl<PermissionMode>;
+  allowedCommands: FormControl<string>;
 }>;
 
 export type TeamGroup = FormGroup<{
@@ -81,7 +124,28 @@ export type TeamGroup = FormGroup<{
 
 export const EMPTY_TEAM: TeamFormSource = { name: "", handle: "", task: "", goal: "", description: "", workingMode: "", agents: [] };
 
-export const EMPTY_AGENT: AgentFormSource = { id: "", name: "", handle: "", rolePrompt: "", capability: "claude", repositoryAliases: [] };
+export const EMPTY_AGENT: AgentFormSource = {
+  id: "",
+  name: "",
+  handle: "",
+  rolePrompt: "",
+  capability: "claude",
+  repositoryAliases: [],
+  permissions: DEFAULT_AGENT_PERMISSIONS,
+};
+
+/** Befehle aus dem Textfeld: eine Zeile je Befehl; leere Zeilen fallen weg. */
+export function parseCommandLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((command) => command.trim())
+    .filter((command) => command !== "");
+}
+
+/** Prüft die Befehle einzeln; liefert die erste ungültige Zeile oder `undefined`. */
+export function firstInvalidCommand(text: string): string | undefined {
+  return parseCommandLines(text).find((command) => !AllowedCommand.safeParse(command).success);
+}
 
 /** Aliasse aus dem Textfeld: Komma, Leerzeichen oder Zeilenumbruch trennen; leere Einträge fallen weg. */
 export function parseAliasList(text: string): string[] {
@@ -106,6 +170,7 @@ export function teamSourceOf(team: Pick<TeamTemplate, "name" | "handle" | "task"
       rolePrompt: agent.rolePrompt,
       capability: agent.capability,
       repositoryAliases: agent.repositoryAliases,
+      permissions: agent.permissions,
     })),
   };
 }
@@ -118,6 +183,8 @@ export function newAgentGroup(agent: AgentFormSource = EMPTY_AGENT): AgentGroup 
     rolePrompt: new FormControl(agent.rolePrompt, { nonNullable: true, validators: [AGENT_VALIDATORS.rolePrompt] }),
     capability: new FormControl(agent.capability, { nonNullable: true, validators: [AGENT_VALIDATORS.capability] }),
     repositoryAliases: new FormControl(agent.repositoryAliases.join(", "), { nonNullable: true }),
+    permissionMode: new FormControl<PermissionMode>(agent.permissions.mode, { nonNullable: true }),
+    allowedCommands: new FormControl(agent.permissions.allowedCommands.join("\n"), { nonNullable: true }),
   });
 }
 
@@ -154,6 +221,7 @@ export function buildTeamInput(raw: TeamFormRaw): TeamBuildResult {
       rolePrompt: agent.rolePrompt,
       capability: agent.capability,
       repositoryAliases: parseAliasList(agent.repositoryAliases),
+      permissions: { mode: agent.permissionMode, allowedCommands: parseCommandLines(agent.allowedCommands) },
     })),
   };
   const result = TeamInputSchema.safeParse(candidate);

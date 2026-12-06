@@ -3,12 +3,18 @@ import type { AssignJobMessage, CancelJobMessage, JobReportMessage } from "@orca
 /** Nimmt Nachrichten zu einem Job entgegen (Status, Ausgabe, Ergebnis); der Client sendet oder puffert sie. */
 export type JobSender = (message: JobReportMessage) => void;
 
+/** Pfade im Container: die MCP-Konfiguration für Claude und der Socket, den Codex per `-c` angibt. */
+export interface AgentPaths {
+  readonly mcpConfigPath: string;
+  readonly socketPath: string;
+}
+
 /**
  * Der Kanal zwischen dem Runner-MCP-Server eines Jobs und dem Server (FR-MCP-01). `open` richtet den Socket des Jobs ein
- * und liefert den Pfad der MCP-Konfiguration im Container; `close` entfernt Socket und Ordner, wenn der Job endet.
+ * und liefert die Pfade im Container; `close` entfernt Socket und Ordner, wenn der Job endet.
  */
 export interface AgentChannel {
-  open(jobId: string, runnerId: string): Promise<string>;
+  open(jobId: string, runnerId: string): Promise<AgentPaths>;
   close(jobId: string): Promise<void>;
 }
 

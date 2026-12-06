@@ -2,12 +2,11 @@ import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultM
 import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
 import type { JobExecutorConfig } from "./job-config.js";
-import { type AgentChannel, type JobExecutor, type JobSender } from "./job-executor.js";
+import { type AgentChannel, type AgentPaths, type JobExecutor, type JobSender } from "./job-executor.js";
+import { type CliAdapter, type CliRunFacts, adapterFor } from "./cli-adapter.js";
 import {
   addAllArgv,
   aheadCountArgv,
-  claudeArgv,
-  claudeEnv,
   commitArgv,
   commitSubject,
   compareUrlFor,
@@ -35,13 +34,14 @@ import {
 } from "./job-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { JobOutputBatcher } from "./output-batcher.js";
-import { errorOutput, type FinalResult, LineSplitter, parseStreamLine } from "./stream-json.js";
+import { type FinalResult, LineSplitter } from "./stream-json.js";
 
-type AbortKind = "cancel" | "timeout";
+type AbortKind = "cancel" | "timeout" | "turns";
 
-/** Zustand eines laufenden Jobs; `abortKind` ist gesetzt, sobald Abbruch oder Zeitlimit ausgelöst wurde. */
+/** Zustand eines laufenden Jobs; `abortKind` ist gesetzt, sobald Abbruch, Zeit- oder Rundenlimit ausgelöst wurde. */
 interface RunningJob {
   readonly controller: AbortController;
+  readonly maxTurns: number;
   abortKind: AbortKind | undefined;
 }
 
@@ -60,11 +60,9 @@ interface Outcome {
   readonly summary: string | undefined;
 }
 
-interface ClaudeRun {
-  readonly exitCode: number;
-  readonly final: FinalResult | undefined;
+/** Ergebnis des Laufs der CLI (Claude oder Codex) im Container. */
+interface CliRun extends CliRunFacts {
   readonly usageLimit: boolean;
-  readonly stderrTail: string;
 }
 
 export interface DockerJobExecutorOptions {
@@ -115,7 +113,7 @@ export class DockerJobExecutor implements JobExecutor {
       this.complete(job.jobId, send, { type: "jobResult", jobId: job.jobId, status: "failed", error: invalid, repositories: [] });
       return Promise.resolve();
     }
-    const running: RunningJob = { controller: new AbortController(), abortKind: undefined };
+    const running: RunningJob = { controller: new AbortController(), maxTurns: job.limits.maxTurns, abortKind: undefined };
     this.running.set(job.jobId, running);
     this.options.logger.info(`Job #${String(job.jobNumber)} wird ausgeführt (Runner ${job.runnerId}).`);
     // Ein unerwarteter Fehler darf den Daemon nicht beenden: er wird protokolliert, der Job ist dann beendet.
@@ -195,18 +193,28 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   private async run(ctx: JobContext): Promise<Outcome> {
-    const mcpConfigPath = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId);
+    // Die CLI richtet sich nach der Capability des Agents; ohne passende CLI wird nichts im Container angelegt.
+    const adapter = adapterFor(ctx.job.capability);
+    if (adapter === undefined) {
+      return failed(`Auf diesem Runner gibt es keine CLI für die Capability «${ctx.job.capability}».`);
+    }
+    const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId);
     await this.prepare(ctx);
-    const claude = await this.runClaude(ctx, mcpConfigPath);
+    const cli = await this.runCli(ctx, adapter, paths);
     const stopped = stoppedOutcome(ctx.running);
     if (stopped !== undefined) {
       return stopped;
     }
-    if (claude.usageLimit) {
+    if (cli.usageLimit) {
       return failed("Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Bitte später erneut versuchen.");
     }
-    if (claude.exitCode !== 0 || claude.final?.isError === true) {
-      return failed(claudeFailure(claude, ctx.job.limits.maxTurns));
+    if (cli.exitCode !== 0 || cli.final?.isError === true) {
+      return failed(adapter.failure(cli, ctx.job.limits.maxTurns));
+    }
+    const summary = cli.final?.isError === false ? cli.final.text : undefined;
+    // Ein Agent mit Modus `read_only` committet und pusht nie (FR-JOB-05): Sein Worktree wird nur aufgeräumt.
+    if (ctx.job.permissions.mode === "read_only") {
+      return { status: "succeeded", error: undefined, summary };
     }
     await this.publish(ctx);
     const afterPublish = stoppedOutcome(ctx.running);
@@ -218,7 +226,6 @@ export class DockerJobExecutor implements JobExecutor {
     if (broken.length > 0) {
       return failed(`Veröffentlichen fehlgeschlagen für: ${broken.map((repository) => repository.alias).join(", ")}.`);
     }
-    const summary = claude.final?.isError === false ? claude.final.text : undefined;
     return { status: "succeeded", error: undefined, summary };
   }
 
@@ -242,17 +249,19 @@ export class DockerJobExecutor implements JobExecutor {
     }
   }
 
-  /** Startet Claude headless und streamt seine Ausgabe; bei Abbruch oder Zeitlimit wird der Prozess im Container beendet. */
-  private async runClaude(ctx: JobContext, mcpConfigPath: string): Promise<ClaudeRun> {
+  /** Startet die CLI headless und streamt ihre Ausgabe; bei Abbruch, Zeit- oder Rundenlimit wird der Prozess im Container beendet. */
+  private async runCli(ctx: JobContext, adapter: CliAdapter, paths: AgentPaths): Promise<CliRun> {
     const { job, container, batcher, running } = ctx;
     const pidFile = pidFilePath(job.jobNumber);
+    const launch = adapter.launch(job, paths);
+    const parser = adapter.createParser();
     const splitter = new LineSplitter();
     const stderrSplitter = new LineSplitter();
     const stderr: string[] = [];
-    const seen: { final: FinalResult | undefined; usageLimit: boolean } = { final: undefined, usageLimit: false };
+    const seen: { final: FinalResult | undefined; usageLimit: boolean; turns: number } = { final: undefined, usageLimit: false, turns: 0 };
 
     const handleLine = (line: string): void => {
-      const parsed = parseStreamLine(line);
+      const parsed = parser.parseLine(line);
       for (const chunk of parsed.chunks) {
         batcher.add(chunk.kind, chunk.text);
       }
@@ -260,20 +269,27 @@ export class DockerJobExecutor implements JobExecutor {
         seen.final = parsed.final;
       }
       seen.usageLimit ||= parsed.usageLimit;
+      if (parsed.turnStarted === true) {
+        seen.turns += 1;
+        // Die CLI setzt das Rundenlimit nicht selbst durch (Codex): Orca bricht ab, sobald es überschritten wird.
+        if (!adapter.enforcesTurnLimit && seen.turns > job.limits.maxTurns) {
+          this.abort(job.jobId, "turns");
+        }
+      }
     };
     const handleStderr = (line: string): void => {
       if (line.trim() === "") {
         return;
       }
       stderr.push(line);
-      const { chunk, usageLimit } = errorOutput(line);
+      const { chunk, usageLimit } = adapter.classifyStderr(line);
       batcher.add(chunk.kind, chunk.text);
       seen.usageLimit ||= usageLimit;
     };
 
     const options: ExecOptions = {
       cwd: workingDirectory(job),
-      env: claudeEnv(),
+      env: launch.env,
       onStdout: (text) => {
         for (const line of splitter.push(text)) {
           handleLine(line);
@@ -285,7 +301,7 @@ export class DockerJobExecutor implements JobExecutor {
         }
       },
     };
-    const proc = this.options.exec.start(container, launchArgv(pidFile, claudeArgv(job, mcpConfigPath)), options);
+    const proc = this.options.exec.start(container, launchArgv(pidFile, launch.argv), options);
     const signal = running.controller.signal;
     const stop = (): void => {
       void this.terminate(ctx, pidFile, proc);
@@ -479,6 +495,8 @@ function stoppedOutcome(running: RunningJob): Outcome | undefined {
       return { status: "cancelled", error: undefined, summary: undefined };
     case "timeout":
       return failed("Das Zeitlimit des Jobs wurde überschritten.");
+    case "turns":
+      return failed(`Das Rundenlimit von ${String(running.maxTurns)} Runden wurde erreicht.`);
   }
 }
 
@@ -491,16 +509,6 @@ function outcomeText(outcome: Outcome): string {
     case "failed":
       return outcome.error ?? "Job fehlgeschlagen.";
   }
-}
-
-function claudeFailure(claude: ClaudeRun, maxTurns: number): string {
-  if (claude.final?.subtype === "error_max_turns") {
-    return `Das Rundenlimit von ${String(maxTurns)} Runden wurde erreicht.`;
-  }
-  if (claude.final?.isError === true) {
-    return `Claude meldete einen Fehler: ${claude.final.text ?? (claude.final.subtype === "" ? "unbekannt" : claude.final.subtype)}`;
-  }
-  return `Claude beendete sich mit Code ${String(claude.exitCode)}.${claude.stderrTail === "" ? "" : `\n${claude.stderrTail}`}`;
 }
 
 /** Kurzer Hinweis aus der Ausgabe eines fehlgeschlagenen Befehls. */

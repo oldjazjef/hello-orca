@@ -2,16 +2,33 @@ import { TestBed, type ComponentFixture } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
 import { provideHttpClientTesting } from "@angular/common/http/testing";
 import { TeamEditor } from "./team-editor";
-import { buildTeamInput, firstInvalidAlias, parseAliasList, type AgentFormSource, type TeamFormRaw, type TeamFormSource } from "./team-form";
+import { buildTeamInput, firstInvalidAlias, firstInvalidCommand, parseAliasList, parseCommandLines, PERMISSION_MODE_OPTIONS, type AgentFormSource, type TeamFormRaw, type TeamFormSource } from "./team-form";
 import { hostElement } from "../test-dom";
 
-const AGENT_ROW = { id: "", name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: "game-client, docs" };
+const AGENT_ROW = {
+  id: "",
+  name: "Coder",
+  handle: "coder",
+  rolePrompt: "",
+  capability: "claude",
+  repositoryAliases: "game-client, docs",
+  permissionMode: "edit",
+  allowedCommands: "",
+};
 
 function raw(overrides: Partial<TeamFormRaw> = {}): TeamFormRaw {
   return { name: "Entwicklung", handle: "entwicklung", task: "", goal: "", description: "", workingMode: "", agents: [AGENT_ROW], ...overrides };
 }
 
-const CODER: AgentFormSource = { id: "", name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"] };
+const CODER: AgentFormSource = {
+  id: "",
+  name: "Coder",
+  handle: "coder",
+  rolePrompt: "",
+  capability: "claude",
+  repositoryAliases: ["game-client"],
+  permissions: { mode: "edit", allowedCommands: [] },
+};
 
 const VALID_SOURCE: TeamFormSource = {
   name: "Entwicklung",
@@ -61,6 +78,57 @@ describe("Team-Formular: Prüfung wie der Server", () => {
   it("verlangt eine Capability im erlaubten Format", () => {
     expect(buildTeamInput(raw({ agents: [{ ...AGENT_ROW, capability: "GPU!" }] })).ok).toBe(false);
     expect(buildTeamInput(raw({ agents: [{ ...AGENT_ROW, capability: "codex" }] })).ok).toBe(true);
+  });
+});
+
+describe("Berechtigungen je Agent (Schritt 7a)", () => {
+  it("nennt die Modi mit den Bezeichnungen aus dem Lastenheft", () => {
+    expect(PERMISSION_MODE_OPTIONS.map((option) => [option.value, option.label])).toEqual([
+      ["read_only", "Nur lesen"],
+      ["edit", "Dateien ändern"],
+      ["edit_and_run", "Dateien ändern und freigegebene Befehle ausführen"],
+      ["full", "Alles erlaubt (nur in isolierten Runnern empfohlen)"],
+    ]);
+  });
+
+  it("übernimmt Modus und freigegebene Befehle, je Zeile getrennt und ohne Leerzeilen", () => {
+    const result = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, permissionMode: "edit_and_run", allowedCommands: " pnpm test \n\nnpm run build\n" }] }));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.agents[0]?.permissions).toEqual({ mode: "edit_and_run", allowedCommands: ["pnpm test", "npm run build"] });
+    }
+    expect(parseCommandLines("a\n\n b ")).toEqual(["a", "b"]);
+  });
+
+  it("lehnt Befehle mit Shell-Operatoren ab und nennt den Befehl", () => {
+    expect(firstInvalidCommand("pnpm test\nls; rm")).toBe("ls; rm");
+    expect(firstInvalidCommand("pnpm test")).toBeUndefined();
+    const result = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, permissionMode: "edit_and_run", allowedCommands: "pnpm test && ls" }] }));
+    expect(result.ok).toBe(false);
+  });
+
+  it("lehnt edit_and_run für Codex-Agents ab", () => {
+    const result = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, capability: "codex", permissionMode: "edit_and_run", allowedCommands: "pnpm test" }] }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.messages.join(" ")).toContain("für Codex-Agents noch nicht verfügbar");
+    }
+  });
+
+  it("zeigt das Befehlsfeld nur im Modus «Dateien ändern und freigegebene Befehle ausführen»", () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(TeamEditor);
+    fixture.componentRef.setInput("initial", { ...VALID_SOURCE, agents: [CODER] });
+    fixture.detectChanges();
+    expect(hostElement(fixture).querySelector("#agent-0-commands")).toBeNull();
+    const mode = hostElement(fixture).querySelector<HTMLSelectElement>("#agent-0-mode");
+    if (mode === null) {
+      throw new Error("Auswahl der Berechtigung fehlt");
+    }
+    mode.value = "edit_and_run";
+    mode.dispatchEvent(new Event("change"));
+    fixture.detectChanges();
+    expect(hostElement(fixture).querySelector("#agent-0-commands")).not.toBeNull();
   });
 });
 
@@ -137,7 +205,7 @@ describe("TeamEditor (Agents-Editor und Validierung)", () => {
         goal: "",
         description: "",
         workingMode: "",
-        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"] }],
+        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"], permissions: { mode: "edit", allowedCommands: [] } }],
       },
     ]);
   });
