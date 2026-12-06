@@ -425,3 +425,19 @@ describe("DockerJobExecutor: Berechtigungsmodi und CLI-Auswahl (Schritt 7a)", ()
     expect(launch?.argv).toContain("Bash(pnpm test:*)");
   });
 });
+
+describe("DockerJobExecutor: Konfliktjob auf bestehendem Branch (FR-MERGE-05)", () => {
+  it("checkt den Remote-Branch aus und liest den bestehenden PR, statt einen neuen anzulegen", async () => {
+    const { exec, sent } = await runJob({ ghAuthExit: 0, prStdout: '{"url":"https://github.com/owner/app/pull/7"}' }, { existingBranch: true });
+    const worktree = exec.calls.find((call) => call.argv.includes("worktree") && call.argv.includes("add"));
+    expect(worktree?.argv.at(-1)).toBe("origin/orca/job-142");
+    expect(exec.calls.some((call) => call.argv.join(" ") === "gh pr view orca/job-142 --json url")).toBe(true);
+    expect(exec.calls.some((call) => call.argv[1] === "pr" && call.argv[2] === "create")).toBe(false);
+    expect(resultOf(sent).repositories[0]?.pullRequestUrl).toBe("https://github.com/owner/app/pull/7");
+  });
+
+  it("meldet einen fehlenden PR zum Branch als Fehler des Repositories", async () => {
+    const { sent } = await runJob({ ghAuthExit: 0, prExit: 1, prStdout: "" }, { existingBranch: true });
+    expect(resultOf(sent).repositories[0]?.error).toContain("Pull Request zum Branch «orca/job-142» nicht gefunden");
+  });
+});

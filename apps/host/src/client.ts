@@ -7,11 +7,15 @@ import {
   type HostResources,
   type HostToServerMessage,
   type JobReportMessage,
+  type MergeChangeSetMessage,
+  type MergeResultMessage,
   parseWireMessage,
+  type RefreshChangeSetMessage,
   ServerToHostMessage,
 } from "@orca/protocol";
 import { WebSocket } from "ws";
 import { AgentRelay } from "./agent-relay.js";
+import { ChangeSetExecutor } from "./change-set-executor.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG } from "./job-config.js";
 import { errorText } from "./errors.js";
 import { type JobExecutor, JobExecutorStub } from "./job-executor.js";
@@ -62,6 +66,8 @@ export interface HostClientOptions {
   readonly outboxLimit?: number;
   /** Werkzeugkanal der Jobs (Runner-MCP); ohne ihn gibt es keine Werkzeugaufrufe. */
   readonly agents?: AgentRelay;
+  /** Change Sets (FR-MERGE-03, FR-CHAT-06): PR-Stand abfragen und mergen; ohne ihn melden Merges einen Fehler. */
+  readonly changeSets?: ChangeSetExecutor;
 }
 
 /** `reject`-Gründe, bei denen ein erneuter Verbindungsversuch nichts ändert; der Daemon endet mit einer Meldung. */
@@ -97,11 +103,13 @@ export class HostClient {
   private connected = false;
   private readonly backoff: BackoffOptions;
   private readonly jobs: JobExecutor;
+  private readonly changeSets: ChangeSetExecutor | undefined;
   private readonly outbox: Outbox;
 
   constructor(private readonly options: HostClientOptions) {
     this.backoff = options.backoff ?? DEFAULT_BACKOFF;
     this.jobs = options.jobs ?? new JobExecutorStub();
+    this.changeSets = options.changeSets;
     this.outbox = new Outbox(options.outboxLimit ?? DEFAULT_JOB_EXECUTOR_CONFIG.outboxLimit);
     options.agents?.attach((message) => {
       this.send(message);
@@ -128,6 +136,27 @@ export class HostClient {
       await sleep(delay, signal);
     }
     this.status("stopped", "Beendet.");
+  }
+
+  /** Merge eines Change Sets (FR-MERGE-03); ohne Change-Set-Ausführung meldet der Host `failed`. */
+  private async mergeChangeSet(message: MergeChangeSetMessage): Promise<void> {
+    if (this.changeSets === undefined) {
+      this.sendJobReport(unsupportedMerge(message));
+      return;
+    }
+    await this.changeSets.merge(message, (report) => {
+      this.sendJobReport(report);
+    });
+  }
+
+  /** Abfrage des PR-Stands (FR-CHAT-06). */
+  private async refreshChangeSet(message: RefreshChangeSetMessage): Promise<void> {
+    if (this.changeSets === undefined) {
+      return;
+    }
+    await this.changeSets.refresh(message, (report) => {
+      this.sendJobReport(report);
+    });
   }
 
   /** Sendet eine Nachricht, wenn verbunden; sonst verfällt sie (der nächste `hello` enthält den vollen Zustand). */
@@ -254,6 +283,16 @@ export class HostClient {
           case "cancelJob":
             queue = queue.then(() => this.jobs.cancel(message)).catch(this.logFailure("cancelJob"));
             break;
+          case "mergeChangeSet":
+            queue = queue
+              .then(() => this.mergeChangeSet(message))
+              .catch(this.logFailure("mergeChangeSet"));
+            break;
+          case "refreshChangeSet":
+            queue = queue
+              .then(() => this.refreshChangeSet(message))
+              .catch(this.logFailure("refreshChangeSet"));
+            break;
           case "agentResponse":
             this.options.agents?.deliver(message);
             break;
@@ -317,4 +356,15 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     }
     signal.addEventListener("abort", done);
   });
+}
+
+function unsupportedMerge(message: MergeChangeSetMessage): MergeResultMessage {
+  return {
+    type: "mergeResult",
+    jobId: message.jobId,
+    changeSetId: message.changeSetId,
+    status: "failed",
+    error: "Dieser Host kann Change Sets nicht mergen.",
+    repositories: [],
+  };
 }

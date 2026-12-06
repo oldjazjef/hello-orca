@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, viewChild } from "@angular/core";
-import { type Job, type JobRepository, isActiveJobStatus } from "@orca/protocol";
+import { type ChangeSet, type Job, type JobRepository, isActiveJobStatus } from "@orca/protocol";
 import { ChangeSetView } from "./change-set";
 import { ChatComposer } from "./chat-composer";
 import { ChatStore } from "./chat-store";
@@ -52,7 +52,14 @@ import { JobOutputView } from "./job-output-view";
         @if (retryable(job)) {
           <button type="button" (click)="store.retryJob(job)" data-testid="retry-job">Erneut versuchen</button>
         }
-        <orca-change-set [repositories]="changeSet()" />
+        <orca-change-set
+          [repositories]="changeSet()"
+          [changeSet]="changeSetOf()"
+          [busy]="store.changeSetBusy()"
+          (approve)="store.approveChangeSet(job)"
+          (refresh)="store.refreshChangeSet(job)"
+          (resolveConflicts)="store.resolveConflicts(job)"
+        />
         <orca-job-output
           [workspaceId]="store.projectScope.workspaceId"
           [projectId]="store.projectScope.projectId"
@@ -137,6 +144,15 @@ export class ThreadPanel {
       return [];
     }
     return detail.repositories;
+  });
+  /** Das Change Set des offenen Jobs, sobald sein Detail geladen ist. */
+  protected readonly changeSetOf = computed<ChangeSet | null>(() => {
+    const detail = this.store.openJobDetail();
+    const job = this.job();
+    if (job === undefined || detail?.id !== job.id) {
+      return null;
+    }
+    return detail.changeSet;
   });
   /** Wartet der Job auf eine Antwort, beantwortet der Thread-Composer die Frage (FR-MCP-03). */
   protected readonly composerPlaceholder = computed(() =>

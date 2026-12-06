@@ -7,6 +7,7 @@ import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabil
 import { AgentRelay } from "./agent-relay.js";
 import { type ConnectionState, FatalHostError, HostClient, type StatusUpdate } from "./client.js";
 import { ConfigStore, DEFAULT_RUNNER_IMAGE, type InstanceConfig, stateFileName } from "./config.js";
+import { ChangeSetExecutor } from "./change-set-executor.js";
 import { DockerExec } from "./container-exec.js";
 import { CliDocker, type DockerAdapter, type DockerCheck } from "./docker.js";
 import { DockerJobExecutor } from "./docker-job-executor.js";
@@ -165,6 +166,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
     version: readHostVersion(),
     manager,
     jobs: new DockerJobExecutor({ exec: new DockerExec(), config: DEFAULT_JOB_EXECUTOR_CONFIG, logger, agents }),
+    changeSets: new ChangeSetExecutor({ exec: new DockerExec(), logger }),
     agents,
     collectCapabilities: () => collectCapabilities(instance.capabilities),
     resources: () => ({ cpus: Math.max(1, cpus().length), memoryMb: Math.max(1, Math.round(totalmem() / (1024 * 1024))) }),

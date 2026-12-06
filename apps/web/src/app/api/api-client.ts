@@ -2,6 +2,9 @@ import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import {
   AcceptInvitationResponse,
+  ChangeSet,
+  type UpdateMergeSettingsRequestInput,
+  MergeSettings,
   type AddRepositoryRequestInput,
   ChatMessage,
   ChatMessageListResponse,
@@ -347,5 +350,38 @@ export class ApiClient {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/cancel`, {})
       .pipe(map((body) => Job.parse(body)));
+  }
+
+  /** Freigeben und mergen (FR-MERGE-03); der Server prüft die Berechtigung. */
+  approveChangeSet(workspaceId: string, projectId: string, jobId: string): Observable<ChangeSet> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/change-set/approve-and-merge`, {})
+      .pipe(map((body) => ChangeSet.parse(body)));
+  }
+
+  /** Stand der PRs neu abfragen (FR-CHAT-06). */
+  refreshChangeSet(workspaceId: string, projectId: string, jobId: string): Observable<ChangeSet> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/change-set/refresh`, {})
+      .pipe(map((body) => ChangeSet.parse(body)));
+  }
+
+  /** Konfliktjob anstossen (FR-MERGE-05); liefert den neuen Job. */
+  startConflictJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/change-set/conflict-job`, {})
+      .pipe(map((body) => Job.parse(body)));
+  }
+
+  getMergeSettings(workspaceId: string, projectId: string): Observable<MergeSettings> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/merge-settings`)
+      .pipe(map((body) => MergeSettings.parse(body)));
+  }
+
+  updateMergeSettings(workspaceId: string, projectId: string, settings: UpdateMergeSettingsRequestInput): Observable<MergeSettings> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/merge-settings`, settings)
+      .pipe(map((body) => MergeSettings.parse(body)));
   }
 }

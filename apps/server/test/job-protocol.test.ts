@@ -15,7 +15,21 @@ import { describe, expect, it } from "vitest";
 
 const jobId = "2f6a1c2e-7d1b-4c1e-9a55-0f1c2d3e4f50";
 const projectId = "9b1d3f4a-1111-4222-8333-444455556666";
-const repo = { alias: "hello", branch: "orca/job-3", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/o/r/pull/1", compareUrl: null, error: null };
+const repo: JobRepository = {
+  alias: "hello",
+  branch: "orca/job-3",
+  pushed: true,
+  commitCount: 1,
+  pullRequestUrl: "https://github.com/o/r/pull/1",
+  compareUrl: null,
+  error: null,
+  prNumber: 1,
+  prState: "open",
+  mergeable: true,
+  mergeCommitSha: null,
+  mergeError: null,
+  mergeOrder: 0,
+};
 
 describe("Job-Ausgabe und Change Set (Protokoll)", () => {
   it("JobOutputMessage verlangt seq ab 1 und höchstens 16 KB Text", () => {
@@ -63,6 +77,7 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       finishedAt: "2026-12-06T10:05:00.000Z",
       repositories: [repo],
       summaryLength: 42,
+      changeSet: null,
     };
     expect(JobDetail.parse(detail).repositories).toHaveLength(1);
     expect(JobDetail.safeParse({ ...detail, summaryLength: -1 }).success).toBe(false);

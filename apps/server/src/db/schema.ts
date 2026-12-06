@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, type Mention, PermissionMode, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -20,6 +20,12 @@ export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
 export const agentToolEnum = pgEnum("agent_tool", AgentToolName.enum);
 /** Berechtigungsmodus eines Agents (FR-TEAM-02); Werte aus `PermissionMode` in `@orca/protocol`. */
 export const permissionModeEnum = pgEnum("permission_mode", PermissionMode.enum);
+/** Zustand eines Change Sets (FR-MERGE-03/04); Werte aus `ChangeSetStatus`. */
+export const changeSetStatusEnum = pgEnum("change_set_status", ChangeSetStatus.enum);
+/** Zustand eines Pull Requests je Repository (FR-CHAT-06); Werte aus `PullRequestState`. */
+export const pullRequestStateEnum = pgEnum("pull_request_state", PullRequestState.enum);
+/** Merge-Methode eines Projekts (FR-MERGE-03); Werte aus `MergeMethod`. */
+export const mergeMethodEnum = pgEnum("merge_method", MergeMethod.enum);
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -152,6 +158,12 @@ export const projects = pgTable(
     archivedAt: timestamptz("archived_at"),
     /** Zähler für die fortlaufende Job-Nummer pro Projekt (`#142`). */
     jobCounter: integer("job_counter").notNull().default(0),
+    /** Merge-Reihenfolge der Repository-Aliasse (FR-MERGE-04); nicht genannte folgen alphabetisch. */
+    mergeOrder: jsonb("merge_order").$type<string[]>().notNull().default([]),
+    /** Merge-Methode der Change Sets (Standard `squash`). */
+    mergeMethod: mergeMethodEnum("merge_method").notNull().default("squash"),
+    /** Mitglieder dürfen Change Sets ihrer eigenen Jobs freigeben und mergen (Standard: nein, FR-MERGE-03). */
+    membersMayMerge: boolean("members_may_merge").notNull().default(false),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
 );
@@ -473,6 +485,8 @@ export const jobs = pgTable(
     summary: text("summary"),
     /** Bei einem erneuten Versuch (FR-JOB-10) der ursprüngliche Job. */
     retryOfJobId: uuid("retry_of_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /** Konfliktjob (FR-MERGE-05): der Host checkt den bestehenden Remote-Branch aus statt ihn neu anzulegen. */
+    existingBranch: boolean("existing_branch").notNull().default(false),
   },
   (table) => [
     uniqueIndex("jobs_project_number_unique").on(table.projectId, table.number),
@@ -515,11 +529,45 @@ export const jobRepositories = pgTable(
     pullRequestUrl: text("pull_request_url"),
     compareUrl: text("compare_url"),
     error: text("error"),
+    /** Nummer des Pull Requests (aus der URL); `null` ohne PR. */
+    prNumber: integer("pr_number"),
+    /** Zustand des PRs; `null` ohne PR (FR-CHAT-06). */
+    prState: pullRequestStateEnum("pr_state"),
+    /** GitHub-Mergeability; `null`, solange unbekannt. */
+    mergeable: boolean("mergeable"),
+    mergeCommitSha: text("merge_commit_sha"),
+    mergeError: text("merge_error"),
+    /** Position in der Merge-Reihenfolge; gesetzt bei der Freigabe (FR-MERGE-04). */
+    mergeOrder: integer("merge_order"),
   },
   (table) => [uniqueIndex("job_repositories_job_alias_unique").on(table.jobId, table.alias)],
 );
 
 export type JobRepositoryRow = typeof jobRepositories.$inferSelect;
+
+/**
+ * Change Set eines Jobs (FR-MERGE-02/03): die PRs der Repositories eines Jobs als Einheit, die gemeinsam freigegeben und
+ * gemergt werden (FR-MERGE-04: ganz oder gar nicht, Fehler als `partially_merged` mit Details).
+ */
+export const changeSets = pgTable(
+  "change_sets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    status: changeSetStatusEnum("status").notNull().default("open"),
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+    approvedAt: timestamptz("approved_at"),
+    mergedAt: timestamptz("merged_at"),
+    /** Grund oder Hinweis zum letzten Merge-Lauf (deutsch). */
+    error: text("error"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("change_sets_job_unique").on(table.jobId)],
+);
+
+export type ChangeSetRow = typeof changeSets.$inferSelect;
 
 /**
  * Werkzeugaufrufe eines Jobs aus dem Runner (FR-MCP-02/03/05). Der Schlüssel (Job, Anfrage) dedupliziert Wiederholungen
