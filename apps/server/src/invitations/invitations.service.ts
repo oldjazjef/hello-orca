@@ -14,6 +14,7 @@ import type {
 import { and, desc, eq, sql } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { PasswordService } from "../auth/password.service.js";
+import { UserHandleService } from "../auth/user-handles.js";
 import type { AuthenticatedUser } from "../auth/request-user.js";
 import { type IssuedSession, hashToken, SessionService } from "../auth/session.service.js";
 import { isUniqueViolation } from "../common/db-errors.js";
@@ -56,6 +57,7 @@ export class InvitationsService {
     private readonly audit: AuditService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
+    private readonly handles: UserHandleService,
   ) {}
 
   /** FR-SRV-07: Der Klartext-Token steckt nur im zurückgegebenen Link, gespeichert wird sein SHA-256. */
@@ -169,7 +171,12 @@ export class InvitationsService {
         }
         const [created] = await tx
           .insert(users)
-          .values({ email: registration.email, displayName: registration.displayName, passwordHash })
+          .values({
+            email: registration.email,
+            displayName: registration.displayName,
+            handle: await this.handles.allocate(tx, registration.displayName),
+            passwordHash,
+          })
           .returning();
         if (created === undefined) {
           throw new Error("Konto nicht angelegt.");

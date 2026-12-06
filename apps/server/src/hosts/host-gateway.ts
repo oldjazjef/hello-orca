@@ -1,8 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import type { IncomingMessage, Server } from "node:http";
-import type { Duplex } from "node:stream";
 import { Inject, Injectable, Logger, type BeforeApplicationShutdown, type OnApplicationBootstrap } from "@nestjs/common";
-import { HttpAdapterHost } from "@nestjs/core";
 import {
   HELLO_TIMEOUT_MS,
   HelloEnvelope,
@@ -13,6 +10,7 @@ import {
   HostCloseCode,
   HostToServerMessage,
   parseWireMessage,
+  type PubSubEvent,
   type RejectMessage,
   type RejectReasonCode,
   type RunnerReport,
@@ -24,6 +22,10 @@ import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { type Host, hosts, runners } from "../db/schema.js";
+import { JobScheduler } from "../jobs/job-scheduler.js";
+import { JobsService } from "../jobs/jobs.service.js";
+import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
+import { UpgradeRouter } from "../realtime/upgrade-router.js";
 import { HostConnections } from "./host-connections.js";
 import { RunnersService } from "./runners.service.js";
 
@@ -49,34 +51,28 @@ interface ConnectionState {
 export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger("HostGateway");
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
-  private httpServer: Server | undefined;
   private sweeper: NodeJS.Timeout | undefined;
-  private readonly onUpgrade = (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
-    if (path !== HOST_CONNECT_PATH) {
-      socket.destroy();
-      return;
-    }
-    this.wss.handleUpgrade(request, socket, head, (ws) => {
-      this.accept(ws);
-    });
-  };
+  private unsubscribe: (() => void) | undefined;
 
   constructor(
-    private readonly adapterHost: HttpAdapterHost,
+    private readonly upgrades: UpgradeRouter,
     @Inject(DATABASE) private readonly db: Database,
     @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly connections: HostConnections,
     private readonly runnersService: RunnersService,
+    private readonly jobs: JobsService,
+    private readonly scheduler: JobScheduler,
   ) {}
 
   onApplicationBootstrap(): void {
-    const server: unknown = this.adapterHost.httpAdapter.getHttpServer();
-    if (!isHttpServer(server)) {
-      throw new Error("Der HTTP-Server unterstützt keine Upgrades.");
-    }
-    this.httpServer = server;
-    server.on("upgrade", this.onUpgrade);
+    this.upgrades.register(HOST_CONNECT_PATH, (request, socket, head) => {
+      this.wss.handleUpgrade(request, socket, head, (ws) => {
+        this.accept(ws);
+      });
+    });
+    // Zuweisungen und Abbrüche gehen an die Replika, die den Socket des Hosts hält (FR-SRV-04b).
+    this.unsubscribe = this.pubsub.subscribe((event) => this.onPubSub(event));
     this.sweeper = setInterval(() => {
       this.sweep().catch((error: unknown) => {
         this.logger.error(`Offline-Prüfung fehlgeschlagen: ${errorText(error)}`);
@@ -90,7 +86,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     if (this.sweeper !== undefined) {
       clearInterval(this.sweeper);
     }
-    this.httpServer?.off("upgrade", this.onUpgrade);
+    this.unsubscribe?.();
     this.connections.closeAll(1001, "Server wird beendet.");
     this.wss.close();
     // Hosts, die das Close nicht beantworten, werden nach kurzer Frist hart getrennt.
@@ -111,15 +107,45 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     const cutoff = new Date(now.getTime() - this.config.hostOfflineTimeoutMs);
     const stale = or(isNull(hosts.lastSeenAt), lt(hosts.lastSeenAt, cutoff));
     await this.db.update(hosts).set({ status: "offline" }).where(and(eq(hosts.status, "online"), stale));
-    await this.db
-      .update(runners)
-      .set({ state: "stopped", stoppedAt: now, error: "Host nicht mehr erreichbar." })
-      .where(
-        and(
-          inArray(runners.state, ACTIVE_STATES),
-          inArray(runners.hostId, this.db.select({ id: hosts.id }).from(hosts).where(stale)),
-        ),
-      );
+    const affected = and(inArray(runners.state, ACTIVE_STATES), inArray(runners.hostId, this.db.select({ id: hosts.id }).from(hosts).where(stale)));
+    const stopped = await this.db.select({ id: runners.id, projectId: runners.projectId }).from(runners).where(affected);
+    await this.db.update(runners).set({ state: "stopped", stoppedAt: now, error: "Host nicht mehr erreichbar." }).where(affected);
+    for (const runner of stopped) {
+      await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
+    }
+    // FR-RUN-06: laufende Jobs dieser Runner werden neu eingeplant.
+    await this.jobs.releaseRunners(
+      stopped.map((runner) => runner.id),
+      "Host nicht mehr erreichbar",
+    );
+  }
+
+  /** Ereignisse aus dem Pub/Sub, die den Socket dieser Replika betreffen. */
+  private async onPubSub(event: PubSubEvent): Promise<void> {
+    switch (event.type) {
+      case "hostAssignJob": {
+        if (!this.connections.has(event.hostId)) {
+          return;
+        }
+        const message = await this.jobs.assignMessage(event.hostId, event.jobId);
+        if (message !== undefined) {
+          this.connections.send(event.hostId, message);
+        }
+        return;
+      }
+      case "hostCancelJob": {
+        if (!this.connections.has(event.hostId)) {
+          return;
+        }
+        const message = await this.jobs.cancelMessage(event.hostId, event.jobId);
+        if (message !== undefined) {
+          this.connections.send(event.hostId, message);
+        }
+        return;
+      }
+      default:
+        return;
+    }
   }
 
   private accept(ws: WebSocket): void {
@@ -177,6 +203,9 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       case "runnerStatus":
         await this.applyReport(state.hostId, message);
         return;
+      case "jobStatus":
+        await this.jobs.applyHostStatus(state.hostId, message);
+        return;
     }
   }
 
@@ -223,6 +252,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       settings: { maxRunners: host.maxRunners, paused: status === "paused" },
     });
     await this.reconcile(host.id, hello.runners);
+    await this.jobs.onHostOnline(host.id);
     return host.id;
   }
 
@@ -257,10 +287,10 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       if (runner.state === "starting") {
         this.connections.send(hostId, await this.runnersService.startMessage(runner));
       } else {
-        await this.db
-          .update(runners)
-          .set({ state: "stopped", stoppedAt: new Date(), error: "Der Container existiert auf dem Host nicht mehr." })
-          .where(eq(runners.id, runner.id));
+        const reason = "Der Container existiert auf dem Host nicht mehr.";
+        await this.db.update(runners).set({ state: "stopped", stoppedAt: new Date(), error: reason }).where(eq(runners.id, runner.id));
+        await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
+        await this.jobs.releaseRunners([runner.id], reason);
       }
     }
     for (const report of reports) {
@@ -292,6 +322,15 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         ...(report.state === "running" ? { lastHeartbeatAt: now } : {}),
       })
       .where(eq(runners.id, runner.id));
+    if (report.state !== runner.state) {
+      await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
+    }
+    if (report.state === "running" && runner.state !== "running") {
+      await this.scheduler.schedule(runner.projectId);
+    }
+    if (!reportedActive) {
+      await this.jobs.releaseRunners([runner.id], report.error ?? "Runner gestoppt");
+    }
   }
 
   private reject(ws: WebSocket, code: RejectReasonCode, reason: string, closeCode: number): void {
@@ -305,10 +344,6 @@ function tokenMatches(host: Host, token: string): boolean {
   const expected = Buffer.from(host.tokenHash, "hex");
   const actual = Buffer.from(hashToken(token), "hex");
   return expected.length === actual.length && timingSafeEqual(expected, actual);
-}
-
-function isHttpServer(value: unknown): value is Server {
-  return typeof value === "object" && value !== null && "on" in value && "off" in value && typeof value.on === "function";
 }
 
 function errorText(error: unknown): string {

@@ -192,7 +192,7 @@ describe.skipIf(databaseUrl === undefined)("Setup und Authentifizierung (mit Pos
       const first = await runSetup();
       const second = (await server.request("POST", "/api/auth/login", { body: adminLogin })).cookie ?? "";
       const [admin] = await server.sql`SELECT id FROM users`;
-      await server.sql`INSERT INTO users (email, display_name, password_hash) VALUES ('anderer@example.com', 'Anderer', 'x')`;
+      await server.sql`INSERT INTO users (email, display_name, handle, password_hash) VALUES ('anderer@example.com', 'Anderer', 'anderer', 'x')`;
       const [other] = await server.sql`SELECT id FROM users WHERE email = 'anderer@example.com'`;
       await server.sql`INSERT INTO sessions (id, user_id, expires_at) VALUES ('fremd', ${String(other?.["id"])}, now() + interval '1 day')`;
       expect(admin).toBeDefined();

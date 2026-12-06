@@ -49,6 +49,6 @@ class DatabaseLifecycle implements OnModuleInit, OnApplicationShutdown {
     },
     DatabaseLifecycle,
   ],
-  exports: [DATABASE],
+  exports: [DATABASE, SQL_CLIENT],
 })
 export class DatabaseModule {}

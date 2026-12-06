@@ -38,6 +38,10 @@ orca-host status
 
 **Mehrere Instanzen (FR-SRV-10):** Die Konfiguration ist pro Server-URL aufgebaut; `join` mit einem Link einer weiteren Instanz fügt einen Eintrag hinzu. Gibt es mehrere, wählt `run --server <url>` die Instanz (ein Daemon pro Instanz).
 
+## Jobs (Zwischenstand)
+
+Der Server weist Jobs über `assignJob` zu und bricht sie über `cancelJob` ab. Der Client reicht beides an einen `JobExecutor` weiter (`src/job-executor.ts`). Die Schnittstelle ist fest verdrahtet, die Ausführung aber noch nicht umgesetzt: Der Standard ist `JobExecutorStub`. Er meldet bei `assignJob` zuerst `running` und danach `failed` mit dem Grund «Ausführung folgt in einem späteren Schritt»; `cancelJob` tut nichts. Die echte Ausführung (Worktrees, `claude -p`, Live-Output) ersetzt den Stub über `HostClientOptions.jobs`, ohne die Verbindungslogik zu ändern.
+
 ## Was der Runner bekommt
 
 Pro `startRunner` startet der Host `docker run --init --name orca-runner-<runnerId>` mit den Labels `orca.managed`, `orca.runner-id` und `orca.project-id`, den Umgebungsvariablen `ORCA_RUNNER_ID`, `ORCA_PROJECT_ID` und `ORCA_REPOSITORIES` (JSON-Liste aus Alias, URL und Default-Branch), einem Healthcheck (`/tmp/orca-ready`, vom Entrypoint nach dem Klonen angelegt; erst dann meldet der Host `running`) und `--user <uid>:<gid>` des Host-Benutzers (nicht unter Windows). Der Entrypoint klont jedes Repository nach `/project/<alias>`.
@@ -83,6 +87,7 @@ src/
 ├── docker.ts          DockerAdapter (Schnittstelle) und CliDocker
 ├── mounts.ts          Login-Mounts
 ├── capabilities.ts    claude/codex erkennen, eigene Capabilities
+├── job-executor.ts    JobExecutor (Schnittstelle) und JobExecutorStub (Platzhalter für Jobs)
 ├── config.ts          Konfigurationsdatei pro Server-URL
 └── enroll.ts, link.ts, exec.ts, errors.ts, version.ts
 ```

@@ -1,7 +1,11 @@
 // Gemeinsame Zod-Schemas für Server ↔ Host ↔ Runner.
 export * from "./auth.js";
+export * from "./chat.js";
 export * from "./health.js";
 export * from "./host-api.js";
 export * from "./host.js";
+export * from "./jobs.js";
+export * from "./realtime.js";
 export * from "./setup.js";
+export * from "./teams.js";
 export * from "./workspaces.js";

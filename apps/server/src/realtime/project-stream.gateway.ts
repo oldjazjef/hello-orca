@@ -1,0 +1,184 @@
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
+import { type BeforeApplicationShutdown, Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
+import { type ProjectEvent, PROJECT_STREAM_PATH, type ProjectServerMessage, ProjectClientMessage, parseWireMessage, type PubSubEvent } from "@orca/protocol";
+import { and, eq, inArray } from "drizzle-orm";
+import { readCookie, SESSION_COOKIE_NAME } from "../auth/session-cookie.service.js";
+import { SessionService } from "../auth/session.service.js";
+import { ChatService } from "../chat/chat.service.js";
+import { DATABASE, type Database } from "../db/database.module.js";
+import { instanceSettings, projects, workspaceMembers } from "../db/schema.js";
+import { JobsService } from "../jobs/jobs.service.js";
+import { RunnersService } from "../hosts/runners.service.js";
+import { isAllowedOrigin, originsOf } from "./origin.js";
+import { PUBSUB, type PubSub } from "./pubsub.js";
+import { rejectUpgrade, UpgradeRouter } from "./upgrade-router.js";
+import { WebSocket, WebSocketServer } from "ws";
+
+/** Grösste Client-Nachricht (Abo-Listen sind klein). */
+const MAX_PAYLOAD_BYTES = 64 * 1024;
+
+/**
+ * Browser-Stream `/api/projects/stream` (FR-CHAT-01, FR-SRV-04b). Die Verbindung braucht eine gültige Session
+ * (Cookie) und einen erlaubten Origin. Abonniert werden nur Projekte, in deren Workspace der Benutzer Mitglied ist.
+ *
+ * Ereignisse kommen als IDs über Pub/Sub; dieser Server lädt die Daten aus der Datenbank und sendet sie nur an die
+ * lokal abonnierten Sockets.
+ */
+@Injectable()
+export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private readonly logger = new Logger("ProjectStream");
+  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
+  /** Abonnierte Projekte je Socket. */
+  private readonly subscriptions = new Map<WebSocket, Set<string>>();
+  private unsubscribe: (() => void) | undefined;
+
+  constructor(
+    private readonly upgrades: UpgradeRouter,
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(PUBSUB) private readonly pubsub: PubSub,
+    private readonly sessions: SessionService,
+    private readonly chat: ChatService,
+    private readonly jobs: JobsService,
+    private readonly runners: RunnersService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    this.upgrades.register(PROJECT_STREAM_PATH, (request, socket, head) => {
+      this.handleUpgrade(request, socket, head).catch((error: unknown) => {
+        this.logger.error(`Upgrade fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+        socket.destroy();
+      });
+    });
+    this.unsubscribe = this.pubsub.subscribe((event) => this.deliver(event));
+  }
+
+  beforeApplicationShutdown(): void {
+    this.unsubscribe?.();
+    for (const ws of this.subscriptions.keys()) {
+      ws.close(1001, "Server wird beendet.");
+    }
+    this.subscriptions.clear();
+    this.wss.close();
+  }
+
+  /** Origin und Session prüfen, bevor der WebSocket entsteht; sonst HTTP 403 bzw. 401. */
+  private async handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const [settings] = await this.db.select({ publicUrl: instanceSettings.publicUrl }).from(instanceSettings).limit(1);
+    if (!isAllowedOrigin(request.headers.origin, request.headers.host, originsOf(settings?.publicUrl))) {
+      rejectUpgrade(socket, 403, "Forbidden");
+      return;
+    }
+    const token = readCookie(request.headers.cookie, SESSION_COOKIE_NAME);
+    const session = token === undefined ? undefined : await this.sessions.authenticate(token);
+    if (session === undefined) {
+      rejectUpgrade(socket, 401, "Unauthorized");
+      return;
+    }
+    const userId = session.user.id;
+    this.wss.handleUpgrade(request, socket, head, (ws) => {
+      this.accept(ws, userId);
+    });
+  }
+
+  private accept(ws: WebSocket, userId: string): void {
+    this.subscriptions.set(ws, new Set());
+    // Nachrichten eines Sockets nacheinander verarbeiten, damit Abo und Abmeldung in Reihenfolge wirken.
+    let queue: Promise<void> = Promise.resolve();
+    ws.on("error", (error) => {
+      this.logger.warn(`Socket-Fehler: ${error.message}`);
+    });
+    ws.on("message", (data, isBinary) => {
+      queue = queue
+        .then(() => this.onClientMessage(ws, userId, data, isBinary))
+        .catch((error: unknown) => {
+          this.logger.error(`Nachricht nicht verarbeitet: ${error instanceof Error ? error.message : String(error)}`);
+          ws.close(1011, "Interner Fehler.");
+        });
+    });
+    ws.on("close", () => {
+      this.subscriptions.delete(ws);
+    });
+  }
+
+  private async onClientMessage(ws: WebSocket, userId: string, data: unknown, isBinary: boolean): Promise<void> {
+    const subscribed = this.subscriptions.get(ws);
+    if (subscribed === undefined || ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    const message = isBinary || !Buffer.isBuffer(data) ? undefined : parseWireMessage(ProjectClientMessage, data.toString("utf8"));
+    if (message === undefined) {
+      this.send(ws, { type: "error", code: "invalid_message", message: "Ungültige Nachricht." });
+      return;
+    }
+    if (message.type === "unsubscribe") {
+      for (const projectId of message.projectIds) {
+        subscribed.delete(projectId);
+      }
+    } else {
+      const allowed = await this.memberProjects(userId, message.projectIds);
+      const denied = message.projectIds.filter((projectId) => !allowed.has(projectId));
+      for (const projectId of allowed) {
+        subscribed.add(projectId);
+      }
+      if (denied.length > 0) {
+        this.send(ws, { type: "error", code: "forbidden", message: "Kein Zugriff auf diese Projekte.", projectIds: denied });
+      }
+    }
+    this.send(ws, { type: "subscribed", projectIds: [...subscribed] });
+  }
+
+  /** Die Projekte aus der Liste, in deren Workspace der Benutzer Mitglied ist. */
+  private async memberProjects(userId: string, projectIds: readonly string[]): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .innerJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, projects.workspaceId), eq(workspaceMembers.userId, userId)))
+      .where(inArray(projects.id, [...projectIds]));
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /** Zustellung eines Pub/Sub-Ereignisses an die lokal abonnierten Sockets (Daten frisch aus der Datenbank). */
+  private async deliver(event: PubSubEvent): Promise<void> {
+    if (event.type === "hostAssignJob" || event.type === "hostCancelJob") {
+      return;
+    }
+    const targets = [...this.subscriptions].filter(([, projectIds]) => projectIds.has(event.projectId)).map(([ws]) => ws);
+    if (targets.length === 0) {
+      return;
+    }
+    const payload = await this.load(event);
+    if (payload === undefined) {
+      return;
+    }
+    const text = JSON.stringify(payload);
+    for (const ws of targets) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(text);
+      }
+    }
+  }
+
+  private async load(event: Extract<PubSubEvent, { projectId: string }>): Promise<ProjectEvent | undefined> {
+    switch (event.type) {
+      case "messageCreated": {
+        const message = await this.chat.get(event.messageId);
+        return message === undefined ? undefined : { type: "messageCreated", projectId: event.projectId, message };
+      }
+      case "jobUpdated": {
+        const job = await this.jobs.view(event.jobId);
+        return job === undefined ? undefined : { type: "jobUpdated", projectId: event.projectId, job };
+      }
+      case "runnerUpdated": {
+        const runner = await this.runners.get(event.runnerId).catch(() => undefined);
+        return runner === undefined ? undefined : { type: "runnerUpdated", projectId: event.projectId, runner };
+      }
+    }
+  }
+
+  private send(ws: WebSocket, message: ProjectServerMessage): void {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(message));
+    }
+  }
+}

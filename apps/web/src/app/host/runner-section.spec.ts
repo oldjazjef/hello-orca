@@ -2,6 +2,7 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import { AuthState } from "../auth/auth-state";
+import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { RunnerSection } from "./runner-section";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -58,7 +59,7 @@ describe("RunnerSection", () => {
   let fixture: ComponentFixture<RunnerSection>;
 
   function setup(hosts: unknown[], runners: unknown[]): void {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), ...fakeStreamProviders().providers] });
     TestBed.inject(AuthState).setUser({ id: ME, email: "ada@example.com", displayName: "Ada", isInstanceAdmin: false });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(RunnerSection);

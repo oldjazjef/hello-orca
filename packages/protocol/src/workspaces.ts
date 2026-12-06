@@ -28,6 +28,8 @@ export const WorkspaceMember = z.object({
   userId: z.uuid(),
   email: z.string(),
   displayName: z.string(),
+  /** Handle für @mentions (eindeutig pro Instanz, aus dem Anzeigenamen abgeleitet). */
+  handle: z.string(),
   role: WorkspaceRole,
 });
 export type WorkspaceMember = z.infer<typeof WorkspaceMember>;
@@ -226,6 +228,10 @@ export const AuditAction = z.enum([
   "host.enrolled",
   "host.revoked",
   "runner.policy_changed",
+  "team_template.created",
+  "team_template.updated",
+  "team_template.deleted",
+  "job.cancelled",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

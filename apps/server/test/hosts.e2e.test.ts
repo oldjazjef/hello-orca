@@ -1,4 +1,4 @@
-import { CreateRegistrationTokenResponse, Host, HostListResponse, Project, Runner, RunnerListResponse } from "@orca/protocol";
+import { CreateRegistrationTokenResponse, HOST_PROTOCOL_VERSION, Host, HostListResponse, Project, Runner, RunnerListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, registrationTokenOf, TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -161,7 +161,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       const reject = await socket.waitFor("reject");
       expect(reject.code).toBe("incompatible_version");
       expect(reject.reason).toContain("Version 999");
-      expect(reject.serverProtocolVersion).toBe(1);
+      expect(reject.serverProtocolVersion).toBe(HOST_PROTOCOL_VERSION);
       expect(await socket.waitForClose()).toBe(4426);
       expect(host.hostId).toBeDefined();
     });

@@ -19,6 +19,7 @@ describe("parseConfig", () => {
       hostHeartbeatIntervalMs: 15_000,
       hostOfflineTimeoutMs: 45_000,
       hostSweepIntervalMs: 5_000,
+      runnerMaxConcurrentJobs: 1,
     });
   });
 

@@ -1,0 +1,111 @@
+import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
+import type { ChatMessage, Job } from "@orca/protocol";
+import { jobChipText } from "./job-labels";
+
+/** Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Agents sind klar erkennbar. */
+@Component({
+  selector: "orca-chat-message",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <article class="message" [class]="'message message--' + message().kind" [attr.data-kind]="message().kind" data-testid="chat-message">
+      <header>
+        <strong>{{ authorLabel() }}</strong>
+        @if (message().kind === "agent") {
+          <span class="badge">Agent</span>
+        }
+        <time [attr.datetime]="message().createdAt">{{ time() }}</time>
+      </header>
+      <p class="body">{{ message().body }}</p>
+      @if (message().jobId !== null) {
+        <button type="button" class="job-chip" (click)="openThread.emit(threadRootId())" data-testid="job-chip">
+          {{ chipText() }}
+        </button>
+      }
+    </article>
+  `,
+  styles: `
+    .message {
+      padding: 0.5rem 0.75rem;
+      border-radius: 6px;
+      background: #fff;
+      border: 1px solid #d0d7de;
+    }
+    .message--agent {
+      background: #eef6fb;
+      border-left: 4px solid #0b3d5c;
+    }
+    .message--job_status {
+      background: #f6f8fa;
+      font-size: 0.875rem;
+      color: #57606a;
+    }
+    .message--system {
+      background: transparent;
+      border-style: dashed;
+      font-style: italic;
+      color: #57606a;
+    }
+    header {
+      display: flex;
+      gap: 0.5rem;
+      align-items: baseline;
+      flex-wrap: wrap;
+    }
+    time {
+      margin-left: auto;
+      color: #57606a;
+      font-size: 0.8125rem;
+    }
+    .badge {
+      font-size: 0.75rem;
+      padding: 0 0.375rem;
+      border-radius: 4px;
+      background: #0b3d5c;
+      color: #fff;
+    }
+    .body {
+      margin: 0.25rem 0 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .job-chip {
+      margin-top: 0.375rem;
+      padding: 0.125rem 0.5rem;
+      font-size: 0.8125rem;
+    }
+  `,
+})
+export class ChatMessageItem {
+  readonly message = input.required<ChatMessage>();
+  /** Der Job zur Nachricht, sofern bekannt; sonst zeigt der Chip nur «Auftrag». */
+  readonly job = input<Job | undefined>(undefined);
+  /** Thread-Wurzel öffnen (die auslösende Nachricht des Jobs). */
+  readonly openThread = output<string>();
+
+  protected threadRootId(): string {
+    return this.message().threadId ?? this.message().id;
+  }
+
+  protected chipText(): string {
+    const job = this.job();
+    return job === undefined ? "Auftrag" : jobChipText(job);
+  }
+
+  protected authorLabel(): string {
+    const message = this.message();
+    switch (message.kind) {
+      case "human":
+        return message.authorName ?? "Unbekannt";
+      case "agent":
+        return message.authorName ?? "Agent";
+      case "job_status":
+        return "Auftrag";
+      case "system":
+        return "System";
+    }
+  }
+
+  protected time(): string {
+    return new Date(this.message().createdAt).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+  }
+}

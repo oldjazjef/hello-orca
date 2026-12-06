@@ -6,10 +6,13 @@ import { z } from "zod";
  * Jede Nachricht ist ein JSON-Objekt mit dem Diskriminator `type` und wird auf beiden Seiten beim Empfang mit
  * `HostToServerMessage` bzw. `ServerToHostMessage` geparst. Neue Nachrichtentypen (z. B. für Jobs) kommen als
  * weitere Mitglieder der Unions dazu; inkompatible Änderungen erhöhen `HOST_PROTOCOL_VERSION`.
+ *
+ * Version 2 (Schritt 4): `assignJob`/`cancelJob` (Server → Host) und `jobStatus` (Host → Server). Version-1-Hosts
+ * werden mit `incompatible_version` und der Aufforderung zum Aktualisieren abgewiesen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 1;
+export const HOST_PROTOCOL_VERSION = 2;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -65,6 +68,14 @@ export const RunnerReport = z.object({
 });
 export type RunnerReport = z.infer<typeof RunnerReport>;
 
+/** Status eines Jobs (FR-JOB-07). */
+export const JobStatus = z.enum(["queued", "assigned", "running", "waiting_for_input", "succeeded", "failed", "cancelled"]);
+export type JobStatus = z.infer<typeof JobStatus>;
+
+/** Status, die ein Host melden darf; `queued` und `assigned` setzt allein der Server. */
+export const HostJobStatus = z.enum(["running", "waiting_for_input", "succeeded", "failed", "cancelled"]);
+export type HostJobStatus = z.infer<typeof HostJobStatus>;
+
 export const RepositorySpec = z.object({
   alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
   url: z.string().min(1).max(500),
@@ -106,7 +117,17 @@ export type HeartbeatMessage = z.infer<typeof HeartbeatMessage>;
 export const RunnerStatusMessage = RunnerReport.extend({ type: z.literal("runnerStatus") });
 export type RunnerStatusMessage = z.infer<typeof RunnerStatusMessage>;
 
-export const HostToServerMessage = z.discriminatedUnion("type", [HelloMessage, HeartbeatMessage, RunnerStatusMessage]);
+/** Fortschritt eines Jobs auf dem Host (FR-JOB-07). Der Server ignoriert Meldungen zu Jobs, die nicht auf diesem Host liegen. */
+export const JobStatusMessage = z.object({
+  type: z.literal("jobStatus"),
+  jobId: z.uuid(),
+  status: HostJobStatus,
+  /** Bei `failed` der Grund (deutsch, für Menschen). */
+  error: z.string().max(2000).optional(),
+});
+export type JobStatusMessage = z.infer<typeof JobStatusMessage>;
+
+export const HostToServerMessage = z.discriminatedUnion("type", [HelloMessage, HeartbeatMessage, RunnerStatusMessage, JobStatusMessage]);
 export type HostToServerMessage = z.infer<typeof HostToServerMessage>;
 
 // ---------------------------------------------------------------- Server → Host
@@ -157,6 +178,32 @@ export type StartRunnerMessage = z.infer<typeof StartRunnerMessage>;
 export const StopRunnerMessage = z.object({ type: z.literal("stopRunner"), runnerId: z.uuid() });
 export type StopRunnerMessage = z.infer<typeof StopRunnerMessage>;
 
+/** Die drei Prompt-Teile eines Jobs (FR-JOB-05); der Server setzt sie aus Team, Agent und Auftrag zusammen. */
+export const JobPrompt = z.object({
+  team: z.string().max(30_000),
+  agent: z.string().max(30_000),
+  instruction: z.string().max(30_000),
+});
+export type JobPrompt = z.infer<typeof JobPrompt>;
+
+/** Der Server hat den Job diesem Runner zugewiesen (FR-JOB-03). Wird nach einem Reconnect erneut gesendet, bis der Host `running` meldet. */
+export const AssignJobMessage = z.object({
+  type: z.literal("assignJob"),
+  jobId: z.uuid(),
+  jobNumber: z.number().int().min(1),
+  projectId: z.uuid(),
+  runnerId: z.uuid(),
+  /** Einheitlicher Branch-Name in allen betroffenen Repositories, `orca/job-<nummer>` (FR-JOB-05). */
+  branch: z.string().min(1).max(200),
+  repositories: z.array(RepositorySpec).max(100),
+  prompt: JobPrompt,
+});
+export type AssignJobMessage = z.infer<typeof AssignJobMessage>;
+
+/** Der Job soll abgebrochen werden (FR-JOB-08). */
+export const CancelJobMessage = z.object({ type: z.literal("cancelJob"), jobId: z.uuid(), runnerId: z.uuid() });
+export type CancelJobMessage = z.infer<typeof CancelJobMessage>;
+
 export const ServerToHostMessage = z.discriminatedUnion("type", [
   WelcomeMessage,
   RejectMessage,
@@ -164,6 +211,8 @@ export const ServerToHostMessage = z.discriminatedUnion("type", [
   SettingsMessage,
   StartRunnerMessage,
   StopRunnerMessage,
+  AssignJobMessage,
+  CancelJobMessage,
 ]);
 export type ServerToHostMessage = z.infer<typeof ServerToHostMessage>;
 
