@@ -15,6 +15,7 @@ import {
 import { and, asc, eq } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
+import { planMessageIds } from "./plan-progress.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import {
@@ -165,13 +166,14 @@ export class PlansService {
       body: renderPlanBody(input),
       jobId: job.id,
     });
-    await tx.update(plans).set({ messageId: message.id }).where(eq(plans.id, plan.id));
     const pointer = await this.chat.insert(tx, {
       projectId: job.projectId,
       threadId: null,
       kind: "system",
-      body: `Plan von #${String(job.number)} (@${job.agentHandle}): ${firstLine(input.summary)}${approvalRequired ? " Wartet auf Freigabe." : " Wird ausgeführt."}`,
+      body: `Plan von #${String(job.number)} (@${job.agentHandle}): ${sentence(firstLine(input.summary))} ${approvalRequired ? "Wartet auf Freigabe." : "Wird ausgeführt."}`,
     });
+    // Beide Nachrichten zeigen die Plan-Karte: im Thread des Koordinators und im Hauptkanal (Freigabe ohne Umweg).
+    await tx.update(plans).set({ messageId: message.id, pointerMessageId: pointer.id }).where(eq(plans.id, plan.id));
     const notes: ChatMessageRow[] = [message, pointer];
     const jobIds: string[] = [];
     let status: ProposePlanResult["status"] = "proposed";
@@ -237,7 +239,7 @@ export class PlansService {
         action: "plan.rejected",
         target: { planId, projectId, number: job?.number ?? 0 },
       });
-      return { messageId: plan.messageId, job, text: `Plan abgelehnt von ${rejecter ?? "einem Mitglied"}.` };
+      return { messageIds: planMessageIds(plan), job, text: `Plan abgelehnt von ${rejecter ?? "einem Mitglied"}.` };
     });
     if (note.job !== undefined) {
       const posted = await this.chat.insert(this.db, {
@@ -248,9 +250,7 @@ export class PlansService {
       });
       await this.chat.announce([posted]);
     }
-    if (note.messageId !== null) {
-      await this.chat.announceUpdated([{ id: note.messageId, projectId }]);
-    }
+    await this.chat.announceUpdated(note.messageIds.map((id) => ({ id, projectId })));
     return this.get(membership, projectId, planId);
   }
 
@@ -260,7 +260,7 @@ export class PlansService {
    */
   async edit(membership: WorkspaceMembership, projectId: string, planId: string, request: EditPlanRequest): Promise<Plan> {
     await requireProject(this.db, membership.workspaceId, projectId);
-    const messageId = await this.db.transaction(async (tx) => {
+    const messageIds = await this.db.transaction(async (tx) => {
       const plan = await this.lockPlan(tx, projectId, planId);
       const coordinator = await this.coordinatorJobOf(tx, plan);
       if (!mayChangePlan(membership, coordinator.createdByUserId)) {
@@ -294,11 +294,9 @@ export class PlansService {
         action: "plan.edited",
         target: { planId, projectId, number: coordinator.number },
       });
-      return plan.messageId;
+      return planMessageIds(plan);
     });
-    if (messageId !== null) {
-      await this.chat.announceUpdated([{ id: messageId, projectId }]);
-    }
+    await this.chat.announceUpdated(messageIds.map((id) => ({ id, projectId })));
     return this.get(membership, projectId, planId);
   }
 
@@ -403,7 +401,7 @@ export class PlansService {
         ? `Plan ohne Freigabe gestartet: ${String(jobIds.length)} Aufträge angelegt.`
         : `Plan freigegeben von ${approval.name}: ${String(jobIds.length)} Aufträge angelegt.`;
     notes.push(await this.chat.insert(tx, { projectId: plan.projectId, threadId: coordinator.threadRootMessageId, kind: "job_status", body: text, jobId: coordinator.id }));
-    const updated = plan.messageId === null ? [] : [plan.messageId];
+    const updated = planMessageIds(plan);
     return { outcome: { ok: true, result: { tool: "propose_plan", planId: plan.id, status: "executing" } }, projectId: plan.projectId, notes, updatedMessageIds: updated, jobIds };
   }
 
@@ -556,6 +554,11 @@ export function renderPlanBody(plan: { readonly summary: string; readonly tasks:
     lines.push(`- ${task.key} → @${task.target}: ${task.instruction}${repos}${after}`);
   }
   return lines.join("\n");
+}
+
+/** Schliesst einen Satz mit einem Punkt ab, falls er kein Satzzeichen hat. */
+function sentence(text: string): string {
+  return /[.!?:…]$/.test(text) || text === "" ? text : `${text}.`;
 }
 
 function firstLine(text: string): string {

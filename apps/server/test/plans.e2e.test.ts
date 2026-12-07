@@ -210,6 +210,9 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       const thread = await threadOf(threadId);
       expect(thread.some((message) => message.planId === planId)).toBe(true);
       expect(await jobsList()).toHaveLength(1);
+      // Der Hinweis im Hauptkanal zeigt dieselbe Plan-Karte: Freigabe ohne Umweg über den Thread.
+      const pointer = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body.startsWith("Plan von #"));
+      expect(pointer).toMatchObject({ threadId: null, kind: "system", planId });
 
       const res = await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
       expect(res.status).toBe(200);
