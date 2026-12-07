@@ -2,32 +2,37 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, OnInit, 
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { DEFAULT_MERGE_METHOD, MergeSettings, type UpdateMergeSettingsRequestInput, UpdateMergeSettingsRequest } from "@orca/protocol";
+import { FormField } from "../ui/form-field";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 
 /** Merge-Einstellungen eines Projekts (FR-MERGE-03/04): Reihenfolge, Methode, Mitglieder dürfen mergen. Nur Owner und Admins bearbeiten. */
 @Component({
   selector: "orca-merge-settings",
-  imports: [ReactiveFormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ReactiveFormsModule, FormField],
   template: `
-    <section class="merge-settings" aria-labelledby="merge-settings-heading" data-testid="merge-settings">
-      <h2 id="merge-settings-heading">Merge-Einstellungen</h2>
+    <section class="stack" aria-labelledby="merge-settings-heading" data-testid="merge-settings">
+      <div>
+        <h2 id="merge-settings-heading">Merge-Einstellungen</h2>
+        <p class="hint">Wie Change Sets mehrerer Repositories zusammengeführt werden.</p>
+      </div>
       @if (loadError(); as message) {
         <p class="field-error" role="alert" data-testid="merge-settings-error">{{ message }}</p>
       }
       @if (settings(); as current) {
         @if (canEdit()) {
-          <form class="form" [formGroup]="form" (ngSubmit)="save()" novalidate data-testid="merge-settings-form">
-            <label for="merge-order">Merge-Reihenfolge</label>
-            <input id="merge-order" formControlName="order" autocomplete="off" data-testid="merge-order-input" />
-            <p class="hint">Aliasse durch Komma getrennt, z. B. <code>assets, game-client</code>. Nicht genannte Repositories folgen alphabetisch.</p>
-            <label for="merge-method">Merge-Methode</label>
-            <select id="merge-method" formControlName="method" data-testid="merge-method-input">
-              <option value="squash">squash</option>
-              <option value="merge">merge</option>
-              <option value="rebase">rebase</option>
-            </select>
+          <form class="card form" [formGroup]="form" (ngSubmit)="save()" novalidate data-testid="merge-settings-form">
+            <orca-form-field label="Merge-Reihenfolge" inputId="merge-order" hint="Aliasse durch Komma getrennt, z. B. assets, game-client. Nicht genannte Repositories folgen alphabetisch.">
+              <input id="merge-order" formControlName="order" autocomplete="off" data-testid="merge-order-input" />
+            </orca-form-field>
+            <orca-form-field label="Merge-Methode" inputId="merge-method">
+              <select id="merge-method" formControlName="method" data-testid="merge-method-input">
+                <option value="squash">squash</option>
+                <option value="merge">merge</option>
+                <option value="rebase">rebase</option>
+              </select>
+            </orca-form-field>
             <label class="checkbox">
               <input type="checkbox" formControlName="membersMayMerge" data-testid="members-may-merge-input" />
               Mitglieder dürfen Change Sets ihrer eigenen Jobs freigeben und mergen
@@ -35,10 +40,12 @@ import { apiErrorMessage } from "../api/error-message";
             @if (formError(); as message) {
               <p class="field-error" role="alert" data-testid="merge-settings-form-error">{{ message }}</p>
             }
-            <button type="submit" [disabled]="saving()">Speichern</button>
+            <div class="save-bar">
+              <button type="submit" class="btn btn-primary" [disabled]="saving()">Speichern</button>
+            </div>
           </form>
         } @else {
-          <dl class="facts" data-testid="merge-settings-readonly">
+          <dl class="card facts" data-testid="merge-settings-readonly">
             <dt>Reihenfolge</dt>
             <dd>{{ orderText(current) }}</dd>
             <dt>Methode</dt>
@@ -54,18 +61,14 @@ import { apiErrorMessage } from "../api/error-message";
     .facts {
       display: grid;
       grid-template-columns: max-content 1fr;
-      gap: 0.25rem 0.75rem;
+      gap: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+      margin: 0;
+    }
+    .facts dt {
+      color: var(--muted-foreground);
     }
     .facts dd {
       margin: 0;
-    }
-    .checkbox {
-      display: flex;
-      gap: 0.5rem;
-      align-items: center;
-    }
-    .hint {
-      color: #57606a;
     }
   `,
 })

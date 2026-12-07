@@ -1,0 +1,69 @@
+import type { TabItem } from "../ui/tab-bar";
+
+/** Die Reiter der Projektseite; `id` steht in der URL als `?tab=…`. */
+export type ProjectTab = "chat" | "jobs" | "settings";
+
+interface ProjectTabItem extends TabItem {
+  readonly id: ProjectTab;
+}
+
+export const PROJECT_TABS: readonly ProjectTabItem[] = [
+  { id: "chat", label: "Chat" },
+  { id: "jobs", label: "Jobs" },
+  { id: "settings", label: "Einstellungen" },
+];
+
+/** Die Abschnitte der Einstellungen; `id` steht in der URL als `?section=…`. */
+export const SETTINGS_SECTIONS = [
+  { id: "teams", label: "Teams & Agenten", adminOnly: false },
+  { id: "repositories", label: "Repositories", adminOnly: false },
+  { id: "runner", label: "Runner", adminOnly: false },
+  { id: "merge", label: "Merge", adminOnly: true },
+  { id: "coordinator", label: "Koordinator", adminOnly: true },
+] as const;
+
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
+
+export interface ProjectLocation {
+  readonly tab: ProjectTab;
+  readonly section: SettingsSection;
+}
+
+const DEFAULT_SECTION: SettingsSection = "teams";
+
+function isSection(value: string | null): value is SettingsSection {
+  return SETTINGS_SECTIONS.some((section) => section.id === value);
+}
+
+/** Die Abschnitte, die der Benutzer sieht: Merge und Koordinator nur Owner und Admins. */
+export function visibleSections(canAdmin: boolean): readonly (typeof SETTINGS_SECTIONS)[number][] {
+  return SETTINGS_SECTIONS.filter((section) => canAdmin || !section.adminOnly);
+}
+
+/**
+ * Löst `?tab=` und `?section=` zu Reiter und Abschnitt auf. Alte Links bleiben gültig: `teams`, `runner` und
+ * `repositories` waren eigene Reiter und führen in den passenden Abschnitt der Einstellungen; das alte `settings`
+ * (Merge und Koordinator) ohne Abschnitt führt zu Merge. Unbekanntes fällt auf den Chat bzw. die Teams zurück.
+ */
+export function resolveLocation(tab: string | null, section: string | null, canAdmin: boolean): ProjectLocation {
+  let resolvedTab: ProjectTab;
+  let requested: string | null = section;
+  switch (tab) {
+    case "jobs":
+      return { tab: "jobs", section: DEFAULT_SECTION };
+    case "teams":
+    case "runner":
+    case "repositories":
+      resolvedTab = "settings";
+      requested = tab;
+      break;
+    case "settings":
+      resolvedTab = "settings";
+      requested = section ?? "merge";
+      break;
+    default:
+      return { tab: "chat", section: DEFAULT_SECTION };
+  }
+  const allowed = visibleSections(canAdmin).some((candidate) => candidate.id === requested);
+  return { tab: resolvedTab, section: isSection(requested) && allowed ? requested : DEFAULT_SECTION };
+}

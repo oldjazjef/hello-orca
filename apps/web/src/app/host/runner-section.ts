@@ -7,6 +7,8 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
 import { ProjectStream } from "../realtime/project-stream";
+import { FormField } from "../ui/form-field";
+import { Pill, type PillVariant } from "../ui/pill";
 import { ALL_POLICIES, isActiveRunner, POLICY_LABELS, RUNNER_STATE_LABELS, startableHosts } from "./host-labels";
 
 interface Loaded {
@@ -19,73 +21,94 @@ const REFRESH_MS = 5000;
 /** Runner eines Projekts (FR-RUN-01/05): für alle sichtbar mit Policy, starten/ändern/stoppen nur auf eigenen Hosts und Runnern. */
 @Component({
   selector: "orca-runner-section",
-  imports: [FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, Pill, FormField],
   template: `
-    <h2>Runner</h2>
-    @if (actionError(); as message) {
-      <p class="field-error" role="alert" data-testid="runner-error">{{ message }}</p>
-    }
-    @let current = data();
-    @if (current === null) {
-      <p role="status">Runner werden geladen …</p>
-    } @else {
-      @if (current.runners.length === 0) {
-        <p>Für dieses Projekt läuft noch kein Runner.</p>
+    <section class="stack" aria-labelledby="runner-heading">
+      <div>
+        <h2 id="runner-heading">Runner</h2>
+        <p class="hint">Runner führen die Aufträge dieses Projekts auf einem Host aus. Starten, ändern und stoppen können Sie nur Ihre eigenen.</p>
+      </div>
+      @if (actionError(); as message) {
+        <p class="field-error" role="alert" data-testid="runner-error">{{ message }}</p>
+      }
+      @let current = data();
+      @if (current === null) {
+        <p role="status" class="hint">Runner werden geladen …</p>
       } @else {
-        <table class="table" data-testid="runner-list">
-          <thead>
-            <tr><th>Host</th><th>Besitzer</th><th>Zustand</th><th>Wer darf ihn nutzen?</th><th></th></tr>
-          </thead>
-          <tbody>
-            @for (runner of current.runners; track runner.id) {
-              <tr>
-                <td>{{ runner.hostName }}</td>
-                <td>{{ runner.ownerName }}</td>
-                <td>
-                  {{ stateLabel(runner) }}
-                  @if (runner.error !== null) {
-                    <small class="hint"> – {{ runner.error }}</small>
-                  }
-                </td>
-                <td>
-                  @if (isOwn(runner)) {
-                    <select #policy [attr.aria-label]="'Policy des Runners auf ' + runner.hostName" (change)="changePolicy(runner, policy.value)">
-                      @for (option of policies; track option) {
-                        <option [value]="option" [selected]="option === runner.policy">{{ policyLabel(option) }}</option>
+        @if (current.runners.length === 0) {
+          <p class="card card--dashed hint">Für dieses Projekt läuft noch kein Runner.</p>
+        } @else {
+          <div class="table-wrap">
+            <table data-testid="runner-list">
+              <thead>
+                <tr><th scope="col">Host</th><th scope="col">Besitzer</th><th scope="col">Zustand</th><th scope="col">Wer darf ihn nutzen?</th><th scope="col"><span class="sr-only">Aktionen</span></th></tr>
+              </thead>
+              <tbody>
+                @for (runner of current.runners; track runner.id) {
+                  <tr>
+                    <td>{{ runner.hostName }}</td>
+                    <td>{{ runner.ownerName }}</td>
+                    <td>
+                      <orca-pill [variant]="stateVariant(runner)">{{ stateLabel(runner) }}</orca-pill>
+                      @if (runner.error !== null) {
+                        <small class="hint"> {{ runner.error }}</small>
                       }
-                    </select>
-                  } @else {
-                    {{ policyLabel(runner.policy) }}
-                  }
-                </td>
-                <td>
-                  @if (isOwn(runner) && isActive(runner)) {
-                    <button type="button" (click)="stop(runner)">Stoppen</button>
-                  }
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      }
+                    </td>
+                    <td>
+                      @if (isOwn(runner)) {
+                        <select #policy [attr.aria-label]="'Policy des Runners auf ' + runner.hostName" (change)="changePolicy(runner, policy.value)">
+                          @for (option of policies; track option) {
+                            <option [value]="option" [selected]="option === runner.policy">{{ policyLabel(option) }}</option>
+                          }
+                        </select>
+                      } @else {
+                        {{ policyLabel(runner.policy) }}
+                      }
+                    </td>
+                    <td class="end">
+                      @if (isOwn(runner) && isActive(runner)) {
+                        <button type="button" class="btn btn-sm" (click)="stop(runner)">Stoppen</button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
 
-      <h3>Runner hochfahren</h3>
-      @if (startable().length === 0) {
-        <p class="hint" data-testid="no-host">
-          Sie haben keinen verfügbaren Host: Er muss Ihnen gehören, online und nicht ausgelastet sein. Hosts verbinden Sie unter «Hosts» im Workspace.
-        </p>
-      } @else {
-        <form class="form" (submit)="start($event)">
-          <label for="runner-host">Host</label>
-          <select id="runner-host" [ngModel]="selectedHostId()" (ngModelChange)="selectedHostId.set($event)" name="host">
-            @for (host of startable(); track host.id) {
-              <option [value]="host.id">{{ host.name }} ({{ host.activeRunners }} / {{ host.maxRunners }})</option>
-            }
-          </select>
-          <button type="submit" [disabled]="starting()">Runner hochfahren</button>
-        </form>
+        <div class="card">
+          <h3>Runner hochfahren</h3>
+          @if (startable().length === 0) {
+            <p class="hint" data-testid="no-host">
+              Sie haben keinen verfügbaren Host: Er muss Ihnen gehören, online und nicht ausgelastet sein. Hosts verbinden Sie unter «Hosts» im Workspace.
+            </p>
+          } @else {
+            <form class="form" (submit)="start($event)">
+              <orca-form-field label="Host" inputId="runner-host">
+                <select id="runner-host" [ngModel]="selectedHostId()" (ngModelChange)="selectedHostId.set($event)" name="host">
+                  @for (host of startable(); track host.id) {
+                    <option [value]="host.id">{{ host.name }} ({{ host.activeRunners }} / {{ host.maxRunners }})</option>
+                  }
+                </select>
+              </orca-form-field>
+              <div class="save-bar">
+                <button type="submit" class="btn btn-primary" [disabled]="starting()">Runner hochfahren</button>
+              </div>
+            </form>
+          }
+        </div>
       }
+    </section>
+  `,
+  styles: `
+    .card {
+      display: grid;
+      gap: var(--stack-gap);
+    }
+    .end {
+      text-align: end;
     }
   `,
 })
@@ -167,6 +190,19 @@ export class RunnerSection {
 
   protected stateLabel(runner: Runner): string {
     return RUNNER_STATE_LABELS[runner.state];
+  }
+
+  protected stateVariant(runner: Runner): PillVariant {
+    switch (runner.state) {
+      case "running":
+        return "success";
+      case "starting":
+        return "warning";
+      case "failed":
+        return "danger";
+      case "stopped":
+        return "neutral";
+    }
   }
 
   protected policyLabel(policy: RunnerPolicy): string {

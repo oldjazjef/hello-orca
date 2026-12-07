@@ -1,134 +1,227 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
 import type { ChatAttachment, ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
 import { ChatStore } from "./chat-store";
 import { PlanCard } from "./plan-card";
-import { jobChipText } from "./job-labels";
+import { Avatar } from "../ui/avatar";
+import { Clock } from "../ui/clock";
+import { Pill, type PillVariant } from "../ui/pill";
+import { JOB_STATUS_LABELS, jobDuration, jobStatusVariant, jobTitle } from "./job-labels";
 
-/** Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Agents sind klar erkennbar. */
+/** Ein Stück Nachrichtentext: Text oder @mention. */
+export interface BodyPart {
+  readonly text: string;
+  readonly mention: boolean;
+}
+
+/** Zerlegt einen Nachrichtentext in Text und @mentions (wie im Server: `@` am Wortanfang, Handle-Zeichen). */
+export function bodyParts(body: string): BodyPart[] {
+  const parts: BodyPart[] = [];
+  let last = 0;
+  for (const match of body.matchAll(/(?<=^|\s)@[a-zA-Z0-9-]+/g)) {
+    if (match.index > last) {
+      parts.push({ text: body.slice(last, match.index), mention: false });
+    }
+    parts.push({ text: match[0], mention: true });
+    last = match.index + match[0].length;
+  }
+  if (last < body.length) {
+    parts.push({ text: body.slice(last), mention: false });
+  }
+  return parts;
+}
+
+/**
+ * Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Avatar, Name, Zeit und Text mit
+ * @mentions als Pille; Agents sind markiert. Ein Auftrag erscheint als kompakte Karte, die den Thread öffnet.
+ */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard],
+  imports: [PlanCard, Avatar, Pill],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
-      class="message"
       [class]="'message message--' + message().kind"
       [class.message--question]="question() !== null"
       [attr.data-kind]="message().kind"
       data-testid="chat-message"
     >
-      <header>
-        <strong>{{ authorLabel() }}</strong>
-        @if (message().kind === "agent") {
-          <span class="badge">Agent</span>
+      <orca-avatar [name]="authorLabel()" />
+      <div class="content">
+        <header>
+          <strong>{{ authorLabel() }}</strong>
+          @if (message().kind === "agent") {
+            <orca-pill variant="info">Agent</orca-pill>
+          }
+          <time [attr.datetime]="message().createdAt">{{ time() }}</time>
+        </header>
+        @if (question(); as question) {
+          <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
         }
-        <time [attr.datetime]="message().createdAt">{{ time() }}</time>
-      </header>
-      @if (question(); as question) {
-        <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
-      }
-      @if (message().body !== "") {
-        <p class="body">{{ message().body }}</p>
-      }
-      @for (image of message().attachments; track image.id) {
-        <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" data-testid="chat-image-link">
-          <img class="image" [src]="imageUrl(image)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
-        </a>
-      }
-      @if (message().planId; as planId) {
-        <orca-plan-card [planId]="planId" />
-      }
-      @if (question(); as question) {
-        <p class="question-status" [attr.data-status]="question.status" data-testid="question-status">
-          {{ questionStatusLabel(question.status) }}
-        </p>
-      }
-      @if (message().jobId !== null) {
-        <button type="button" class="job-chip" (click)="openThread.emit(threadRootId())" data-testid="job-chip">
-          {{ chipText() }}
-        </button>
-      }
+        @if (message().body !== "") {
+          <p class="body">@for (part of parts(); track $index) {<span [class.mention]="part.mention">{{ part.text }}</span>}</p>
+        }
+        @for (image of message().attachments; track image.id) {
+          <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" data-testid="chat-image-link">
+            <img class="image" [src]="imageUrl(image)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
+          </a>
+        }
+        @if (message().planId; as planId) {
+          <orca-plan-card [planId]="planId" />
+        }
+        @if (question(); as question) {
+          <p class="question-status" [attr.data-status]="question.status" data-testid="question-status">
+            {{ questionStatusLabel(question.status) }}
+          </p>
+        }
+        @if (message().jobId !== null) {
+          <button
+            type="button"
+            class="job-card"
+            [class.selected]="selected()"
+            [attr.aria-current]="selected() ? 'true' : null"
+            (click)="openThread.emit(threadRootId())"
+            data-testid="job-chip"
+          >
+            @let current = job();
+            @if (current) {
+              <orca-pill [variant]="variant(current)">{{ statusLabel(current) }}</orca-pill>
+              <strong class="job-title">#{{ current.number }} {{ title(current) }}</strong>
+              <span class="job-meta">&#64;{{ current.agentHandle }}@if (duration(current); as text) { · {{ text }}}</span>
+            } @else {
+              <strong class="job-title">Auftrag</strong>
+            }
+            <span class="open">Öffnen ›</span>
+          </button>
+        }
+      </div>
     </article>
   `,
   styles: `
     .message {
-      padding: 0.5rem 0.75rem;
-      border-radius: 6px;
-      background: #fff;
-      border: 1px solid #d0d7de;
+      display: flex;
+      gap: calc(var(--spacing) * 3);
+      align-items: flex-start;
+      padding-block: calc(var(--spacing) * 2);
     }
-    .message--agent {
-      background: #eef6fb;
-      border-left: 4px solid #0b3d5c;
+    .content {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: calc(var(--spacing) * 1);
+      min-inline-size: 0;
+      flex: 1;
+      justify-items: start;
     }
+    .message--system,
     .message--job_status {
-      background: #f6f8fa;
-      font-size: 0.875rem;
-      color: #57606a;
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
     }
-    .message--system {
-      background: transparent;
-      border-style: dashed;
+    .message--system .body {
       font-style: italic;
-      color: #57606a;
     }
-    .message--question {
-      background: #fff8e1;
-      border-left: 4px solid #9a6700;
+    .message--question .content {
+      padding: calc(var(--spacing) * 3);
+      border-radius: var(--card-radius);
+      background: var(--warning-bg);
+      justify-items: start;
     }
     .question-heading {
-      margin: 0.25rem 0 0;
       font-weight: 600;
-      color: #7d4e00;
+      color: var(--warning-fg);
     }
     .question-status {
-      margin: 0.25rem 0 0;
-      font-size: 0.8125rem;
-      color: #57606a;
+      font-size: var(--text-xs);
+      color: var(--muted-foreground);
     }
     .question-status[data-status="pending"] {
-      color: #7d4e00;
+      color: var(--warning-fg);
       font-weight: 600;
     }
     header {
       display: flex;
-      gap: 0.5rem;
-      align-items: baseline;
+      gap: calc(var(--spacing) * 2);
+      align-items: center;
       flex-wrap: wrap;
     }
     time {
-      margin-left: auto;
-      color: #57606a;
-      font-size: 0.8125rem;
-    }
-    .badge {
-      font-size: 0.75rem;
-      padding: 0 0.375rem;
-      border-radius: 4px;
-      background: #0b3d5c;
-      color: #fff;
+      color: var(--muted-foreground);
+      font-size: var(--text-xs);
     }
     .body {
-      margin: 0.25rem 0 0;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
     .image-link {
       display: block;
-      margin-top: 0.375rem;
+      margin-block-start: calc(var(--spacing) * 1);
     }
     .image {
       display: block;
-      max-width: 100%;
-      max-height: 24rem;
+      max-inline-size: 100%;
+      max-block-size: 24rem;
       object-fit: contain;
-      border-radius: 6px;
-      border: 1px solid #d0d7de;
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
     }
-    .job-chip {
-      margin-top: 0.375rem;
-      padding: 0.125rem 0.5rem;
-      font-size: 0.8125rem;
+    .body:empty {
+      display: none;
+    }
+    .mention {
+      padding: 0 0.3rem;
+      border-radius: calc(var(--radius) / 2);
+      background: var(--accent);
+      color: var(--accent-foreground);
+      font-weight: 500;
+    }
+    .job-card {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+      inline-size: min(100%, 44rem);
+      margin-block-start: calc(var(--spacing) * 1);
+      padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--card-radius);
+      background: var(--card);
+      color: var(--foreground);
+      font: inherit;
+      text-align: start;
+      cursor: pointer;
+      box-shadow: var(--shadow-xs);
+    }
+    @media (max-width: 40rem) {
+      .job-card {
+        flex-wrap: wrap;
+      }
+      .job-title {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+    }
+    .job-card:hover {
+      border-color: var(--input);
+    }
+    .job-card.selected {
+      border-color: var(--ring);
+      box-shadow: 0 0 0 var(--focus-width) color-mix(in oklch, var(--ring) 30%, transparent);
+    }
+    .job-title {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .job-meta {
+      flex: none;
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
+    }
+    .open {
+      flex: none;
+      margin-inline-start: auto;
+      color: var(--primary);
+      font-size: var(--text-sm);
+      white-space: nowrap;
     }
   `,
 })
@@ -136,6 +229,8 @@ export class ChatMessageItem {
   readonly message = input.required<ChatMessage>();
   /** Der Job zur Nachricht, sofern bekannt; sonst zeigt der Chip nur «Auftrag». */
   readonly job = input<Job | undefined>(undefined);
+  /** Ist der Thread dieser Nachricht gerade im Seitenbereich offen? */
+  readonly selected = input(false);
   /** Thread-Wurzel öffnen (die auslösende Nachricht des Jobs). */
   readonly openThread = output<string>();
 
@@ -172,9 +267,23 @@ export class ChatMessageItem {
     return this.message().threadId ?? this.message().id;
   }
 
-  protected chipText(): string {
-    const job = this.job();
-    return job === undefined ? "Auftrag" : jobChipText(job);
+  private readonly clock = inject(Clock);
+  protected readonly parts = computed(() => bodyParts(this.message().body));
+
+  protected statusLabel(job: Job): string {
+    return JOB_STATUS_LABELS[job.status];
+  }
+
+  protected variant(job: Job): PillVariant {
+    return jobStatusVariant(job.status);
+  }
+
+  protected title(job: Job): string {
+    return jobTitle(job);
+  }
+
+  protected duration(job: Job): string | undefined {
+    return jobDuration(job, this.clock.now());
   }
 
   protected authorLabel(): string {

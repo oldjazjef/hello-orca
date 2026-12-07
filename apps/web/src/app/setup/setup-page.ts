@@ -8,6 +8,8 @@ import { SetupAddressStep, SetupAdminStep, SetupInstanceStep, SetupRequest, Setu
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
 import { visibleError, zodValidator } from "../auth/zod-validator";
+import { AuthCard } from "../ui/auth-card";
+import { FormField } from "../ui/form-field";
 
 export const SETUP_STEPS = ["Instanz", "Admin-Konto", "Adresse bestätigen", "Erster Workspace"] as const;
 
@@ -20,125 +22,111 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
 
 @Component({
   selector: "orca-setup-page",
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, AuthCard, FormField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h1>Orca einrichten</h1>
-    <ol class="steps" aria-label="Fortschritt">
-      @for (name of steps; track name; let i = $index) {
-        <li [class.current]="i === step()" [attr.aria-current]="i === step() ? 'step' : null">{{ name }}</li>
-      }
-    </ol>
+    <orca-auth-card heading="Orca einrichten" description="In vier kurzen Schritten ist Ihre Instanz bereit." width="32rem">
+      <ol class="steps" aria-label="Fortschritt">
+        @for (name of steps; track name; let i = $index) {
+          <li [class.current]="i === step()" [class.done]="i < step()" [attr.aria-current]="i === step() ? 'step' : null">
+            {{ name }}
+          </li>
+        }
+      </ol>
 
-    @switch (step()) {
-      @case (0) {
-        <form [formGroup]="instanceForm" (ngSubmit)="next()" novalidate>
-          <label for="instanceName">Name der Instanz</label>
-          <input id="instanceName" formControlName="instanceName" />
-          @if (error(instanceForm.controls.instanceName); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          <div class="actions"><button type="submit">Weiter</button></div>
-        </form>
+      @switch (step()) {
+        @case (0) {
+          <form class="form" [formGroup]="instanceForm" (ngSubmit)="next()" novalidate>
+            <orca-form-field label="Name der Instanz" inputId="instanceName" [error]="error(instanceForm.controls.instanceName)">
+              <input id="instanceName" formControlName="instanceName" />
+            </orca-form-field>
+            <div class="actions"><button type="submit" class="btn btn-primary">Weiter</button></div>
+          </form>
+        }
+        @case (1) {
+          <form class="form" [formGroup]="adminForm" (ngSubmit)="next()" novalidate>
+            <orca-form-field label="Ihr Name" inputId="adminDisplayName" [error]="error(adminForm.controls.adminDisplayName)">
+              <input id="adminDisplayName" autocomplete="name" formControlName="adminDisplayName" />
+            </orca-form-field>
+            <orca-form-field label="E-Mail" inputId="adminEmail" [error]="error(adminForm.controls.adminEmail)">
+              <input id="adminEmail" type="email" autocomplete="username" formControlName="adminEmail" />
+            </orca-form-field>
+            <orca-form-field label="Passwort (mindestens 10 Zeichen)" inputId="password" [error]="error(adminForm.controls.password)">
+              <input id="password" type="password" autocomplete="new-password" formControlName="password" />
+            </orca-form-field>
+            <orca-form-field label="Passwort wiederholen" inputId="passwordRepeat" [error]="error(adminForm)">
+              <input id="passwordRepeat" type="password" autocomplete="new-password" formControlName="passwordRepeat" />
+            </orca-form-field>
+            <div class="actions">
+              <button type="button" (click)="back()">Zurück</button>
+              <button type="submit" class="btn btn-primary">Weiter</button>
+            </div>
+          </form>
+        }
+        @case (2) {
+          <form class="form" [formGroup]="addressForm" (ngSubmit)="next()" novalidate>
+            <orca-form-field
+              label="Öffentliche Adresse der Instanz"
+              inputId="publicUrl"
+              hint="Unter dieser Adresse erreichen Mitglieder und Hosts die Instanz. Vorgeschlagen ist die Adresse, die Sie gerade verwenden."
+              [error]="error(addressForm.controls.publicUrl)"
+            >
+              <input id="publicUrl" type="url" formControlName="publicUrl" />
+            </orca-form-field>
+            <div class="actions">
+              <button type="button" (click)="back()">Zurück</button>
+              <button type="submit" class="btn btn-primary">Weiter</button>
+            </div>
+          </form>
+        }
+        @case (3) {
+          <form class="form" [formGroup]="workspaceForm" (ngSubmit)="finish()" novalidate>
+            <orca-form-field label="Name des ersten Workspace" inputId="workspaceName" [error]="error(workspaceForm.controls.workspaceName)">
+              <input id="workspaceName" formControlName="workspaceName" />
+            </orca-form-field>
+            @if (submitError(); as message) {
+              <p class="field-error" role="alert" data-testid="setup-error">{{ message }}</p>
+            }
+            <div class="actions">
+              <button type="button" (click)="back()">Zurück</button>
+              <button type="submit" class="btn btn-primary" [disabled]="submitting()">Einrichtung abschliessen</button>
+            </div>
+          </form>
+        }
       }
-      @case (1) {
-        <form [formGroup]="adminForm" (ngSubmit)="next()" novalidate>
-          <label for="adminDisplayName">Ihr Name</label>
-          <input id="adminDisplayName" autocomplete="name" formControlName="adminDisplayName" />
-          @if (error(adminForm.controls.adminDisplayName); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          <label for="adminEmail">E-Mail</label>
-          <input id="adminEmail" type="email" autocomplete="username" formControlName="adminEmail" />
-          @if (error(adminForm.controls.adminEmail); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          <label for="password">Passwort (mindestens 10 Zeichen)</label>
-          <input id="password" type="password" autocomplete="new-password" formControlName="password" />
-          @if (error(adminForm.controls.password); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          <label for="passwordRepeat">Passwort wiederholen</label>
-          <input id="passwordRepeat" type="password" autocomplete="new-password" formControlName="passwordRepeat" />
-          @if (error(adminForm); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          <div class="actions">
-            <button type="button" (click)="back()">Zurück</button>
-            <button type="submit">Weiter</button>
-          </div>
-        </form>
-      }
-      @case (2) {
-        <form [formGroup]="addressForm" (ngSubmit)="next()" novalidate>
-          <label for="publicUrl">Öffentliche Adresse der Instanz</label>
-          <input id="publicUrl" type="url" formControlName="publicUrl" />
-          <p class="hint">Unter dieser Adresse erreichen Mitglieder und Hosts die Instanz. Vorgeschlagen ist die Adresse, die Sie gerade verwenden.</p>
-          @if (error(addressForm.controls.publicUrl); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          <div class="actions">
-            <button type="button" (click)="back()">Zurück</button>
-            <button type="submit">Weiter</button>
-          </div>
-        </form>
-      }
-      @case (3) {
-        <form [formGroup]="workspaceForm" (ngSubmit)="finish()" novalidate>
-          <label for="workspaceName">Name des ersten Workspace</label>
-          <input id="workspaceName" formControlName="workspaceName" />
-          @if (error(workspaceForm.controls.workspaceName); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          @if (submitError(); as message) {
-            <p class="field-error" role="alert" data-testid="setup-error">{{ message }}</p>
-          }
-          <div class="actions">
-            <button type="button" (click)="back()">Zurück</button>
-            <button type="submit" [disabled]="submitting()">Einrichtung abschliessen</button>
-          </div>
-        </form>
-      }
-    }
+    </orca-auth-card>
   `,
   styles: `
-    form {
-      display: grid;
-      gap: 0.5rem;
-      max-width: 28rem;
-    }
-    input {
-      padding: 0.5rem;
-      font: inherit;
-    }
-    button {
-      padding: 0.5rem 1rem;
-      font: inherit;
-    }
     .actions {
       display: flex;
-      gap: 0.5rem;
-      margin-top: 0.5rem;
+      justify-content: flex-end;
+      gap: calc(var(--spacing) * 2);
+      margin-block-start: var(--spacing);
     }
     .steps {
       display: flex;
-      gap: 1rem;
+      gap: calc(var(--spacing) * 2);
+      margin: 0;
       padding: 0;
-      list-style-position: inside;
-      color: #57606a;
+      list-style: none;
+      color: var(--muted-foreground);
+      font-size: var(--text-xs);
+    }
+    .steps li {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: calc(var(--spacing) * 1.5);
+      padding-block-start: calc(var(--spacing) * 2);
+      border-block-start: calc(var(--border-width) * 3) solid var(--track);
+    }
+    .steps li.done,
+    .steps li.current {
+      border-block-start-color: var(--primary);
     }
     .steps .current {
-      color: #0b3d5c;
+      color: var(--primary);
       font-weight: 600;
-    }
-    .hint {
-      margin: 0;
-      color: #57606a;
-      font-size: 0.875rem;
-    }
-    .field-error {
-      color: #b00020;
-      margin: 0;
     }
   `,
 })

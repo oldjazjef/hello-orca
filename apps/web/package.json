@@ -18,6 +18,8 @@
     "@angular/forms": "^22.3.2",
     "@angular/platform-browser": "^22.3.2",
     "@angular/router": "^22.3.2",
+    "@ng-icons/core": "^36",
+    "@ng-icons/lucide": "^36",
     "@orca/protocol": "workspace:*",
     "rxjs": "^7.8.2",
     "tslib": "^2.9.1",

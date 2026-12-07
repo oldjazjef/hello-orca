@@ -1,0 +1,81 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
+import { CreateProjectRequest } from "@orca/protocol";
+import { ApiClient } from "../api/api-client";
+import { apiErrorMessage } from "../api/error-message";
+import { visibleError, zodValidator } from "../auth/zod-validator";
+import { Dialog } from "../ui/dialog";
+import { FormField } from "../ui/form-field";
+import { WorkspaceState } from "./workspace-state";
+
+/** Dialog «Neues Projekt» (FR-PRJ-01): Name und Beschreibung; das neue Projekt erscheint danach in Seitenleiste und Übersicht. */
+@Component({
+  selector: "orca-create-project-dialog",
+  imports: [ReactiveFormsModule, Dialog, FormField],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <orca-dialog heading="Neues Projekt" (closed)="closed.emit()">
+      <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+        <orca-form-field label="Name" inputId="project-name" [error]="error(form.controls.name)">
+          <input id="project-name" formControlName="name" autocomplete="off" />
+        </orca-form-field>
+        <orca-form-field label="Beschreibung (optional)" inputId="project-description" [error]="error(form.controls.description)">
+          <textarea id="project-description" rows="3" formControlName="description"></textarea>
+        </orca-form-field>
+        @if (createError(); as message) {
+          <p class="field-error" role="alert" data-testid="project-error">{{ message }}</p>
+        }
+        <div class="inline-actions actions">
+          <button type="button" (click)="closed.emit()">Abbrechen</button>
+          <button type="submit" class="btn btn-primary" [disabled]="creating()">Projekt erstellen</button>
+        </div>
+      </form>
+    </orca-dialog>
+  `,
+  styles: `
+    .actions {
+      justify-content: flex-end;
+    }
+  `,
+})
+export class CreateProjectDialog {
+  private readonly api = inject(ApiClient);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly workspaceState = inject(WorkspaceState);
+
+  readonly workspaceId = input.required<string>();
+  readonly closed = output();
+  protected readonly creating = signal(false);
+  protected readonly createError = signal<string | null>(null);
+  protected readonly form = inject(NonNullableFormBuilder).group({
+    name: ["", zodValidator(CreateProjectRequest.shape.name)],
+    description: ["", zodValidator(CreateProjectRequest.shape.description)],
+  });
+
+  protected error(control: Parameters<typeof visibleError>[0]): string | null {
+    return visibleError(control);
+  }
+
+  protected submit(): void {
+    this.form.markAllAsTouched();
+    if (this.form.invalid || this.creating()) {
+      return;
+    }
+    this.creating.set(true);
+    this.createError.set(null);
+    this.api
+      .createProject(this.workspaceId(), this.form.getRawValue())
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (project) => {
+          this.workspaceState.addProject(project);
+          this.closed.emit();
+        },
+        error: (error: unknown) => {
+          this.creating.set(false);
+          this.createError.set(apiErrorMessage(error, "Das Projekt konnte nicht erstellt werden."));
+        },
+      });
+  }
+}

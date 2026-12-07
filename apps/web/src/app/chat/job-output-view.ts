@@ -17,13 +17,13 @@ const FOLLOW_THRESHOLD_PX = 16;
       <header class="output-header">
         <h4 id="output-heading">Ausgabe</h4>
         @if (!following()) {
-          <button type="button" (click)="jumpToEnd()" data-testid="output-jump">Zum Ende</button>
+          <button type="button" class="btn btn-sm" (click)="jumpToEnd()" data-testid="output-jump">Zum Ende</button>
         }
       </header>
       @if (store.error(); as message) {
         <p class="field-error" role="alert" data-testid="output-error">{{ message }}</p>
       }
-      <div class="lines" #scroller (scroll)="onScroll()" data-testid="job-output" tabindex="0">
+      <div class="lines" #scroller (scroll)="onScroll()" data-testid="job-output" tabindex="0" role="log" aria-label="Live-Ausgabe">
         @if (store.entries().length === 0 && !store.loading()) {
           <p class="empty" data-testid="output-empty">Noch keine Ausgabe.</p>
         }
@@ -31,7 +31,7 @@ const FOLLOW_THRESHOLD_PX = 16;
           @for (chunk of entry.chunks; track $index) {
             <div class="line" [attr.data-kind]="chunk.kind" data-testid="output-line">
               @if (chunk.kind === "tool") {
-                <span class="tool-name">{{ tool(chunk.text).name }}</span>
+                <span class="tool-name">› {{ tool(chunk.text).name }}</span>
                 <span>{{ tool(chunk.text).args }}</span>
               } @else {
                 <span>{{ chunk.text }}</span>
@@ -45,48 +45,45 @@ const FOLLOW_THRESHOLD_PX = 16;
   styles: `
     .output {
       display: grid;
-      gap: 0.25rem;
+      gap: calc(var(--spacing) * 2);
     }
     .output-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 0.5rem;
-    }
-    h4 {
-      margin: 0;
+      gap: calc(var(--spacing) * 2);
     }
     .lines {
-      max-height: 22rem;
+      max-block-size: 22rem;
+      min-block-size: 6rem;
       overflow: auto;
-      padding: 0.5rem;
-      border-radius: 6px;
-      background: #0d1117;
-      color: #e6edf3;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8125rem;
+      padding: calc(var(--spacing) * 3.5);
+      border-radius: var(--card-radius);
+      background: var(--terminal-bg);
+      color: var(--terminal-fg);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      line-height: 1.6;
     }
     .line {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
     .line[data-kind="tool"] {
-      opacity: 0.6;
+      color: var(--terminal-muted);
     }
     .line[data-kind="status"] {
-      font-size: 0.75rem;
-      color: #8b949e;
+      color: var(--terminal-accent);
     }
     .line[data-kind="error"] {
-      color: #ff7b72;
+      color: var(--terminal-error);
     }
     .tool-name {
       font-weight: 600;
-      margin-right: 0.375rem;
+      margin-inline-end: calc(var(--spacing) * 2);
     }
     .empty {
-      color: #8b949e;
-      margin: 0;
+      color: var(--terminal-muted);
     }
   `,
 })

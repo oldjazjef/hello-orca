@@ -1,25 +1,26 @@
 import { ChangeDetectionStrategy, Component, ElementRef, input, output, viewChildren } from "@angular/core";
 
-/** Ein Reiter der Projektseite. `id` steht in der URL (`?tab=…`) und in den IDs von Reiter und Tafel. */
-export interface ProjectTabItem {
+/** Ein Reiter; `id` steht in den IDs von Reiter (`tab-<id>`) und Tafel (`panel-<id>`). */
+export interface TabItem {
   readonly id: string;
   readonly label: string;
 }
 
 /**
- * Reiterleiste der Projektseite (WAI-ARIA-Tabs): Pfeiltasten wechseln den Reiter, Pos1 und Ende springen an den
- * Anfang und das Ende. Nur der aktive Reiter ist in der Tab-Reihenfolge; die Auswahl selbst macht die Seite.
+ * Reiterleiste (WAI-ARIA-Tabs) mit Unterstreichung in der Primärfarbe. Pfeiltasten wechseln den Reiter, Pos1 und
+ * Ende springen an Anfang und Ende. Nur der aktive Reiter liegt in der Tab-Reihenfolge; die Auswahl macht die Seite.
  */
 @Component({
-  selector: "orca-project-tabs",
+  selector: "orca-tab-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tablist" role="tablist" aria-label="Projektbereiche">
+    <div class="tablist" [class.tablist--pills]="variant() === 'pills'" role="tablist" [attr.aria-label]="label()">
       @for (tab of tabs(); track tab.id) {
         <button
           #tabButton
           type="button"
           role="tab"
+          class="tab"
           [attr.id]="'tab-' + tab.id"
           [attr.aria-controls]="'panel-' + tab.id"
           [attr.aria-selected]="tab.id === active()"
@@ -38,29 +39,50 @@ export interface ProjectTabItem {
     .tablist {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.25rem;
-      border-bottom: 1px solid #d0d7de;
-      margin: 1rem 0 0;
+      gap: calc(var(--spacing) * 1);
+      border-block-end: var(--border-width) solid var(--border);
     }
-    [role="tab"] {
-      margin-bottom: -1px;
-      border: 1px solid transparent;
-      border-bottom: 0;
-      border-radius: 6px 6px 0 0;
+    .tab {
+      margin-block-end: calc(var(--border-width) * -1);
+      min-block-size: var(--size-target);
+      padding: 0 calc(var(--spacing) * 3);
+      border: 0;
+      border-block-end: calc(var(--border-width) * 2) solid transparent;
       background: transparent;
-      color: #57606a;
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      cursor: pointer;
     }
-    [role="tab"].active {
-      background: #fff;
-      border-color: #d0d7de;
-      color: #1b1f24;
+    .tab:hover {
+      color: var(--foreground);
+    }
+    .tab.active {
+      color: var(--primary);
+      border-block-end-color: var(--primary);
       font-weight: 600;
+    }
+    .tablist--pills {
+      border-block-end: 0;
+      flex-wrap: nowrap;
+    }
+    .tablist--pills .tab {
+      margin: 0;
+      border: 0;
+      border-radius: var(--control-radius);
+    }
+    .tablist--pills .tab.active {
+      background: var(--accent);
+      color: var(--accent-foreground);
     }
   `,
 })
-export class ProjectTabs {
-  readonly tabs = input.required<readonly ProjectTabItem[]>();
+export class TabBar {
+  readonly tabs = input.required<readonly TabItem[]>();
   readonly active = input.required<string>();
+  readonly label = input<string>("Bereiche");
+  /** `underline`: Unterstreichung; `pills`: getönter Hintergrund (Projektkopf). */
+  readonly variant = input<"underline" | "pills">("underline");
   readonly selected = output<string>();
 
   private readonly buttons = viewChildren<ElementRef<HTMLButtonElement>>("tabButton");

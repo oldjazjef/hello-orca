@@ -5,6 +5,7 @@ import { type EditPlanRequest, EditPlanRequest as EditPlanSchema, type Plan, typ
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { ChatStore } from "./chat-store";
+import { Pill, type PillVariant } from "../ui/pill";
 import { JOB_STATUS_LABELS } from "./job-labels";
 
 /** Eine Teilaufgabe im Bearbeitungsmodus (vor der Freigabe, FR-KOOR-04). */
@@ -31,6 +32,22 @@ export function planStatusLabel(status: PlanStatus): string {
       return "Abgeschlossen";
     case "failed":
       return "Fehlgeschlagen";
+  }
+}
+
+/** Farbe der Statusanzeige eines Plans. */
+export function planStatusVariant(status: PlanStatus): PillVariant {
+  switch (status) {
+    case "proposed":
+      return "purple";
+    case "approved":
+    case "executing":
+      return "warning";
+    case "done":
+      return "success";
+    case "rejected":
+    case "failed":
+      return "danger";
   }
 }
 
@@ -76,12 +93,13 @@ function eventValue(event: Event): string {
 @Component({
   selector: "orca-plan-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Pill],
   template: `
     @if (plan(); as current) {
       <section class="plan" data-testid="plan-card" [attr.data-status]="current.status" aria-label="Plan des Koordinators">
         <header class="plan-header">
           <strong>Plan</strong>
-          <span class="badge" data-testid="plan-status">{{ statusLabel(current.status) }}</span>
+          <orca-pill [variant]="statusVariant(current.status)" data-testid="plan-status">{{ statusLabel(current.status) }}</orca-pill>
         </header>
         <p class="summary" data-testid="plan-summary">{{ current.summary }}</p>
         <p class="hint">
@@ -94,8 +112,8 @@ function eventValue(event: Event): string {
         @if (editing()) {
           <ol class="tasks" data-testid="plan-draft">
             @for (task of draft(); track task.key) {
-              <li class="task" data-testid="draft-task" [attr.data-key]="task.key">
-                <p><strong>{{ task.key }}</strong></p>
+              <li class="task task--edit" data-testid="draft-task" [attr.data-key]="task.key">
+                <strong>{{ task.key }}</strong>
                 <label [attr.for]="'plan-target-' + task.key">Ziel-Handle</label>
                 <input [id]="'plan-target-' + task.key" [value]="task.target" (input)="setTarget(task.key, $event)" data-testid="draft-target" />
                 <label [attr.for]="'plan-instruction-' + task.key">Auftrag</label>
@@ -108,40 +126,41 @@ function eventValue(event: Event): string {
           <ol class="tasks" data-testid="plan-tasks">
             @for (task of current.tasks; track task.key) {
               <li class="task" data-testid="plan-task" [attr.data-key]="task.key">
-                <p>
-                  <strong>{{ task.key }}</strong> → &#64;{{ task.target }} <span class="hint">({{ task.targetName }})</span>
-                </p>
-                <p class="instruction">{{ task.instruction }}</p>
-                @if (task.dependsOn.length > 0 || task.repositories.length > 0) {
-                  <p class="hint">
-                    @if (task.dependsOn.length > 0) {
-                      nach {{ task.dependsOn.join(", ") }}
-                    }
-                    @if (task.dependsOn.length > 0 && task.repositories.length > 0) {
-                      ·
-                    }
-                    @if (task.repositories.length > 0) {
-                      Repositories: {{ task.repositories.join(", ") }}
-                    }
-                  </p>
-                }
-                <p class="task-status" data-testid="task-status">{{ taskStatus(task) }}</p>
+                <span class="num" aria-hidden="true">{{ $index + 1 }}</span>
+                <div class="task-text">
+                  <p class="instruction"><span class="key">{{ task.key }}</span> {{ task.instruction }}</p>
+                  @if (task.dependsOn.length > 0 || task.repositories.length > 0) {
+                    <p class="hint">
+                      @if (task.dependsOn.length > 0) {
+                        nach {{ task.dependsOn.join(", ") }}
+                      }
+                      @if (task.dependsOn.length > 0 && task.repositories.length > 0) {
+                        ·
+                      }
+                      @if (task.repositories.length > 0) {
+                        Repositories: {{ task.repositories.join(", ") }}
+                      }
+                    </p>
+                  }
+                  <p class="task-status" data-testid="task-status">{{ taskStatus(task) }}</p>
+                </div>
+                <span class="mention" [attr.title]="task.targetName">&#64;{{ task.target }}</span>
               </li>
             }
           </ol>
         }
 
         <div class="actions">
-          @if (current.canApprove && !editing()) {
-            <button type="button" (click)="approve()" [disabled]="busy()" data-testid="approve-plan">Plan freigeben</button>
-            <button type="button" (click)="reject()" [disabled]="busy()" data-testid="reject-plan">Ablehnen</button>
-          }
           @if (current.canEdit && !editing()) {
-            <button type="button" (click)="startEdit()" data-testid="edit-plan">Bearbeiten</button>
+            <button type="button" (click)="startEdit()" data-testid="edit-plan">Anpassen</button>
+          }
+          @if (current.canApprove && !editing()) {
+            <button type="button" (click)="reject()" [disabled]="busy()" data-testid="reject-plan">Ablehnen</button>
+            <button type="button" class="btn btn-primary" (click)="approve()" [disabled]="busy()" data-testid="approve-plan">Freigeben</button>
           }
           @if (editing()) {
-            <button type="button" (click)="saveEdit()" [disabled]="busy()" data-testid="save-plan">Änderungen speichern</button>
             <button type="button" (click)="cancelEdit()" data-testid="cancel-edit">Abbrechen</button>
+            <button type="button" class="btn btn-primary" (click)="saveEdit()" [disabled]="busy()" data-testid="save-plan">Änderungen speichern</button>
           }
         </div>
         @if (actionError(); as message) {
@@ -155,58 +174,74 @@ function eventValue(event: Event): string {
   styles: `
     .plan {
       display: grid;
-      gap: 0.5rem;
-      margin-top: 0.375rem;
-      padding: 0.5rem 0.75rem;
-      border: 1px solid #0b3d5c;
-      border-radius: 6px;
-      background: #fff;
+      gap: calc(var(--spacing) * 3);
+      inline-size: min(100%, 36rem);
+      margin-block-start: calc(var(--spacing) * 1);
+      padding: calc(var(--spacing) * 4);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--card-radius);
+      background: var(--card);
+      box-shadow: var(--shadow-xs);
     }
     .plan-header {
       display: flex;
-      gap: 0.5rem;
-      align-items: baseline;
-    }
-    .badge {
-      font-size: 0.75rem;
-      padding: 0 0.375rem;
-      border-radius: 4px;
-      background: #0b3d5c;
-      color: #fff;
+      gap: calc(var(--spacing) * 2);
+      align-items: center;
     }
     .summary {
-      margin: 0;
       white-space: pre-wrap;
     }
     .tasks {
+      list-style: none;
       margin: 0;
-      padding-left: 1.25rem;
-      display: grid;
-      gap: 0.375rem;
+      padding: 0;
+      border-block-start: var(--border-width) solid var(--border);
     }
-    .task p {
-      margin: 0;
+    .task {
+      display: flex;
+      gap: calc(var(--spacing) * 3);
+      align-items: flex-start;
+      padding-block: calc(var(--spacing) * 2.5);
+      border-block-end: var(--border-width) solid var(--border);
+    }
+    .task--edit {
+      display: grid;
+    }
+    .num {
+      color: var(--muted-foreground);
+      min-inline-size: 1rem;
+    }
+    .task-text {
+      flex: 1;
+      min-inline-size: 0;
+    }
+    .key {
+      font-weight: 600;
     }
     .instruction {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
     .task-status {
-      font-size: 0.8125rem;
-      color: #57606a;
+      font-size: var(--text-xs);
+      color: var(--muted-foreground);
     }
-    .task input,
-    .task textarea {
-      width: 100%;
+    .mention {
+      flex: none;
+      padding: 0 0.3rem;
+      border-radius: calc(var(--radius) / 2);
+      background: var(--accent);
+      color: var(--accent-foreground);
+      font-weight: 500;
     }
     .actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
+      justify-content: flex-end;
+      gap: calc(var(--spacing) * 2);
     }
-    .hint {
-      color: #57606a;
-      font-size: 0.8125rem;
+    .actions:empty {
+      display: none;
     }
   `,
 })
@@ -237,6 +272,10 @@ export class PlanCard {
 
   protected statusLabel(status: PlanStatus): string {
     return planStatusLabel(status);
+  }
+
+  protected statusVariant(status: PlanStatus): PillVariant {
+    return planStatusVariant(status);
   }
 
   protected taskStatus(task: PlanTaskView): string {

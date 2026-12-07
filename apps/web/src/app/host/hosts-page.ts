@@ -7,6 +7,9 @@ import { catchError, filter, map, of, startWith, switchMap, tap, timer } from "r
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
+import { EmptyState } from "../ui/empty-state";
+import { PageHeader } from "../ui/page-header";
+import { Pill, type PillVariant } from "../ui/pill";
 import { capabilityText, hostStatusLabel } from "./host-labels";
 
 type PageState =
@@ -19,118 +22,138 @@ const REFRESH_MS = 5000;
 /** Hosts eines Workspaces: Join-Befehl erzeugen (FR-HOST-01), Status und Besitzer (FR-HOST-04), eigene Hosts verwalten (FR-HOST-05/06). */
 @Component({
   selector: "orca-hosts-page",
-  imports: [RouterLink],
+  imports: [RouterLink, EmptyState, PageHeader, Pill],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: "page" },
   template: `
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p role="status">Hosts werden geladen …</p>
+        <p role="status" class="muted">Hosts werden geladen …</p>
       }
       @case ("error") {
-        <p role="alert" class="error">Der Workspace wurde nicht gefunden oder die Hosts konnten nicht geladen werden.</p>
-        <a routerLink="/">Zur Startseite</a>
+        <div class="stack">
+          <p role="alert" class="error">Der Workspace wurde nicht gefunden oder die Hosts konnten nicht geladen werden.</p>
+          <a routerLink="/">Zur Startseite</a>
+        </div>
       }
       @case ("loaded") {
-        <p><a [routerLink]="['/w', current.workspaceId]">« Zurück zum Workspace</a></p>
-        <h1>Hosts</h1>
-        <p>
-          Ein Host ist Ihre Maschine, auf der die Agenten laufen. Ihre CLI-Logins bleiben auf dieser Maschine und werden nie an Orca übertragen.
-        </p>
+        <orca-page-header
+          heading="Hosts"
+          description="Ein Host ist Ihre Maschine, auf der die Agenten laufen. Ihre CLI-Logins bleiben auf dieser Maschine und werden nie an Orca übertragen."
+        />
 
-        <h2>Eigene Maschine verbinden</h2>
-        <p>Voraussetzungen auf der Maschine:</p>
-        <ul>
-          <li><strong>Docker</strong> ist installiert und läuft (Runner laufen immer als Docker-Container).</li>
-          <li>
-            Sie sind bei der <strong>Claude Code CLI</strong> angemeldet (<code>claude</code>, danach <code>/login</code>); die Anmeldung wird
-            read-only in den Runner übernommen.
-          </li>
-          <li>Für private Repositories: Git-Zugang per SSH-Schlüssel oder <code>~/.git-credentials</code> auf der Maschine.</li>
-          <li><code>orca-host</code> ist installiert.</li>
-        </ul>
-        <button type="button" (click)="createToken(current.workspaceId)" [disabled]="creating()" data-testid="create-token">
-          Join-Befehl erzeugen
-        </button>
-        @if (tokenError(); as message) {
-          <p class="field-error" role="alert" data-testid="token-error">{{ message }}</p>
-        }
-        @if (token(); as created) {
-          <div class="link-box" role="status">
-            <label for="join-command">Befehl (wird nur jetzt angezeigt, einmalig verwendbar, gültig bis {{ formatTime(created.expiresAt) }})</label>
-            <div class="inline-actions">
-              <input id="join-command" readonly [value]="created.join" data-testid="join-command" />
-              <button type="button" (click)="copy(created.join)">Kopieren</button>
+        <section class="section" aria-labelledby="hosts-list-heading">
+          <h2 id="hosts-list-heading">Hosts im Workspace</h2>
+          @if (actionError(); as message) {
+            <p class="field-error" role="alert" data-testid="host-action-error">{{ message }}</p>
+          }
+          @if (current.hosts.length === 0) {
+            <orca-empty-state heading="Noch keine Hosts verbunden" description="Verbinden Sie Ihre Maschine mit dem Join-Befehl weiter unten, damit Agenten dort arbeiten können." />
+          } @else {
+            <div class="table-wrap">
+              <table data-testid="host-list">
+                <thead>
+                  <tr><th>Name</th><th>Besitzer</th><th>Status</th><th>Capabilities</th><th>Runner</th><th><span class="sr-only">Aktionen</span></th></tr>
+                </thead>
+                <tbody>
+                  @for (host of current.hosts; track host.id) {
+                    <tr>
+                      <td>
+                        <span class="host-name"><span class="status-dot" [class]="'status-dot ' + dot(host)" aria-hidden="true"></span>{{ host.name }}</span>
+                      </td>
+                      <td>{{ host.ownerName }}</td>
+                      <td data-testid="host-status"><orca-pill [variant]="variant(host)">{{ statusLabel(host) }}</orca-pill></td>
+                      <td class="muted">{{ capabilities(host) }}</td>
+                      <td>{{ host.activeRunners }} / {{ host.maxRunners }}</td>
+                      <td>
+                        @if (isOwn(host)) {
+                          <div class="inline-actions end">
+                            <button type="button" class="btn btn-sm" (click)="togglePause(current.workspaceId, host)">
+                              {{ host.status === "paused" ? "Fortsetzen" : "Pausieren" }}
+                            </button>
+                            <label [for]="'max-' + host.id" class="hint">Max.</label>
+                            <input
+                              #max
+                              [id]="'max-' + host.id"
+                              type="number"
+                              min="1"
+                              [max]="maxLimit"
+                              [value]="host.maxRunners"
+                              (change)="setMax(current.workspaceId, host, max.value)"
+                              class="number"
+                            />
+                            <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspaceId, host)">Entfernen</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
             </div>
-            @if (copied()) {
-              <p class="hint">Befehl kopiert.</p>
-            }
-            <p class="hint">Danach auf der Maschine <code>orca-host run</code> ausführen, damit sie sich verbindet.</p>
-          </div>
-        }
+          }
+        </section>
 
-        <h2>Hosts im Workspace</h2>
-        @if (actionError(); as message) {
-          <p class="field-error" role="alert" data-testid="host-action-error">{{ message }}</p>
-        }
-        @if (current.hosts.length === 0) {
-          <p>Es sind noch keine Hosts verbunden.</p>
-        } @else {
-          <table class="table" data-testid="host-list">
-            <thead>
-              <tr><th>Name</th><th>Besitzer</th><th>Status</th><th>Capabilities</th><th>Runner</th><th></th></tr>
-            </thead>
-            <tbody>
-              @for (host of current.hosts; track host.id) {
-                <tr>
-                  <td>{{ host.name }}</td>
-                  <td>{{ host.ownerName }}</td>
-                  <td data-testid="host-status">{{ statusLabel(host) }}</td>
-                  <td>{{ capabilities(host) }}</td>
-                  <td>{{ host.activeRunners }} / {{ host.maxRunners }}</td>
-                  <td>
-                    @if (isOwn(host)) {
-                      <div class="inline-actions">
-                        <button type="button" (click)="togglePause(current.workspaceId, host)">
-                          {{ host.status === "paused" ? "Fortsetzen" : "Pausieren" }}
-                        </button>
-                        <label [for]="'max-' + host.id" class="hint">Max.</label>
-                        <input
-                          #max
-                          [id]="'max-' + host.id"
-                          type="number"
-                          min="1"
-                          [max]="maxLimit"
-                          [value]="host.maxRunners"
-                          (change)="setMax(current.workspaceId, host, max.value)"
-                          class="number"
-                        />
-                        <button type="button" (click)="remove(current.workspaceId, host)">Entfernen</button>
-                      </div>
-                    }
-                  </td>
-                </tr>
+        <section class="card section" aria-labelledby="connect-heading">
+          <h2 id="connect-heading">Eigene Maschine verbinden</h2>
+          <p>Voraussetzungen auf der Maschine:</p>
+          <ul class="requirements">
+            <li><strong>Docker</strong> ist installiert und läuft (Runner laufen immer als Docker-Container).</li>
+            <li>
+              Sie sind bei der <strong>Claude Code CLI</strong> angemeldet (<code>claude</code>, danach <code>/login</code>); die Anmeldung wird
+              read-only in den Runner übernommen.
+            </li>
+            <li>Für private Repositories: Git-Zugang per SSH-Schlüssel oder <code>~/.git-credentials</code> auf der Maschine.</li>
+            <li><code>orca-host</code> ist installiert.</li>
+          </ul>
+          <div>
+            <button type="button" class="btn btn-primary" (click)="createToken(current.workspaceId)" [disabled]="creating()" data-testid="create-token">
+              Join-Befehl erzeugen
+            </button>
+          </div>
+          @if (tokenError(); as message) {
+            <p class="field-error" role="alert" data-testid="token-error">{{ message }}</p>
+          }
+          @if (token(); as created) {
+            <div class="notice stack" role="status">
+              <label for="join-command">Befehl (wird nur jetzt angezeigt, einmalig verwendbar, gültig bis {{ formatTime(created.expiresAt) }})</label>
+              <div class="inline-actions">
+                <input id="join-command" class="grow" readonly [value]="created.join" data-testid="join-command" />
+                <button type="button" (click)="copy(created.join)">Kopieren</button>
+              </div>
+              @if (copied()) {
+                <p>Befehl kopiert.</p>
               }
-            </tbody>
-          </table>
-        }
+              <p>Danach auf der Maschine <code>orca-host run</code> ausführen, damit sie sich verbindet.</p>
+            </div>
+          }
+        </section>
       }
     }
   `,
   styles: `
-    .link-box {
-      margin: 1rem 0;
-      padding: 0.75rem;
-      background: #ddf4ff;
-      border-radius: 0.25rem;
-    }
-    .link-box input {
-      flex: 1;
-      padding: 0.5rem;
-      font: inherit;
-    }
     .number {
-      width: 4rem;
+      inline-size: 4.5rem;
+      min-block-size: 2rem;
+    }
+    .grow {
+      flex: 1;
+    }
+    .end {
+      justify-content: flex-end;
+    }
+    .host-name {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      font-weight: 500;
+    }
+    .requirements {
+      display: grid;
+      gap: var(--spacing);
+      margin: 0;
+      padding-inline-start: 1.25rem;
     }
   `,
 })
@@ -183,6 +206,20 @@ export class HostsPage {
 
   protected statusLabel(host: Host): string {
     return hostStatusLabel(host);
+  }
+
+  protected variant(host: Host): PillVariant {
+    if (host.status === "online") {
+      return host.activeRunners >= host.maxRunners ? "warning" : "success";
+    }
+    return host.status === "paused" ? "warning" : "neutral";
+  }
+
+  protected dot(host: Host): string {
+    if (host.status !== "online") {
+      return "";
+    }
+    return host.activeRunners >= host.maxRunners ? "status-dot--busy" : "status-dot--online";
   }
 
   protected capabilities(host: Host): string {

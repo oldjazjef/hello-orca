@@ -1,0 +1,106 @@
+@let current = detail();
+@switch (current.kind) {
+  @case ("loading") {
+    <p role="status" class="muted">Workspace wird geladen …</p>
+  }
+  @case ("error") {
+    <div class="stack">
+      <p role="alert" class="error">Der Workspace wurde nicht gefunden oder konnte nicht geladen werden.</p>
+      <a routerLink="/">Zur Startseite</a>
+    </div>
+  }
+  @case ("loaded") {
+    @let workspace = current.workspace;
+    @let ctx = context();
+    <orca-page-header [eyebrow]="workspace.name" eyebrowTestId="workspace-name" [heading]="greetingText()" [description]="'Ihre Rolle: ' + roleLabel(workspace.role)">
+      <button actions type="button" class="btn btn-primary" data-testid="new-project" (click)="creating.set(true)">
+        <ng-icon name="lucidePlus" size="16" aria-hidden="true" />Neues Projekt
+      </button>
+    </orca-page-header>
+
+    @if (ctx.kind === "error") {
+      <p role="alert" class="error" data-testid="context-error">Projekte und Hosts konnten nicht geladen werden.</p>
+    }
+
+    <div class="kpis" data-testid="kpis">
+      <div class="card kpi">
+        <span class="muted">Projekte</span>
+        <strong data-testid="kpi-projects">{{ ctx.kind === "loaded" ? ctx.projects.length : "–" }}</strong>
+      </div>
+      <div class="card kpi">
+        <span class="muted">Mitglieder</span>
+        <strong data-testid="kpi-members">{{ workspace.members.length }}</strong>
+      </div>
+      <div class="card kpi">
+        <span class="muted">Hosts online</span>
+        <strong data-testid="kpi-hosts">{{ ctx.kind === "loaded" ? hostsOnline() + " / " + ctx.hosts.length : "–" }}</strong>
+      </div>
+      <div class="card kpi">
+        <span class="muted">Runner belegt</span>
+        <strong data-testid="kpi-runners">{{ ctx.kind === "loaded" ? runnerUsage().active + " / " + runnerUsage().max : "–" }}</strong>
+      </div>
+    </div>
+
+    <div class="columns">
+      <section class="section" aria-labelledby="projects-heading">
+        <h2 id="projects-heading">Projekte</h2>
+        @if (ctx.kind === "loaded" && ctx.projects.length === 0) {
+          <orca-empty-state heading="Noch keine Projekte" description="Ein Projekt bündelt Chat, Agenten-Teams und Repositories für ein gemeinsames Ziel.">
+            <button actions type="button" class="btn btn-primary" (click)="creating.set(true)">Erstes Projekt anlegen</button>
+          </orca-empty-state>
+        } @else if (ctx.kind === "loaded") {
+          <ul class="project-grid" data-testid="project-list">
+            @for (project of ctx.projects; track project.id) {
+              <li>
+                <a class="card project-card" [routerLink]="['/w', workspace.id, 'p', project.id]">
+                  <span class="card-title"><ng-icon name="lucideHash" size="16" aria-hidden="true" />{{ project.name }}</span>
+                  <span class="muted description">{{ project.description === "" ? "Keine Beschreibung" : project.description }}</span>
+                  <span class="meta"><orca-pill>Erstellt am {{ formatDate(project.createdAt) }}</orca-pill></span>
+                </a>
+              </li>
+            }
+            <li>
+              <button type="button" class="card card--dashed add-card" data-testid="add-project-card" (click)="creating.set(true)">
+                <ng-icon name="lucidePlus" size="16" aria-hidden="true" />Projekt anlegen
+              </button>
+            </li>
+          </ul>
+        } @else if (ctx.kind === "loading") {
+          <p role="status" class="muted">Projekte werden geladen …</p>
+        }
+      </section>
+
+      <section class="section" aria-labelledby="hosts-heading">
+        <div class="section-head">
+          <h2 id="hosts-heading">Hosts</h2>
+          <a [routerLink]="['/w', workspace.id, 'hosts']">Verwalten</a>
+        </div>
+        @if (ctx.kind === "loaded") {
+          @for (host of ctx.hosts; track host.id) {
+            <div class="card host" data-testid="host-card">
+              <div class="host-head">
+                <span class="status-dot" [class]="'status-dot ' + hostDot(host)" aria-hidden="true"></span>
+                <strong class="host-name">{{ host.name }}</strong>
+                <orca-pill [variant]="hostVariant(host)">{{ hostLabel(host) }}</orca-pill>
+              </div>
+              <div class="meter" aria-hidden="true"><span [style.width]="percent(host)"></span></div>
+              <p class="hint">{{ host.activeRunners }} von {{ host.maxRunners }} Runnern belegt · {{ host.ownerName }}</p>
+            </div>
+          } @empty {
+            <div class="card muted">
+              Es ist noch kein Host verbunden. <a [routerLink]="['/w', workspace.id, 'hosts']">Eigene Maschine verbinden</a>
+            </div>
+          }
+        }
+      </section>
+    </div>
+
+    @if (workspace.role !== "member") {
+      <orca-team-templates [workspaceId]="workspace.id" />
+    }
+
+    @if (creating()) {
+      <orca-create-project-dialog [workspaceId]="workspace.id" (closed)="creating.set(false)" />
+    }
+  }
+}
