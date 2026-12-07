@@ -1,5 +1,6 @@
 # Server-Build: die Docker-Images (orca-server, orca-host, orca-runner) nach GHCR und das Server-Bundle
-# `orca-server-<version>.zip` (und .tar.gz), angehängt an ein GitHub-Release.
+# `orca-server-<version>.zip` (und .tar.gz) sowie die Installer `Orca-Server-Setup-<version>.exe` (Windows, NSIS)
+# und `orca-server-install.sh` (Linux, eingebettetes Bundle), angehängt an ein GitHub-Release.
 #
 # - Wird von release.yml aufgerufen, direkt nachdem das Release angelegt wurde (parallel zum Desktop-Build). Er
 #   muss in diesem Workflow liegen: Ein mit GITHUB_TOKEN angelegtes Release löst keine `release`-Events anderer
@@ -151,6 +152,8 @@ jobs:
           cp -a deploy/server/. "$out/$name/"
           cp docker/Caddyfile "$out/$name/Caddyfile"
           cp docker/orca-host.ps1 "$out/$name/orca-host.ps1"
+          # Die Installer-Quellen gehören nicht ins Bundle.
+          rm -rf "$out/$name/installer"
           echo "$version" > "$out/$name/VERSION"
           # Im Bundle zeigt orca-host.ps1 standardmässig auf die veröffentlichten Images dieser Version.
           sed -i \
@@ -175,20 +178,50 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           unzip -l "$out/$name.zip"
 
+      # Installer aus dem fertigen Bundle: Windows (NSIS, unsigniert) und Linux (Bundle als Archiv im Skript).
+      # makensis läuft auf dem Ubuntu-Runner (apt-Paket nsis); -WX macht Warnungen zu Fehlern.
+      - name: Installer bauen
+        id: installer
+        env:
+          TAG: ${{ inputs.tag }}
+          DIR: ${{ steps.bundle.outputs.dir }}
+          NAME: ${{ steps.bundle.outputs.name }}
+        run: |
+          version="${TAG#v}"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nsis
+          makensis -WX -V2 \
+            -DVERSION="$version" \
+            -DBUNDLE_DIR="$DIR/$NAME" \
+            -DICON_FILE="$GITHUB_WORKSPACE/apps/desktop/build/icon.ico" \
+            -DOUT_FILE="$DIR/Orca-Server-Setup-$version.exe" \
+            deploy/server/installer/windows/orca-server.nsi
+          deploy/server/installer/linux/build.sh "$DIR/$NAME" "$version" "$DIR/orca-server-install.sh"
+          # Der Linux-Installer läuft hier einmal gegen Docker- und systemctl-Attrappen (ändert das System nicht).
+          deploy/server/installer/linux/test.sh "$DIR/$NAME" "$version"
+          ls -l "$DIR"
+
       - uses: actions/upload-artifact@v7
         with:
           name: orca-server-bundle
           path: |
             ${{ steps.bundle.outputs.dir }}/${{ steps.bundle.outputs.name }}.zip
             ${{ steps.bundle.outputs.dir }}/${{ steps.bundle.outputs.name }}.tar.gz
+            ${{ steps.bundle.outputs.dir }}/Orca-Server-Setup-*.exe
+            ${{ steps.bundle.outputs.dir }}/orca-server-install.sh
           if-no-files-found: error
           retention-days: 7
 
-      - name: Bundle an das Release hängen
+      - name: Bundle und Installer an das Release hängen
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           DIR: ${{ steps.bundle.outputs.dir }}
           NAME: ${{ steps.bundle.outputs.name }}
-        run: gh release upload "$TAG" "$DIR/$NAME.zip" "$DIR/$NAME.tar.gz" --clobber
+        run: |
+          version="${TAG#v}"
+          gh release upload "$TAG" \
+            "$DIR/$NAME.zip" "$DIR/$NAME.tar.gz" \
+            "$DIR/Orca-Server-Setup-$version.exe" "$DIR/orca-server-install.sh" \
+            --clobber

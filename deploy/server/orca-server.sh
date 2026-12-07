@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Orca-Server verwalten (Linux/macOS). Gleiche Befehle wie orca-server.ps1. Details: README.md.
 #
-#   ./orca-server.sh install [--url <hostname>] [--tls off|auto|internal] [--force]
+#   ./orca-server.sh install [--url <hostname>] [--tls off|auto|internal] [--http-port <n>] [--https-port <n>]
+#                            [--version <x.y.z|latest>] [--start] [--force]
+#   ./orca-server.sh login --user <github-benutzer>   (Token: Umgebungsvariable ORCA_GHCR_TOKEN, Standardeingabe oder Abfrage)
 #   ./orca-server.sh start | stop | status | logs [dienst]
 #   ./orca-server.sh update [version]      (ohne Angabe: latest)
 #   ./orca-server.sh uninstall [--purge] [--yes]
 set -euo pipefail
 
-dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# readlink -f: auch über den Symlink /usr/local/bin/orca-server (Linux-Installer) im richtigen Ordner arbeiten.
+self="$(readlink -f "${BASH_SOURCE[0]}" 2> /dev/null || echo "${BASH_SOURCE[0]}")"
+dir="$(cd "$(dirname "$self")" && pwd)"
 cd "$dir"
 
 # Die Version des Bundles steht in VERSION (beim Bauen des Releases geschrieben).
@@ -71,12 +75,46 @@ normalize_version() {
   fi
 }
 
+check_port() {
+  [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || die "$1 muss eine Portnummer von 1 bis 65535 sein."
+}
+
+cmd_login() {
+  local user=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --user) user="${2:?--user braucht einen GitHub-Benutzer}"; shift 2 ;;
+      *) die "Unbekannte Option «$1» für login." ;;
+    esac
+  done
+  [[ "$user" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || die "--user fehlt oder ist kein gültiger GitHub-Benutzername."
+  check_docker
+  # Das Token nie als Argument: Umgebungsvariable, Standardeingabe oder verdeckte Abfrage.
+  local token="${ORCA_GHCR_TOKEN:-}"
+  unset ORCA_GHCR_TOKEN
+  if [ -z "$token" ]; then
+    if [ -t 0 ]; then
+      read -r -s -p "GitHub-Token (read:packages): " token
+      echo
+    else
+      IFS= read -r token || true
+    fi
+  fi
+  [ -n "$token" ] || die "Kein Token angegeben."
+  printf '%s\n' "$token" | docker login ghcr.io -u "$user" --password-stdin \
+    || die "Anmeldung bei ghcr.io fehlgeschlagen. Token (read:packages) und Benutzername prüfen."
+}
+
 cmd_install() {
-  local url=localhost tls=off force=0
+  local url=localhost tls=off force=0 http_port=80 https_port=443 start=0 version="$bundle_version"
   while [ $# -gt 0 ]; do
     case "$1" in
       --url) url="${2:?--url braucht einen Hostnamen}"; shift 2 ;;
       --tls) tls="${2:?--tls braucht off, auto oder internal}"; shift 2 ;;
+      --http-port) http_port="${2:?--http-port braucht eine Portnummer}"; shift 2 ;;
+      --https-port) https_port="${2:?--https-port braucht eine Portnummer}"; shift 2 ;;
+      --version) version="$(normalize_version "${2:?--version braucht eine Version}")"; shift 2 ;;
+      --start) start=1; shift ;;
       --force) force=1; shift ;;
       *) die "Unbekannte Option «$1» für install." ;;
     esac
@@ -86,24 +124,29 @@ cmd_install() {
   url="${url#https://}"
   url="${url%%/*}"
   [ -n "$url" ] || die "--url darf nicht leer sein."
+  [[ "$url" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "Ungültiger Hostname «$url»."
+  check_port --http-port "$http_port"
+  check_port --https-port "$https_port"
 
   check_docker
   if [ -f .env ] && [ "$force" -eq 0 ]; then
     echo ".env besteht bereits und bleibt unverändert, nur ORCA_VERSION wird gesetzt (neu erzeugen mit --force; das ändert das Datenbank-Passwort)."
-    set_env ORCA_VERSION "$bundle_version"
+    set_env ORCA_VERSION "$version"
   else
     local pw
     pw="$(random_password)"
     cp .env.example .env
     chmod 600 .env
-    set_env ORCA_VERSION "$bundle_version"
+    set_env ORCA_VERSION "$version"
     set_env ORCA_PUBLIC_URL "$url"
     set_env ORCA_TLS_MODE "$tls"
+    set_env ORCA_HTTP_PORT "$http_port"
+    set_env ORCA_HTTPS_PORT "$https_port"
     set_env POSTGRES_PASSWORD "$pw"
     set_env DATABASE_URL "postgres://$(get_env POSTGRES_USER):$pw@postgres:5432/$(get_env POSTGRES_DB)"
-    echo ".env erstellt (Version $bundle_version, Adresse $url, TLS $tls)."
+    echo ".env erstellt (Version $version, Adresse $url, TLS $tls)."
   fi
-  cat << 'EOT'
+  if [ "$start" -eq 0 ]; then cat << 'EOT'
 
 Die Images liegen in einer privaten GitHub-Container-Registry. Einmalig anmelden, mit einem Personal Access Token
 (classic) mit Berechtigung read:packages:
@@ -111,6 +154,13 @@ Die Images liegen in einer privaten GitHub-Container-Registry. Einmalig anmelden
 
 Danach: ./orca-server.sh start
 EOT
+  fi
+  if [ "$start" -eq 1 ]; then
+    compose pull
+    compose up -d --wait
+    echo
+    echo "Orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
+  fi
 }
 
 cmd_start() {
@@ -180,6 +230,7 @@ cmd_uninstall() {
 command="${1:-}"
 if [ $# -gt 0 ]; then shift; fi
 case "$command" in
+  login) cmd_login "$@" ;;
   install) cmd_install "$@" ;;
   start) cmd_start ;;
   stop) cmd_stop ;;
@@ -188,7 +239,7 @@ case "$command" in
   update) cmd_update "$@" ;;
   uninstall) cmd_uninstall "$@" ;;
   *)
-    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
     [ -z "$command" ] || exit 1
     ;;
 esac

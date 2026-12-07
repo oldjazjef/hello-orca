@@ -139,14 +139,15 @@ docker build -f images/runner/Dockerfile -t orca-runner .
 
 ## Server aus dem Release (ohne Repository)
 
-Jedes Release enthält ein Server-Bundle (`orca-server-<version>.zip`) und veröffentlicht die Images `orca-server`, `orca-host` und `orca-runner` in der GitHub-Container-Registry (GHCR). Damit lässt sich der Server ohne Checkout installieren und starten:
+Jedes Release enthält Installer für den Server und veröffentlicht die Images `orca-server`, `orca-host` und `orca-runner` in der GitHub-Container-Registry (GHCR). Der Server lässt sich damit ohne Checkout installieren und starten:
 
-```bash
-./orca-server.sh install    # unter Windows: .\orca-server.ps1 install
-./orca-server.sh start
-```
+- **Windows:** `Orca-Server-Setup-<version>.exe` (Docker Desktop nötig; fehlt es, bietet das Setup die Installation mit winget an). Das Setup ist noch nicht signiert, Windows SmartScreen warnt: **Weitere Informationen** → **Trotzdem ausführen**.
+- **Linux:** `sudo bash orca-server-install.sh` (installiert bei Bedarf Docker und richtet den systemd-Dienst `orca-server.service` ein).
+- **Manuell:** `orca-server-<version>.zip` entpacken, dann `./orca-server.sh install` und `./orca-server.sh start` (unter Windows `.\orca-server.ps1`).
 
-Anleitung (Installation, Befehle, Update, Backup, Login bei der privaten Registry, Host unter Windows): [deploy/server/README.md](deploy/server/README.md).
+Die Images sind privat; die Installer fragen dafür einen GitHub-Benutzer und ein Token (`read:packages`) ab.
+
+Anleitung (Installer, Befehle, Update, Backup, Login bei der privaten Registry, Host unter Windows): [deploy/server/README.md](deploy/server/README.md).
 
 ## Desktop-App
 
