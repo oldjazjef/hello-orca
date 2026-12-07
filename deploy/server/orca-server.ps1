@@ -1,9 +1,9 @@
-# Orca-Server verwalten (Windows, Docker Desktop). Gleiche Befehle wie orca-server.sh. Details: README.md.
+﻿# Orca-Server verwalten (Windows, jede Docker-kompatible Engine: Docker Desktop, Rancher Desktop im dockerd-Modus, Podman Desktop mit Docker-Kompatibilität). Gleiche Befehle wie orca-server.sh. Details: README.md.
 #
 #   .\orca-server.ps1 install [-ImageFile <pfad>] [-Url <hostname>] [-Tls off|auto|internal] [-HttpPort <n>]
 #                             [-HttpsPort <n>] [-Version <x.y.z>] [-Start] [-Force]
 #   .\orca-server.ps1 load <pfad>           (Image-Datei orca-server-image-<version>.tar.gz laden: docker load)
-#   .\orca-server.ps1 check | url
+#   .\orca-server.ps1 check | engine-start | url
 #   .\orca-server.ps1 start | stop | status | logs [dienst]
 #   .\orca-server.ps1 update [<pfad>]       (neue Image-Datei laden, ORCA_VERSION daraus setzen, neu starten)
 #   .\orca-server.ps1 uninstall [-Purge] [-Yes]
@@ -11,7 +11,7 @@
 # Das Server-Image kommt als Datei aus dem Release (kein Registry-Login nötig). Ohne -ImageFile bzw. <pfad> sucht
 # das Skript orca-server-image-*.tar.gz neben sich und im aktuellen Ordner.
 param(
-  [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "load", "check", "url", "start", "stop", "status", "logs", "update", "uninstall")][string]$Command,
+  [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "load", "check", "engine-start", "url", "start", "stop", "status", "logs", "update", "uninstall")][string]$Command,
   # load/update: Pfad der Image-Datei; logs: Name eines Dienstes (server, postgres, caddy).
   [Parameter(Position = 1)][string]$Arg,
   # install: öffentlicher Hostname und TLS-Modus.
@@ -54,21 +54,234 @@ function Invoke-Compose {
   Invoke-Docker compose --env-file .env @args
 }
 
-# Frisch installiertes Docker Desktop steht im PATH erst nach einer neuen Anmeldung: Standardordner ergänzen.
-if ($env:ProgramFiles -and -not (Get-Command docker -ErrorAction SilentlyContinue)) {
-  $dockerBin = Join-Path $env:ProgramFiles "Docker\Docker\resources\bin"
-  if (Test-Path (Join-Path $dockerBin "docker.exe")) { $env:PATH = "$dockerBin;$env:PATH" }
+# ---------------------------------------------------------------- Docker-Engine finden und prüfen
+# Unterstützt Docker Desktop, Rancher Desktop (dockerd/moby-Modus) und Podman Desktop mit Docker-Kompatibilität.
+
+# Der Installer läuft erhöht und kennt den PATH einer frisch installierten Engine oft noch nicht: Benutzer- und
+# Computer-PATH aus der Registry zum PATH des Prozesses hinzufügen.
+$pathSep = [System.IO.Path]::PathSeparator
+
+function Merge-RegistryPath {
+  if ($PSVersionTable.PSEdition -eq "Core" -and -not $IsWindows) { return }
+  $parts = New-Object System.Collections.Generic.List[string]
+  foreach ($p in ($env:PATH -split $pathSep)) { if ($p) { $parts.Add($p) } }
+  foreach ($key in @("HKCU:\Environment", "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment")) {
+    try {
+      $raw = (Get-ItemProperty -Path $key -Name Path -ErrorAction Stop).Path
+      foreach ($p in ([Environment]::ExpandEnvironmentVariables($raw) -split $pathSep)) {
+        if ($p -and -not ($parts | Where-Object { $_ -ieq $p })) { $parts.Add($p) }
+      }
+    } catch { }
+  }
+  $env:PATH = $parts -join $pathSep
+}
+
+# Bekannte Ordner mit der Docker-CLI (und rdctl bzw. nerdctl bei Rancher Desktop).
+function Get-EngineBinDirs {
+  $dirs = New-Object System.Collections.Generic.List[string]
+  if ($env:USERPROFILE) { $dirs.Add((Join-Path $env:USERPROFILE ".rd\bin")) }
+  if ($env:ProgramFiles) {
+    $dirs.Add((Join-Path $env:ProgramFiles "Rancher Desktop\resources\resources\win32\bin"))
+    $dirs.Add((Join-Path $env:ProgramFiles "Docker\Docker\resources\bin"))
+    $dirs.Add((Join-Path $env:ProgramFiles "RedHat\Podman"))
+  }
+  if ($env:LOCALAPPDATA) {
+    $dirs.Add((Join-Path $env:LOCALAPPDATA "Programs\Rancher Desktop\resources\resources\win32\bin"))
+  }
+  # Das Setup läuft evtl. unter einem anderen Administrator-Konto als dem Benutzer der Engine: alle Profile prüfen.
+  $users = "$(if ($env:SystemDrive) { $env:SystemDrive } else { 'C:' })\Users"
+  $profiles = @()
+  if (Test-Path -LiteralPath $users -ErrorAction SilentlyContinue) { $profiles = @(Get-ChildItem -LiteralPath $users -Directory -ErrorAction SilentlyContinue) }
+  foreach ($u in $profiles) {
+    $dirs.Add((Join-Path $u.FullName ".rd\bin"))
+    $dirs.Add((Join-Path $u.FullName "AppData\Local\Programs\Rancher Desktop\resources\resources\win32\bin"))
+  }
+  return $dirs | Select-Object -Unique
+}
+
+function Find-EngineTool([string]$Name) {
+  $cmd = Get-Command $Name -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($cmd) { return $cmd.Source }
+  foreach ($d in (Get-EngineBinDirs)) {
+    $f = Join-Path $d "$Name.exe"
+    if (Test-Path -LiteralPath $f) { return $f }
+  }
+  return ""
+}
+
+# Findet die Docker-CLI (PATH, dann bekannte Orte) und stellt ihren Ordner dem PATH des Prozesses voran.
+function Initialize-DockerPath {
+  Merge-RegistryPath
+  $docker = Find-EngineTool "docker"
+  if ($docker) {
+    $dir = Split-Path -Parent $docker
+    if (-not (($env:PATH -split $pathSep) | Where-Object { $_ -ieq $dir })) { $env:PATH = "$dir$pathSep$env:PATH" }
+    elseif (-not ((Get-Command docker -ErrorAction SilentlyContinue).Source -ieq $docker)) { $env:PATH = "$dir$pathSep$env:PATH" }
+  }
+  return $docker
+}
+
+function Get-RancherExe {
+  foreach ($base in @($env:ProgramFiles, $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Programs" }))) {
+    if (-not $base) { continue }
+    $f = Join-Path $base "Rancher Desktop\Rancher Desktop.exe"
+    if (Test-Path -LiteralPath $f) { return $f }
+  }
+  return ""
+}
+
+function Get-DockerDesktopExe {
+  if (-not $env:ProgramFiles) { return "" }
+  $f = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+  if (Test-Path -LiteralPath $f) { return $f }
+  return ""
+}
+
+# Ist Rancher Desktop installiert (rdctl oder Programm gefunden)?
+function Test-RancherInstalled {
+  return [bool]((Find-EngineTool "rdctl") -or (Get-RancherExe))
+}
+
+# Läuft Rancher Desktop im containerd-Modus (statt dockerd/moby)? Laut «rdctl list-settings», sonst unbekannt.
+function Test-RancherContainerd {
+  $rdctl = Find-EngineTool "rdctl"
+  if (-not $rdctl) { return $false }
+  try {
+    $json = (& $rdctl list-settings 2>$null | Out-String)
+    if ($json) {
+      $settings = $json | ConvertFrom-Json -ErrorAction Stop
+      # Neuere Versionen: containerEngine.name; ältere: containerEngine als Zeichenkette.
+      $engine = $settings.containerEngine
+      $name = if ($engine -is [string]) { $engine } else { "$($engine.name)" }
+      if ($name) { return ($name -eq "containerd") }
+    }
+  } catch { }
+  return $false
+}
+
+# Kurz getrimmte Fehlerausgabe.
+function Format-ErrorText([string]$Text, [int]$Max = 300) {
+  $t = (($Text -split "[\r\n]+" | Where-Object { $_.Trim() }) -join " ").Trim()
+  if ($t.Length -gt $Max) { $t = $t.Substring(0, $Max) + "..." }
+  return $t
+}
+
+# Führt «docker <args>» aus und liefert Exit-Code, Ausgabe (stdout) und Fehlertext (stderr) getrennt.
+function Invoke-DockerCapture([string[]]$DockerArgs) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $all = @(& docker @DockerArgs 2>&1)
+    $code = $LASTEXITCODE
+  } catch {
+    $all = @($_.Exception.Message)
+    $code = 1
+  } finally { $ErrorActionPreference = $prev }
+  $err = ($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join "`n"
+  $out = ($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join "`n"
+  if ($code -ne 0 -and -not $err) { $err = $out }
+  return @{ Code = $code; Out = $out.Trim(); Err = $err.Trim() }
+}
+
+# Name der Engine aus «docker info» (OperatingSystem) bzw. den installierten Programmen.
+function Get-EngineName([string]$OperatingSystem, [string]$Context) {
+  if ($OperatingSystem -match "Docker Desktop" -or $Context -match "desktop-linux") { return "Docker Desktop" }
+  if ($OperatingSystem -match "Rancher" -or $Context -match "rancher") { return "Rancher Desktop" }
+  if ($OperatingSystem -match "podman" -or $Context -match "podman") { return "Podman" }
+  if ($OperatingSystem) { return "andere Docker-Engine ($OperatingSystem)" }
+  if (Test-RancherInstalled) { return "Rancher Desktop" }
+  if (Get-DockerDesktopExe) { return "Docker Desktop" }
+  return "Docker-Engine"
+}
+
+# Prüft die Umgebung. Setzt $script:DockerReport (Zeilen für «check») und gibt den Status zurück:
+# 0 bereit, 10 keine Engine/CLI installiert, 11 Compose v2 fehlt, 12 Daemon antwortet nicht,
+# 13 Rancher Desktop im containerd-Modus (bzw. Engine installiert, aber ohne Docker-CLI).
+function Get-DockerState {
+  $script:DockerReport = @()
+  $docker = Initialize-DockerPath
+  $nerdctl = Find-EngineTool "nerdctl"
+  $rancher = Test-RancherInstalled
+
+  if (-not $docker) {
+    if ($rancher -or $nerdctl) {
+      $script:DockerReport += "Rancher Desktop ist installiert, aber es gibt keine Docker-CLI (docker.exe). Rancher Desktop läuft vermutlich im containerd-Modus."
+      return 13
+    }
+    if (Find-EngineTool "podman") {
+      $script:DockerReport += "Podman ist installiert, aber ohne Docker-Kompatibilität (docker.exe fehlt)."
+      return 13
+    }
+    $script:DockerReport += "Keine Docker-kompatible Engine gefunden (docker.exe nicht im PATH und nicht in den bekannten Ordnern)."
+    return 10
+  }
+  $script:DockerReport += "Docker-CLI: $docker"
+
+  $ctx = Invoke-DockerCapture @("context", "show")
+  $context = if ($ctx.Code -eq 0) { $ctx.Out } else { "" }
+  if ($context) { $script:DockerReport += "Kontext: $context" }
+
+  $compose = Invoke-DockerCapture @("compose", "version")
+  if ($compose.Code -ne 0) {
+    $script:DockerReport += "«docker compose» (Compose v2) fehlt."
+    $legacy = Find-EngineTool "docker-compose"
+    if ($legacy) { $script:DockerReport += "Nur das alte «docker-compose» ($legacy) ist vorhanden; Orca braucht das Plugin «docker compose» (v2). Engine aktualisieren." }
+    return 11
+  }
+
+  $info = Invoke-DockerCapture @("info", "--format", "{{.OperatingSystem}}")
+  if ($info.Code -ne 0) {
+    $name = Get-EngineName "" $context
+    $script:DockerReport = @("Engine: $name") + $script:DockerReport
+    if ($rancher -and (Test-RancherContainerd)) {
+      $script:DockerReport += "Rancher Desktop läuft im containerd-Modus: der Docker-Daemon fehlt."
+      return 13
+    }
+    $script:DockerReport += "Fehler von «docker info»: " + (Format-ErrorText $info.Err)
+    return 12
+  }
+  $name = Get-EngineName $info.Out $context
+  $script:DockerReport = @("Engine: $name") + $script:DockerReport
+  return 0
 }
 
 function Test-Docker {
-  if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-    throw "Docker fehlt. Docker Desktop installieren: https://docs.docker.com/desktop/setup/install/windows-install/"
+  $state = Get-DockerState
+  if ($state -eq 0) { return }
+  $detail = ($script:DockerReport -join " ")
+  switch ($state) {
+    10 { throw "Docker fehlt. Docker Desktop oder Rancher Desktop (Container Engine: dockerd) installieren. $detail" }
+    11 { throw "«docker compose» (Compose v2) fehlt. Engine aktualisieren. $detail" }
+    12 { throw "Der Docker-Daemon antwortet nicht. Engine starten (Docker Desktop: «Engine running»; Rancher Desktop: bereit abwarten). $detail" }
+    13 { throw "Die Engine ist nicht als Docker nutzbar. Rancher Desktop: Preferences > Container Engine > dockerd (moby) wählen. $detail" }
   }
-  docker compose version *> $null
-  if ($LASTEXITCODE -ne 0) { throw "«docker compose» (Compose v2) fehlt. Docker Desktop aktualisieren." }
-  docker info *> $null
-  if ($LASTEXITCODE -ne 0) { throw "Der Docker-Daemon antwortet nicht (läuft Docker Desktop?)." }
 }
+
+# Versucht, die installierte Engine zu starten. Gibt den Namen der Engine aus (eine Zeile); Exit 0 gestartet, 1 nichts zu starten.
+function Start-Engine {
+  $rancher = Test-RancherInstalled
+  $ddExe = Get-DockerDesktopExe
+  $docker = Initialize-DockerPath
+  $useRancher = $false
+  if ($rancher -and -not $ddExe) { $useRancher = $true }
+  elseif ($rancher -and $ddExe -and $docker -and ($docker -match "Rancher|\\\.rd\\")) { $useRancher = $true }
+  if ($useRancher) {
+    $rdctl = Find-EngineTool "rdctl"
+    $exe = Get-RancherExe
+    if ($rdctl) { Start-Process -FilePath $rdctl -ArgumentList "start" -WindowStyle Hidden }
+    elseif ($exe) { Start-Process -FilePath $exe }
+    else { return $null }
+    return "Rancher Desktop"
+  }
+  # Nie Docker Desktop starten, wenn nur Rancher Desktop installiert ist (siehe oben).
+  if ($ddExe) {
+    Start-Process -FilePath $ddExe
+    return "Docker Desktop"
+  }
+  return $null
+}
+
+Initialize-DockerPath | Out-Null
 
 function Assert-Env {
   if (-not (Test-Path $envFile)) { throw ".env fehlt. Zuerst «.\orca-server.ps1 install» ausführen." }
@@ -177,26 +390,26 @@ function Assert-Image {
   }
 }
 
-# Exit-Codes von «check»: 0 bereit, 10 Docker fehlt, 11 Compose v2 fehlt, 12 Docker-Daemon antwortet nicht.
-function Get-DockerState {
-  if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return 10 }
-  docker compose version *> $null
-  if ($LASTEXITCODE -ne 0) { return 11 }
-  docker info *> $null
-  if ($LASTEXITCODE -ne 0) { return 12 }
-  return 0
-}
-
 switch ($Command) {
   "check" {
+    # Ausgabe (für das Setup): Zeilen mit Engine, Kontext und Fehlertext; Exit-Code siehe Get-DockerState.
     $state = Get-DockerState
-    switch ($state) {
-      0 { Write-Host "Docker ist bereit." }
-      10 { Write-Host "Docker ist nicht installiert." }
-      11 { Write-Host "«docker compose» (Compose v2) fehlt." }
-      12 { Write-Host "Der Docker-Daemon antwortet nicht." }
+    $summary = switch ($state) {
+      0 { "Docker ist bereit." }
+      10 { "Docker ist nicht installiert." }
+      11 { "Compose v2 fehlt." }
+      12 { "Der Docker-Daemon antwortet nicht." }
+      13 { "Rancher Desktop im containerd-Modus bzw. keine Docker-CLI." }
     }
+    Write-Host $summary
+    foreach ($l in $script:DockerReport) { Write-Host $l }
     exit $state
+  }
+  "engine-start" {
+    $started = Start-Engine
+    if ($started) { Write-Host $started; exit 0 }
+    Write-Host ""
+    exit 1
   }
   "url" {
     Assert-Env

@@ -30,9 +30,14 @@ die() {
 compose() { docker compose --env-file .env "$@"; }
 
 check_docker() {
-  command -v docker > /dev/null 2>&1 || die "Docker fehlt. Installation: https://docs.docker.com/engine/install/"
+  command -v docker > /dev/null 2>&1 || die "Docker fehlt. Installation: https://docs.docker.com/engine/install/ (oder eine andere Docker-kompatible Engine, z. B. Podman mit Docker-Kompatibilität)."
   docker compose version > /dev/null 2>&1 || die "«docker compose» (Compose v2) fehlt. Docker aktualisieren oder das Compose-Plugin installieren."
-  docker info > /dev/null 2>&1 || die "Der Docker-Daemon antwortet nicht (läuft Docker, hast du Rechte auf den Socket?)."
+  local err
+  if ! err="$(docker info 2>&1 > /dev/null)"; then
+    err="$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-400)"
+    die "Der Docker-Daemon antwortet nicht.${err:+ Fehler von «docker info»: $err}
+Hinweise: Daemon starten («sudo systemctl start docker»); bei «permission denied» den Benutzer zur Gruppe docker hinzufügen («sudo usermod -aG docker \$USER», danach neu anmelden); bei rootless Docker bzw. Podman prüfen, dass DOCKER_HOST auf den Socket zeigt (z. B. «systemctl --user start podman.socket»)."
+  fi
 }
 
 need_env() { [ -f .env ] || die ".env fehlt. Zuerst «./orca-server.sh install» ausführen."; }
