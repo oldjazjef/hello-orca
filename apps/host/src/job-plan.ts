@@ -13,6 +13,15 @@ export const WORK_ROOT = "/work";
 export const ORCA_MCP_SERVER = "orca";
 /** Ort des Runner-MCP-Servers im Runner-Image (siehe `images/runner/Dockerfile`). */
 export const ORCA_MCP_ENTRY = "/opt/orca/runner-mcp/dist/index.js";
+/**
+ * Name des eingebauten Browsers in der MCP-Konfiguration: Playwright MCP (`@playwright/mcp`) mit einer Chromium Headless
+ * Shell im Runner-Image. Claude nennt seine Werkzeuge `mcp__browser__browser_navigate` usw.
+ */
+export const BROWSER_MCP_SERVER = "browser";
+/** Befehl des Playwright-MCP-Servers im Runner-Image (globales npm-Paket `@playwright/mcp`). */
+export const BROWSER_MCP_COMMAND = "playwright-mcp";
+/** Feste Verknüpfung auf die Chromium Headless Shell im Runner-Image (unabhängig von Playwright-Revision und Architektur). */
+export const BROWSER_EXECUTABLE = "/usr/local/bin/orca-headless-shell";
 /** Werkzeuge des Runner-MCP, die Claude ohne Rückfrage nutzen darf (FR-MCP-02/03/05). */
 export const ORCA_TOOLS = AgentToolName.options;
 /**
@@ -57,6 +66,14 @@ export function repoPath(alias: string): string {
 
 export function worktreePath(jobNumber: number, alias: string): string {
   return `${jobWorkDir(jobNumber)}/${alias}`;
+}
+
+/**
+ * Ordner für Screenshots, Seiten-Snapshots und Downloads des Browsers. Er liegt im Job-Ordner, aber ausserhalb jedes
+ * Worktrees, landet also nie in einem Commit, und wird mit dem Job-Ordner aufgeräumt.
+ */
+export function browserOutputDir(jobNumber: number): string {
+  return `${jobWorkDir(jobNumber)}/.browser`;
 }
 
 export function pidFilePath(jobNumber: number): string {
@@ -123,10 +140,31 @@ export function claudePermissionArgs(permissions: AgentPermissions): string[] {
   }
 }
 
-/** Werkzeuge, die Claude ohne Rückfrage nutzen darf: die Orca-Werkzeuge und, im Modus `edit_and_run`, die Befehle. */
+/**
+ * Werkzeuge, die Claude ohne Rückfrage nutzen darf: die Orca-Werkzeuge, alle Werkzeuge des Browsers (eine Regel ohne
+ * Werkzeugnamen gilt für den ganzen MCP-Server) und, im Modus `edit_and_run`, die Befehle. Der Browser ist in jedem Modus
+ * erlaubt, auch in `read_only`: Er ändert keine Dateien im Repository und läuft isoliert im Runner-Container.
+ */
 export function claudeAllowedTools(permissions: AgentPermissions): string[] {
   const commands = permissions.mode === "edit_and_run" ? permissions.allowedCommands.map(bashRuleFor) : [];
-  return [...ORCA_TOOLS.map(mcpToolName), ...commands];
+  return [...ORCA_TOOLS.map(mcpToolName), `mcp__${BROWSER_MCP_SERVER}`, ...commands];
+}
+
+/**
+ * Argumente für den Playwright-MCP-Server eines Jobs:
+ * - `--headless` und die Headless Shell (`--executable-path`): kein Bildschirm im Container, kleineres Image.
+ * - `--isolated`: das Browserprofil lebt nur im Speicher; kein Job sieht Cookies oder Anmeldungen eines anderen.
+ * - `--no-sandbox`: Chromiums eigene Sandbox braucht Benutzer-Namensräume, die das Standard-seccomp-Profil von Docker
+ *   verbietet. Die Isolation übernimmt der Runner-Container.
+ * - `--output-dir`: Screenshots und Snapshots landen in `browserOutputDir`.
+ */
+export function browserMcpArgs(jobNumber: number): string[] {
+  return ["--headless", "--isolated", "--no-sandbox", "--executable-path", BROWSER_EXECUTABLE, "--output-dir", browserOutputDir(jobNumber)];
+}
+
+/** MCP-Konfiguration des Browsers als JSON-Zeichenkette; `claude --mcp-config` nimmt Dateien und JSON-Zeichenketten. */
+export function browserMcpConfigText(jobNumber: number): string {
+  return JSON.stringify({ mcpServers: { [BROWSER_MCP_SERVER]: { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(jobNumber) } } });
 }
 
 /**
@@ -163,6 +201,7 @@ export function orcaNote(job: AssignJobMessage): string {
   }
   lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("post_image")} zeigt ein Bild (PNG, JPEG, GIF oder WebP, höchstens 4 MB) aus einer Datei, z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
   lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
+  lines.push(`- Eingebauter Browser: Die Werkzeuge mcp__${BROWSER_MCP_SERVER}__* steuern einen Chromium ohne Bildschirm in deinem Container (Seiten öffnen, klicken, Formulare ausfüllen, Screenshots). Ein Server, den du im Container startest, ist unter http://localhost:<port> erreichbar. Screenshots und Snapshots legt er in ${browserOutputDir(job.jobNumber)} ab; einen Screenshot zeigst du im Thread mit ${mcpToolName("post_image")} und seinem Pfad.`);
   if (job.permissions.mode === "read_only") {
     lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
   } else {
@@ -180,8 +219,8 @@ export function buildPrompt(job: AssignJobMessage): string {
 }
 
 /**
- * Argumente für `claude` im Headless-Modus. Nur der Orca-MCP-Server ist geladen (`--strict-mcp-config`); seine Werkzeuge
- * sind ohne Rückfrage erlaubt, dazu je nach Modus die freigegebenen Befehle (`claudePermissionArgs`). Der Prompt steht
+ * Argumente für `claude` im Headless-Modus. Nur der Orca-MCP-Server (Datei `mcpConfigPath`) und der Browser (JSON-Zeichenkette)
+ * sind geladen (`--strict-mcp-config`); ihre Werkzeuge sind ohne Rückfrage erlaubt, dazu je nach Modus die freigegebenen Befehle (`claudePermissionArgs`). Der Prompt steht
  * nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als Option gelesen wird. Es gibt keinen Shell-String: jedes
  * Element ist ein eigenes Argument.
  */
@@ -197,6 +236,7 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string
     ...claudePermissionArgs(job.permissions),
     "--mcp-config",
     mcpConfigPath,
+    browserMcpConfigText(job.jobNumber),
     "--strict-mcp-config",
     "--allowedTools",
     ...claudeAllowedTools(job.permissions),

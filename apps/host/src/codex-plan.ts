@@ -1,5 +1,14 @@
 import type { AssignJobMessage } from "@orca/protocol";
-import { MCP_TOOL_TIMEOUT_MS, ORCA_MCP_ENTRY, ORCA_MCP_SERVER, PROJECT_ROOT, workingDirectory } from "./job-plan.js";
+import {
+  BROWSER_MCP_COMMAND,
+  BROWSER_MCP_SERVER,
+  browserMcpArgs,
+  MCP_TOOL_TIMEOUT_MS,
+  ORCA_MCP_ENTRY,
+  ORCA_MCP_SERVER,
+  PROJECT_ROOT,
+  workingDirectory,
+} from "./job-plan.js";
 
 // Argumente für `codex exec` (Codex CLI 0.174.0, geprüft mit `codex exec --help` und dem Probelauf in
 // `apps/host/test/codex-plan.test.ts`). Wie bei Claude gibt es keinen Shell-String: jedes Element ist ein Argument.
@@ -62,6 +71,23 @@ export function codexMcpOverrides(socketPath: string): string[] {
 }
 
 /**
+ * Überschreibungen (`-c`) für den eingebauten Browser (Playwright MCP, siehe `browserMcpArgs`). Wie beim Orca-Server sind
+ * seine Werkzeuge ohne Rückfrage freigegeben.
+ */
+export function codexBrowserOverrides(jobNumber: number): string[] {
+  const server = `mcp_servers.${BROWSER_MCP_SERVER}`;
+  const args = browserMcpArgs(jobNumber).map(tomlString).join(", ");
+  return [
+    "-c",
+    `${server}.command=${tomlString(BROWSER_MCP_COMMAND)}`,
+    "-c",
+    `${server}.args=[${args}]`,
+    "-c",
+    `${server}.default_tools_approval_mode="approve"`,
+  ];
+}
+
+/**
  * Argumente für `codex exec`. `--json` liefert die Ereignisse als JSONL, `--cd` setzt das Arbeitsverzeichnis, die
  * Freigaben sind nie interaktiv (`approval_policy="never"`). Der Prompt steht nach `--`.
  */
@@ -76,6 +102,7 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     "-c",
     `approval_policy=${tomlString("never")}`,
     ...codexMcpOverrides(socketPath),
+    ...codexBrowserOverrides(job.jobNumber),
     "--",
     prompt,
   ];

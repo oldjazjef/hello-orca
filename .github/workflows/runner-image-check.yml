@@ -1,0 +1,57 @@
+# Prüfung des Runner-Images: baut images/runner/Dockerfile (ohne Push) und prüft den eingebauten Browser. Im Container
+# läuft `playwright-mcp` mit denselben Argumenten wie beim Host (browserMcpArgs in apps/host/src/job-plan.ts) und unter
+# einer fremden uid wie bei `docker run --user` des Hosts. Verlangt wird ein Bild als Antwort auf browser_take_screenshot.
+name: Runner-Image-Check
+
+on:
+  pull_request:
+    paths:
+      - "images/runner/**"
+      - "apps/runner-mcp/**"
+      - "packages/protocol/**"
+      - ".github/workflows/runner-image-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Image bauen und Browser prüfen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Image bauen
+        run: docker build -f images/runner/Dockerfile -t orca-runner:check .
+
+      - name: Image-Grösse
+        run: docker image ls orca-runner:check --format '{{.Size}}'
+
+      - name: Browser per MCP steuern
+        run: |
+          set -eu
+          init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
+          ready='{"jsonrpc":"2.0","method":"notifications/initialized"}'
+          navigate='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_navigate","arguments":{"url":"data:text/html,<h1>Hallo Orca</h1>"}}}'
+          screenshot='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"browser_take_screenshot","arguments":{}}}'
+          {
+            printf '%s\n%s\n' "$init" "$ready"
+            sleep 3
+            printf '%s\n' "$navigate"
+            sleep 20
+            printf '%s\n' "$screenshot"
+            sleep 15
+          } | docker run --rm -i --user 12345:12345 --entrypoint playwright-mcp orca-runner:check \
+                --headless --isolated --no-sandbox --executable-path /usr/local/bin/orca-headless-shell \
+                --output-dir /tmp/job/.browser > responses.jsonl
+          cat responses.jsonl | cut -c1-400
+          node -e '
+            const lines = require("node:fs").readFileSync("responses.jsonl", "utf8").split("\n").filter((l) => l.trim() !== "");
+            const byId = new Map(lines.map((l) => JSON.parse(l)).map((m) => [m.id, m]));
+            const navigate = byId.get(2);
+            const shot = byId.get(3);
+            if (navigate?.result?.isError) throw new Error("browser_navigate meldet einen Fehler");
+            if (shot?.result?.isError || !shot?.result?.content?.some((c) => c.type === "image")) throw new Error("kein Screenshot");
+            console.log("Browser ok: Navigation und Screenshot");
+          '

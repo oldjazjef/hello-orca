@@ -20,6 +20,8 @@ FROM node:22-bookworm-slim
 ARG CLAUDE_CODE_VERSION=2.1.337
 # Version der Codex CLI (@openai/codex); bei Bedarf mit --build-arg CODEX_VERSION=<x.y.z> überschreiben.
 ARG CODEX_VERSION=0.174.0
+# Version von Playwright MCP (@playwright/mcp) für den eingebauten Browser; bringt seine eigene Playwright-Version mit.
+ARG PLAYWRIGHT_MCP_VERSION=0.0.86
 
 # GitHub CLI (gh) aus dem offiziellen GitHub-apt-Repository, signiert mit dessen Schlüssel. Die Version folgt dem
 # jeweils aktuellen Paket dieses Repositories; für eine feste Version `gh=<version>` in apt-get install schreiben.
@@ -33,6 +35,19 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends gh \
     && rm -rf /var/lib/apt/lists/* \
     && npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
+    && npm cache clean --force
+
+# Eingebauter Browser: Playwright MCP und dazu nur die Chromium Headless Shell (ohne vollen Chromium, kleiner) samt ihren
+# Systembibliotheken (`--with-deps`). Die Browser liegen unter /opt/orca/browsers, lesbar für jede uid. Die Headless Shell
+# bekommt eine feste Verknüpfung, damit der Host ihren Pfad unabhängig von Playwright-Revision und Architektur kennt.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/orca/browsers
+RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
+    && playwright-mcp install-browser --with-deps --only-shell --no-progress chromium \
+    && shell="$(find /opt/orca/browsers -type f -name chrome-headless-shell | head -n 1)" \
+    && test -n "$shell" \
+    && ln -s "$shell" /usr/local/bin/orca-headless-shell \
+    && chmod -R a+rX /opt/orca/browsers \
+    && rm -rf /var/lib/apt/lists/* \
     && npm cache clean --force
 
 # Nicht-root-Benutzer. Der Host startet den Container zusätzlich mit seiner eigenen uid:gid (docker run --user), damit die
