@@ -6,6 +6,9 @@ import type { BindMount } from "./docker.js";
 /** Ordner im Container, unter dem die Logins des Hosts read-only erscheinen; der Entrypoint kopiert sie nach `$HOME`. */
 export const HOST_LOGIN_DIR = "/orca/host-login";
 
+/** Ziel des gh-Logins unter `HOST_LOGIN_DIR`. */
+const GH_TARGET = "gh";
+
 interface LoginSource {
   /** Pfad relativ zum Home-Verzeichnis des Hosts. */
   readonly source: string;
@@ -27,12 +30,21 @@ export const LOGIN_SOURCES: readonly LoginSource[] = [
   { source: ".gitconfig", target: "gitconfig" },
   { source: ".git-credentials", target: "git-credentials" },
   { source: ".ssh", target: "ssh" },
-  { source: ".config/gh", target: "gh" },
+  { source: ".config/gh", target: GH_TARGET },
 ];
 
-export function loginMounts(home: string = homedir(), exists: (path: string) => boolean = existsSync): BindMount[] {
+/**
+ * Bind-Mounts der vorhandenen Logins. Der gh-Login liegt dort, wohin `GH_CONFIG_DIR` zeigt (wie bei `gh` selbst), sonst
+ * in `~/.config/gh`. Unter Windows setzt `orca-host.ps1` `GH_CONFIG_DIR` auf `%APPDATA%\GitHub CLI`, wie der Docker-Daemon
+ * es sieht: Ein Pfad unter `~/.config/gh` gibt es dort nicht, der Runner bekäme sonst einen leeren Ordner.
+ */
+export function loginMounts(
+  home: string = homedir(),
+  exists: (path: string) => boolean = existsSync,
+  ghConfigDir: string | undefined = process.env["GH_CONFIG_DIR"],
+): BindMount[] {
   return LOGIN_SOURCES.flatMap((entry) => {
-    const hostPath = join(home, entry.source);
+    const hostPath = entry.target === GH_TARGET && ghConfigDir !== undefined && ghConfigDir !== "" ? ghConfigDir : join(home, entry.source);
     return exists(hostPath) ? [{ hostPath, containerPath: `${HOST_LOGIN_DIR}/${entry.target}`, readOnly: true }] : [];
   });
 }

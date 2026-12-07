@@ -24,6 +24,13 @@ describe("CliDocker", () => {
     expect(await ok.docker.check()).toEqual({ ok: true, version: "29.1.0" });
   });
 
+  it("inspect: «gibt es nicht» ist undefined, andere Fehler werden geworfen", async () => {
+    const missing = runnerWith({ inspect: { stdout: "", stderr: "Error: No such object: orca-runner-x", exitCode: 1 } });
+    expect(await missing.docker.inspect("orca-runner-x")).toBeUndefined();
+    const down = runnerWith({ inspect: { stdout: "", stderr: "error during connect: Get \"http://%2F%2F.%2Fpipe%2Fdocker_engine\": EOF", exitCode: 1 } });
+    await expect(down.docker.inspect("orca-runner-x")).rejects.toThrow(/error during connect/);
+  });
+
   it("baut docker run mit read-only Mounts, Labels, init und Healthcheck", async () => {
     const { calls, docker } = runnerWith({});
     await docker.start({

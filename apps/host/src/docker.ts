@@ -45,6 +45,7 @@ export interface DockerAdapter {
   check(): Promise<DockerCheck>;
   imageExists(image: string): Promise<boolean>;
   start(spec: ContainerSpec): Promise<void>;
+  /** `undefined`, wenn es den Container nicht gibt; andere Fehler von Docker werden geworfen. */
   inspect(name: string): Promise<ContainerInfo | undefined>;
   /** Alle von `orca-host` angelegten Container (auch beendete). */
   listManaged(): Promise<readonly ContainerInfo[]>;
@@ -121,7 +122,12 @@ export class CliDocker implements DockerAdapter {
   async inspect(name: string): Promise<ContainerInfo | undefined> {
     const result = await this.run("docker", ["inspect", "--format", "{{json .}}", name]);
     if (result.exitCode !== 0) {
-      return undefined;
+      // Nur «gibt es nicht» heisst `undefined`; ein anderer Fehler (Docker-Engine träge oder kurz weg, z. B. Rancher
+      // Desktop unter Windows) darf einen laufenden Runner nicht als gestoppt erscheinen lassen.
+      if (isNoSuchObject(result.stderr)) {
+        return undefined;
+      }
+      throw new Error(result.stderr.trim() || `docker inspect endete mit Code ${String(result.exitCode)}`);
     }
     return parseInspect(result.stdout);
   }
@@ -169,4 +175,9 @@ export function parseInspect(stdout: string): ContainerInfo | undefined {
     health: parsed.data.State.Health?.Status ?? "none",
     exitCode: parsed.data.State.ExitCode,
   };
+}
+
+/** Meldung von `docker inspect` für einen Container, den es nicht gibt (Docker, Podman, nerdctl). */
+export function isNoSuchObject(stderr: string): boolean {
+  return /no such (object|container)|not found/i.test(stderr);
 }
