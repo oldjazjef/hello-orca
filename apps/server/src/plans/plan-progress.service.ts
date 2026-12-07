@@ -61,6 +61,35 @@ export function planTaskStates(tasks: readonly TaskFact[]): Map<string, TaskStat
   return memo;
 }
 
+/** Eine Teilaufgabe mit Ziel und Job für den Fortschrittstext. */
+export interface ProgressTask {
+  readonly key: string;
+  readonly target: string;
+  readonly number: number | null;
+  readonly jobStatus: JobStatus | null;
+}
+
+const RUNNING_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
+
+/**
+ * Kurzer Zwischenstand eines laufenden Plans: erledigte Teilaufgaben, laufende (Job Assigned/Running/Waiting) und
+ * wartende (Job in der Queue oder noch ohne Job). Reine Funktion, damit sie ohne Datenbank testbar ist.
+ */
+export function planProgressText(tasks: readonly ProgressTask[], states: ReadonlyMap<string, TaskState>): string {
+  const done = tasks.filter((task) => states.get(task.key) === "succeeded").length;
+  const running = tasks.filter((task) => task.jobStatus !== null && RUNNING_JOB_STATUSES.includes(task.jobStatus));
+  const waiting = tasks.filter((task) => states.get(task.key) === "pending" && !running.includes(task));
+  const parts = [`Fortschritt: ${String(done)} von ${String(tasks.length)} Teilaufgaben fertig.`];
+  if (running.length > 0) {
+    const list = running.map((task) => `${task.key} (@${task.target}${task.number === null ? "" : `, Job #${String(task.number)}`})`);
+    parts.push(`Läuft gerade: ${list.join(", ")}.`);
+  }
+  if (waiting.length > 0) {
+    parts.push(`Wartet: ${waiting.map((task) => task.key).join(", ")}.`);
+  }
+  return parts.join(" ");
+}
+
 /**
  * Fortschritt eines Plans (FR-KOOR-05): Endet ein Job eines Plans, wird geprüft, ob alle Teilaufgaben abgeschlossen oder
  * blockiert sind. Dann wird der Plan `done` (alles erfolgreich) bzw. `failed` und die Zusammenfassung steht im Thread des
@@ -97,6 +126,11 @@ export class PlanProgressService {
       .orderBy(asc(planTasks.position));
     const states = planTaskStates(rows.map((row) => ({ key: row.key, dependsOn: row.dependsOn, jobStatus: row.status ?? null })));
     if ([...states.values()].some((state) => state === "pending")) {
+      const coordinator = await this.coordinatorThread(plan.coordinatorJobId);
+      if (coordinator !== undefined) {
+        const body = planProgressText(rows.map((row) => ({ key: row.key, target: row.target, number: row.number, jobStatus: row.status ?? null })), states);
+        await this.chat.post({ projectId: plan.projectId, threadId: coordinator.threadRootMessageId, kind: "system", body });
+      }
       return;
     }
     const succeeded = [...states.values()].every((state) => state === "succeeded");

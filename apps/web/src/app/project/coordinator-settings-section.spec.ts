@@ -26,7 +26,7 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
   });
 
   function settingsBody(): Record<string, unknown> {
-    return { handle: "koordinator", planApprovalRequired: true, prompt: "Plane klein." };
+    return { handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "Plane klein." };
   }
 
   function flushLoad(role: "owner" | "admin" | "member"): void {
@@ -47,6 +47,13 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
       prompt.value = "Teile in kleine Aufgaben.";
       prompt.dispatchEvent(new Event("input"));
     }
+    const parallel = element.querySelector<HTMLInputElement>("[data-testid=max-parallel-input]");
+    expect(parallel?.value).toBe("3");
+    expect(element.textContent).toContain("So viele Jobs laufen in diesem Projekt gleichzeitig pro Runner.");
+    if (parallel !== null) {
+      parallel.value = "5";
+      parallel.dispatchEvent(new Event("input"));
+    }
     const approval = element.querySelector<HTMLInputElement>("[data-testid=plan-approval-input]");
     if (approval !== null) {
       approval.checked = false;
@@ -57,8 +64,8 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
     fixture.detectChanges();
 
     const request = http.expectOne({ method: "PUT", url: COORDINATOR_URL });
-    expect(request.request.body).toEqual({ planApprovalRequired: false, prompt: "Teile in kleine Aufgaben." });
-    request.flush({ handle: "koordinator", planApprovalRequired: false, prompt: "Teile in kleine Aufgaben." });
+    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben." });
+    request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben." });
     fixture.detectChanges();
   });
 
@@ -67,6 +74,21 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
     const element = hostElement(fixture);
     expect(element.querySelector("[data-testid=coordinator-form]")).toBeNull();
     expect(element.querySelector("[data-testid=coordinator-readonly]")?.textContent).toContain("erforderlich");
+    expect(element.querySelector("[data-testid=max-parallel-readonly]")?.textContent).toContain("3");
+  });
+
+  it("lehnt Werte ausserhalb von 1 bis 8 ohne Anfrage ab", () => {
+    flushLoad("owner");
+    const element = hostElement(fixture);
+    const parallel = element.querySelector<HTMLInputElement>("[data-testid=max-parallel-input]");
+    if (parallel !== null) {
+      parallel.value = "9";
+      parallel.dispatchEvent(new Event("input"));
+    }
+    fixture.detectChanges();
+    element.querySelector("[data-testid=coordinator-form]")?.dispatchEvent(new Event("submit"));
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=coordinator-form-error]")?.textContent).toContain("Höchstens 8");
   });
 
   it("meldet einen zu langen Prompt ohne Anfrage", () => {

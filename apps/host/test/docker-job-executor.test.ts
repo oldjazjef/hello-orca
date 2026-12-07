@@ -35,6 +35,9 @@ interface Scenario {
   readonly prStdout?: string;
   readonly prExit?: number;
   readonly failFetch?: boolean;
+  /** Branches, die es im Repository auf dem Remote nicht gibt (`rev-parse` schlägt fehl). */
+  readonly missingRemote?: readonly string[];
+  readonly mergeConflict?: boolean;
 }
 
 function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
@@ -47,6 +50,12 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
     }
     if (argv.includes("fetch") && scenario.failFetch === true) {
       return { exitCode: 128, stderr: "fatal: could not read from remote repository" };
+    }
+    if (argv.includes("rev-parse") && argv.includes("--verify")) {
+      return { exitCode: (scenario.missingRemote ?? []).some((branch) => argv.includes(`refs/remotes/origin/${branch}`)) ? 1 : 0 };
+    }
+    if (argv.includes("merge") && !argv.includes("--abort") && scenario.mergeConflict === true) {
+      return { exitCode: 1, stdout: "CONFLICT (content): Merge conflict in a.ts" };
     }
     if (argv.includes("status") && argv.includes("--porcelain")) {
       return { stdout: scenario.dirty === false ? "" : " M a.ts\n" };
@@ -423,6 +432,33 @@ describe("DockerJobExecutor: Berechtigungsmodi und CLI-Auswahl (Schritt 7a)", ()
     const { exec } = await runJob({}, { permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
     const launch = exec.calls.find((call) => call.argv.includes("claude"));
     expect(launch?.argv).toContain("Bash(pnpm test:*)");
+  });
+});
+
+describe("DockerJobExecutor: Branches der Vorgänger-Jobs", () => {
+  it("führt vorhandene Vorgänger-Branches nach dem Anlegen des Worktrees zusammen und überspringt fehlende", async () => {
+    const { exec, sent } = await runJob({ missingRemote: ["orca/job-8"] }, { baseBranches: ["orca/job-7", "orca/job-8"] });
+    const merges = exec.callsWith("merge").map((call) => call.argv);
+    expect(merges).toEqual([["git", "-C", "/work/job-142/app", "merge", "--no-edit", "origin/orca/job-7"]]);
+    const order = exec.calls.map((call) => call.argv.join(" "));
+    expect(order.findIndex((line) => line.includes("worktree add"))).toBeLessThan(order.findIndex((line) => line.includes(" merge ")));
+    expect(resultOf(sent).status).toBe("succeeded");
+    expect(outputTexts(sent).join("\n")).not.toContain("Konflikt");
+  });
+
+  it("bricht bei einem Konflikt das Merge ab und lässt den Job mit klarer Meldung fehlschlagen", async () => {
+    const { exec, sent } = await runJob({ mergeConflict: true }, { baseBranches: ["orca/job-7"] });
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("«orca/job-7»");
+    expect(result.error).toContain("«app»");
+    expect(exec.callsWith("merge").some((call) => call.argv.includes("--abort"))).toBe(true);
+    expect(exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
+  });
+
+  it("führt bei einem Konfliktjob auf bestehendem Branch nichts zusammen", async () => {
+    const { exec } = await runJob({}, { existingBranch: true, baseBranches: ["orca/job-7"] });
+    expect(exec.callsWith("merge")).toEqual([]);
   });
 });
 

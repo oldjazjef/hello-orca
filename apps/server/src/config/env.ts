@@ -36,7 +36,7 @@ const envSchema = z
     ORCA_HOST_HEARTBEAT_INTERVAL_MS: intervalMs(DEFAULT_HEARTBEAT_INTERVAL_MS),
     ORCA_HOST_OFFLINE_TIMEOUT_MS: intervalMs(DEFAULT_HOST_OFFLINE_TIMEOUT_MS),
     ORCA_HOST_SWEEP_INTERVAL_MS: intervalMs(5_000),
-    ORCA_RUNNER_MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(32).default(1),
+    ORCA_RUNNER_MAX_CONCURRENT_JOBS: z.coerce.number().int().min(1).max(32).default(8),
     /** Zeitlimit je Job in Millisekunden (FR-JOB-09); die Untergrenze entspricht dem Protokoll (`JobLimits`). */
     ORCA_JOB_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(24 * 60 * 60 * 1000).default(DEFAULT_JOB_LIMITS.timeoutMs),
     /** Rundenlimit je Job (FR-JOB-09). */

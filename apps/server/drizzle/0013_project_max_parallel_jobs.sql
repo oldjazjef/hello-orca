@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "max_parallel_jobs" integer DEFAULT 3 NOT NULL;

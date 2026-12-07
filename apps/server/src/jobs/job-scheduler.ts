@@ -5,13 +5,18 @@ import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { hosts, type JobRow, jobDependencies, jobs, runners, users } from "../db/schema.js";
+import { hosts, type JobRow, jobDependencies, jobs, projects, runners, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { hostHasCapability, policyAllows, reasonFor, type SchedulingRunner } from "./scheduling.js";
 
 /** Obergrenze für Jobs, die ein Durchlauf anfasst; Rest folgt beim nächsten Auslöser. */
 const PASS_LIMIT = 50;
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
+
+/** Kapazität eines Runners: Projekt-Einstellung, begrenzt durch die Obergrenze der Instanz (mindestens 1). */
+export function runnerCapacity(projectMaxParallelJobs: number | undefined, instanceMax: number): number {
+  return Math.max(1, Math.min(projectMaxParallelJobs ?? instanceMax, instanceMax));
+}
 
 /** Eine Zuweisung, die nach dem Commit an den Host geht. */
 export interface Assignment {
@@ -120,7 +125,8 @@ export class JobScheduler {
         load.set(row.runnerId, row.active);
       }
     }
-    const capacity = this.config.runnerMaxConcurrentJobs;
+    const [project] = await tx.select({ maxParallelJobs: projects.maxParallelJobs }).from(projects).where(eq(projects.id, projectId)).limit(1);
+    const capacity = runnerCapacity(project?.maxParallelJobs, this.config.runnerMaxConcurrentJobs);
 
     const assignments: Assignment[] = [];
     const notices: { job: JobRow; body: string }[] = [];

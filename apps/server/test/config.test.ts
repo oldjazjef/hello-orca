@@ -23,7 +23,7 @@ describe("parseConfig", () => {
       hostHeartbeatIntervalMs: 15_000,
       hostOfflineTimeoutMs: 45_000,
       hostSweepIntervalMs: 5_000,
-      runnerMaxConcurrentJobs: 1,
+      runnerMaxConcurrentJobs: 8,
       jobLimits: { timeoutMs: 3_600_000, maxTurns: 100 },
       jobWatchdogGraceMs: 60_000,
       jobWatchdogIntervalMs: 5_000,

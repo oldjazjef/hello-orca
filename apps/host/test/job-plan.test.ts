@@ -16,6 +16,9 @@ import {
   isGithubRemote,
   isSafeRef,
   launchArgv,
+  mergeAbortArgv,
+  mergeBaseBranchArgv,
+  remoteBranchExistsArgv,
   orcaNote,
   parsePullRequestUrl,
   prCreateArgv,
@@ -246,5 +249,24 @@ describe("Vergleichslink ohne PR (FR-MERGE-01)", () => {
   it("erkennt GitHub-Remotes", () => {
     expect(isGithubRemote({ alias: "a", url: "git@github.com:o/a.git", defaultBranch: "main" })).toBe(true);
     expect(isGithubRemote({ alias: "a", url: "https://gitlab.com/o/a.git", defaultBranch: "main" })).toBe(false);
+  });
+});
+
+describe("Branches der Vorgänger-Jobs", () => {
+  it("baut die Git-Argumente ohne Shell", () => {
+    expect(remoteBranchExistsArgv("/project/app", "orca/job-7")).toEqual(["git", "-C", "/project/app", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/orca/job-7"]);
+    expect(mergeBaseBranchArgv("/work/job-9/app", "orca/job-7")).toEqual(["git", "-C", "/work/job-9/app", "merge", "--no-edit", "origin/orca/job-7"]);
+    expect(mergeAbortArgv("/work/job-9/app")).toEqual(["git", "-C", "/work/job-9/app", "merge", "--abort"]);
+  });
+
+  it("nennt die Vorgänger-Branches im Hinweis, aber nur wenn es welche gibt", () => {
+    expect(orcaNote(assignment({ baseBranches: ["orca/job-7", "orca/job-8"] }))).toContain("Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs (Branches: orca/job-7, orca/job-8).");
+    expect(orcaNote(assignment({ baseBranches: [] }))).not.toContain("Vorgänger-Jobs");
+    expect(orcaNote(assignment())).not.toContain("Vorgänger-Jobs");
+  });
+
+  it("weist unsichere Basis-Branches ab", () => {
+    expect(validateJob(assignment({ baseBranches: ["--upload-pack=x"] }))).toContain("Basis-Branch");
+    expect(validateJob(assignment({ baseBranches: ["orca/job-7"] }))).toBeUndefined();
   });
 });

@@ -54,6 +54,10 @@ export function validateJob(job: AssignJobMessage): string | undefined {
   if (unsafe !== undefined) {
     return `Ungültiger Standard-Branch für «${unsafe.alias}».`;
   }
+  const unsafeBase = job.baseBranches?.find((base) => !isSafeRef(base));
+  if (unsafeBase !== undefined) {
+    return `Ungültiger Basis-Branch «${unsafeBase}».`;
+  }
   return undefined;
 }
 
@@ -201,6 +205,9 @@ export function orcaNote(job: AssignJobMessage): string {
       lines.push(`  - ${repository.alias}/`);
     }
   }
+  if (job.baseBranches !== undefined && job.baseBranches.length > 0) {
+    lines.push(`- Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs (Branches: ${job.baseBranches.join(", ")}).`);
+  }
   lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("post_image")} zeigt ein Bild (PNG, JPEG, GIF oder WebP, höchstens 4 MB) aus einer Datei, z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
   lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
   lines.push(`- Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts, unabhängig vom Repository (z. B. Entwürfe, Bilder, Notizen, Zwischenergebnisse für andere Teams). ${mcpToolName("write_file")} legt eine Datei aus dem Container unter einem Pfad ab (ersetzt eine bestehende), ${mcpToolName("list_files")} zeigt den Inhalt, ${mcpToolName("read_file")} holt eine Datei in den Container. Lege dort nur ab, was andere sehen sollen; Code gehört ins Repository.`);
@@ -285,6 +292,20 @@ export function fetchArgv(repo: string): string[] {
 /** Worktree auf einem frischen Branch (`-B` setzt einen gleichnamigen, verwaisten Branch zurück) ab `origin/<default>`. */
 export function worktreeAddArgv(repo: string, branch: string, path: string, defaultBranch: string): string[] {
   return ["git", "-C", repo, "worktree", "add", "-B", branch, path, `origin/${defaultBranch}`];
+}
+
+/** Prüft, ob `origin/<branch>` im Repository existiert (Exit-Code 0); nach dem Fetch, ohne Ausgabe. */
+export function remoteBranchExistsArgv(repo: string, branch: string): string[] {
+  return ["git", "-C", repo, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`];
+}
+
+/** Führt den Branch eines Vorgänger-Jobs (`origin/<branch>`) in den Worktree ein; die Commit-Identität kommt wie bei `commitArgv` aus der Git-Konfiguration im Container. */
+export function mergeBaseBranchArgv(worktree: string, branch: string): string[] {
+  return ["git", "-C", worktree, "merge", "--no-edit", `origin/${branch}`];
+}
+
+export function mergeAbortArgv(worktree: string): string[] {
+  return ["git", "-C", worktree, "merge", "--abort"];
 }
 
 export function worktreeRemoveArgv(repo: string, path: string): string[] {

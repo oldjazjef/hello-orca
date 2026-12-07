@@ -66,6 +66,8 @@ export type EditPlanRequest = z.infer<typeof EditPlanRequest>;
 /** Einstellungen des Koordinators pro Projekt (FR-KOOR-01/03): Freigabepflicht und der bearbeitbare Prompt. */
 export const CoordinatorSettings = z.object({
   planApprovalRequired: z.boolean(),
+  /** Wie viele Jobs des Projekts pro Runner gleichzeitig laufen dürfen. */
+  maxParallelJobs: z.number().int().min(1).max(8),
   /** Prompt des Koordinator-Agents (Rolle); die Teams des Projekts kommen automatisch dazu. */
   prompt: z.string().max(30_000),
   /** Handle des Koordinators, z. B. `koordinator`. */
@@ -75,6 +77,7 @@ export type CoordinatorSettings = z.infer<typeof CoordinatorSettings>;
 
 export const UpdateCoordinatorSettingsRequest = z.object({
   planApprovalRequired: z.boolean(),
+  maxParallelJobs: z.number().int({ error: "Ganze Zahl erforderlich." }).min(1, { error: "Mindestens 1 Job." }).max(8, { error: "Höchstens 8 Jobs." }),
   prompt: z.string().trim().max(30_000, { error: "Höchstens 30000 Zeichen erlaubt." }),
 });
 export type UpdateCoordinatorSettingsRequest = z.infer<typeof UpdateCoordinatorSettingsRequest>;

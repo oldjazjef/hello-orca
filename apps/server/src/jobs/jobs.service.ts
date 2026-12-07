@@ -530,9 +530,18 @@ export class JobsService {
       return undefined;
     }
     const repositories = await this.repositoriesFor(row.job.projectId, row.job.repositoryAliases);
+    // Branches erfolgreicher Vorgänger: Der Host führt sie in den Branch dieses Jobs zusammen.
+    const predecessors = await this.db
+      .select({ branch: jobs.branch })
+      .from(jobDependencies)
+      .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
+      .where(and(eq(jobDependencies.jobId, row.job.id), eq(jobs.status, "succeeded")))
+      .orderBy(asc(jobs.number));
+    const baseBranches = predecessors.map((predecessor) => predecessor.branch);
     return {
       type: "assignJob",
       ...(row.job.existingBranch ? { existingBranch: true } : {}),
+      ...(baseBranches.length > 0 ? { baseBranches } : {}),
       jobId: row.job.id,
       jobNumber: row.job.number,
       projectId: row.job.projectId,
