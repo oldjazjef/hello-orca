@@ -12,6 +12,12 @@ const defaultWebDistDir = resolve(serverRoot, "../web/dist/web/browser");
 /** Intervall in Millisekunden; die Untergrenze erlaubt schnelle Tests, die Vorgaben stehen in `@orca/protocol`. */
 const intervalMs = (fallback: number) => z.coerce.number().int().min(50).default(fallback);
 
+/** `ORCA_PUBLIC_URL` mit Schema: ein angegebenes Schema bleibt, sonst `http://` bei `ORCA_TLS_MODE=off` und `https://` sonst. */
+export function defaultBaseUrl(publicUrl: string, tlsMode: "auto" | "internal" | "off"): string {
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(publicUrl) ? publicUrl : `${tlsMode === "off" ? "http" : "https"}://${publicUrl}`;
+  return withScheme.replace(/\/+$/, "");
+}
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
@@ -40,6 +46,8 @@ const envSchema = z
     databaseUrl: env.DATABASE_URL,
     publicUrl: env.ORCA_PUBLIC_URL,
     tlsMode: env.ORCA_TLS_MODE,
+    /** Adresse für Links (Einladung, Host-Beitritt), solange im Setup keine eigene hinterlegt ist. */
+    defaultBaseUrl: defaultBaseUrl(env.ORCA_PUBLIC_URL, env.ORCA_TLS_MODE),
     adminEmail: env.ORCA_ADMIN_EMAIL,
     webDistDir: resolve(env.WEB_DIST_DIR),
     loginRateLimit: env.ORCA_LOGIN_RATE_LIMIT,

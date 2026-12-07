@@ -36,6 +36,10 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    # Nur die beiden Werte, die das Caddyfile braucht (Site-Adresse, TLS-Modus); keine Datenbank-Zugangsdaten.
+    environment:
+      ORCA_PUBLIC_URL: ${ORCA_PUBLIC_URL:-localhost}
+      ORCA_TLS_MODE: ${ORCA_TLS_MODE:-auto}
     ports:
       - "80:80"
       - "443:443"

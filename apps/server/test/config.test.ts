@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ConfigError, parseConfig } from "../src/config/env.js";
+import { ConfigError, defaultBaseUrl, parseConfig } from "../src/config/env.js";
 
 const validEnv = { DATABASE_URL: "postgres://orca:secret@localhost:5432/orca" };
 
@@ -14,6 +14,7 @@ describe("parseConfig", () => {
       databaseUrl: validEnv.DATABASE_URL,
       publicUrl: "localhost",
       tlsMode: "auto",
+      defaultBaseUrl: "https://localhost",
       adminEmail: undefined,
       loginRateLimit: 10,
       hostHeartbeatIntervalMs: 15_000,
@@ -72,5 +73,14 @@ describe("parseConfig", () => {
 
   it("lehnt eine DATABASE_URL mit falschem Protokoll ab", () => {
     expect(() => parseConfig({ DATABASE_URL: "mysql://localhost/db" })).toThrow(/DATABASE_URL/);
+  });
+});
+
+describe("defaultBaseUrl", () => {
+  it("wählt das Schema nach dem TLS-Modus und lässt ein angegebenes Schema stehen", () => {
+    expect(defaultBaseUrl("orca.example.com", "auto")).toBe("https://orca.example.com");
+    expect(defaultBaseUrl("orca.example.com", "internal")).toBe("https://orca.example.com");
+    expect(defaultBaseUrl("localhost", "off")).toBe("http://localhost");
+    expect(defaultBaseUrl("http://orca.lan:8080/", "auto")).toBe("http://orca.lan:8080");
   });
 });
