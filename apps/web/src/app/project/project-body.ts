@@ -7,17 +7,18 @@ import { ChatStore } from "../chat/chat-store";
 import { ProjectChat } from "../chat/project-chat";
 import { ThreadPanel } from "../chat/thread-panel";
 import { JobsList } from "./jobs-list";
+import { ProjectFilesSection } from "./project-files-section";
 import type { ProjectLocation } from "./project-location";
 import { ProjectSettings } from "./project-settings";
 
 /**
- * Inhalt der Projektseite unter der Kopfleiste: Chat, Jobs oder Einstellungen, dazu rechts der geöffnete Auftrag als
+ * Inhalt der Projektseite unter der Kopfleiste: Chat, Jobs, Ablage oder Einstellungen, dazu rechts der geöffnete Auftrag als
  * Seitenbereich (auf schmalen Bildschirmen als Vollbild). Hier lebt der Chat-Zustand, damit Chat, Jobliste und
  * Seitenbereich ihn teilen. Der geöffnete Auftrag steht in der URL (`?job=<Job-ID>`), damit Neuladen ihn behält.
  */
 @Component({
   selector: "orca-project-body",
-  imports: [ProjectChat, JobsList, ProjectSettings, ThreadPanel],
+  imports: [ProjectChat, JobsList, ProjectFilesSection, ProjectSettings, ThreadPanel],
   providers: [ChatStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -29,6 +30,12 @@ import { ProjectSettings } from "./project-settings";
       @if (location().tab === "jobs") {
         <section id="panel-jobs" class="panel scroll" role="tabpanel" aria-labelledby="tab-jobs">
           <orca-jobs-list />
+        </section>
+      }
+
+      @if (location().tab === "files") {
+        <section id="panel-files" class="panel scroll" role="tabpanel" aria-labelledby="tab-files">
+          <orca-project-files [workspaceId]="workspaceId()" [projectId]="project().id" />
         </section>
       }
 

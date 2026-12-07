@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { connect, type Socket } from "node:net";
-import { type AgentOutcome, AgentSocketResponse, type AgentSocketRequest, type AgentToolCall, parseWireMessage } from "@orca/protocol";
+import { type AgentSocketCall, type AgentSocketOutcome, AgentSocketResponse, type AgentSocketRequest, parseWireMessage } from "@orca/protocol";
 
 /** Meldung, wenn der Socket des Hosts nicht erreichbar ist (der Host läuft nicht oder der Job ist beendet). */
 export const HOST_UNREACHABLE = "Der Orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.";
@@ -9,7 +9,7 @@ export const CONNECTION_LOST = "Die Verbindung zum Orca-Host wurde unterbrochen,
 
 /** Was der MCP-Server braucht: einen Werkzeugaufruf ausführen und das Ergebnis erhalten. Tests setzen eine Fälschung ein. */
 export interface AgentCaller {
-  call(call: AgentToolCall): Promise<AgentOutcome>;
+  call(call: AgentSocketCall): Promise<AgentSocketOutcome>;
 }
 
 /**
@@ -24,11 +24,11 @@ export class AgentSocketClient implements AgentCaller {
   private socket: Socket | undefined;
   private connecting: Promise<Socket> | undefined;
   private buffer = "";
-  private readonly pending = new Map<string, (outcome: AgentOutcome) => void>();
+  private readonly pending = new Map<string, (outcome: AgentSocketOutcome) => void>();
 
   constructor(private readonly socketPath: string) {}
 
-  async call(call: AgentToolCall): Promise<AgentOutcome> {
+  async call(call: AgentSocketCall): Promise<AgentSocketOutcome> {
     let socket: Socket;
     try {
       socket = await this.connection();
@@ -37,7 +37,7 @@ export class AgentSocketClient implements AgentCaller {
     }
     const requestId = randomUUID();
     const request: AgentSocketRequest = { requestId, call };
-    return new Promise<AgentOutcome>((resolve) => {
+    return new Promise<AgentSocketOutcome>((resolve) => {
       this.pending.set(requestId, resolve);
       socket.write(`${JSON.stringify(request)}\n`, (error) => {
         if (error !== undefined && error !== null) {

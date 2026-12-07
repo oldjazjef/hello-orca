@@ -36,6 +36,9 @@ COPY --from=build --chown=node:node /out/ ./
 # Angular-Build, wird vom Server ausgeliefert (siehe WEB_DIST_DIR).
 COPY --from=build --chown=node:node /repo/apps/web/dist/web/browser/ ./web/
 ENV WEB_DIST_DIR=/app/web
+# Dateien des Servers (Ablage der Projekte); das Volume orca-data wird hier gemountet und übernimmt den Besitzer.
+RUN mkdir -p /data && chown node:node /data
+ENV ORCA_DATA_DIR=/data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \

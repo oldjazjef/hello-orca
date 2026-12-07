@@ -9,6 +9,7 @@ import {
   PROJECT_ROOT,
   workingDirectory,
 } from "./job-plan.js";
+import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
 // Argumente für `codex exec` (Codex CLI 0.174.0, geprüft mit `codex exec --help` und dem Probelauf in
 // `apps/host/test/codex-plan.test.ts`). Wie bei Claude gibt es keinen Shell-String: jedes Element ist ein Argument.
@@ -50,7 +51,7 @@ function tomlString(value: string): string {
 
 /**
  * Überschreibungen (`-c`), mit denen Codex den Orca-MCP-Server startet: derselbe Server wie bei Claude, mit dem Socket des
- * Jobs in `ORCA_MCP_SOCKET`. `tool_timeout_sec` gibt einer Frage an einen Menschen dieselbe Zeit wie bei Claude.
+ * Jobs in `ORCA_MCP_SOCKET` und dem Bereitstellungsordner der Ablage in `ORCA_MCP_FILES_DIR`. `tool_timeout_sec` gibt einer Frage an einen Menschen dieselbe Zeit wie bei Claude.
  * `default_tools_approval_mode="approve"` gibt die Orca-Werkzeuge frei: Mit `approval_policy="never"` lehnt Codex sonst
  * jeden Aufruf ab, weil er eine Freigabe bräuchte (geprüft mit Codex CLI 0.174.0; Werte auto, prompt, writes, approve).
  */
@@ -62,7 +63,7 @@ export function codexMcpOverrides(socketPath: string): string[] {
     "-c",
     `${server}.args=[${tomlString(ORCA_MCP_ENTRY)}]`,
     "-c",
-    `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)}}`,
+    `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)},ORCA_MCP_FILES_DIR=${tomlString(CONTAINER_FILES_DIR)}}`,
     "-c",
     `${server}.tool_timeout_sec=${String(Math.ceil(MCP_TOOL_TIMEOUT_MS / 1000))}`,
     "-c",

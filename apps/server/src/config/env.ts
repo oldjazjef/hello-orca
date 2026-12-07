@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS, DEFAULT_JOB_LIMITS } from "@orca/protocol";
+import { DEFAULT_FILE_MAX_BYTES, DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS, DEFAULT_JOB_LIMITS, DEFAULT_PROJECT_FILES_MAX_BYTES } from "@orca/protocol";
 import { z } from "zod";
 
 /** Paketwurzel des Servers (`apps/server`, im Docker-Image `/app`), unabhängig von `src/` oder `dist/`. */
@@ -8,6 +8,9 @@ const serverRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Lokaler Standard: Ausgabe des Angular-Builds von `apps/web`. */
 const defaultWebDistDir = resolve(serverRoot, "../web/dist/web/browser");
+
+/** Lokaler Standard für Dateien des Servers (im Docker-Image `/data`, das Volume orca-data). */
+const defaultDataDir = resolve(serverRoot, "data");
 
 /** Intervall in Millisekunden; die Untergrenze erlaubt schnelle Tests, die Vorgaben stehen in `@orca/protocol`. */
 const intervalMs = (fallback: number) => z.coerce.number().int().min(50).default(fallback);
@@ -41,6 +44,12 @@ const envSchema = z
     /** Nachfrist nach dem Zeitlimit, bevor der Server einen Job ohne Ergebnis als fehlgeschlagen markiert. */
     ORCA_JOB_WATCHDOG_GRACE_MS: z.coerce.number().int().min(0).default(60_000),
     ORCA_JOB_WATCHDOG_INTERVAL_MS: intervalMs(5_000),
+    /** Ordner für Dateien des Servers (Ablage der Projekte unter `files/`). */
+    ORCA_DATA_DIR: z.string().min(1).default(defaultDataDir),
+    /** Grösste Datei in der Ablage eines Projekts, in Byte. */
+    ORCA_FILE_MAX_BYTES: z.coerce.number().int().min(1).max(2 ** 40).default(DEFAULT_FILE_MAX_BYTES),
+    /** Obergrenze aller Dateien der Ablage eines Projekts, in Byte. */
+    ORCA_PROJECT_FILES_MAX_BYTES: z.coerce.number().int().min(1).max(2 ** 50).default(DEFAULT_PROJECT_FILES_MAX_BYTES),
   })
   .transform((env) => ({
     nodeEnv: env.NODE_ENV,
@@ -63,6 +72,9 @@ const envSchema = z
     jobLimits: { timeoutMs: env.ORCA_JOB_TIMEOUT_MS, maxTurns: env.ORCA_JOB_MAX_TURNS },
     jobWatchdogGraceMs: env.ORCA_JOB_WATCHDOG_GRACE_MS,
     jobWatchdogIntervalMs: env.ORCA_JOB_WATCHDOG_INTERVAL_MS,
+    dataDir: resolve(env.ORCA_DATA_DIR),
+    /** Grenzen der Ablage (FR-Ablage). */
+    files: { fileMaxBytes: env.ORCA_FILE_MAX_BYTES, projectMaxBytes: env.ORCA_PROJECT_FILES_MAX_BYTES },
   }));
 
 /** Validierte, unveränderliche Konfiguration der Instanz. */

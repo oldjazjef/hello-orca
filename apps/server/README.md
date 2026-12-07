@@ -37,6 +37,9 @@ Die Variablen werden einmalig beim Start mit Zod validiert (`src/config/env.ts`)
 | `ORCA_JOB_MAX_TURNS` | nein | `100` | Rundenlimit je Job, wird im `assignJob` an den Host gesendet (1 bis 1000) |
 | `ORCA_JOB_WATCHDOG_GRACE_MS` | nein | `60000` | Nachfrist nach dem Zeitlimit, bevor ein Job ohne Ergebnis als fehlgeschlagen gilt (mindestens 0) |
 | `ORCA_JOB_WATCHDOG_INTERVAL_MS` | nein | `5000` | Intervall der Zeitlimit-Prüfung (mindestens 50) |
+| `ORCA_DATA_DIR` | nein | `apps/server/data` (Image: `/data`, Volume `orca-data`) | Ordner für Dateien des Servers; die Ablage liegt unter `files/<Projekt>/` |
+| `ORCA_FILE_MAX_BYTES` | nein | `26214400` (25 MiB) | grösste Datei in der Ablage eines Projekts |
+| `ORCA_PROJECT_FILES_MAX_BYTES` | nein | `2147483648` (2 GiB) | Obergrenze aller Dateien der Ablage eines Projekts |
 
 ## Skripte
 
@@ -215,3 +218,18 @@ Die Migration `0008_change_sets.sql` legt `change_sets` an, ergänzt `job_reposi
 ### CSRF-Schutz
 
 Das Session-Cookie hat `SameSite=Lax`: Browser senden es bei Cross-Site-`POST`/`PUT`/`PATCH`/`DELETE` nicht mit. Zusätzlich verlangt der globale `JsonOnlyGuard` für alle verändernden Methoden `Content-Type: application/json` (sonst `415`). Cross-Site-Formulare können diesen Typ nicht senden, und ein Cross-Origin-`fetch` mit diesem Typ löst einen CORS-Preflight aus, den der Server nie freigibt. `GET` ändert nie Daten. Voraussetzung: kein CORS einschalten und keine Endpunkte ergänzen, die andere Body-Formate akzeptieren (z. B. Formulare oder Datei-Uploads ohne eigenen Schutz).
+
+## Ablage (gemeinsame Dateien eines Projekts)
+
+Jedes Projekt hat eine Ablage: einen Dateispeicher, in den alle Runner des Projekts Dateien legen und aus dem sie Dateien anderer Agents lesen (Werkzeuge `list_files`, `read_file`, `write_file`, siehe `apps/runner-mcp`). Menschen sehen sie im Reiter «Ablage» der Projektseite. Metadaten stehen in `project_files` (ein Pfad je Projekt ist eindeutig, Schreiben ersetzt), die Bytes unter `<ORCA_DATA_DIR>/files/<projectId>/<storageKey>`.
+
+| Endpunkt | Wer | Zweck |
+|---|---|---|
+| `GET /api/workspaces/:ws/projects/:p/files?prefix=` | Mitglieder | Liste, belegter Platz, Grenzen |
+| `PUT /api/workspaces/:ws/projects/:p/files/content?path=` | Mitglieder | Upload; Body = Bytes, `Content-Type: application/octet-stream` und Header `x-orca-upload` (CSRF-Schutz statt «nur JSON») |
+| `GET /api/workspaces/:ws/projects/:p/files/:id/content` | Mitglieder | Download; nur Bilder und PDF inline, alles andere als Anhang, immer `nosniff` und Sandbox-CSP |
+| `DELETE /api/workspaces/:ws/projects/:p/files/:id` | Mitglieder | Löschen |
+| `GET/PUT /api/host/jobs/:jobId/files[/content]` | Host (`x-orca-host-id` + `Authorization: Bearer <Host-Token>`) | Werkzeuge der Agents; nur für laufende Jobs auf einem Runner dieses Hosts |
+
+`FilesService` ist exportiert, damit andere Module (z. B. Anhänge im Chat) Dateien der Ablage nutzen können.
+

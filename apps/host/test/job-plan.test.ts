@@ -94,6 +94,9 @@ describe("Claude-Aufruf", () => {
       "mcp__orca__read_messages",
       "mcp__orca__request_job",
       "mcp__orca__propose_plan",
+      "mcp__orca__list_files",
+      "mcp__orca__read_file",
+      "mcp__orca__write_file",
       "mcp__browser",
       "--",
       buildPrompt(assignment()),
@@ -109,6 +112,9 @@ describe("Claude-Aufruf", () => {
       "mcp__orca__read_messages",
       "mcp__orca__request_job",
       "mcp__orca__propose_plan",
+      "mcp__orca__list_files",
+      "mcp__orca__read_file",
+      "mcp__orca__write_file",
       "mcp__browser",
     ]);
     expect(argv).toContain("--strict-mcp-config");
@@ -117,7 +123,7 @@ describe("Claude-Aufruf", () => {
   it("schreibt eine MCP-Konfiguration mit dem Runner-MCP-Server und dem Socket des Jobs", () => {
     const config: unknown = JSON.parse(mcpConfigText("/orca/jobs/abc/agent.sock"));
     expect(config).toEqual({
-      mcpServers: { orca: { command: "node", args: ["/opt/orca/runner-mcp/dist/index.js"], env: { ORCA_MCP_SOCKET: "/orca/jobs/abc/agent.sock" } } },
+      mcpServers: { orca: { command: "node", args: ["/opt/orca/runner-mcp/dist/index.js"], env: { ORCA_MCP_SOCKET: "/orca/jobs/abc/agent.sock", ORCA_MCP_FILES_DIR: "/orca/files" } } },
     });
   });
 

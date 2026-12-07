@@ -85,6 +85,13 @@
       "when": 1796661251201,
       "tag": "0011_message_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796662326290,
+      "tag": "0012_project_files",
+      "breakpoints": true
     }
   ]
 }

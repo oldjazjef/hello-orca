@@ -138,7 +138,7 @@ describe("AgentRelay", () => {
       expect(existsSync(join(dir, AGENT_SOCKET_NAME))).toBe(true);
       const mcp: unknown = JSON.parse(readFileSync(join(dir, MCP_CONFIG_NAME), "utf8"));
       expect(mcp).toEqual({
-        mcpServers: { orca: { command: "node", args: ["/opt/orca/runner-mcp/dist/index.js"], env: { ORCA_MCP_SOCKET: `${CONTAINER_JOBS_DIR}/${token}/${AGENT_SOCKET_NAME}` } } },
+        mcpServers: { orca: { command: "node", args: ["/opt/orca/runner-mcp/dist/index.js"], env: { ORCA_MCP_SOCKET: `${CONTAINER_JOBS_DIR}/${token}/${AGENT_SOCKET_NAME}`, ORCA_MCP_FILES_DIR: "/orca/files" } } },
       });
 
       await relay.close(JOB_ID);
@@ -153,10 +153,48 @@ describe("AgentRelay", () => {
       await expect(relay.close(JOB_ID)).resolves.toBeUndefined();
     });
 
-    it("liefert den Mount des Runners und legt dessen Ordner an", () => {
-      const mount = relay.mountFor(RUNNER);
-      expect(mount).toEqual({ hostPath: join(runsDir, RUNNER), containerPath: CONTAINER_JOBS_DIR, readOnly: false });
-      expect(existsSync(mount.hostPath)).toBe(true);
+    it("liefert die Mounts des Runners (Job-Ordner und Ablage) und legt die Ordner an", () => {
+      const mounts = relay.mountsFor(RUNNER);
+      expect(mounts).toEqual([
+        { hostPath: join(runsDir, RUNNER), containerPath: CONTAINER_JOBS_DIR, readOnly: false },
+        { hostPath: join(runsDir, `${RUNNER}.files`), containerPath: "/orca/files", readOnly: false },
+      ]);
+      for (const mount of mounts) {
+        expect(existsSync(mount.hostPath)).toBe(true);
+      }
+    });
+  });
+
+  describe("Ablage", () => {
+    it("führt Werkzeuge der Ablage selbst aus und schickt sie nicht an den Server", async () => {
+      const calls: { jobId: string; stagingDir: string; tool: string }[] = [];
+      relay = new AgentRelay({
+        runsDir,
+        logger: silentLogger(),
+        files: {
+          handle: (jobId, stagingDir, call) => {
+            calls.push({ jobId, stagingDir, tool: call.tool });
+            return Promise.resolve({ ok: true, result: { tool: "list_files", files: [] } });
+          },
+        },
+      });
+      relay.attach((message) => {
+        sent.push(message);
+      });
+      const { client } = await connectJob(JOB_ID);
+      client.send({ requestId: REQUEST, call: { tool: "list_files", input: {} } });
+      const response = await client.nextResponse();
+      expect(response).toEqual({ requestId: REQUEST, outcome: { ok: true, result: { tool: "list_files", files: [] } } });
+      expect(calls).toEqual([{ jobId: JOB_ID, stagingDir: join(runsDir, `${RUNNER}.files`), tool: "list_files" }]);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("meldet einen Fehler, wenn der Host keine Ablage hat", async () => {
+      const { client } = await connectJob(JOB_ID);
+      client.send({ requestId: REQUEST, call: { tool: "read_file", input: { path: "a.txt" } } });
+      const response = await client.nextResponse();
+      expect(response?.outcome).toEqual({ ok: false, error: "Die Ablage ist auf diesem Host nicht verfügbar." });
+      expect(sent).toHaveLength(0);
     });
   });
 

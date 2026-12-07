@@ -1,7 +1,7 @@
 import type { TabItem } from "../ui/tab-bar";
 
 /** Die Reiter der Projektseite; `id` steht in der URL als `?tab=…`. */
-export type ProjectTab = "chat" | "jobs" | "settings";
+export type ProjectTab = "chat" | "jobs" | "files" | "settings";
 
 interface ProjectTabItem extends TabItem {
   readonly id: ProjectTab;
@@ -10,6 +10,7 @@ interface ProjectTabItem extends TabItem {
 export const PROJECT_TABS: readonly ProjectTabItem[] = [
   { id: "chat", label: "Chat" },
   { id: "jobs", label: "Jobs" },
+  { id: "files", label: "Ablage" },
   { id: "settings", label: "Einstellungen" },
 ];
 
@@ -51,6 +52,8 @@ export function resolveLocation(tab: string | null, section: string | null, canA
   switch (tab) {
     case "jobs":
       return { tab: "jobs", section: DEFAULT_SECTION };
+    case "files":
+      return { tab: "files", section: DEFAULT_SECTION };
     case "teams":
     case "runner":
     case "repositories":

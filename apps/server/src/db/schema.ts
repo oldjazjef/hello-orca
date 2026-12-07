@@ -728,3 +728,35 @@ export const planTasks = pgTable(
 );
 
 export type PlanTaskRow = typeof planTasks.$inferSelect;
+
+/**
+ * Ablage eines Projekts: gemeinsame Dateien der Runner und Menschen. Die Bytes liegen auf dem Datenträger des Servers
+ * (`<ORCA_DATA_DIR>/files/<project_id>/<storage_key>`); ein Überschreiben legt einen neuen `storage_key` an und entfernt
+ * den alten erst nach dem Commit. Je Projekt ist ein Pfad eindeutig.
+ */
+export const projectFiles = pgTable(
+  "project_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    storageKey: uuid("storage_key").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    sha256: text("sha256").notNull(),
+    /** Zuletzt geschrieben von einem Menschen … */
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** … oder von einem Agent in einem Job (Nummer bleibt, auch wenn der Job gelöscht wird). */
+    updatedByJobId: uuid("updated_by_job_id").references(() => jobs.id, { onDelete: "set null" }),
+    updatedByJobNumber: integer("updated_by_job_number"),
+    /** Anzeigename zum Zeitpunkt des Schreibens (Mensch oder Agent). */
+    updatedByName: text("updated_by_name").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("project_files_project_path_unique").on(table.projectId, table.path)],
+);
+
+export type ProjectFileRow = typeof projectFiles.$inferSelect;

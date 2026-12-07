@@ -121,6 +121,8 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       request.flush({ entries: [], nextAfterSeq: null });
     } else if (url === `${PROJECT_URL}/mention-candidates`) {
       request.flush({ candidates: [] });
+    } else if (url === `${PROJECT_URL}/files`) {
+      request.flush({ files: [], usedBytes: 0, quotaBytes: 1024, fileMaxBytes: 1024 });
     } else if (url === `${PROJECT_URL}/runners`) {
       request.flush({ runners: [] });
     } else if (url === `/api/workspaces/${WORKSPACE_ID}/hosts`) {
@@ -155,12 +157,12 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
   }
 
   describe("Kopfleiste und Reiter", () => {
-    it("zeigt «# Name», die Beschreibung und die Reiter Chat, Jobs und Einstellungen", async () => {
+    it("zeigt «# Name», die Beschreibung und die Reiter Chat, Jobs, Ablage und Einstellungen", async () => {
       await open();
       expect(element("[data-testid=project-name]")?.textContent).toContain("# Spiel");
       expect(element("orca-project-header")?.textContent).toContain("Browser-Spiel");
       const labels = Array.from(element("[role=tablist]")?.querySelectorAll("[role=tab]") ?? []).map((item) => item.textContent.trim());
-      expect(labels).toEqual(["Chat", "Jobs", "Einstellungen"]);
+      expect(labels).toEqual(["Chat", "Jobs", "Ablage", "Einstellungen"]);
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
       expect(element("#panel-chat")?.hidden).toBe(false);
       expect(element("#panel-jobs")).toBeNull();
@@ -224,6 +226,12 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
       expect(element(`[data-testid=settings-nav-${section}]`)?.getAttribute("aria-current")).toBe("page");
       expect(element(`[data-testid=settings-section-${section}]`)).not.toBeNull();
+    });
+
+    it("öffnet die Ablage mit ?tab=files", async () => {
+      await open("?tab=files");
+      expect(tab("files")?.getAttribute("aria-selected")).toBe("true");
+      expect(element("[data-testid=project-files]")).not.toBeNull();
     });
 
     it("fällt bei Unbekanntem auf den Chat zurück", async () => {
