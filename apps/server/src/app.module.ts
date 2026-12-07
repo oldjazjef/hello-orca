@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AdminModule } from "./admin/admin.module.js";
 import { AuditModule } from "./audit/audit.module.js";
 import { AuthModule } from "./auth/auth.module.js";
 import { ConfigModule } from "./config/config.module.js";
@@ -31,6 +32,7 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     RealtimeModule,
     ProjectStreamModule,
     HealthModule,
+    AdminModule,
     WebModule,
   ],
 })

@@ -26,6 +26,8 @@ const envSchema = z
     ORCA_PUBLIC_URL: z.string().min(1).default("localhost"),
     ORCA_TLS_MODE: z.enum(["auto", "internal", "off"]).default("auto"),
     ORCA_ADMIN_EMAIL: z.email().optional(),
+    /** Version dieser Instanz (z. B. vom Release-Build gesetzt); wird im Server-Status angezeigt. */
+    ORCA_VERSION: z.string().min(1).default("dev"),
     WEB_DIST_DIR: z.string().min(1).default(defaultWebDistDir),
     ORCA_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
     ORCA_HOST_HEARTBEAT_INTERVAL_MS: intervalMs(DEFAULT_HEARTBEAT_INTERVAL_MS),
@@ -49,6 +51,7 @@ const envSchema = z
     /** Adresse für Links (Einladung, Host-Beitritt), solange im Setup keine eigene hinterlegt ist. */
     defaultBaseUrl: defaultBaseUrl(env.ORCA_PUBLIC_URL, env.ORCA_TLS_MODE),
     adminEmail: env.ORCA_ADMIN_EMAIL,
+    version: env.ORCA_VERSION,
     webDistDir: resolve(env.WEB_DIST_DIR),
     loginRateLimit: env.ORCA_LOGIN_RATE_LIMIT,
     hostHeartbeatIntervalMs: env.ORCA_HOST_HEARTBEAT_INTERVAL_MS,

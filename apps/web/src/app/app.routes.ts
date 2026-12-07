@@ -1,5 +1,6 @@
 import type { Routes } from "@angular/router";
 import { authenticatedGuard, loginGuard, setupGuard } from "./auth/guards";
+import { AdminPage } from "./admin/admin-page";
 import { HostsPage } from "./host/hosts-page";
 import { InvitePage } from "./invite/invite-page";
 import { LoginPage } from "./login/login-page";
@@ -10,6 +11,7 @@ import { WorkspacePage } from "./workspace/workspace-page";
 
 export const routes: Routes = [
   { path: "", pathMatch: "full", component: StartPage, title: "Orca", canActivate: [authenticatedGuard] },
+  { path: "admin", component: AdminPage, title: "Server-Status – Orca", canActivate: [authenticatedGuard] },
   { path: "setup", component: SetupPage, title: "Orca einrichten", canActivate: [setupGuard] },
   { path: "login", component: LoginPage, title: "Anmelden – Orca", canActivate: [loginGuard] },
   { path: "w/:workspaceId", component: WorkspacePage, title: "Workspace – Orca", canActivate: [authenticatedGuard] },

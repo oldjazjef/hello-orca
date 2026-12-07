@@ -8,6 +8,7 @@
 # Bauen (Build-Kontext ist das Repository-Wurzelverzeichnis; vorher das Runner-Image bauen, weil es die Basis ist):
 #   docker build -f images/runner/Dockerfile -t orca-runner .
 #   docker build -f docker/host.Dockerfile -t orca-host .
+# Im Release baut `_server.yml` das Image mit --build-arg RUNNER_IMAGE=ghcr.io/<besitzer>/orca-runner:<version>.
 # Starten: siehe apps/host/README.md, Abschnitt «Windows und macOS (Docker Desktop)».
 
 ARG RUNNER_IMAGE=orca-runner

@@ -137,6 +137,17 @@ Das Runner-Image wird aus dem Repository-Wurzelverzeichnis gebaut, weil der Orca
 docker build -f images/runner/Dockerfile -t orca-runner .
 ```
 
+## Server aus dem Release (ohne Repository)
+
+Jedes Release enthält ein Server-Bundle (`orca-server-<version>.zip`) und veröffentlicht die Images `orca-server`, `orca-host` und `orca-runner` in der GitHub-Container-Registry (GHCR). Damit lässt sich der Server ohne Checkout installieren und starten:
+
+```bash
+./orca-server.sh install    # unter Windows: .\orca-server.ps1 install
+./orca-server.sh start
+```
+
+Anleitung (Installation, Befehle, Update, Backup, Login bei der privaten Registry, Host unter Windows): [deploy/server/README.md](deploy/server/README.md).
+
 ## Desktop-App
 
 Für Windows gibt es die Desktop-App [Orca Desktop](apps/desktop/README.md). Sie ist eine dünne Hülle: Sie öffnet die Adresse eines Orca-Servers (für den lokalen Docker-Stack `http://localhost`) in einem eigenen Fenster. Der Installer `Orca-Setup-<version>.exe` hängt an jedem GitHub-Release; das Release startet man unter **Actions → Release**. Die App ist noch nicht signiert, Windows SmartScreen warnt deshalb beim ersten Start.
