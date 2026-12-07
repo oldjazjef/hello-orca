@@ -50,8 +50,26 @@ function Invoke-Docker {
   if ($LASTEXITCODE -ne 0) { throw "docker $($args -join ' ') ist fehlgeschlagen (Exit-Code $LASTEXITCODE)." }
 }
 
+# Compose-Aufruf: normalerweise das Plugin «docker compose». Findet die CLI das Plugin nicht (z. B. Rancher Desktop,
+# wenn das erhöhte Setup die Plugin-Ordner aus ~/.docker/config.json nicht kennt), wird das Compose-v2-Programm
+# docker-compose.exe direkt verwendet (siehe Get-DockerState).
+$script:ComposeExe = $null
+
 function Invoke-Compose {
-  Invoke-Docker compose --env-file .env @args
+  if ($script:ComposeExe) {
+    & $script:ComposeExe --env-file .env @args
+    if ($LASTEXITCODE -ne 0) { throw "docker-compose $($args -join ' ') ist fehlgeschlagen (Exit-Code $LASTEXITCODE)." }
+  } else {
+    Invoke-Docker compose --env-file .env @args
+  }
+}
+
+# Prüft, ob ein docker-compose-Programm Compose v2 oder neuer ist («Docker Compose version v2.x.y»).
+function Test-ComposeV2([string]$Exe) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try { $out = (@(& $Exe version 2>&1) | ForEach-Object { "$_" }) -join " " } catch { $out = "" } finally { $ErrorActionPreference = $prev }
+  return ($out -match "version v?([2-9]|\d{2,})\.")
 }
 
 # ---------------------------------------------------------------- Docker-Engine finden und prüfen
@@ -221,12 +239,19 @@ function Get-DockerState {
   $context = if ($ctx.Code -eq 0) { $ctx.Out } else { "" }
   if ($context) { $script:DockerReport += "Kontext: $context" }
 
+  $script:ComposeExe = $null
   $compose = Invoke-DockerCapture @("compose", "version")
   if ($compose.Code -ne 0) {
-    $script:DockerReport += "«docker compose» (Compose v2) fehlt."
-    $legacy = Find-EngineTool "docker-compose"
-    if ($legacy) { $script:DockerReport += "Nur das alte «docker-compose» ($legacy) ist vorhanden; Orca braucht das Plugin «docker compose» (v2). Engine aktualisieren." }
-    return 11
+    $standalone = Find-EngineTool "docker-compose"
+    if ($standalone -and (Test-ComposeV2 $standalone)) {
+      # Compose v2 ist da, nur nicht als Plugin registriert: direkt verwenden.
+      $script:ComposeExe = $standalone
+      $script:DockerReport += "Compose v2: $standalone"
+    } else {
+      $script:DockerReport += "«docker compose» (Compose v2) fehlt."
+      if ($standalone) { $script:DockerReport += "Nur ein altes «docker-compose» (v1, $standalone) ist vorhanden; Orca braucht Compose v2. Engine aktualisieren." }
+      return 11
+    }
   }
 
   $info = Invoke-DockerCapture @("info", "--format", "{{.OperatingSystem}}")
@@ -376,7 +401,13 @@ function Import-ImageFile([string]$File) {
 function Get-ExpectedImage {
   $prev = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
-  try { $images = @(& docker compose --env-file .env config --images 2>$null | ForEach-Object { "$_" }) } finally { $ErrorActionPreference = $prev }
+  try {
+    $images = if ($script:ComposeExe) {
+      @(& $script:ComposeExe --env-file .env config --images 2>$null | ForEach-Object { "$_" })
+    } else {
+      @(& docker compose --env-file .env config --images 2>$null | ForEach-Object { "$_" })
+    }
+  } finally { $ErrorActionPreference = $prev }
   return ($images | Where-Object { $_ -match "(^|/)orca-server:" } | Select-Object -First 1)
 }
 
