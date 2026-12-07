@@ -1,4 +1,4 @@
-﻿# Orca-Server verwalten (Windows, jede Docker-kompatible Engine: Docker Desktop, Rancher Desktop im dockerd-Modus, Podman Desktop mit Docker-Kompatibilität). Gleiche Befehle wie orca-server.sh. Details: README.md.
+# Orca-Server verwalten (Windows, jede Docker-kompatible Engine: Docker Desktop, Rancher Desktop im dockerd-Modus, Podman Desktop mit Docker-Kompatibilität). Gleiche Befehle wie orca-server.sh. Details: README.md.
 #
 #   .\orca-server.ps1 install [-ImageFile <pfad>] [-Url <hostname>] [-Tls off|auto|internal] [-HttpPort <n>]
 #                             [-HttpsPort <n>] [-Version <x.y.z>] [-Start] [-Force]
@@ -411,6 +411,50 @@ function Get-ExpectedImage {
   return ($images | Where-Object { $_ -match "(^|/)orca-server:" } | Select-Object -First 1)
 }
 
+# Compose-Ausgabe als Zeilen, ohne Abbruch bei Fehlern (für «config»).
+function Get-ComposeOutput([string[]]$ComposeArgs) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    if ($script:ComposeExe) { return @(& $script:ComposeExe --env-file .env @ComposeArgs 2>$null | ForEach-Object { "$_" }) }
+    return @(& docker compose --env-file .env @ComposeArgs 2>$null | ForEach-Object { "$_" })
+  } finally { $ErrorActionPreference = $prev }
+}
+
+# Gibt einer bestehenden Datenbank das Passwort aus .env. Postgres übernimmt POSTGRES_PASSWORD nur beim allerersten
+# Start eines leeren Volumes. Gibt es das Volume <projekt>_pg-data schon (früherer Start per docker compose aus dem
+# Repository, frühere Installation ohne .env, install -Force), passt das neue Passwort nicht mehr und der Server kann
+# sich nicht anmelden. Darum: Container des Projekts stoppen und das Passwort im Einzelbenutzermodus von Postgres
+# setzen. Die Daten bleiben unverändert.
+function Set-ExistingDbPassword([string]$Password) {
+  $config = Get-ComposeOutput @("config")
+  $project = ($config | Where-Object { $_ -match "^name:\s*(\S+)" } | ForEach-Object { $Matches[1] } | Select-Object -First 1)
+  if (-not $project) { $project = "hello-orca" }
+  $volume = "${project}_pg-data"
+  docker volume inspect $volume *> $null
+  if ($LASTEXITCODE -ne 0) { return }
+  if (-not $Password) { throw "POSTGRES_PASSWORD fehlt in .env." }
+  $user = Get-EnvValue "POSTGRES_USER"
+  if ($user -notmatch "^[a-z_][a-z0-9_]*$") { throw "POSTGRES_USER «$user» in .env ist ungültig." }
+  $pgImage = (Get-ComposeOutput @("config", "--images")) | Where-Object { $_ -match "(^|/)postgres:" } | Select-Object -First 1
+  if (-not $pgImage) { $pgImage = "postgres:17" }
+  Write-Host "Bestehende Datenbank gefunden (Volume $volume). Sie bekommt das Passwort aus .env; die Daten bleiben erhalten."
+  # Kein zweiter Postgres-Prozess auf denselben Dateien: alle Container stoppen, die das Volume nutzen.
+  $running = @(docker ps -q --filter "volume=$volume")
+  if ($running.Count -gt 0) { Invoke-Docker stop @running | Out-Null }
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  # Windows PowerShell stellt Text, der an ein Programm geht, je nach Konsole ein BOM voran (Postgres: Syntaxfehler);
+  # der Container entfernt es (und CR). Das Passwort geht über stdin, nicht über Argumente oder die Umgebung.
+  try {
+    $out = @("ALTER USER `"$user`" WITH PASSWORD '$($Password.Replace("'", "''"))';" | & docker run --rm -i --user postgres -v "${volume}:/var/lib/postgresql/data" $pgImage sh -c "sed '1s/^\xEF\xBB\xBF//' | tr -d '\r' | postgres --single -D /var/lib/postgresql/data postgres" 2>&1 | ForEach-Object { "$_" })
+    $code = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $prev }
+  if ($code -ne 0 -or ($out -match "ERROR:")) {
+    throw "Das Passwort der bestehenden Datenbank konnte nicht gesetzt werden: $(Format-ErrorText ($out -join "`n"))"
+  }
+}
+
 # Bricht mit klarer Meldung ab, wenn das Server-Image nicht geladen ist.
 function Assert-Image {
   $image = Get-ExpectedImage
@@ -493,6 +537,9 @@ switch ($Command) {
       Set-EnvValue "DATABASE_URL" ("postgres://{0}:{1}@postgres:5432/{2}" -f (Get-EnvValue "POSTGRES_USER"), $pw, (Get-EnvValue "POSTGRES_DB"))
       Write-Host ".env erstellt (Version $bundleVersion, Adresse $hostName, TLS $Tls)."
     }
+    # Auch bei bestehender .env: heilt eine Datenbank, deren Passwort nicht zu .env passt (z. B. nach einem früheren
+    # Lauf, der eine neue .env neben einer alten Datenbank angelegt hat). Ohne bestehende Datenbank passiert nichts.
+    Set-ExistingDbPassword (Get-EnvValue "POSTGRES_PASSWORD")
     if ($Start) {
       Assert-Image
       Invoke-Compose up -d --wait

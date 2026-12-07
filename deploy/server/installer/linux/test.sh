@@ -34,6 +34,10 @@ case "$1" in
     echo "ghcr.io/test/orca-server:$v" >> "$STUBLOG.images"
     echo "Loaded image: ghcr.io/test/orca-server:$v"
     ;;
+  volume)
+    # volume inspect: keine bestehende Datenbank (frische Installation)
+    exit 1
+    ;;
   image)
     # image inspect <name>: vorhanden, wenn zuvor geladen
     grep -qxF "$3" "$STUBLOG.images" 2> /dev/null || exit 1
