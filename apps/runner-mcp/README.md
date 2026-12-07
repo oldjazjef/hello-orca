@@ -11,10 +11,11 @@ Nicht enthalten (noch offen): `report_artifact` (FR-MCP-06). Die Koordinator-Wer
 | `post_message` | `text` | Nachricht im Thread des Jobs (Zwischenstände, Ergebnisse) |
 | `ask_human` | `question`, optional `mention` | stellt die Frage im Thread und wartet, bis ein Mensch antwortet; die Antwort kommt als Ergebnis zurück |
 | `read_messages` | `scope` (`thread` oder `main`), optional `limit` (Standard 20, höchstens 100), `before` (Cursor für ältere Seiten), `mentionsMe` (nur Erwähnungen des Agenten) | Nachrichten und `nextCursor` |
+| `post_image` | `path` (absolut oder relativ zum Arbeitsverzeichnis), optional `caption` | zeigt ein Bild (PNG, JPEG, GIF, WebP, höchstens 4 MB) im Thread; der Typ wird an den Magic Bytes erkannt, andere Dateien werden abgelehnt |
 | `request_job` | `target` (Handle ohne @), `instruction`, optional `repositories` (Aliasse), `dependsOnCurrent` (Standard `false`) | stellt einen Auftrag an ein anderes Team oder einen anderen Agent des Projekts; Ergebnis mit Job-Nummer und Id (FR-MCP-04) |
 | `propose_plan` | `summary`, `tasks` (je `key`, `target`, `instruction`, optional `repositories` und `dependsOn`) | legt einen Plan mit Teilaufgaben und Abhängigkeiten vor; Zyklen und doppelte Schlüssel werden abgelehnt (FR-KOOR-03) |
 
-Claude sieht die Werkzeuge als `mcp__orca__post_message`, `mcp__orca__ask_human`, `mcp__orca__read_messages`, `mcp__orca__request_job` und `mcp__orca__propose_plan`. Der Host erlaubt genau diese Werkzeuge per `--allowedTools` und startet den Server mit `--strict-mcp-config`, sodass keine weiteren MCP-Server dazukommen.
+Claude sieht die Werkzeuge als `mcp__orca__post_message`, `mcp__orca__post_image`, `mcp__orca__ask_human`, `mcp__orca__read_messages`, `mcp__orca__request_job` und `mcp__orca__propose_plan`. Der Host erlaubt genau diese Werkzeuge per `--allowedTools` und startet den Server mit `--strict-mcp-config`, sodass keine weiteren MCP-Server dazukommen.
 
 Fehler des Servers oder Ablehnungen durch Orca kommen als Werkzeugergebnis mit `isError` und einer deutschen Meldung für Claude zurück, zum Beispiel «Der Orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.» oder bei einer zweiten offenen Frage im selben Job eine Meldung, dass schon eine Frage auf Antwort wartet. `request_job` und `propose_plan` prüft der Server: Nur der Koordinator darf einen Plan vorlegen, und ein Job darf höchstens 10 Aufträge stellen (Tiefe höchstens 3); Verstösse kommen als deutsche Meldung zurück.
 

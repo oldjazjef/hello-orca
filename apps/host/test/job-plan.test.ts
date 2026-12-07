@@ -86,6 +86,7 @@ describe("Claude-Aufruf", () => {
       "--strict-mcp-config",
       "--allowedTools",
       "mcp__orca__post_message",
+      "mcp__orca__post_image",
       "mcp__orca__ask_human",
       "mcp__orca__read_messages",
       "mcp__orca__request_job",
@@ -99,6 +100,7 @@ describe("Claude-Aufruf", () => {
     const argv = claudeArgv(assignment(), CONFIG_PATH);
     expect(argv.filter((arg) => arg.startsWith("mcp__"))).toEqual([
       "mcp__orca__post_message",
+      "mcp__orca__post_image",
       "mcp__orca__ask_human",
       "mcp__orca__read_messages",
       "mcp__orca__request_job",
@@ -117,6 +119,7 @@ describe("Claude-Aufruf", () => {
   it("nennt die Werkzeuge im Orca-Hinweis des Prompts, aber keinen Chatverlauf", () => {
     const prompt = buildPrompt(assignment());
     expect(prompt).toContain("mcp__orca__post_message");
+    expect(prompt).toContain("mcp__orca__post_image");
     expect(prompt).toContain("mcp__orca__ask_human");
     expect(prompt).toContain("mcp__orca__read_messages");
     expect(prompt).toContain("mcp__orca__request_job");

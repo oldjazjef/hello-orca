@@ -78,6 +78,13 @@
       "when": 1796587263793,
       "tag": "0010_coordinator_team_handles",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796661251201,
+      "tag": "0011_message_attachments",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,10 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { AgentOutcome, AgentToolCall, ChatMessage } from "@orca/protocol";
+import { type AgentOutcome, type AgentToolCall, type ChatMessage, detectImageType, IMAGE_MAX_BYTES } from "@orca/protocol";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRunnerMcpServer, describeResult } from "../src/server.js";
 import type { AgentCaller } from "../src/socket-client.js";
@@ -47,7 +50,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
   it("stellt die Orca-Werkzeuge mit Eingabeschemas bereit (inkl. request_job und propose_plan)", async () => {
     const { client, close } = await connectClient(new RecordingCaller());
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "ask_human", "read_messages", "request_job", "propose_plan"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
     expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention"]);
@@ -64,6 +67,54 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
     expect(caller.calls).toEqual([{ tool: "post_message", input: { text: "Zwischenstand" } }]);
     expect(result.isError).toBeFalsy();
     expect(textOf(result)).toBe(`Nachricht gespeichert (ID ${MESSAGE_ID}).`);
+    await close();
+  });
+
+  it("liest ein Bild, erkennt den Typ an den Magic Bytes und schickt es als Base64", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "orca-img-"));
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("rest")]);
+    // Falsche Endung: massgeblich sind die Bytes.
+    writeFileSync(join(dir, "shot.jpg"), png);
+    const caller = new RecordingCaller();
+    caller.outcome = { ok: true, result: { tool: "post_image", messageId: MESSAGE_ID, attachmentId: MESSAGE_ID } };
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "post_image", arguments: { path: join(dir, "shot.jpg"), caption: " Startseite " } });
+    expect(caller.calls).toEqual([{ tool: "post_image", input: { data: png.toString("base64"), mimeType: "image/png", fileName: "shot.jpg", caption: "Startseite" } }]);
+    expect(textOf(result)).toBe(`Bild gespeichert (Nachricht ${MESSAGE_ID}).`);
+    await close();
+  });
+
+  it("erkennt JPEG, GIF und WebP an den Magic Bytes und lehnt anderes ab", () => {
+    expect(detectImageType(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
+    expect(detectImageType(Buffer.from("GIF89a....", "latin1"))).toBe("image/gif");
+    expect(detectImageType(Buffer.from("RIFF\0\0\0\0WEBPVP8 ", "latin1"))).toBe("image/webp");
+    expect(detectImageType(Buffer.from("RIFF\0\0\0\0WAVEfmt ", "latin1"))).toBeUndefined();
+    expect(detectImageType(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"))).toBeUndefined();
+    expect(detectImageType(Buffer.alloc(0))).toBeUndefined();
+  });
+
+  it("weist eine Datei ab, die kein Bild ist, auch mit Bild-Endung", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "orca-img-"));
+    writeFileSync(join(dir, "geheim.png"), "AWS_SECRET=abc");
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "post_image", arguments: { path: join(dir, "geheim.png") } });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain("kein Bild");
+    expect(caller.calls).toEqual([]);
+    await close();
+  });
+
+  it("weist ein zu grosses Bild, ein Verzeichnis und eine fehlende Datei ab", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "orca-img-"));
+    mkdirSync(join(dir, "ordner"));
+    writeFileSync(join(dir, "gross.png"), Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(IMAGE_MAX_BYTES)]));
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    expect(textOf(await client.callTool({ name: "post_image", arguments: { path: join(dir, "gross.png") } }))).toContain("grösser als 4 MB");
+    expect(textOf(await client.callTool({ name: "post_image", arguments: { path: join(dir, "ordner") } }))).toContain("keine Datei");
+    expect(textOf(await client.callTool({ name: "post_image", arguments: { path: join(dir, "weg.png") } }))).toContain("gibt es nicht");
+    expect(caller.calls).toEqual([]);
     await close();
   });
 
@@ -110,6 +161,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
       jobId: null,
       question: null,
       planId: null,
+      attachments: [],
       createdAt: "2026-12-06T10:00:00.000Z",
     };
     caller.outcome = { ok: true, result: { tool: "read_messages", messages: [message], nextCursor: "41" } };

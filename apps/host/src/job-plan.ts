@@ -161,7 +161,7 @@ export function orcaNote(job: AssignJobMessage): string {
       lines.push(`  - ${repository.alias}/`);
     }
   }
-  lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
+  lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("post_image")} zeigt ein Bild (PNG, JPEG, GIF oder WebP, höchstens 4 MB) aus einer Datei, z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
   lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
   if (job.permissions.mode === "read_only") {
     lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");

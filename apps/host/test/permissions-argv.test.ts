@@ -7,7 +7,7 @@ import { assignment } from "./fakes-job.js";
 
 const MCP_CONFIG = "/orca/jobs/abc/mcp.json";
 const SOCKET = "/orca/jobs/abc/agent.sock";
-const ORCA_TOOLS = ["mcp__orca__post_message", "mcp__orca__ask_human", "mcp__orca__read_messages", "mcp__orca__request_job", "mcp__orca__propose_plan"];
+const ORCA_TOOLS = ["mcp__orca__post_message", "mcp__orca__post_image", "mcp__orca__ask_human", "mcp__orca__read_messages", "mcp__orca__request_job", "mcp__orca__propose_plan"];
 
 function job(permissions: AgentPermissions, overrides: Partial<AssignJobMessage> = {}): AssignJobMessage {
   return assignment({ permissions, ...overrides });
