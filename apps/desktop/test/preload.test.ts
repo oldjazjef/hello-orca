@@ -21,7 +21,7 @@ describe("preload", () => {
 
   it("importiert nur das Modul electron zur Laufzeit", () => {
     const runtimeImports = preloadSource
-      .split("\n")
+      .split(/\r?\n/)
       .filter((line) => /^import\s/.test(line) && !/^import\s+type\s/.test(line));
     expect(runtimeImports).toEqual(['import { contextBridge, ipcRenderer } from "electron";']);
   });

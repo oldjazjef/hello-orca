@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isAppUrl, isExternalHttpUrl, isLocalRendererUrl } from "../src/navigation.js";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 describe("isAppUrl", () => {
   const origin = "https://orca.example.ch";
@@ -38,15 +40,23 @@ describe("isExternalHttpUrl", () => {
 });
 
 describe("isLocalRendererUrl", () => {
-  const dir = "/opt/orca/resources/app/dist/renderer";
+  // Plattformneutral: unter Windows wird daraus z. B. D:\\opt\\orca\\…
+  const root = resolve("/opt/orca/resources/app/dist");
+  const dir = join(root, "renderer");
+  const fileUrl = (...parts: string[]): string => pathToFileURL(join(root, ...parts)).href;
 
   it("erlaubt Dateien aus dem Renderer-Ordner", () => {
-    expect(isLocalRendererUrl("file:///opt/orca/resources/app/dist/renderer/settings.html", dir)).toBe(true);
+    expect(isLocalRendererUrl(fileUrl("renderer", "settings.html"), dir)).toBe(true);
   });
 
   it("verbietet Dateien ausserhalb und Ordner mit gleichem Präfix", () => {
-    expect(isLocalRendererUrl("file:///opt/orca/resources/app/dist/main.js", dir)).toBe(false);
-    expect(isLocalRendererUrl("file:///opt/orca/resources/app/dist/renderer-evil/x.html", dir)).toBe(false);
+    expect(isLocalRendererUrl(fileUrl("main.js"), dir)).toBe(false);
+    expect(isLocalRendererUrl(fileUrl("renderer-evil", "x.html"), dir)).toBe(false);
+  });
+
+  it("verbietet den Ordner selbst und Pfade mit ..", () => {
+    expect(isLocalRendererUrl(pathToFileURL(dir).href, dir)).toBe(false);
+    expect(isLocalRendererUrl(`${pathToFileURL(dir).href}/../main.js`, dir)).toBe(false);
   });
 
   it("verbietet http-URLs", () => {

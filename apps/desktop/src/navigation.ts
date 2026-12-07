@@ -1,4 +1,5 @@
-import { pathToFileURL } from "node:url";
+import { isAbsolute, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Liegt `url` auf derselben Origin wie der Orca-Server? */
 export function isAppUrl(url: string, serverOrigin: string): boolean {
@@ -20,15 +21,18 @@ export function isExternalHttpUrl(url: string): boolean {
   }
 }
 
-/** Ist `url` eine Datei aus dem Renderer-Verzeichnis (Einstellungs- und Offline-Seite)? */
+/**
+ * Ist `url` eine Datei aus dem Renderer-Verzeichnis (Einstellungs- und Offline-Seite)?
+ * Vergleicht Dateipfade statt URL-Texte, damit Laufwerksbuchstaben und Gross-/Kleinschreibung unter Windows stimmen.
+ */
 export function isLocalRendererUrl(url: string, rendererDir: string): boolean {
   try {
     const target = new URL(url);
     if (target.protocol !== "file:") {
       return false;
     }
-    const base = pathToFileURL(rendererDir.endsWith("/") ? rendererDir : `${rendererDir}/`);
-    return target.href.startsWith(base.href);
+    const relativePath = relative(resolve(rendererDir), fileURLToPath(target));
+    return relativePath !== "" && !relativePath.startsWith("..") && !isAbsolute(relativePath);
   } catch {
     return false;
   }
