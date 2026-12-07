@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
-import type { ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
+import { ChangeDetectionStrategy, Component, inject, input, output } from "@angular/core";
+import type { ChatAttachment, ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
+import { ChatStore } from "./chat-store";
 import { PlanCard } from "./plan-card";
 import { jobChipText } from "./job-labels";
 
@@ -26,7 +27,14 @@ import { jobChipText } from "./job-labels";
       @if (question(); as question) {
         <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
       }
-      <p class="body">{{ message().body }}</p>
+      @if (message().body !== "") {
+        <p class="body">{{ message().body }}</p>
+      }
+      @for (image of message().attachments; track image.id) {
+        <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" data-testid="chat-image-link">
+          <img class="image" [src]="imageUrl(image)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
+        </a>
+      }
       @if (message().planId; as planId) {
         <orca-plan-card [planId]="planId" />
       }
@@ -105,6 +113,18 @@ import { jobChipText } from "./job-labels";
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    .image-link {
+      display: block;
+      margin-top: 0.375rem;
+    }
+    .image {
+      display: block;
+      max-width: 100%;
+      max-height: 24rem;
+      object-fit: contain;
+      border-radius: 6px;
+      border: 1px solid #d0d7de;
+    }
     .job-chip {
       margin-top: 0.375rem;
       padding: 0.125rem 0.5rem;
@@ -118,6 +138,14 @@ export class ChatMessageItem {
   readonly job = input<Job | undefined>(undefined);
   /** Thread-Wurzel öffnen (die auslösende Nachricht des Jobs). */
   readonly openThread = output<string>();
+
+  private readonly store = inject(ChatStore);
+
+  /** Adresse der Bildbytes (`GET …/attachments/:id`) im Projekt dieses Chats. */
+  protected imageUrl(image: ChatAttachment): string {
+    const { workspaceId, projectId } = this.store.projectScope;
+    return `/api/workspaces/${workspaceId}/projects/${projectId}/attachments/${image.id}`;
+  }
 
   /** Die Frage des Agents, sofern die Nachricht eine ist (FR-CHAT-05). */
   protected question(): ChatQuestion | null {
