@@ -338,6 +338,8 @@ export const AssignJobMessage = z.object({
   limits: JobLimits,
   /** Konfliktjob (FR-MERGE-05): den bestehenden Remote-Branch `branch` auschecken statt ihn von der Basis neu anzulegen. */
   existingBranch: z.boolean().optional(),
+  /** Branches erfolgreicher Vorgänger-Jobs (direkte Abhängigkeiten, nach Jobnummer); der Host führt sie in den Job-Branch zusammen. */
+  baseBranches: z.array(z.string().min(1).max(200)).max(20).optional(),
   /** Benötigte Capability des Agents; bestimmt die CLI im Runner (`claude` oder `codex`). */
   capability: CapabilityName,
   /** Berechtigungen des Agents zum Zeitpunkt der Erstellung des Jobs (FR-TEAM-02, Schritt 7a). */

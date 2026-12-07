@@ -28,6 +28,8 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     await server.truncate();
     ({ cookie: owner, workspaceId } = await setupAdmin(server));
     projectId = await createProject(server, owner, workspaceId);
+    // Die Tests gehen von einem Job pro Runner aus; die Parallelität prüfen eigene Tests.
+    await server.sql`UPDATE projects SET max_parallel_jobs = 1 WHERE id = ${projectId}`;
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
   });
@@ -169,6 +171,17 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       expect((await jobByNumber(1)).status).toBe("assigned");
       expect((await jobByNumber(2)).queueReason).toBe("Alle Runner mit Capability claude sind ausgelastet.");
       expect(await threadStatuses(second.id)).toEqual(["Job #2 wartet: Alle Runner mit Capability claude sind ausgelastet."]);
+    });
+
+    it("lässt pro Runner so viele Jobs parallel laufen, wie das Projekt erlaubt", async () => {
+      await server.sql`UPDATE projects SET max_parallel_jobs = 2 WHERE id = ${projectId}`;
+      await hostWithRunner();
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer eins");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zwei");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer drei");
+      expect((await jobByNumber(1)).status).toBe("assigned");
+      expect((await jobByNumber(2)).status).toBe("assigned");
+      expect((await jobByNumber(3)).status).toBe("queued");
     });
 
     it("gibt bei Freigabe-Policy (approval) noch keinen Runner frei, mit klarem Grund", async () => {

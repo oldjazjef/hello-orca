@@ -7,7 +7,7 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 
 /**
- * Koordinator-Einstellungen eines Projekts (FR-KOOR-01/03): Freigabepflicht für Pläne und der Prompt des Koordinators.
+ * Koordinator-Einstellungen eines Projekts (FR-KOOR-01/03): Freigabepflicht für Pläne, parallele Jobs und der Prompt des Koordinators.
  * Nur Owner und Admins bearbeiten; Mitglieder sehen den Stand.
  */
 @Component({
@@ -32,6 +32,9 @@ import { apiErrorMessage } from "../api/error-message";
               <input type="checkbox" formControlName="planApprovalRequired" data-testid="plan-approval-input" />
               Pläne vor der Ausführung freigeben (Standard)
             </label>
+            <orca-form-field label="Parallele Jobs" inputId="coordinator-max-parallel" hint="So viele Jobs laufen in diesem Projekt gleichzeitig pro Runner.">
+              <input id="coordinator-max-parallel" type="number" min="1" max="8" step="1" formControlName="maxParallelJobs" data-testid="max-parallel-input" />
+            </orca-form-field>
             <orca-form-field label="Prompt des Koordinators" inputId="coordinator-prompt" hint="Die Teams und Agents des Projekts werden automatisch ergänzt.">
               <textarea id="coordinator-prompt" formControlName="prompt" rows="6" data-testid="coordinator-prompt-input"></textarea>
             </orca-form-field>
@@ -46,6 +49,8 @@ import { apiErrorMessage } from "../api/error-message";
           <dl class="card facts" data-testid="coordinator-readonly">
             <dt>Freigabe</dt>
             <dd>{{ current.planApprovalRequired ? "erforderlich" : "nicht nötig" }}</dd>
+            <dt>Parallele Jobs</dt>
+            <dd data-testid="max-parallel-readonly">{{ current.maxParallelJobs }}</dd>
           </dl>
         }
       }
@@ -82,6 +87,7 @@ export class CoordinatorSettingsSection implements OnInit {
 
   protected readonly form = this.fb.group({
     planApprovalRequired: true,
+    maxParallelJobs: 3,
     prompt: "",
   });
 
@@ -92,7 +98,7 @@ export class CoordinatorSettingsSection implements OnInit {
       .subscribe({
         next: (settings) => {
           this.settings.set(settings);
-          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, prompt: settings.prompt });
+          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt });
         },
         error: (error: unknown) => {
           this.loadError.set(apiErrorMessage(error, "Die Koordinator-Einstellungen konnten nicht geladen werden."));
@@ -111,7 +117,7 @@ export class CoordinatorSettingsSection implements OnInit {
       });
   }
 
-  /** Speichert Freigabepflicht und Prompt; der Server prüft die Rolle erneut. */
+  /** Speichert Freigabepflicht, Parallelität und Prompt; der Server prüft die Rolle erneut. */
   protected save(): void {
     this.formError.set(null);
     const parsed = UpdateSettingsSchema.safeParse(this.payload());
@@ -137,6 +143,6 @@ export class CoordinatorSettingsSection implements OnInit {
 
   private payload(): UpdateCoordinatorSettingsRequest {
     const value = this.form.getRawValue();
-    return { planApprovalRequired: value.planApprovalRequired, prompt: value.prompt };
+    return { planApprovalRequired: value.planApprovalRequired, maxParallelJobs: value.maxParallelJobs, prompt: value.prompt };
   }
 }

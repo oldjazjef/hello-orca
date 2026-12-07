@@ -16,12 +16,15 @@ import {
   isGithubRemote,
   jobWorkDir,
   launchArgv,
+  mergeAbortArgv,
+  mergeBaseBranchArgv,
   mkdirArgv,
   parsePullRequestUrl,
   pidFilePath,
   prCreateArgv,
   pruneArgv,
   pushArgv,
+  remoteBranchExistsArgv,
   removeTreeArgv,
   repoPath,
   signalArgv,
@@ -34,6 +37,7 @@ import {
 } from "./job-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { GhPrUrl, parseGhJson, prUrlOfBranchArgv } from "./change-set-plan.js";
+import { KeyedMutex } from "./keyed-mutex.js";
 import { JobOutputBatcher } from "./output-batcher.js";
 import { type FinalResult, LineSplitter } from "./stream-json.js";
 
@@ -89,6 +93,9 @@ export class DockerJobExecutor implements JobExecutor {
   private readonly running = new Map<string, RunningJob>();
   private readonly completed = new Map<string, JobResultMessage>();
   private readonly tasks = new Set<Promise<void>>();
+
+  /** Serialisiert Git-Befehle auf dem gemeinsamen Repository (Fetch, Worktree anlegen/entfernen, Prune): sonst kollidieren parallele Jobs an `.git/*.lock`. */
+  private readonly repoLocks = new KeyedMutex();
 
   constructor(private readonly options: DockerJobExecutorOptions) {}
 
@@ -236,16 +243,42 @@ export class DockerJobExecutor implements JobExecutor {
     // Reste eines früheren, abgebrochenen Laufs entfernen, sonst scheitert `-B` an einem belegten Branch.
     await this.mustRun(ctx, removeTreeArgv(jobWorkDir(job.jobNumber)), "Aufräumen");
     for (const repository of job.repositories) {
-      await this.mustRun(ctx, pruneArgv(repoPath(repository.alias)), `Git-Status von «${repository.alias}»`);
+      await this.withRepoLock(ctx, repository.alias, () => this.mustRun(ctx, pruneArgv(repoPath(repository.alias)), `Git-Status von «${repository.alias}»`));
     }
     await this.mustRun(ctx, mkdirArgv(jobWorkDir(job.jobNumber)), "Arbeitsordner");
     for (const repository of job.repositories) {
       const repo = repoPath(repository.alias);
-      await this.mustRun(ctx, fetchArgv(repo), `Fetch von «${repository.alias}»`);
-      // Konfliktjob (FR-MERGE-05): den bestehenden Remote-Branch auschecken, sonst frisch ab dem Standard-Branch.
-      const startPoint = job.existingBranch === true ? job.branch : repository.defaultBranch;
-      await this.mustRun(ctx, worktreeAddArgv(repo, job.branch, worktreePath(job.jobNumber, repository.alias), startPoint), `Worktree für «${repository.alias}»`);
+      const worktree = worktreePath(job.jobNumber, repository.alias);
+      const existing = await this.withRepoLock(ctx, repository.alias, async () => {
+        await this.mustRun(ctx, fetchArgv(repo), `Fetch von «${repository.alias}»`);
+        // Konfliktjob (FR-MERGE-05): den bestehenden Remote-Branch auschecken, sonst frisch ab dem Standard-Branch.
+        const startPoint = job.existingBranch === true ? job.branch : repository.defaultBranch;
+        await this.mustRun(ctx, worktreeAddArgv(repo, job.branch, worktree, startPoint), `Worktree für «${repository.alias}»`);
+        // Welche Branches der Vorgänger gibt es in diesem Repository? (Nach dem Fetch prüfen; fehlende werden übersprungen.)
+        const found: string[] = [];
+        if (job.existingBranch !== true) {
+          for (const base of job.baseBranches ?? []) {
+            const check = await this.start(ctx.container, remoteBranchExistsArgv(repo, base), {}, ctx.running.controller.signal);
+            if (check.exitCode === 0) {
+              found.push(base);
+            }
+          }
+        }
+        return found;
+      });
+      for (const base of existing) {
+        const merge = await this.start(ctx.container, mergeBaseBranchArgv(worktree, base), {}, ctx.running.controller.signal);
+        if (merge.exitCode !== 0) {
+          await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
+          throw new Error(`Der Branch «${base}» des Vorgänger-Jobs lässt sich im Repository «${repository.alias}» nicht ohne Konflikt in «${job.branch}» zusammenführen${detail(merge)}`);
+        }
+      }
     }
+  }
+
+  /** Führt `task` aus, solange kein anderer Job im selben Container am selben Repository Git-Befehle ausführt. */
+  private withRepoLock<T>(ctx: JobContext, alias: string, task: () => Promise<T>): Promise<T> {
+    return this.repoLocks.run(`${ctx.container}\0${repoPath(alias)}`, task);
   }
 
   /** Startet die CLI headless und streamt ihre Ausgabe; bei Abbruch, Zeit- oder Rundenlimit wird der Prozess im Container beendet. */
@@ -417,19 +450,20 @@ export class DockerJobExecutor implements JobExecutor {
   /** Räumt die Worktrees auf; der Branch bleibt (FR-JOB-05). Läuft auch nach Abbruch, daher ohne Abbruchsignal. */
   private async cleanup(ctx: JobContext): Promise<void> {
     const { job, container } = ctx;
-    const commands: string[][] = [];
-    for (const repository of job.repositories) {
-      commands.push(worktreeRemoveArgv(repoPath(repository.alias), worktreePath(job.jobNumber, repository.alias)));
-      commands.push(pruneArgv(repoPath(repository.alias)));
-    }
-    commands.push(removeTreeArgv(jobWorkDir(job.jobNumber)));
-    commands.push(["rm", "-f", "--", pidFilePath(job.jobNumber)]);
-    for (const argv of commands) {
+    const runLogged = async (argv: readonly string[]): Promise<void> => {
       const result = await this.start(container, argv, {}, undefined).catch((error: unknown) => errorText(error));
       if (typeof result === "string" || result.exitCode !== 0) {
         this.options.logger.warn(`Job #${String(job.jobNumber)}: Aufräumen unvollständig (${argv.slice(0, 4).join(" ")}).`);
       }
+    };
+    for (const repository of job.repositories) {
+      await this.withRepoLock(ctx, repository.alias, async () => {
+        await runLogged(worktreeRemoveArgv(repoPath(repository.alias), worktreePath(job.jobNumber, repository.alias)));
+        await runLogged(pruneArgv(repoPath(repository.alias)));
+      });
     }
+    await runLogged(removeTreeArgv(jobWorkDir(job.jobNumber)));
+    await runLogged(["rm", "-f", "--", pidFilePath(job.jobNumber)]);
   }
 
   private async mustRun(ctx: JobContext, argv: readonly string[], label: string): Promise<ExecResult> {

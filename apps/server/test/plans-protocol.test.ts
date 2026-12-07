@@ -1,6 +1,8 @@
 import { AgentRequestMessage, CoordinatorSettings, EditPlanRequest, Plan, planGraphProblem, ProposePlanInput, RequestJobInput, RetargetJobRequest, UpdateCoordinatorSettingsRequest } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
-import { planTaskStates } from "../src/plans/plan-progress.service.js";
+import { coordinatorTeamPrompt } from "../src/plans/coordinator.js";
+import { runnerCapacity } from "../src/jobs/job-scheduler.js";
+import { planProgressText, planTaskStates } from "../src/plans/plan-progress.service.js";
 
 const UUID = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
 
@@ -84,9 +86,16 @@ describe("Koordinator-Pläne: Schemas und Regeln (FR-KOOR-03, FR-MCP-04)", () =>
       expect(EditPlanRequest.safeParse({ tasks: [task("a", ["b"]), task("b", ["a"])] }).success).toBe(false);
     });
 
-    it("Einstellungen: Freigabepflicht und Prompt", () => {
-      expect(UpdateCoordinatorSettingsRequest.parse({ planApprovalRequired: false, prompt: "  Prompt  " })).toEqual({ planApprovalRequired: false, prompt: "Prompt" });
-      expect(CoordinatorSettings.safeParse({ planApprovalRequired: true, prompt: "x", handle: "koordinator" }).success).toBe(true);
+    it("Einstellungen: Freigabepflicht, parallele Jobs und Prompt", () => {
+      expect(UpdateCoordinatorSettingsRequest.parse({ planApprovalRequired: false, maxParallelJobs: 3, prompt: "  Prompt  " })).toEqual({
+        planApprovalRequired: false,
+        maxParallelJobs: 3,
+        prompt: "Prompt",
+      });
+      expect(UpdateCoordinatorSettingsRequest.safeParse({ planApprovalRequired: false, maxParallelJobs: 0, prompt: "x" }).success).toBe(false);
+      expect(UpdateCoordinatorSettingsRequest.safeParse({ planApprovalRequired: false, maxParallelJobs: 9, prompt: "x" }).success).toBe(false);
+      expect(UpdateCoordinatorSettingsRequest.safeParse({ planApprovalRequired: false, maxParallelJobs: 1.5, prompt: "x" }).success).toBe(false);
+      expect(CoordinatorSettings.safeParse({ planApprovalRequired: true, maxParallelJobs: 3, prompt: "x", handle: "koordinator" }).success).toBe(true);
     });
 
     it("ein Plan hat Status, Teilaufgaben und Rechte", () => {
@@ -134,5 +143,50 @@ describe("Koordinator-Pläne: Schemas und Regeln (FR-KOOR-03, FR-MCP-04)", () =>
       expect(states.get("b")).toBe("pending");
       expect(states.get("c")).toBe("pending");
     });
+  });
+});
+
+describe("planProgressText", () => {
+  const facts = [
+    { key: "grafik", dependsOn: [], jobStatus: "succeeded" as const },
+    { key: "code", dependsOn: [], jobStatus: "running" as const },
+    { key: "assets", dependsOn: [], jobStatus: "assigned" as const },
+    { key: "tests", dependsOn: ["code"], jobStatus: "queued" as const },
+  ];
+  const states = planTaskStates(facts);
+
+  it("nennt erledigte, laufende und wartende Teilaufgaben in einer Zeile", () => {
+    const text = planProgressText(
+      [
+        { key: "grafik", target: "codex", number: 1, jobStatus: "succeeded" },
+        { key: "code", target: "coder", number: 2, jobStatus: "running" },
+        { key: "assets", target: "grafiker", number: 3, jobStatus: "assigned" },
+        { key: "tests", target: "coder", number: 4, jobStatus: "queued" },
+      ],
+      states,
+    );
+    expect(text).toBe("Fortschritt: 1 von 4 Teilaufgaben fertig. Läuft gerade: code (@coder, Job #2), assets (@grafiker, Job #3). Wartet: tests.");
+  });
+
+  it("lässt Läuft und Wartet weg, wenn es nichts zu nennen gibt", () => {
+    const text = planProgressText([{ key: "a", target: "code", number: 1, jobStatus: "succeeded" }], planTaskStates([{ key: "a", dependsOn: [], jobStatus: "succeeded" }]));
+    expect(text).toBe("Fortschritt: 1 von 1 Teilaufgaben fertig.");
+  });
+});
+
+describe("runnerCapacity", () => {
+  it("nimmt das Minimum aus Projekt-Einstellung und Instanz-Obergrenze", () => {
+    expect(runnerCapacity(3, 8)).toBe(3);
+    expect(runnerCapacity(8, 2)).toBe(2);
+    expect(runnerCapacity(undefined, 4)).toBe(4);
+  });
+});
+
+describe("coordinatorTeamPrompt", () => {
+  it("erklärt Parallelität, dependsOn und das automatische Zusammenführen der Vorgänger", () => {
+    const prompt = coordinatorTeamPrompt([], ["web"], 5);
+    expect(prompt).toContain("bis zu 5 Jobs gleichzeitig");
+    expect(prompt).toContain("dependsOn nur");
+    expect(prompt).toContain("Branches ihrer Vorgänger");
   });
 });

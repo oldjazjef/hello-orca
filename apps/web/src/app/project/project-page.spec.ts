@@ -134,7 +134,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     } else if (url === `${PROJECT_URL}/merge-settings`) {
       request.flush({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false });
     } else if (url === `${PROJECT_URL}/coordinator`) {
-      request.flush({ handle: "koordinator", planApprovalRequired: true, prompt: "" });
+      request.flush({ handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "" });
     } else if (url === `/api/workspaces/${WORKSPACE_ID}`) {
       request.flush({ id: WORKSPACE_ID, name: "Firma", role: "owner", members: [] });
     } else {

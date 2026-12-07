@@ -30,7 +30,7 @@ export interface TeamOverview {
 }
 
 /** Die Anleitung für den Koordinator-Job: Teams, Agents (Handle, Rolle, Capability, Repositories) und das Werkzeug. */
-export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repositoryAliases: readonly string[]): string {
+export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repositoryAliases: readonly string[], maxParallelJobs: number): string {
   const lines: string[] = [
     "Projekt-Teams und Agents, an die du Teilaufgaben vergeben kannst. Ziel-Handle ist das Handle eines Teams (dann geht der Auftrag an dessen ersten Agent) oder eines Agents.",
   ];
@@ -49,6 +49,8 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
   lines.push(
     "",
     "Antworte mit dem Werkzeug mcp__orca__propose_plan. Teilaufgaben haben einen eindeutigen Schlüssel, und dependsOn nennt die Schlüssel der Vorgänger (ohne Zyklen).",
+    `Teilaufgaben ohne dependsOn laufen parallel, bis zu ${String(maxParallelJobs)} Jobs gleichzeitig pro Runner im Projekt. Setze dependsOn nur, wenn eine Teilaufgabe das Ergebnis einer anderen braucht; sonst bremst du die Ausführung unnötig.`,
+    "Eine abhängige Teilaufgabe bekommt die Branches ihrer Vorgänger automatisch in ihren eigenen Branch gemerged. Der Pull Request der letzten Teilaufgabe enthält deshalb alle Ergebnisse.",
     "Stelle keine Fragen, bevor du den Plan vorschlägst; ein Mensch prüft und gibt ihn frei.",
   );
   return lines.join("\n");

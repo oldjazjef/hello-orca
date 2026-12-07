@@ -86,6 +86,26 @@ describe("Change Sets im Protokoll (FR-MERGE-01..04)", () => {
     expect(AssignJobMessage.safeParse({ ...base, existingBranch: "ja" }).success).toBe(false);
   });
 
+  it("assignJob trägt optional die Branches der Vorgänger-Jobs (baseBranches)", () => {
+    const base = {
+      type: "assignJob",
+      jobId,
+      jobNumber: 9,
+      projectId: runnerId,
+      runnerId,
+      branch: "orca/job-9",
+      repositories: [],
+      prompt: { team: "", agent: "", instruction: "x" },
+      limits: { timeoutMs: 60_000, maxTurns: 5 },
+      capability: "claude",
+      permissions: { mode: "edit", allowedCommands: [] },
+      commitTrailer: "Orca-Job: #9",
+    };
+    expect(AssignJobMessage.parse(base).baseBranches).toBeUndefined();
+    expect(AssignJobMessage.parse({ ...base, baseBranches: ["orca/job-7", "orca/job-8"] }).baseBranches).toEqual(["orca/job-7", "orca/job-8"]);
+    expect(AssignJobMessage.safeParse({ ...base, baseBranches: [""] }).success).toBe(false);
+  });
+
   it("Pub/Sub kennt die Merge- und Abfrage-Ereignisse für die Replika mit dem Host-Socket", () => {
     expect(PubSubEvent.safeParse({ type: "hostMergeChangeSet", hostId: runnerId, jobId, changeSetId }).success).toBe(true);
     expect(PubSubEvent.safeParse({ type: "hostRefreshChangeSet", hostId: runnerId, jobId, changeSetId }).success).toBe(true);

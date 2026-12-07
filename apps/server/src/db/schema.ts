@@ -171,6 +171,8 @@ export const projects = pgTable(
     membersMayMerge: boolean("members_may_merge").notNull().default(false),
     /** Freigabe von Koordinator-Plänen durch einen Menschen (FR-KOOR-03); Standard: erforderlich. */
     planApprovalRequired: boolean("plan_approval_required").notNull().default(true),
+    /** Wie viele Jobs des Projekts pro Runner gleichzeitig laufen dürfen (1 bis 8); die Instanz-Obergrenze begrenzt zusätzlich. */
+    maxParallelJobs: integer("max_parallel_jobs").notNull().default(3),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
 );

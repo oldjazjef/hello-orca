@@ -105,6 +105,7 @@ export class PlansService {
     }
     const repositories = await this.repositoryAliases(tx, input.projectId);
     const teams = await teamOverviews(tx, input.projectId);
+    const [project] = await tx.select({ maxParallelJobs: projects.maxParallelJobs }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
     return this.jobs.insertJob(tx, {
       projectId: input.projectId,
       agent,
@@ -113,7 +114,7 @@ export class PlansService {
       repositoryAliases: repositories,
       createdByUserId: input.createdByUserId,
       threadRoot: input.message,
-      teamPrompt: coordinatorTeamPrompt(teams, repositories),
+      teamPrompt: coordinatorTeamPrompt(teams, repositories, project?.maxParallelJobs ?? 1),
       coordinator: true,
     });
   }
@@ -302,7 +303,7 @@ export class PlansService {
 
   /** Einstellungen des Koordinators: Freigabepflicht und Prompt (FR-KOOR-01/03). */
   async settings(workspaceId: string, projectId: string): Promise<CoordinatorSettings> {
-    const [project] = await this.db.select({ id: projects.id, required: projects.planApprovalRequired }).from(projects).where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId))).limit(1);
+    const [project] = await this.db.select({ id: projects.id, required: projects.planApprovalRequired, maxParallelJobs: projects.maxParallelJobs }).from(projects).where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId))).limit(1);
     if (project === undefined) {
       throw new NotFoundException("Projekt nicht gefunden.");
     }
@@ -310,14 +311,14 @@ export class PlansService {
     if (agent === undefined) {
       throw new ConflictException("Das Projekt hat keinen Koordinator.");
     }
-    return { planApprovalRequired: project.required, prompt: agent.rolePrompt, handle: agent.handle };
+    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: agent.rolePrompt, handle: agent.handle };
   }
 
   /** Speichert die Einstellungen (nur Owner und Admins, im Controller geprüft). */
   async updateSettings(membership: WorkspaceMembership, projectId: string, request: UpdateCoordinatorSettingsRequest): Promise<CoordinatorSettings> {
     await requireProject(this.db, membership.workspaceId, projectId);
     await this.db.transaction(async (tx) => {
-      await tx.update(projects).set({ planApprovalRequired: request.planApprovalRequired }).where(eq(projects.id, projectId));
+      await tx.update(projects).set({ planApprovalRequired: request.planApprovalRequired, maxParallelJobs: request.maxParallelJobs }).where(eq(projects.id, projectId));
       const agent = await coordinatorAgentOf(tx, projectId);
       if (agent === undefined) {
         throw new ConflictException("Das Projekt hat keinen Koordinator.");

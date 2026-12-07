@@ -40,6 +40,8 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
     await server.truncate();
     ({ cookie: owner, workspaceId } = await setupAdmin(server));
     projectId = await createProject(server, owner, workspaceId);
+    // Die Tests gehen von einem Job pro Runner aus; die Parallelität prüfen eigene Tests.
+    await server.sql`UPDATE projects SET max_parallel_jobs = 1 WHERE id = ${projectId}`;
     await instantiate(server, owner, workspaceId, projectId, (await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }))).id);
     await instantiate(server, owner, workspaceId, projectId, (await createTemplate(server, owner, workspaceId, teamBody({ name: "Grafik", handle: "grafik", agents: [agentBody("grafiker")] }))).id);
     host = await enrollHost(server, owner, workspaceId, "Laptop");
@@ -130,7 +132,7 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
   }
 
   async function setApprovalRequired(required: boolean): Promise<void> {
-    const res = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: required, prompt: "Koordinator-Prompt" }, cookie: owner });
+    const res = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: required, maxParallelJobs: 3, prompt: "Koordinator-Prompt" }, cookie: owner });
     expect(res.status).toBe(200);
   }
 
@@ -140,7 +142,7 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       const coordinator = teams.flatMap((team) => team.agents).find((agent) => agent.handle === "koordinator");
       expect(coordinator).toMatchObject({ capability: "claude", permissions: { mode: "read_only", allowedCommands: [] } });
       const settings = CoordinatorSettings.parse((await server.request("GET", `${base()}/coordinator`, { cookie: owner })).body);
-      expect(settings).toMatchObject({ planApprovalRequired: true, handle: "koordinator" });
+      expect(settings).toMatchObject({ planApprovalRequired: true, maxParallelJobs: 1, handle: "koordinator" });
       expect(settings.prompt).toContain("propose_plan");
     });
 
@@ -169,10 +171,10 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
 
     it("ändert die Koordinator-Einstellungen nur für Owner und Admins", async () => {
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
-      const denied = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: false, prompt: "x" }, cookie: mia.cookie });
+      const denied = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: false, maxParallelJobs: 3, prompt: "x" }, cookie: mia.cookie });
       expect(denied.status).toBe(403);
-      const allowed = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: false, prompt: "Neuer Prompt" }, cookie: owner });
-      expect(CoordinatorSettings.parse(allowed.body)).toMatchObject({ planApprovalRequired: false, prompt: "Neuer Prompt" });
+      const allowed = await server.request("PUT", `${base()}/coordinator`, { body: { planApprovalRequired: false, maxParallelJobs: 5, prompt: "Neuer Prompt" }, cookie: owner });
+      expect(CoordinatorSettings.parse(allowed.body)).toMatchObject({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Neuer Prompt" });
     });
   });
 
@@ -366,7 +368,9 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
 
       // Der Auftraggeber endet erfolgreich: der Auftrag startet.
       await finishJob(origin, "succeeded");
-      await assignedTo(jobId);
+      // Der Job bekommt den Branch des erfolgreichen Vorgängers als Basis mit.
+      const assigned = await assignedTo(jobId);
+      expect(assigned.baseBranches).toEqual([originJob.branch]);
     });
 
     it("ohne dependsOnCurrent startet der Auftrag nach der Queue-Logik, nicht nach dem Auftraggeber", async () => {
