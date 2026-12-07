@@ -293,6 +293,22 @@
   padding: calc(var(--spacing) * 8) calc(var(--spacing) * 8) calc(var(--spacing) * 12);
 }
 
+/* Auf breiten Bildschirmen ersetzt die Kopfleiste der Projektseite die Kopfzeile des Rahmens (Theme-Schalter bleibt im Benutzermenü). */
+@media (min-width: 60.0625rem) {
+  .body:has(orca-project-page) {
+    --header-height: 0rem;
+  }
+
+  .body:has(orca-project-page) .header {
+    display: none;
+  }
+}
+
+/* Die Projektseite füllt den Inhaltsbereich selbst (Kopfleiste, Chat über die ganze Höhe). */
+.main:has(orca-project-page) {
+  padding: 0;
+}
+
 .main:focus {
   outline: none;
 }
@@ -351,5 +367,9 @@
 
   .main {
     padding: calc(var(--spacing) * 5) calc(var(--spacing) * 4) calc(var(--spacing) * 10);
+  }
+
+  .main:has(orca-project-page) {
+    padding: 0;
   }
 }

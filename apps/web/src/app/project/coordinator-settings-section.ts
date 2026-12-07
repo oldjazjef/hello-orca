@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, OnInit, 
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { type CoordinatorSettings, type UpdateCoordinatorSettingsRequest, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
+import { FormField } from "../ui/form-field";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 
@@ -11,32 +12,38 @@ import { apiErrorMessage } from "../api/error-message";
  */
 @Component({
   selector: "orca-coordinator-settings",
-  imports: [ReactiveFormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ReactiveFormsModule, FormField],
   template: `
-    <section class="coordinator-settings" aria-labelledby="coordinator-settings-heading" data-testid="coordinator-settings">
-      <h2 id="coordinator-settings-heading">Koordinator</h2>
+    <section class="stack" aria-labelledby="coordinator-settings-heading" data-testid="coordinator-settings">
+      <div>
+        <h2 id="coordinator-settings-heading">Koordinator</h2>
+        @if (settings(); as current) {
+          <p class="hint">Der Koordinator ist &#64;{{ current.handle }}. Ein Auftrag an ihn erzeugt einen Plan, den Menschen freigeben.</p>
+        }
+      </div>
       @if (loadError(); as message) {
         <p class="field-error" role="alert" data-testid="coordinator-settings-error">{{ message }}</p>
       }
       @if (settings(); as current) {
-        <p class="hint">Der Koordinator ist &#64;{{ current.handle }}. Ein Auftrag an ihn erzeugt einen Plan, den Menschen freigeben.</p>
         @if (canEdit()) {
-          <form class="form" [formGroup]="form" (ngSubmit)="save()" novalidate data-testid="coordinator-form">
+          <form class="card form" [formGroup]="form" (ngSubmit)="save()" novalidate data-testid="coordinator-form">
             <label class="checkbox">
               <input type="checkbox" formControlName="planApprovalRequired" data-testid="plan-approval-input" />
               Pläne vor der Ausführung freigeben (Standard)
             </label>
-            <label for="coordinator-prompt">Prompt des Koordinators</label>
-            <textarea id="coordinator-prompt" formControlName="prompt" rows="6" data-testid="coordinator-prompt-input"></textarea>
-            <p class="hint">Die Teams und Agents des Projekts werden automatisch ergänzt.</p>
+            <orca-form-field label="Prompt des Koordinators" inputId="coordinator-prompt" hint="Die Teams und Agents des Projekts werden automatisch ergänzt.">
+              <textarea id="coordinator-prompt" formControlName="prompt" rows="6" data-testid="coordinator-prompt-input"></textarea>
+            </orca-form-field>
             @if (formError(); as message) {
               <p class="field-error" role="alert" data-testid="coordinator-form-error">{{ message }}</p>
             }
-            <button type="submit" [disabled]="saving()">Speichern</button>
+            <div class="save-bar">
+              <button type="submit" class="btn btn-primary" [disabled]="saving()">Speichern</button>
+            </div>
           </form>
         } @else {
-          <dl class="facts" data-testid="coordinator-readonly">
+          <dl class="card facts" data-testid="coordinator-readonly">
             <dt>Freigabe</dt>
             <dd>{{ current.planApprovalRequired ? "erforderlich" : "nicht nötig" }}</dd>
           </dl>
@@ -48,18 +55,14 @@ import { apiErrorMessage } from "../api/error-message";
     .facts {
       display: grid;
       grid-template-columns: max-content 1fr;
-      gap: 0.25rem 0.75rem;
+      gap: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+      margin: 0;
+    }
+    .facts dt {
+      color: var(--muted-foreground);
     }
     .facts dd {
       margin: 0;
-    }
-    .checkbox {
-      display: flex;
-      gap: 0.5rem;
-      align-items: center;
-    }
-    .hint {
-      color: var(--muted-foreground);
     }
   `,
 })

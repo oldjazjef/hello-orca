@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 import { type AbstractControl, type FormArray, ReactiveFormsModule } from "@angular/forms";
 import { visibleError } from "../auth/zod-validator";
+import { FormField } from "../ui/form-field";
 import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup, PERMISSION_MODE_OPTIONS, permissionHelp } from "./team-form";
 
 /**
@@ -9,83 +10,91 @@ import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup,
  */
 @Component({
   selector: "orca-agents-editor",
-  imports: [ReactiveFormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ReactiveFormsModule, FormField],
   template: `
     <div class="agents" data-testid="agents-editor">
       <h3>Agents</h3>
       @for (agent of agents().controls; track $index; let index = $index) {
         <fieldset class="agent" [formGroup]="agent" [attr.data-testid]="'agent-' + index">
           <legend>Agent {{ index + 1 }}</legend>
-          <label [attr.for]="'agent-' + index + '-name'">Name</label>
-          <input [id]="'agent-' + index + '-name'" formControlName="name" autocomplete="off" />
-          @if (error(agent.controls.name); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-
-          <label [attr.for]="'agent-' + index + '-handle'">Handle für @mentions</label>
-          <input [id]="'agent-' + index + '-handle'" formControlName="handle" autocomplete="off" />
-          <p class="hint">Nur Kleinbuchstaben, Ziffern und Bindestriche, z. B. code-reviewer.</p>
-          @if (error(agent.controls.handle); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-
-          <label [attr.for]="'agent-' + index + '-capability'">Benötigte Capability</label>
-          <input [id]="'agent-' + index + '-capability'" formControlName="capability" autocomplete="off" />
-          <p class="hint">Z. B. claude oder codex. Der Job läuft auf einem Runner mit dieser Capability.</p>
-          @if (error(agent.controls.capability); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-
-          <label [attr.for]="'agent-' + index + '-role'">Rolle bzw. Prompt-Ergänzung</label>
-          <textarea [id]="'agent-' + index + '-role'" formControlName="rolePrompt" rows="3"></textarea>
-          @if (error(agent.controls.rolePrompt); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-
-          <label [attr.for]="'agent-' + index + '-repos'">Erlaubte Repositories</label>
-          <input [id]="'agent-' + index + '-repos'" formControlName="repositoryAliases" autocomplete="off" />
-          <p class="hint">Aliasse, durch Komma getrennt. Leer bedeutet: alle Repositories des Projekts.</p>
-          @if (aliasError(agent); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-
-          <label [attr.for]="'agent-' + index + '-mode'">Berechtigung</label>
-          <select [id]="'agent-' + index + '-mode'" formControlName="permissionMode">
-            @for (option of permissionOptions; track option.value) {
-              <option [value]="option.value">{{ option.label }}</option>
-            }
-          </select>
-          <p class="hint">{{ help(agent.controls.permissionMode.value) }}</p>
-
+          <button type="button" class="btn btn-sm remove" (click)="remove(index)" [attr.aria-label]="'Agent ' + (index + 1) + ' entfernen'">Entfernen</button>
+          <div class="row">
+            <orca-form-field label="Name" [inputId]="'agent-' + index + '-name'" [error]="error(agent.controls.name)">
+              <input [id]="'agent-' + index + '-name'" formControlName="name" autocomplete="off" />
+            </orca-form-field>
+            <orca-form-field label="Handle für @mentions" [inputId]="'agent-' + index + '-handle'" hint="Nur Kleinbuchstaben, Ziffern und Bindestriche, z. B. code-reviewer." [error]="error(agent.controls.handle)">
+              <input [id]="'agent-' + index + '-handle'" formControlName="handle" autocomplete="off" />
+            </orca-form-field>
+          </div>
+          <div class="row">
+            <orca-form-field label="Benötigte Capability" [inputId]="'agent-' + index + '-capability'" hint="Z. B. claude oder codex. Der Job läuft auf einem Runner mit dieser Capability." [error]="error(agent.controls.capability)">
+              <input [id]="'agent-' + index + '-capability'" formControlName="capability" autocomplete="off" />
+            </orca-form-field>
+            <orca-form-field label="Erlaubte Repositories" [inputId]="'agent-' + index + '-repos'" hint="Aliasse, durch Komma getrennt. Leer bedeutet: alle Repositories des Projekts." [error]="aliasError(agent)">
+              <input [id]="'agent-' + index + '-repos'" formControlName="repositoryAliases" autocomplete="off" />
+            </orca-form-field>
+          </div>
+          <orca-form-field label="Rolle bzw. Prompt-Ergänzung" [inputId]="'agent-' + index + '-role'" [error]="error(agent.controls.rolePrompt)">
+            <textarea [id]="'agent-' + index + '-role'" formControlName="rolePrompt" rows="3"></textarea>
+          </orca-form-field>
+          <orca-form-field label="Berechtigung" [inputId]="'agent-' + index + '-mode'" [hint]="help(agent.controls.permissionMode.value)">
+            <select [id]="'agent-' + index + '-mode'" formControlName="permissionMode">
+              @for (option of permissionOptions; track option.value) {
+                <option [value]="option.value">{{ option.label }}</option>
+              }
+            </select>
+          </orca-form-field>
           @if (agent.controls.permissionMode.value === "edit_and_run") {
-            <label [attr.for]="'agent-' + index + '-commands'">Freigegebene Befehle</label>
-            <textarea [id]="'agent-' + index + '-commands'" formControlName="allowedCommands" rows="3"></textarea>
-            <p class="hint">Ein Befehl pro Zeile, z. B. pnpm test oder npm run build. Erlaubt ist, was mit diesem Anfang beginnt.</p>
-            @if (commandError(agent); as message) {
-              <p class="field-error" role="alert">{{ message }}</p>
-            }
+            <orca-form-field label="Freigegebene Befehle" [inputId]="'agent-' + index + '-commands'" hint="Ein Befehl pro Zeile, z. B. pnpm test oder npm run build. Erlaubt ist, was mit diesem Anfang beginnt." [error]="commandError(agent)">
+              <textarea [id]="'agent-' + index + '-commands'" formControlName="allowedCommands" rows="3"></textarea>
+            </orca-form-field>
           }
-
-          <button type="button" (click)="remove(index)" [attr.aria-label]="'Agent ' + (index + 1) + ' entfernen'">Entfernen</button>
         </fieldset>
       } @empty {
         <p class="hint">Noch keine Agents. Ein Team ohne Agent kann keine Aufträge übernehmen.</p>
       }
-      <button type="button" (click)="add()">Agent hinzufügen</button>
+      <button type="button" class="btn btn-sm add" (click)="add()">+ Agent hinzufügen</button>
     </div>
   `,
   styles: `
-    .agent {
+    .agents {
       display: grid;
-      gap: 0.25rem;
-      max-width: 28rem;
-      margin: 0.5rem 0;
+      gap: var(--stack-gap);
     }
-    .agent input,
-    .agent textarea {
-      font: inherit;
-      padding: 0.375rem;
+    .agent {
+      position: relative;
+      display: grid;
+      gap: var(--stack-gap);
+      margin: 0;
+      padding: var(--card-padding);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--card-radius);
+      background: var(--muted);
+    }
+    legend {
+      padding-inline: calc(var(--spacing) * 2);
+      font-weight: 600;
+      font-size: var(--text-sm);
+    }
+    .remove {
+      position: absolute;
+      inset-block-start: calc(var(--spacing) * -4);
+      inset-inline-end: calc(var(--spacing) * 3);
+    }
+    .row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--stack-gap);
+      align-items: start;
+    }
+    .add {
+      justify-self: start;
+    }
+    @media (max-width: 40rem) {
+      .row {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
   `,
 })

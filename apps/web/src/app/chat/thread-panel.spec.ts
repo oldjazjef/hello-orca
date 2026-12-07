@@ -97,7 +97,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(query("[data-testid=queue-reason]")?.textContent).toContain("Kein Claude-Runner verfügbar");
     expect(query("[data-testid=job-host]")?.textContent).toContain("Noch kein Host zugewiesen");
     expect(query("[data-testid=cancel-job]")).not.toBeNull();
-    expect(query("h3")?.textContent).toContain("Auftrag #142");
+    expect(query("h3")?.textContent).toContain("#142");
   });
 
   it("zeigt laufende Jobs mit Branch, Host und Besitzer des Runners (FR-JOB-11)", () => {

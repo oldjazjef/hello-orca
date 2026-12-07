@@ -14,7 +14,7 @@ export interface TabItem {
   selector: "orca-tab-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tablist" role="tablist" [attr.aria-label]="label()">
+    <div class="tablist" [class.tablist--pills]="variant() === 'pills'" role="tablist" [attr.aria-label]="label()">
       @for (tab of tabs(); track tab.id) {
         <button
           #tabButton
@@ -62,12 +62,27 @@ export interface TabItem {
       border-block-end-color: var(--primary);
       font-weight: 600;
     }
+    .tablist--pills {
+      border-block-end: 0;
+      flex-wrap: nowrap;
+    }
+    .tablist--pills .tab {
+      margin: 0;
+      border: 0;
+      border-radius: var(--control-radius);
+    }
+    .tablist--pills .tab.active {
+      background: var(--accent);
+      color: var(--accent-foreground);
+    }
   `,
 })
 export class TabBar {
   readonly tabs = input.required<readonly TabItem[]>();
   readonly active = input.required<string>();
   readonly label = input<string>("Bereiche");
+  /** `underline`: Unterstreichung; `pills`: getönter Hintergrund (Projektkopf). */
+  readonly variant = input<"underline" | "pills">("underline");
   readonly selected = output<string>();
 
   private readonly buttons = viewChildren<ElementRef<HTMLButtonElement>>("tabButton");

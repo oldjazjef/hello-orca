@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, ElementRef, input, output, signal, viewChild } from "@angular/core";
 import { extractMentionHandles, type MentionCandidate } from "@orca/protocol";
+import { Avatar } from "../ui/avatar";
+import { Pill, type PillVariant } from "../ui/pill";
 import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./mention-autocomplete";
 
 /**
@@ -9,6 +11,7 @@ import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./
 @Component({
   selector: "orca-chat-composer",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Avatar, Pill],
   template: `
     <div class="composer">
       @if (suggestions().length > 0) {
@@ -21,111 +24,134 @@ import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./
               [attr.data-handle]="candidate.handle"
               (mousedown)="$event.preventDefault(); choose(candidate)"
             >
+              <orca-avatar [name]="candidate.label" size="sm" />
               <strong>&#64;{{ candidate.handle }}</strong>
-              <span class="kind" [attr.data-kind]="candidate.kind" data-testid="mention-kind">{{ kindLabel(candidate) }}</span>
-              <span>{{ candidate.label }}</span>
+              <orca-pill [variant]="kindVariant(candidate)" [attr.data-kind]="candidate.kind" data-testid="mention-kind">{{ kindLabel(candidate) }}</orca-pill>
+              <span class="label">{{ candidate.label }}</span>
               @if (candidate.detail !== null) {
-                <small class="hint">{{ candidate.detail }}</small>
+                <small class="detail">{{ candidate.detail }}</small>
               }
             </li>
           }
         </ul>
       }
-      <label class="visually-hidden" [attr.for]="inputId()">{{ placeholder() }}</label>
-      <textarea
-        #input
-        [attr.id]="inputId()"
-        rows="2"
-        [value]="text()"
-        [disabled]="disabled()"
-        [placeholder]="placeholder()"
-        (input)="onInput(input)"
-        (click)="onCaret(input)"
-        (keyup)="onCaret(input)"
-        (keydown)="onKeydown($event, input)"
-        (focus)="focused.emit()"
-        data-testid="composer-input"
-      ></textarea>
-      @if (jobTargets().length > 0) {
-        <p class="hint" data-testid="composer-job-hint">
-          @if (startsJobs()) {
-            Startet einen Auftrag für {{ handlesText() }}.
-          } @else {
-            Ein Auftrag entsteht nur im Hauptkanal.
-          }
-        </p>
-      }
-      <div class="actions">
-        <span class="hint">Enter sendet · Shift+Enter neue Zeile</span>
-        <button type="button" [disabled]="disabled() || text().trim() === ''" (click)="submit()" data-testid="composer-send">Senden</button>
+      <div class="card-box">
+        <label class="sr-only" [attr.for]="inputId()">{{ placeholder() }}</label>
+        <textarea
+          #input
+          [attr.id]="inputId()"
+          rows="2"
+          [value]="text()"
+          [disabled]="disabled()"
+          [placeholder]="placeholder()"
+          (input)="onInput(input)"
+          (click)="onCaret(input)"
+          (keyup)="onCaret(input)"
+          (keydown)="onKeydown($event, input)"
+          (focus)="focused.emit()"
+          data-testid="composer-input"
+        ></textarea>
+        @if (jobTargets().length > 0) {
+          <p class="hint job-hint" data-testid="composer-job-hint">
+            @if (startsJobs()) {
+              Startet einen Auftrag für {{ handlesText() }}.
+            } @else {
+              Ein Auftrag entsteht nur im Hauptkanal.
+            }
+          </p>
+        }
+        <div class="toolbar">
+          <button type="button" class="btn btn-ghost btn-sm" (click)="insertAt(input)" [disabled]="disabled()" data-testid="composer-mention">&#64; Erwähnen</button>
+          <span class="hint" [hidden]="compact()">Enter sendet · Shift+Enter neue Zeile</span>
+          <button type="button" class="btn btn-primary btn-sm send" [disabled]="disabled() || text().trim() === ''" (click)="submit()" data-testid="composer-send">Senden</button>
+        </div>
       </div>
     </div>
   `,
   styles: `
     .composer {
       position: relative;
+    }
+    .card-box {
       display: grid;
-      gap: 0.25rem;
+      border: var(--border-width) solid var(--input);
+      border-radius: var(--card-radius);
+      background: var(--field);
+      box-shadow: var(--shadow-sm);
+    }
+    .card-box:focus-within {
+      border-color: var(--ring);
+      box-shadow: 0 0 0 var(--focus-width) color-mix(in oklch, var(--ring) 30%, transparent);
     }
     textarea {
-      font: inherit;
-      padding: 0.5rem;
-      resize: vertical;
+      min-block-size: 3.5rem;
+      max-block-size: 12rem;
+      padding: calc(var(--spacing) * 3.5) calc(var(--spacing) * 4) calc(var(--spacing) * 1);
+      border: 0;
+      border-radius: var(--card-radius);
+      background: transparent;
+      box-shadow: none;
+      resize: none;
+      field-sizing: content;
     }
-    .actions {
+    textarea:focus-visible {
+      box-shadow: none;
+    }
+    .job-hint {
+      padding-inline: calc(var(--spacing) * 4);
+    }
+    .toolbar {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 0.5rem;
+      gap: calc(var(--spacing) * 3);
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+    }
+    .toolbar .hint {
+      font-size: var(--text-xs);
+    }
+    .send {
+      margin-inline-start: auto;
+    }
+    @media (max-width: 40rem) {
+      .toolbar .hint {
+        display: none;
+      }
     }
     .suggestions {
       position: absolute;
-      bottom: 100%;
-      left: 0;
-      right: 0;
-      z-index: 1;
-      margin: 0 0 0.25rem;
-      padding: 0.25rem 0;
+      inset-block-end: 100%;
+      inset-inline: 0;
+      z-index: 5;
+      margin: 0 0 calc(var(--spacing) * 2);
+      padding: calc(var(--spacing) * 1.5);
       list-style: none;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      max-height: 16rem;
+      background: var(--popover);
+      color: var(--popover-foreground);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--card-radius);
+      box-shadow: var(--shadow-lg);
+      max-block-size: 16rem;
       overflow-y: auto;
     }
     .suggestions li {
       display: flex;
-      gap: 0.5rem;
-      align-items: baseline;
-      padding: 0.25rem 0.5rem;
+      gap: calc(var(--spacing) * 2);
+      align-items: center;
+      padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
+      border-radius: var(--control-radius);
       cursor: pointer;
     }
-    .suggestions li.active {
+    .suggestions li.active,
+    .suggestions li:hover {
       background: var(--accent);
+      color: var(--accent-foreground);
     }
-    .kind {
-      flex: none;
-      padding: 0 0.375rem;
-      border-radius: 4px;
-      font-size: 0.75rem;
-      line-height: 1.25rem;
-      background: var(--muted);
-      color: var(--foreground);
+    .label {
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
     }
-    .kind[data-kind="agent"] {
-      background: var(--info-bg);
-      color: var(--primary);
-    }
-    .kind[data-kind="team"] {
-      background: var(--success-bg);
-      color: var(--success-fg);
-    }
-    .visually-hidden {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
+    .detail {
+      margin-inline-start: auto;
     }
   `,
 })
@@ -137,6 +163,8 @@ export class ChatComposer {
   /** Im Hauptkanal löst eine @mention an Agent oder Team einen Auftrag aus; im Thread nicht. */
   readonly startsJobs = input(true);
   readonly placeholder = input("Nachricht schreiben …");
+  /** Schmale Darstellung (Seitenbereich): ohne Tastaturhinweis. */
+  readonly compact = input(false);
 
   readonly submitted = output<string>();
   readonly focused = output();
@@ -233,6 +261,33 @@ export class ChatComposer {
     this.caret.set(0);
     this.dismissed.set(false);
     this.input().nativeElement.value = "";
+  }
+
+  /** Fügt ein `@` an der Cursorposition ein und öffnet so die Vorschläge. */
+  protected insertAt(element: HTMLTextAreaElement): void {
+    const caret = element.selectionStart;
+    const before = this.text().slice(0, caret);
+    const prefix = before === "" || /\s$/.test(before) ? "@" : " @";
+    const next = `${before}${prefix}${this.text().slice(caret)}`;
+    const position = before.length + prefix.length;
+    this.text.set(next);
+    this.caret.set(position);
+    this.dismissed.set(false);
+    this.activeIndex.set(0);
+    element.value = next;
+    element.focus();
+    element.setSelectionRange(position, position);
+  }
+
+  protected kindVariant(candidate: MentionCandidate): PillVariant {
+    switch (candidate.kind) {
+      case "agent":
+        return "info";
+      case "team":
+        return "success";
+      case "user":
+        return "neutral";
+    }
   }
 
   protected kindLabel(candidate: MentionCandidate): string {

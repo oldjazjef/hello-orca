@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
 import type { ChangeSet, ChangeSetStatus, JobRepository, PullRequestState } from "@orca/protocol";
+import { Pill, type PillVariant } from "../ui/pill";
 import { changeSetEntry } from "./job-labels";
 
 /** Deutsche Namen der Zustände eines Change Sets (FR-MERGE-03/04). */
@@ -46,9 +47,15 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
 @Component({
   selector: "orca-change-set",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Pill],
   template: `
     <section class="change-set" aria-labelledby="change-set-heading" data-testid="change-set">
-      <h4 id="change-set-heading">Change Set</h4>
+      <header class="head">
+        <h4 id="change-set-heading">Change Set</h4>
+        @if (changeSet(); as current) {
+          <orca-pill [variant]="statusVariant(current.status)" data-testid="change-set-status">{{ statusLabel(current.status) }}</orca-pill>
+        }
+      </header>
       @if (repositories().length === 0) {
         <p class="empty" data-testid="change-set-empty">Noch keine Ergebnisse.</p>
       }
@@ -58,17 +65,17 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
           <li data-testid="change-set-item">
             <strong>{{ repository.alias }}</strong>
             @if (repository.mergeOrder !== null) {
-              <span class="order" data-testid="merge-order">Reihenfolge {{ repository.mergeOrder + 1 }}</span>
+              <span class="note" data-testid="merge-order">Reihenfolge {{ repository.mergeOrder + 1 }}</span>
             }
             <code>{{ repository.branch }}</code>
             @if (repository.prState !== null) {
-              <span class="badge" [attr.data-state]="repository.prState" data-testid="pr-state">{{ prStateLabel(repository.prState) }}</span>
+              <orca-pill [variant]="prVariant(repository.prState)" [attr.data-state]="repository.prState" data-testid="pr-state">{{ prStateLabel(repository.prState) }}</orca-pill>
             }
             @if (entry.note !== "") {
               <span class="note">{{ entry.note }}</span>
             }
             @if (entry.link; as link) {
-              <a [href]="link.url" target="_blank" rel="noopener noreferrer" data-testid="change-set-link">{{ link.label }}</a>
+              <a [href]="link.url" target="_blank" rel="noopener noreferrer" data-testid="change-set-link">{{ link.label }} ›</a>
             }
             @if (repository.pushed && repository.prNumber === null) {
               <span class="note" data-testid="manual-merge">manuell mergen</span>
@@ -85,8 +92,6 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
 
       @if (changeSet(); as current) {
         <dl class="facts">
-          <dt>Status</dt>
-          <dd data-testid="change-set-status">{{ statusLabel(current.status) }}</dd>
           <dt>Merge-Methode</dt>
           <dd>{{ current.mergeMethod }}</dd>
           @if (current.approvedByName !== null) {
@@ -101,55 +106,62 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
           <p class="field-error" role="status" data-testid="change-set-final">{{ message }}</p>
         }
         <div class="actions">
-          @if (showApprove(current)) {
-            <button type="button" (click)="approve.emit()" [disabled]="busy()" data-testid="approve-merge">Freigeben und mergen</button>
-          }
           @if (showRefresh(current)) {
             <button type="button" (click)="refresh.emit()" [disabled]="busy()" data-testid="refresh-change-set">Status aktualisieren</button>
           }
           @if (showResolveConflicts(current)) {
             <button type="button" (click)="resolveConflicts.emit()" [disabled]="busy()" data-testid="resolve-conflicts">Konflikt von Agent lösen lassen</button>
           }
+          @if (showApprove(current)) {
+            <button type="button" class="btn btn-primary" (click)="approve.emit()" [disabled]="busy()" data-testid="approve-merge">Freigeben und mergen</button>
+          }
         </div>
       }
     </section>
   `,
   styles: `
-    h4 {
-      margin: 0 0 0.25rem;
+    .change-set {
+      display: grid;
+      gap: calc(var(--spacing) * 3);
+      padding: var(--card-padding);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--card-radius);
+      background: var(--card);
+      box-shadow: var(--shadow-xs);
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
     }
     ul {
       list-style: none;
       padding: 0;
       margin: 0;
       display: grid;
-      gap: 0.375rem;
+      gap: calc(var(--spacing) * 2);
     }
     li {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
-      align-items: baseline;
+      gap: calc(var(--spacing) * 2);
+      align-items: center;
+      font-size: var(--text-sm);
     }
     .note,
-    .empty,
-    .order {
-      color: var(--muted-foreground);
-    }
     .empty {
-      margin: 0;
-    }
-    .badge {
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 0 0.5rem;
-      font-size: 0.875rem;
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
     }
     .facts {
       display: grid;
       grid-template-columns: max-content 1fr;
-      gap: 0.25rem 0.75rem;
-      margin: 0.5rem 0 0;
+      gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+      margin: 0;
+      font-size: var(--text-sm);
+    }
+    .facts dt {
+      color: var(--muted-foreground);
     }
     .facts dd {
       margin: 0;
@@ -157,11 +169,11 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
     .actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
+      justify-content: flex-end;
+      gap: calc(var(--spacing) * 2);
     }
-    .hint {
-      color: var(--muted-foreground);
-      margin: 0.25rem 0 0;
+    .actions:empty {
+      display: none;
     }
   `,
 })
@@ -180,6 +192,39 @@ export class ChangeSetView {
 
   protected statusLabel(status: ChangeSetStatus): string {
     return CHANGE_SET_STATUS_LABELS[status];
+  }
+
+  protected statusVariant(status: ChangeSetStatus): PillVariant {
+    switch (status) {
+      case "open":
+        return "info";
+      case "approved":
+      case "merging":
+        return "warning";
+      case "merged":
+        return "success";
+      case "partially_merged":
+        return "warning";
+      case "conflict":
+      case "failed":
+        return "danger";
+      case "closed":
+        return "neutral";
+    }
+  }
+
+  protected prVariant(state: PullRequestState): PillVariant {
+    switch (state) {
+      case "open":
+        return "info";
+      case "merged":
+        return "success";
+      case "conflict":
+        return "danger";
+      case "closed":
+      case "unknown":
+        return "neutral";
+    }
   }
 
   protected prStateLabel(state: PullRequestState): string {

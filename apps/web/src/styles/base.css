@@ -9,6 +9,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html {
   font-family: var(--font-sans);
   font-size: 100%;
@@ -165,6 +169,12 @@ input[type="radio"] {
   vertical-align: -0.15rem;
 }
 
+label.checkbox {
+  display: flex;
+  gap: calc(var(--spacing) * 2);
+  align-items: center;
+}
+
 label {
   font-weight: 500;
   font-size: var(--text-sm);
@@ -276,6 +286,15 @@ button:not([class]):disabled {
   flex-wrap: wrap;
   gap: calc(var(--spacing) * 2);
   align-items: center;
+}
+
+.save-bar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  padding-block-start: var(--stack-gap);
+  border-block-start: var(--border-width) solid var(--border);
 }
 
 .form {

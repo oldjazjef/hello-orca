@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, input, OnInit, output, signal } fro
 import { type AbstractControl, FormArray, ReactiveFormsModule } from "@angular/forms";
 import type { TeamInput } from "@orca/protocol";
 import { visibleError } from "../auth/zod-validator";
+import { FormField } from "../ui/form-field";
 import { AgentsEditor } from "./agents-editor";
 import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormSource, type TeamGroup } from "./team-form";
 
@@ -12,31 +13,30 @@ import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormS
  */
 @Component({
   selector: "orca-team-editor",
-  imports: [ReactiveFormsModule, AgentsEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [ReactiveFormsModule, AgentsEditor, FormField],
   template: `
     <form class="form team-editor" [formGroup]="form" (ngSubmit)="submit()" novalidate data-testid="team-editor">
-      <label for="team-name">Name des Teams</label>
-      <input id="team-name" formControlName="name" autocomplete="off" />
-      @if (error(form.controls.name); as message) {
-        <p class="field-error" role="alert">{{ message }}</p>
-      }
-
-      <label for="team-handle">Handle für @mentions</label>
-      <input id="team-handle" formControlName="handle" autocomplete="off" />
-      <p class="hint">Nur Kleinbuchstaben, Ziffern und Bindestriche, z. B. grafik.</p>
-      @if (error(form.controls.handle); as message) {
-        <p class="field-error" role="alert">{{ message }}</p>
-      }
-
-      <label for="team-task">Aufgabe</label>
-      <textarea id="team-task" formControlName="task" rows="2"></textarea>
-      <label for="team-goal">Ziel</label>
-      <textarea id="team-goal" formControlName="goal" rows="2"></textarea>
-      <label for="team-description">Beschreibung</label>
-      <textarea id="team-description" formControlName="description" rows="2"></textarea>
-      <label for="team-working-mode">Arbeitsweise</label>
-      <textarea id="team-working-mode" formControlName="workingMode" rows="2"></textarea>
+      <div class="row">
+        <orca-form-field label="Name des Teams" inputId="team-name" [error]="error(form.controls.name)">
+          <input id="team-name" formControlName="name" autocomplete="off" />
+        </orca-form-field>
+        <orca-form-field label="Handle für @mentions" inputId="team-handle" hint="Nur Kleinbuchstaben, Ziffern und Bindestriche, z. B. grafik." [error]="error(form.controls.handle)">
+          <input id="team-handle" formControlName="handle" autocomplete="off" />
+        </orca-form-field>
+      </div>
+      <orca-form-field label="Aufgabe" inputId="team-task">
+        <textarea id="team-task" formControlName="task" rows="2"></textarea>
+      </orca-form-field>
+      <orca-form-field label="Ziel" inputId="team-goal">
+        <textarea id="team-goal" formControlName="goal" rows="2"></textarea>
+      </orca-form-field>
+      <orca-form-field label="Beschreibung" inputId="team-description">
+        <textarea id="team-description" formControlName="description" rows="2"></textarea>
+      </orca-form-field>
+      <orca-form-field label="Arbeitsweise" inputId="team-working-mode">
+        <textarea id="team-working-mode" formControlName="workingMode" rows="2"></textarea>
+      </orca-form-field>
 
       <orca-agents-editor [agents]="form.controls.agents" />
 
@@ -47,11 +47,24 @@ import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormS
           }
         </ul>
       }
-      <div class="inline-actions">
-        <button type="submit" [disabled]="busy()">{{ submitLabel() }}</button>
-        <button type="button" (click)="cancelled.emit()">Abbrechen</button>
+      <div class="save-bar">
+        <button type="button" class="btn" (click)="cancelled.emit()">Abbrechen</button>
+        <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ submitLabel() }}</button>
       </div>
     </form>
+  `,
+  styles: `
+    .row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--stack-gap);
+      align-items: start;
+    }
+    @media (max-width: 40rem) {
+      .row {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
   `,
 })
 export class TeamEditor implements OnInit {

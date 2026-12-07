@@ -12,7 +12,7 @@ let nextDialogId = 0;
   host: { "(keydown)": "onKeydown($event)" },
   template: `
     <div class="backdrop" (click)="closed.emit()" aria-hidden="true"></div>
-    <div class="dialog" role="dialog" aria-modal="true" [attr.aria-labelledby]="titleId">
+    <div class="dialog" [class.dialog--wide]="wide()" role="dialog" aria-modal="true" [attr.aria-labelledby]="titleId">
       <h2 [id]="titleId">{{ heading() }}</h2>
       <ng-content />
     </div>
@@ -45,11 +45,16 @@ let nextDialogId = 0;
       color: var(--popover-foreground);
       box-shadow: var(--shadow-lg);
     }
+    .dialog--wide {
+      inline-size: min(100%, 44rem);
+    }
   `,
 })
 export class Dialog {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly heading = input.required<string>();
+  /** Breiter Dialog für Formulare mit mehreren Spalten. */
+  readonly wide = input(false);
   readonly closed = output();
   protected readonly titleId = `dialog-title-${String(nextDialogId++)}`;
 
