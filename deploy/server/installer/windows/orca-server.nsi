@@ -1,4 +1,4 @@
-﻿; Orca-Server-Setup: NSIS-Installer für den Orca-Server unter Windows (Docker Desktop).
+﻿; Orca-Server-Setup: NSIS-Installer für den Orca-Server unter Windows (Docker Desktop, Rancher Desktop mit dockerd oder andere Docker-Engine).
 ;
 ; Bauen (Linux oder Windows, NSIS 3):
 ;   makensis -WX -DVERSION=1.2.3 -DBUNDLE_DIR=<bundle-ordner> [-DOUT_FILE=Orca-Server-Setup-1.2.3.exe] orca-server.nsi
@@ -59,15 +59,18 @@ VIAddVersionKey /LANG=1031 "LegalCopyright" "Orca"
 !include x64.nsh
 !include WinMessages.nsh
 
+Var EngineName
+Var DockerOut
+
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Orca Server ${VERSION} einrichten"
-!define MUI_WELCOMEPAGE_TEXT "Dieser Assistent richtet den Orca-Server (Server, PostgreSQL und Caddy) mit Docker Desktop ein.$\r$\n$\r$\nEr prüft Docker, fragt Adresse und die Image-Datei des Servers ab (orca-server-image-<version>.tar.gz aus dem Release, kein Registry-Login nötig), legt die Dateien an und startet den Server.$\r$\n$\r$\nBei einer bestehenden Installation bleiben Konfiguration (.env) und Daten erhalten; für ein Upgrade die neue Image-Datei wählen.$\r$\n$\r$\nWindows SmartScreen kann vor dem unsignierten Setup warnen: Weitere Informationen, dann Trotzdem ausführen."
+!define MUI_WELCOMEPAGE_TEXT "Dieser Assistent richtet den Orca-Server (Server, PostgreSQL und Caddy) mit einer Docker-Engine ein (Docker Desktop oder Rancher Desktop mit dockerd).$\r$\n$\r$\nEr prüft Docker, fragt Adresse und die Image-Datei des Servers ab (orca-server-image-<version>.tar.gz aus dem Release, kein Registry-Login nötig), legt die Dateien an und startet den Server.$\r$\n$\r$\nBei einer bestehenden Installation bleiben Konfiguration (.env) und Daten erhalten; für ein Upgrade die neue Image-Datei wählen.$\r$\n$\r$\nWindows SmartScreen kann vor dem unsignierten Setup warnen: Weitere Informationen, dann Trotzdem ausführen."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Orca im Browser öffnen"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenOrca
-!define MUI_FINISHPAGE_TEXT "Die Dateien liegen in %ProgramData%\Orca Server. Die Container starten mit Docker Desktop neu (restart: unless-stopped); in Docker Desktop sollte dazu «Start Docker Desktop when you sign in» aktiv sein.$\r$\n$\r$\nStartmenü: Orca Server."
+!define MUI_FINISHPAGE_TEXT "Die Dateien liegen in %ProgramData%\Orca Server. Die Container starten mit der Docker-Engine neu (restart: unless-stopped); die Engine (Docker Desktop bzw. Rancher Desktop) sollte dazu bei der Anmeldung automatisch starten.$\r$\n$\r$\nStartmenü: Orca Server."
 
 Var Url
 Var Tls
@@ -180,7 +183,7 @@ Function .onInit
   ${If} ${RunningX64}
     SetRegView 64
   ${Else}
-    MessageBox MB_OK|MB_ICONSTOP "Orca Server braucht ein 64-Bit-Windows (Docker Desktop läuft nur dort)." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "Orca Server braucht ein 64-Bit-Windows (Docker-Engines laufen nur dort)." /SD IDOK
     Abort
   ${EndIf}
   StrCpy $DataDir "$APPDATA\${APP_NAME}"
@@ -419,36 +422,81 @@ FunctionEnd
 
 ; ------------------------------------------------------------------ Docker
 
-; Exit-Code von «orca-server.ps1 check» (0 bereit, 10 fehlt, 11 Compose fehlt, 12 Daemon antwortet nicht) in $R0.
+; Exit-Code von «orca-server.ps1 check» (0 bereit, 10 keine Engine, 11 Compose fehlt, 12 Daemon antwortet nicht,
+; 13 Rancher Desktop im containerd-Modus bzw. Engine ohne Docker-CLI) in $R0, die Ausgabe (Engine, Kontext, Fehler
+; von «docker info») in $DockerOut.
 Function DockerState
   Push "check"
   Call RunScriptCapture
   Pop $R0
-  Pop $R1 ; Ausgabe, nicht gebraucht
+  Pop $R1
+  ${TrimNewLines} "$R1" $R1
+  StrCpy $DockerOut "$R1" 450
+FunctionEnd
+
+; Hinweise zum Beheben, passend zur Engine ($EngineName), in $R2. Jeder Text bleibt kurz (NSIS-Strings: 1024 Zeichen).
+Function DockerHints
+  ${If} $EngineName == "Rancher Desktop"
+    StrCpy $R2 "Rancher Desktop: Preferences > Container Engine > dockerd (moby) wählen und warten, bis Rancher Desktop bereit ist. Benutzer ohne Rechte auf die Pipe: Rancher Desktop nicht als Administrator starten."
+  ${ElseIf} $EngineName == "Docker Desktop"
+    StrCpy $R2 "Docker Desktop: Lizenz akzeptieren, warten bis «Engine running» erscheint; sonst «wsl --update» ausführen oder neu starten. Keine Rechte: Benutzer in die Gruppe docker-users aufnehmen und neu anmelden."
+  ${Else}
+    StrCpy $R2 "Rancher Desktop: Container Engine dockerd (moby) wählen und bis zur Bereitschaft warten. Docker Desktop: Lizenz akzeptieren, «Engine running» abwarten, «wsl --update» oder Neustart. Keine Rechte: Gruppe docker-users."
+  ${EndIf}
+FunctionEnd
+
+; Wartet bis zu 5 Minuten, bis «check» 0 liefert. Ergebnis in $R0 (0 bereit, sonst Exit-Code des letzten «check»).
+Function WaitForDocker
+  StrCpy $R9 0
+  waitLoop:
+    IntOp $R9 $R9 + 1
+    DetailPrint "Warte auf $EngineName ($R9/60) ..."
+    Sleep 5000
+    Call DockerState
+    ${If} $R0 == 0
+      Return
+    ${EndIf}
+    ${If} $R0 == 13
+      Return
+    ${EndIf}
+    ${If} $R9 < 60
+      Goto waitLoop
+    ${EndIf}
 FunctionEnd
 
 Function EnsureDocker
-  DetailPrint "Docker prüfen ..."
+  StrCpy $EngineName "Docker-Engine"
+  checkAgain:
+  DetailPrint "Docker-Engine prüfen ..."
   Call DockerState
   ${If} $R0 == 0
     DetailPrint "Docker ist bereit."
+    DetailPrint "$DockerOut"
     Return
   ${EndIf}
+  DetailPrint "$DockerOut"
   ${If} $R0 == 11
-    Push "«docker compose» (Compose v2) fehlt. Bitte Docker Desktop aktualisieren und das Setup erneut ausführen."
+    StrCpy $R3 "Compose v2 («docker compose») fehlt.$\r$\n$\r$\n$DockerOut$\r$\n$\r$\nBitte die Engine (Docker Desktop bzw. Rancher Desktop) aktualisieren und das Setup erneut ausführen."
+    Push $R3
     Call ShowError
     Abort
   ${EndIf}
+  ${If} $R0 == 13
+    StrCpy $R3 "Die Engine ist nicht als Docker nutzbar."
+    Goto failDialog
+  ${EndIf}
   ${If} $R0 == 10
-    DetailPrint "Docker Desktop ist nicht installiert."
-    MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "Docker Desktop ist nicht installiert.$\r$\n$\r$\nJa: jetzt mit winget installieren (empfohlen)$\r$\nNein: Download-Seite öffnen$\r$\nAbbrechen: Setup beenden" /SD IDYES IDYES installDocker IDNO openPage
+    ; Docker Desktop nur anbieten, wenn weder Rancher Desktop noch Podman gefunden wurden (sonst wäre es 13).
+    DetailPrint "Keine Docker-kompatible Engine gefunden."
+    MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "Es wurde keine Docker-kompatible Engine gefunden (Docker Desktop, Rancher Desktop mit dockerd).$\r$\n$\r$\nJa: Docker Desktop jetzt mit winget installieren$\r$\nNein: Download-Seite öffnen (alternativ Rancher Desktop mit Container Engine dockerd)$\r$\nAbbrechen: Setup beenden" /SD IDYES IDYES installDocker IDNO openPage
     Abort
     openPage:
       ExecShell "open" "${DOCKER_URL}"
-      Push "Docker Desktop installieren und starten, danach dieses Setup erneut ausführen."
+      Push "Docker Desktop oder Rancher Desktop (Container Engine: dockerd) installieren und starten, danach dieses Setup erneut ausführen."
       Call ShowError
       Abort
     installDocker:
+      StrCpy $EngineName "Docker Desktop"
       DetailPrint "winget install -e --id Docker.DockerDesktop"
       nsExec::ExecToLog '"$SYSDIR\cmd.exe" /C winget install -e --id Docker.DockerDesktop --accept-package-agreements --accept-source-agreements'
       Pop $R0
@@ -459,27 +507,33 @@ Function EnsureDocker
         Abort
       ${EndIf}
   ${EndIf}
-  ; Docker ist installiert, der Daemon läuft noch nicht: Docker Desktop starten und warten.
-  ${If} ${FileExists} "$PROGRAMFILES64\Docker\Docker\Docker Desktop.exe"
-    DetailPrint "Docker Desktop wird gestartet ..."
-    Exec '"$PROGRAMFILES64\Docker\Docker\Docker Desktop.exe"'
+  ; Engine installiert, Daemon antwortet nicht: Engine starten (Rancher Desktop bevorzugt, Docker Desktop nur wenn
+  ; Rancher fehlt) und warten.
+  Push "engine-start"
+  Call RunScriptCapture
+  Pop $R0
+  Pop $R1
+  ${TrimNewLines} "$R1" $R1
+  ${If} $R1 != ""
+    StrCpy $EngineName "$R1"
   ${EndIf}
-  StrCpy $R9 0
-  waitLoop:
-    IntOp $R9 $R9 + 1
-    DetailPrint "Warte auf den Docker-Daemon ($R9/60) ..."
-    Sleep 5000
-    Call DockerState
-    ${If} $R0 == 0
-      DetailPrint "Docker ist bereit."
-      Return
-    ${EndIf}
-    ${If} $R9 < 60
-      Goto waitLoop
-    ${EndIf}
-  Push "Docker Desktop antwortet nach 5 Minuten noch nicht. Docker Desktop starten (beim ersten Start Lizenz akzeptieren und warten, bis «Engine running» erscheint; evtl. ist ein Neustart wegen WSL 2 nötig) und das Setup dann erneut ausführen."
-  Call ShowError
-  Abort
+  DetailPrint "$EngineName wird gestartet ..."
+  Call WaitForDocker
+  ${If} $R0 == 0
+    DetailPrint "Docker ist bereit ($EngineName)."
+    Return
+  ${EndIf}
+  ${If} $R0 == 13
+    StrCpy $R3 "Die Engine ist nicht als Docker nutzbar."
+  ${Else}
+    StrCpy $R3 "$EngineName antwortet nach 5 Minuten noch nicht."
+  ${EndIf}
+  failDialog:
+  Call DockerHints
+  DetailPrint "FEHLER: $R3 $DockerOut"
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R3$\r$\n$\r$\n$DockerOut$\r$\n$\r$\n$R2$\r$\n$\r$\nWiederholen: erneut prüfen. Abbrechen: Setup beenden." /SD IDCANCEL IDRETRY checkAgain
+  DetailPrint "Abgebrochen: keine nutzbare Docker-Engine."
+  Abort "Keine nutzbare Docker-Engine."
 FunctionEnd
 
 ; ------------------------------------------------------------------ Installation
@@ -606,9 +660,9 @@ Section "Uninstall"
       ${EndIf}
       Pop $R0
       ${If} $R0 != 0
-        MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Die Container konnten nicht entfernt werden (läuft Docker Desktop?).$\r$\n$\r$\nDateien trotzdem entfernen? Container und Daten bleiben dann in Docker bestehen." /SD IDNO IDYES forceRemove
-        DetailPrint "FEHLER: Container nicht entfernt. Docker Desktop starten und die Deinstallation wiederholen."
-        Abort "Die Container konnten nicht entfernt werden. Docker Desktop starten und erneut versuchen."
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Die Container konnten nicht entfernt werden (läuft die Docker-Engine?).$\r$\n$\r$\nDateien trotzdem entfernen? Container und Daten bleiben dann in Docker bestehen." /SD IDNO IDYES forceRemove
+        DetailPrint "FEHLER: Container nicht entfernt. Docker-Engine starten und die Deinstallation wiederholen."
+        Abort "Die Container konnten nicht entfernt werden. Docker-Engine starten und erneut versuchen."
         forceRemove:
       ${EndIf}
     ${EndIf}

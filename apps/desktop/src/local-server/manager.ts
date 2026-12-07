@@ -64,7 +64,20 @@ export function isDaemonError(text: string): boolean {
   );
 }
 
-const DAEMON_MESSAGE = "Der Docker-Daemon antwortet nicht. Docker Desktop starten und warten, bis er läuft.";
+const DAEMON_MESSAGE = "Der Docker-Daemon antwortet nicht. Die Docker-Engine starten (Docker Desktop, Rancher Desktop oder dockerd) und warten, bis sie bereit ist.";
+
+/** Hinweis für Rancher Desktop: Die App braucht dockerd (moby), im containerd-Modus gibt es keinen Docker-Daemon. */
+export const RANCHER_HINT =
+  "Rancher Desktop: unter Preferences > Container Engine «dockerd (moby)» wählen und warten, bis Rancher Desktop bereit ist (im containerd-Modus gibt es keinen Docker-Daemon).";
+
+/** Meldung bei nicht antwortendem Daemon, mit der Fehlerausgabe von «docker info» (falls vorhanden) und Hinweisen. */
+export function daemonMessage(infoError: string): string {
+  const detail = tail(infoError, 400);
+  const hints = /permission denied|zugriff verweigert|access is denied/i.test(infoError)
+    ? " Keine Rechte auf den Docker-Socket bzw. die Pipe: Benutzer zur Gruppe docker (Linux) bzw. docker-users (Docker Desktop) hinzufügen und neu anmelden."
+    : "";
+  return `${DAEMON_MESSAGE}${detail === "" ? "" : ` Fehler von «docker info»: ${detail}`}${hints} ${RANCHER_HINT}`;
+}
 
 function tail(text: string, maxChars = 800): string {
   const trimmed = text.trim();
@@ -80,7 +93,7 @@ function describeFailure(step: string, result: RunResult): ActionResult {
     return { ok: false, error: `${step} hat zu lange gedauert und wurde abgebrochen.` };
   }
   if (isDaemonError(text)) {
-    return { ok: false, error: DAEMON_MESSAGE };
+    return { ok: false, error: daemonMessage(result.stderr) };
   }
   const detail = tail(result.stderr !== "" ? result.stderr : result.stdout);
   const error = `${step} ist fehlgeschlagen${result.exitCode === null ? "" : ` (Exit-Code ${String(result.exitCode)})`}${detail === "" ? "." : `: ${detail}`}`;
@@ -155,18 +168,18 @@ export class LocalServerManager {
   async checkDocker(): Promise<DockerCheck> {
     const version = await this.docker(["--version"], SHORT_TIMEOUT_MS);
     if (version.failure === "not-found") {
-      return { ok: false, error: `Docker wurde nicht gefunden. Docker Desktop (Windows, macOS) bzw. Docker Engine (Linux) installieren: ${DOCKER_INSTALL_URL}` };
+      return { ok: false, error: `Docker wurde nicht gefunden. Docker Desktop oder Rancher Desktop mit dockerd (Windows, macOS) bzw. Docker Engine (Linux) installieren: ${DOCKER_INSTALL_URL}` };
     }
     if (version.exitCode !== 0) {
       return { ok: false, error: "Docker ist installiert, antwortet aber nicht auf «docker --version»." };
     }
     const composeVersion = await this.docker(["compose", "version"], SHORT_TIMEOUT_MS);
     if (composeVersion.exitCode !== 0) {
-      return { ok: false, error: "«docker compose» (Compose v2) fehlt. Docker Desktop aktualisieren bzw. das Compose-Plugin installieren." };
+      return { ok: false, error: "«docker compose» (Compose v2) fehlt. Die Docker-Engine aktualisieren bzw. das Compose-Plugin installieren." };
     }
     const info = await this.docker(["info"], SHORT_TIMEOUT_MS);
     if (info.exitCode !== 0) {
-      return { ok: false, error: DAEMON_MESSAGE };
+      return { ok: false, error: daemonMessage(info.stderr !== "" ? info.stderr : info.stdout) };
     }
     return { ok: true, version: version.stdout.trim() };
   }

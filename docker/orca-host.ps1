@@ -1,5 +1,5 @@
-# orca-host unter Windows (Docker Desktop) als Container betreiben. Hintergrund und Grenzen: apps/host/README.md,
-# Abschnitt «Windows (Docker Desktop)».
+﻿# orca-host unter Windows als Container betreiben (Docker Desktop, Rancher Desktop im dockerd-Modus oder andere
+# Docker-kompatible Engine). Hintergrund und Grenzen: apps/host/README.md, Abschnitt «Windows (Docker Desktop)».
 #
 #   .\docker\orca-host.ps1 join <link> [-SecurityOpt seccomp=unconfined]   einmalig: Host beitreten lassen
 #   .\docker\orca-host.ps1 run             Daemon im Hintergrund starten (Container «orca-host», startet mit Docker neu)
@@ -30,13 +30,40 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+# Docker-CLI finden: PATH, sonst bekannte Orte (Rancher Desktop, Docker Desktop) dem PATH voranstellen.
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  $known = @(
+    (Join-Path $env:USERPROFILE ".rd\bin"),
+    (Join-Path $env:ProgramFiles "Rancher Desktop\resources\resources\win32\bin"),
+    (Join-Path $env:ProgramFiles "Docker\Docker\resources\bin")
+  )
+  foreach ($dir in $known) {
+    if (Test-Path -LiteralPath (Join-Path $dir "docker.exe")) { $env:PATH = "$dir;$env:PATH"; break }
+  }
+}
+if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+  throw "Docker fehlt. Docker Desktop oder Rancher Desktop (Container Engine: dockerd) installieren und starten."
+}
+# docker schreibt Fehler nach stderr; unter «Stop» würde Windows PowerShell 5.1 das als Abbruch werten.
+$ErrorActionPreference = "Continue"
+$infoOutput = (docker info 2>&1 | Out-String).Trim()
+$infoCode = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($infoCode -ne 0) {
+  $detail = $infoOutput
+  throw "Der Docker-Daemon antwortet nicht. Engine starten (Docker Desktop: «Engine running»; Rancher Desktop: Container Engine dockerd (moby) und bereit abwarten). Fehler von «docker info»: $detail"
+}
+$engineOs = (docker info --format "{{.OperatingSystem}}" 2>$null | Out-String).Trim()
+
 # Konfiguration und Job-Sockets liegen in der Docker-VM, nicht unter Windows: Unix-Sockets gehen nicht über die
 # Dateifreigabe. Der Pfad muss für orca-host und den Docker-Daemon gleich sein (er wird an die Runner weitergereicht).
 $configDir = "/var/lib/orca-host"
 # Das Windows-Home, wie der Docker-Daemon es sieht. orca-host bekommt es als HOME, damit die Login-Mounts der Runner
-# (z. B. $HOME/.claude) Pfade sind, die der Daemon auflösen kann.
+# (z. B. $HOME/.claude) Pfade sind, die der Daemon auflösen kann. Docker Desktop: /run/desktop/mnt/host/<laufwerk>/...;
+# andere WSL-Engines (Rancher Desktop): /mnt/<laufwerk>/....
 $userPath = $env:USERPROFILE -replace "\\", "/"
-$vmHome = "/run/desktop/mnt/host/" + $userPath.Substring(0, 1).ToLower() + $userPath.Substring(2)
+$mountRoot = if ($engineOs -match "Docker Desktop") { "/run/desktop/mnt/host/" } else { "/mnt/" }
+$vmHome = $mountRoot + $userPath.Substring(0, 1).ToLower() + $userPath.Substring(2)
 
 $logins = @{
   ".claude"      = Join-Path $env:USERPROFILE ".claude"

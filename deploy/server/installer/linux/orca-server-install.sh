@@ -89,9 +89,9 @@ docker_ok() {
 
 ensure_docker() {
   if docker_ok; then return 0; fi
-  info "Docker mit Compose v2 fehlt."
+  info "Keine Docker-kompatible Engine mit Compose v2 gefunden."
   if ! confirm "Docker jetzt mit dem offiziellen Skript von get.docker.com installieren?"; then
-    die "Docker fehlt. Installation: https://docs.docker.com/engine/install/ (oder erneut mit --yes aufrufen)."
+    die "Docker fehlt. Installation: https://docs.docker.com/engine/install/ (oder eine andere Docker-kompatible Engine installieren bzw. erneut mit --yes aufrufen)."
   fi
   local tmp
   tmp="$(mktemp)"
@@ -110,13 +110,15 @@ ensure_docker() {
 }
 
 ensure_daemon() {
-  local i
+  local i err=""
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    docker info > /dev/null 2>&1 && return 0
+    err="$(docker info 2>&1 > /dev/null)" && return 0
     if [ "$i" -eq 1 ] && command -v systemctl > /dev/null 2>&1; then systemctl start docker > /dev/null 2>&1 || true; fi
     sleep 2
   done
-  die "Der Docker-Daemon antwortet nicht. «systemctl status docker» prüfen."
+  err="$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-400)"
+  die "Der Docker-Daemon antwortet nicht.${err:+ Fehler von «docker info»: $err}
+Hinweise: «systemctl status docker» bzw. «sudo systemctl start docker»; bei «permission denied» Benutzer zur Gruppe docker hinzufügen (und neu anmelden); bei rootless Docker oder Podman DOCKER_HOST auf den Socket setzen."
 }
 
 # ---------------------------------------------------------------- Bundle auspacken

@@ -95,6 +95,18 @@ describe("checkDocker", () => {
     const result = await manager.checkDocker();
     expect(!result.ok && result.error).toContain("Docker-Daemon antwortet nicht");
   });
+
+  it("nennt die Fehlerausgabe von docker info und den Rancher-Hinweis", async () => {
+    runner.setHandler((args) =>
+      args[0] === "info" ? { exitCode: 1, stderr: "permission denied while trying to connect to the docker API" } : undefined,
+    );
+    const result = await manager.checkDocker();
+    const error = result.ok ? "" : result.error;
+    expect(error).toContain("permission denied while trying");
+    expect(error).toContain("dockerd (moby)");
+    expect(error).toContain("containerd");
+    expect(error).not.toContain("ß");
+  });
 });
 
 describe("install", () => {
