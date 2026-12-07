@@ -34,6 +34,7 @@ import {
   type LoginRequest,
   LogoutResponse,
   MentionCandidateListResponse,
+  ThreadImageListResponse,
   OkResponse,
   type PostMessageRequestInput,
   Project,
@@ -344,6 +345,13 @@ export class ApiClient {
   }
 
   /** Vorschläge für @mentions: Mitglieder, Teams und Agents des Projekts (FR-TEAM-05). */
+  /** Bilder aus den Job-Threads des Projekts (ohne Bytes), für die Vorschau an den Job-Karten. */
+  listThreadImages(workspaceId: string, projectId: string): Observable<ThreadImageListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/thread-images`)
+      .pipe(map((body) => ThreadImageListResponse.parse(body)));
+  }
+
   listMentionCandidates(workspaceId: string, projectId: string): Observable<MentionCandidateListResponse> {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/mention-candidates`)

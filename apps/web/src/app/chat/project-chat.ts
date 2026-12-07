@@ -2,7 +2,7 @@ import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component,
 import type { ChatMessage, Job } from "@orca/protocol";
 import { ProjectStream } from "../realtime/project-stream";
 import { ChatComposer } from "./chat-composer";
-import { ChatMessageItem } from "./chat-message";
+import { ChatMessageItem, jobThreadRootId } from "./chat-message";
 import { ChatStore } from "./chat-store";
 
 /** Abstand zum Ende in Pixeln, ab dem der Chat als «unten» gilt und mitläuft. */
@@ -71,6 +71,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
                   [message]="entry.message"
                   [job]="jobOf(entry.message.jobId)"
                   [selected]="isSelected(entry.message)"
+                  [showPreviews]="isLatestCard(entry.message)"
                   (openThread)="store.openThread($event)"
                 />
               </li>
@@ -193,6 +194,16 @@ export class ProjectChat {
   readonly projectName = input("");
 
   protected readonly entries = computed(() => withSeparators(this.store.messages(), new Date()));
+  /** Je Job die neueste Nachricht im Hauptkanal: nur ihre Karte zeigt die Bildvorschau, damit sie nicht doppelt steht. */
+  private readonly latestCardByJob = computed(() => {
+    const latest = new Map<string, string>();
+    for (const message of this.store.messages()) {
+      if (message.jobId !== null) {
+        latest.set(message.jobId, message.id);
+      }
+    }
+    return latest;
+  });
   protected readonly placeholder = computed(() => {
     const name = this.projectName();
     return `Nachricht an ${name === "" ? "den Chat" : `#${name}`} … mit @ einen Agenten oder ein Team ansprechen`;
@@ -237,9 +248,13 @@ export class ProjectChat {
     return jobId === null ? undefined : this.store.jobById().get(jobId);
   }
 
+  protected isLatestCard(message: ChatMessage): boolean {
+    return message.jobId !== null && this.latestCardByJob().get(message.jobId) === message.id;
+  }
+
   /** Gehört die Nachricht zum Thread, der im Seitenbereich offen ist? */
   protected isSelected(message: ChatMessage): boolean {
-    return message.jobId !== null && this.store.openThreadId() === (message.threadId ?? message.id);
+    return message.jobId !== null && this.store.openThreadId() === jobThreadRootId(message, this.jobOf(message.jobId));
   }
 
   protected onScroll(): void {

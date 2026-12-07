@@ -107,7 +107,7 @@ import { JobOutputView } from "./job-output-view";
         }
         <ol class="thread-messages" data-testid="thread-messages">
           @for (message of store.threadMessages(); track message.id) {
-            <li><orca-chat-message [message]="message" [job]="jobOf(message.jobId)" (openThread)="store.openThread($event)" /></li>
+            <li><orca-chat-message [message]="message" [job]="jobOf(message.jobId)" [showPreviews]="false" [showJobCard]="message.jobId !== job()?.id" (openThread)="store.openThread($event)" /></li>
           }
         </ol>
       </div>

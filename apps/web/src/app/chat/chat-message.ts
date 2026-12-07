@@ -30,6 +30,11 @@ export function bodyParts(body: string): BodyPart[] {
   return parts;
 }
 
+/** Thread-Wurzel zur Job-Karte einer Nachricht: der Thread des Jobs, sonst der Thread der Nachricht. */
+export function jobThreadRootId(message: ChatMessage, job: Job | undefined): string {
+  return job?.threadRootMessageId ?? message.threadId ?? message.id;
+}
+
 /**
  * Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Avatar, Name, Zeit und Text mit
  * @mentions als Pille; Agents sind markiert. Ein Auftrag erscheint als kompakte Karte, die den Thread öffnet.
@@ -73,7 +78,7 @@ export function bodyParts(body: string): BodyPart[] {
             {{ questionStatusLabel(question.status) }}
           </p>
         }
-        @if (message().jobId !== null) {
+        @if (message().jobId !== null && showJobCard()) {
           <button
             type="button"
             class="job-card"
@@ -92,6 +97,22 @@ export function bodyParts(body: string): BodyPart[] {
             }
             <span class="open">Öffnen ›</span>
           </button>
+          @if (previews(); as images) {
+            <button
+              type="button"
+              class="job-previews"
+              (click)="openThread.emit(threadRootId())"
+              [attr.aria-label]="previewLabel(images.length)"
+              data-testid="job-previews"
+            >
+              @for (image of images.slice(0, maxPreviews); track image.id) {
+                <img class="preview" [src]="imageUrl(image)" [alt]="image.fileName" loading="lazy" data-testid="job-preview" />
+              }
+              @if (images.length > maxPreviews) {
+                <span class="more" data-testid="job-previews-more">+{{ images.length - maxPreviews }}</span>
+              }
+            </button>
+          }
         }
       </div>
     </article>
@@ -216,6 +237,32 @@ export function bodyParts(body: string): BodyPart[] {
       color: var(--muted-foreground);
       font-size: var(--text-sm);
     }
+    .job-previews {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--muted-foreground);
+      font: inherit;
+      font-size: var(--text-sm);
+      cursor: pointer;
+    }
+    .preview {
+      display: block;
+      inline-size: 4.5rem;
+      block-size: 4.5rem;
+      object-fit: contain;
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
+      background: var(--muted);
+      image-rendering: auto;
+    }
+    .job-previews:hover .preview {
+      border-color: var(--input);
+    }
     .open {
       flex: none;
       margin-inline-start: auto;
@@ -231,10 +278,28 @@ export class ChatMessageItem {
   readonly job = input<Job | undefined>(undefined);
   /** Ist der Thread dieser Nachricht gerade im Seitenbereich offen? */
   readonly selected = input(false);
+  /** Die Job-Karte zeigen; im Thread desselben Jobs führt sie nirgendwo hin und entfällt. */
+  readonly showJobCard = input(true);
+  /** Bilder aus dem Thread des Jobs als Vorschau an der Karte zeigen (im Hauptkanal; im Thread stehen sie schon). */
+  readonly showPreviews = input(true);
   /** Thread-Wurzel öffnen (die auslösende Nachricht des Jobs). */
   readonly openThread = output<string>();
 
   private readonly store = inject(ChatStore);
+  protected readonly maxPreviews = 4;
+
+  /** Bilder aus dem Thread des Jobs, sofern es welche gibt; sonst `null`. */
+  protected readonly previews = computed<readonly ChatAttachment[] | null>(() => {
+    if (!this.showPreviews() || this.message().jobId === null) {
+      return null;
+    }
+    const images = this.store.threadImages().get(this.threadRootId()) ?? [];
+    return images.length === 0 ? null : images;
+  });
+
+  protected previewLabel(count: number): string {
+    return count === 1 ? "1 Bild im Thread öffnen" : `${String(count)} Bilder im Thread öffnen`;
+  }
 
   /** Adresse der Bildbytes (`GET …/attachments/:id`) im Projekt dieses Chats. */
   protected imageUrl(image: ChatAttachment): string {
@@ -263,8 +328,13 @@ export class ChatMessageItem {
     }
   }
 
+  /**
+   * Thread, den die Karte öffnet: der Thread des Jobs, sobald der Job bekannt ist. Hinweise wie «Change Set ist bereit
+   * zur Freigabe» stehen im Hauptkanal und tragen nur die Job-ID; ohne den Job würde die Karte sonst den leeren Thread
+   * der Hinweisnachricht öffnen, ohne Change Set und Aktionen.
+   */
   protected threadRootId(): string {
-    return this.message().threadId ?? this.message().id;
+    return jobThreadRootId(this.message(), this.job());
   }
 
   private readonly clock = inject(Clock);

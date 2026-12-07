@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type ChatMessage, Job, JobListResponse } from "@orca/protocol";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type ChatMessage, Job, JobListResponse, ThreadImageListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, type EnrolledHost, TestHostSocket } from "./host-client.js";
 import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -191,6 +191,20 @@ describe.skipIf(databaseUrl === undefined)("Werkzeuge des Runner-MCP (mit Postgr
       const outcome = await awaitOutcome(callTool(jobId, imageCall(Buffer.from("AWS_SECRET=abc"))));
       expect(outcome).toEqual({ ok: false, error: "Die Datei ist kein gültiges Bild (PNG, JPEG, GIF oder WebP)." });
       expect((await threadOf(threadId)).some((message) => message.attachments.length > 0)).toBe(false);
+    });
+
+    it("listet Bilder aus Job-Threads für die Vorschau im Hauptkanal (thread-images)", async () => {
+      const { jobId, threadId } = await startJob();
+      const outcome = await awaitOutcome(callTool(jobId, imageCall(PNG, "Vorschau")));
+      const { messageId, attachmentId } = outcome.ok && outcome.result.tool === "post_image" ? outcome.result : { messageId: "", attachmentId: "" };
+      const url = (project: string) => `${server.baseUrl}/api/workspaces/${workspaceId}/projects/${project}/thread-images`;
+      const res = await fetch(url(projectId), { headers: { cookie: owner } });
+      expect(res.status).toBe(200);
+      const body = ThreadImageListResponse.parse(await res.json());
+      expect(body.images).toContainEqual({ threadId, messageId, attachment: { id: attachmentId, mimeType: "image/png", fileName: "Übersicht (1).png", sizeBytes: PNG.byteLength } });
+      const other = await createProject(server, owner, workspaceId, "ohne-bilder");
+      expect(ThreadImageListResponse.parse(await (await fetch(url(other), { headers: { cookie: owner } })).json()).images).toEqual([]);
+      expect((await fetch(url(projectId))).status).toBe(401);
     });
 
     it("liefert einen Anhang eines fremden Projekts nicht aus (404)", async () => {

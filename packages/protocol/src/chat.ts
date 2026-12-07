@@ -118,6 +118,22 @@ export type ListMessagesQuery = z.output<typeof ListMessagesQuery>;
 export const ChatMessageListResponse = z.object({ messages: z.array(ChatMessage), nextCursor: z.string().nullable() });
 export type ChatMessageListResponse = z.infer<typeof ChatMessageListResponse>;
 
+/** Ein Bild aus einem Job-Thread, für die Vorschau an der Job-Karte im Hauptkanal. */
+export const ThreadImage = z.object({
+  /** Die Thread-Wurzel (die auslösende Nachricht des Jobs). */
+  threadId: z.uuid(),
+  messageId: z.uuid(),
+  attachment: ChatAttachment,
+});
+export type ThreadImage = z.infer<typeof ThreadImage>;
+
+/** Höchstens so viele Bilder liefert `GET .../thread-images` (die neuesten). */
+export const THREAD_IMAGES_LIMIT = 200;
+
+/** Antwort von `GET .../thread-images`: Bilder aus Job-Threads, aufsteigend nach Zeit. */
+export const ThreadImageListResponse = z.object({ images: z.array(ThreadImage) });
+export type ThreadImageListResponse = z.infer<typeof ThreadImageListResponse>;
+
 /** Ein Vorschlag für die @mention-Vervollständigung. */
 export const MentionCandidate = z.object({
   kind: MentionKind,
