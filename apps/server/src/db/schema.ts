@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -23,6 +23,7 @@ export const permissionModeEnum = pgEnum("permission_mode", PermissionMode.enum)
 /** Zustand eines Change Sets (FR-MERGE-03/04); Werte aus `ChangeSetStatus`. */
 export const changeSetStatusEnum = pgEnum("change_set_status", ChangeSetStatus.enum);
 /** Zustand eines Pull Requests je Repository (FR-CHAT-06); Werte aus `PullRequestState`. */
+export const checksStateEnum = pgEnum("checks_state", ChecksState.enum);
 export const pullRequestStateEnum = pgEnum("pull_request_state", PullRequestState.enum);
 /** Merge-Methode eines Projekts (FR-MERGE-03); Werte aus `MergeMethod`. */
 export const mergeMethodEnum = pgEnum("merge_method", MergeMethod.enum);
@@ -173,6 +174,8 @@ export const projects = pgTable(
     planApprovalRequired: boolean("plan_approval_required").notNull().default(true),
     /** Wie viele Jobs des Projekts pro Runner gleichzeitig laufen dürfen (1 bis 8); die Instanz-Obergrenze begrenzt zusätzlich. */
     maxParallelJobs: integer("max_parallel_jobs").notNull().default(3),
+    /** Orca mergt fertige Change Sets selbst, sobald sie mergebar und die Checks grün sind (Standard: aus). */
+    autoMerge: boolean("auto_merge").notNull().default(false),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
 );
@@ -572,6 +575,8 @@ export const jobRepositories = pgTable(
     prState: pullRequestStateEnum("pr_state"),
     /** GitHub-Mergeability; `null`, solange unbekannt. */
     mergeable: boolean("mergeable"),
+    /** Zusammenfassung der Checks des PRs; `null`, solange der Host sie nicht gemeldet hat (älterer Host oder noch keine Abfrage). */
+    checks: checksStateEnum("checks"),
     mergeCommitSha: text("merge_commit_sha"),
     mergeError: text("merge_error"),
     /** Position in der Merge-Reihenfolge; gesetzt bei der Freigabe (FR-MERGE-04). */
@@ -599,6 +604,8 @@ export const changeSets = pgTable(
     mergedAt: timestamptz("merged_at"),
     /** Grund oder Hinweis zum letzten Merge-Lauf (deutsch). */
     error: text("error"),
+    /** Letzter Grund, warum der Auto-Merge nicht greift und im Hauptchat gemeldet wurde; verhindert Wiederholungen. */
+    autoMergeNotice: text("auto_merge_notice"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [uniqueIndex("change_sets_job_unique").on(table.jobId)],

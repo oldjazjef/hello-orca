@@ -6,7 +6,7 @@ import { FormField } from "../ui/form-field";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 
-/** Merge-Einstellungen eines Projekts (FR-MERGE-03/04): Reihenfolge, Methode, Mitglieder dürfen mergen. Nur Owner und Admins bearbeiten. */
+/** Merge-Einstellungen eines Projekts (FR-MERGE-03/04): Reihenfolge, Methode, Mitglieder dürfen mergen, Auto-Merge. Nur Owner und Admins bearbeiten. */
 @Component({
   selector: "orca-merge-settings",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +37,12 @@ import { apiErrorMessage } from "../api/error-message";
               <input type="checkbox" formControlName="membersMayMerge" data-testid="members-may-merge-input" />
               Mitglieder dürfen Change Sets ihrer eigenen Jobs freigeben und mergen
             </label>
+            <label class="checkbox">
+              <input type="checkbox" formControlName="autoMerge" data-testid="auto-merge-input" />
+              <span>
+                Automatisch mergen: Orca mergt fertige Change Sets selbst, sobald sie mergebar sind und alle Checks grün. Bei Plänen erst, wenn alle Teilaufgaben fertig sind. Konflikte und rote Checks meldet Orca im Chat.
+              </span>
+            </label>
             @if (formError(); as message) {
               <p class="field-error" role="alert" data-testid="merge-settings-form-error">{{ message }}</p>
             }
@@ -52,6 +58,8 @@ import { apiErrorMessage } from "../api/error-message";
             <dd>{{ current.mergeMethod }}</dd>
             <dt>Mitglieder dürfen mergen</dt>
             <dd>{{ current.membersMayMerge ? "ja" : "nein" }}</dd>
+            <dt>Automatisch mergen</dt>
+            <dd data-testid="auto-merge-readonly">{{ current.autoMerge ? "ja" : "nein" }}</dd>
           </dl>
         }
       }
@@ -90,6 +98,7 @@ export class MergeSettingsSection implements OnInit {
     order: "",
     method: DEFAULT_MERGE_METHOD,
     membersMayMerge: false,
+    autoMerge: false,
   });
 
   ngOnInit(): void {
@@ -99,7 +108,7 @@ export class MergeSettingsSection implements OnInit {
       .subscribe({
         next: (settings) => {
           this.settings.set(settings);
-          this.form.reset({ order: settings.mergeOrder.join(", "), method: settings.mergeMethod, membersMayMerge: settings.membersMayMerge });
+          this.form.reset({ order: settings.mergeOrder.join(", "), method: settings.mergeMethod, membersMayMerge: settings.membersMayMerge, autoMerge: settings.autoMerge });
         },
         error: (error: unknown) => {
           this.loadError.set(apiErrorMessage(error, "Die Merge-Einstellungen konnten nicht geladen werden."));
@@ -152,6 +161,6 @@ export class MergeSettingsSection implements OnInit {
       .split(",")
       .map((alias) => alias.trim())
       .filter((alias) => alias !== "");
-    return { mergeOrder, mergeMethod: value.method, membersMayMerge: value.membersMayMerge };
+    return { mergeOrder, mergeMethod: value.method, membersMayMerge: value.membersMayMerge, autoMerge: value.autoMerge };
   }
 }

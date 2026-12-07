@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { ChatModule } from "../chat/chat.module.js";
 import { JobsModule } from "../jobs/jobs.module.js";
+import { AutoMergeWatcher } from "./auto-merge-watcher.js";
 import { ChangeSetsController } from "./change-sets.controller.js";
 import { ChangeSetsService } from "./change-sets.service.js";
 
@@ -8,7 +9,7 @@ import { ChangeSetsService } from "./change-sets.service.js";
 @Module({
   imports: [ChatModule, JobsModule],
   controllers: [ChangeSetsController],
-  providers: [ChangeSetsService],
+  providers: [ChangeSetsService, AutoMergeWatcher],
   exports: [ChangeSetsService],
 })
 export class ChangeSetsModule {}

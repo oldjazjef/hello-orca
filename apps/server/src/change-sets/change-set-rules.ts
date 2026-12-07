@@ -1,4 +1,4 @@
-import type { ChangeSetStatus, MergeOutcomeStatus, PullRequestState } from "@orca/protocol";
+import type { ChangeSetStatus, MergeOutcomeStatus, PlanStatus, PullRequestState } from "@orca/protocol";
 import type { JobRepositoryRow } from "../db/schema.js";
 
 /** Die Nummer des Pull Requests aus seiner URL (`https://github.com/o/r/pull/7` → 7); `null`, wenn es keine PR-URL ist. */
@@ -110,4 +110,80 @@ export function changeSetStatusLabel(status: ChangeSetStatus): string {
     case "closed":
       return "geschlossen";
   }
+}
+
+/** Was `autoMergeDecision` von einem Repository des Change Sets wissen muss. */
+export type AutoMergeMember = Pick<JobRepositoryRow, "alias" | "prNumber" | "prState" | "mergeable" | "checks">;
+
+/** Worauf ein wartendes Change Set wartet: auf den Plan (kein Nachfragen nötig, der Plan stösst es an) oder auf GitHub (regelmässig neu abfragen). */
+export type AutoMergeWait = "plan" | "github";
+
+/**
+ * Entscheidung des Auto-Merges: `merge` (jetzt mergen), `wait` (später erneut prüfen, `reason` für das Protokoll) oder
+ * `blocked` (Orca mergt nicht; `reason` ist der Grund als Satzende für den Chat, z. B. «hello» hat einen Merge-Konflikt).
+ */
+export type AutoMergeDecision =
+  | { readonly kind: "merge" }
+  | { readonly kind: "wait"; readonly reason: string; readonly until: AutoMergeWait }
+  | { readonly kind: "blocked"; readonly reason: string };
+
+/**
+ * Soll Orca ein offenes Change Set selbst mergen? Reine Funktion über den PR-Stand der Repositories und den Stand des
+ * Plans (`null`: der Job gehört zu keinem Plan).
+ *
+ * - Plan: erst bei `done`; `failed` und `rejected` blockieren, ein laufender Plan wartet (bevor der PR-Stand zählt,
+ *   denn spätere Teilaufgaben können einen Zwischenstand noch ändern).
+ * - Blockiert: kein PR, PR geschlossen oder bereits gemergt, Konflikt, rote Checks. Das hat Vorrang vor Warten, damit
+ *   ein Konflikt in einem Repository nicht hinter laufenden Checks eines anderen verschwindet.
+ * - Warten: Mergeability noch unbekannt oder Checks laufen.
+ * - Unbekannte Checks (`null`, Host ohne Check-Abfrage) zählen wie `none`: Orca wartet nicht darauf; die Prüfung
+ *   beim Merge selbst (`gh pr merge`, Pflichtprüfungen von GitHub) bleibt als Schutz bestehen.
+ */
+export function autoMergeDecision(members: readonly AutoMergeMember[], planStatus: PlanStatus | null): AutoMergeDecision {
+  if (planStatus === "failed" || planStatus === "rejected") {
+    return { kind: "blocked", reason: "der Plan ist nicht vollständig abgeschlossen" };
+  }
+  if (planStatus !== null && planStatus !== "done") {
+    return { kind: "wait", reason: "der Plan läuft noch", until: "plan" };
+  }
+  const withoutPr = members.find((member) => member.prNumber === null);
+  if (members.length === 0 || withoutPr !== undefined) {
+    return { kind: "blocked", reason: withoutPr === undefined ? "es enthält keine Änderungen" : `«${withoutPr.alias}» hat keinen Pull Request` };
+  }
+  const closed = members.find((member) => member.prState === "closed");
+  if (closed !== undefined) {
+    return { kind: "blocked", reason: `der Pull Request von «${closed.alias}» ist geschlossen` };
+  }
+  const merged = members.find((member) => member.prState === "merged");
+  if (merged !== undefined) {
+    return { kind: "blocked", reason: `der Pull Request von «${merged.alias}» ist bereits gemergt` };
+  }
+  const conflict = members.find((member) => member.prState === "conflict" || member.mergeable === false);
+  if (conflict !== undefined) {
+    return { kind: "blocked", reason: `«${conflict.alias}» hat einen Merge-Konflikt` };
+  }
+  const failing = members.find((member) => member.checks === "failing");
+  if (failing !== undefined) {
+    return { kind: "blocked", reason: `Checks in «${failing.alias}» sind rot` };
+  }
+  const unknown = members.find((member) => member.prState !== "open" || member.mergeable !== true);
+  if (unknown !== undefined) {
+    return { kind: "wait", reason: `der Merge-Status von «${unknown.alias}» ist noch unbekannt`, until: "github" };
+  }
+  const pending = members.find((member) => member.checks === "pending");
+  if (pending !== undefined) {
+    return { kind: "wait", reason: `Checks in «${pending.alias}» laufen noch`, until: "github" };
+  }
+  return { kind: "merge" };
+}
+
+/** Nach dieser Zeit seit der Erstellung gibt der Auto-Merge das Warten auf Checks auf und meldet es einmal. */
+export const AUTO_MERGE_GIVE_UP_MS = 2 * 60 * 60 * 1000;
+
+/** Der Grund, der nach dem Aufgeben im Chat steht (und als `autoMergeNotice` gespeichert wird). */
+export const AUTO_MERGE_GIVE_UP_REASON = "es wartet seit 2 Stunden auf Checks, bitte selbst prüfen";
+
+/** Ob ein Change Set, das auf Checks wartet, aufgegeben wird: `AUTO_MERGE_GIVE_UP_MS` seit der Erstellung sind vorbei. */
+export function autoMergeGivenUp(createdAt: Date, now: Date): boolean {
+  return now.getTime() - createdAt.getTime() >= AUTO_MERGE_GIVE_UP_MS;
 }

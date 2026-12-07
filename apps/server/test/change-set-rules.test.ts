@@ -1,6 +1,9 @@
 import type { PullRequestState } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_MERGE_GIVE_UP_MS,
+  autoMergeDecision,
+  autoMergeGivenUp,
   changeSetMembers,
   changeSetStatusLabel,
   inMergeOrder,
@@ -27,6 +30,7 @@ function repo(alias: string, overrides: Partial<JobRepositoryRow> = {}): JobRepo
     prNumber: 4,
     prState: "open",
     mergeable: true,
+    checks: null,
     mergeCommitSha: null,
     mergeError: null,
     mergeOrder: null,
@@ -81,5 +85,47 @@ describe("Change-Set-Regeln (FR-MERGE-01..04)", () => {
     expect(states.map(prStateLabel)).toEqual(["offen", "gemergt", "geschlossen", "Konflikt", "unbekannt"]);
     expect(changeSetStatusLabel("partially_merged")).toBe("teilweise gemergt");
     expect(prStateLabel(null)).toBe("kein Pull Request");
+  });
+});
+
+describe("autoMergeDecision: Auto-Merge eines offenen Change Sets", () => {
+  it("mergt bei mergebaren PRs mit grünen Checks, ohne Checks oder mit unbekanntem Stand der Checks (älterer Host)", () => {
+    expect(autoMergeDecision([repo("a", { checks: "passing" }), repo("b", { checks: "none" })], null)).toEqual({ kind: "merge" });
+    expect(autoMergeDecision([repo("a", { checks: null })], null)).toEqual({ kind: "merge" });
+  });
+
+  it("wartet, solange Checks laufen oder die Mergeability unbekannt ist", () => {
+    expect(autoMergeDecision([repo("a", { checks: "pending" })], null)).toMatchObject({ kind: "wait", until: "github" });
+    expect(autoMergeDecision([repo("a", { mergeable: null })], null)).toMatchObject({ kind: "wait", until: "github" });
+    expect(autoMergeDecision([repo("a", { prState: "unknown", mergeable: null })], null)).toMatchObject({ kind: "wait" });
+  });
+
+  it("blockiert bei Konflikt, roten Checks, geschlossenem oder gemergtem PR und fehlendem PR", () => {
+    expect(autoMergeDecision([repo("hello", { prState: "conflict", mergeable: false })], null)).toEqual({ kind: "blocked", reason: "«hello» hat einen Merge-Konflikt" });
+    expect(autoMergeDecision([repo("hello", { mergeable: false })], null)).toMatchObject({ kind: "blocked" });
+    expect(autoMergeDecision([repo("hello", { checks: "failing" })], null)).toEqual({ kind: "blocked", reason: "Checks in «hello» sind rot" });
+    expect(autoMergeDecision([repo("hello", { prState: "closed", mergeable: null })], null)).toMatchObject({ kind: "blocked" });
+    expect(autoMergeDecision([repo("hello", { prState: "merged", mergeable: null })], null)).toMatchObject({ kind: "blocked" });
+    expect(autoMergeDecision([repo("hello", { prNumber: null, prState: null })], null)).toMatchObject({ kind: "blocked" });
+    expect(autoMergeDecision([], null)).toMatchObject({ kind: "blocked" });
+  });
+
+  it("stellt Blockaden vor das Warten: Konflikt in einem Repository, Checks laufen im anderen", () => {
+    expect(autoMergeDecision([repo("a", { checks: "pending" }), repo("b", { prState: "conflict", mergeable: false })], null).kind).toBe("blocked");
+    expect(autoMergeDecision([repo("a", { checks: "failing" }), repo("b", { mergeable: null })], null).kind).toBe("blocked");
+  });
+
+  it("richtet sich bei Plänen nach dem Stand des Plans", () => {
+    expect(autoMergeDecision([repo("a")], "done")).toEqual({ kind: "merge" });
+    expect(autoMergeDecision([repo("a")], "executing")).toMatchObject({ kind: "wait", until: "plan" });
+    expect(autoMergeDecision([repo("a", { prState: "conflict", mergeable: false })], "executing")).toMatchObject({ kind: "wait", until: "plan" });
+    expect(autoMergeDecision([repo("a")], "failed")).toMatchObject({ kind: "blocked" });
+    expect(autoMergeDecision([repo("a", { checks: "failing" })], "done")).toMatchObject({ kind: "blocked" });
+  });
+
+  it("gibt nach zwei Stunden seit der Erstellung auf", () => {
+    const created = new Date("2026-01-01T10:00:00Z");
+    expect(autoMergeGivenUp(created, new Date(created.getTime() + AUTO_MERGE_GIVE_UP_MS - 1))).toBe(false);
+    expect(autoMergeGivenUp(created, new Date(created.getTime() + AUTO_MERGE_GIVE_UP_MS))).toBe(true);
   });
 });

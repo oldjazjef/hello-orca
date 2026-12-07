@@ -157,10 +157,10 @@ describe("Change-Set-Antworten und Merge-Einstellungen (FR-MERGE-03/04)", () => 
   });
 
   it("MergeSettings: Standard-Methode squash; Reihenfolge ohne doppelte Aliasse", () => {
-    expect(MergeSettings.parse({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false }).membersMayMerge).toBe(false);
-    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["assets", "game-client"], mergeMethod: "rebase", membersMayMerge: true }).success).toBe(true);
-    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["assets", "assets"], mergeMethod: "squash", membersMayMerge: false }).success).toBe(false);
-    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["Assets!"], mergeMethod: "squash", membersMayMerge: false }).success).toBe(false);
-    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: [], mergeMethod: "ff", membersMayMerge: false }).success).toBe(false);
+    expect(MergeSettings.parse({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false, autoMerge: false }).membersMayMerge).toBe(false);
+    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["assets", "game-client"], mergeMethod: "rebase", membersMayMerge: true, autoMerge: false }).success).toBe(true);
+    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["assets", "assets"], mergeMethod: "squash", membersMayMerge: false, autoMerge: false }).success).toBe(false);
+    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["Assets!"], mergeMethod: "squash", membersMayMerge: false, autoMerge: false }).success).toBe(false);
+    expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: [], mergeMethod: "ff", membersMayMerge: false, autoMerge: false }).success).toBe(false);
   });
 });
