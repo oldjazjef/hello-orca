@@ -1,13 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { AgentPermissions, AssignJobMessage } from "@orca/protocol";
-import { codexArgv, codexMcpOverrides } from "../src/codex-plan.js";
+import { codexArgv, codexBrowserOverrides, codexMcpOverrides } from "../src/codex-plan.js";
 import { adapterFor, CLAUDE_ADAPTER, CODEX_ADAPTER } from "../src/cli-adapter.js";
 import { claudeArgv, ORCA_MCP_ENTRY } from "../src/job-plan.js";
 import { assignment } from "./fakes-job.js";
 
 const MCP_CONFIG = "/orca/jobs/abc/mcp.json";
 const SOCKET = "/orca/jobs/abc/agent.sock";
-const ORCA_TOOLS = ["mcp__orca__post_message", "mcp__orca__post_image", "mcp__orca__ask_human", "mcp__orca__read_messages", "mcp__orca__request_job", "mcp__orca__propose_plan", "mcp__orca__list_files", "mcp__orca__read_file", "mcp__orca__write_file"];
+const ORCA_TOOLS = [
+  "mcp__orca__post_message",
+  "mcp__orca__post_image",
+  "mcp__orca__ask_human",
+  "mcp__orca__read_messages",
+  "mcp__orca__request_job",
+  "mcp__orca__propose_plan",
+  "mcp__orca__list_files",
+  "mcp__orca__read_file",
+  "mcp__orca__write_file",
+  "mcp__browser",
+];
 
 function job(permissions: AgentPermissions, overrides: Partial<AssignJobMessage> = {}): AssignJobMessage {
   return assignment({ permissions, ...overrides });
@@ -119,6 +130,22 @@ describe("Codex: Flags je Berechtigungsmodus", () => {
     ]);
     const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
     expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock",ORCA_MCP_FILES_DIR="/orca/files"}');
+  });
+});
+
+describe("Eingebauter Browser für Codex", () => {
+  it("registriert Playwright MCP per -c mit dem Ausgabeordner des Jobs und gibt seine Werkzeuge frei", () => {
+    expect(codexBrowserOverrides(142)).toEqual([
+      "-c",
+      'mcp_servers.browser.command="playwright-mcp"',
+      "-c",
+      'mcp_servers.browser.args=["--headless", "--isolated", "--no-sandbox", "--executable-path", "/usr/local/bin/orca-headless-shell", "--output-dir", "/work/job-142/.browser"]',
+      "-c",
+      'mcp_servers.browser.default_tools_approval_mode="approve"',
+    ]);
+    const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
+    expect(argv).toContain('mcp_servers.browser.command="playwright-mcp"');
+    expect(argv.indexOf("--")).toBeGreaterThan(argv.indexOf('mcp_servers.browser.command="playwright-mcp"'));
   });
 });
 

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { assignment } from "./fakes-job.js";
 import {
   aheadCountArgv,
+  browserMcpConfigText,
+  browserOutputDir,
   buildPrompt,
   claudeArgv,
   commitArgv,
@@ -83,6 +85,7 @@ describe("Claude-Aufruf", () => {
       "acceptEdits",
       "--mcp-config",
       CONFIG_PATH,
+      browserMcpConfigText(142),
       "--strict-mcp-config",
       "--allowedTools",
       "mcp__orca__post_message",
@@ -94,12 +97,13 @@ describe("Claude-Aufruf", () => {
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
+      "mcp__browser",
       "--",
       buildPrompt(assignment()),
     ]);
   });
 
-  it("erlaubt nur die Orca-Werkzeuge und lädt ausschliesslich den Orca-MCP-Server", () => {
+  it("erlaubt nur die Orca-Werkzeuge und den Browser und lädt ausschliesslich diese beiden MCP-Server", () => {
     const argv = claudeArgv(assignment(), CONFIG_PATH);
     expect(argv.filter((arg) => arg.startsWith("mcp__"))).toEqual([
       "mcp__orca__post_message",
@@ -111,6 +115,7 @@ describe("Claude-Aufruf", () => {
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
+      "mcp__browser",
     ]);
     expect(argv).toContain("--strict-mcp-config");
   });
@@ -120,6 +125,20 @@ describe("Claude-Aufruf", () => {
     expect(config).toEqual({
       mcpServers: { orca: { command: "node", args: ["/opt/orca/runner-mcp/dist/index.js"], env: { ORCA_MCP_SOCKET: "/orca/jobs/abc/agent.sock", ORCA_MCP_FILES_DIR: "/orca/files" } } },
     });
+  });
+
+  it("lädt den eingebauten Browser als zweite MCP-Konfiguration mit Ausgabeordner ausserhalb der Worktrees", () => {
+    const config: unknown = JSON.parse(browserMcpConfigText(142));
+    expect(config).toEqual({
+      mcpServers: {
+        browser: {
+          command: "playwright-mcp",
+          args: ["--headless", "--isolated", "--no-sandbox", "--executable-path", "/usr/local/bin/orca-headless-shell", "--output-dir", "/work/job-142/.browser"],
+        },
+      },
+    });
+    expect(browserOutputDir(142).startsWith(`${worktreePath(142, "app")}/`)).toBe(false);
+    expect(buildPrompt(assignment())).toContain("mcp__browser__*");
   });
 
   it("nennt die Werkzeuge im Orca-Hinweis des Prompts, aber keinen Chatverlauf", () => {
