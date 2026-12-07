@@ -1,6 +1,6 @@
 import { DestroyRef, computed, inject, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import type { ChangeSet, ChatMessage, Job, JobDetail, MentionCandidate } from "@orca/protocol";
+import type { ChangeSet, ChatAttachment, ChatMessage, Job, JobDetail, MentionCandidate, ThreadImage } from "@orca/protocol";
 import { filter, type Observable } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
@@ -40,6 +40,16 @@ export class ChatStore {
   readonly openJobDetail = signal<JobDetail | undefined>(undefined);
 
   /** Jobs nach ID; für Chips im Chat. */
+  /** Bilder aus Job-Threads, für die Vorschau an der Job-Karte im Hauptkanal; live ergänzt über `messageCreated`. */
+  private readonly threadImageList = signal<readonly ThreadImage[]>([]);
+  /** Bilder je Thread-Wurzel, älteste zuerst. */
+  readonly threadImages = computed(() => {
+    const byThread = new Map<string, ChatAttachment[]>();
+    for (const image of this.threadImageList()) {
+      byThread.set(image.threadId, [...(byThread.get(image.threadId) ?? []), image.attachment]);
+    }
+    return byThread;
+  });
   readonly jobById = computed(() => new Map(this.jobs().map((job): [string, Job] => [job.id, job])));
 
   /** Der Job, dessen Thread gerade offen ist (`undefined`, wenn der Thread zu keinem Job gehört). */
@@ -89,6 +99,7 @@ export class ChatStore {
       });
     this.loadMain();
     this.loadJobs();
+    this.loadThreadImages();
     this.refreshCandidates();
   }
 
@@ -317,6 +328,20 @@ export class ChatStore {
       });
   }
 
+  private loadThreadImages(): void {
+    this.api
+      .listThreadImages(this.workspaceId, this.projectId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.threadImageList.update((current) => mergeThreadImages(response.images, current));
+        },
+        error: () => {
+          // Ohne Vorschau bleiben die Bilder im Thread sichtbar.
+        },
+      });
+  }
+
   private loadJobs(): void {
     this.api
       .listJobs(this.workspaceId, this.projectId)
@@ -338,6 +363,11 @@ export class ChatStore {
       this.messages.update((current) => mergeMessages([message], current));
     } else if (message.threadId === this.openThreadId()) {
       this.threadMessages.update((current) => mergeMessages([message], current));
+    }
+    const threadId = message.threadId;
+    if (threadId !== null && message.attachments.length > 0) {
+      const images = message.attachments.map((attachment): ThreadImage => ({ threadId, messageId: message.id, attachment }));
+      this.threadImageList.update((current) => mergeThreadImages(images, current));
     }
     if (message.jobId !== null && this.jobById().get(message.jobId) === undefined) {
       this.fetchJob(message.jobId);
@@ -397,4 +427,10 @@ export function mergeMessages(incoming: readonly ChatMessage[], current: readonl
     byId.set(message.id, message);
   }
   return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** Fügt Thread-Bilder ohne Doppelte (nach Bild-ID) an; die Reihenfolge bleibt die des Eintreffens. */
+export function mergeThreadImages(incoming: readonly ThreadImage[], current: readonly ThreadImage[]): ThreadImage[] {
+  const known = new Set(current.map((image) => image.attachment.id));
+  return [...current, ...incoming.filter((image) => !known.has(image.attachment.id))];
 }

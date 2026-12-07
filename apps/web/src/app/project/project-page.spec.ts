@@ -69,6 +69,23 @@ const rootMessage = {
   createdAt: "2026-12-06T10:00:00.000Z",
 };
 
+/** Hinweis im Hauptkanal, den der Server schreibt, wenn das Change Set bereit ist: eigene Nachricht mit der Job-ID. */
+const readyNotice = {
+  ...rootMessage,
+  id: "9a8b7c6d-2222-4222-8333-444455556666",
+  kind: "system",
+  authorName: null,
+  body: "@ada Change Set #7 ist bereit zur Freigabe",
+  createdAt: "2026-12-06T10:05:00.000Z",
+};
+
+/** Ein Bild, das der Agent im Thread des Auftrags gezeigt hat (`post_image`). */
+const previewImage = {
+  threadId: ROOT_ID,
+  messageId: "9a8b7c6d-3333-4222-8333-444455556666",
+  attachment: { id: "9a8b7c6d-4444-4222-8333-444455556666", mimeType: "image/png", fileName: "vorschau.png", sizeBytes: 10905 },
+};
+
 describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
@@ -110,7 +127,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     if (url === PROJECT_URL) {
       request.flush(project);
     } else if (url === `${PROJECT_URL}/messages`) {
-      request.flush({ messages: jobs.length > 0 ? [rootMessage] : [], nextCursor: null });
+      request.flush({ messages: jobs.length > 0 ? [rootMessage, readyNotice] : [], nextCursor: null });
     } else if (url.startsWith(`${PROJECT_URL}/messages?threadId=`)) {
       request.flush({ messages: [], nextCursor: null });
     } else if (url === `${PROJECT_URL}/jobs`) {
@@ -119,6 +136,8 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       request.flush({ ...job, repositories: [], summaryLength: null, changeSet: null });
     } else if (url.includes("/output")) {
       request.flush({ entries: [], nextAfterSeq: null });
+    } else if (url === `${PROJECT_URL}/thread-images`) {
+      request.flush({ images: jobs.length > 0 ? [previewImage] : [] });
     } else if (url === `${PROJECT_URL}/mention-candidates`) {
       request.flush({ candidates: [] });
     } else if (url === `${PROJECT_URL}/files`) {
@@ -150,6 +169,11 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
   function element(selector: string): HTMLElement | null {
     const root: unknown = harness.routeNativeElement;
     return root instanceof HTMLElement ? root.querySelector<HTMLElement>(selector) : null;
+  }
+
+  function elements(selector: string): HTMLElement[] {
+    const root: unknown = harness.routeNativeElement;
+    return root instanceof HTMLElement ? Array.from(root.querySelectorAll<HTMLElement>(selector)) : [];
   }
 
   function tab(id: string): HTMLElement | null {
@@ -276,7 +300,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     it("öffnet sich per Klick auf die Auftragskarte, schreibt ?job= in die URL und schliesst mit Escape", async () => {
       await open("", [job]);
       expect(element("[data-testid=thread-panel]")).toBeNull();
-      element("[data-testid=job-chip]")?.click();
+      elements("[data-testid=job-chip]")[0]?.click();
       await settle({ jobs: [job] });
       const panel = element("[data-testid=thread-panel]");
       expect(panel).not.toBeNull();
@@ -289,6 +313,32 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       await settle({ jobs: [job] });
       expect(element("[data-testid=thread-panel]")).toBeNull();
       expect(TestBed.inject(Router).url).not.toContain("job=");
+    });
+
+    it("öffnet aus dem Hinweis «Change Set bereit» den Thread des Auftrags mit dem Change Set", async () => {
+      await open("", [job]);
+      const chips = elements("[data-testid=job-chip]");
+      expect(chips).toHaveLength(2);
+      chips[1]?.click();
+      await settle({ jobs: [job] });
+      expect(element("#thread-heading")?.textContent).toContain("#7");
+      expect(element("[data-testid=change-set]")).not.toBeNull();
+      expect(TestBed.inject(Router).url).toContain(`job=${JOB_ID}`);
+      expect(elements("[data-testid=job-chip]").map((chip) => chip.getAttribute("aria-current"))).toEqual(["true", "true"]);
+    });
+
+    it("zeigt Bilder aus dem Thread als Vorschau an der neuesten Karte des Auftrags", async () => {
+      await open("", [job]);
+      const previews = elements("[data-testid=job-previews]");
+      expect(previews).toHaveLength(1);
+      const image = element("[data-testid=job-preview]");
+      expect(image?.getAttribute("src")).toBe(`${PROJECT_URL}/attachments/${previewImage.attachment.id}`);
+      expect(image?.getAttribute("alt")).toBe("vorschau.png");
+      // Die Vorschau hängt am Hinweis (der neuesten Nachricht zum Auftrag), nicht an der auslösenden Nachricht.
+      expect(elements("[data-testid=chat-message]")[1]?.querySelector("[data-testid=job-previews]")).not.toBeNull();
+      previews[0]?.click();
+      await settle({ jobs: [job] });
+      expect(element("#thread-heading")?.textContent).toContain("#7");
     });
 
     it("öffnet sich beim Laden mit ?job= und schliesst über die Schaltfläche", async () => {

@@ -1,7 +1,7 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
-import type { ChangeSet, Job, JobDetail } from "@orca/protocol";
+import type { ChangeSet, ChatMessage, Job, JobDetail } from "@orca/protocol";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { ChatStore } from "./chat-store";
 import { ThreadPanel } from "./thread-panel";
@@ -70,6 +70,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     store.start(WORKSPACE_ID, PROJECT_ID);
     http.expectOne(`${PROJECT_URL}/messages`).flush({ messages: [], nextCursor: null });
     http.expectOne(`${PROJECT_URL}/jobs`).flush({ jobs: [] });
+    http.expectOne(`${PROJECT_URL}/thread-images`).flush({ images: [] });
     http.expectOne(`${PROJECT_URL}/mention-candidates`).flush({ candidates: [] });
   });
 
@@ -108,6 +109,17 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(query("[data-testid=job-owner]")?.textContent).toContain("Ada");
     expect(query("[data-testid=job-facts]")?.textContent).toContain("orca/job-142");
     expect(query("[data-testid=cancel-job]")).not.toBeNull();
+  });
+
+  it("zeigt im Thread keine Job-Karten, die nur auf denselben Job zeigen", () => {
+    show(jobWith({ status: "succeeded" }));
+    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], createdAt: "2026-12-06T10:00:00.000Z" });
+    const OTHER_JOB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    store.threadMessages.set([message(ROOT_ID, JOB_ID), message("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", JOB_ID), message("ffffffff-ffff-4fff-8fff-ffffffffffff", OTHER_JOB)]);
+    fixture.detectChanges();
+    expect(hostElement(fixture).querySelectorAll("[data-testid=chat-message]")).toHaveLength(3);
+    // Nur die Karte des anderen Jobs (z. B. ein erneuter Versuch) bleibt.
+    expect(hostElement(fixture).querySelectorAll("[data-testid=job-chip]")).toHaveLength(1);
   });
 
   it("zeigt abgebrochene Jobs ohne Abbrechen-Knopf", () => {

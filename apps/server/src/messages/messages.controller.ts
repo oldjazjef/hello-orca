@@ -1,5 +1,5 @@
 import { Controller, Get, Header, Param, Post, Query, StreamableFile, UseGuards } from "@nestjs/common";
-import { type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest } from "@orca/protocol";
+import { type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest, type ThreadImageListResponse } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -35,6 +35,12 @@ export class MessagesController {
     @Param("attachmentId", UuidPipe) attachmentId: string,
   ): Promise<StreamableFile> {
     return this.messages.attachment(membership, projectId, attachmentId);
+  }
+
+  /** Bilder aus Job-Threads (Metadaten), für die Vorschau an den Job-Karten im Hauptkanal. */
+  @Get("thread-images")
+  threadImages(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<ThreadImageListResponse> {
+    return this.messages.threadImages(membership, projectId);
   }
 
   @Get("mention-candidates")

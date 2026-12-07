@@ -1,6 +1,6 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { type ChatAttachment, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type QuestionStatus } from "@orca/protocol";
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { type ChatAttachment, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type QuestionStatus, THREAD_IMAGES_LIMIT, type ThreadImage, type ThreadImageListResponse } from "@orca/protocol";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
@@ -131,6 +131,35 @@ export class ChatService {
       messages: page.reverse().map((row) => toChatMessage(row, attachments.get(row.message.id) ?? [])),
       nextCursor: rows.length > query.limit && oldest !== undefined ? String(oldest.message.seq) : null,
     };
+  }
+
+  /**
+   * Die neuesten Bilder aus Job-Threads des Projekts (ohne Bytes), aufsteigend nach Zeit. Der Hauptkanal zeigt sie als
+   * Vorschau an der Job-Karte, damit Ergebnisse wie generierte Bilder nicht nur im Thread zu finden sind.
+   */
+  async threadImages(workspaceId: string, projectId: string): Promise<ThreadImageListResponse> {
+    await requireProject(this.db, workspaceId, projectId);
+    const rows = await this.db
+      .select({
+        threadId: chatMessages.threadId,
+        messageId: messageAttachments.messageId,
+        id: messageAttachments.id,
+        mimeType: messageAttachments.mimeType,
+        fileName: messageAttachments.fileName,
+        sizeBytes: messageAttachments.sizeBytes,
+      })
+      .from(messageAttachments)
+      .innerJoin(chatMessages, eq(chatMessages.id, messageAttachments.messageId))
+      .where(and(eq(chatMessages.projectId, projectId), isNotNull(chatMessages.threadId)))
+      .orderBy(desc(chatMessages.seq), desc(messageAttachments.createdAt), desc(messageAttachments.id))
+      .limit(THREAD_IMAGES_LIMIT);
+    const images: ThreadImage[] = [];
+    for (const { threadId, messageId, ...attachment } of rows.reverse()) {
+      if (threadId !== null) {
+        images.push({ threadId, messageId, attachment });
+      }
+    }
+    return { images };
   }
 
   /** Ein Bild samt Bytes; 404, wenn es nicht zu einer Nachricht dieses Projekts gehört. */

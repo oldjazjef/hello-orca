@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
-import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest } from "@orca/protocol";
+import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, ThreadImageListResponse } from "@orca/protocol";
 import { eq } from "drizzle-orm";
 import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
 import { ChatService } from "../chat/chat.service.js";
@@ -37,6 +37,10 @@ export class MessagesService {
     // encodeURIComponent lässt ' ( ) * stehen; im Header-Parameter müssen sie kodiert sein.
     const encoded = encodeURIComponent(row.fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
     return new StreamableFile(row.data, { type: row.mimeType, disposition: `inline; filename*=UTF-8''${encoded}`, length: row.sizeBytes });
+  }
+
+  async threadImages(membership: WorkspaceMembership, projectId: string): Promise<ThreadImageListResponse> {
+    return this.chat.threadImages(membership.workspaceId, projectId);
   }
 
   async candidates(membership: WorkspaceMembership, projectId: string): Promise<MentionCandidateListResponse> {
