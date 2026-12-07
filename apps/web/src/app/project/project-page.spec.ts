@@ -151,7 +151,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     } else if (url === `/api/workspaces/${WORKSPACE_ID}/team-templates`) {
       request.flush({ templates: [] });
     } else if (url === `${PROJECT_URL}/merge-settings`) {
-      request.flush({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false });
+      request.flush({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false, autoMerge: false });
     } else if (url === `${PROJECT_URL}/coordinator`) {
       request.flush({ handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "" });
     } else if (url === `/api/workspaces/${WORKSPACE_ID}`) {

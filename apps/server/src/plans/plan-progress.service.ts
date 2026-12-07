@@ -3,7 +3,9 @@ import { type JobStatus } from "@orca/protocol";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { changeSets, jobs, type PlanRow, planTasks, plans } from "../db/schema.js";
+import { changeSets, jobs, type PlanRow, planTasks, plans, projects } from "../db/schema.js";
+import { loadChangeSetContext, runnerReady } from "../change-sets/change-set-loader.js";
+import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 /** Stand einer Teilaufgabe für die Bewertung des Plans. */
 export type TaskState = "succeeded" | "failed" | "cancelled" | "blocked" | "pending";
@@ -101,6 +103,7 @@ export function planProgressText(tasks: readonly ProgressTask[], states: Readonl
 export class PlanProgressService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly chat: ChatService,
   ) {}
 
@@ -158,6 +161,25 @@ export class PlanProgressService {
       await this.chat.post({ projectId: plan.projectId, threadId: coordinator.threadRootMessageId, kind: "system", body: lines.join("\n") });
     }
     await this.chat.announceUpdated(planMessageIds(plan).map((id) => ({ id, projectId: plan.projectId })));
+    await this.refreshChangeSets(plan.projectId, jobIds);
+  }
+
+  /**
+   * Der Plan ist `done` oder `failed`: Für offene Change Sets seiner Jobs wird der PR-Stand neu abgefragt, wenn das
+   * Projekt Auto-Merge hat. Die Antwort des Hosts (`prStatus`) löst dann den Merge oder die Meldung aus. Nutzt den Bus
+   * statt `JobsService`/`ChangeSetsService`, um keine Abhängigkeit im Kreis zu erzeugen.
+   */
+  private async refreshChangeSets(projectId: string, jobIds: readonly string[]): Promise<void> {
+    const [project] = await this.db.select({ autoMerge: projects.autoMerge }).from(projects).where(eq(projects.id, projectId)).limit(1);
+    if (project?.autoMerge !== true) {
+      return;
+    }
+    for (const jobId of jobIds) {
+      const context = await loadChangeSetContext(this.db, jobId);
+      if (context?.changeSet?.status === "open" && runnerReady(context.runner)) {
+        await this.pubsub.publish({ type: "hostRefreshChangeSet", hostId: context.runner.hostId, jobId, changeSetId: context.changeSet.id });
+      }
+    }
   }
 
   private async coordinatorThread(coordinatorJobId: string): Promise<{ threadRootMessageId: string } | undefined> {

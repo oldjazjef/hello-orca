@@ -74,7 +74,7 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
     await executor.merge(mergeMessage(), send);
 
     const firstMerge = exec.calls.findIndex((call) => call.argv[2] === "merge");
-    const views = exec.calls.filter((call) => call.argv[2] === "view" && call.argv.includes("state,mergeable,mergeStateStatus"));
+    const views = exec.calls.filter((call) => call.argv[2] === "view" && call.argv.includes("state,mergeable,mergeStateStatus,statusCheckRollup"));
     expect(views.map((call) => Number(call.argv[3]))).toEqual([8, 7]);
     expect(exec.calls.slice(0, firstMerge).every((call) => call.argv[2] !== "merge")).toBe(true);
     expect(mergedPrs(exec)).toEqual([8, 7]);
@@ -101,7 +101,7 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
     expect(result.status).toBe("conflict");
     expect(result.error).toContain("«hello»");
     expect(result.error).toContain("Es wurde nichts gemergt.");
-    expect(result.repositories.find((row) => row.alias === "hello")).toEqual({ alias: "hello", prState: "conflict", mergeable: false });
+    expect(result.repositories.find((row) => row.alias === "hello")).toEqual({ alias: "hello", prState: "conflict", mergeable: false, checks: "none" });
     expect(result.repositories.find((row) => row.alias === "assets")?.prState).toBe("open");
   });
 
@@ -127,7 +127,7 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
     // Ohne Merge-Commit-Angabe bleibt der Eintrag ohne SHA; das Repository ohne Merge bleibt offen.
     expect(result.repositories).toEqual([
       { alias: "assets", prState: "merged", mergeable: null },
-      { alias: "hello", prState: "open", mergeable: true },
+      { alias: "hello", prState: "open", mergeable: true, checks: "none" },
     ]);
   });
 
@@ -182,8 +182,8 @@ describe("ChangeSetExecutor: PR-Stand (FR-CHAT-06)", () => {
     expect(exec.calls.some((call) => call.argv[2] === "merge")).toBe(false);
     const status = sent.find((item): item is PrStatusMessage => item.type === "prStatus");
     expect(status?.repositories).toEqual([
-      { alias: "hello", prState: "open", mergeable: null },
-      { alias: "assets", prState: "closed", mergeable: null },
+      { alias: "hello", prState: "open", mergeable: null, checks: "none" },
+      { alias: "assets", prState: "closed", mergeable: null, checks: "none" },
     ]);
   });
 

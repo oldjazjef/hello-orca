@@ -27,7 +27,7 @@ describe("MergeSettingsSection (FR-MERGE-03/04)", () => {
 
   function flushLoad(role: "owner" | "admin" | "member"): void {
     fixture.detectChanges();
-    http.expectOne(SETTINGS_URL).flush({ mergeOrder: ["assets", "game-client"], mergeMethod: "squash", membersMayMerge: false });
+    http.expectOne(SETTINGS_URL).flush({ mergeOrder: ["assets", "game-client"], mergeMethod: "squash", membersMayMerge: false, autoMerge: false });
     http.expectOne(WORKSPACE_URL).flush({ id: WORKSPACE_ID, name: "Firma", role, members: [] });
     fixture.detectChanges();
   }
@@ -49,13 +49,19 @@ describe("MergeSettingsSection (FR-MERGE-03/04)", () => {
       members.checked = true;
       members.dispatchEvent(new Event("change"));
     }
+    const auto = element.querySelector<HTMLInputElement>("[data-testid=auto-merge-input]");
+    expect(auto?.checked).toBe(false);
+    if (auto !== null) {
+      auto.checked = true;
+      auto.dispatchEvent(new Event("change"));
+    }
     fixture.detectChanges();
     form?.dispatchEvent(new Event("submit"));
     fixture.detectChanges();
 
     const request = http.expectOne({ method: "PUT", url: SETTINGS_URL });
-    expect(request.request.body).toEqual({ mergeOrder: ["game-client", "assets"], mergeMethod: "squash", membersMayMerge: true });
-    request.flush({ mergeOrder: ["game-client", "assets"], mergeMethod: "squash", membersMayMerge: true });
+    expect(request.request.body).toEqual({ mergeOrder: ["game-client", "assets"], mergeMethod: "squash", membersMayMerge: true, autoMerge: true });
+    request.flush({ mergeOrder: ["game-client", "assets"], mergeMethod: "squash", membersMayMerge: true, autoMerge: true });
     fixture.detectChanges();
   });
 
@@ -63,6 +69,7 @@ describe("MergeSettingsSection (FR-MERGE-03/04)", () => {
     flushLoad("member");
     expect(hostElement(fixture).querySelector("[data-testid=merge-settings-form]")).toBeNull();
     expect(hostElement(fixture).querySelector("[data-testid=merge-settings-readonly]")?.textContent).toContain("assets → game-client");
+    expect(hostElement(fixture).querySelector("[data-testid=auto-merge-readonly]")?.textContent).toBe("nein");
   });
 
   it("meldet eine ungültige Reihenfolge ohne Anfrage", () => {

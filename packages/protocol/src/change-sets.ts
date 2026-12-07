@@ -33,13 +33,18 @@ export type MergeOutcomeStatus = z.infer<typeof MergeOutcomeStatus>;
 /** Höchstzahl der Repositories je Projekt, die eine Merge-Reihenfolge festlegen. */
 export const MERGE_ORDER_MAX = 100;
 
-/** Merge-Einstellungen eines Projekts (FR-MERGE-04, FR-MERGE-03): Reihenfolge, Methode und ob Mitglieder mergen dürfen. */
+/** Merge-Einstellungen eines Projekts (FR-MERGE-04, FR-MERGE-03): Reihenfolge, Methode, ob Mitglieder mergen dürfen und ob Orca selbst mergt. */
 export const MergeSettings = z.object({
   /** Aliasse in der Reihenfolge, in der gemergt wird; nicht genannte Repositories folgen alphabetisch. */
   mergeOrder: z.array(RepositoryAlias).max(MERGE_ORDER_MAX),
   mergeMethod: MergeMethod,
   /** Erlaubt Mitgliedern, Change Sets ihrer eigenen Jobs freizugeben und zu mergen (Standard: nein). */
   membersMayMerge: z.boolean(),
+  /**
+   * Orca mergt fertige Change Sets selbst, sobald alle PRs mergebar und die Checks grün sind (oder es keine gibt);
+   * bei Plänen erst, wenn der Plan abgeschlossen ist. Konflikte und rote Checks meldet Orca im Chat (Standard: aus).
+   */
+  autoMerge: z.boolean(),
 });
 export type MergeSettings = z.infer<typeof MergeSettings>;
 

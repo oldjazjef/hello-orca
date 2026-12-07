@@ -1,8 +1,8 @@
-import type { ChangeSet, HostStatus, RunnerState } from "@orca/protocol";
+import type { ChangeSet, HostStatus, PlanStatus, RunnerState } from "@orca/protocol";
 import { asc, eq } from "drizzle-orm";
 import { toIso } from "../common/time.js";
 import type { Database, Transaction } from "../db/database.module.js";
-import { type ChangeSetRow, changeSets, hosts, type JobRepositoryRow, type JobRow, jobRepositories, jobs, projects, runners, users, type Project } from "../db/schema.js";
+import { type ChangeSetRow, changeSets, hosts, type JobRepositoryRow, type JobRow, jobRepositories, jobs, planTasks, plans, projects, runners, users, type Project } from "../db/schema.js";
 import { mayApproveChangeSet, mayManageJob } from "../jobs/job-permissions.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { changeSetMembers, mergeableByOrca } from "./change-set-rules.js";
@@ -113,4 +113,15 @@ async function runnerContextOf(db: Database | Transaction, runnerId: string): Pr
 async function nameOf(db: Database | Transaction, userId: string): Promise<string | null> {
   const [row] = await db.select({ displayName: users.displayName }).from(users).where(eq(users.id, userId)).limit(1);
   return row?.displayName ?? null;
+}
+
+/** Stand des Plans, zu dem der Job als Teilaufgabe gehört; `null`, wenn der Job zu keinem Plan gehört. */
+export async function planStatusOfJob(db: Database | Transaction, jobId: string): Promise<PlanStatus | null> {
+  const [row] = await db
+    .select({ status: plans.status })
+    .from(planTasks)
+    .innerJoin(plans, eq(plans.id, planTasks.planId))
+    .where(eq(planTasks.jobId, jobId))
+    .limit(1);
+  return row?.status ?? null;
 }

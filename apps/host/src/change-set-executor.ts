@@ -161,6 +161,7 @@ function reportOf(view: PrView): ChangeSetRepositoryReport {
     alias: view.spec.alias,
     prState: view.check.conflict ? "conflict" : view.check.prState,
     mergeable: view.check.mergeable,
+    checks: view.check.checks,
     ...(error === undefined ? {} : { error }),
   };
 }

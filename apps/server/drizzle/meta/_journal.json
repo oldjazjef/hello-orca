@@ -106,6 +106,13 @@
       "when": 1796671656609,
       "tag": "0014_plan_pointer_message",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796673351503,
+      "tag": "0015_auto_merge",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ import {
   type RefreshChangeSetMessage,
   type UpdateMergeSettingsRequest,
 } from "@orca/protocol";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
@@ -21,6 +21,10 @@ import { mayApproveChangeSet } from "../jobs/job-permissions.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import {
+  AUTO_MERGE_GIVE_UP_REASON,
+  type AutoMergeDecision,
+  autoMergeDecision,
+  autoMergeGivenUp,
   changeSetMembers,
   changeSetStatusLabel,
   inMergeOrder,
@@ -30,12 +34,17 @@ import {
   statusAfterMerge,
   statusAfterRefresh,
 } from "./change-set-rules.js";
-import { type ChangeSetContext, changeSetViewOf, loadChangeSetContext, runnerOfflineText, runnerReady } from "./change-set-loader.js";
+import { type ChangeSetContext, changeSetViewOf, loadChangeSetContext, planStatusOfJob, type RunnerContext, runnerOfflineText, runnerReady } from "./change-set-loader.js";
 
 /** Zustände, in denen ein Merge-Lauf läuft oder vorbereitet wird; Abfragen und Freigaben sind dann gesperrt. */
 const MERGE_BUSY: readonly ChangeSet["status"][] = ["approved", "merging"];
 /** Zustände, in denen ein älteres Change Set desselben Pull Requests durch ein neueres ersetzt wird. */
 const REPLACEABLE: ChangeSet["status"][] = ["open", "conflict", "failed"];
+/**
+ * Zustände vor einer Abfrage, in denen der Auto-Merge das Change Set bewertet. `failed` und `partially_merged` fehlen
+ * absichtlich: nach einem fehlgeschlagenen Merge versucht Orca es nicht von selbst erneut.
+ */
+const AUTO_MERGE_FROM: readonly ChangeSet["status"][] = ["open", "conflict", "closed"];
 
 /**
  * Change Sets (FR-MERGE-01..04, FR-CHAT-06, FR-NOTI-01): Freigabe und Merge über den Runner des Jobs, Abfrage des
@@ -116,7 +125,7 @@ export class ChangeSetsService {
     const changeSet = context.changeSet;
     const wasReady = isReadyForApproval(changeSetMembers(context.repositories));
     const reports = new Map(message.repositories.map((report): [string, ChangeSetRepositoryReport] => [report.alias, report]));
-    const members = await this.db.transaction(async (tx) => {
+    const { members, status } = await this.db.transaction(async (tx) => {
       for (const repository of context.repositories) {
         const report = reports.get(repository.alias);
         if (report === undefined || repository.prNumber === null) {
@@ -124,26 +133,129 @@ export class ChangeSetsService {
         }
         await tx
           .update(jobRepositories)
-          .set({ prState: report.prState, mergeable: report.mergeable ?? repository.mergeable, mergeError: report.error ?? null })
+          .set({
+            prState: report.prState,
+            mergeable: report.mergeable ?? repository.mergeable,
+            // Ein älterer Host meldet keine Checks: der bisherige Stand (oder `null` = unbekannt) bleibt.
+            checks: report.checks ?? repository.checks,
+            mergeError: report.error ?? null,
+          })
           .where(eq(jobRepositories.id, repository.id));
       }
       const refreshed = await tx.select().from(jobRepositories).where(eq(jobRepositories.jobId, message.jobId));
       const next = changeSetMembers(refreshed);
-      const status = statusAfterRefresh(changeSet.status, next, mergeableByOrca(next));
+      const nextStatus = statusAfterRefresh(changeSet.status, next, mergeableByOrca(next));
       await tx
         .update(changeSets)
         .set({
-          status,
-          error: errorAfterRefresh(status, next),
-          ...(status === "merged" ? { mergedAt: new Date() } : {}),
+          status: nextStatus,
+          error: errorAfterRefresh(nextStatus, next),
+          ...(nextStatus === "merged" ? { mergedAt: new Date() } : {}),
         })
         .where(eq(changeSets.id, changeSet.id));
-      return next;
+      return { members: next, status: nextStatus };
     });
-    if (!wasReady && isReadyForApproval(members)) {
+    const decision = await this.autoMergeAfterRefresh(context, changeSet, members, status);
+    // Mit Auto-Merge ist „bereit zur Freigabe“ irreführend: Orca mergt selbst oder meldet, warum nicht.
+    if (!wasReady && isReadyForApproval(members) && (decision === undefined || decision.kind === "blocked")) {
       await this.notifyReady(context);
     }
     await this.jobs.announce(context.project.id, context.job.id);
+  }
+
+  /**
+   * Auto-Merge nach einer PR-Abfrage (Projekteinstellung `autoMerge`): bewertet das Change Set, startet bei `merge` den
+   * Merge ohne Benutzer und meldet `blocked` einmal im Hauptchat (nur wenn sich der Grund ändert). `undefined`, wenn der
+   * Auto-Merge hier nicht gilt (aus, anderer Zustand, Merge läuft schon).
+   */
+  private async autoMergeAfterRefresh(
+    context: ChangeSetContext,
+    previous: ChangeSetRow,
+    members: readonly JobRepositoryRow[],
+    status: ChangeSetRow["status"],
+  ): Promise<AutoMergeDecision | undefined> {
+    if (!context.project.autoMerge || !AUTO_MERGE_FROM.includes(previous.status) || !AUTO_MERGE_FROM.includes(status)) {
+      return undefined;
+    }
+    const decision = autoMergeDecision(members, await planStatusOfJob(this.db, context.job.id));
+    const noticed = previous.autoMergeNotice;
+    switch (decision.kind) {
+      case "blocked":
+        await this.noticeAutoMerge(context, previous, decision.reason);
+        return decision;
+      case "wait":
+        if (decision.until === "github" && autoMergeGivenUp(previous.createdAt, new Date())) {
+          await this.noticeAutoMerge(context, previous, AUTO_MERGE_GIVE_UP_REASON);
+          return { kind: "blocked", reason: AUTO_MERGE_GIVE_UP_REASON };
+        }
+        break;
+      case "merge":
+        if (status === "open" && runnerReady(context.runner)) {
+          if (await this.startMerge(context, context.runner, members, null, () => autoMergeStartText(context))) {
+            return decision;
+          }
+          return undefined;
+        }
+        break;
+    }
+    if (noticed !== null) {
+      await this.db.update(changeSets).set({ autoMergeNotice: null }).where(eq(changeSets.id, previous.id));
+    }
+    return decision;
+  }
+
+  /**
+   * Meldet im Hauptchat, warum Orca ein Change Set nicht automatisch mergt. Der Grund wird am Change Set gespeichert und
+   * nur gemeldet, wenn er sich ändert (atomar, damit zwei Replikas nicht doppelt melden).
+   */
+  private async noticeAutoMerge(context: ChangeSetContext, changeSet: ChangeSetRow, reason: string): Promise<void> {
+    const updated = await this.db
+      .update(changeSets)
+      .set({ autoMergeNotice: reason })
+      .where(and(eq(changeSets.id, changeSet.id), sql`${changeSets.autoMergeNotice} is distinct from ${reason}`))
+      .returning({ id: changeSets.id });
+    if (updated.length === 0) {
+      return;
+    }
+    await this.chat.post({
+      projectId: context.project.id,
+      threadId: null,
+      kind: "system",
+      body: `Change Set #${String(context.job.number)} wird nicht automatisch gemergt: ${reason}.`,
+      jobId: context.job.id,
+    });
+  }
+
+  /**
+   * Regelmässige Prüfung des Auto-Merges (vom `AutoMergeWatcher` aufgerufen): offene Change Sets in Projekten mit
+   * Auto-Merge, die auf GitHub warten (Checks, Mergeability), werden beim Runner neu abgefragt; nach zwei Stunden seit
+   * der Erstellung gibt Orca auf und meldet es einmal. Läuft über die Datenbank und ist mit mehreren Replikas harmlos.
+   */
+  async autoMergeSweep(now: Date = new Date()): Promise<void> {
+    const candidates = await this.db
+      .select({ jobId: changeSets.jobId })
+      .from(changeSets)
+      .innerJoin(jobs, eq(jobs.id, changeSets.jobId))
+      .innerJoin(projects, eq(projects.id, jobs.projectId))
+      .where(and(eq(changeSets.status, "open"), eq(projects.autoMerge, true), sql`${changeSets.autoMergeNotice} is distinct from ${AUTO_MERGE_GIVE_UP_REASON}`));
+    for (const { jobId } of candidates) {
+      const context = await loadChangeSetContext(this.db, jobId);
+      const changeSet = context?.changeSet;
+      if (context === undefined || changeSet?.status !== "open" || !context.project.autoMerge) {
+        continue;
+      }
+      const decision = autoMergeDecision(changeSetMembers(context.repositories), await planStatusOfJob(this.db, jobId));
+      if (decision.kind === "blocked" || (decision.kind === "wait" && decision.until === "plan")) {
+        continue;
+      }
+      if (decision.kind === "wait" && autoMergeGivenUp(changeSet.createdAt, now)) {
+        await this.noticeAutoMerge(context, changeSet, AUTO_MERGE_GIVE_UP_REASON);
+        continue;
+      }
+      if (runnerReady(context.runner)) {
+        await this.pubsub.publish({ type: "hostRefreshChangeSet", hostId: context.runner.hostId, jobId, changeSetId: changeSet.id });
+      }
+    }
   }
 
   /** Ergebnis eines Merge-Laufs vom Host: Zeilen, Zustand und Audit-Eintrag; der Thread bekommt je Repository und zum Schluss den Stand. */
@@ -263,40 +375,73 @@ export class ChangeSetsService {
       throw new ConflictException(runnerOfflineText(context.runner));
     }
     const runner = context.runner;
-    const members = inMergeOrder(changeSetMembers(context.repositories), context.project.mergeOrder);
-    const number = context.job.number;
-    await this.db.transaction(async (tx) => {
+    const started = await this.startMerge(context, runner, changeSetMembers(context.repositories), membership.userId, (approved) =>
+      `Change Set #${String(context.job.number)} freigegeben von ${approved.approverName ?? "einem Mitglied"}. Merge-Methode: ${context.project.mergeMethod}.`,
+    );
+    if (!started) {
+      throw new ConflictException("Das Change Set hat sich inzwischen geändert; bitte neu laden.");
+    }
+    return viewOrThrow(await this.contextInProject(membership, projectId, jobId), membership);
+  }
+
+  /**
+   * Der gemeinsame Teil von Freigabe und Auto-Merge: Zustand `open` → `approved` (mit `approvedBy`, bei Auto-Merge
+   * `null`), Merge-Reihenfolge setzen, Meldungen im Job-Thread, dann `merging` und `hostMergeChangeSet` an den Runner.
+   * Audit-Eintrag `change_set.approved` nur für Menschen: der Auto-Merge hat keinen Benutzer, den `audit_log` verlangt;
+   * er steht im Job-Thread. `false`, wenn das Change Set nicht mehr `open` war (z. B. von einer anderen Replika gestartet).
+   */
+  private async startMerge(
+    context: ChangeSetContext,
+    runner: RunnerContext,
+    allMembers: readonly JobRepositoryRow[],
+    approvedBy: string | null,
+    approvalText: (approved: ChangeSetContext) => string,
+  ): Promise<boolean> {
+    const changeSet = context.changeSet;
+    if (changeSet === undefined) {
+      return false;
+    }
+    const projectId = context.project.id;
+    const jobId = context.job.id;
+    const members = inMergeOrder(allMembers, context.project.mergeOrder);
+    const claimed = await this.db.transaction(async (tx) => {
       const updated = await tx
         .update(changeSets)
-        .set({ status: "approved", approvedBy: membership.userId, approvedAt: new Date(), error: null })
+        .set({ status: "approved", approvedBy, approvedAt: new Date(), error: null, autoMergeNotice: null })
         .where(and(eq(changeSets.id, changeSet.id), eq(changeSets.status, "open")))
         .returning({ id: changeSets.id });
       if (updated.length === 0) {
-        throw new ConflictException("Das Change Set hat sich inzwischen geändert; bitte neu laden.");
+        return false;
       }
       for (const [index, member] of members.entries()) {
         await tx.update(jobRepositories).set({ mergeOrder: index }).where(eq(jobRepositories.id, member.id));
       }
-      await this.audit.record(tx, {
-        workspaceId: context.workspaceId,
-        actorUserId: membership.userId,
-        action: "change_set.approved",
-        target: targetOf(context, changeSet.id, "approved"),
-      });
+      if (approvedBy !== null) {
+        await this.audit.record(tx, {
+          workspaceId: context.workspaceId,
+          actorUserId: approvedBy,
+          action: "change_set.approved",
+          target: targetOf(context, changeSet.id, "approved"),
+        });
+      }
+      return true;
     });
-    const approved = await this.contextInProject(membership, projectId, jobId);
+    if (!claimed) {
+      return false;
+    }
+    const approved = await loadChangeSetContext(this.db, jobId);
     await this.chat.post({
       projectId,
       threadId: context.job.threadRootMessageId,
       kind: "job_status",
-      body: `Change Set #${String(number)} freigegeben von ${approved.approverName ?? "einem Mitglied"}. Merge-Methode: ${context.project.mergeMethod}.`,
+      body: approvalText(approved ?? context),
       jobId,
     });
     await this.chat.post({
       projectId,
       threadId: context.job.threadRootMessageId,
       kind: "job_status",
-      body: `Merge von Change Set #${String(number)} startet in dieser Reihenfolge: ${members.map((member) => member.alias).join(" → ")}.`,
+      body: `Merge von Change Set #${String(context.job.number)} startet in dieser Reihenfolge: ${members.map((member) => member.alias).join(" → ")}.`,
       jobId,
     });
     await this.db
@@ -305,7 +450,7 @@ export class ChangeSetsService {
       .where(and(eq(changeSets.id, changeSet.id), eq(changeSets.status, "approved")));
     await this.pubsub.publish({ type: "hostMergeChangeSet", hostId: runner.hostId, jobId, changeSetId: changeSet.id });
     await this.jobs.announce(projectId, jobId);
-    return viewOrThrow(await this.contextInProject(membership, projectId, jobId), membership);
+    return true;
   }
 
   /** Stand der PRs neu abfragen (FR-CHAT-06): der Host antwortet mit `prStatus`, das Ergebnis kommt als `jobUpdated`. */
@@ -328,7 +473,7 @@ export class ChangeSetsService {
   /** Merge-Einstellungen des Projekts (FR-MERGE-04); für alle Mitglieder lesbar. */
   async settings(workspaceId: string, projectId: string): Promise<MergeSettings> {
     const project = await requireProject(this.db, workspaceId, projectId);
-    return { mergeOrder: project.mergeOrder, mergeMethod: project.mergeMethod, membersMayMerge: project.membersMayMerge };
+    return { mergeOrder: project.mergeOrder, mergeMethod: project.mergeMethod, membersMayMerge: project.membersMayMerge, autoMerge: project.autoMerge };
   }
 
   /** Speichert die Merge-Einstellungen (Owner und Admins, im Controller geprüft). Aliasse müssen Repositories des Projekts sein. */
@@ -342,13 +487,13 @@ export class ChangeSetsService {
     }
     const [row] = await this.db
       .update(projects)
-      .set({ mergeOrder: request.mergeOrder, mergeMethod: request.mergeMethod, membersMayMerge: request.membersMayMerge })
+      .set({ mergeOrder: request.mergeOrder, mergeMethod: request.mergeMethod, membersMayMerge: request.membersMayMerge, autoMerge: request.autoMerge })
       .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
       .returning();
     if (row === undefined) {
       throw new NotFoundException("Projekt nicht gefunden.");
     }
-    return { mergeOrder: row.mergeOrder, mergeMethod: row.mergeMethod, membersMayMerge: row.membersMayMerge };
+    return { mergeOrder: row.mergeOrder, mergeMethod: row.mergeMethod, membersMayMerge: row.membersMayMerge, autoMerge: row.autoMerge };
   }
 
   /** Der Job eines Projekts mit Change Set; 404, wenn der Job nicht zu diesem Projekt gehört. */
@@ -437,6 +582,11 @@ function orderedSpecs(context: ChangeSetContext): MergeRepositorySpec[] | undefi
     specs.push({ alias: member.alias, prNumber: member.prNumber, url: member.pullRequestUrl, mergeOrder: index });
   }
   return specs;
+}
+
+/** Meldung im Job-Thread, wenn Orca den Merge von selbst startet. */
+function autoMergeStartText(context: ChangeSetContext): string {
+  return `Change Set #${String(context.job.number)} wird automatisch gemergt (Projekteinstellung). Merge-Methode: ${context.project.mergeMethod}.`;
 }
 
 function viewOrThrow(context: ChangeSetContext, membership: WorkspaceMembership): ChangeSet {

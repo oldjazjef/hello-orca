@@ -180,6 +180,13 @@ export const JobOutputMessage = z
   });
 export type JobOutputMessage = z.infer<typeof JobOutputMessage>;
 
+/**
+ * Zusammenfassung der Checks eines Pull Requests: `none` (keine Checks), `pending` (mindestens einer läuft), `passing`
+ * (alle erfolgreich, neutral oder übersprungen) oder `failing` (mindestens einer ist fehlgeschlagen).
+ */
+export const ChecksState = z.enum(["none", "pending", "passing", "failing"]);
+export type ChecksState = z.infer<typeof ChecksState>;
+
 /** Stand eines Repositories nach `prStatus` oder `mergeResult` (FR-MERGE-03/04, FR-CHAT-06). */
 export const ChangeSetRepositoryReport = z.object({
   alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
@@ -192,6 +199,11 @@ export const ChangeSetRepositoryReport = z.object({
     .regex(/^[0-9a-f]{40}$/)
     .optional(),
   error: z.string().max(2000).optional(),
+  /**
+   * Zusammenfassung der Checks des PRs (`statusCheckRollup`). Fehlt das Feld (älterer Host), kennt Orca den Stand nicht:
+   * der Server speichert dann nichts Neues und der Auto-Merge wartet nicht auf Checks, sondern behandelt es wie `none`.
+   */
+  checks: ChecksState.optional(),
 });
 export type ChangeSetRepositoryReport = z.infer<typeof ChangeSetRepositoryReport>;
 
