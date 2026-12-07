@@ -157,6 +157,20 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
       expect(threadId).not.toBe(ready?.id);
     });
 
+    it("ersetzt das offene Change Set eines früheren Jobs, der auf denselben PR gepusht hat", async () => {
+      const first = await assignedJob();
+      reportResult(first.jobId);
+      await changeSetIdOf(first.jobId);
+      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe nochmal");
+      const assigned = await nextOf("assignJob", 1);
+      const second = { jobId: assigned.jobId };
+      expect(second.jobId).toBe(String(message.jobId));
+      reportResult(second.jobId);
+      await changeSetIdOf(second.jobId);
+      await expect.poll(async () => (await detailOf(first.jobId)).changeSet, { timeout: 2000 }).toBeNull();
+      expect((await detailOf(second.jobId)).changeSet?.status).toBe("open");
+    });
+
     it("meldet einen Job ohne PR nicht als Change Set", async () => {
       const { jobId } = await assignedJob();
       socket.send({ type: "jobResult", jobId, status: "succeeded", repositories: [{ alias: "hello", branch: "orca/job-1", pushed: false, commitCount: 0 }] });

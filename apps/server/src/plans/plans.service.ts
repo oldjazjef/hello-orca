@@ -7,6 +7,7 @@ import {
   type Plan,
   type PlanTaskInput,
   type PlanTaskView,
+  planBranchName,
   type ProposePlanInput,
   type ProposePlanResult,
   type UpdateCoordinatorSettingsRequest,
@@ -386,6 +387,8 @@ export class PlansService {
         createdByUserId: requesterUserId,
         threadRoot: root,
         dependsOn,
+        // Alle Aufträge eines Plans veröffentlichen auf einen Branch: ein Pull Request pro Plan.
+        branch: planBranchName(coordinator.number),
       });
       jobIdByKey.set(key, job.id);
       jobIds.push(job.id);

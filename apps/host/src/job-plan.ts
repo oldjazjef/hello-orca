@@ -1,4 +1,4 @@
-import { type AgentPermissions, type AssignJobMessage, AgentToolName, FileToolName, type RepositorySpec } from "@orca/protocol";
+import { type AgentPermissions, type AssignJobMessage, AgentToolName, FileToolName, jobBranchName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
@@ -198,15 +198,20 @@ export function orcaNote(job: AssignJobMessage): string {
     lines.push(`- Du arbeitest in ${jobWorkDir(job.jobNumber)}. Es ist kein Repository mit dem Job verknüpft.`);
   } else if (job.repositories.length === 1) {
     const [only] = job.repositories;
-    lines.push(`- Du arbeitest im Git-Worktree des Repositories «${only?.alias ?? ""}» auf dem Branch «${job.branch}».`);
+    lines.push(`- Du arbeitest im Git-Worktree des Repositories «${only?.alias ?? ""}» auf dem Branch «${localBranchOf(job)}».`);
   } else {
-    lines.push(`- Das Arbeitsverzeichnis enthält je ein Git-Worktree-Verzeichnis pro Repository, alle auf dem Branch «${job.branch}»:`);
+    lines.push(`- Das Arbeitsverzeichnis enthält je ein Git-Worktree-Verzeichnis pro Repository, alle auf dem Branch «${localBranchOf(job)}»:`);
     for (const repository of job.repositories) {
       lines.push(`  - ${repository.alias}/`);
     }
   }
   if (job.baseBranches !== undefined && job.baseBranches.length > 0) {
-    lines.push(`- Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs (Branches: ${job.baseBranches.join(", ")}).`);
+    const others = otherBaseBranches(job);
+    lines.push(
+      others.length > 0
+        ? `- Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs (Branches: ${others.join(", ")}).`
+        : "- Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs.",
+    );
   }
   lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("post_image")} zeigt ein Bild (PNG, JPEG, GIF oder WebP, höchstens 4 MB) aus einer Datei, z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
   lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
@@ -216,7 +221,8 @@ export function orcaNote(job: AssignJobMessage): string {
     lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
   } else {
     lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
-    lines.push("- Push nicht. Orca pusht den Branch und erstellt die Pull Requests nach deinem Lauf.");
+    lines.push(`- Bleib auf diesem Branch: Leg keinen eigenen Branch an und wechsle nicht. Push nicht und öffne keinen Pull Request. Orca veröffentlicht deine Commits nach deinem Lauf als «${job.branch}» und erstellt oder aktualisiert den Pull Request dazu; andere Aufträge desselben Plans landen im selben Pull Request.`);
+    lines.push("- Hast du nichts geändert (z. B. bei einer reinen Prüfung), committe nichts; dann entsteht auch kein Pull Request.");
   }
   return lines.join("\n");
 }
@@ -289,10 +295,42 @@ export function fetchArgv(repo: string): string[] {
   return gitArgv(repo, ["fetch", "origin"]);
 }
 
-/** Worktree auf einem frischen Branch (`-B` setzt einen gleichnamigen, verwaisten Branch zurück) ab `origin/<default>`. */
-export function worktreeAddArgv(repo: string, branch: string, path: string, defaultBranch: string): string[] {
-  return ["git", "-C", repo, "worktree", "add", "-B", branch, path, `origin/${defaultBranch}`];
+/** Holt einen einzelnen Branch von `origin` (aktualisiert `origin/<branch>`), z. B. vor dem Zusammenführen paralleler Jobs. */
+export function fetchBranchArgv(repo: string, branch: string): string[] {
+  return gitArgv(repo, ["fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`]);
 }
+
+/**
+ * Worktree auf dem lokalen Branch `localBranch` (`-B` setzt einen gleichnamigen, verwaisten Branch zurück) ab
+ * `origin/<startBranch>`: dem veröffentlichten Branch des Jobs, wenn es ihn schon gibt, sonst dem Standard-Branch.
+ */
+export function worktreeAddArgv(repo: string, localBranch: string, path: string, startBranch: string): string[] {
+  return ["git", "-C", repo, "worktree", "add", "-B", localBranch, path, `origin/${startBranch}`];
+}
+
+/**
+ * Lokaler Branch des Worktrees: immer `orca/job-<n>`. Mehrere Jobs desselben Plans veröffentlichen auf denselben Branch;
+ * Git erlaubt einen Branch aber nur in einem Worktree, darum arbeitet jeder Job lokal auf seinem eigenen.
+ */
+export function localBranchOf(job: Pick<AssignJobMessage, "jobNumber">): string {
+  return jobBranchName(job.jobNumber);
+}
+
+/** Branches der Vorgänger, die zusammengeführt werden müssen: ohne den eigenen Branch (gemeinsamer Branch eines Plans). */
+export function otherBaseBranches(job: Pick<AssignJobMessage, "baseBranches" | "branch">): string[] {
+  return (job.baseBranches ?? []).filter((branch) => branch !== job.branch);
+}
+
+/** Der Commit, auf dem der Worktree steht (`git rev-parse HEAD`). */
+export function headArgv(worktree: string): string[] {
+  return ["git", "-C", worktree, "rev-parse", "HEAD"];
+}
+
+/** Ein vollständiger Commit-Hash, wie `git rev-parse HEAD` ihn ausgibt. */
+export const CommitHash = z
+  .string()
+  .trim()
+  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 /** Prüft, ob `origin/<branch>` im Repository existiert (Exit-Code 0); nach dem Fetch, ohne Ausgabe. */
 export function remoteBranchExistsArgv(repo: string, branch: string): string[] {
@@ -324,19 +362,36 @@ export function commitArgv(worktree: string, subject: string, trailer: string): 
   return ["git", "-C", worktree, "commit", "-m", subject, "-m", trailer];
 }
 
-/** Zahl der Commits des Branches vor `origin/<default>`. */
-export function aheadCountArgv(worktree: string, defaultBranch: string): string[] {
-  return ["git", "-C", worktree, "rev-list", "--count", `origin/${defaultBranch}..HEAD`];
+/** Zahl der Commits, die der Job selbst beigetragen hat: von seinem Startpunkt (`start`, ein Commit-Hash) bis `HEAD`. */
+export function ownCommitCountArgv(worktree: string, start: string): string[] {
+  return ["git", "-C", worktree, "rev-list", "--count", `${start}..HEAD`];
 }
 
+/**
+ * Veröffentlicht `HEAD` als `<branch>` auf `origin`. `HEAD` statt des lokalen Branch-Namens: Hat der Agent trotz Hinweis
+ * auf einem eigenen Branch gearbeitet, landen seine Commits trotzdem im Branch des Jobs.
+ */
 export function pushArgv(worktree: string, branch: string): string[] {
-  return gitArgv(worktree, ["push", "-u", "origin", branch]);
+  return gitArgv(worktree, ["push", "origin", `HEAD:refs/heads/${branch}`]);
+}
+
+/** Abgewiesener Push, weil `origin/<branch>` inzwischen weiter ist (paralleler Job desselben Plans). */
+export function isPushRejected(stderr: string): boolean {
+  return /\[rejected\]|non-fast-forward|fetch first|failed to push some refs/i.test(stderr);
 }
 
 /** Prüft, ob `gh` installiert und angemeldet ist (Exit-Code 0). */
 export function ghAuthArgv(): string[] {
   return ["gh", "auth", "status"];
 }
+
+/** Offene PRs mit `<branch>` als Kopf (`gh pr list --head`); höchstens einer, als JSON. */
+export function openPrOfBranchArgv(branch: string): string[] {
+  return ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "url", "--limit", "1"];
+}
+
+/** Antwort von `openPrOfBranchArgv`. */
+export const GhOpenPrList = z.array(z.object({ url: z.string().regex(/^https:\/\/github\.com\/[^\s]+\/pull\/\d+$/).max(500) })).max(1);
 
 export function prCreateArgv(branch: string, base: string, title: string, body: string): string[] {
   return ["gh", "pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body];

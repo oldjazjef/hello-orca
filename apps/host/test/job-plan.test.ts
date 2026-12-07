@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { assignment } from "./fakes-job.js";
 import {
-  aheadCountArgv,
+  isPushRejected,
+  localBranchOf,
+  otherBaseBranches,
+  ownCommitCountArgv,
   browserMcpConfigText,
   browserOutputDir,
   buildPrompt,
@@ -211,8 +214,13 @@ describe("Commit und Pull Request", () => {
   });
 
   it("zählt Commits vor dem Standard-Branch und pusht den Branch mit Upstream", () => {
-    expect(aheadCountArgv("/w", "main")).toEqual(["git", "-C", "/w", "rev-list", "--count", "origin/main..HEAD"]);
-    expect(pushArgv("/w", "orca/job-1")).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/w", "push", "-u", "origin", "orca/job-1"]);
+    expect(ownCommitCountArgv("/w", "a".repeat(40))).toEqual(["git", "-C", "/w", "rev-list", "--count", `${"a".repeat(40)}..HEAD`]);
+    // HEAD statt des lokalen Branches: auch Commits auf einem eigenen Branch des Agents landen im Branch des Jobs.
+    expect(pushArgv("/w", "orca/plan-3")).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/w", "push", "origin", "HEAD:refs/heads/orca/plan-3"]);
+    expect(isPushRejected(" ! [rejected]        HEAD -> orca/plan-3 (fetch first)")).toBe(true);
+    expect(isPushRejected("fatal: Authentication failed")).toBe(false);
+    expect(localBranchOf({ jobNumber: 7 })).toBe("orca/job-7");
+    expect(otherBaseBranches({ branch: "orca/plan-3", baseBranches: ["orca/plan-3", "orca/job-2"] })).toEqual(["orca/job-2"]);
     expect(prCreateArgv("orca/job-1", "main", "T", "B")).toEqual(["gh", "pr", "create", "--head", "orca/job-1", "--base", "main", "--title", "T", "--body", "B"]);
   });
 

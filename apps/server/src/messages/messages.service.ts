@@ -76,6 +76,16 @@ export class MessagesService {
       const answer: AnswerEffects | undefined =
         request.threadId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId: request.threadId, answer: message, authorName: author ?? null });
       const notes: ChatMessageRow[] = [];
+      // Erwähnt eine Antwort im Thread eines Jobs ein Team oder einen Agent (und beantwortet keine offene Frage), ist sie
+      // ein Folgeauftrag: Er setzt den Branch des Jobs fort und landet im selben Pull Request.
+      const threadTarget = request.threadId !== null && answer === undefined ? resolved.targets[0] : undefined;
+      const followUp =
+        threadTarget === undefined || request.threadId === null
+          ? undefined
+          : await this.jobs.createFollowUp(tx, { projectId, threadRootId: request.threadId, message, target: threadTarget, createdByUserId: membership.userId });
+      if (followUp !== undefined) {
+        notes.push(...followUp.notes);
+      }
       // Eine Erwähnung des Koordinators legt einen Koordinator-Job an (FR-KOOR-02); sonst ein gewöhnlicher Auftrag.
       const coordinatorTarget = primary?.kind === "agent" && primary.agent.coordinator ? primary : undefined;
       const job =
@@ -91,7 +101,7 @@ export class MessagesService {
         const handle = extra.kind === "agent" ? extra.agent.handle : extra.team.handle;
         notes.push(await this.chat.insert(tx, { projectId, threadId: message.id, kind: "system", body: `Pro Nachricht wird nur ein Auftrag erstellt; @${handle} wurde nicht beauftragt.` }));
       }
-      return { message, job, notes, answer };
+      return { message, job: job ?? followUp?.job, notes, answer };
     });
 
     await this.chat.announce([result.message, ...result.notes]);

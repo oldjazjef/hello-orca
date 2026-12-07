@@ -265,7 +265,7 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
   });
 
   describe("Erneuter Versuch (FR-JOB-10)", () => {
-    it("startet einen fehlgeschlagenen Job neu: neue Nummer, eigener Branch, Verweis auf den Ursprung, Zuweisung", async () => {
+    it("startet einen fehlgeschlagenen Job neu: neue Nummer, derselbe Branch, Verweis auf den Ursprung, Zuweisung", async () => {
       const { jobId, threadId, number } = await assignedJob();
       socket.send({ type: "jobResult", jobId, status: "failed", error: "CLI beendet mit Code 1", repositories: [] });
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("failed");
@@ -273,7 +273,7 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       const res = await server.request("POST", `${jobsPath()}/${jobId}/retry`, { body: {}, cookie: owner });
       expect(res.status).toBe(201);
       const retried = Job.parse(res.body);
-      expect(retried).toMatchObject({ number: number + 1, branch: `orca/job-${String(number + 1)}`, retryOfJobId: jobId, agentHandle: "code-reviewer", instruction: "@code-reviewer prüfe das Modul" });
+      expect(retried).toMatchObject({ number: number + 1, branch: `orca/job-${String(number)}`, retryOfJobId: jobId, agentHandle: "code-reviewer", instruction: "@code-reviewer prüfe das Modul" });
       expect(retried.threadRootMessageId).not.toBe(threadId);
 
       await expect

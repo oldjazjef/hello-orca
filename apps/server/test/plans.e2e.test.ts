@@ -219,6 +219,10 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       const code = approved.tasks.find((row) => row.key === "code");
       expect(sprite?.jobId).toBeTruthy();
       expect(code?.jobId).toBeTruthy();
+      // Ein Plan, ein Branch: beide Aufträge veröffentlichen auf den Branch des Plans (ein Pull Request).
+      const coordinator = await jobOf(jobId);
+      expect((await jobOf(String(sprite?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
+      expect((await jobOf(String(code?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
 
       // Der Sprite-Job bekommt den Runner; der Code-Job wartet auf ihn (FR-JOB-12).
       await assignedTo(String(sprite?.jobId));

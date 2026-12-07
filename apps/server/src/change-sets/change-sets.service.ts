@@ -10,12 +10,12 @@ import {
   type RefreshChangeSetMessage,
   type UpdateMergeSettingsRequest,
 } from "@orca/protocol";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
-import { DATABASE, type Database } from "../db/database.module.js";
-import { type ChangeSetRow, changeSets, jobRepositories, type JobRepositoryRow, projectRepositories, projects, users } from "../db/schema.js";
+import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
+import { type ChangeSetRow, changeSets, jobRepositories, type JobRepositoryRow, jobs, projectRepositories, projects, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { mayApproveChangeSet } from "../jobs/job-permissions.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -34,6 +34,8 @@ import { type ChangeSetContext, changeSetViewOf, loadChangeSetContext, runnerOff
 
 /** Zustände, in denen ein Merge-Lauf läuft oder vorbereitet wird; Abfragen und Freigaben sind dann gesperrt. */
 const MERGE_BUSY: readonly ChangeSet["status"][] = ["approved", "merging"];
+/** Zustände, in denen ein älteres Change Set desselben Pull Requests durch ein neueres ersetzt wird. */
+const REPLACEABLE: ChangeSet["status"][] = ["open", "conflict", "failed"];
 
 /**
  * Change Sets (FR-MERGE-01..04, FR-CHAT-06, FR-NOTI-01): Freigabe und Merge über den Runner des Jobs, Abfrage des
@@ -60,13 +62,49 @@ export class ChangeSetsService {
     if (!members.some((member) => member.prNumber !== null)) {
       return;
     }
-    await this.db.insert(changeSets).values({ jobId, status: "open" }).onConflictDoNothing({ target: changeSets.jobId });
+    const replaced = await this.db.transaction(async (tx) => {
+      await tx.insert(changeSets).values({ jobId, status: "open" }).onConflictDoNothing({ target: changeSets.jobId });
+      return this.replaceOlder(tx, context.project.id, jobId, members);
+    });
+    for (const olderJobId of replaced) {
+      await this.jobs.announce(context.project.id, olderJobId);
+    }
     const changeSetId = context.changeSet?.id ?? (await loadChangeSetContext(this.db, jobId))?.changeSet?.id;
     if (changeSetId === undefined) {
       return;
     }
     await this.pubsub.publish({ type: "hostRefreshChangeSet", hostId, jobId, changeSetId });
     await this.jobs.announce(context.project.id, jobId);
+  }
+
+  /**
+   * Ein Pull Request hat ein Change Set: Haben frühere Jobs (desselben Plans, Folgeaufträge) auf denselben PR gepusht,
+   * ersetzt das Change Set dieses Jobs ihre noch offenen. Freigegebene, laufende oder abgeschlossene bleiben. Liefert die
+   * Jobs, deren Change Set entfernt wurde.
+   */
+  private async replaceOlder(tx: Transaction, projectId: string, jobId: string, members: readonly JobRepositoryRow[]): Promise<string[]> {
+    const urls = members.map((member) => member.pullRequestUrl).filter((url): url is string => url !== null);
+    if (urls.length === 0) {
+      return [];
+    }
+    const older = await tx
+      .selectDistinct({ changeSetId: changeSets.id, jobId: changeSets.jobId })
+      .from(changeSets)
+      .innerJoin(jobs, eq(jobs.id, changeSets.jobId))
+      .innerJoin(jobRepositories, eq(jobRepositories.jobId, changeSets.jobId))
+      .where(
+        and(
+          eq(jobs.projectId, projectId),
+          ne(changeSets.jobId, jobId),
+          inArray(changeSets.status, REPLACEABLE),
+          inArray(jobRepositories.pullRequestUrl, urls),
+        ),
+      );
+    if (older.length === 0) {
+      return [];
+    }
+    await tx.delete(changeSets).where(inArray(changeSets.id, older.map((row) => row.changeSetId)));
+    return older.map((row) => row.jobId);
   }
 
   /** Stand der PRs vom Host (FR-CHAT-06): Zeilen aktualisieren, Zustand neu bestimmen, bei neuer Bereitschaft benachrichtigen. */
