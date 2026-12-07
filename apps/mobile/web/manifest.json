@@ -1,11 +1,11 @@
 {
-    "name": "orca_mobile",
-    "short_name": "orca_mobile",
+    "name": "Orca",
+    "short_name": "Orca",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0b3d5c",
+    "theme_color": "#0b3d5c",
+    "description": "Orca: KI-Agents in Projekt-Chats.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

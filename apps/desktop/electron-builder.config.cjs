@@ -12,11 +12,13 @@ module.exports = {
   copyright: "Orca",
   directories: {
     output: "release",
+    buildResources: "build",
   },
   files: ["dist/**", "package.json", "!**/*.map"],
   asar: true,
   win: {
     target: [{ target: "nsis", arch: ["x64"] }],
+    icon: "build/icon.ico",
   },
   nsis: {
     oneClick: false,
