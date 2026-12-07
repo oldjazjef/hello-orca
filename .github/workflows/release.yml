@@ -138,21 +138,24 @@ jobs:
             cat <<'EOF'
           ## Server
 
-          Der Server läuft ohne Repository-Checkout aus veröffentlichten Docker-Images. Das Bundle
-          erscheint unter _Assets_ wenige Minuten nach der Veröffentlichung:
-          `orca-server-@VERSION@.zip` (oder `.tar.gz`). Voraussetzung ist Docker mit Compose v2
-          (unter Windows Docker Desktop).
+          Der Server läuft ohne Repository-Checkout aus veröffentlichten Docker-Images. Die Dateien
+          erscheinen unter _Assets_ wenige Minuten nach der Veröffentlichung. Am einfachsten geht es
+          mit dem Installer, der Docker prüft, alles einrichtet und den Server startet. Für die
+          privaten Images braucht er einen GitHub-Benutzer und ein Token mit `read:packages`.
 
-          1. Bundle herunterladen und entpacken.
-          2. Bei der privaten Registry anmelden (einmalig, Token mit Berechtigung `read:packages`):
-             `docker login ghcr.io -u <github-benutzer>`
-          3. Einrichten und starten, unter Windows mit `.\orca-server.ps1`, sonst mit `./orca-server.sh`:
-             `install` (z. B. mit `-Url orca.example.ch -Tls auto` bzw. `--url orca.example.ch --tls auto`),
-             danach `start`.
+          - **Windows:** `Orca-Server-Setup-@VERSION@.exe` (braucht Docker Desktop; fehlt es, bietet das
+            Setup die Installation mit winget an). Das Setup ist **noch nicht signiert**: SmartScreen
+            warnt, **Weitere Informationen** → **Trotzdem ausführen**.
+          - **Linux:** `sudo bash orca-server-install.sh` (richtet bei Bedarf Docker ein und legt den
+            Dienst `orca-server.service` an; Optionen mit `--help`).
+
+          Alternativ von Hand: `orca-server-@VERSION@.zip` (oder `.tar.gz`) entpacken, mit
+          `docker login ghcr.io -u <github-benutzer>` anmelden, dann `install` und `start` mit
+          `.\orca-server.ps1` (Windows) bzw. `./orca-server.sh`.
 
           Die Statusseite für den Instanz-Admin ist unter `<URL>/admin` erreichbar (lokal
-          `http://localhost/admin`). Aktualisieren: `update @VERSION@`. Alle Befehle, Backup und der
-          Host-Betrieb stehen in der `README.md` im Bundle.
+          `http://localhost/admin`). Aktualisieren: neuen Installer ausführen oder `update @VERSION@`.
+          Alle Befehle, Backup und der Host-Betrieb stehen in der `README.md` im Bundle.
           EOF
           } | sed "s/@VERSION@/$version/g" > "$notes"
           gh release edit "$TAG" --notes-file "$notes"
