@@ -11,7 +11,7 @@ import { WorkspaceState, workspaceIdFromUrl } from "./workspace/workspace-state"
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="header">
-      <a class="brand" routerLink="/">Orca</a>
+      <a class="brand" routerLink="/"><img class="brand-logo" src="favicon.svg" alt="" width="28" height="28" />Orca</a>
       @if (authState.user() !== undefined) {
         <label for="workspace-switcher">Workspace</label>
         <select id="workspace-switcher" #picker (change)="switchTo(picker.value)" data-testid="workspace-switcher">
@@ -39,6 +39,12 @@ import { WorkspaceState, workspaceIdFromUrl } from "./workspace/workspace-state"
       font-weight: 600;
       text-decoration: none;
       margin-right: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .brand-logo {
+      display: block;
     }
     .content {
       max-width: 48rem;
