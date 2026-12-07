@@ -45,8 +45,9 @@ services:
       ORCA_PUBLIC_URL: ${ORCA_PUBLIC_URL:-localhost}
       ORCA_TLS_MODE: ${ORCA_TLS_MODE:-auto}
     ports:
-      - "80:80"
-      - "443:443"
+      # Host-Ports sind über ORCA_HTTP_PORT / ORCA_HTTPS_PORT in .env änderbar (Standard 80 / 443).
+      - "${ORCA_HTTP_PORT:-80}:80"
+      - "${ORCA_HTTPS_PORT:-443}:443"
     depends_on:
       server:
         condition: service_healthy

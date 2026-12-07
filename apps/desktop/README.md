@@ -4,7 +4,7 @@ Orca Desktop ist eine Windows-App (Electron, Installer per NSIS), mit der man si
 
 ## Warum eine dünne Hülle
 
-Der Orca-Server, PostgreSQL und die Runner-Container bleiben im Docker-Compose-Stack (siehe [Schnellstart](../../README.md#schnellstart-sobald-lauffähig)). Die Datenbank in die App einzubauen wäre schwer, und die Runner brauchen ohnehin Docker. Die App enthält deshalb nur das Fenster, die Einstellungen und die Offline-Ansicht.
+Der Orca-Server, PostgreSQL und die Runner-Container bleiben im Docker-Compose-Stack (siehe [Schnellstart](../../README.md#schnellstart-sobald-lauffähig)). Die Datenbank in die App einzubauen wäre schwer, und die Runner brauchen ohnehin Docker. Die App enthält deshalb nur das Fenster, die Einstellungen und die Offline-Ansicht. Wer keinen Server hat, kann ihn aus der App heraus mit Docker einrichten und starten (nächster Abschnitt).
 
 ## Installieren
 
@@ -31,12 +31,27 @@ Die Umgebungsvariable `ORCA_SERVER_URL` hat Vorrang vor der gespeicherten Adress
 
 Ist der Server nicht erreichbar, zeigt die App die Offline-Ansicht mit der Adresse und dem technischen Grund. Dort gibt es die Schaltflächen **Erneut versuchen** und **Server ändern**.
 
+## Lokaler Server
+
+Unter **Orca → Lokaler Server…** (oder in der Offline-Ansicht über **Keinen Server? Lokalen Server starten**) richtet die App denselben Docker-Compose-Stack ein wie das Server-Bundle (`deploy/server`, siehe dort): Server, PostgreSQL 17 und Caddy, Projektname `hello-orca`. Voraussetzung ist Docker mit Compose v2 und laufendem Daemon; die Seite prüft das und nennt Fehler auf Deutsch.
+
+- **Installieren:** Die App kopiert `docker-compose.yml`, `.env.example` und `Caddyfile` (als Ressourcen im Paket, in der Entwicklung aus `dist/server-bundle`) in den Ordner `server` im Benutzerprofil (unter Windows `%APPDATA%\Orca Desktop\server`) und schreibt `.env` im selben Format wie `orca-server.ps1`: zufälliges Datenbank-Passwort mit passender `DATABASE_URL`, `ORCA_PUBLIC_URL`, `ORCA_TLS_MODE`, `ORCA_VERSION`, `ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`. Die Skripte des Bundles können denselben Ordner verwalten. Eine vorhandene `.env` wird nie neu erzeugt (das Passwort bliebe sonst nicht zur Datenbank passend), nur die Einstellungen werden angepasst.
+- **Einstellungen:** Hostname (Standard `localhost`), TLS (`off`, `internal`, `auto`; Standard `off` für lokal), Version der Images (Standard: Version der App; bei Entwicklungsversionen wie `0.0.0` gilt `latest`) und die Ports (Standard 80 und 443; bei einem anderen HTTP-Port lautet die Adresse z. B. `http://localhost:8080`). Änderungen wirken bei laufendem Stack sofort (`docker compose up -d`), sonst beim nächsten Start.
+- **Starten / Stoppen / Aktualisieren:** `docker compose up -d` (vorher `pull`, wenn ein Image lokal fehlt), `stop`, bzw. Version setzen, `pull`, `up -d`. Der Status der drei Dienste (`docker compose ps --format json`) wird alle paar Sekunden aktualisiert, die Logs (letzte 200 Zeilen) lassen sich live mitlesen.
+- **Entfernen:** **Container entfernen** (`docker compose down`) lässt die Daten (Volumes) bestehen. **Container und Daten löschen…** entfernt auch die Volumes und fragt vorher in einem Dialog nach.
+- **Mit diesem Server verbinden:** Ist der Stack gesund, setzt die App ihre Server-Adresse auf den lokalen Server und lädt ihn. Die Statusseite des laufenden Servers öffnet **Orca → Server-Status öffnen** (`<Adresse>/admin`).
+- **Mit der App mitstarten:** Die Option (Standard aus) startet den eingerichteten Stack beim Start der App. Sie steht in `local-server.json` im Benutzerprofil.
+
+Die Images liegen in einer privaten Registry (`ghcr.io`). Schlägt das Ziehen mit einem Anmeldefehler fehl, zeigt die Seite einen Hinweis: einmal `docker login ghcr.io -u <github-benutzer>` mit einem Token (classic, Berechtigung `read:packages`). Die Seite hat dafür auch ein Anmeldeformular; das Token geht nur über stdin an `docker login --password-stdin` und wird weder gespeichert noch in die Ausgabe geschrieben.
+
+Docker wird ohne Shell mit Argumentlisten gestartet (Arbeitsordner = Serverordner). Die Seite spricht mit dem Hauptprozess nur über den Kanal `orca:local-server`; Anfragen werden dort mit Zod geprüft (`src/ipc.ts`), ebenso die Antworten vor dem Senden.
+
 ## Sicherheit
 
 - Die Seite des Servers läuft ohne Zugriff auf Node.js (`contextIsolation`, `sandbox`, kein `nodeIntegration`).
 - Die App lädt nur die Origin des konfigurierten Servers. Andere Adressen öffnen sich im Standardbrowser, sofern sie http oder https verwenden. Neue Fenster der App werden nicht geöffnet.
 - Berechtigungen (Kamera, Mikrofon, Standort usw.) werden abgelehnt. Erlaubt sind nur Benachrichtigungen und das Schreiben in die Zwischenablage.
-- Die IPC-Kanäle nehmen nur Aufrufe aus den eigenen Seiten (Einstellungen und Offline) an. Eingaben werden mit Zod geprüft.
+- Die IPC-Kanäle nehmen nur Aufrufe aus den eigenen Seiten (Einstellungen, Offline, Lokaler Server) an. Eingaben werden mit Zod geprüft.
 
 ## Entwicklung
 
@@ -50,7 +65,7 @@ pnpm --filter @orca/desktop typecheck
 pnpm --filter @orca/desktop lint
 ```
 
-Der Quellcode liegt in `src/`. `src/config.ts`, `src/navigation.ts` und `src/server-check.ts` sind reine Logik und per Test abgedeckt. `src/renderer/` enthält die Einstellungs- und die Offline-Seite als klassische Skripte; `scripts/copy-static.mjs` kopiert die HTML- und CSS-Dateien nach `dist/renderer`.
+Der Quellcode liegt in `src/`. `src/local-server/` enthält die Verwaltung des lokalen Servers: `config.ts` (Einstellungen, Versionsauflösung), `env-file.ts` (`.env` lesen/schreiben), `compose-status.ts` (Auswertung von `docker compose ps`), `runner.ts` (Schnittstelle `CommandRunner`, in Tests ersetzt), `manager.ts` (Abläufe) und `handler.ts` (Anfragen der Seite). `src/config.ts`, `src/navigation.ts` und `src/server-check.ts` sind reine Logik und per Test abgedeckt. `src/renderer/` enthält die Einstellungs-, die Offline- und die Seite «Lokaler Server» als klassische Skripte; `scripts/copy-static.mjs` kopiert die HTML- und CSS-Dateien nach `dist/renderer` und die Dateien des Server-Bundles (aus `deploy/server` und `docker/Caddyfile`) nach `dist/server-bundle`; der Installer legt sie als `extraResources` unter `resources/server` ab.
 
 ## Installer bauen
 

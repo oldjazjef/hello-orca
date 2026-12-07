@@ -57,7 +57,9 @@ public_url() {
   local host scheme
   host="$(get_env ORCA_PUBLIC_URL)"
   if [ "$(get_env ORCA_TLS_MODE)" = off ]; then scheme=http; else scheme=https; fi
-  echo "$scheme://${host:-localhost}"
+  local port
+  if [ "$scheme" = http ]; then port="$(get_env ORCA_HTTP_PORT)"; [ "${port:-80}" = 80 ] && port=; else port="$(get_env ORCA_HTTPS_PORT)"; [ "${port:-443}" = 443 ] && port=; fi
+  echo "$scheme://${host:-localhost}${port:+:$port}"
 }
 
 normalize_version() {

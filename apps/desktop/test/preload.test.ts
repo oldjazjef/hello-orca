@@ -13,6 +13,9 @@ describe("preload", () => {
       ipc.CHANNEL_TEST_SERVER,
       ipc.CHANNEL_RETRY,
       ipc.CHANNEL_OPEN_SETTINGS,
+      ipc.CHANNEL_OPEN_LOCAL_SERVER,
+      ipc.CHANNEL_LOCAL_SERVER,
+      ipc.CHANNEL_LOCAL_SERVER_OUTPUT,
     ];
     for (const channel of channels) {
       expect(preloadSource).toContain(`"${channel}"`);
@@ -26,8 +29,8 @@ describe("preload", () => {
     expect(runtimeImports).toEqual(['import { contextBridge, ipcRenderer } from "electron";']);
   });
 
-  it("stellt genau die fünf Funktionen bereit", () => {
-    for (const name of ["getConfig", "saveServerUrl", "testServer", "retry", "openSettings"]) {
+  it("stellt die Funktionen bereit", () => {
+    for (const name of ["getConfig", "saveServerUrl", "testServer", "retry", "openSettings", "openLocalServer", "localServer", "onLocalServerOutput"]) {
       expect(preloadSource).toContain(`${name}:`);
     }
   });
