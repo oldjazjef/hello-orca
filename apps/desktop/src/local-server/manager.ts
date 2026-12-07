@@ -13,7 +13,8 @@ import type { CommandRunner, RunResult } from "./runner.js";
 
 /** Dateien des Server-Bundles, die in den Ordner des lokalen Servers kopiert werden. */
 export const BUNDLE_FILES = ["docker-compose.yml", ".env.example", "Caddyfile"] as const;
-export const REGISTRY_HOST = "ghcr.io";
+/** Endungen der Image-Datei (`docker save`, ggf. gzip). */
+export const IMAGE_FILE_PATTERN = /\.(tar\.gz|tgz|tar)$/i;
 
 const DOCKER = "docker";
 const SHORT_TIMEOUT_MS = 20_000;
@@ -21,13 +22,15 @@ const STATUS_TIMEOUT_MS = 30_000;
 const LONG_TIMEOUT_MS = 30 * 60_000;
 
 const DOCKER_INSTALL_URL = "https://docs.docker.com/get-docker/";
-const LOGIN_HINT =
-  "Die Images liegen in einer privaten Registry. Einmalig anmelden: «docker login ghcr.io -u <github-benutzer>» mit einem " +
-  "Personal Access Token (classic) mit Berechtigung read:packages als Passwort (oder unten im Formular «Bei ghcr.io anmelden»).";
+const SERVER_IMAGE_PATTERN = /(^|\/)orca-server:/;
+const LOADED_SERVER_IMAGE = /^Loaded image:\s*(\S*orca-server):(\S+)\s*$/m;
 
 export type ActionResult =
   | { ok: true; message: string }
   | { ok: false; error: string; hint?: string };
+
+/** Ergebnis von `loadImage`: die Version des geladenen Server-Images (1.2.3). */
+export type LoadImageResult = { ok: true; message: string; version: string } | { ok: false; error: string };
 
 export type DockerCheck = { ok: true; version: string } | { ok: false; error: string };
 
@@ -52,13 +55,6 @@ export interface ManagerDeps {
   onOutput?: (line: string) => void;
   /** Liefert das Datenbank-Passwort (Hex); austauschbar für Tests. */
   randomPassword?: () => string;
-}
-
-/** Ist der Fehlertext von docker eine fehlende Anmeldung bei der Registry? */
-export function isAuthError(text: string): boolean {
-  return /unauthorized|denied|authentication required|requires authentication|no basic auth credentials|incorrect username or password|insufficient_scope/i.test(
-    text,
-  );
 }
 
 /** Meldet docker, dass der Daemon nicht läuft? */
@@ -88,7 +84,7 @@ function describeFailure(step: string, result: RunResult): ActionResult {
   }
   const detail = tail(result.stderr !== "" ? result.stderr : result.stdout);
   const error = `${step} ist fehlgeschlagen${result.exitCode === null ? "" : ` (Exit-Code ${String(result.exitCode)})`}${detail === "" ? "." : `: ${detail}`}`;
-  return isAuthError(text) ? { ok: false, error, hint: LOGIN_HINT } : { ok: false, error };
+  return { ok: false, error };
 }
 
 export class LocalServerManager {
@@ -227,9 +223,7 @@ export class LocalServerManager {
       if (!this.isInstalled()) {
         return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet." };
       }
-      const previous = this.readConfig();
       writeFileSync(this.envPath, applyConfig(readFileSync(this.envPath, "utf8"), config), "utf8");
-      const versionChanged = previous !== null && previous.version !== config.version;
       if (!apply) {
         return { ok: true, message: "Einstellungen gespeichert. Sie gelten ab dem nächsten Start." };
       }
@@ -241,7 +235,7 @@ export class LocalServerManager {
       if (ps === null || ps.phase === "stopped") {
         return { ok: true, message: "Einstellungen gespeichert. Sie gelten ab dem nächsten Start." };
       }
-      const started = await this.bringUp(versionChanged);
+      const started = await this.bringUp();
       return started.ok ? { ok: true, message: "Einstellungen gespeichert und angewendet." } : started;
     });
   }
@@ -262,22 +256,97 @@ export class LocalServerManager {
     return missing;
   }
 
-  /** `up -d`, vorher `pull`, wenn ein Image fehlt (oder `forcePull`). */
-  private async bringUp(forcePull: boolean): Promise<ActionResult> {
+  /**
+   * `up -d`. Das Server-Image kommt nie aus einer Registry: Fehlt es, wird auf die Image-Datei verwiesen.
+   * Fehlende öffentliche Images (PostgreSQL, Caddy) werden vorher gezogen.
+   */
+  private async bringUp(): Promise<ActionResult> {
     const missing = await this.missingImages();
     if (!Array.isArray(missing)) {
       return describeFailure("Die Prüfung der Compose-Datei", missing);
     }
-    if (forcePull || missing.length > 0) {
-      this.emit(forcePull ? "Images werden gezogen …" : `Fehlende Images werden gezogen: ${missing.join(", ")}`);
-      const pull = await this.compose(["pull"], LONG_TIMEOUT_MS, true);
+    const serverImage = missing.find((image) => SERVER_IMAGE_PATTERN.test(image));
+    if (serverImage !== undefined) {
+      return {
+        ok: false,
+        error:
+          `Das Server-Image ${serverImage} ist nicht geladen. Die Image-Datei (orca-server-image-<version>.tar.gz aus dem Release) ` +
+          "mit «Image-Datei wählen» und «Image laden» laden.",
+      };
+    }
+    for (const image of missing) {
+      this.emit(`Fehlendes Image wird gezogen: ${image}`);
+      const pull = await this.docker(["pull", image], LONG_TIMEOUT_MS, true);
       if (pull.exitCode !== 0) {
-        return describeFailure("Das Ziehen der Images", pull);
+        return describeFailure(`Das Ziehen von ${image}`, pull);
       }
     }
     this.emit("Container werden gestartet …");
     const up = await this.compose(["up", "-d"], LONG_TIMEOUT_MS, true);
     return up.exitCode === 0 ? { ok: true, message: "Gestartet." } : describeFailure("Der Start", up);
+  }
+
+  /** Lädt die Image-Datei mit `docker load -i` und liefert die Version des darin enthaltenen Server-Images. */
+  private async importImage(file: string): Promise<LoadImageResult> {
+    if (file.trim() === "") {
+      return { ok: false, error: "Bitte zuerst die Image-Datei wählen." };
+    }
+    if (!IMAGE_FILE_PATTERN.test(file)) {
+      return { ok: false, error: "Die Datei muss auf .tar.gz oder .tar enden (orca-server-image-<version>.tar.gz aus dem Release)." };
+    }
+    if (!existsSync(file)) {
+      return { ok: false, error: `Die Image-Datei «${file}» wurde nicht gefunden.` };
+    }
+    this.emit("Image-Datei wird geladen (das kann einige Minuten dauern) …");
+    const result = await this.docker(["load", "-i", file], LONG_TIMEOUT_MS, true);
+    if (result.exitCode !== 0) {
+      const failure = describeFailure("Das Laden der Image-Datei", result);
+      return failure.ok ? { ok: false, error: "Unbekannter Fehler." } : { ok: false, error: failure.error };
+    }
+    const match = LOADED_SERVER_IMAGE.exec(`${result.stdout}\n${result.stderr}`);
+    if (match === null) {
+      return {
+        ok: false,
+        error:
+          "Die Datei enthält kein orca-server-Image. Benötigt wird orca-server-image-<version>.tar.gz " +
+          "(orca-host-images-<version>.tar.gz gehört auf die Host-Maschinen).",
+      };
+    }
+    const version = normalizeVersion(match[2] ?? "");
+    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+      return { ok: false, error: `Das Image trägt die Version «${match[2] ?? ""}» (erwartet: 1.2.3).` };
+    }
+    return { ok: true, message: `Image geladen: ${match[1] ?? "orca-server"}:${version}.`, version };
+  }
+
+  /** Lädt die Image-Datei. Die Einstellungen ändern sich dabei nicht (dafür gibt es `update`). */
+  async loadImage(file: string): Promise<LoadImageResult> {
+    if (this.busy) {
+      return { ok: false, error: "Es läuft bereits ein Vorgang. Bitte warten, bis er beendet ist." };
+    }
+    this.busy = true;
+    try {
+      // Der Arbeitsordner muss für den Start von docker existieren (das Laden ist schon vor der Einrichtung möglich).
+      mkdirSync(this.deps.serverDir, { recursive: true });
+      const docker = await this.requireDocker();
+      if (docker !== null) {
+        return docker.ok ? { ok: false, error: "Unbekannter Fehler." } : { ok: false, error: docker.error };
+      }
+      const loaded = await this.importImage(file);
+      if (!loaded.ok) {
+        return loaded;
+      }
+      const config = this.readConfig();
+      if (config !== null && config.version !== loaded.version) {
+        return {
+          ...loaded,
+          message: `${loaded.message} Der Server ist auf Version ${config.version} eingestellt; mit «Aktualisieren» auf ${loaded.version} wechseln.`,
+        };
+      }
+      return loaded;
+    } finally {
+      this.busy = false;
+    }
   }
 
   start(): Promise<ActionResult> {
@@ -289,7 +358,7 @@ export class LocalServerManager {
       if (!this.isInstalled()) {
         return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet. Zuerst «Installieren» wählen." };
       }
-      const result = await this.bringUp(false);
+      const result = await this.bringUp();
       const url = this.publicUrl();
       return result.ok && url !== null
         ? { ok: true, message: `Gestartet. Der Server ist nach kurzer Zeit unter ${url} erreichbar.` }
@@ -352,13 +421,12 @@ export class LocalServerManager {
     return { ok: true, text: `${result.stdout}${result.stderr}`.trimEnd() };
   }
 
-  /** Setzt `ORCA_VERSION` (1.2.3 oder latest), erneuert die Bundle-Dateien, zieht die Images und startet neu. */
-  update(version: string): Promise<ActionResult> {
+  /**
+   * Aktualisiert aus einer neuen Image-Datei: lädt sie, setzt `ORCA_VERSION` auf die Version des Images, erneuert
+   * die Bundle-Dateien und startet neu.
+   */
+  update(file: string): Promise<ActionResult> {
     return this.exclusive(async () => {
-      const wanted = normalizeVersion(version === "" ? "latest" : version);
-      if (!/^(latest|\d+\.\d+\.\d+)$/.test(wanted)) {
-        return { ok: false, error: `Ungültige Version «${version}» (erwartet: 1.2.3 oder latest).` };
-      }
       const docker = await this.requireDocker();
       if (docker !== null) {
         return docker;
@@ -366,22 +434,26 @@ export class LocalServerManager {
       if (!this.isInstalled()) {
         return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet." };
       }
+      const loaded = await this.importImage(file);
+      if (!loaded.ok) {
+        return loaded;
+      }
       const copyError = this.copyBundle();
       if (copyError !== null) {
         return copyError;
       }
       const before = readFileSync(this.envPath, "utf8");
-      writeFileSync(this.envPath, setEnvValue(before, "ORCA_VERSION", wanted), "utf8");
-      const result = await this.bringUp(true);
+      writeFileSync(this.envPath, setEnvValue(before, "ORCA_VERSION", loaded.version), "utf8");
+      const result = await this.bringUp();
       if (!result.ok) {
-        // Ein fehlgeschlagener Pull soll die laufende Version nicht verstellen.
+        // Ein fehlgeschlagener Start soll die eingestellte Version nicht verstellen.
         const previous = getEnvValue(before, "ORCA_VERSION");
         if (previous !== null) {
           writeFileSync(this.envPath, setEnvValue(readFileSync(this.envPath, "utf8"), "ORCA_VERSION", previous), "utf8");
         }
         return result;
       }
-      return { ok: true, message: `Aktualisiert auf ${wanted}.` };
+      return { ok: true, message: `Aktualisiert auf ${loaded.version}.` };
     });
   }
 
@@ -405,32 +477,6 @@ export class LocalServerManager {
           ? "Container und Volumes sind gelöscht."
           : "Container sind entfernt, die Daten (Volumes) bleiben erhalten.",
       };
-    });
-  }
-
-  /** `docker login ghcr.io -u <benutzer> --password-stdin`; das Token geht nur über stdin. */
-  login(user: string, token: string): Promise<ActionResult> {
-    return this.exclusive(async () => {
-      if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(user)) {
-        return { ok: false, error: "Ungültiger GitHub-Benutzername." };
-      }
-      if (token === "" || /[\r\n]/.test(token)) {
-        return { ok: false, error: "Bitte ein Token ohne Zeilenumbruch eingeben." };
-      }
-      mkdirSync(this.deps.serverDir, { recursive: true });
-      this.emit(`docker login ${REGISTRY_HOST} -u ${user} --password-stdin`);
-      const result = await this.deps.runner.run(DOCKER, ["login", REGISTRY_HOST, "-u", user, "--password-stdin"], {
-        cwd: this.deps.serverDir,
-        input: `${token}\n`,
-        timeoutMs: SHORT_TIMEOUT_MS * 3,
-      });
-      if (result.exitCode === 0) {
-        return { ok: true, message: `Bei ${REGISTRY_HOST} angemeldet.` };
-      }
-      if (result.failure === undefined && !isDaemonError(`${result.stderr}${result.stdout}`)) {
-        return { ok: false, error: "Die Anmeldung wurde abgelehnt. Benutzername und Token (Berechtigung read:packages) prüfen." };
-      }
-      return describeFailure("Die Anmeldung", result);
     });
   }
 }

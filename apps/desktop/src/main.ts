@@ -9,6 +9,7 @@ import {
   shell,
   type IpcMainInvokeEvent,
   type MessageBoxOptions,
+  type OpenDialogOptions,
   type MenuItemConstructorOptions,
   type WebContents,
 } from "electron";
@@ -113,6 +114,20 @@ function connectToLocalServer(url: string): { ok: true } | { ok: false; error: s
     connect(mainWindow);
   }
   return { ok: true };
+}
+
+/** Dateidialog für die Image-Datei (orca-server-image-<version>.tar.gz); `null`, wenn abgebrochen. */
+async function pickImageFile(): Promise<string | null> {
+  const options: OpenDialogOptions = {
+    title: "Server-Image wählen",
+    properties: ["openFile"],
+    filters: [
+      { name: "Docker-Image (*.tar.gz, *.tar)", extensions: ["gz", "tgz", "tar"] },
+      { name: "Alle Dateien", extensions: ["*"] },
+    ],
+  };
+  const result = mainWindow === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(mainWindow, options);
+  return result.canceled ? null : (result.filePaths[0] ?? null);
 }
 
 async function confirmPurge(): Promise<boolean> {
@@ -290,6 +305,7 @@ function registerIpc(): void {
       manager: requireLocalServer(),
       settingsFile: localServerSettingsFile(),
       appVersion: app.getVersion(),
+      pickImageFile,
       confirmPurge,
       connect: connectToLocalServer,
     });

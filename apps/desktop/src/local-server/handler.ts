@@ -6,6 +6,8 @@ export interface HandlerContext {
   manager: LocalServerManager;
   settingsFile: string;
   appVersion: string;
+  /** Öffnet den Dateidialog für die Image-Datei (Hauptprozess); `null`, wenn abgebrochen. */
+  pickImageFile: () => Promise<string | null>;
   /** Fragt vor dem Löschen der Daten nach (Dialog im Hauptprozess). */
   confirmPurge: () => Promise<boolean>;
   /** Setzt die Server-Adresse der App und lädt sie. */
@@ -62,15 +64,19 @@ export async function handleLocalServerRequest(request: LocalServerRequest, ctx:
     case "stop":
       return fromAction(await manager.stop());
     case "update":
-      return fromAction(await manager.update(request.version));
+      return fromAction(await manager.update(request.file));
+    case "pick-image":
+      return { kind: "file", path: await ctx.pickImageFile() };
+    case "load-image": {
+      const loaded = await manager.loadImage(request.file);
+      return loaded.ok ? { kind: "image-loaded", message: loaded.message, version: loaded.version } : { kind: "error", error: loaded.error };
+    }
     case "uninstall": {
       if (request.purge && !(await ctx.confirmPurge())) {
         return { kind: "error", error: "Abgebrochen. Es wurde nichts gelöscht." };
       }
       return fromAction(await manager.uninstall(request.purge));
     }
-    case "login":
-      return fromAction(await manager.login(request.user, request.token));
     case "set-autostart":
       saveSettings(ctx.settingsFile, { autostart: request.enabled });
       return { kind: "done", message: request.enabled ? "Der Server startet künftig mit der App." : "Der Server startet nicht mehr mit der App." };

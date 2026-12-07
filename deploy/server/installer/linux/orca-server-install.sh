@@ -3,17 +3,19 @@
 #
 #   sudo bash orca-server-install.sh [Optionen]
 #
-#   --version <x.y.z|latest>   Version der Images (Standard: Version dieses Installers)
+#   --image-file <pfad>        Image-Datei orca-server-image-<version>.tar.gz aus dem Release (wird mit docker load
+#                              geladen; ohne Angabe: Suche neben dem Installer und im aktuellen Ordner, sonst Abfrage)
+#   --version <x.y.z>          erwartete Version des Images (Standard: Version der Image-Datei bzw. dieses Installers)
 #   --url <hostname>           öffentlicher Hostname (Standard: localhost)
 #   --tls off|internal|auto    TLS-Modus (Standard: off)
 #   --http-port <n>            HTTP-Port von Caddy (Standard: 80)
 #   --https-port <n>           HTTPS-Port von Caddy (Standard: 443)
-#   --ghcr-user <benutzer>     GitHub-Benutzer für ghcr.io (Token: Umgebungsvariable ORCA_GHCR_TOKEN oder Abfrage)
 #   --no-start                 nur einrichten, den Server nicht starten
 #   --yes                      keine Rückfragen (Docker wird bei Bedarf installiert)
 #   --uninstall [--purge]      Server entfernen; mit --purge auch die Daten (Datenbank, Dateien, Zertifikate)
 #
-# Ein erneuter Aufruf mit einer neueren Version ist ein Upgrade: .env und Daten bleiben erhalten.
+# Kein Registry-Login nötig: Das Server-Image kommt als Datei aus dem Release.
+# Ein erneuter Aufruf mit einer neueren Version (und deren Image-Datei) ist ein Upgrade: .env und Daten bleiben erhalten.
 # Nur für Tests überschreibbar: ORCA_INSTALL_DIR, ORCA_BIN_DIR, ORCA_SYSTEMD_DIR, ORCA_SKIP_ROOT_CHECK=1.
 set -euo pipefail
 
@@ -23,7 +25,9 @@ bin_dir="${ORCA_BIN_DIR:-/usr/local/bin}"
 systemd_dir="${ORCA_SYSTEMD_DIR:-/etc/systemd/system}"
 unit_name="orca-server.service"
 
-version="" url="" tls="" http_port="" https_port="" ghcr_user=""
+version="" url="" tls="" http_port="" https_port="" image_file=""
+start_dir="$PWD"
+self_dir="$(cd "$(dirname "$(readlink -f "$0" 2> /dev/null || echo "$0")")" && pwd)"
 start=1 yes=0 uninstall=0 purge=0
 
 die() {
@@ -61,7 +65,7 @@ while [ $# -gt 0 ]; do
     --tls) tls="${2:?--tls braucht off, internal oder auto}"; shift 2 ;;
     --http-port) http_port="${2:?--http-port braucht eine Portnummer}"; shift 2 ;;
     --https-port) https_port="${2:?--https-port braucht eine Portnummer}"; shift 2 ;;
-    --ghcr-user) ghcr_user="${2:?--ghcr-user braucht einen Benutzer}"; shift 2 ;;
+    --image-file) image_file="${2:?--image-file braucht einen Pfad}"; shift 2 ;;
     --no-start) start=0; shift ;;
     --yes | -y) yes=1; shift ;;
     --uninstall) uninstall=1; shift ;;
@@ -70,10 +74,6 @@ while [ $# -gt 0 ]; do
     *) die "Unbekannte Option «$1». Hilfe: --help" ;;
   esac
 done
-
-# Das Token sofort aus der Umgebung nehmen, damit es keinem Kindprozess unbeabsichtigt vererbt wird.
-ghcr_token="${ORCA_GHCR_TOKEN:-}"
-unset ORCA_GHCR_TOKEN
 
 [ "$purge" -eq 0 ] || [ "$uninstall" -eq 1 ] || die "--purge gehört zu --uninstall."
 if [ "${ORCA_SKIP_ROOT_CHECK:-0}" != 1 ] && [ "$(id -u)" -ne 0 ]; then
@@ -192,9 +192,9 @@ if [ "$uninstall" -eq 1 ]; then
 fi
 
 # ---------------------------------------------------------------- Eingaben prüfen
-[ -n "$version" ] || version="$ORCA_INSTALLER_VERSION"
+# Ohne --version gilt die Version der Image-Datei; ohne Datei die Version dieses Installers (so setzt es orca-server.sh).
 version="${version#v}"
-if [ "$version" != latest ] && ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [ -n "$version" ] && [ "$version" != latest ] && ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   die "Ungültige Version «$version» (erwartet: 1.2.3 oder latest)."
 fi
 
@@ -208,19 +208,23 @@ if [ "$fresh" -eq 1 ] && interactive; then
   [ -n "$http_port" ] || http_port="$(ask "HTTP-Port" 80)"
   [ -n "$https_port" ] || https_port="$(ask "HTTPS-Port" 443)"
 fi
-if [ -z "$ghcr_user" ] && [ -z "$ghcr_token" ] && [ "$fresh" -eq 1 ] && interactive; then
-  ghcr_user="$(ask "GitHub-Benutzer für ghcr.io (leer: überspringen, falls schon angemeldet)" "")"
+# Image-Datei: angegeben, sonst neben dem Installer bzw. im aktuellen Ordner suchen, sonst (interaktiv) fragen.
+if [ -z "$image_file" ]; then
+  for d in "$self_dir" "$start_dir"; do
+    found="$(find "$d" -maxdepth 1 -type f \( -name 'orca-server-image-*.tar.gz' -o -name 'orca-server-image-*.tar' \) 2> /dev/null | sort -V | tail -n 1)"
+    if [ -n "$found" ]; then
+      image_file="$found"
+      break
+    fi
+  done
 fi
-if [ -n "$ghcr_user" ] && [ -z "$ghcr_token" ]; then
-  if interactive; then
-    read -r -s -p "GitHub-Token (read:packages): " ghcr_token
-    echo
-  else
-    die "--ghcr-user braucht das Token in der Umgebungsvariable ORCA_GHCR_TOKEN (oder ein Terminal für die Abfrage)."
-  fi
+if [ -z "$image_file" ] && interactive; then
+  echo "Das Server-Image liegt als Datei im Release (orca-server-image-$ORCA_INSTALLER_VERSION.tar.gz), eine Registry-Anmeldung ist nicht nötig."
+  image_file="$(ask "Pfad der Image-Datei (leer: überspringen, falls das Image schon geladen ist)" "")"
 fi
-if [ -n "$ghcr_token" ] && [ -z "$ghcr_user" ]; then
-  die "ORCA_GHCR_TOKEN ist gesetzt, aber --ghcr-user fehlt."
+if [ -n "$image_file" ]; then
+  case "$image_file" in /*) ;; *) image_file="$start_dir/$image_file" ;; esac
+  [ -f "$image_file" ] || die "Image-Datei «$image_file» nicht gefunden."
 fi
 url="${url:-localhost}"
 tls="${tls:-off}"
@@ -240,16 +244,12 @@ info "Bundle nach $install_dir auspacken"
 mkdir -p "$bin_dir" "$systemd_dir"
 extract_bundle
 
-if [ -n "$ghcr_user" ]; then
-  info "Anmeldung bei ghcr.io"
-  printf '%s\n' "$ghcr_token" | orca login --user "$ghcr_user"
-fi
-ghcr_token=""
-
 info "Orca-Server einrichten"
-install_args=(install --version "$version" --url "$url" --tls "$tls" --http-port "$http_port" --https-port "$https_port")
+install_args=(install --url "$url" --tls "$tls" --http-port "$http_port" --https-port "$https_port")
+if [ -n "$image_file" ]; then install_args+=(--image-file "$image_file"); fi
+if [ -n "$version" ]; then install_args+=(--version "$version"); fi
 if [ "$start" -eq 1 ]; then install_args+=(--start); fi
-if [ "$fresh" -eq 0 ]; then echo "Bestehende Installation: .env und Daten bleiben erhalten (Upgrade auf $version)."; fi
+if [ "$fresh" -eq 0 ]; then echo "Bestehende Installation: .env und Daten bleiben erhalten (Upgrade)."; fi
 orca "${install_args[@]}"
 
 info "Systemd-Dienst $unit_name einrichten"

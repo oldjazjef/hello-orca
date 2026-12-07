@@ -22,6 +22,8 @@
     | { kind: "error"; error: string; hint: string | null }
     | { kind: "done"; message: string }
     | { kind: "docker"; version: string }
+    | { kind: "file"; path: string | null }
+    | { kind: "image-loaded"; message: string; version: string }
     | { kind: "logs"; text: string }
     | { kind: "status"; installed: boolean; phase: Phase; url: string | null; services: ServiceInfo[] }
     | {
@@ -83,6 +85,14 @@
         return typeof value["message"] === "string" ? { kind: "done", message: value["message"] } : null;
       case "docker":
         return typeof value["version"] === "string" ? { kind: "docker", version: value["version"] } : null;
+      case "file": {
+        const path = value["path"];
+        return path === null || typeof path === "string" ? { kind: "file", path } : null;
+      }
+      case "image-loaded": {
+        const { message, version } = value;
+        return typeof message === "string" && typeof version === "string" ? { kind: "image-loaded", message, version } : null;
+      }
       case "logs":
         return typeof value["text"] === "string" ? { kind: "logs", text: value["text"] } : null;
       case "status": {
@@ -153,9 +163,9 @@
   const connectButton = requireElement("connect-button", HTMLButtonElement);
   const uninstallButton = requireElement("uninstall-button", HTMLButtonElement);
   const purgeButton = requireElement("purge-button", HTMLButtonElement);
-  const loginUser = requireElement("login-user", HTMLInputElement);
-  const loginToken = requireElement("login-token", HTMLInputElement);
-  const loginButton = requireElement("login-button", HTMLButtonElement);
+  const imageFileInput = requireElement("image-file", HTMLInputElement);
+  const imagePickButton = requireElement("image-pick-button", HTMLButtonElement);
+  const imageLoadButton = requireElement("image-load-button", HTMLButtonElement);
   const logsButton = requireElement("logs-button", HTMLButtonElement);
   const dockerCheckButton = requireElement("docker-check-button", HTMLButtonElement);
 
@@ -196,7 +206,8 @@
     uninstallButton.disabled = busy || !installed || !dockerOk;
     purgeButton.disabled = busy || !installed || !dockerOk;
     connectButton.disabled = busy || !running;
-    loginButton.disabled = busy || !dockerOk;
+    imagePickButton.disabled = busy;
+    imageLoadButton.disabled = busy || !dockerOk || imageFileInput.value === "";
   }
 
   function fillConfig(config: Config): void {
@@ -344,8 +355,27 @@
   stopButton.addEventListener("click", () => {
     void perform({ action: "stop" }, "Stoppe …");
   });
+  /** Öffnet den Dateidialog (Hauptprozess); liefert den Pfad oder `null`. */
+  async function pickImage(): Promise<string | null> {
+    const response = await request({ action: "pick-image" });
+    if (response.kind === "file") {
+      return response.path;
+    }
+    if (response.kind === "error") {
+      setMessage(response.error, "error", response.hint);
+    }
+    return null;
+  }
+
   updateButton.addEventListener("click", () => {
-    void perform({ action: "update", version: versionInput.value }, "Aktualisiere (Images werden gezogen) …");
+    void (async () => {
+      const file = await pickImage();
+      if (file === null) {
+        return;
+      }
+      imageFileInput.value = file;
+      await perform({ action: "update", file }, "Aktualisiere (Image-Datei wird geladen) …");
+    })();
   });
   uninstallButton.addEventListener("click", () => {
     void perform({ action: "uninstall", purge: false }, "Entferne Container …");
@@ -357,12 +387,33 @@
     void perform({ action: "connect" }, "Verbinde …");
   });
 
-  requireElement("login-form", HTMLFormElement).addEventListener("submit", (event) => {
-    event.preventDefault();
-    const user = loginUser.value;
-    const token = loginToken.value;
-    loginToken.value = "";
-    void perform({ action: "login", user, token }, "Melde an …");
+  imagePickButton.addEventListener("click", () => {
+    void pickImage().then((file) => {
+      if (file !== null) {
+        imageFileInput.value = file;
+        setMessage("Image-Datei gewählt. Jetzt «Image laden».", "neutral");
+        updateControls();
+      }
+    });
+  });
+  imageLoadButton.addEventListener("click", () => {
+    void (async () => {
+      busy = true;
+      updateControls();
+      output.textContent = "";
+      setMessage("Lade Image-Datei (das kann einige Minuten dauern) …", "neutral");
+      const response = await request({ action: "load-image", file: imageFileInput.value });
+      busy = false;
+      if (response.kind === "image-loaded") {
+        setMessage(response.message, "ok");
+        if (!installed) {
+          versionInput.value = response.version;
+        }
+      } else if (response.kind === "error") {
+        setMessage(response.error, "error", response.hint);
+      }
+      updateControls();
+    })();
   });
 
   dockerCheckButton.addEventListener("click", () => {

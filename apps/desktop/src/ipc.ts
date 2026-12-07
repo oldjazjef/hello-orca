@@ -46,9 +46,13 @@ export const LocalServerRequest = z.discriminatedUnion("action", [
   z.object({ action: z.literal("save-config"), config: LocalServerConfig, apply: z.boolean() }),
   z.object({ action: z.literal("start") }),
   z.object({ action: z.literal("stop") }),
-  z.object({ action: z.literal("update"), version: z.string().max(32) }),
+  /** Aktualisieren aus einer neuen Image-Datei (orca-server-image-<version>.tar.gz). */
+  z.object({ action: z.literal("update"), file: z.string().min(1, "Bitte zuerst die Image-Datei wählen.").max(4096) }),
+  /** Öffnet im Hauptprozess den Dateidialog für die Image-Datei; Antwort `file`. */
+  z.object({ action: z.literal("pick-image") }),
+  /** Lädt die Image-Datei (`docker load`). */
+  z.object({ action: z.literal("load-image"), file: z.string().min(1, "Bitte zuerst die Image-Datei wählen.").max(4096) }),
   z.object({ action: z.literal("uninstall"), purge: z.boolean() }),
-  z.object({ action: z.literal("login"), user: z.string().max(100), token: z.string().max(500) }),
   z.object({ action: z.literal("set-autostart"), enabled: z.boolean() }),
   z.object({ action: z.literal("connect") }),
 ]);
@@ -67,6 +71,10 @@ export const LocalServerResponse = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("error"), error: z.string(), hint: z.string().optional() }),
   z.object({ kind: z.literal("done"), message: z.string() }),
   z.object({ kind: z.literal("docker"), version: z.string() }),
+  /** Gewählte Image-Datei (`null`: Dialog abgebrochen). */
+  z.object({ kind: z.literal("file"), path: z.string().nullable() }),
+  /** Image geladen; `version` ist die Version des Server-Images (1.2.3). */
+  z.object({ kind: z.literal("image-loaded"), message: z.string(), version: z.string() }),
   z.object({ kind: z.literal("logs"), text: z.string() }),
   z.object({
     kind: z.literal("status"),

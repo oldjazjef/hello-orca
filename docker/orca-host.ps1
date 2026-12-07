@@ -10,8 +10,9 @@
 #     docker build -f images/runner/Dockerfile -t orca-runner .
 #     docker build -f docker/host.Dockerfile -t orca-host .
 #   Server-Bundle (Release): beim Bauen des Bundles setzt der Workflow die Standardwerte auf die veröffentlichten Images
-#     (ghcr.io/<besitzer>/orca-host:<version> und .../orca-runner:<version>). Die Registry ist privat: vorher
-#     `docker login ghcr.io` (Token mit read:packages). Mit -Image und -RunnerImage lassen sich andere Images angeben.
+#     (ghcr.io/<besitzer>/orca-host:<version> und .../orca-runner:<version>). Die Images kommen als Datei aus dem Release,
+#     ohne Registry-Anmeldung: `docker load -i orca-host-images-<version>.tar.gz` (enthält beide Images, die Namen
+#     passen zu den Standardwerten). Mit -Image und -RunnerImage lassen sich andere Images angeben.
 #     Das Runner-Image merkt sich `join` in der Host-Konfiguration (orca-host join --image); ein späteres `run`
 #     nutzt es weiter. Nach einem Update des Bundles `join` erneut ausführen, um ein neues Runner-Image zu setzen.
 param(

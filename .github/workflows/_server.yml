@@ -1,17 +1,21 @@
-# Server-Build: die Docker-Images (orca-server, orca-host, orca-runner) nach GHCR und das Server-Bundle
-# `orca-server-<version>.zip` (und .tar.gz) sowie die Installer `Orca-Server-Setup-<version>.exe` (Windows, NSIS)
-# und `orca-server-install.sh` (Linux, eingebettetes Bundle), angehängt an ein GitHub-Release.
+# Server-Build: die Docker-Images (orca-server, orca-host, orca-runner) als Image-Dateien (`docker save`, gzip) und
+# das Server-Bundle `orca-server-<version>.zip` (und .tar.gz) sowie die Installer `Orca-Server-Setup-<version>.exe`
+# (Windows, NSIS) und `orca-server-install.sh` (Linux, eingebettetes Bundle), angehängt an ein GitHub-Release.
 #
 # - Wird von release.yml aufgerufen, direkt nachdem das Release angelegt wurde (parallel zum Desktop-Build). Er
 #   muss in diesem Workflow liegen: Ein mit GITHUB_TOKEN angelegtes Release löst keine `release`-Events anderer
 #   Workflows aus.
 # - Von Hand ausführbar (Actions → Server-Build → Run workflow, Tag z. B. v1.2.3), um Images und Bundle eines
 #   bestehenden Releases neu zu bauen; `--clobber` ersetzt die vorhandenen Dateien.
-# - Die Version ist der Tag ohne „v“ (1.2.3). Images: ghcr.io/<besitzer>/orca-{server,host,runner}:<version>
+# - Die Version ist der Tag ohne «v» (1.2.3). Image-Namen: ghcr.io/<besitzer>/orca-{server,host,runner}:<version>
 #   (linux/amd64). `latest` zeigt nur dann auf den Build, wenn der Tag die höchste Version ist; so verschiebt ein
 #   Neubau eines alten Tags `latest` nicht.
-# - Die Images sind so privat wie das Repository. Zum Ziehen braucht es `docker login ghcr.io` mit einem
-#   Token (read:packages), siehe deploy/server/README.md.
+# - Die Installation braucht keine Registry und kein Token: Die Images hängen als Dateien am Release
+#   (`orca-server-image-<version>.tar.gz` für den Server, `orca-host-images-<version>.tar.gz` mit orca-host und
+#   orca-runner für Hosts). Man lädt sie von Hand herunter und mit `docker load` ein; die Installer und Skripte
+#   verweisen nur auf den Dateipfad. Die Dateien behalten die Image-Namen ghcr.io/<besitzer>/…, damit die
+#   Compose-Datei sie findet. Zusätzlich gehen die Images nach GHCR (optional; die Installation nutzt das nicht).
+# - Grenze für Release-Dateien: 2 GiB je Datei (der Build bricht sonst mit einer Meldung ab).
 name: Server-Build
 
 on:
@@ -78,14 +82,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Das Runner-Image zuerst: Es ist die Basis des Host-Images.
-      - name: orca-runner bauen und pushen
+      # Die Images werden zuerst lokal geladen (load: true, für `docker save`) und danach mit `docker push` nach GHCR
+      # gebracht. Das Runner-Image kommt zuerst: Es ist die Basis des Host-Images (das der Build aus GHCR zieht).
+      - name: orca-runner bauen
         uses: docker/build-push-action@v7
         with:
           context: .
           file: images/runner/Dockerfile
           platforms: linux/amd64
-          push: true
+          load: true
+          push: false
           provenance: false
           tags: |
             ${{ steps.meta.outputs.runner }}:${{ steps.meta.outputs.version }}
@@ -93,13 +99,19 @@ jobs:
           cache-from: type=gha,scope=orca-runner
           cache-to: type=gha,scope=orca-runner,mode=max
 
-      - name: orca-host bauen und pushen
+      - name: orca-runner nach GHCR pushen
+        env:
+          IMAGE: ${{ steps.meta.outputs.runner }}
+        run: docker push --all-tags "$IMAGE"
+
+      - name: orca-host bauen
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/host.Dockerfile
           platforms: linux/amd64
-          push: true
+          load: true
+          push: false
           provenance: false
           build-args: |
             RUNNER_IMAGE=${{ steps.meta.outputs.runner }}:${{ steps.meta.outputs.version }}
@@ -109,13 +121,19 @@ jobs:
           cache-from: type=gha,scope=orca-host
           cache-to: type=gha,scope=orca-host,mode=max
 
-      - name: orca-server bauen und pushen
+      - name: orca-host nach GHCR pushen
+        env:
+          IMAGE: ${{ steps.meta.outputs.host }}
+        run: docker push --all-tags "$IMAGE"
+
+      - name: orca-server bauen
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/server.Dockerfile
           platforms: linux/amd64
-          push: true
+          load: true
+          push: false
           provenance: false
           build-args: |
             ORCA_VERSION=${{ steps.meta.outputs.version }}
@@ -124,6 +142,48 @@ jobs:
             ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.server) || '' }}
           cache-from: type=gha,scope=orca-server
           cache-to: type=gha,scope=orca-server,mode=max
+
+      - name: orca-server nach GHCR pushen
+        env:
+          IMAGE: ${{ steps.meta.outputs.server }}
+        run: docker push --all-tags "$IMAGE"
+
+      # Image-Dateien für die Installation ohne Registry. Gespeichert wird nur das Tag <version>
+      # (nicht `latest`), damit `docker load` genau dieses Image meldet.
+      - name: Image-Dateien erzeugen
+        env:
+          SERVER: ${{ steps.meta.outputs.server }}
+          HOST: ${{ steps.meta.outputs.host }}
+          RUNNER: ${{ steps.meta.outputs.runner }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          out="$RUNNER_TEMP/image-assets"
+          rm -rf "$out"
+          mkdir -p "$out"
+          docker save "$SERVER:$VERSION" | gzip > "$out/orca-server-image-$VERSION.tar.gz"
+          docker save "$HOST:$VERSION" "$RUNNER:$VERSION" | gzip > "$out/orca-host-images-$VERSION.tar.gz"
+          ls -l "$out"
+          limit=$((2 * 1024 * 1024 * 1024))
+          for f in "$out"/*.tar.gz; do
+            size="$(stat -c %s "$f")"
+            if [ "$size" -ge "$limit" ]; then
+              echo "::error::$(basename "$f") ist $size Bytes gross; Release-Dateien dürfen höchstens 2 GiB haben."
+              exit 1
+            fi
+          done
+          echo "ORCA_IMAGE_ASSETS=$out" >> "$GITHUB_ENV"
+
+      - name: Image-Dateien an das Release hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          gh release upload "$TAG" \
+            "$ORCA_IMAGE_ASSETS/orca-server-image-$VERSION.tar.gz" \
+            "$ORCA_IMAGE_ASSETS/orca-host-images-$VERSION.tar.gz" \
+            --clobber
 
   bundle:
     name: Server-Bundle
