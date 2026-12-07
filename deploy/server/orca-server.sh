@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # Orca-Server verwalten (Linux/macOS). Gleiche Befehle wie orca-server.ps1. Details: README.md.
 #
-#   ./orca-server.sh install [--url <hostname>] [--tls off|auto|internal] [--http-port <n>] [--https-port <n>]
-#                            [--version <x.y.z|latest>] [--start] [--force]
-#   ./orca-server.sh login --user <github-benutzer>   (Token: Umgebungsvariable ORCA_GHCR_TOKEN, Standardeingabe oder Abfrage)
+#   ./orca-server.sh install [--image-file <pfad>] [--url <hostname>] [--tls off|auto|internal] [--http-port <n>]
+#                            [--https-port <n>] [--version <x.y.z>] [--start] [--force]
+#   ./orca-server.sh load <pfad>           (Image-Datei orca-server-image-<version>.tar.gz laden: docker load)
 #   ./orca-server.sh start | stop | status | logs [dienst]
-#   ./orca-server.sh update [version]      (ohne Angabe: latest)
+#   ./orca-server.sh update [<pfad>]       (neue Image-Datei laden, ORCA_VERSION daraus setzen, neu starten)
 #   ./orca-server.sh uninstall [--purge] [--yes]
+#
+# Das Server-Image kommt als Datei aus dem Release (kein Registry-Login nötig). Ohne --image-file bzw. <pfad> sucht
+# das Skript orca-server-image-*.tar.gz neben sich und im aktuellen Ordner.
 set -euo pipefail
 
 # readlink -f: auch über den Symlink /usr/local/bin/orca-server (Linux-Installer) im richtigen Ordner arbeiten.
 self="$(readlink -f "${BASH_SOURCE[0]}" 2> /dev/null || echo "${BASH_SOURCE[0]}")"
 dir="$(cd "$(dirname "$self")" && pwd)"
+start_dir="$PWD"
 cd "$dir"
 
 # Die Version des Bundles steht in VERSION (beim Bauen des Releases geschrieben).
@@ -79,34 +83,77 @@ check_port() {
   [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -ge 1 ] && [ "$2" -le 65535 ] || die "$1 muss eine Portnummer von 1 bis 65535 sein."
 }
 
-cmd_login() {
-  local user=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --user) user="${2:?--user braucht einen GitHub-Benutzer}"; shift 2 ;;
-      *) die "Unbekannte Option «$1» für login." ;;
-    esac
-  done
-  [[ "$user" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || die "--user fehlt oder ist kein gültiger GitHub-Benutzername."
-  check_docker
-  # Das Token nie als Argument: Umgebungsvariable, Standardeingabe oder verdeckte Abfrage.
-  local token="${ORCA_GHCR_TOKEN:-}"
-  unset ORCA_GHCR_TOKEN
-  if [ -z "$token" ]; then
-    if [ -t 0 ]; then
-      read -r -s -p "GitHub-Token (read:packages): " token
-      echo
-    else
-      IFS= read -r token || true
+# Neueste Image-Datei orca-server-image-*.tar(.gz) neben dem Skript oder im Ordner, aus dem es aufgerufen wurde.
+find_image_file() {
+  local d f best=""
+  for d in "$dir" "$start_dir"; do
+    while IFS= read -r f; do
+      [ -n "$f" ] && best="$f"
+    done < <(find "$d" -maxdepth 1 -type f \( -name 'orca-server-image-*.tar.gz' -o -name 'orca-server-image-*.tar' \) 2> /dev/null | sort -V)
+    if [ -n "$best" ]; then
+      echo "$best"
+      return 0
     fi
+  done
+  return 1
+}
+
+# Absoluten Pfad der Datei (relativ zum Aufrufordner) ausgeben; Fehler, wenn sie fehlt.
+resolve_image_file() {
+  local file="$1"
+  case "$file" in /*) ;; *) file="$start_dir/$file" ;; esac
+  [ -f "$file" ] || die "Image-Datei «$1» nicht gefunden. Die Datei orca-server-image-<version>.tar.gz aus dem Release herunterladen."
+  echo "$file"
+}
+
+# Lädt die Image-Datei (docker load, .tar oder .tar.gz) und setzt loaded_version auf die Version des orca-server-Images.
+loaded_version=""
+load_image_file() {
+  local file out ref
+  file="$(resolve_image_file "$1")"
+  echo "Lade Image-Datei $file (das kann einige Minuten dauern) ..."
+  out="$(mktemp)"
+  if ! docker load -i "$file" 2>&1 | tee "$out"; then
+    rm -f "$out"
+    die "«docker load» ist fehlgeschlagen. Ist die Datei vollständig heruntergeladen und ein Docker-Image (orca-server-image-<version>.tar.gz)?"
   fi
-  [ -n "$token" ] || die "Kein Token angegeben."
-  printf '%s\n' "$token" | docker login ghcr.io -u "$user" --password-stdin \
-    || die "Anmeldung bei ghcr.io fehlgeschlagen. Token (read:packages) und Benutzername prüfen."
+  ref="$(sed -n 's/^Loaded image: *//p' "$out" | grep -E '(^|/)orca-server:' | tail -n 1 || true)"
+  rm -f "$out"
+  [ -n "$ref" ] || die "Die Datei enthält kein orca-server-Image. Benötigt wird orca-server-image-<version>.tar.gz (orca-host-images-<version>.tar.gz gehört auf die Host-Maschinen)."
+  loaded_version="${ref##*:}"
+  [[ "$loaded_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Das Image trägt die Version «$loaded_version» (erwartet: 1.2.3)."
+  echo "Geladen: $ref (Version $loaded_version)"
+}
+
+# Name des Server-Images laut Compose-Datei und .env.
+expected_image() { compose config --images 2> /dev/null | grep -E '(^|/)orca-server:' | head -n 1 || true; }
+
+# Bricht mit klarer Meldung ab, wenn das Server-Image nicht geladen ist.
+require_image() {
+  local image
+  image="$(expected_image)"
+  [ -n "$image" ] || die "Die Compose-Datei konnte nicht gelesen werden (ORCA_VERSION in .env gesetzt?)."
+  docker image inspect "$image" > /dev/null 2>&1 \
+    || die "Das Server-Image $image fehlt. Image-Datei mit «./orca-server.sh load <pfad>» laden (orca-server-image-$(get_env ORCA_VERSION).tar.gz aus dem Release)."
+}
+
+cmd_load() {
+  [ $# -eq 1 ] || die "Aufruf: ./orca-server.sh load <pfad zur Datei orca-server-image-<version>.tar.gz>"
+  check_docker
+  load_image_file "$1"
+  if [ -f .env ]; then
+    local want
+    want="$(get_env ORCA_VERSION)"
+    if [ "$want" != "$loaded_version" ]; then
+      die "Die Datei enthält Version $loaded_version, installiert (ORCA_VERSION) ist $want. Auf die neue Version wechseln: «./orca-server.sh update <pfad>»; sonst die Datei für $want laden."
+    fi
+    require_image
+  fi
+  echo "Image geladen. Weiter mit «./orca-server.sh start» (bzw. install)."
 }
 
 cmd_install() {
-  local url=localhost tls=off force=0 http_port=80 https_port=443 start=0 version="$bundle_version"
+  local url=localhost tls=off force=0 http_port=80 https_port=443 start=0 version="" image_file=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --url) url="${2:?--url braucht einen Hostnamen}"; shift 2 ;;
@@ -114,6 +161,7 @@ cmd_install() {
       --http-port) http_port="${2:?--http-port braucht eine Portnummer}"; shift 2 ;;
       --https-port) https_port="${2:?--https-port braucht eine Portnummer}"; shift 2 ;;
       --version) version="$(normalize_version "${2:?--version braucht eine Version}")"; shift 2 ;;
+      --image-file) image_file="${2:?--image-file braucht einen Pfad}"; shift 2 ;;
       --start) start=1; shift ;;
       --force) force=1; shift ;;
       *) die "Unbekannte Option «$1» für install." ;;
@@ -129,6 +177,17 @@ cmd_install() {
   check_port --https-port "$https_port"
 
   check_docker
+  if [ -z "$image_file" ]; then image_file="$(find_image_file || true)"; fi
+  if [ -n "$image_file" ]; then
+    load_image_file "$image_file"
+    if [ -n "$version" ] && [ "$version" != "$loaded_version" ]; then
+      die "Die Image-Datei enthält Version $loaded_version, angefordert ist $version."
+    fi
+    version="$loaded_version"
+  else
+    echo "Keine Image-Datei angegeben oder gefunden (orca-server-image-*.tar.gz); es wird ein bereits geladenes Image verwendet."
+  fi
+  [ -n "$version" ] || version="$bundle_version"
   if [ -f .env ] && [ "$force" -eq 0 ]; then
     echo ".env besteht bereits und bleibt unverändert, nur ORCA_VERSION wird gesetzt (neu erzeugen mit --force; das ändert das Datenbank-Passwort)."
     set_env ORCA_VERSION "$version"
@@ -146,26 +205,26 @@ cmd_install() {
     set_env DATABASE_URL "postgres://$(get_env POSTGRES_USER):$pw@postgres:5432/$(get_env POSTGRES_DB)"
     echo ".env erstellt (Version $version, Adresse $url, TLS $tls)."
   fi
-  if [ "$start" -eq 0 ]; then cat << 'EOT'
-
-Die Images liegen in einer privaten GitHub-Container-Registry. Einmalig anmelden, mit einem Personal Access Token
-(classic) mit Berechtigung read:packages:
-  echo <TOKEN> | docker login ghcr.io -u <github-benutzer> --password-stdin
-
-Danach: ./orca-server.sh start
-EOT
-  fi
   if [ "$start" -eq 1 ]; then
-    compose pull
+    require_image
     compose up -d --wait
     echo
     echo "Orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
+  else
+    if [ -z "$image_file" ]; then
+      echo
+      echo "Noch kein Server-Image geladen? Datei orca-server-image-$version.tar.gz aus dem Release laden:"
+      echo "  ./orca-server.sh load <pfad>"
+    fi
+    echo
+    echo "Starten: ./orca-server.sh start"
   fi
 }
 
 cmd_start() {
   check_docker
   need_env
+  require_image
   compose up -d --wait
   echo
   echo "Orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
@@ -191,15 +250,18 @@ cmd_logs() {
 }
 
 cmd_update() {
+  [ $# -le 1 ] || die "Aufruf: ./orca-server.sh update [<pfad zur Image-Datei>]"
   check_docker
   need_env
-  local version
-  version="$(normalize_version "${1:-latest}")"
-  set_env ORCA_VERSION "$version"
-  echo "ORCA_VERSION=$version"
-  compose pull
+  local file="${1:-}"
+  if [ -z "$file" ]; then file="$(find_image_file || true)"; fi
+  [ -n "$file" ] || die "Image-Datei fehlt. Aufruf: ./orca-server.sh update <pfad zur Datei orca-server-image-<version>.tar.gz> (aus dem Release)."
+  load_image_file "$file"
+  set_env ORCA_VERSION "$loaded_version"
+  echo "ORCA_VERSION=$loaded_version"
+  require_image
   compose up -d --wait
-  echo "Aktualisiert auf $version."
+  echo "Aktualisiert auf $loaded_version."
 }
 
 cmd_uninstall() {
@@ -230,7 +292,7 @@ cmd_uninstall() {
 command="${1:-}"
 if [ $# -gt 0 ]; then shift; fi
 case "$command" in
-  login) cmd_login "$@" ;;
+  load) cmd_load "$@" ;;
   install) cmd_install "$@" ;;
   start) cmd_start ;;
   stop) cmd_stop ;;
@@ -239,7 +301,7 @@ case "$command" in
   update) cmd_update "$@" ;;
   uninstall) cmd_uninstall "$@" ;;
   *)
-    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
     [ -z "$command" ] || exit 1
     ;;
 esac

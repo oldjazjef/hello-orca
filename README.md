@@ -139,15 +139,15 @@ docker build -f images/runner/Dockerfile -t orca-runner .
 
 ## Server aus dem Release (ohne Repository)
 
-Jedes Release enthält Installer für den Server und veröffentlicht die Images `orca-server`, `orca-host` und `orca-runner` in der GitHub-Container-Registry (GHCR). Der Server lässt sich damit ohne Checkout installieren und starten:
+Jedes Release enthält Installer für den Server und die Docker-Images als Dateien: `orca-server-image-<version>.tar.gz` (Server) und `orca-host-images-<version>.tar.gz` (`orca-host` und `orca-runner`, für Host-Maschinen). Die Images werden zusätzlich nach GHCR gepusht, die Installation braucht das aber nicht. Der Server lässt sich ohne Checkout und ohne Registry-Anmeldung installieren und starten; die Image-Datei vorher von Hand herunterladen:
 
-- **Windows:** `Orca-Server-Setup-<version>.exe` (Docker Desktop nötig; fehlt es, bietet das Setup die Installation mit winget an). Das Setup ist noch nicht signiert, Windows SmartScreen warnt: **Weitere Informationen** → **Trotzdem ausführen**.
-- **Linux:** `sudo bash orca-server-install.sh` (installiert bei Bedarf Docker und richtet den systemd-Dienst `orca-server.service` ein).
-- **Manuell:** `orca-server-<version>.zip` entpacken, dann `./orca-server.sh install` und `./orca-server.sh start` (unter Windows `.\orca-server.ps1`).
+- **Windows:** `Orca-Server-Setup-<version>.exe` (fragt die Image-Datei ab, vorausgefüllt, wenn sie neben dem Setup liegt; Docker Desktop nötig; fehlt es, bietet das Setup die Installation mit winget an). Das Setup ist noch nicht signiert, Windows SmartScreen warnt: **Weitere Informationen** → **Trotzdem ausführen**.
+- **Linux:** `sudo bash orca-server-install.sh --image-file <pfad>` (installiert bei Bedarf Docker und richtet den systemd-Dienst `orca-server.service` ein).
+- **Manuell:** `orca-server-<version>.zip` entpacken, dann `./orca-server.sh install --image-file <pfad>` und `./orca-server.sh start` (unter Windows `.\orca-server.ps1`).
 
-Die Images sind privat; die Installer fragen dafür einen GitHub-Benutzer und ein Token (`read:packages`) ab.
+Es braucht weder GitHub-Konto noch Token; die Image-Datei wird mit `docker load` geladen (die Installer erledigen das). Update: neue Image-Datei laden (`update <pfad>`).
 
-Anleitung (Installer, Befehle, Update, Backup, Login bei der privaten Registry, Host unter Windows): [deploy/server/README.md](deploy/server/README.md).
+Anleitung (Installer, Befehle, Update, Backup, Image-Datei, Host unter Windows): [deploy/server/README.md](deploy/server/README.md).
 
 ## Desktop-App
 

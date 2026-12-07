@@ -6,12 +6,16 @@
 ; orca-host.ps1, VERSION, README.md). Die Datei muss UTF-8 mit BOM sein (Umlaute).
 ;
 ; Ablauf: Dateien nach %ProgramData%\Orca Server -> Docker prüfen (bei Bedarf mit winget installieren und auf den
-; Daemon warten) -> docker login (Token über Umgebungsvariable des Kindprozesses, nie auf der Kommandozeile)
-; -> orca-server.ps1 install -Start -> Startmenü. Die Logik steckt in orca-server.ps1, hier ist nur Oberfläche.
+; Daemon warten) -> orca-server.ps1 install -ImageFile <pfad> -Start (lädt das Image mit docker load, richtet ein,
+; startet) -> Startmenü. Die Logik steckt in orca-server.ps1, hier ist nur Oberfläche.
+;
+; Kein Registry-Login: Die Image-Datei orca-server-image-<version>.tar.gz aus dem Release wird im Setup per
+; Dateiauswahl angegeben (vorbelegt, wenn sie neben Setup.exe liegt; $EXEDIR).
+; Upgrade: neueres Setup ausführen und die neue Image-Datei wählen; .env und Daten bleiben erhalten.
 ;
 ; Ordner: $PROGRAMFILES64\Orca Server (Uninstaller, Icon) und %ProgramData%\Orca Server (Bundle und .env).
-; Stille Installation (/S): /URL= /TLS=off|internal|auto /HTTPPORT= /HTTPSPORT= /GHCRUSER= /NOSTART,
-; das Token kommt dann aus der Umgebungsvariable ORCA_GHCR_TOKEN.
+; Stille Installation (/S): /IMAGE=<pfad> /URL= /TLS=off|internal|auto /HTTPPORT= /HTTPSPORT= /NOSTART
+; (ohne /IMAGE wird orca-server-image-*.tar.gz neben Setup.exe gesucht).
 
 Unicode true
 !ifndef VERSION
@@ -59,7 +63,7 @@ VIAddVersionKey /LANG=1031 "LegalCopyright" "Orca"
 !define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Orca Server ${VERSION} einrichten"
-!define MUI_WELCOMEPAGE_TEXT "Dieser Assistent richtet den Orca-Server (Server, PostgreSQL und Caddy) mit Docker Desktop ein.$\r$\n$\r$\nEr prüft Docker, fragt Adresse und Zugang zur Image-Registry ab, legt die Dateien an und startet den Server.$\r$\n$\r$\nBei einer bestehenden Installation bleiben Konfiguration (.env) und Daten erhalten; nur die Version wird aktualisiert.$\r$\n$\r$\nWindows SmartScreen kann vor dem unsignierten Setup warnen: Weitere Informationen, dann Trotzdem ausführen."
+!define MUI_WELCOMEPAGE_TEXT "Dieser Assistent richtet den Orca-Server (Server, PostgreSQL und Caddy) mit Docker Desktop ein.$\r$\n$\r$\nEr prüft Docker, fragt Adresse und die Image-Datei des Servers ab (orca-server-image-<version>.tar.gz aus dem Release, kein Registry-Login nötig), legt die Dateien an und startet den Server.$\r$\n$\r$\nBei einer bestehenden Installation bleiben Konfiguration (.env) und Daten erhalten; für ein Upgrade die neue Image-Datei wählen.$\r$\n$\r$\nWindows SmartScreen kann vor dem unsignierten Setup warnen: Weitere Informationen, dann Trotzdem ausführen."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Orca im Browser öffnen"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenOrca
@@ -69,8 +73,7 @@ Var Url
 Var Tls
 Var HttpPort
 Var HttpsPort
-Var GhcrUser
-Var GhcrToken
+Var ImageFile
 Var StartAfter
 Var Existing
 Var OrcaUrl
@@ -81,13 +84,12 @@ Var UrlCtl
 Var TlsCtl
 Var HttpCtl
 Var HttpsCtl
-Var UserCtl
-Var TokenCtl
+Var ImageCtl
 Var StartCtl
 
 !insertmacro MUI_PAGE_WELCOME
 Page custom ConfigPageCreate ConfigPageLeave
-Page custom GhcrPageCreate GhcrPageLeave
+Page custom ImagePageCreate ImagePageLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 
@@ -197,20 +199,21 @@ Function .onInit
   ${GetOptions} $R0 "/TLS=" $Tls
   ${GetOptions} $R0 "/HTTPPORT=" $HttpPort
   ${GetOptions} $R0 "/HTTPSPORT=" $HttpsPort
-  ${GetOptions} $R0 "/GHCRUSER=" $GhcrUser
+  ${GetOptions} $R0 "/IMAGE=" $ImageFile
   ClearErrors
   ${GetOptions} $R0 "/NOSTART" $R1
   ${IfNot} ${Errors}
     StrCpy $StartAfter 0
   ${EndIf}
   ClearErrors
-  ReadEnvStr $GhcrToken "ORCA_GHCR_TOKEN"
-  ; Das Token nicht an Kindprozesse weitergeben, solange es nicht gebraucht wird.
-  System::Call 'Kernel32::SetEnvironmentVariable(t "ORCA_GHCR_TOKEN", p 0)i'
+  ; Ohne /IMAGE: Image-Datei neben Setup.exe suchen (die höchste Version, falls mehrere).
+  ${If} $ImageFile == ""
+    Call FindImageNextToSetup
+  ${EndIf}
   ; Stille Installation: dieselben Prüfungen wie die Seiten.
   ${If} ${Silent}
     Call ValidateConfig
-    Call ValidateGhcr
+    Call ValidateImage
   ${EndIf}
 FunctionEnd
 
@@ -305,26 +308,35 @@ Function ValidateConfig
   ${EndIf}
 FunctionEnd
 
-; ------------------------------------------------------------------ Seite: Registry-Zugang und Start
+; ------------------------------------------------------------------ Seite: Image-Datei und Start
 
-Function GhcrPageCreate
-  !insertmacro MUI_HEADER_TEXT "Image-Registry und Start" "Zugang zu ghcr.io (GitHub-Container-Registry)."
+; Sucht $EXEDIR\orca-server-image-*.tar.gz und setzt $ImageFile auf den letzten Treffer (leer, wenn keiner).
+Function FindImageNextToSetup
+  FindFirst $R1 $R2 "$EXEDIR\orca-server-image-*.tar.gz"
+  ${DoWhile} $R2 != ""
+    StrCpy $ImageFile "$EXEDIR\$R2"
+    FindNext $R1 $R2
+  ${Loop}
+  FindClose $R1
+FunctionEnd
+
+Function ImagePageCreate
+  !insertmacro MUI_HEADER_TEXT "Image-Datei und Start" "Das Server-Image kommt als Datei aus dem Release."
   nsDialogs::Create 1018
   Pop $R0
   ${If} $R0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 24u "Die Server-Images sind so privat wie das Repository. Zum Herunterladen braucht es einen GitHub-Benutzer und ein Personal Access Token (classic) mit der Berechtigung read:packages. Beides leer lassen, wenn dieser Rechner schon bei ghcr.io angemeldet ist."
+  ${NSD_CreateLabel} 0 0 100% 36u "Das Docker-Image des Servers liegt als Datei am Release (orca-server-image-<version>.tar.gz). Eine Anmeldung bei einer Registry ist nicht nötig: Datei von Hand herunterladen und hier auswählen. Das Setup lädt sie mit «docker load». Bei einem Upgrade die Datei der neuen Version wählen."
   Pop $R0
-  ${NSD_CreateLabel} 0 28u 100% 10u "GitHub-Benutzer:"
+  ${NSD_CreateLabel} 0 40u 100% 10u "Image-Datei (.tar.gz oder .tar):"
   Pop $R0
-  ${NSD_CreateText} 0 39u 100% 12u "$GhcrUser"
-  Pop $UserCtl
-  ${NSD_CreateLabel} 0 57u 100% 10u "Token (wird nur über die Standardeingabe an docker login übergeben und nicht gespeichert):"
+  ${NSD_CreateFileRequest} 0 51u 75% 12u "$ImageFile"
+  Pop $ImageCtl
+  ${NSD_CreateBrowseButton} 77% 50u 23% 14u "Durchsuchen ..."
   Pop $R0
-  ${NSD_CreatePassword} 0 68u 100% 12u ""
-  Pop $TokenCtl
-  ${NSD_CreateCheckbox} 0 92u 100% 12u "Server nach der Installation starten"
+  ${NSD_OnClick} $R0 ImageBrowse
+  ${NSD_CreateCheckbox} 0 76u 100% 12u "Server nach der Installation starten"
   Pop $StartCtl
   ${If} $StartAfter == 1
     ${NSD_Check} $StartCtl
@@ -332,42 +344,77 @@ Function GhcrPageCreate
   nsDialogs::Show
 FunctionEnd
 
-Function GhcrPageLeave
-  ${NSD_GetText} $UserCtl $GhcrUser
-  ${NSD_GetText} $TokenCtl $GhcrToken
-  ${NSD_GetState} $StartCtl $StartAfter
-  Call ValidateGhcr
+Function ImageBrowse
+  ${NSD_GetText} $ImageCtl $R1
+  nsDialogs::SelectFileDialog open "$R1" "Docker-Image (*.tar.gz;*.tar)|*.tar.gz;*.tar|Alle Dateien (*.*)|*.*"
+  Pop $R0
+  ${If} $R0 != ""
+    ${NSD_SetText} $ImageCtl $R0
+  ${EndIf}
 FunctionEnd
 
-Function ValidateGhcr
-  ${If} $GhcrUser != ""
-    Push "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
-    Push $GhcrUser
-    Call IsSafe
-    Pop $R0
-    ${If} $R0 != 1
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Ungültiger GitHub-Benutzername." /SD IDOK
+Function ImagePageLeave
+  ${NSD_GetText} $ImageCtl $ImageFile
+  ${NSD_GetState} $StartCtl $StartAfter
+  Call ValidateImage
+FunctionEnd
+
+; Prüft $ImageFile: leer ist nur erlaubt, wenn der Server nicht gestartet wird (dann bleibt ein schon geladenes Image
+; nutzbar); sonst muss die Datei existieren und auf .tar oder .tar.gz enden, ohne Anführungszeichen im Pfad.
+Function ValidateImage
+  ${If} $ImageFile == ""
+    ${If} $StartAfter == 1
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Bitte die Image-Datei des Servers wählen (orca-server-image-<version>.tar.gz aus dem Release). Ohne Image lässt sich der Server nicht starten; alternativ «Server nach der Installation starten» abwählen und das Image später mit orca-server.ps1 load <pfad> laden." /SD IDOK
       Abort
     ${EndIf}
-    ${If} $GhcrToken == ""
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Zum Benutzer gehört ein Token (read:packages)." /SD IDOK
-      Abort
-    ${EndIf}
+    Return
   ${EndIf}
-  ${If} $GhcrToken != ""
-    ${If} $GhcrUser == ""
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Zum Token gehört der GitHub-Benutzer." /SD IDOK
-      Abort
-    ${EndIf}
-    Push "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-    Push $GhcrToken
-    Call IsSafe
-    Pop $R0
-    ${If} $R0 != 1
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Das Token enthält unerwartete Zeichen (erwartet: Buchstaben, Ziffern, _ und -)." /SD IDOK
-      Abort
-    ${EndIf}
+  ${IfNot} ${FileExists} "$ImageFile"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Die Image-Datei wurde nicht gefunden:$\r$\n$ImageFile" /SD IDOK
+    Abort
   ${EndIf}
+  StrCpy $R2 $ImageFile "" -7
+  StrCpy $R3 $ImageFile "" -4
+  ${If} $R2 != ".tar.gz"
+  ${AndIf} $R3 != ".tar"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Die Datei muss auf .tar.gz oder .tar enden (Docker-Image aus dem Release)." /SD IDOK
+    Abort
+  ${EndIf}
+  ; Anführungszeichen im Pfad würden die Kommandozeile für PowerShell aufbrechen (Windows-Pfade enthalten sie nie).
+  Push $ImageFile
+  Call ContainsQuote
+  Pop $R0
+  ${If} $R0 == 1
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Der Pfad enthält ein Anführungszeichen." /SD IDOK
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Enthält der Text ein Anführungszeichen? Aufruf: Push <text> / Call ContainsQuote / Pop $0 (1 oder 0)
+Function ContainsQuote
+  Exch $R0 ; Text
+  Push $R1
+  Push $R2
+  Push $R3
+  StrLen $R1 $R0
+  StrCpy $R2 0
+  loop:
+    ${If} $R2 >= $R1
+      StrCpy $R0 0
+      Goto done
+    ${EndIf}
+    StrCpy $R3 $R0 1 $R2
+    ${If} $R3 == '"'
+      StrCpy $R0 1
+      Goto done
+    ${EndIf}
+    IntOp $R2 $R2 + 1
+    Goto loop
+  done:
+  Pop $R3
+  Pop $R2
+  Pop $R1
+  Exch $R0
 FunctionEnd
 
 ; ------------------------------------------------------------------ Docker
@@ -478,44 +525,31 @@ Section "Orca Server" SecMain
   ; 2. Docker
   Call EnsureDocker
 
-  ; 3. Anmeldung bei ghcr.io: das Token geht nur als Umgebungsvariable an den Kindprozess, der es per Standardeingabe
-  ; an «docker login --password-stdin» weiterreicht. Es steht weder auf einer Kommandozeile noch im Protokoll.
-  ${If} $GhcrUser != ""
-    DetailPrint "Anmeldung bei ghcr.io als $GhcrUser ..."
-    System::Call 'Kernel32::SetEnvironmentVariable(t "ORCA_GHCR_TOKEN", t "$GhcrToken")i'
-    Push "login -GhcrUser $GhcrUser"
-    Call RunScriptLog
-    Pop $R0
-    System::Call 'Kernel32::SetEnvironmentVariable(t "ORCA_GHCR_TOKEN", p 0)i'
-    StrCpy $GhcrToken ""
-    ${If} $R0 != 0
-      Push "Die Anmeldung bei ghcr.io ist fehlgeschlagen. Benutzername und Token (Berechtigung read:packages) prüfen. Die Dateien sind kopiert; das Setup erneut ausführen."
-      Call ShowError
-      Abort
-    ${EndIf}
-  ${EndIf}
-
-  ; 4. Einrichten (und starten). Bei einer bestehenden .env bleiben Konfiguration und Daten erhalten.
+  ; 3. Einrichten (und starten). «install -ImageFile» lädt zuerst die Image-Datei (docker load) und setzt ORCA_VERSION
+  ; auf die Version des Images; bei einer bestehenden .env bleiben Konfiguration und Daten erhalten (Upgrade).
   DetailPrint "Orca-Server einrichten ..."
-  ${If} $StartAfter == 1
-    Push "install -Url $Url -Tls $Tls -HttpPort $HttpPort -HttpsPort $HttpsPort -Start"
-  ${Else}
-    Push "install -Url $Url -Tls $Tls -HttpPort $HttpPort -HttpsPort $HttpsPort"
+  StrCpy $R5 "install -Url $Url -Tls $Tls -HttpPort $HttpPort -HttpsPort $HttpsPort"
+  ${If} $ImageFile != ""
+    StrCpy $R5 '$R5 -ImageFile "$ImageFile"'
   ${EndIf}
+  ${If} $StartAfter == 1
+    StrCpy $R5 "$R5 -Start"
+  ${EndIf}
+  Push $R5
   Call RunScriptLog
   Pop $R0
   ${If} $R0 != 0
     ${IfNot} ${FileExists} "$DataDir\.env"
-      Push "Die Einrichtung ist fehlgeschlagen (Exit-Code $R0), die Konfiguration konnte nicht angelegt werden. Details im Protokoll."
+      Push "Die Einrichtung ist fehlgeschlagen (Exit-Code $R0), die Konfiguration konnte nicht angelegt werden. Ist die Image-Datei vollständig heruntergeladen? Details im Protokoll."
       Call ShowError
       Abort
     ${EndIf}
-    ; .env besteht, nur das Starten ist gescheitert (z. B. Images nicht ladbar, Port belegt).
-    Push "Der Server konnte nicht gestartet werden (Exit-Code $R0). Mögliche Ursachen: fehlende Anmeldung bei ghcr.io, Port belegt oder Docker nicht bereit. Details im Protokoll. Die Installation bleibt bestehen; nach der Korrektur «Server starten» im Startmenü ausführen."
+    ; .env besteht, aber Laden oder Starten ist gescheitert (z. B. fehlerhafte Image-Datei, Port belegt).
+    Push "Das Image konnte nicht geladen oder der Server nicht gestartet werden (Exit-Code $R0). Mögliche Ursachen: unvollständige oder falsche Image-Datei (benötigt: orca-server-image-<version>.tar.gz), Port belegt oder Docker nicht bereit. Details im Protokoll. Die Installation bleibt bestehen; nach der Korrektur das Image mit «orca-server.ps1 load <pfad>» laden und «Server starten» im Startmenü ausführen."
     Call ShowError
   ${EndIf}
 
-  ; 5. Adresse für die Verknüpfungen aus .env lesen.
+  ; 4. Adresse für die Verknüpfungen aus .env lesen.
   StrCpy $OrcaUrl "http://localhost"
   Push "url"
   Call RunScriptCapture
@@ -529,7 +563,7 @@ Section "Orca Server" SecMain
   ${EndIf}
   DetailPrint "Adresse: $OrcaUrl"
 
-  ; 6. Startmenü
+  ; 5. Startmenü
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   WriteINIStr "$SMPROGRAMS\${APP_NAME}\Orca öffnen.url" "InternetShortcut" "URL" "$OrcaUrl"
   WriteINIStr "$SMPROGRAMS\${APP_NAME}\Server-Status.url" "InternetShortcut" "URL" "$OrcaUrl/admin"

@@ -1,12 +1,15 @@
-# Orca-Server aus den veröffentlichten Images (GHCR), ohne Repository-Checkout.
+# Orca-Server aus dem Image des Releases, ohne Repository-Checkout und ohne Registry-Anmeldung: Die Image-Datei
+# `orca-server-image-<version>.tar.gz` wird mit `orca-server load <pfad>` (docker load) geladen.
 # Verwaltung über orca-server.ps1 (Windows) bzw. orca-server.sh (Linux/macOS); Einstellungen stehen in .env.
 # Der Projektname bleibt «hello-orca», damit das Compose-Netz «hello-orca_default» heisst (orca-host.ps1 nutzt es).
 name: hello-orca
 
 services:
   server:
-    # ORCA_VERSION steht in .env (setzt `install`, ändert `update`); die Images sind privat: vorher `docker login ghcr.io`.
+    # ORCA_VERSION steht in .env (setzt `install`, ändert `update`). Der Name entspricht dem Image in der Image-Datei.
+    # pull_policy: never, damit Compose das Image nie aus einer Registry zu ziehen versucht (es ist nur lokal geladen).
     image: ghcr.io/oldjazjef/orca-server:${ORCA_VERSION:?ORCA_VERSION fehlt in .env (orca-server install ausführen)}
+    pull_policy: never
     env_file: .env
     restart: unless-stopped
     depends_on:

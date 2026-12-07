@@ -12,6 +12,9 @@ describe("LocalServerRequest", () => {
 
   it("akzeptiert gültige Anfragen und normalisiert die Einstellungen", () => {
     expect(LocalServerRequest.safeParse({ action: "status" }).success).toBe(true);
+    expect(LocalServerRequest.safeParse({ action: "pick-image" }).success).toBe(true);
+    expect(LocalServerRequest.safeParse({ action: "load-image", file: "C:\\x\\orca-server-image-1.2.3.tar.gz" }).success).toBe(true);
+    expect(LocalServerRequest.safeParse({ action: "update", file: "/tmp/orca-server-image-1.2.3.tar.gz" }).success).toBe(true);
     const parsed = LocalServerRequest.safeParse({ action: "install", config: { ...config, host: "HTTP://Orca.ch/" } });
     expect(parsed.success && parsed.data.action === "install" && parsed.data.config.host).toBe("orca.ch");
   });
@@ -21,7 +24,10 @@ describe("LocalServerRequest", () => {
     expect(LocalServerRequest.safeParse({ action: "logs", lines: 0 }).success).toBe(false);
     expect(LocalServerRequest.safeParse({ action: "logs", lines: 5000 }).success).toBe(false);
     expect(LocalServerRequest.safeParse({ action: "uninstall", purge: "ja" }).success).toBe(false);
-    expect(LocalServerRequest.safeParse({ action: "login", user: "a", token: "x".repeat(501) }).success).toBe(false);
+    expect(LocalServerRequest.safeParse({ action: "login", user: "a", token: "x" }).success).toBe(false);
+    expect(LocalServerRequest.safeParse({ action: "update", file: "" }).success).toBe(false);
+    expect(LocalServerRequest.safeParse({ action: "update", version: "1.2.3" }).success).toBe(false);
+    expect(LocalServerRequest.safeParse({ action: "load-image", file: "x".repeat(5000) }).success).toBe(false);
     expect(LocalServerRequest.safeParse("start").success).toBe(false);
   });
 });
@@ -30,6 +36,8 @@ describe("LocalServerResponse", () => {
   it("unterscheidet die Antworten über kind", () => {
     expect(LocalServerResponse.safeParse({ kind: "done", message: "ok" }).success).toBe(true);
     expect(LocalServerResponse.safeParse({ kind: "error", error: "x" }).success).toBe(true);
+    expect(LocalServerResponse.safeParse({ kind: "file", path: null }).success).toBe(true);
+    expect(LocalServerResponse.safeParse({ kind: "image-loaded", message: "ok", version: "1.2.3" }).success).toBe(true);
     expect(LocalServerResponse.safeParse({ kind: "done" }).success).toBe(false);
     expect(LocalServerResponse.safeParse({ kind: "nope" }).success).toBe(false);
   });

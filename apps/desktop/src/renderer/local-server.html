@@ -31,7 +31,7 @@
         <div class="actions left">
           <button type="button" id="start-button" class="primary">Starten</button>
           <button type="button" id="stop-button">Stoppen</button>
-          <button type="button" id="update-button">Aktualisieren</button>
+          <button type="button" id="update-button">Aktualisieren (neue Image-Datei wählen) …</button>
           <button type="button" id="connect-button" class="primary" disabled>Mit diesem Server verbinden</button>
         </div>
 
@@ -53,9 +53,9 @@
               <p class="hint">Für lokal: off.</p>
             </div>
             <div>
-              <label for="version">Version der Images</label>
+              <label for="version">Version des Server-Images</label>
               <input id="version" type="text" autocomplete="off" spellcheck="false" />
-              <p class="hint">z. B. <code>1.2.3</code> oder <code>latest</code>.</p>
+              <p class="hint">z. B. <code>1.2.3</code>; wird beim Laden einer Image-Datei übernommen.</p>
             </div>
             <div>
               <label for="http-port">HTTP-Port</label>
@@ -77,26 +77,21 @@
           </div>
         </form>
 
-        <h2>Bei ghcr.io anmelden</h2>
+        <h2>Server-Image laden</h2>
         <p class="hint">
-          Die Images sind privat. Benötigt wird ein GitHub-Token (classic) mit der Berechtigung
-          <code>read:packages</code>. Das Token wird nur an <code>docker login</code> übergeben und nicht gespeichert.
+          Das Server-Image liegt als Datei am Release (<code>orca-server-image-&lt;version&gt;.tar.gz</code>). Eine Anmeldung
+          bei einer Registry ist nicht nötig: Datei von Hand herunterladen, hier wählen und laden. Die Datei muss nicht entpackt werden.
         </p>
-        <form id="login-form" novalidate>
-          <div class="grid">
-            <div>
-              <label for="login-user">GitHub-Benutzer</label>
-              <input id="login-user" type="text" autocomplete="off" spellcheck="false" />
-            </div>
-            <div>
-              <label for="login-token">Token</label>
-              <input id="login-token" type="password" autocomplete="off" spellcheck="false" />
-            </div>
+        <div class="grid">
+          <div>
+            <label for="image-file">Image-Datei</label>
+            <input id="image-file" type="text" readonly placeholder="Keine Datei gewählt" />
           </div>
-          <div class="actions left">
-            <button type="submit" id="login-button">Anmelden</button>
-          </div>
-        </form>
+        </div>
+        <div class="actions left">
+          <button type="button" id="image-pick-button">Image-Datei wählen …</button>
+          <button type="button" id="image-load-button">Image laden</button>
+        </div>
 
         <p id="message" class="status" role="status" aria-live="polite"></p>
         <p id="hint" class="hint"></p>

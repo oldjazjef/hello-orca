@@ -165,43 +165,39 @@ describe("start", () => {
     }
   });
 
-  it("zieht die Images vor dem Start, wenn eines fehlt", async () => {
+  it("zieht nur fehlende öffentliche Images (postgres, caddy), das Server-Image nie", async () => {
     await manager.install(config);
     runner.calls.length = 0;
     runner.setHandler((args) => {
       if (args.includes("--images")) {
-        return { stdout: "ghcr.io/oldjazjef/orca-server:1.2.3\npostgres:17\n" };
+        return { stdout: "ghcr.io/oldjazjef/orca-server:1.2.3\npostgres:17\ncaddy:2\n" };
       }
-      if (args[0] === "image" && args.includes("ghcr.io/oldjazjef/orca-server:1.2.3")) {
+      if (args[0] === "image" && args.includes("postgres:17")) {
         return { exitCode: 1 };
       }
       return undefined;
     });
     expect((await manager.start()).ok).toBe(true);
     const commands = runner.commands();
-    expect(commands.slice(-2)).toEqual([`${COMPOSE} pull`, `${COMPOSE} up -d`]);
-    expect(lines.join("\n")).toContain("orca-server:1.2.3");
+    expect(commands.slice(-2)).toEqual(["pull postgres:17", `${COMPOSE} up -d`]);
+    expect(commands.some((c) => c.includes("orca-server") && c.startsWith("pull"))).toBe(false);
+    expect(lines.join("\n")).toContain("postgres:17");
   });
 
-  it("zeigt bei einem Anmeldefehler den Hinweis zu docker login und startet nicht", async () => {
+  it("verweist bei fehlendem Server-Image auf die Image-Datei, ohne zu ziehen oder zu starten", async () => {
     await manager.install(config);
     runner.calls.length = 0;
     runner.setHandler((args) => {
       if (args.includes("--images")) {
-        return { stdout: "ghcr.io/oldjazjef/orca-server:1.2.3\n" };
+        return { stdout: "ghcr.io/oldjazjef/orca-server:1.2.3\npostgres:17\n" };
       }
-      if (args[0] === "image") {
-        return { exitCode: 1 };
-      }
-      if (args.includes("pull")) {
-        return { exitCode: 1, stderr: "Head \"https://ghcr.io/v2/...\": denied" };
-      }
-      return undefined;
+      return args[0] === "image" && args.includes("ghcr.io/oldjazjef/orca-server:1.2.3") ? { exitCode: 1 } : undefined;
     });
     const result = await manager.start();
     expect(result.ok).toBe(false);
-    expect(!result.ok && result.hint).toContain("docker login ghcr.io");
-    expect(runner.commands().some((c) => c.endsWith("up -d"))).toBe(false);
+    expect(!result.ok && result.error).toContain("ghcr.io/oldjazjef/orca-server:1.2.3");
+    expect(!result.ok && result.error).toContain("Image laden");
+    expect(runner.commands().some((c) => c.startsWith("pull") || c.endsWith("up -d"))).toBe(false);
   });
 });
 
@@ -246,39 +242,49 @@ describe("stop, status, logs", () => {
 });
 
 describe("update", () => {
+  let imageFile: string;
+  const loaded = (version: string) => (args: string[]) =>
+    args[0] === "load"
+      ? { stdout: `Loaded image: ghcr.io/oldjazjef/orca-server:${version}\n` }
+      : args.includes("--images")
+        ? { stdout: `ghcr.io/oldjazjef/orca-server:${version}\n` }
+        : undefined;
+
   beforeEach(async () => {
     await manager.install(config);
+    imageFile = join(dir, "orca-server-image-2.0.0.tar.gz");
+    writeFileSync(imageFile, "attrappe");
     runner.calls.length = 0;
   });
 
-  it("setzt die Version, zieht die Images und startet neu", async () => {
-    runner.setHandler((args) => (args.includes("--images") ? { stdout: "x:1\n" } : undefined));
-    const result = await manager.update("v2.0.0");
+  it("lädt die Datei, setzt die Version aus dem Image und startet neu, ohne zu ziehen", async () => {
+    runner.setHandler(loaded("2.0.0"));
+    const result = await manager.update(imageFile);
     expect(result).toEqual({ ok: true, message: "Aktualisiert auf 2.0.0." });
     expect(getEnvValue(readFileSync(join(serverDir, ".env"), "utf8"), "ORCA_VERSION")).toBe("2.0.0");
-    expect(runner.commands().slice(-2)).toEqual([`${COMPOSE} pull`, `${COMPOSE} up -d`]);
+    const commands = runner.commands();
+    expect(commands).toContain(`load -i ${imageFile}`);
+    expect(commands.at(-1)).toBe(`${COMPOSE} up -d`);
+    expect(commands.some((c) => c.startsWith("pull") || c.includes(" pull"))).toBe(false);
   });
 
-  it("nimmt latest ohne Angabe", async () => {
-    runner.setHandler((args) => (args.includes("--images") ? { stdout: "x:1\n" } : undefined));
-    await manager.update("");
-    expect(getEnvValue(readFileSync(join(serverDir, ".env"), "utf8"), "ORCA_VERSION")).toBe("latest");
-  });
-
-  it("stellt die alte Version wieder her, wenn das Ziehen fehlschlägt", async () => {
-    runner.setHandler((args) => {
-      if (args.includes("--images")) {
-        return { stdout: "x:1\n" };
-      }
-      return args.includes("pull") ? { exitCode: 1, stderr: "manifest unknown" } : undefined;
-    });
-    expect((await manager.update("9.9.9")).ok).toBe(false);
+  it("stellt die alte Version wieder her, wenn der Start fehlschlägt", async () => {
+    runner.setHandler((args) => (args.includes("up") ? { exitCode: 1, stderr: "port is already allocated" } : loaded("2.0.0")(args)));
+    expect((await manager.update(imageFile)).ok).toBe(false);
     expect(getEnvValue(readFileSync(join(serverDir, ".env"), "utf8"), "ORCA_VERSION")).toBe("1.2.3");
   });
 
-  it("lehnt ungültige Versionen ab", async () => {
-    expect((await manager.update("1.2")).ok).toBe(false);
-    expect(runner.calls).toHaveLength(0);
+  it("meldet eine Datei ohne Server-Image (z. B. die Host-Images)", async () => {
+    runner.setHandler((args) => (args[0] === "load" ? { stdout: "Loaded image: ghcr.io/oldjazjef/orca-host:2.0.0\n" } : undefined));
+    const result = await manager.update(imageFile);
+    expect(!result.ok && result.error).toContain("kein orca-server-Image");
+    expect(getEnvValue(readFileSync(join(serverDir, ".env"), "utf8"), "ORCA_VERSION")).toBe("1.2.3");
+  });
+
+  it("lehnt fehlende Dateien und falsche Endungen ab, ohne docker load aufzurufen", async () => {
+    expect((await manager.update(join(dir, "gibt-es-nicht.tar.gz"))).ok).toBe(false);
+    expect((await manager.update(join(dir, "image.zip"))).ok).toBe(false);
+    expect(runner.commands().some((c) => c.startsWith("load"))).toBe(false);
   });
 });
 
@@ -331,27 +337,41 @@ describe("uninstall", () => {
   });
 });
 
-describe("login", () => {
-  it("übergibt das Token nur über stdin, nie als Argument oder in die Ausgabe", async () => {
-    const result = await manager.login("octocat", "ghp_geheim");
-    expect(result.ok).toBe(true);
-    const call = runner.calls[0];
-    expect(call?.args).toEqual(["login", "ghcr.io", "-u", "octocat", "--password-stdin"]);
-    expect(call?.options.input).toBe("ghp_geheim\n");
-    expect(JSON.stringify(runner.calls.map((c) => c.args))).not.toContain("ghp_geheim");
-    expect(lines.join("\n")).not.toContain("ghp_geheim");
+describe("loadImage", () => {
+  let imageFile: string;
+  beforeEach(() => {
+    imageFile = join(dir, "orca-server-image-1.2.3.tar.gz");
+    writeFileSync(imageFile, "attrappe");
   });
 
-  it("lehnt ungültige Benutzernamen ab und ruft docker nicht auf", async () => {
-    expect((await manager.login("a b; rm -rf /", "token")).ok).toBe(false);
-    expect((await manager.login("octocat", "")).ok).toBe(false);
-    expect(runner.calls).toHaveLength(0);
+  it("lädt mit docker load -i und meldet die Version, ohne Registry-Zugriff", async () => {
+    runner.setHandler((args) => (args[0] === "load" ? { stdout: "Loaded image: ghcr.io/oldjazjef/orca-server:1.2.3\n" } : undefined));
+    const result = await manager.loadImage(imageFile);
+    expect(result).toMatchObject({ ok: true, version: "1.2.3" });
+    expect(runner.commands()).toEqual([...PREFLIGHT, `load -i ${imageFile}`]);
+    expect(runner.commands().some((c) => /login|pull/.test(c))).toBe(false);
+    expect(runner.calls.at(-1)?.options.cwd).toBe(serverDir);
   });
 
-  it("meldet eine abgelehnte Anmeldung", async () => {
-    runner.setHandler(() => ({ exitCode: 1, stderr: "Error response from daemon: unauthorized" }));
-    const result = await manager.login("octocat", "falsch");
-    expect(!result.ok && result.error).toContain("abgelehnt");
+  it("weist bei einer eingerichteten Version darauf hin, dass «Aktualisieren» nötig ist", async () => {
+    await manager.install(config);
+    runner.setHandler((args) => (args[0] === "load" ? { stdout: "Loaded image: ghcr.io/oldjazjef/orca-server:2.0.0\n" } : undefined));
+    const result = await manager.loadImage(imageFile);
+    expect(result.ok && result.message).toContain("Version 1.2.3");
+    expect(manager.readConfig()?.version).toBe("1.2.3");
+  });
+
+  it("lehnt leere Pfade, falsche Endungen und fehlende Dateien ab", async () => {
+    expect((await manager.loadImage("")).ok).toBe(false);
+    expect((await manager.loadImage(join(dir, "x.zip"))).ok).toBe(false);
+    expect((await manager.loadImage(join(dir, "fehlt.tar.gz"))).ok).toBe(false);
+    expect(runner.commands().some((c) => c.startsWith("load"))).toBe(false);
+  });
+
+  it("meldet einen Fehler von docker load", async () => {
+    runner.setHandler((args) => (args[0] === "load" ? { exitCode: 1, stderr: "unexpected EOF" } : undefined));
+    const result = await manager.loadImage(imageFile);
+    expect(!result.ok && result.error).toContain("unexpected EOF");
   });
 });
 

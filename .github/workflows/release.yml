@@ -5,7 +5,7 @@
 # - Oder ein GitHub-Release von Hand veröffentlichen (Tag vX.Y.Z auf einem Commit von main).
 #
 # In beiden Fällen baut derselbe Lauf die Desktop-App (`_desktop.yml`) und hängt den Installer an
-# das Release, und er baut die Server-Images (GHCR) samt Server-Bundle (`_server.yml`). Die
+# das Release, und er baut die Server-Images (als Dateien am Release, zusätzlich GHCR) samt Server-Bundle (`_server.yml`). Die
 # Release-Notizen bekommen einen Installationshinweis für die (noch nicht signierte) App und einen
 # Abschnitt zum Server.
 name: Release
@@ -138,23 +138,31 @@ jobs:
             cat <<'EOF'
           ## Server
 
-          Der Server läuft ohne Repository-Checkout aus veröffentlichten Docker-Images. Die Dateien
-          erscheinen unter _Assets_ wenige Minuten nach der Veröffentlichung. Am einfachsten geht es
-          mit dem Installer, der Docker prüft, alles einrichtet und den Server startet. Für die
-          privaten Images braucht er einen GitHub-Benutzer und ein Token mit `read:packages`.
+          Der Server läuft ohne Repository-Checkout aus einem Docker-Image, das als Datei am Release
+          hängt. Die Dateien erscheinen unter _Assets_ wenige Minuten nach der Veröffentlichung. Es
+          braucht keine Registry-Anmeldung und kein Token: **Zuerst `orca-server-image-@VERSION@.tar.gz`
+          herunterladen** (am besten in denselben Ordner wie den Installer). Am einfachsten geht es
+          dann mit dem Installer, der Docker prüft, das Image lädt, alles einrichtet und den Server
+          startet.
 
           - **Windows:** `Orca-Server-Setup-@VERSION@.exe` (braucht Docker Desktop; fehlt es, bietet das
-            Setup die Installation mit winget an). Das Setup ist **noch nicht signiert**: SmartScreen
+            Setup die Installation mit winget an; die Image-Datei wählt man im Setup aus, sie ist
+            vorausgefüllt, wenn sie neben dem Setup liegt). Das Setup ist **noch nicht signiert**: SmartScreen
             warnt, **Weitere Informationen** → **Trotzdem ausführen**.
-          - **Linux:** `sudo bash orca-server-install.sh` (richtet bei Bedarf Docker ein und legt den
+          - **Linux:** `sudo bash orca-server-install.sh --image-file <pfad>` (richtet bei Bedarf Docker ein und legt den
             Dienst `orca-server.service` an; Optionen mit `--help`).
 
-          Alternativ von Hand: `orca-server-@VERSION@.zip` (oder `.tar.gz`) entpacken, mit
-          `docker login ghcr.io -u <github-benutzer>` anmelden, dann `install` und `start` mit
-          `.\orca-server.ps1` (Windows) bzw. `./orca-server.sh`.
+          Alternativ von Hand: `orca-server-@VERSION@.zip` (oder `.tar.gz`) entpacken, dann
+          `install --image-file <pfad>` und `start` mit `.\orca-server.ps1` (Windows; dort
+          `-ImageFile`) bzw. `./orca-server.sh`. Die Desktop-App lädt die Image-Datei unter
+          **Lokaler Server**.
+
+          Für Host-Maschinen (`orca-host`, `orca-runner`) gibt es `orca-host-images-@VERSION@.tar.gz`:
+          `docker load -i orca-host-images-@VERSION@.tar.gz`, danach laufen `orca-host.ps1` bzw. der
+          Host mit diesen Image-Namen.
 
           Die Statusseite für den Instanz-Admin ist unter `<URL>/admin` erreichbar (lokal
-          `http://localhost/admin`). Aktualisieren: neuen Installer ausführen oder `update @VERSION@`.
+          `http://localhost/admin`). Aktualisieren: neuen Installer mit der neuen Image-Datei ausführen oder `update <pfad zur Image-Datei>`.
           Alle Befehle, Backup und der Host-Betrieb stehen in der `README.md` im Bundle.
           EOF
           } | sed "s/@VERSION@/$version/g" > "$notes"
@@ -172,7 +180,7 @@ jobs:
     needs: release
     permissions:
       contents: write # Bundle an das Release hängen
-      packages: write # Images nach GHCR pushen
+      packages: write # Images nach GHCR pushen (optional, die Installation braucht es nicht)
     uses: ./.github/workflows/_server.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
