@@ -1,0 +1,187 @@
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, HostListener, inject, signal } from "@angular/core";
+import { takeUntilDestroyed, toObservable, toSignal } from "@angular/core/rxjs-interop";
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import {
+  lucideCheck,
+  lucideChevronsUpDown,
+  lucideHash,
+  lucideHouse,
+  lucideLogOut,
+  lucideMenu,
+  lucideMonitor,
+  lucideMoon,
+  lucidePlus,
+  lucideServer,
+  lucideShieldCheck,
+  lucideSun,
+  lucideUsers,
+} from "@ng-icons/lucide";
+import type { Host } from "@orca/protocol";
+import { EMPTY, filter, map, switchMap, timer } from "rxjs";
+import { ApiClient } from "../api/api-client";
+import { AuthState } from "../auth/auth-state";
+import { Avatar } from "../ui/avatar";
+import { Dropdown } from "../ui/dropdown";
+import { THEME_LABELS, type ThemeMode, ThemeService } from "../ui/theme";
+import { CreateProjectDialog } from "../workspace/create-project-dialog";
+import { CreateWorkspaceDialog } from "../workspace/create-workspace-dialog";
+import { ROLE_LABELS } from "../workspace/role-labels";
+import { WorkspaceState, workspaceIdFromUrl } from "../workspace/workspace-state";
+import { hostStatusLabel } from "../host/host-labels";
+
+const HOST_REFRESH_MS = 15_000;
+const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
+
+/**
+ * Rahmen für alle angemeldeten Seiten: dunkle Seitenleiste (Workspace-Wechsler, Übersicht, Projekte, Hosts,
+ * Workspace, Benutzermenü) und Kopfzeile mit Theme-Schalter. Auf schmalen Bildschirmen ist die Seitenleiste ein
+ * Schubfach, das die Kopfzeile öffnet.
+ */
+@Component({
+  selector: "orca-app-shell",
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, Avatar, Dropdown, CreateProjectDialog, CreateWorkspaceDialog],
+  providers: [
+    provideIcons({
+      lucideCheck,
+      lucideChevronsUpDown,
+      lucideHash,
+      lucideHouse,
+      lucideLogOut,
+      lucideMenu,
+      lucideMonitor,
+      lucideMoon,
+      lucidePlus,
+      lucideServer,
+      lucideShieldCheck,
+      lucideSun,
+      lucideUsers,
+    }),
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  templateUrl: "./app-shell.html",
+  styleUrl: "./app-shell.css",
+})
+export class AppShell {
+  private readonly router = inject(Router);
+  private readonly api = inject(ApiClient);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly authState = inject(AuthState);
+  protected readonly workspaceState = inject(WorkspaceState);
+  protected readonly theme = inject(ThemeService);
+
+  protected readonly themeModes = THEME_MODES;
+  protected readonly themeLabels = THEME_LABELS;
+  protected readonly drawerOpen = signal(false);
+  protected readonly createProjectOpen = signal(false);
+  protected readonly createWorkspaceOpen = signal(false);
+
+  /** Workspace aus der URL; ausserhalb eines Workspaces (z. B. Server-Status) der zuletzt verwendete. */
+  private readonly urlWorkspaceId = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => workspaceIdFromUrl(event.urlAfterRedirects)),
+    ),
+    { initialValue: workspaceIdFromUrl(this.router.url) },
+  );
+
+  protected readonly workspace = computed(() => {
+    const list = this.workspaceState.workspaces();
+    const id = this.urlWorkspaceId();
+    return list.find((entry) => entry.id === id) ?? (id === undefined ? this.workspaceState.startWorkspace() : undefined);
+  });
+
+  protected readonly projects = computed(() => {
+    const context = this.workspaceState.context();
+    return context.kind === "loaded" ? context.projects : [];
+  });
+
+  protected readonly hosts = computed(() => {
+    const context = this.workspaceState.context();
+    return context.kind === "loaded" ? context.hosts : [];
+  });
+
+  protected readonly user = this.authState.user;
+  protected readonly roleLabel = computed(() => {
+    const role = this.workspace()?.role;
+    return role === undefined ? "" : ROLE_LABELS[role];
+  });
+  protected readonly themeIcon = computed(() => (this.theme.dark() ? "lucideSun" : "lucideMoon"));
+
+  constructor() {
+    effect(() => {
+      const id = this.workspace()?.id;
+      if (id !== undefined) {
+        this.workspaceState.loadContext(id);
+        if (this.urlWorkspaceId() === id) {
+          this.workspaceState.rememberWorkspace(id);
+        }
+      }
+    });
+
+    // Statuspunkte der Hosts aktuell halten.
+    toObservable(computed(() => this.workspace()?.id))
+      .pipe(
+        switchMap((id) => (id === undefined ? EMPTY : timer(HOST_REFRESH_MS, HOST_REFRESH_MS).pipe(map(() => id)))),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((id) => {
+        this.workspaceState.refreshHosts(id);
+      });
+
+    // Nach jeder Navigation schliesst sich das Schubfach.
+    this.router.events
+      .pipe(
+        filter((event) => event instanceof NavigationEnd),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe(() => {
+        this.drawerOpen.set(false);
+      });
+  }
+
+  @HostListener("document:keydown.escape")
+  protected closeDrawer(): void {
+    this.drawerOpen.set(false);
+  }
+
+  protected hostDot(host: Host): string {
+    if (host.status !== "online") {
+      return "";
+    }
+    return host.activeRunners >= host.maxRunners ? "status-dot--busy" : "status-dot--online";
+  }
+
+  protected hostTitle(host: Host): string {
+    return `${host.name}: ${hostStatusLabel(host)}`;
+  }
+
+  protected openCreateProject(): void {
+    this.drawerOpen.set(false);
+    this.createProjectOpen.set(true);
+  }
+
+  protected setTheme(mode: ThemeMode): void {
+    this.theme.set(mode);
+  }
+
+  protected logout(): void {
+    this.endSession(this.api.logout());
+  }
+
+  protected logoutAll(): void {
+    this.endSession(this.api.logoutAll());
+  }
+
+  private endSession(request: ReturnType<ApiClient["logout"]>): void {
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.authState.clear();
+        void this.router.navigateByUrl("/login");
+      },
+      error: () => {
+        // 401 behandelt der Interceptor; bei anderen Fehlern bleibt die Seite stehen.
+      },
+    });
+  }
+}

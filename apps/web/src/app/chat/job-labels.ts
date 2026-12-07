@@ -1,3 +1,4 @@
+import type { PillVariant } from "../ui/pill";
 import { type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
 
 export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
@@ -52,4 +53,55 @@ function changeNote(repository: JobRepository): string {
   }
   const commits = repository.commitCount === 1 ? "1 Commit" : `${String(repository.commitCount)} Commits`;
   return repository.pushed ? commits : `${commits}, nicht gepusht`;
+}
+
+/** Farbe der Statusanzeige eines Jobs. */
+export function jobStatusVariant(status: JobStatus): PillVariant {
+  switch (status) {
+    case "queued":
+    case "cancelled":
+      return "neutral";
+    case "assigned":
+    case "running":
+      return "warning";
+    case "waiting_for_input":
+      return "purple";
+    case "succeeded":
+      return "success";
+    case "failed":
+      return "danger";
+  }
+}
+
+/** Kurzer Titel eines Jobs: die erste Zeile des Auftrags ohne führende @mentions, höchstens 70 Zeichen. */
+export function jobTitle(job: Pick<Job, "instruction">): string {
+  const line = (job.instruction.split("\n")[0] ?? "").replace(/^(\s*@[a-zA-Z0-9-]+)+\s*/, "").trim();
+  const text = line === "" ? job.instruction.trim() : line;
+  return text.length > 70 ? `${text.slice(0, 69)}…` : text;
+}
+
+/** Laufzeit als «4 Min.» oder «1 Std. 5 Min.»; `undefined`, solange der Job nicht gestartet ist. */
+export function jobDuration(job: Pick<Job, "startedAt" | "finishedAt">, now: number): string | undefined {
+  if (job.startedAt === null) {
+    return undefined;
+  }
+  const end = job.finishedAt === null ? now : Date.parse(job.finishedAt);
+  const minutes = Math.max(0, Math.round((end - Date.parse(job.startedAt)) / 60_000));
+  if (minutes < 1) {
+    return "< 1 Min.";
+  }
+  if (minutes < 60) {
+    return `${String(minutes)} Min.`;
+  }
+  const rest = minutes % 60;
+  return rest === 0 ? `${String(Math.floor(minutes / 60))} Std.` : `${String(Math.floor(minutes / 60))} Std. ${String(rest)} Min.`;
+}
+
+/** Zeitpunkt für Listen: heute nur die Uhrzeit, sonst Datum und Uhrzeit. */
+export function jobStartedLabel(job: Pick<Job, "startedAt" | "createdAt">, now: number): string {
+  const date = new Date(job.startedAt ?? job.createdAt);
+  const sameDay = date.toDateString() === new Date(now).toDateString();
+  return sameDay
+    ? date.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" })
+    : date.toLocaleString("de-CH", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }

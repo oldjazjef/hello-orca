@@ -1,8 +1,9 @@
 import { provideHttpClient } from "@angular/common/http";
-import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import { HttpTestingController, type TestRequest, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
+import type { Job } from "@orca/protocol";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { ProjectPage } from "./project-page";
@@ -10,28 +11,67 @@ import { ProjectPage } from "./project-page";
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
 const PROJECT_ID = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
 const PROJECT_URL = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}`;
+const PAGE_URL = `/w/${WORKSPACE_ID}/p/${PROJECT_ID}`;
+const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
+const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const project = {
   id: PROJECT_ID,
   workspaceId: WORKSPACE_ID,
   name: "Spiel",
-  description: "",
+  description: "Browser-Spiel",
   createdAt: "2026-12-05T10:00:00.000Z",
   archivedAt: null,
   repositories: [],
 };
-const repository = {
-  id: "9a8b7c6d-1111-4222-8333-444455556666",
+const job: Job = {
+  id: JOB_ID,
   projectId: PROJECT_ID,
-  url: "https://github.com/firma/spiel.git",
-  defaultBranch: "main",
-  alias: "game-client",
-  createdAt: "2026-12-05T10:01:00.000Z",
+  number: 7,
+  agentId: null,
+  agentHandle: "coder",
+  agentName: "Coder",
+  teamId: null,
+  teamName: "Entwicklung",
+  instruction: "@coder Baue den Startbildschirm",
+  repositoryAliases: ["game-client"],
+  createdById: null,
+  createdByName: "Ada",
+  priority: 0,
+  status: "running",
+  runnerId: null,
+  hostName: "Mini",
+  runnerOwnerName: "Ada",
+  queueReason: null,
+  error: null,
+  threadRootMessageId: ROOT_ID,
+  branch: "orca/job-7",
+  retryOfJobId: null,
+  requestedByJobId: null,
+  coordinator: false,
+  createdAt: "2026-12-06T10:00:00.000Z",
+  startedAt: "2026-12-06T10:01:00.000Z",
+  finishedAt: null,
+};
+const rootMessage = {
+  id: ROOT_ID,
+  projectId: PROJECT_ID,
+  threadId: null,
+  kind: "human",
+  authorUserId: null,
+  authorName: "Ada",
+  authorAgentId: null,
+  body: "@coder Baue den Startbildschirm",
+  mentions: [],
+  jobId: JOB_ID,
+  planId: null,
+  attachments: [],
+  question: null,
+  createdAt: "2026-12-06T10:00:00.000Z",
 };
 
-describe("ProjectPage (Repository-Formular und Runner)", () => {
+describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
-  let page: ProjectPage;
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
@@ -44,204 +84,235 @@ describe("ProjectPage (Repository-Formular und Runner)", () => {
     });
     http = TestBed.inject(HttpTestingController);
     harness = await RouterTestingHarness.create();
-    page = await harness.navigateByUrl(`/w/${WORKSPACE_ID}/p/${PROJECT_ID}`, ProjectPage);
-    http.expectOne(PROJECT_URL).flush(project);
-    harness.detectChanges();
-    // Der Runner-Abschnitt lädt Hosts und Runner des Projekts.
-    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [] });
-    http.expectOne(`${PROJECT_URL}/runners`).flush({ runners: [] });
-    // Der Chat lädt Nachrichten, Jobs und @mention-Vorschläge; die Teams-Abschnitte Teams und Vorlagen.
-    http.expectOne(`${PROJECT_URL}/messages`).flush({ messages: [], nextCursor: null });
-    http.expectOne(`${PROJECT_URL}/jobs`).flush({ jobs: [] });
-    http.expectOne(`${PROJECT_URL}/mention-candidates`).flush({ candidates: [] });
-    http.expectOne(`${PROJECT_URL}/teams`).flush({ teams: [] });
-    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/team-templates`).flush({ templates: [] });
-    // Die Merge-Einstellungen lädt der Abschnitt und die Rolle des Benutzers im Workspace.
-    http.expectOne(`${PROJECT_URL}/merge-settings`).flush({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false });
-    // Der Koordinator-Abschnitt lädt seine Einstellungen; Merge- und Koordinator-Abschnitt lesen die Rolle.
-    http.expectOne(`${PROJECT_URL}/coordinator`).flush({ handle: "koordinator", planApprovalRequired: true, prompt: "" });
-    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}`)) {
-      request.flush({ id: WORKSPACE_ID, name: "Firma", role: "owner", members: [] });
-    }
-    harness.detectChanges();
   });
 
   afterEach(() => {
     http.verify();
   });
 
-  function query(selector: string): HTMLElement | null {
-    const element: unknown = harness.routeNativeElement;
-    return element instanceof HTMLElement ? element.querySelector<HTMLElement>(selector) : null;
-  }
-
-  it("zeigt den Runner-Abschnitt mit Hinweis, solange kein Host verfügbar ist", () => {
-    expect(query("orca-runner-section")?.textContent).toContain("noch kein Runner");
-    expect(query("[data-testid=no-host]")).not.toBeNull();
-  });
-
-  it("füllt den Default-Branch mit «main» vor und verlangt Alias und URL", () => {
-    expect(page.form.controls.defaultBranch.value).toBe("main");
-    page.form.markAllAsTouched();
-    expect(page.form.controls.alias.invalid).toBe(true);
-    expect(page.form.controls.url.invalid).toBe(true);
-    page.form.controls.alias.setValue("game-client");
-    page.form.controls.url.setValue("https://github.com/firma/spiel.git");
-    expect(page.form.valid).toBe(true);
-  });
-
-  it("prüft Aliasse wie der Server (Ordnername)", () => {
-    const { alias } = page.form.controls;
-    for (const bad of ["", "Game", "-client", "a b", "a/b", "a_b", "x".repeat(64)]) {
-      alias.setValue(bad);
-      expect(alias.invalid, bad).toBe(true);
-    }
-    for (const ok of ["a", "game-client", "0assets", "x".repeat(63)]) {
-      alias.setValue(ok);
-      expect(alias.valid, ok).toBe(true);
-    }
-  });
-
-  it("akzeptiert https-, ssh- und git@-URLs, lehnt andere und URLs mit Zugangsdaten ab", () => {
-    const { url } = page.form.controls;
-    for (const ok of ["https://github.com/a/b.git", "ssh://git@host.example/a/b.git", "git@github.com:a/b.git"]) {
-      url.setValue(ok);
-      expect(url.valid, ok).toBe(true);
-    }
-    for (const bad of ["", "http://github.com/a/b.git", "ftp://x/a", "github.com/a/b", "https://user:pw@github.com/a/b.git", "https://token@github.com/a/b.git"]) {
-      url.setValue(bad);
-      expect(url.invalid, bad).toBe(true);
-    }
-  });
-
-  it("zeigt die Fehlermeldung im Template, sobald das Feld berührt wurde", () => {
-    page.form.controls.url.setValue("http://x");
-    page.form.markAllAsTouched();
-    harness.detectChanges();
-    expect(query("form")?.textContent).toContain("https://- oder ssh-Adresse");
-  });
-
-  it("sendet bei ungültigen Eingaben nichts", () => {
-    page.add(WORKSPACE_ID, { ...project });
-    http.expectNone(`${PROJECT_URL}/repositories`);
-  });
-
-  it("fügt ein Repository mit normalisierten Werten hinzu und zeigt es in der Liste", () => {
-    page.form.setValue({ alias: " game-client ", url: " https://github.com/firma/spiel.git ", defaultBranch: "develop" });
-    page.add(WORKSPACE_ID, { ...project });
-    const request = http.expectOne(`${PROJECT_URL}/repositories`);
-    expect(request.request.method).toBe("POST");
-    expect(request.request.body).toEqual({ alias: "game-client", url: "https://github.com/firma/spiel.git", defaultBranch: "develop" });
-    request.flush({ ...repository, defaultBranch: "develop" });
-    harness.detectChanges();
-    expect(query("[data-testid=repo-list]")?.textContent).toContain("game-client");
-    expect(page.form.controls.defaultBranch.value).toBe("main");
-  });
-
-  it("zeigt bei doppeltem Alias (409) die Meldung des Servers", () => {
-    page.form.setValue({ alias: "game-client", url: "https://github.com/firma/spiel.git", defaultBranch: "main" });
-    page.add(WORKSPACE_ID, { ...project });
-    http.expectOne(`${PROJECT_URL}/repositories`).flush({ message: "Der Alias «game-client» wird in diesem Projekt schon verwendet." }, { status: 409, statusText: "Conflict" });
-    harness.detectChanges();
-    expect(query("[data-testid=repo-error]")?.textContent).toContain("schon verwendet");
-  });
-
-  it("entfernt ein Repository", () => {
-    page.form.setValue({ alias: "game-client", url: "https://github.com/firma/spiel.git", defaultBranch: "main" });
-    page.add(WORKSPACE_ID, { ...project });
-    http.expectOne(`${PROJECT_URL}/repositories`).flush(repository);
-    harness.detectChanges();
-    page.form.reset();
-    const removeButton = query("[data-testid=repo-list] button");
-    expect(removeButton).not.toBeNull();
-    removeButton?.click();
-    const request = http.expectOne(`${PROJECT_URL}/repositories/${repository.id}`);
-    expect(request.request.method).toBe("DELETE");
-    expect(request.request.body).toEqual({});
-    request.flush({ ok: true });
-    harness.detectChanges();
-    expect(query("[data-testid=repo-list]")).toBeNull();
-  });
-  describe("Reiter (URL-Parameter tab)", () => {
-    async function settle(): Promise<void> {
+  /** Beantwortet alle offenen Anfragen wie ein Server mit dem Projekt aus diesem Test. */
+  async function settle(options: { readonly jobs?: readonly Job[] } = {}): Promise<void> {
+    for (let round = 0; round < 6; round++) {
       await harness.fixture.whenStable();
       harness.detectChanges();
+      const pending = http.match(() => true);
+      if (pending.length === 0) {
+        return;
+      }
+      for (const request of pending) {
+        answer(request, options.jobs ?? []);
+      }
     }
+  }
 
-    function tab(id: string): HTMLElement | null {
-      return query(`[data-testid=tab-${id}]`);
+  function answer(request: TestRequest, jobs: readonly Job[]): void {
+    const url = request.request.urlWithParams;
+    if (url === PROJECT_URL) {
+      request.flush(project);
+    } else if (url === `${PROJECT_URL}/messages`) {
+      request.flush({ messages: jobs.length > 0 ? [rootMessage] : [], nextCursor: null });
+    } else if (url.startsWith(`${PROJECT_URL}/messages?threadId=`)) {
+      request.flush({ messages: [], nextCursor: null });
+    } else if (url === `${PROJECT_URL}/jobs`) {
+      request.flush({ jobs });
+    } else if (url === `${PROJECT_URL}/jobs/${JOB_ID}`) {
+      request.flush({ ...job, repositories: [], summaryLength: null, changeSet: null });
+    } else if (url.includes("/output")) {
+      request.flush({ entries: [], nextAfterSeq: null });
+    } else if (url === `${PROJECT_URL}/mention-candidates`) {
+      request.flush({ candidates: [] });
+    } else if (url === `${PROJECT_URL}/files`) {
+      request.flush({ files: [], usedBytes: 0, quotaBytes: 1024, fileMaxBytes: 1024 });
+    } else if (url === `${PROJECT_URL}/runners`) {
+      request.flush({ runners: [] });
+    } else if (url === `/api/workspaces/${WORKSPACE_ID}/hosts`) {
+      request.flush({ hosts: [] });
+    } else if (url === `${PROJECT_URL}/teams`) {
+      request.flush({ teams: [] });
+    } else if (url === `/api/workspaces/${WORKSPACE_ID}/team-templates`) {
+      request.flush({ templates: [] });
+    } else if (url === `${PROJECT_URL}/merge-settings`) {
+      request.flush({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false });
+    } else if (url === `${PROJECT_URL}/coordinator`) {
+      request.flush({ handle: "koordinator", planApprovalRequired: true, prompt: "" });
+    } else if (url === `/api/workspaces/${WORKSPACE_ID}`) {
+      request.flush({ id: WORKSPACE_ID, name: "Firma", role: "owner", members: [] });
+    } else {
+      throw new Error(`Unerwartete Anfrage: ${request.request.method} ${url}`);
     }
+  }
 
-    it("zeigt den Chat als Standardreiter und blendet die übrigen Tafeln aus", () => {
+  async function open(query = "", jobs: readonly Job[] = []): Promise<void> {
+    await harness.navigateByUrl(`${PAGE_URL}${query}`, ProjectPage);
+    await settle({ jobs });
+  }
+
+  function element(selector: string): HTMLElement | null {
+    const root: unknown = harness.routeNativeElement;
+    return root instanceof HTMLElement ? root.querySelector<HTMLElement>(selector) : null;
+  }
+
+  function tab(id: string): HTMLElement | null {
+    return element(`[data-testid=tab-${id}]`);
+  }
+
+  describe("Kopfleiste und Reiter", () => {
+    it("zeigt «# Name», die Beschreibung und die Reiter Chat, Jobs, Ablage und Einstellungen", async () => {
+      await open();
+      expect(element("[data-testid=project-name]")?.textContent).toContain("# Spiel");
+      expect(element("orca-project-header")?.textContent).toContain("Browser-Spiel");
+      const labels = Array.from(element("[role=tablist]")?.querySelectorAll("[role=tab]") ?? []).map((item) => item.textContent.trim());
+      expect(labels).toEqual(["Chat", "Jobs", "Ablage", "Einstellungen"]);
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
-      expect(query("#panel-chat")?.hidden).toBe(false);
-      expect(query("#panel-teams")?.hidden).toBe(true);
-      expect(query("#panel-runner")?.hidden).toBe(true);
-      expect(query("#panel-repositories")?.hidden).toBe(true);
-      expect(query("#panel-settings")?.hidden).toBe(true);
+      expect(element("#panel-chat")?.hidden).toBe(false);
+      expect(element("#panel-jobs")).toBeNull();
+      expect(element("#panel-settings")).toBeNull();
     });
 
-    it("bietet die Reiter Chat, Teams, Runner, Repositories, Ablage und Einstellungen als Tablist an", () => {
-      const list = query("[role=tablist]");
-      expect(list).not.toBeNull();
-      const labels = Array.from(list?.querySelectorAll("[role=tab]") ?? []).map((element) => element.textContent.trim());
-      expect(labels).toEqual(["Chat", "Teams", "Runner", "Repositories", "Ablage", "Einstellungen"]);
+    it("zeigt den Runner-Status mit Link zu den Runner-Einstellungen", async () => {
+      await open();
+      const status = element("[data-testid=runner-status]");
+      expect(status?.textContent).toContain("Kein Runner");
+      expect(status?.getAttribute("href")).toContain("tab=settings");
+      expect(status?.getAttribute("href")).toContain("section=runner");
     });
 
-    it("wechselt den Reiter per Klick über die URL, sodass Zurück und Neuladen ihn behalten", async () => {
-      tab("teams")?.click();
+    it("wechselt den Reiter per Klick über die URL", async () => {
+      await open();
+      tab("jobs")?.click();
       await settle();
-      expect(TestBed.inject(Router).url).toContain("tab=teams");
-      expect(tab("teams")?.getAttribute("aria-selected")).toBe("true");
-      expect(tab("chat")?.getAttribute("aria-selected")).toBe("false");
-      expect(query("#panel-teams")?.hidden).toBe(false);
-      expect(query("#panel-chat")?.hidden).toBe(true);
-    });
-
-    it("liest den Reiter aus der URL und fällt bei Unbekanntem auf den Chat zurück", async () => {
-      await harness.navigateByUrl(`/w/${WORKSPACE_ID}/p/${PROJECT_ID}?tab=repositories`);
-      await settle();
-      expect(tab("repositories")?.getAttribute("aria-selected")).toBe("true");
-      expect(query("#panel-repositories")?.hidden).toBe(false);
-
-      await harness.navigateByUrl(`/w/${WORKSPACE_ID}/p/${PROJECT_ID}?tab=gibt-es-nicht`);
-      await settle();
-      expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
+      expect(TestBed.inject(Router).url).toContain("tab=jobs");
+      expect(tab("jobs")?.getAttribute("aria-selected")).toBe("true");
+      expect(element("#panel-jobs")).not.toBeNull();
+      expect(element("#panel-chat")?.hidden).toBe(true);
     });
 
     it("bedient die Reiter mit Pfeiltasten, Pos1 und Ende", async () => {
+      await open();
       const press = (key: string): void => {
-        query("[role=tab][aria-selected=true]")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+        element("[role=tab][aria-selected=true]")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
       };
       press("ArrowRight");
       await settle();
-      expect(tab("teams")?.getAttribute("aria-selected")).toBe("true");
-      expect(document.activeElement).toBe(tab("teams"));
-
+      expect(tab("jobs")?.getAttribute("aria-selected")).toBe("true");
       press("End");
       await settle();
       expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
-
-      press("ArrowRight");
-      await settle();
-      expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
-
-      press("ArrowLeft");
-      await settle();
-      expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
-
       press("Home");
       await settle();
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
     });
 
-    it("blendet den Reiter Einstellungen für Mitglieder aus", async () => {
-      expect(tab("settings")).not.toBeNull();
+    it("zeigt die Einstellungen auch Mitgliedern, aber ohne Merge und Koordinator", async () => {
       TestBed.inject(WorkspaceState).add({ id: WORKSPACE_ID, name: "Firma", role: "member" });
+      await open("?tab=settings&section=coordinator");
+      expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
+      expect(element("[data-testid=settings-nav-teams]")).not.toBeNull();
+      expect(element("[data-testid=settings-nav-runner]")).not.toBeNull();
+      expect(element("[data-testid=settings-nav-merge]")).toBeNull();
+      expect(element("[data-testid=settings-nav-coordinator]")).toBeNull();
+      expect(element("[data-testid=settings-section-teams]")).not.toBeNull();
+    });
+  });
+
+  describe("alte Links (?tab=teams, runner, repositories, settings)", () => {
+    it.each([
+      ["teams", "teams"],
+      ["runner", "runner"],
+      ["repositories", "repositories"],
+      ["settings", "merge"],
+    ])("?tab=%s öffnet Einstellungen im Abschnitt %s", async (old, section) => {
+      await open(`?tab=${old}`);
+      expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
+      expect(element(`[data-testid=settings-nav-${section}]`)?.getAttribute("aria-current")).toBe("page");
+      expect(element(`[data-testid=settings-section-${section}]`)).not.toBeNull();
+    });
+
+    it("öffnet die Ablage mit ?tab=files", async () => {
+      await open("?tab=files");
+      expect(tab("files")?.getAttribute("aria-selected")).toBe("true");
+      expect(element("[data-testid=project-files]")).not.toBeNull();
+    });
+
+    it("fällt bei Unbekanntem auf den Chat zurück", async () => {
+      await open("?tab=gibt-es-nicht");
+      expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
+    });
+  });
+
+  describe("Unternavigation der Einstellungen", () => {
+    it("zeigt genau einen Abschnitt und wechselt ihn über die URL (section)", async () => {
+      await open("?tab=settings&section=teams");
+      expect(Array.from(element("nav[aria-label=Einstellungen]")?.querySelectorAll("a") ?? []).map((link) => link.textContent.trim())).toEqual([
+        "Teams & Agenten",
+        "Repositories",
+        "Runner",
+        "Merge",
+        "Koordinator",
+      ]);
+      expect(element("orca-project-teams")).not.toBeNull();
+      expect(element("orca-runner-section")).toBeNull();
+
+      element("[data-testid=settings-nav-runner]")?.click();
       await settle();
-      expect(tab("settings")).toBeNull();
-      expect(query("#panel-settings")).toBeNull();
-      expect(query("[role=tablist]")?.querySelectorAll("[role=tab]").length).toBe(5);
+      expect(TestBed.inject(Router).url).toContain("section=runner");
+      expect(element("orca-project-teams")).toBeNull();
+      expect(element("orca-runner-section")).not.toBeNull();
+      expect(element("[data-testid=settings-nav-runner]")?.getAttribute("aria-current")).toBe("page");
+      expect(element("[data-testid=settings-nav-teams]")?.getAttribute("aria-current")).toBeNull();
+    });
+
+    it("behält den Abschnitt beim Wechsel zwischen den Reitern", async () => {
+      await open("?tab=settings&section=repositories");
+      tab("chat")?.click();
+      await settle();
+      tab("settings")?.click();
+      await settle();
+      expect(element("[data-testid=settings-nav-repositories]")?.getAttribute("aria-current")).toBe("page");
+    });
+  });
+
+  describe("Seitenbereich für einen Auftrag", () => {
+    it("öffnet sich per Klick auf die Auftragskarte, schreibt ?job= in die URL und schliesst mit Escape", async () => {
+      await open("", [job]);
+      expect(element("[data-testid=thread-panel]")).toBeNull();
+      element("[data-testid=job-chip]")?.click();
+      await settle({ jobs: [job] });
+      const panel = element("[data-testid=thread-panel]");
+      expect(panel).not.toBeNull();
+      expect(panel?.getAttribute("role")).toBe("complementary");
+      expect(TestBed.inject(Router).url).toContain(`job=${JOB_ID}`);
+      expect(element("[data-testid=job-chip]")?.getAttribute("aria-current")).toBe("true");
+      expect(element("#thread-heading")?.textContent).toContain("#7");
+
+      panel?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await settle({ jobs: [job] });
+      expect(element("[data-testid=thread-panel]")).toBeNull();
+      expect(TestBed.inject(Router).url).not.toContain("job=");
+    });
+
+    it("öffnet sich beim Laden mit ?job= und schliesst über die Schaltfläche", async () => {
+      await open(`?job=${JOB_ID}`, [job]);
+      expect(element("[data-testid=thread-panel]")).not.toBeNull();
+      expect(element("[data-testid=job-status]")?.textContent).toContain("Läuft");
+      element("[data-testid=thread-close]")?.click();
+      await settle({ jobs: [job] });
+      expect(element("[data-testid=thread-panel]")).toBeNull();
+      expect(TestBed.inject(Router).url).not.toContain("job=");
+    });
+
+    it("öffnet sich aus der Jobliste", async () => {
+      await open("?tab=jobs", [job]);
+      expect(element("[data-testid=jobs-table]")?.textContent).toContain("Baue den Startbildschirm");
+      element("[data-testid=job-row-open]")?.click();
+      await settle({ jobs: [job] });
+      expect(element("[data-testid=thread-panel]")).not.toBeNull();
+      expect(TestBed.inject(Router).url).toContain(`job=${JOB_ID}`);
+    });
+
+    it("zeigt in der Jobliste einen leeren Zustand ohne Jobs", async () => {
+      await open("?tab=jobs");
+      expect(element("[data-testid=jobs-empty]")).not.toBeNull();
     });
   });
 });

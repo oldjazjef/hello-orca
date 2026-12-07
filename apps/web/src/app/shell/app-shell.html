@@ -1,0 +1,163 @@
+<a class="skip-link" href="#main">Zum Inhalt springen</a>
+<div class="shell">
+  <aside id="app-sidebar" class="sidebar" [class.sidebar--open]="drawerOpen()" aria-label="Seitenleiste">
+    <orca-dropdown label="Workspace wechseln" testId="workspace-switcher">
+      <ng-container trigger>
+        <img class="logo" src="favicon.svg" alt="" width="32" height="32" />
+        <span class="ws-text">
+          <span class="ws-name" data-testid="sidebar-workspace-name">{{ workspace()?.name ?? "Orca" }}</span>
+          <span class="ws-sub">Workspace</span>
+        </span>
+        <ng-icon name="lucideChevronsUpDown" size="16" aria-hidden="true" />
+      </ng-container>
+      @for (entry of workspaceState.workspaces(); track entry.id) {
+        <a class="menu-item" role="menuitem" [routerLink]="['/w', entry.id]" [attr.aria-current]="entry.id === workspace()?.id ? 'true' : null">
+          <orca-avatar [name]="entry.name" size="sm" />
+          <span class="grow">{{ entry.name }}</span>
+          @if (entry.id === workspace()?.id) {
+            <ng-icon name="lucideCheck" size="16" aria-hidden="true" />
+          }
+        </a>
+      }
+      <hr class="menu-sep" />
+      <button type="button" class="menu-item" role="menuitem" data-testid="new-workspace" (click)="createWorkspaceOpen.set(true)">
+        <ng-icon name="lucidePlus" size="16" aria-hidden="true" />
+        <span class="grow">Neuen Workspace erstellen</span>
+      </button>
+    </orca-dropdown>
+
+    <nav class="nav" aria-label="Hauptnavigation">
+      @if (workspace(); as current) {
+        <ul class="links">
+          <li>
+            <a class="link" [routerLink]="['/w', current.id]" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">
+              <ng-icon name="lucideHouse" size="18" aria-hidden="true" />Übersicht
+            </a>
+          </li>
+        </ul>
+
+        <div class="group-head">
+          <h2 class="group" id="nav-projects">Projekte</h2>
+          <button type="button" class="icon-btn" aria-label="Neues Projekt" data-testid="sidebar-new-project" (click)="openCreateProject()">
+            <ng-icon name="lucidePlus" size="16" aria-hidden="true" />
+          </button>
+        </div>
+        <ul class="links" aria-labelledby="nav-projects" data-testid="nav-projects">
+          @for (project of projects(); track project.id) {
+            <li>
+              <a class="link" [routerLink]="['/w', current.id, 'p', project.id]" routerLinkActive="active" ariaCurrentWhenActive="page">
+                <ng-icon name="lucideHash" size="18" aria-hidden="true" /><span class="grow truncate">{{ project.name }}</span>
+              </a>
+            </li>
+          } @empty {
+            <li class="empty">Noch keine Projekte</li>
+          }
+        </ul>
+
+        <div class="group-head">
+          <h2 class="group" id="nav-hosts"><a class="group-link" [routerLink]="['/w', current.id, 'hosts']" routerLinkActive="active" ariaCurrentWhenActive="page">Hosts</a></h2>
+        </div>
+        <ul class="links" aria-labelledby="nav-hosts" data-testid="nav-hosts">
+          @for (host of hosts(); track host.id) {
+            <li>
+              <a class="link" [routerLink]="['/w', current.id, 'hosts']" [attr.title]="hostTitle(host)">
+                <span class="status-dot" [class]="'status-dot ' + hostDot(host)" aria-hidden="true"></span>
+                <span class="grow truncate">{{ host.name }}</span>
+                <span class="count">{{ host.activeRunners }}/{{ host.maxRunners }}</span>
+                <span class="sr-only">{{ hostTitle(host) }}</span>
+              </a>
+            </li>
+          } @empty {
+            <li>
+              <a class="link" [routerLink]="['/w', current.id, 'hosts']" routerLinkActive="active" ariaCurrentWhenActive="page">
+                <ng-icon name="lucideServer" size="18" aria-hidden="true" />Host verbinden
+              </a>
+            </li>
+          }
+        </ul>
+
+        <div class="group-head"><h2 class="group" id="nav-workspace">Workspace</h2></div>
+        <ul class="links" aria-labelledby="nav-workspace">
+          <li>
+            <a class="link" [routerLink]="['/w', current.id, 'members']" routerLinkActive="active" ariaCurrentWhenActive="page">
+              <ng-icon name="lucideUsers" size="18" aria-hidden="true" />Mitglieder
+            </a>
+          </li>
+          @if (user()?.isInstanceAdmin === true) {
+            <li>
+              <a class="link" routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="admin-link">
+                <ng-icon name="lucideShieldCheck" size="18" aria-hidden="true" />Server-Status
+              </a>
+            </li>
+          }
+        </ul>
+      } @else if (user()?.isInstanceAdmin === true) {
+        <div class="group-head"><h2 class="group" id="nav-instance">Instanz</h2></div>
+        <ul class="links" aria-labelledby="nav-instance">
+          <li>
+            <a class="link" routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="admin-link">
+              <ng-icon name="lucideShieldCheck" size="18" aria-hidden="true" />Server-Status
+            </a>
+          </li>
+        </ul>
+      }
+    </nav>
+
+    @if (user(); as me) {
+      <div class="me">
+        <orca-dropdown label="Benutzermenü" direction="up" testId="user-menu">
+          <ng-container trigger>
+            <orca-avatar [name]="me.displayName" size="lg" />
+            <span class="ws-text">
+              <span class="ws-name" data-testid="user-name">{{ me.displayName }}</span>
+              <span class="ws-sub">{{ roleLabel() === "" ? me.email : roleLabel() }}</span>
+            </span>
+            <ng-icon name="lucideChevronsUpDown" size="16" aria-hidden="true" />
+          </ng-container>
+          <p class="menu-label">{{ me.email }}</p>
+          <p class="menu-label menu-label--strong">Erscheinungsbild</p>
+          @for (mode of themeModes; track mode) {
+            <button type="button" class="menu-item" role="menuitemradio" [attr.aria-checked]="theme.mode() === mode" [attr.data-testid]="'theme-' + mode" (click)="setTheme(mode)">
+              <ng-icon [name]="mode === 'light' ? 'lucideSun' : mode === 'dark' ? 'lucideMoon' : 'lucideMonitor'" size="16" aria-hidden="true" />
+              <span class="grow">{{ themeLabels[mode] }}</span>
+              @if (theme.mode() === mode) {
+                <ng-icon name="lucideCheck" size="16" aria-hidden="true" />
+              }
+            </button>
+          }
+          <hr class="menu-sep" />
+          <button type="button" class="menu-item" role="menuitem" data-testid="logout" (click)="logout()">
+            <ng-icon name="lucideLogOut" size="16" aria-hidden="true" /><span class="grow">Abmelden</span>
+          </button>
+          <button type="button" class="menu-item" role="menuitem" data-testid="logout-all" (click)="logoutAll()">
+            <ng-icon name="lucideLogOut" size="16" aria-hidden="true" /><span class="grow">Überall abmelden</span>
+          </button>
+        </orca-dropdown>
+      </div>
+    }
+  </aside>
+
+  @if (drawerOpen()) {
+    <div class="scrim" data-testid="drawer-scrim" (click)="drawerOpen.set(false)" aria-hidden="true"></div>
+  }
+
+  <div class="body">
+    <header class="header">
+      <button type="button" class="icon-btn burger" aria-controls="app-sidebar" [attr.aria-expanded]="drawerOpen()" aria-label="Navigation öffnen" data-testid="drawer-toggle" (click)="drawerOpen.set(!drawerOpen())">
+        <ng-icon name="lucideMenu" size="20" aria-hidden="true" />
+      </button>
+      <a class="brand" routerLink="/"><img src="favicon.svg" alt="" width="24" height="24" />Orca</a>
+      <button type="button" class="icon-btn tool" [attr.aria-label]="theme.dark() ? 'Helles Erscheinungsbild' : 'Dunkles Erscheinungsbild'" data-testid="theme-toggle" (click)="theme.toggle()">
+        <ng-icon [name]="themeIcon()" size="18" aria-hidden="true" />
+      </button>
+    </header>
+    <main id="main" class="main" tabindex="-1"><router-outlet /></main>
+  </div>
+</div>
+
+@if (createProjectOpen() && workspace(); as current) {
+  <orca-create-project-dialog [workspaceId]="current.id" (closed)="createProjectOpen.set(false)" />
+}
+@if (createWorkspaceOpen()) {
+  <orca-create-workspace-dialog (closed)="createWorkspaceOpen.set(false)" />
+}

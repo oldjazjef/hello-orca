@@ -33,7 +33,7 @@ type HealthState =
   `,
   styles: `
     .error {
-      color: #b00020;
+      color: var(--destructive);
     }
     dt {
       font-weight: 600;

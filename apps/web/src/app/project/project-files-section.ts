@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { filePathProblem, type ProjectFile, type ProjectFileListResponse } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { EmptyState } from "../ui/empty-state";
 
 /** Grösse lesbar, z. B. «1.2 MB». */
 export function formatBytes(bytes: number): string {
@@ -31,20 +32,35 @@ export function formatTime(iso: string): string {
 @Component({
   selector: "orca-project-files",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [EmptyState],
   template: `
-    <section aria-labelledby="files-heading" data-testid="project-files">
-      <h2 id="files-heading">Ablage</h2>
-      <p class="hint">
-        Gemeinsame Dateien des Projekts: Agents legen hier Entwürfe, Bilder und Zwischenergebnisse ab und lesen die Dateien der
-        anderen. Du kannst ebenfalls Dateien hochladen.
-      </p>
+    <section class="section" aria-labelledby="files-heading" data-testid="project-files">
+      <div class="section-head">
+        <div>
+          <h2 id="files-heading">Ablage</h2>
+          <p class="hint">
+            Gemeinsame Dateien des Projekts: Agents legen hier Entwürfe, Bilder und Zwischenergebnisse ab und lesen die Dateien
+            der anderen. Sie können ebenfalls Dateien hochladen.
+          </p>
+        </div>
+        @if (list(); as current) {
+          <div class="usage" data-testid="files-usage">
+            <span class="hint">{{ formatBytes(current.usedBytes) }} von {{ formatBytes(current.quotaBytes) }} belegt</span>
+            <div class="meter" aria-hidden="true"><span [style.inline-size.%]="usagePercent(current)"></span></div>
+          </div>
+        }
+      </div>
 
-      <form class="upload" (submit)="$event.preventDefault(); upload(fileInput, folderInput)" data-testid="files-upload-form">
-        <label for="files-folder">Ordner (optional)</label>
-        <input #folderInput id="files-folder" autocomplete="off" placeholder="z. B. entwuerfe" data-testid="files-folder-input" />
-        <label for="files-input">Datei</label>
-        <input #fileInput id="files-input" type="file" multiple data-testid="files-input" />
-        <button type="submit" [disabled]="busy()" data-testid="files-upload">Hochladen</button>
+      <form class="upload card" (submit)="$event.preventDefault(); upload(fileInput, folderInput)" data-testid="files-upload-form">
+        <label>
+          Ordner (optional)
+          <input #folderInput id="files-folder" autocomplete="off" placeholder="z. B. entwuerfe" data-testid="files-folder-input" />
+        </label>
+        <label>
+          Dateien
+          <input #fileInput id="files-input" type="file" multiple data-testid="files-input" />
+        </label>
+        <button type="submit" class="btn btn-primary" [disabled]="busy()" data-testid="files-upload">Hochladen</button>
       </form>
 
       @if (error(); as message) {
@@ -52,57 +68,94 @@ export function formatTime(iso: string): string {
       }
 
       @if (list(); as current) {
-        <p class="hint" data-testid="files-usage">{{ formatBytes(current.usedBytes) }} von {{ formatBytes(current.quotaBytes) }} belegt.</p>
         @if (current.files.length === 0) {
-          <p data-testid="files-empty">Die Ablage ist noch leer.</p>
+          <orca-empty-state
+            heading="Die Ablage ist noch leer"
+            description="Agents legen Dateien mit dem Werkzeug write_file ab. Sie können oben auch selbst Dateien hochladen."
+            data-testid="files-empty"
+          />
         } @else {
-          <table class="table" data-testid="files-list">
-            <thead>
-              <tr><th>Datei</th><th>Grösse</th><th>Zuletzt von</th><th>Geändert</th><th></th></tr>
-            </thead>
-            <tbody>
-              @for (file of current.files; track file.id) {
-                <tr data-testid="files-row">
-                  <td><a [href]="contentUrl(file)" target="_blank" rel="noopener">{{ file.path }}</a></td>
-                  <td>{{ formatBytes(file.sizeBytes) }}</td>
-                  <td>{{ authorOf(file) }}</td>
-                  <td>{{ formatTime(file.updatedAt) }}</td>
-                  <td class="actions">
-                    <a [href]="contentUrl(file) + '?download=1'" download>Herunterladen</a>
-                    <button type="button" class="link" (click)="remove(file)" [disabled]="busy()" [attr.aria-label]="'Löschen: ' + file.path">Löschen</button>
-                  </td>
+          <div class="table-wrap">
+            <table data-testid="files-list">
+              <caption class="sr-only">Dateien der Ablage</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Datei</th>
+                  <th scope="col">Grösse</th>
+                  <th scope="col">Zuletzt von</th>
+                  <th scope="col">Geändert</th>
+                  <th scope="col"><span class="sr-only">Aktionen</span></th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (file of current.files; track file.id) {
+                  <tr data-testid="files-row">
+                    <td class="path">
+                      @if (folderOf(file.path); as folder) {
+                        <span class="folder">{{ folder }}/</span>
+                      }
+                      <a [href]="contentUrl(file)" target="_blank" rel="noopener">{{ nameOf(file.path) }}</a>
+                    </td>
+                    <td class="num">{{ formatBytes(file.sizeBytes) }}</td>
+                    <td>{{ authorOf(file) }}</td>
+                    <td class="num">{{ formatTime(file.updatedAt) }}</td>
+                    <td class="actions">
+                      <a class="btn btn-sm" [href]="contentUrl(file) + '?download=1'" download>Herunterladen</a>
+                      <button type="button" class="btn btn-sm btn-ghost danger" (click)="remove(file)" [disabled]="busy()" [attr.aria-label]="'Löschen: ' + file.path">
+                        Löschen
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         }
       } @else if (error() === undefined) {
-        <p role="status">Ablage wird geladen …</p>
+        <p class="hint" role="status">Ablage wird geladen …</p>
       }
     </section>
   `,
   styles: `
-    .hint {
-      color: #57606a;
+    :host {
+      display: block;
+    }
+    .usage {
+      display: grid;
+      gap: calc(var(--spacing) * 1);
+      min-inline-size: 12rem;
     }
     .upload {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
-      align-items: center;
-      margin: 0.75rem 0;
+      gap: calc(var(--spacing) * 4);
+      align-items: flex-end;
+      padding: calc(var(--spacing) * 4);
+    }
+    .upload label {
+      display: grid;
+      gap: calc(var(--spacing) * 1);
+    }
+    .path {
+      font-weight: 600;
+      word-break: break-all;
+    }
+    .folder {
+      color: var(--muted-foreground);
+      font-weight: 400;
+    }
+    .num {
+      color: var(--muted-foreground);
+      white-space: nowrap;
     }
     .actions {
       display: flex;
-      gap: 0.75rem;
+      gap: calc(var(--spacing) * 2);
+      justify-content: flex-end;
       white-space: nowrap;
     }
-    .link {
-      background: none;
-      border: 0;
-      padding: 0;
-      color: #cf222e;
-      cursor: pointer;
+    .danger {
+      color: var(--destructive);
     }
   `,
 })
@@ -125,6 +178,19 @@ export class ProjectFilesSection implements OnInit {
 
   protected contentUrl(file: ProjectFile): string {
     return `${this.api.filesPath(this.workspaceId(), this.projectId())}/${file.id}/content`;
+  }
+
+  protected folderOf(path: string): string {
+    const slash = path.lastIndexOf("/");
+    return slash === -1 ? "" : path.slice(0, slash);
+  }
+
+  protected nameOf(path: string): string {
+    return path.slice(path.lastIndexOf("/") + 1);
+  }
+
+  protected usagePercent(list: ProjectFileListResponse): number {
+    return list.quotaBytes === 0 ? 0 : Math.min(100, Math.max(list.usedBytes > 0 ? 1 : 0, (list.usedBytes / list.quotaBytes) * 100));
   }
 
   protected authorOf(file: ProjectFile): string {

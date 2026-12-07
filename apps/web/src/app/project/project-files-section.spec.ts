@@ -63,7 +63,7 @@ describe("ProjectFilesSection (Ablage)", () => {
     expect(rows[0]?.textContent).toContain("entwuerfe/logo.png");
     expect(rows[0]?.textContent).toContain("Agent art-director (#7)");
     expect(rows[0]?.textContent).toContain("2.0 KB");
-    expect(rows[0]?.querySelector("a")?.getAttribute("href")).toBe(`${FILES_URL}/${FILE_ID}/content`);
+    expect(rows[0]?.querySelector(".path a")?.getAttribute("href")).toBe(`${FILES_URL}/${FILE_ID}/content`);
   });
 
   it("lädt in einen Ordner hoch und lädt die Liste neu", () => {

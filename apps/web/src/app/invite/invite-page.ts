@@ -9,6 +9,8 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
 import { visibleError, zodValidator } from "../auth/zod-validator";
+import { AuthCard } from "../ui/auth-card";
+import { FormField } from "../ui/form-field";
 import { WorkspaceState } from "../workspace/workspace-state";
 
 /** Zustände der Einladungsseite: laden, Link ungültig (unbekannt bzw. nicht mehr gültig), bereit zum Beitritt. */
@@ -28,66 +30,66 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
 /** Öffentliche Seite `/invite/:token` (FR-SRV-07): Workspace anzeigen, dann beitreten oder ein Konto anlegen. */
 @Component({
   selector: "orca-invite-page",
-  imports: [ReactiveFormsModule, RouterLink],
+  imports: [ReactiveFormsModule, RouterLink, AuthCard, FormField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p role="status">Einladung wird geprüft …</p>
+        <orca-auth-card heading="Einladung">
+          <p role="status">Einladung wird geprüft …</p>
+        </orca-auth-card>
       }
       @case ("unknown") {
-        <h1>Einladung nicht gefunden</h1>
-        <p role="alert" data-testid="invite-state">Dieser Einladungslink ist ungültig. Bitte lassen Sie sich einen neuen Link senden.</p>
+        <orca-auth-card heading="Einladung nicht gefunden">
+          <p role="alert" data-testid="invite-state">Dieser Einladungslink ist ungültig. Bitte lassen Sie sich einen neuen Link senden.</p>
+        </orca-auth-card>
       }
       @case ("gone") {
-        <h1>Einladung nicht mehr gültig</h1>
-        <p role="alert" data-testid="invite-state">{{ current.message }} Bitte lassen Sie sich einen neuen Link senden.</p>
+        <orca-auth-card heading="Einladung nicht mehr gültig">
+          <p role="alert" data-testid="invite-state">{{ current.message }} Bitte lassen Sie sich einen neuen Link senden.</p>
+        </orca-auth-card>
       }
       @case ("error") {
-        <h1>Einladung</h1>
-        <p role="alert" class="error" data-testid="invite-state">Die Einladung konnte nicht geladen werden. Bitte später erneut versuchen.</p>
+        <orca-auth-card heading="Einladung">
+          <p role="alert" class="error" data-testid="invite-state">Die Einladung konnte nicht geladen werden. Bitte später erneut versuchen.</p>
+        </orca-auth-card>
       }
       @case ("ready") {
-        <h1>Einladung zu «{{ current.preview.workspaceName }}»</h1>
-        <p>Sie wurden auf der Instanz «{{ current.preview.instanceName }}» in den Workspace «{{ current.preview.workspaceName }}» eingeladen.</p>
-        @if (current.preview.requiresRegistration) {
-          <form class="form" [formGroup]="form" (ngSubmit)="register()" novalidate data-testid="register-form">
-            <label for="displayName">Ihr Name</label>
-            <input id="displayName" autocomplete="name" formControlName="displayName" />
-            @if (error(form.controls.displayName); as message) {
-              <p class="field-error" role="alert">{{ message }}</p>
-            }
-            <label for="email">E-Mail</label>
-            <input id="email" type="email" autocomplete="username" formControlName="email" />
-            @if (error(form.controls.email); as message) {
-              <p class="field-error" role="alert">{{ message }}</p>
-            }
-            <label for="password">Passwort</label>
-            <input id="password" type="password" autocomplete="new-password" formControlName="password" />
-            @if (error(form.controls.password); as message) {
-              <p class="field-error" role="alert">{{ message }}</p>
-            }
-            <label for="passwordRepeat">Passwort wiederholen</label>
-            <input id="passwordRepeat" type="password" autocomplete="new-password" formControlName="passwordRepeat" />
-            @if (error(form); as message) {
-              <p class="field-error" role="alert">{{ message }}</p>
-            }
+        <orca-auth-card
+          [heading]="'Einladung zu «' + current.preview.workspaceName + '»'"
+          [description]="'Sie wurden auf der Instanz «' + current.preview.instanceName + '» in den Workspace «' + current.preview.workspaceName + '» eingeladen.'"
+        >
+          @if (current.preview.requiresRegistration) {
+            <form class="form" [formGroup]="form" (ngSubmit)="register()" novalidate data-testid="register-form">
+              <orca-form-field label="Ihr Name" inputId="displayName" [error]="error(form.controls.displayName)">
+                <input id="displayName" autocomplete="name" formControlName="displayName" />
+              </orca-form-field>
+              <orca-form-field label="E-Mail" inputId="email" [error]="error(form.controls.email)">
+                <input id="email" type="email" autocomplete="username" formControlName="email" />
+              </orca-form-field>
+              <orca-form-field label="Passwort" inputId="password" [error]="error(form.controls.password)">
+                <input id="password" type="password" autocomplete="new-password" formControlName="password" />
+              </orca-form-field>
+              <orca-form-field label="Passwort wiederholen" inputId="passwordRepeat" [error]="error(form)">
+                <input id="passwordRepeat" type="password" autocomplete="new-password" formControlName="passwordRepeat" />
+              </orca-form-field>
+              @if (submitError(); as message) {
+                <p class="field-error" role="alert" data-testid="invite-error">{{ message }}</p>
+              }
+              <button type="submit" class="btn btn-primary" [disabled]="submitting()">Konto erstellen und beitreten</button>
+            </form>
+            <p class="muted">
+              Sie haben schon ein Konto?
+              <a routerLink="/login" [queryParams]="{ returnUrl: returnUrl() }">Anmelden</a>
+            </p>
+          } @else {
             @if (submitError(); as message) {
               <p class="field-error" role="alert" data-testid="invite-error">{{ message }}</p>
             }
-            <button type="submit" [disabled]="submitting()">Konto erstellen und beitreten</button>
-          </form>
-          <p>
-            Sie haben schon ein Konto?
-            <a routerLink="/login" [queryParams]="{ returnUrl: returnUrl() }">Anmelden</a>
-          </p>
-        } @else {
-          @if (submitError(); as message) {
-            <p class="field-error" role="alert" data-testid="invite-error">{{ message }}</p>
+            <button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="join()">Beitreten</button>
           }
-          <button type="button" [disabled]="submitting()" (click)="join()">Beitreten</button>
-        }
+        </orca-auth-card>
       }
     }
   `,
