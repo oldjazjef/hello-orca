@@ -1,11 +1,19 @@
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
-  type AgentOutcome,
-  type AgentToolResult,
+  type AgentSocketOutcome,
+  type AgentSocketResult,
   AskHumanInput,
   type ChatMessage,
+  ListFilesInput,
   PostMessageInput,
+  type ProjectFile,
+  ReadFileToolInput,
+  WriteFileToolInput,
   ProposePlanInput,
   ReadMessagesInput,
   RequestJobInput,
@@ -16,12 +24,26 @@ import type { AgentCaller } from "./socket-client.js";
 export const RUNNER_MCP_NAME = "orca";
 export const RUNNER_MCP_VERSION = "0.1.0";
 
+/** Ordner unter /tmp, in den `read_file` ohne Zielangabe schreibt. */
+export const DEFAULT_READ_DIR = join(tmpdir(), "orca-ablage");
+
+export interface RunnerMcpOptions {
+  /** Bereitstellungsordner der Ablage im Container (`ORCA_MCP_FILES_DIR`); ohne Angabe ist die Ablage nicht verfügbar. */
+  readonly filesDir?: string | undefined;
+  /** Basis für relative Pfade (Arbeitsverzeichnis des Agents). */
+  readonly cwd?: string;
+}
+
 /**
  * Der MCP-Server des Runners (FR-MCP-01): stellt Claude die Orca-Werkzeuge bereit. Er hält keine Zugangsdaten und keinen
  * Zustand; jeder Aufruf wird über `caller` an den Host weitergereicht. Die Eingabeschemas sind dieselben Zod-Schemas wie im
  * Protokoll, damit Host, Server und dieser MCP-Server dieselbe Form haben.
+ *
+ * Für die Ablage kopiert der MCP-Server Dateien zwischen dem Container und dem Bereitstellungsordner (`filesDir`, ein
+ * Mount des Hosts); der Host überträgt sie per HTTP. Die Bytes gehen nie durch den Socket.
  */
-export function createRunnerMcpServer(caller: AgentCaller): McpServer {
+export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOptions = {}): McpServer {
+  const cwd = options.cwd ?? process.cwd();
   const server = new McpServer({ name: RUNNER_MCP_NAME, version: RUNNER_MCP_VERSION });
 
   server.registerTool(
@@ -90,11 +112,104 @@ export function createRunnerMcpServer(caller: AgentCaller): McpServer {
     },
   );
 
+  server.registerTool(
+    "list_files",
+    {
+      title: "Ablage anzeigen",
+      description:
+        "Listet die Dateien der Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts (z. B. Entwürfe, Bilder, Notizen, Ergebnisse für andere Teams). Mit prefix nur einen Ordner, z. B. \"entwuerfe/\".",
+      inputSchema: ListFilesInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "list_files", input })),
+  );
+
+  server.registerTool(
+    "read_file",
+    {
+      title: "Datei aus der Ablage holen",
+      description: `Holt eine Datei der Ablage des Projekts in den Container. path ist der Pfad in der Ablage; target optional der Zielpfad im Container (ohne Angabe unter ${DEFAULT_READ_DIR}/<path>). Danach kannst du die Datei mit deinen normalen Werkzeugen lesen.`,
+      inputSchema: ReadFileToolInput.shape,
+    },
+    async (input) => readFile(caller, options.filesDir, cwd, input),
+  );
+
+  server.registerTool(
+    "write_file",
+    {
+      title: "Datei in der Ablage ablegen",
+      description:
+        "Legt eine Datei aus dem Container in der Ablage des Projekts ab, damit andere Agents und Menschen sie sehen. source ist die Datei im Container (absolut oder relativ zum Arbeitsverzeichnis), path der Pfad in der Ablage (z. B. \"entwuerfe/logo-v2.png\"); eine bestehende Datei mit diesem Pfad wird ersetzt. Ordner entstehen automatisch.",
+      inputSchema: WriteFileToolInput.shape,
+    },
+    async (input) => toToolResult(await writeFile(caller, options.filesDir, cwd, input)),
+  );
+
   return server;
 }
 
+const FILES_UNAVAILABLE = "Die Ablage ist in diesem Runner nicht verfügbar. Der Runner muss mit einer aktuellen Version von orca-host neu gestartet werden.";
+
+async function writeFile(caller: AgentCaller, filesDir: string | undefined, cwd: string, input: WriteFileToolInput): Promise<AgentSocketOutcome> {
+  const parsed = WriteFileToolInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") };
+  }
+  if (filesDir === undefined) {
+    return { ok: false, error: FILES_UNAVAILABLE };
+  }
+  const source = isAbsolute(parsed.data.source) ? parsed.data.source : resolve(cwd, parsed.data.source);
+  try {
+    if (!(await stat(source)).isFile()) {
+      return { ok: false, error: `«${source}» ist keine Datei.` };
+    }
+  } catch {
+    return { ok: false, error: `Die Datei «${source}» gibt es nicht.` };
+  }
+  const staged = randomUUID();
+  const stagedPath = join(filesDir, staged);
+  try {
+    await copyFile(source, stagedPath);
+  } catch (error: unknown) {
+    return { ok: false, error: `Die Datei konnte nicht bereitgelegt werden: ${errorText(error)}` };
+  }
+  const outcome = await caller.call({ tool: "write_file", input: { path: parsed.data.path, staged } });
+  // Der Host entfernt die Datei nach dem Upload; bei einem Abbruch räumt der MCP-Server auf.
+  await rm(stagedPath, { force: true });
+  return outcome;
+}
+
+async function readFile(caller: AgentCaller, filesDir: string | undefined, cwd: string, input: ReadFileToolInput): Promise<CallToolResult> {
+  const parsed = ReadFileToolInput.safeParse(input);
+  if (!parsed.success) {
+    return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+  }
+  if (filesDir === undefined) {
+    return toToolResult({ ok: false, error: FILES_UNAVAILABLE });
+  }
+  const outcome = await caller.call({ tool: "read_file", input: { path: parsed.data.path } });
+  if (!outcome.ok || outcome.result.tool !== "read_file") {
+    return toToolResult(outcome);
+  }
+  const stagedPath = join(filesDir, outcome.result.staged);
+  const requested = parsed.data.target;
+  const target = requested === undefined ? join(DEFAULT_READ_DIR, ...parsed.data.path.split("/")) : isAbsolute(requested) ? requested : resolve(cwd, requested);
+  try {
+    await mkdir(dirname(target), { recursive: true });
+    await copyFile(stagedPath, target);
+  } catch (error: unknown) {
+    return toToolResult({ ok: false, error: `Die Datei konnte nicht nach «${target}» geschrieben werden: ${errorText(error)}` });
+  } finally {
+    await rm(stagedPath, { force: true });
+  }
+  return { content: [{ type: "text", text: `Datei «${outcome.result.file.path}» (${describeFile(outcome.result.file)}) liegt jetzt in ${target}.` }] };
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /** Übersetzt ein Ergebnis des Hosts in eine Antwort des Werkzeugs; Fehler kommen als `isError` mit der deutschen Meldung. */
-export function toToolResult(outcome: AgentOutcome): CallToolResult {
+export function toToolResult(outcome: AgentSocketOutcome): CallToolResult {
   if (!outcome.ok) {
     return { isError: true, content: [{ type: "text", text: outcome.error }] };
   }
@@ -102,7 +217,7 @@ export function toToolResult(outcome: AgentOutcome): CallToolResult {
 }
 
 /** Lesbarer Text zum Ergebnis eines Werkzeugs; `read_messages` liefert JSON, damit Claude die Felder genau sieht. */
-export function describeResult(result: AgentToolResult): string {
+export function describeResult(result: AgentSocketResult): string {
   switch (result.tool) {
     case "post_message":
       return `Nachricht gespeichert (ID ${result.messageId}).`;
@@ -116,7 +231,23 @@ export function describeResult(result: AgentToolResult): string {
       return result.status === "proposed"
         ? `Plan gespeichert (ID ${result.planId}). Er wartet auf die Freigabe durch einen Menschen im Chat.`
         : `Plan gespeichert (ID ${result.planId}) und gestartet.`;
+    case "list_files":
+      return result.files.length === 0
+        ? "Die Ablage ist leer (oder enthält unter diesem Präfix nichts)."
+        : JSON.stringify(result.files.map((file) => ({ path: file.path, size: file.sizeBytes, type: file.mimeType, by: authorOf(file), updatedAt: file.updatedAt })), null, 2);
+    case "read_file":
+      return `Datei «${result.file.path}» bereitgelegt (${describeFile(result.file)}).`;
+    case "write_file":
+      return `Datei «${result.file.path}» in der Ablage gespeichert (${describeFile(result.file)}).`;
   }
+}
+
+function authorOf(file: ProjectFile): string {
+  return file.updatedBy.kind === "agent" ? `${file.updatedBy.name} (Job #${String(file.updatedBy.jobNumber)})` : file.updatedBy.name;
+}
+
+function describeFile(file: ProjectFile): string {
+  return `${String(file.sizeBytes)} Byte, ${file.mimeType}, zuletzt von ${authorOf(file)}`;
 }
 
 /** Die Felder einer Nachricht, die Claude braucht; ohne Verweise auf interne Strukturen. */

@@ -8,3 +8,6 @@ coverage
 
 # Desktop-App: lokale Packaging-Ausgabe
 apps/desktop/release
+
+# Server: lokale Dateien (Ablage)
+apps/server/data

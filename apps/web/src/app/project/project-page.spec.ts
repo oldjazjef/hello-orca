@@ -181,11 +181,11 @@ describe("ProjectPage (Repository-Formular und Runner)", () => {
       expect(query("#panel-settings")?.hidden).toBe(true);
     });
 
-    it("bietet die Reiter Chat, Teams, Runner, Repositories und Einstellungen als Tablist an", () => {
+    it("bietet die Reiter Chat, Teams, Runner, Repositories, Ablage und Einstellungen als Tablist an", () => {
       const list = query("[role=tablist]");
       expect(list).not.toBeNull();
       const labels = Array.from(list?.querySelectorAll("[role=tab]") ?? []).map((element) => element.textContent.trim());
-      expect(labels).toEqual(["Chat", "Teams", "Runner", "Repositories", "Einstellungen"]);
+      expect(labels).toEqual(["Chat", "Teams", "Runner", "Repositories", "Ablage", "Einstellungen"]);
     });
 
     it("wechselt den Reiter per Klick über die URL, sodass Zurück und Neuladen ihn behalten", async () => {
@@ -241,7 +241,7 @@ describe("ProjectPage (Repository-Formular und Runner)", () => {
       await settle();
       expect(tab("settings")).toBeNull();
       expect(query("#panel-settings")).toBeNull();
-      expect(query("[role=tablist]")?.querySelectorAll("[role=tab]").length).toBe(4);
+      expect(query("[role=tablist]")?.querySelectorAll("[role=tab]").length).toBe(5);
     });
   });
 });

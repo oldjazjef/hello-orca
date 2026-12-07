@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { HostCapability } from "@orca/protocol";
 import { z } from "zod";
 import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabilityOption } from "./capabilities.js";
+import { FileBridge } from "./file-bridge.js";
 import { AgentRelay } from "./agent-relay.js";
 import { type ConnectionState, FatalHostError, HostClient, type StatusUpdate } from "./client.js";
 import { ConfigStore, DEFAULT_RUNNER_IMAGE, type InstanceConfig, stateFileName } from "./config.js";
@@ -134,7 +135,9 @@ export async function runCommand(context: CommandContext, options: { readonly se
   const logger = timestampedLogger(context.io.out);
   const stateFile = join(context.store.dir, stateFileName(instance.serverUrl));
   // Werkzeugkanal der Jobs (FR-MCP-01): je Runner ein Ordner mit den Job-Sockets, in den Container gemountet.
-  const agents = new AgentRelay({ runsDir: join(context.store.dir, "run"), logger });
+  // Ablage (Scratchpad) des Projekts: die Werkzeuge der Jobs laufen per HTTP mit dem Host-Token gegen den Server.
+  const files = new FileBridge({ serverUrl: instance.serverUrl, hostId: instance.hostId, hostToken: instance.hostToken });
+  const agents = new AgentRelay({ runsDir: join(context.store.dir, "run"), logger, files });
   let latest: StatusUpdate = { state: "connecting", detail: undefined, at: new Date() };
 
   const writeState = (): void => {
@@ -152,7 +155,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
   const manager = new RunnerManager({
     docker: context.docker,
     image: instance.runnerImage,
-    mounts: (runnerId) => [...loginMounts(), agents.mountFor(runnerId)],
+    mounts: (runnerId) => [...loginMounts(), ...agents.mountsFor(runnerId)],
     user: typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined,
     securityOpts: instance.runnerSecurityOpts,
     logger,

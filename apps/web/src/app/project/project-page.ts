@@ -12,6 +12,7 @@ import { RunnerSection } from "../host/runner-section";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { CoordinatorSettingsSection } from "./coordinator-settings-section";
 import { MergeSettingsSection } from "./merge-settings-section";
+import { ProjectFilesSection } from "./project-files-section";
 import { type ProjectTabItem, ProjectTabs } from "./project-tabs";
 import { ProjectTeamsSection } from "../teams/project-teams-section";
 
@@ -26,6 +27,7 @@ const PROJECT_TABS: readonly ProjectTabItem[] = [
   { id: "teams", label: "Teams" },
   { id: "runner", label: "Runner" },
   { id: "repositories", label: "Repositories" },
+  { id: "files", label: "Ablage" },
   { id: "settings", label: "Einstellungen" },
 ];
 
@@ -54,6 +56,7 @@ function isTabId(value: string | null): value is string {
     MergeSettingsSection,
     CoordinatorSettingsSection,
     ProjectTabs,
+    ProjectFilesSection,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -85,6 +88,12 @@ function isTabId(value: string | null): value is string {
 
         <section id="panel-runner" role="tabpanel" aria-labelledby="tab-runner" [hidden]="activeTab() !== 'runner'">
           <orca-runner-section [workspaceId]="current.workspaceId" [projectId]="current.project.id" />
+        </section>
+
+        <section id="panel-files" role="tabpanel" aria-labelledby="tab-files" [hidden]="activeTab() !== 'files'">
+          @if (activeTab() === "files") {
+            <orca-project-files [workspaceId]="current.workspaceId" [projectId]="current.project.id" />
+          }
         </section>
 
         <section id="panel-repositories" role="tabpanel" aria-labelledby="tab-repositories" [hidden]="activeTab() !== 'repositories'">

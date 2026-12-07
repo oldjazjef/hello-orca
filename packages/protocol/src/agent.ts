@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ChatMessage, MESSAGE_MAX_LENGTH } from "./chat.js";
+import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
 import { ProposePlanInput, ProposePlanResult, RequestJobInput, RequestJobResult } from "./plan-tools.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
@@ -10,7 +11,7 @@ import { HANDLE_PATTERN } from "./workspaces.js";
 
 /**
  * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan` ist dem Koordinator vorbehalten (FR-KOOR-03); andere
- * Agents bekommen dafür einen Fehler. `report_artifact` folgt später (FR-MCP-06).
+ * Agents bekommen dafür einen Fehler. Die Werkzeuge der Ablage stehen in `files.ts` (`FileToolName`).
  */
 export const AgentToolName = z.enum(["post_message", "ask_human", "read_messages", "request_job", "propose_plan"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
@@ -95,12 +96,29 @@ export const AgentOutcome = z.discriminatedUnion("ok", [
 ]);
 export type AgentOutcome = z.infer<typeof AgentOutcome>;
 
+/**
+ * Ein Aufruf über den Job-Socket: die Werkzeuge des Servers (`AgentToolCall`) und die der Ablage (`FileToolCall`), die der
+ * Host selbst per HTTP ausführt.
+ */
+export const AgentSocketCall = z.discriminatedUnion("tool", [...AgentToolCall.options, ...FileToolCall.options]);
+export type AgentSocketCall = z.infer<typeof AgentSocketCall>;
+
+export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult]);
+export type AgentSocketResult = z.infer<typeof AgentSocketResult>;
+
+/** Antwort über den Job-Socket; eine `AgentOutcome` des Servers ist immer auch eine gültige `AgentSocketOutcome`. */
+export const AgentSocketOutcome = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), result: AgentSocketResult }),
+  z.object({ ok: z.literal(false), error: z.string().min(1).max(2000) }),
+]);
+export type AgentSocketOutcome = z.infer<typeof AgentSocketOutcome>;
+
 /** Anfrage über den Unix-Socket (MCP-Server → Host), eine JSON-Zeile. */
-export const AgentSocketRequest = z.object({ requestId: z.uuid(), call: AgentToolCall });
+export const AgentSocketRequest = z.object({ requestId: z.uuid(), call: AgentSocketCall });
 export type AgentSocketRequest = z.infer<typeof AgentSocketRequest>;
 
 /** Antwort über den Unix-Socket (Host → MCP-Server), eine JSON-Zeile. */
-export const AgentSocketResponse = z.object({ requestId: z.uuid(), outcome: AgentOutcome });
+export const AgentSocketResponse = z.object({ requestId: z.uuid(), outcome: AgentSocketOutcome });
 export type AgentSocketResponse = z.infer<typeof AgentSocketResponse>;
 
 /**

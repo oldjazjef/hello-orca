@@ -7,8 +7,10 @@ describe("parseConfig", () => {
   it("übernimmt Defaults, wenn nur DATABASE_URL gesetzt ist", () => {
     const config = parseConfig(validEnv);
     expect(config.webDistDir).toMatch(/apps[\\/]web[\\/]dist[\\/]web[\\/]browser$/);
-    expect({ ...config, webDistDir: undefined }).toEqual({
+    expect(config.dataDir).toMatch(/apps[\\/]server[\\/]data$/);
+    expect({ ...config, webDistDir: undefined, dataDir: undefined }).toEqual({
       webDistDir: undefined,
+      dataDir: undefined,
       nodeEnv: "development",
       port: 3000,
       databaseUrl: validEnv.DATABASE_URL,
@@ -25,6 +27,7 @@ describe("parseConfig", () => {
       jobLimits: { timeoutMs: 3_600_000, maxTurns: 100 },
       jobWatchdogGraceMs: 60_000,
       jobWatchdogIntervalMs: 5_000,
+      files: { fileMaxBytes: 25 * 1024 * 1024, projectMaxBytes: 2 * 1024 * 1024 * 1024 },
     });
   });
 

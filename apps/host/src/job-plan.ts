@@ -1,5 +1,6 @@
-import { type AgentPermissions, type AssignJobMessage, AgentToolName, type RepositorySpec } from "@orca/protocol";
+import { type AgentPermissions, type AssignJobMessage, AgentToolName, FileToolName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
+import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
 // Reine Funktionen für die Schritte eines Jobs: Pfade, Argumentlisten (ohne Shell), Prompt, Commit-Texte und Links.
 // Nichts hier führt etwas aus; das macht `DockerJobExecutor`.
@@ -14,7 +15,7 @@ export const ORCA_MCP_SERVER = "orca";
 /** Ort des Runner-MCP-Servers im Runner-Image (siehe `images/runner/Dockerfile`). */
 export const ORCA_MCP_ENTRY = "/opt/orca/runner-mcp/dist/index.js";
 /** Werkzeuge des Runner-MCP, die Claude ohne Rückfrage nutzen darf (FR-MCP-02/03/05). */
-export const ORCA_TOOLS = AgentToolName.options;
+export const ORCA_TOOLS = [...AgentToolName.options, ...FileToolName.options] as const;
 /**
  * Obergrenze für einen Werkzeugaufruf, bevor Claude ihn abbricht. Eine Frage an einen Menschen kann lange offen sein;
  * deshalb eine Stunde. Das Zeitlimit des Jobs gilt weiter (es zählt auch während einer Frage).
@@ -131,12 +132,13 @@ export function claudeAllowedTools(permissions: AgentPermissions): string[] {
 
 /**
  * Inhalt der MCP-Konfiguration für `claude --mcp-config`: startet den Runner-MCP-Server und übergibt ihm den Socket des
- * Jobs. Der Server bekommt keine Zugangsdaten; er spricht nur mit dem Host über den Socket.
+ * Jobs und den Bereitstellungsordner der Ablage. Der Server bekommt keine Zugangsdaten; er spricht nur mit dem Host über
+ * den Socket.
  */
 export function mcpConfigText(socketPath: string): string {
   const config = {
     mcpServers: {
-      [ORCA_MCP_SERVER]: { command: "node", args: [ORCA_MCP_ENTRY], env: { ORCA_MCP_SOCKET: socketPath } },
+      [ORCA_MCP_SERVER]: { command: "node", args: [ORCA_MCP_ENTRY], env: { ORCA_MCP_SOCKET: socketPath, ORCA_MCP_FILES_DIR: CONTAINER_FILES_DIR } },
     },
   };
   return `${JSON.stringify(config, null, 2)}\n`;
@@ -163,6 +165,7 @@ export function orcaNote(job: AssignJobMessage): string {
   }
   lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
   lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
+  lines.push(`- Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts, unabhängig vom Repository (z. B. Entwürfe, Bilder, Notizen, Zwischenergebnisse für andere Teams). ${mcpToolName("write_file")} legt eine Datei aus dem Container unter einem Pfad ab (ersetzt eine bestehende), ${mcpToolName("list_files")} zeigt den Inhalt, ${mcpToolName("read_file")} holt eine Datei in den Container. Lege dort nur ab, was andere sehen sollen; Code gehört ins Repository.`);
   if (job.permissions.mode === "read_only") {
     lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
   } else {

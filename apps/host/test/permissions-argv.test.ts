@@ -7,7 +7,7 @@ import { assignment } from "./fakes-job.js";
 
 const MCP_CONFIG = "/orca/jobs/abc/mcp.json";
 const SOCKET = "/orca/jobs/abc/agent.sock";
-const ORCA_TOOLS = ["mcp__orca__post_message", "mcp__orca__ask_human", "mcp__orca__read_messages", "mcp__orca__request_job", "mcp__orca__propose_plan"];
+const ORCA_TOOLS = ["mcp__orca__post_message", "mcp__orca__ask_human", "mcp__orca__read_messages", "mcp__orca__request_job", "mcp__orca__propose_plan", "mcp__orca__list_files", "mcp__orca__read_file", "mcp__orca__write_file"];
 
 function job(permissions: AgentPermissions, overrides: Partial<AssignJobMessage> = {}): AssignJobMessage {
   return assignment({ permissions, ...overrides });
@@ -111,14 +111,14 @@ describe("Codex: Flags je Berechtigungsmodus", () => {
       "-c",
       `mcp_servers.orca.args=["${ORCA_MCP_ENTRY}"]`,
       "-c",
-      `mcp_servers.orca.env={ORCA_MCP_SOCKET="${SOCKET}"}`,
+      `mcp_servers.orca.env={ORCA_MCP_SOCKET="${SOCKET}",ORCA_MCP_FILES_DIR="/orca/files"}`,
       "-c",
       "mcp_servers.orca.tool_timeout_sec=3600",
       "-c",
       'mcp_servers.orca.default_tools_approval_mode="approve"',
     ]);
     const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
-    expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock"}');
+    expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock",ORCA_MCP_FILES_DIR="/orca/files"}');
   });
 });
 

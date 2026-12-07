@@ -38,7 +38,10 @@ import {
   type PostMessageRequestInput,
   Project,
   ProjectDetail,
+  ProjectFile,
+  ProjectFileListResponse,
   ProjectListResponse,
+  UPLOAD_HEADER,
   ProjectTeam,
   ProjectTeamListResponse,
   Repository,
@@ -187,6 +190,33 @@ export class ApiClient {
   removeRepository(workspaceId: string, projectId: string, repositoryId: string): Observable<OkResponse> {
     return this.http
       .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/repositories/${repositoryId}`, { body: {} })
+      .pipe(map((body) => OkResponse.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Ablage des Projekts
+
+  /** Pfad der Ablage eines Projekts (auch für Download-Links). */
+  filesPath(workspaceId: string, projectId: string): string {
+    return `/api/workspaces/${workspaceId}/projects/${projectId}/files`;
+  }
+
+  listFiles(workspaceId: string, projectId: string): Observable<ProjectFileListResponse> {
+    return this.http.get<unknown>(this.filesPath(workspaceId, projectId)).pipe(map((body) => ProjectFileListResponse.parse(body)));
+  }
+
+  /** Lädt eine Datei hoch (Bytes als Body); ein bestehender Pfad wird ersetzt. */
+  uploadFile(workspaceId: string, projectId: string, path: string, content: Blob): Observable<ProjectFile> {
+    return this.http
+      .put<unknown>(`${this.filesPath(workspaceId, projectId)}/content`, content, {
+        params: { path },
+        headers: { "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
+      })
+      .pipe(map((body) => ProjectFile.parse(body)));
+  }
+
+  removeFile(workspaceId: string, projectId: string, fileId: string): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`${this.filesPath(workspaceId, projectId)}/${fileId}`, { body: {} })
       .pipe(map((body) => OkResponse.parse(body)));
   }
 

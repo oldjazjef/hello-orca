@@ -5,11 +5,16 @@ import { join } from "node:path";
 import {
   type AgentRequestMessage,
   type AgentResponseMessage,
+  type AgentSocketOutcome,
   type AgentSocketResponse,
   AgentSocketRequest,
+  type AgentToolCall,
+  type FileToolCall,
+  FileToolName,
   parseWireMessage,
 } from "@orca/protocol";
 import type { BindMount } from "./docker.js";
+import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 import { mcpConfigText } from "./job-plan.js";
 import type { AgentChannel, AgentPaths } from "./job-executor.js";
 import type { Logger } from "./runner-manager.js";
@@ -31,6 +36,8 @@ interface JobSocket {
   readonly hostDir: string;
   readonly containerConfig: string;
   readonly containerSocket: string;
+  /** Bereitstellungsordner der Ablage auf dem Host (je Runner). */
+  readonly stagingDir: string;
   readonly server: Server;
   readonly connections: Set<Socket>;
 }
@@ -43,10 +50,23 @@ interface PendingRequest {
   connection: Socket | undefined;
 }
 
+/** Führt die Werkzeuge der Ablage aus (`FileBridge`); Tests setzen eine Fälschung ein. */
+export interface FileToolHandler {
+  handle(jobId: string, stagingDir: string, call: FileToolCall): Promise<AgentSocketOutcome>;
+}
+
 export interface AgentRelayOptions {
   /** Host-Ordner, in dem je Runner ein Unterordner mit den Job-Ordnern liegt (`<Konfiguration>/run`). */
   readonly runsDir: string;
   readonly logger: Logger;
+  /** Werkzeuge der Ablage; ohne Angabe antworten sie mit einem Fehler. */
+  readonly files?: FileToolHandler;
+}
+
+const FILE_TOOLS: ReadonlySet<string> = new Set(FileToolName.options);
+
+function isFileToolCall(call: AgentToolCall | FileToolCall): call is FileToolCall {
+  return FILE_TOOLS.has(call.tool);
 }
 
 /**
@@ -70,11 +90,24 @@ export class AgentRelay implements AgentChannel {
     this.send = send;
   }
 
-  /** Bind-Mount des Ordners eines Runners (legt den Ordner an, bevor der Container startet). */
-  mountFor(runnerId: string): BindMount {
+  /**
+   * Bind-Mounts eines Runners (legt die Ordner an, bevor der Container startet): die Job-Ordner und der
+   * Bereitstellungsordner der Ablage. Letzterer liegt neben dem Runner-Ordner, damit der Container ihn nicht durch einen
+   * Symlink ersetzen kann (ein Mount-Punkt lässt sich nicht umbenennen).
+   */
+  mountsFor(runnerId: string): BindMount[] {
     const hostPath = join(this.options.runsDir, runnerId);
     mkdirSync(hostPath, { recursive: true, mode: 0o700 });
-    return { hostPath, containerPath: CONTAINER_JOBS_DIR, readOnly: false };
+    const stagingDir = this.stagingDirOf(runnerId);
+    mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
+    return [
+      { hostPath, containerPath: CONTAINER_JOBS_DIR, readOnly: false },
+      { hostPath: stagingDir, containerPath: CONTAINER_FILES_DIR, readOnly: false },
+    ];
+  }
+
+  private stagingDirOf(runnerId: string): string {
+    return join(this.options.runsDir, `${runnerId}.files`);
   }
 
   /**
@@ -98,7 +131,16 @@ export class AgentRelay implements AgentChannel {
     const containerConfig = `${CONTAINER_JOBS_DIR}/${token}/${MCP_CONFIG_NAME}`;
     writeFileSync(join(hostDir, MCP_CONFIG_NAME), mcpConfigText(containerSocket), { mode: 0o600 });
 
-    const job: JobSocket = { jobId, runnerId, hostDir, containerConfig, containerSocket, server: createServer(), connections: new Set() };
+    const job: JobSocket = {
+      jobId,
+      runnerId,
+      hostDir,
+      containerConfig,
+      containerSocket,
+      stagingDir: this.stagingDirOf(runnerId),
+      server: createServer(),
+      connections: new Set(),
+    };
     job.server.on("connection", (connection) => {
       this.accept(job, connection);
     });
@@ -203,15 +245,33 @@ export class AgentRelay implements AgentChannel {
       connection.destroy();
       return;
     }
+    const call = request.call;
+    if (isFileToolCall(call)) {
+      // Werkzeuge der Ablage führt der Host selbst aus (HTTP); sie gehen nicht über den WebSocket.
+      void this.runFileTool(job, connection, request.requestId, call);
+      return;
+    }
     const existing = this.pending.get(request.requestId);
     if (existing !== undefined) {
       // Wiederholung desselben Aufrufs: die Antwort geht an die neue Verbindung, der Server wird nicht erneut gefragt.
       existing.connection = connection;
       return;
     }
-    const message: AgentRequestMessage = { type: "agentRequest", jobId: job.jobId, requestId: request.requestId, call: request.call };
+    const message: AgentRequestMessage = { type: "agentRequest", jobId: job.jobId, requestId: request.requestId, call };
     this.pending.set(request.requestId, { jobId: job.jobId, message, connection });
     this.send?.(message);
+  }
+
+  private async runFileTool(job: JobSocket, connection: Socket, requestId: string, call: FileToolCall): Promise<void> {
+    const outcome: AgentSocketOutcome =
+      this.options.files === undefined
+        ? { ok: false, error: "Die Ablage ist auf diesem Host nicht verfügbar." }
+        : await this.options.files.handle(job.jobId, job.stagingDir, call);
+    if (connection.destroyed) {
+      return;
+    }
+    const line: AgentSocketResponse = { requestId, outcome };
+    connection.write(`${JSON.stringify(line)}\n`);
   }
 }
 

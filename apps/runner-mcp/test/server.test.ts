@@ -1,9 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { AgentOutcome, AgentToolCall, ChatMessage } from "@orca/protocol";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AgentSocketCall, AgentSocketOutcome, ChatMessage, ProjectFile } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
-import { createRunnerMcpServer, describeResult } from "../src/server.js";
+import { createRunnerMcpServer, describeResult, type RunnerMcpOptions } from "../src/server.js";
 import type { AgentCaller } from "../src/socket-client.js";
 
 const MESSAGE_ID = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
@@ -11,18 +14,21 @@ const PROJECT = "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 
 /** Fälschung des Hosts: zeichnet die Aufrufe auf und antwortet mit `outcome`. */
 class RecordingCaller implements AgentCaller {
-  readonly calls: AgentToolCall[] = [];
-  outcome: AgentOutcome = { ok: true, result: { tool: "post_message", messageId: MESSAGE_ID } };
+  readonly calls: AgentSocketCall[] = [];
+  outcome: AgentSocketOutcome = { ok: true, result: { tool: "post_message", messageId: MESSAGE_ID } };
+  /** Wird vor der Antwort aufgerufen (z. B. um wie der Host eine Datei bereitzulegen). */
+  onCall: ((call: AgentSocketCall) => void) | undefined;
 
-  call(call: AgentToolCall): Promise<AgentOutcome> {
+  call(call: AgentSocketCall): Promise<AgentSocketOutcome> {
     this.calls.push(call);
+    this.onCall?.(call);
     return Promise.resolve(this.outcome);
   }
 }
 
-async function connectClient(caller: AgentCaller): Promise<{ client: Client; close: () => Promise<void> }> {
+async function connectClient(caller: AgentCaller, options: RunnerMcpOptions = {}): Promise<{ client: Client; close: () => Promise<void> }> {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const server = createRunnerMcpServer(caller);
+  const server = createRunnerMcpServer(caller, options);
   await server.connect(serverTransport);
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(clientTransport);
@@ -47,7 +53,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
   it("stellt die Orca-Werkzeuge mit Eingabeschemas bereit (inkl. request_job und propose_plan)", async () => {
     const { client, close } = await connectClient(new RecordingCaller());
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "ask_human", "read_messages", "request_job", "propose_plan"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "ask_human", "read_messages", "request_job", "propose_plan", "list_files", "read_file", "write_file"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
     expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention"]);
@@ -203,5 +209,100 @@ describe("Runner-MCP: request_job und propose_plan (FR-MCP-04, FR-KOOR-03)", () 
   it("beschreibt die Ergebnisse der beiden Werkzeuge", () => {
     expect(describeResult({ tool: "propose_plan", planId: MESSAGE_ID, status: "executing" })).toContain("gestartet");
     expect(describeResult({ tool: "request_job", jobId: MESSAGE_ID, jobNumber: 3 })).toBe(`Auftrag #3 angelegt (ID ${MESSAGE_ID}).`);
+  });
+
+  describe("Ablage", () => {
+    const STAGED = "5f0c3a1e-2b4d-4e6f-8a9b-0c1d2e3f4a5b";
+    const file = (path: string): ProjectFile => ({
+      id: MESSAGE_ID,
+      projectId: PROJECT,
+      path,
+      mimeType: "text/markdown; charset=utf-8",
+      sizeBytes: 7,
+      sha256: "0".repeat(64),
+      updatedBy: { kind: "agent", jobId: null, jobNumber: 4, name: "Agent art-director" },
+      createdAt: "2026-12-07T10:00:00.000Z",
+      updatedAt: "2026-12-07T10:00:00.000Z",
+    });
+
+    function dirs(): { filesDir: string; work: string; cleanup: () => void } {
+      const root = mkdtempSync(join(tmpdir(), "orca-mcp-"));
+      return {
+        filesDir: mkdtempSync(join(root, "files-")),
+        work: mkdtempSync(join(root, "work-")),
+        cleanup: () => {
+          rmSync(root, { recursive: true, force: true });
+        },
+      };
+    }
+
+    it("write_file legt die Datei bereit, ruft den Host mit dem Namen auf und räumt danach auf", async () => {
+      const { filesDir, work, cleanup } = dirs();
+      writeFileSync(join(work, "notiz.md"), "# Hallo");
+      const caller = new RecordingCaller();
+      let stagedContent = "";
+      caller.onCall = (call) => {
+        if (call.tool === "write_file") {
+          stagedContent = readFileSync(join(filesDir, call.input.staged), "utf8");
+        }
+      };
+      caller.outcome = { ok: true, result: { tool: "write_file", file: file("notizen/notiz.md") } };
+      const { client, close } = await connectClient(caller, { filesDir, cwd: work });
+      const result = await client.callTool({ name: "write_file", arguments: { path: "notizen/notiz.md", source: "notiz.md" } });
+      expect(textOf(result)).toBe("Datei «notizen/notiz.md» in der Ablage gespeichert (7 Byte, text/markdown; charset=utf-8, zuletzt von Agent art-director (Job #4)).");
+      expect(caller.calls).toHaveLength(1);
+      const [call] = caller.calls;
+      expect(call?.tool === "write_file" ? call.input.path : undefined).toBe("notizen/notiz.md");
+      expect(call?.tool === "write_file" ? call.input.staged : undefined).toMatch(/^[0-9a-f-]{36}$/);
+      expect(stagedContent).toBe("# Hallo");
+      expect(readdirSync(filesDir)).toEqual([]);
+      await close();
+      cleanup();
+    });
+
+    it("write_file meldet eine fehlende Quelle und einen ungültigen Pfad ohne den Host zu fragen", async () => {
+      const { filesDir, work, cleanup } = dirs();
+      const caller = new RecordingCaller();
+      const { client, close } = await connectClient(caller, { filesDir, cwd: work });
+      const missing = await client.callTool({ name: "write_file", arguments: { path: "a.txt", source: "fehlt.txt" } });
+      expect(missing.isError).toBe(true);
+      expect(textOf(missing)).toBe(`Die Datei «${join(work, "fehlt.txt")}» gibt es nicht.`);
+      const invalid = await client.callTool({ name: "write_file", arguments: { path: "../a.txt", source: "fehlt.txt" } });
+      expect(invalid.isError).toBe(true);
+      expect(caller.calls).toEqual([]);
+      await close();
+      cleanup();
+    });
+
+    it("read_file kopiert die bereitgelegte Datei ans Ziel", async () => {
+      const { filesDir, work, cleanup } = dirs();
+      const caller = new RecordingCaller();
+      caller.onCall = () => {
+        writeFileSync(join(filesDir, STAGED), "# Hallo");
+      };
+      caller.outcome = { ok: true, result: { tool: "read_file", file: file("notizen/notiz.md"), staged: STAGED } };
+      const { client, close } = await connectClient(caller, { filesDir, cwd: work });
+      const result = await client.callTool({ name: "read_file", arguments: { path: "notizen/notiz.md", target: "kopie/notiz.md" } });
+      expect(textOf(result)).toContain(`liegt jetzt in ${join(work, "kopie/notiz.md")}.`);
+      expect(readFileSync(join(work, "kopie/notiz.md"), "utf8")).toBe("# Hallo");
+      expect(readdirSync(filesDir)).toEqual([]);
+      await close();
+      cleanup();
+    });
+
+    it("meldet eine fehlende Ablage, wenn der Runner keinen Bereitstellungsordner hat", async () => {
+      const caller = new RecordingCaller();
+      const { client, close } = await connectClient(caller);
+      const result = await client.callTool({ name: "read_file", arguments: { path: "a.txt" } });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toMatch(/^Die Ablage ist in diesem Runner nicht verfügbar/);
+      await close();
+    });
+
+    it("beschreibt eine Liste als JSON", () => {
+      const text = describeResult({ tool: "list_files", files: [file("a.md")] });
+      expect(JSON.parse(text)).toEqual([{ path: "a.md", size: 7, type: "text/markdown; charset=utf-8", by: "Agent art-director (Job #4)", updatedAt: "2026-12-07T10:00:00.000Z" }]);
+      expect(describeResult({ tool: "list_files", files: [] })).toMatch(/^Die Ablage ist leer/);
+    });
   });
 });
