@@ -18,6 +18,7 @@ const MESSAGE = {
   mentions: [],
   jobId: null,
   planId: null,
+  attachments: [],
   createdAt: "2026-12-06T10:00:00.000Z",
 };
 

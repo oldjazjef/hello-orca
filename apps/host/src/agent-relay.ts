@@ -21,8 +21,8 @@ export const AGENT_SOCKET_NAME = "agent.sock";
 export const MCP_CONFIG_NAME = "mcp.json";
 /** Unix-Socket-Pfade sind auf Linux bis 108 Byte lang (macOS 104); mit Reserve. */
 const MAX_SOCKET_PATH = 100;
-/** Grösste Zeile, die ein Werkzeugaufruf über den Socket schicken darf (ein Aufruf ist klein). */
-const MAX_LINE_BYTES = 256 * 1024;
+/** Grösste Zeile, die ein Werkzeugaufruf über den Socket schicken darf: Platz für ein Bild von 4 MB als Base64 plus JSON. */
+const MAX_LINE_BYTES = 6 * 1024 * 1024;
 
 /** Ein Job mit seinem Socket auf dem Host. */
 interface JobSocket {

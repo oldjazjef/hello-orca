@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChatMessage, MESSAGE_MAX_LENGTH } from "./chat.js";
+import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH } from "./chat.js";
 import { ProposePlanInput, ProposePlanResult, RequestJobInput, RequestJobResult } from "./plan-tools.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
@@ -12,7 +12,7 @@ import { HANDLE_PATTERN } from "./workspaces.js";
  * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan` ist dem Koordinator vorbehalten (FR-KOOR-03); andere
  * Agents bekommen dafür einen Fehler. `report_artifact` folgt später (FR-MCP-06).
  */
-export const AgentToolName = z.enum(["post_message", "ask_human", "read_messages", "request_job", "propose_plan"]);
+export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
 
 /** Höchstzahl Nachrichten je `read_messages`-Aufruf. */
@@ -29,6 +29,36 @@ export const PostMessageInput = z.object({
     .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
 });
 export type PostMessageInput = z.infer<typeof PostMessageInput>;
+
+/** Länge des Base64-Texts, die für `IMAGE_MAX_BYTES` Rohbytes höchstens nötig ist. */
+const IMAGE_BASE64_MAX_LENGTH = Math.ceil(IMAGE_MAX_BYTES / 3) * 4;
+
+/**
+ * Eingabe von `post_image` zwischen MCP-Server und Host/Server: das Bild als Base64 (FR-MCP-02). Den Typ bestimmt der
+ * MCP-Server an den Magic Bytes, der Server prüft ihn nochmals.
+ */
+export const PostImageInput = z.object({
+  data: z
+    .string()
+    .min(1, { error: "Das Bild ist leer." })
+    .max(IMAGE_BASE64_MAX_LENGTH, { error: `Das Bild ist grösser als ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.` })
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, { error: "Das Bild ist nicht gültig kodiert." }),
+  mimeType: ImageMimeType,
+  fileName: z.string().min(1).max(200),
+  caption: z
+    .string()
+    .trim()
+    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
+    .optional(),
+});
+export type PostImageInput = z.infer<typeof PostImageInput>;
+
+/** Eingabe des MCP-Werkzeugs `post_image`, wie Claude es sieht: ein Dateipfad statt der Bytes. */
+export const PostImageToolInput = z.object({
+  path: z.string().min(1, { error: "Der Pfad ist leer." }).max(4096),
+  caption: PostImageInput.shape.caption,
+});
+export type PostImageToolInput = z.infer<typeof PostImageToolInput>;
 
 /** Eingabe von `ask_human`: eine Frage an einen Menschen, optional mit @mention (FR-MCP-03). */
 export const AskHumanInput = z.object({
@@ -55,6 +85,7 @@ export type ReadMessagesInput = z.infer<typeof ReadMessagesInput>;
 /** Ein Werkzeugaufruf mit seiner Eingabe; die Eingabe ist je Werkzeug typisiert. */
 export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("post_message"), input: PostMessageInput }),
+  z.object({ tool: z.literal("post_image"), input: PostImageInput }),
   z.object({ tool: z.literal("ask_human"), input: AskHumanInput }),
   z.object({ tool: z.literal("read_messages"), input: ReadMessagesInput }),
   z.object({ tool: z.literal("request_job"), input: RequestJobInput }),
@@ -65,6 +96,10 @@ export type AgentToolCall = z.infer<typeof AgentToolCall>;
 /** Ergebnis von `post_message`: die gespeicherte Nachricht. */
 export const PostMessageResult = z.object({ tool: z.literal("post_message"), messageId: z.uuid() });
 export type PostMessageResult = z.infer<typeof PostMessageResult>;
+
+/** Ergebnis von `post_image`: die gespeicherte Nachricht mit ihrem Bild. */
+export const PostImageResult = z.object({ tool: z.literal("post_image"), messageId: z.uuid(), attachmentId: z.uuid() });
+export type PostImageResult = z.infer<typeof PostImageResult>;
 
 /** Ergebnis von `ask_human`: die Antwort eines Menschen aus dem Thread (FR-MCP-03). */
 export const AskHumanResult = z.object({
@@ -85,7 +120,7 @@ export const ReadMessagesResult = z.object({
 });
 export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 
-export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult]);
+export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 /** Antwort auf einen Werkzeugaufruf: Erfolg mit Ergebnis oder Fehler mit deutscher Meldung für Claude. */

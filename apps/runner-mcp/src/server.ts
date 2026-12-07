@@ -1,3 +1,5 @@
+import { readFile, stat } from "node:fs/promises";
+import { basename, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -5,6 +7,9 @@ import {
   type AgentToolResult,
   AskHumanInput,
   type ChatMessage,
+  detectImageType,
+  IMAGE_MAX_BYTES,
+  PostImageToolInput,
   PostMessageInput,
   ProposePlanInput,
   ReadMessagesInput,
@@ -32,6 +37,17 @@ export function createRunnerMcpServer(caller: AgentCaller): McpServer {
       inputSchema: PostMessageInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "post_message", input })),
+  );
+
+  server.registerTool(
+    "post_image",
+    {
+      title: "Bild zeigen",
+      description:
+        "Zeigt ein Bild (PNG, JPEG, GIF, WebP, höchstens 4 MB) mit optionaler Bildunterschrift im Thread dieses Auftrags, z. B. einen Screenshot. path ist absolut oder relativ zum Arbeitsverzeichnis.",
+      inputSchema: PostImageToolInput.shape,
+    },
+    async (input) => toToolResult(await postImage(caller, input)),
   );
 
   server.registerTool(
@@ -93,6 +109,46 @@ export function createRunnerMcpServer(caller: AgentCaller): McpServer {
   return server;
 }
 
+/** Liest die Bilddatei, prüft Grösse und Typ (an den Magic Bytes) und schickt sie als Base64 an den Host. */
+async function postImage(caller: AgentCaller, input: PostImageToolInput): Promise<AgentOutcome> {
+  const path = resolve(input.path);
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) {
+      return { ok: false, error: `«${input.path}» ist keine Datei.` };
+    }
+    const tooLarge = imageSizeError(info.size);
+    if (tooLarge !== undefined) {
+      return { ok: false, error: tooLarge };
+    }
+    const bytes = await readFile(path);
+    // Die Datei kann zwischen stat und Lesen gewachsen sein.
+    const tooLargeNow = imageSizeError(bytes.byteLength);
+    if (tooLargeNow !== undefined) {
+      return { ok: false, error: tooLargeNow };
+    }
+    const mimeType = detectImageType(bytes);
+    if (mimeType === undefined) {
+      return { ok: false, error: `«${input.path}» ist kein Bild. Erlaubt sind PNG, JPEG, GIF und WebP.` };
+    }
+    return await caller.call({
+      tool: "post_image",
+      input: { data: bytes.toString("base64"), mimeType, fileName: basename(path).slice(0, 200) || "bild", caption: input.caption },
+    });
+  } catch (error: unknown) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    if (code === "ENOENT") {
+      return { ok: false, error: `Die Datei «${input.path}» gibt es nicht.` };
+    }
+    return { ok: false, error: `Die Datei «${input.path}» konnte nicht gelesen werden.` };
+  }
+}
+
+/** Fehlermeldung, wenn die Datei zu gross ist; sonst `undefined`. */
+function imageSizeError(sizeBytes: number): string | undefined {
+  return sizeBytes > IMAGE_MAX_BYTES ? `Das Bild ist grösser als ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.` : undefined;
+}
+
 /** Übersetzt ein Ergebnis des Hosts in eine Antwort des Werkzeugs; Fehler kommen als `isError` mit der deutschen Meldung. */
 export function toToolResult(outcome: AgentOutcome): CallToolResult {
   if (!outcome.ok) {
@@ -106,6 +162,8 @@ export function describeResult(result: AgentToolResult): string {
   switch (result.tool) {
     case "post_message":
       return `Nachricht gespeichert (ID ${result.messageId}).`;
+    case "post_image":
+      return `Bild gespeichert (Nachricht ${result.messageId}).`;
     case "ask_human":
       return `Antwort von ${result.author ?? "einem Menschen"}:\n${result.answer}`;
     case "read_messages":
@@ -129,5 +187,6 @@ function compactMessage(message: ChatMessage): Record<string, unknown> {
     threadId: message.threadId,
     body: message.body,
     ...(message.question === null ? {} : { question: message.question.status }),
+    ...(message.attachments.length === 0 ? {} : { images: message.attachments.map((attachment) => attachment.fileName) }),
   };
 }

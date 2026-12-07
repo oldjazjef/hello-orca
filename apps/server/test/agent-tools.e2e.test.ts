@@ -143,6 +143,67 @@ describe.skipIf(databaseUrl === undefined)("Werkzeuge des Runner-MCP (mit Postgr
     });
   });
 
+  describe("post_image", () => {
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("Bilddaten")]);
+    const imageCall = (data: Buffer = PNG, caption?: string): AgentToolCall => ({
+      tool: "post_image",
+      input: { data: data.toString("base64"), mimeType: "image/png", fileName: "Übersicht (1).png", ...(caption === undefined ? {} : { caption }) },
+    });
+    const attachmentUrl = (project: string, attachmentId: string) => `${server.baseUrl}/api/workspaces/${workspaceId}/projects/${project}/attachments/${attachmentId}`;
+
+    it("speichert Nachricht und Anhang; der Endpunkt liefert die Bytes mit den Schutz-Headern", async () => {
+      const { jobId, threadId } = await startJob();
+      const outcome = await awaitOutcome(callTool(jobId, imageCall(PNG, "Startseite")));
+      expect(outcome.ok && outcome.result.tool === "post_image").toBe(true);
+      const { messageId, attachmentId } = outcome.ok && outcome.result.tool === "post_image" ? outcome.result : { messageId: "", attachmentId: "" };
+
+      const message = (await threadOf(threadId)).find((entry) => entry.id === messageId);
+      expect(message).toMatchObject({ kind: "agent", body: "Startseite", jobId });
+      expect(message?.attachments).toEqual([{ id: attachmentId, mimeType: "image/png", fileName: "Übersicht (1).png", sizeBytes: PNG.byteLength }]);
+
+      const res = await fetch(attachmentUrl(projectId, attachmentId), { headers: { cookie: owner } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("image/png");
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+      expect(res.headers.get("content-disposition")).toBe("inline; filename*=UTF-8''%C3%9Cbersicht%20%281%29.png");
+      expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true);
+
+      // Die Bytes stehen nie im gespeicherten Ergebnis der Anfrage.
+      const stored = await server.sql`SELECT outcome::text AS outcome FROM agent_requests WHERE tool = 'post_image'`;
+      expect(String(stored[0]?.["outcome"])).not.toContain(PNG.toString("base64"));
+    });
+
+    it("erlaubt ein Bild ohne Bildunterschrift (leerer Text) und dedupliziert Wiederholungen", async () => {
+      const { jobId, threadId } = await startJob();
+      const requestId = callTool(jobId, imageCall());
+      const first = await awaitOutcome(requestId);
+      callTool(jobId, imageCall(), socket, requestId);
+      await expect.poll(() => socket.messages.filter((message) => message.type === "agentResponse" && message.requestId === requestId).length, { timeout: 2000 }).toBe(2);
+      expect(await awaitOutcome(requestId)).toEqual(first);
+      const withImages = (await threadOf(threadId)).filter((message) => message.attachments.length > 0);
+      expect(withImages).toHaveLength(1);
+      expect(withImages[0]?.body).toBe("");
+    });
+
+    it("lehnt Daten ab, die nicht zum angegebenen Bildtyp passen", async () => {
+      const { jobId, threadId } = await startJob();
+      const outcome = await awaitOutcome(callTool(jobId, imageCall(Buffer.from("AWS_SECRET=abc"))));
+      expect(outcome).toEqual({ ok: false, error: "Die Datei ist kein gültiges Bild (PNG, JPEG, GIF oder WebP)." });
+      expect((await threadOf(threadId)).some((message) => message.attachments.length > 0)).toBe(false);
+    });
+
+    it("liefert einen Anhang eines fremden Projekts nicht aus (404)", async () => {
+      const { jobId } = await startJob();
+      const outcome = await awaitOutcome(callTool(jobId, imageCall()));
+      const attachmentId = outcome.ok && outcome.result.tool === "post_image" ? outcome.result.attachmentId : "";
+      const other = await createProject(server, owner, workspaceId, "anderes-projekt");
+      expect((await fetch(attachmentUrl(other, attachmentId), { headers: { cookie: owner } })).status).toBe(404);
+      expect((await fetch(attachmentUrl(projectId, randomUUID()), { headers: { cookie: owner } })).status).toBe(404);
+      expect((await fetch(attachmentUrl(projectId, attachmentId))).status).toBe(401);
+    });
+  });
+
   describe("ask_human (FR-MCP-03)", () => {
     it("setzt den Job auf „Wartet auf Antwort“, zeigt die Frage im Thread und beantwortet sie mit der ersten Antwort im Thread", async () => {
       const { jobId, threadId } = await startJob();
