@@ -35,15 +35,15 @@ jobs:
     name: Windows-Installer
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -76,7 +76,7 @@ jobs:
           pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs \
             --win nsis --x64 --publish never -c.extraMetadata.version="${TAG#v}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: orca-desktop-setup
           path: apps/desktop/release/*.exe
