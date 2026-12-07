@@ -86,6 +86,9 @@ function Get-PublicUrl {
   $scheme = if ((Get-EnvValue "ORCA_TLS_MODE") -eq "off") { "http" } else { "https" }
   $hostName = Get-EnvValue "ORCA_PUBLIC_URL"
   if (-not $hostName) { $hostName = "localhost" }
+  $port = if ($scheme -eq "http") { Get-EnvValue "ORCA_HTTP_PORT" } else { Get-EnvValue "ORCA_HTTPS_PORT" }
+  $defaultPort = if ($scheme -eq "http") { "80" } else { "443" }
+  if ($port -and $port -ne $defaultPort) { return "${scheme}://${hostName}:$port" }
   return "${scheme}://$hostName"
 }
 

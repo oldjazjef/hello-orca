@@ -109,6 +109,11 @@
     }
   }
 
+  requireElement("local-server-link", HTMLAnchorElement).addEventListener("click", (event) => {
+    event.preventDefault();
+    void api.openLocalServer();
+  });
+
   testButton.addEventListener("click", () => {
     void runTest();
   });

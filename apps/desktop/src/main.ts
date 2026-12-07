@@ -2,16 +2,23 @@ import { join } from "node:path";
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   Menu,
   session,
   shell,
   type IpcMainInvokeEvent,
+  type MessageBoxOptions,
   type MenuItemConstructorOptions,
   type WebContents,
 } from "electron";
 import {
   CHANNEL_GET_CONFIG,
+  CHANNEL_LOCAL_SERVER,
+  CHANNEL_LOCAL_SERVER_OUTPUT,
+  CHANNEL_OPEN_LOCAL_SERVER,
+  LocalServerRequest,
+  LocalServerResponse,
   CHANNEL_OPEN_SETTINGS,
   CHANNEL_RETRY,
   CHANNEL_SAVE_SERVER_URL,
@@ -24,9 +31,15 @@ import {
 import { normalizeServerUrl, DEFAULT_SERVER_URL, loadConfig, resolveServerUrl, saveConfig } from "./config.js";
 import { isAppUrl, isExternalHttpUrl, isLocalRendererUrl } from "./navigation.js";
 import { checkServer } from "./server-check.js";
+import { handleLocalServerRequest } from "./local-server/handler.js";
+import { LocalServerManager } from "./local-server/manager.js";
+import { resolveServerPaths } from "./local-server/paths.js";
+import { NodeCommandRunner } from "./local-server/runner.js";
+import { loadSettings } from "./local-server/settings.js";
 
 const APP_USER_MODEL_ID = "ch.orca.desktop";
 const CONFIG_FILE_NAME = "config.json";
+const LOCAL_SERVER_SETTINGS_FILE_NAME = "local-server.json";
 const ALLOWED_PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write"]);
 
 const RENDERER_DIR = join(__dirname, "renderer");
@@ -38,6 +51,100 @@ app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "Orca Desk
 let mainWindow: BrowserWindow | null = null;
 /** Gespeicherte Adresse aus config.json (Stand beim Start oder letzten Speichern). */
 let storedServerUrl: string | null = null;
+let localServer: LocalServerManager | null = null;
+
+function localServerSettingsFile(): string {
+  return join(app.getPath("userData"), LOCAL_SERVER_SETTINGS_FILE_NAME);
+}
+
+function sendLocalServerOutput(line: string): void {
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(CHANNEL_LOCAL_SERVER_OUTPUT, line);
+  }
+}
+
+function createLocalServerManager(): LocalServerManager {
+  const paths = resolveServerPaths({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    distDir: __dirname,
+    userDataDir: app.getPath("userData"),
+  });
+  return new LocalServerManager({
+    runner: new NodeCommandRunner(),
+    bundleDir: paths.bundleDir,
+    serverDir: paths.serverDir,
+    appVersion: app.getVersion(),
+    onOutput: sendLocalServerOutput,
+  });
+}
+
+function requireLocalServer(): LocalServerManager {
+  localServer ??= createLocalServerManager();
+  return localServer;
+}
+
+function showLocalServer(win: BrowserWindow): void {
+  quietly(win.loadFile(join(RENDERER_DIR, "local-server.html")));
+}
+
+/** Die Statusseite des Servers (`<Adresse>/admin`) im App-Fenster öffnen. */
+function openServerStatus(): void {
+  const target = activeServerUrl();
+  if (mainWindow === null) {
+    return;
+  }
+  if (target === null) {
+    showSettings(mainWindow);
+    return;
+  }
+  quietly(mainWindow.loadURL(new URL("/admin", target).toString()));
+}
+
+/** Übernimmt die Adresse des lokalen Servers als Server der App und lädt sie. */
+function connectToLocalServer(url: string): { ok: true } | { ok: false; error: string } {
+  const normalized = normalizeServerUrl(url);
+  if (!normalized.ok) {
+    return { ok: false, error: normalized.error };
+  }
+  saveConfig(configFile(), { serverUrl: normalized.url });
+  storedServerUrl = normalized.url;
+  if (mainWindow !== null) {
+    connect(mainWindow);
+  }
+  return { ok: true };
+}
+
+async function confirmPurge(): Promise<boolean> {
+  const options: MessageBoxOptions = {
+    type: "warning",
+    title: "Daten löschen",
+    message: "Alle Daten des lokalen Servers unwiderruflich löschen?",
+    detail: "Datenbank, Dateien und Zertifikate (Docker-Volumes) werden gelöscht. Das lässt sich nicht rückgängig machen.",
+    buttons: ["Abbrechen", "Alles löschen"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  };
+  const result = mainWindow === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(mainWindow, options);
+  return result.response === 1;
+}
+
+/** Beim Start der App den lokalen Server starten, falls eingerichtet und «Mitstarten» aktiv ist. */
+function autostartLocalServer(): void {
+  if (!loadSettings(localServerSettingsFile()).autostart) {
+    return;
+  }
+  const manager = requireLocalServer();
+  if (!manager.isInstalled()) {
+    return;
+  }
+  void manager.start().then((result) => {
+    if (!result.ok) {
+      console.error("Autostart des lokalen Servers fehlgeschlagen:", result.error);
+    }
+  });
+}
 
 function configFile(): string {
   return join(app.getPath("userData"), CONFIG_FILE_NAME);
@@ -166,6 +273,31 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle(CHANNEL_OPEN_LOCAL_SERVER, (event): void => {
+    assertLocalSender(event);
+    if (mainWindow !== null) {
+      showLocalServer(mainWindow);
+    }
+  });
+
+  ipcMain.handle(CHANNEL_LOCAL_SERVER, async (event, payload: unknown): Promise<LocalServerResponse> => {
+    assertLocalSender(event);
+    const request = LocalServerRequest.safeParse(payload);
+    if (!request.success) {
+      return { kind: "error", error: request.error.issues[0]?.message ?? "Ungültige Eingabe." };
+    }
+    const response = await handleLocalServerRequest(request.data, {
+      manager: requireLocalServer(),
+      settingsFile: localServerSettingsFile(),
+      appVersion: app.getVersion(),
+      confirmPurge,
+      connect: connectToLocalServer,
+    });
+    // Die Antwort wird vor dem Senden geprüft, damit die Seite nur gültige Formen sieht.
+    const checked = LocalServerResponse.safeParse(response);
+    return checked.success ? checked.data : { kind: "error", error: "Interner Fehler: ungültige Antwort." };
+  });
+
   ipcMain.handle(CHANNEL_OPEN_SETTINGS, (event): void => {
     assertLocalSender(event);
     if (mainWindow !== null) {
@@ -199,11 +331,18 @@ function buildMenuTemplate(): MenuItemConstructorOptions[] {
       showSettings(mainWindow);
     }
   };
+  const openLocalServer = (): void => {
+    if (mainWindow !== null) {
+      showLocalServer(mainWindow);
+    }
+  };
   const template: MenuItemConstructorOptions[] = [
     {
       label: "Orca",
       submenu: [
         { label: "Server ändern…", click: openSettings },
+        { label: "Lokaler Server…", click: openLocalServer },
+        { label: "Server-Status öffnen", click: openServerStatus },
         { label: "Neu laden", role: "reload" },
         { label: "Entwicklertools", role: "toggleDevTools" },
         { type: "separator" },
@@ -275,6 +414,7 @@ function registerAppHandlers(): void {
     registerIpc();
     mainWindow = createWindow();
     connect(mainWindow);
+    autostartLocalServer();
   }).catch((error: unknown) => {
     console.error("Orca Desktop konnte nicht starten:", error);
     app.quit();

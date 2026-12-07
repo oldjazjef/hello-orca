@@ -1,0 +1,400 @@
+// Seite «Lokaler Server» (klassisches Skript, siehe orca-desktop.d.ts). Alle Antworten des
+// Hauptprozesses werden hier geprüft; der Hauptprozess prüft die Anfragen mit Zod.
+(() => {
+  type Phase = "stopped" | "starting" | "running" | "degraded";
+
+  interface Config {
+    host: string;
+    tlsMode: string;
+    version: string;
+    httpPort: number;
+    httpsPort: number;
+  }
+
+  interface ServiceInfo {
+    service: string;
+    state: string;
+    health: string | null;
+    ok: boolean;
+  }
+
+  type Response =
+    | { kind: "error"; error: string; hint: string | null }
+    | { kind: "done"; message: string }
+    | { kind: "docker"; version: string }
+    | { kind: "logs"; text: string }
+    | { kind: "status"; installed: boolean; phase: Phase; url: string | null; services: ServiceInfo[] }
+    | {
+        kind: "overview";
+        installed: boolean;
+        config: Config | null;
+        defaults: Config;
+        url: string | null;
+        autostart: boolean;
+        serverDir: string;
+      };
+
+  function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null;
+  }
+
+  function readConfig(value: unknown): Config | null {
+    if (!isRecord(value)) {
+      return null;
+    }
+    const { host, tlsMode, version, httpPort, httpsPort } = value;
+    if (
+      typeof host === "string" &&
+      typeof tlsMode === "string" &&
+      typeof version === "string" &&
+      typeof httpPort === "number" &&
+      typeof httpsPort === "number"
+    ) {
+      return { host, tlsMode, version, httpPort, httpsPort };
+    }
+    return null;
+  }
+
+  function readService(value: unknown): ServiceInfo | null {
+    if (!isRecord(value)) {
+      return null;
+    }
+    const { service, state, health, ok } = value;
+    if (typeof service === "string" && typeof state === "string" && typeof ok === "boolean") {
+      return { service, state, health: typeof health === "string" ? health : null, ok };
+    }
+    return null;
+  }
+
+  function readPhase(value: unknown): Phase | null {
+    return value === "stopped" || value === "starting" || value === "running" || value === "degraded" ? value : null;
+  }
+
+  function readResponse(value: unknown): Response | null {
+    if (!isRecord(value)) {
+      return null;
+    }
+    switch (value["kind"]) {
+      case "error": {
+        const { error, hint } = value;
+        return typeof error === "string" ? { kind: "error", error, hint: typeof hint === "string" ? hint : null } : null;
+      }
+      case "done":
+        return typeof value["message"] === "string" ? { kind: "done", message: value["message"] } : null;
+      case "docker":
+        return typeof value["version"] === "string" ? { kind: "docker", version: value["version"] } : null;
+      case "logs":
+        return typeof value["text"] === "string" ? { kind: "logs", text: value["text"] } : null;
+      case "status": {
+        const { installed, url, services } = value;
+        const phase = readPhase(value["phase"]);
+        if (typeof installed !== "boolean" || phase === null || !Array.isArray(services)) {
+          return null;
+        }
+        const infos: ServiceInfo[] = [];
+        for (const entry of services) {
+          const info = readService(entry);
+          if (info === null) {
+            return null;
+          }
+          infos.push(info);
+        }
+        return { kind: "status", installed, phase, url: typeof url === "string" ? url : null, services: infos };
+      }
+      case "overview": {
+        const { installed, autostart, serverDir, url } = value;
+        const defaults = readConfig(value["defaults"]);
+        if (typeof installed !== "boolean" || typeof autostart !== "boolean" || typeof serverDir !== "string" || defaults === null) {
+          return null;
+        }
+        return {
+          kind: "overview",
+          installed,
+          config: readConfig(value["config"]),
+          defaults,
+          url: typeof url === "string" ? url : null,
+          autostart,
+          serverDir,
+        };
+      }
+      default:
+        return null;
+    }
+  }
+
+  function requireElement<T extends HTMLElement>(id: string, ctor: new () => T): T {
+    const element = document.getElementById(id);
+    if (!(element instanceof ctor)) {
+      throw new Error(`Element #${id} fehlt.`);
+    }
+    return element;
+  }
+
+  const api = window.orcaDesktop;
+  const dockerStatus = requireElement("docker-status", HTMLParagraphElement);
+  const phaseText = requireElement("phase", HTMLParagraphElement);
+  const servicesList = requireElement("services", HTMLUListElement);
+  const serverDir = requireElement("server-dir", HTMLElement);
+  const message = requireElement("message", HTMLParagraphElement);
+  const hint = requireElement("hint", HTMLParagraphElement);
+  const output = requireElement("output", HTMLPreElement);
+  const logs = requireElement("logs", HTMLPreElement);
+  const logsLive = requireElement("logs-live", HTMLInputElement);
+  const hostInput = requireElement("host", HTMLInputElement);
+  const tlsSelect = requireElement("tls-mode", HTMLSelectElement);
+  const versionInput = requireElement("version", HTMLInputElement);
+  const httpPortInput = requireElement("http-port", HTMLInputElement);
+  const httpsPortInput = requireElement("https-port", HTMLInputElement);
+  const autostart = requireElement("autostart", HTMLInputElement);
+  const installButton = requireElement("install-button", HTMLButtonElement);
+  const startButton = requireElement("start-button", HTMLButtonElement);
+  const stopButton = requireElement("stop-button", HTMLButtonElement);
+  const updateButton = requireElement("update-button", HTMLButtonElement);
+  const connectButton = requireElement("connect-button", HTMLButtonElement);
+  const uninstallButton = requireElement("uninstall-button", HTMLButtonElement);
+  const purgeButton = requireElement("purge-button", HTMLButtonElement);
+  const loginUser = requireElement("login-user", HTMLInputElement);
+  const loginToken = requireElement("login-token", HTMLInputElement);
+  const loginButton = requireElement("login-button", HTMLButtonElement);
+  const logsButton = requireElement("logs-button", HTMLButtonElement);
+  const dockerCheckButton = requireElement("docker-check-button", HTMLButtonElement);
+
+  const PHASE_TEXT: Record<Phase, string> = {
+    stopped: "Gestoppt",
+    starting: "Startet …",
+    running: "Läuft",
+    degraded: "Gestört: mindestens ein Dienst ist nicht gesund",
+  };
+
+  let installed = false;
+  let running = false;
+  let busy = false;
+  let dockerOk = false;
+  let logsTimer: number | null = null;
+
+  async function request(body: Record<string, unknown>): Promise<Response> {
+    try {
+      const response = readResponse(await api.localServer(body));
+      return response ?? { kind: "error", error: "Unerwartete Antwort der App.", hint: null };
+    } catch {
+      return { kind: "error", error: "Die Anfrage ist fehlgeschlagen.", hint: null };
+    }
+  }
+
+  function setMessage(text: string, kind: "ok" | "error" | "neutral", hintText: string | null = null): void {
+    message.textContent = text;
+    message.className = kind === "neutral" ? "status" : `status ${kind}`;
+    hint.textContent = hintText ?? "";
+  }
+
+  function updateControls(): void {
+    installButton.textContent = installed ? "Einstellungen speichern" : "Installieren";
+    installButton.disabled = busy || !dockerOk;
+    startButton.disabled = busy || !installed || !dockerOk;
+    stopButton.disabled = busy || !installed || !dockerOk;
+    updateButton.disabled = busy || !installed || !dockerOk;
+    uninstallButton.disabled = busy || !installed || !dockerOk;
+    purgeButton.disabled = busy || !installed || !dockerOk;
+    connectButton.disabled = busy || !running;
+    loginButton.disabled = busy || !dockerOk;
+  }
+
+  function fillConfig(config: Config): void {
+    hostInput.value = config.host;
+    tlsSelect.value = config.tlsMode;
+    versionInput.value = config.version;
+    httpPortInput.value = String(config.httpPort);
+    httpsPortInput.value = String(config.httpsPort);
+  }
+
+  function readForm(): Record<string, unknown> {
+    return {
+      host: hostInput.value,
+      tlsMode: tlsSelect.value,
+      version: versionInput.value,
+      httpPort: httpPortInput.value.trim() === "" ? null : Number(httpPortInput.value),
+      httpsPort: httpsPortInput.value.trim() === "" ? null : Number(httpsPortInput.value),
+    };
+  }
+
+  function renderStatus(response: Response): void {
+    if (response.kind === "error") {
+      phaseText.textContent = response.error;
+      phaseText.className = "status error";
+      running = false;
+      updateControls();
+      return;
+    }
+    if (response.kind !== "status") {
+      return;
+    }
+    installed = response.installed;
+    running = response.phase === "running";
+    phaseText.textContent = installed ? PHASE_TEXT[response.phase] : "Noch nicht eingerichtet";
+    phaseText.className = response.phase === "running" ? "status ok" : response.phase === "degraded" ? "status error" : "status";
+    servicesList.replaceChildren();
+    for (const info of response.services) {
+      const item = document.createElement("li");
+      const health = info.health === null ? "" : `, ${info.health}`;
+      item.textContent = `${info.service}: ${info.state}${health}`;
+      item.className = info.ok ? "ok" : info.state === "fehlt" || info.state === "exited" ? "" : "bad";
+      servicesList.append(item);
+    }
+    updateControls();
+  }
+
+  async function refreshStatus(): Promise<void> {
+    renderStatus(await request({ action: "status" }));
+  }
+
+  async function refreshDocker(): Promise<void> {
+    dockerStatus.textContent = "Prüfe Docker …";
+    dockerStatus.className = "status";
+    const response = await request({ action: "check-docker" });
+    dockerOk = response.kind === "docker";
+    if (response.kind === "docker") {
+      dockerStatus.textContent = `${response.version} (Compose v2 und Daemon verfügbar)`;
+      dockerStatus.className = "status ok";
+    } else if (response.kind === "error") {
+      dockerStatus.textContent = response.error;
+      dockerStatus.className = "status error";
+    }
+    updateControls();
+  }
+
+  async function refreshLogs(): Promise<void> {
+    const response = await request({ action: "logs", lines: 200 });
+    if (response.kind === "logs") {
+      const atBottom = logs.scrollTop + logs.clientHeight >= logs.scrollHeight - 8;
+      logs.textContent = response.text;
+      if (atBottom) {
+        logs.scrollTop = logs.scrollHeight;
+      }
+    } else if (response.kind === "error") {
+      logs.textContent = response.error;
+    }
+  }
+
+  async function refreshOverview(): Promise<void> {
+    const response = await request({ action: "overview" });
+    if (response.kind !== "overview") {
+      setMessage(response.kind === "error" ? response.error : "Unerwartete Antwort der App.", "error");
+      return;
+    }
+    installed = response.installed;
+    serverDir.textContent = response.serverDir;
+    autostart.checked = response.autostart;
+    fillConfig(response.config ?? response.defaults);
+    updateControls();
+  }
+
+  /** Führt einen verändernden Vorgang aus, sperrt dabei die Schaltflächen und zeigt das Ergebnis. */
+  async function perform(body: Record<string, unknown>, working: string): Promise<boolean> {
+    busy = true;
+    updateControls();
+    output.textContent = "";
+    setMessage(working, "neutral");
+    const response = await request(body);
+    busy = false;
+    let ok = false;
+    if (response.kind === "done") {
+      setMessage(response.message, "ok");
+      ok = true;
+    } else if (response.kind === "error") {
+      setMessage(response.error, "error", response.hint);
+    }
+    await refreshOverview();
+    await refreshStatus();
+    return ok;
+  }
+
+  function appendOutput(line: string): void {
+    output.textContent += `${line}\n`;
+    output.scrollTop = output.scrollHeight;
+  }
+
+  api.onLocalServerOutput(appendOutput);
+
+  requireElement("config-form", HTMLFormElement).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const config = readForm();
+    void (async () => {
+      if (!installed) {
+        await perform({ action: "install", config }, "Richte ein …");
+      } else {
+        await perform({ action: "save-config", config, apply: true }, "Speichere …");
+      }
+      await request({ action: "set-autostart", enabled: autostart.checked });
+    })();
+  });
+
+  autostart.addEventListener("change", () => {
+    void request({ action: "set-autostart", enabled: autostart.checked }).then((response) => {
+      if (response.kind === "done") {
+        setMessage(response.message, "ok");
+      } else if (response.kind === "error") {
+        setMessage(response.error, "error");
+      }
+    });
+  });
+
+  startButton.addEventListener("click", () => {
+    void perform({ action: "start" }, "Starte …");
+  });
+  stopButton.addEventListener("click", () => {
+    void perform({ action: "stop" }, "Stoppe …");
+  });
+  updateButton.addEventListener("click", () => {
+    void perform({ action: "update", version: versionInput.value }, "Aktualisiere (Images werden gezogen) …");
+  });
+  uninstallButton.addEventListener("click", () => {
+    void perform({ action: "uninstall", purge: false }, "Entferne Container …");
+  });
+  purgeButton.addEventListener("click", () => {
+    void perform({ action: "uninstall", purge: true }, "Lösche Container und Daten …");
+  });
+  connectButton.addEventListener("click", () => {
+    void perform({ action: "connect" }, "Verbinde …");
+  });
+
+  requireElement("login-form", HTMLFormElement).addEventListener("submit", (event) => {
+    event.preventDefault();
+    const user = loginUser.value;
+    const token = loginToken.value;
+    loginToken.value = "";
+    void perform({ action: "login", user, token }, "Melde an …");
+  });
+
+  dockerCheckButton.addEventListener("click", () => {
+    void refreshDocker();
+  });
+  logsButton.addEventListener("click", () => {
+    void refreshLogs();
+  });
+  logsLive.addEventListener("change", () => {
+    if (logsTimer !== null) {
+      window.clearInterval(logsTimer);
+      logsTimer = null;
+    }
+    if (logsLive.checked) {
+      void refreshLogs();
+      logsTimer = window.setInterval(() => {
+        void refreshLogs();
+      }, 2000);
+    }
+  });
+  requireElement("settings-button", HTMLButtonElement).addEventListener("click", () => {
+    void api.openSettings();
+  });
+  requireElement("back-button", HTMLButtonElement).addEventListener("click", () => {
+    void api.retry();
+  });
+
+  updateControls();
+  void refreshOverview().then(refreshDocker).then(refreshStatus);
+  window.setInterval(() => {
+    if (!busy) {
+      void refreshStatus();
+    }
+  }, 4000);
+})();

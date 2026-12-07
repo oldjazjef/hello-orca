@@ -6,6 +6,9 @@ interface OrcaDesktopApi {
   testServer(url: string): Promise<unknown>;
   retry(): Promise<unknown>;
   openSettings(): Promise<unknown>;
+  openLocalServer(): Promise<unknown>;
+  localServer(request: unknown): Promise<unknown>;
+  onLocalServerOutput(listener: (line: string) => void): void;
 }
 
 interface Window {

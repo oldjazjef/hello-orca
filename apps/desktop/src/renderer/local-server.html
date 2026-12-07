@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lokaler Server – Orca Desktop</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main class="wide">
+      <div class="panel">
+        <h1>Lokaler Server</h1>
+        <p class="muted">
+          Startet und verwaltet einen Orca-Server (Server, PostgreSQL, Caddy) mit Docker auf diesem Rechner.
+        </p>
+
+        <h2>Docker</h2>
+        <p id="docker-status" class="status" role="status" aria-live="polite">Prüfe Docker …</p>
+        <div class="actions left">
+          <button type="button" id="docker-check-button">Docker erneut prüfen</button>
+        </div>
+
+        <h2>Status</h2>
+        <p id="phase" class="status" role="status" aria-live="polite"></p>
+        <ul id="services" class="services"></ul>
+        <p class="hint">Ordner: <code id="server-dir"></code></p>
+        <div class="actions left">
+          <button type="button" id="start-button" class="primary">Starten</button>
+          <button type="button" id="stop-button">Stoppen</button>
+          <button type="button" id="update-button">Aktualisieren</button>
+          <button type="button" id="connect-button" class="primary" disabled>Mit diesem Server verbinden</button>
+        </div>
+
+        <h2>Einstellungen</h2>
+        <form id="config-form" novalidate>
+          <div class="grid">
+            <div>
+              <label for="host">Hostname</label>
+              <input id="host" type="text" autocomplete="off" spellcheck="false" />
+              <p class="hint">Nur der Name, z. B. <code>localhost</code> oder <code>orca.example.ch</code>.</p>
+            </div>
+            <div>
+              <label for="tls-mode">TLS</label>
+              <select id="tls-mode">
+                <option value="off">off: nur HTTP (lokal)</option>
+                <option value="internal">internal: selbstsigniert</option>
+                <option value="auto">auto: Let's Encrypt</option>
+              </select>
+              <p class="hint">Für lokal: off.</p>
+            </div>
+            <div>
+              <label for="version">Version der Images</label>
+              <input id="version" type="text" autocomplete="off" spellcheck="false" />
+              <p class="hint">z. B. <code>1.2.3</code> oder <code>latest</code>.</p>
+            </div>
+            <div>
+              <label for="http-port">HTTP-Port</label>
+              <input id="http-port" type="number" min="1" max="65535" />
+            </div>
+            <div>
+              <label for="https-port">HTTPS-Port</label>
+              <input id="https-port" type="number" min="1" max="65535" />
+            </div>
+          </div>
+          <p class="check">
+            <input id="autostart" type="checkbox" />
+            <label for="autostart" class="inline">Beim Start der App mitstarten</label>
+          </p>
+          <div class="actions left">
+            <button type="submit" id="install-button" class="primary">Installieren</button>
+            <button type="button" id="uninstall-button">Container entfernen</button>
+            <button type="button" id="purge-button" class="danger">Container und Daten löschen…</button>
+          </div>
+        </form>
+
+        <h2>Bei ghcr.io anmelden</h2>
+        <p class="hint">
+          Die Images sind privat. Benötigt wird ein GitHub-Token (classic) mit der Berechtigung
+          <code>read:packages</code>. Das Token wird nur an <code>docker login</code> übergeben und nicht gespeichert.
+        </p>
+        <form id="login-form" novalidate>
+          <div class="grid">
+            <div>
+              <label for="login-user">GitHub-Benutzer</label>
+              <input id="login-user" type="text" autocomplete="off" spellcheck="false" />
+            </div>
+            <div>
+              <label for="login-token">Token</label>
+              <input id="login-token" type="password" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+          <div class="actions left">
+            <button type="submit" id="login-button">Anmelden</button>
+          </div>
+        </form>
+
+        <p id="message" class="status" role="status" aria-live="polite"></p>
+        <p id="hint" class="hint"></p>
+        <pre id="output" class="log" aria-label="Ausgabe"></pre>
+
+        <h2>Logs</h2>
+        <div class="actions left">
+          <button type="button" id="logs-button">Logs aktualisieren</button>
+          <span class="check">
+            <input id="logs-live" type="checkbox" />
+            <label for="logs-live" class="inline">Live mitlesen</label>
+          </span>
+        </div>
+        <pre id="logs" class="log" aria-label="Logs"></pre>
+
+        <div class="actions">
+          <button type="button" id="settings-button">Server-Adresse ändern</button>
+          <button type="button" id="back-button">Zurück zur App</button>
+        </div>
+      </div>
+    </main>
+    <script src="local-server.js"></script>
+  </body>
+</html>

@@ -16,6 +16,9 @@
   requireElement("retry-button", HTMLButtonElement).addEventListener("click", () => {
     void api.retry();
   });
+  requireElement("local-server-button", HTMLButtonElement).addEventListener("click", () => {
+    void api.openLocalServer();
+  });
   requireElement("server-change-button", HTMLButtonElement).addEventListener("click", () => {
     void api.openSettings();
   });

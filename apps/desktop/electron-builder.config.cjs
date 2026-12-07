@@ -14,7 +14,11 @@ module.exports = {
     output: "release",
     buildResources: "build",
   },
-  files: ["dist/**", "package.json", "!**/*.map"],
+  files: ["dist/**", "package.json", "!**/*.map", "!dist/server-bundle/**"],
+  // Compose-Dateien des lokalen Servers (docker-compose.yml, .env.example, Caddyfile): liegen im Paket
+  // unter resources/server; docker kann sie nicht aus der asar lesen, die App kopiert sie in den Benutzerordner.
+  // Quelle ist dist/server-bundle (scripts/copy-static.mjs).
+  extraResources: [{ from: "dist/server-bundle", to: "server", filter: ["**/*"] }],
   asar: true,
   win: {
     target: [{ target: "nsis", arch: ["x64"] }],

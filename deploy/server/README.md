@@ -5,7 +5,7 @@ Dieses Bundle startet einen Orca-Server (Server, PostgreSQL 17, Caddy) aus den v
 ## Voraussetzungen
 
 - Docker mit Compose v2 (`docker compose version`). Unter Windows Docker Desktop, unter Linux Docker Engine mit dem Compose-Plugin.
-- Die Ports 80 und 443 sind frei.
+- Die Ports 80 und 443 sind frei (oder in `.env` mit `ORCA_HTTP_PORT` / `ORCA_HTTPS_PORT` auf andere Ports gelegt, siehe unten).
 - Ein GitHub-Zugang mit Leserechten auf das Repository (siehe nächster Abschnitt).
 
 ## Bei der privaten Registry anmelden
@@ -49,9 +49,13 @@ Unter Windows (PowerShell, Docker Desktop):
 | `--tls <modus>` | `-Tls` | `off` | `off`: nur HTTP auf Port 80 (lokal oder hinter einem Reverse-Proxy), `auto`: Let's Encrypt (öffentlicher Hostname nötig), `internal`: selbstsigniertes Zertifikat |
 | `--force` | `-Force` | | Bestehende `.env` neu erzeugen (ändert das Datenbank-Passwort: die vorhandene Datenbank wäre dann nicht mehr erreichbar) |
 
-Eine bestehende `.env` bleibt ohne `--force` unverändert (nur `ORCA_VERSION` wird gesetzt). Weitere Einstellungen (z. B. `ORCA_ADMIN_EMAIL`) stehen kommentiert in `.env`.
+Eine bestehende `.env` bleibt ohne `--force` unverändert (nur `ORCA_VERSION` wird gesetzt). Weitere Einstellungen (z. B. `ORCA_ADMIN_EMAIL`) stehen kommentiert in `.env`. Die Host-Ports von Caddy lassen sich mit `ORCA_HTTP_PORT` und `ORCA_HTTPS_PORT` ändern (Standard 80 und 443); die Adresse lautet dann z. B. `http://localhost:8080`.
 
 Nach dem Start führt ein Setup-Assistent im Browser durch die Ersteinrichtung (`http://localhost`, bzw. die gewählte Adresse). Die Statusseite für den Instanz-Admin ist unter `<URL>/admin` erreichbar.
+
+## Aus der Desktop-App
+
+Die Desktop-App (`apps/desktop`) kann denselben Stack selbst einrichten und verwalten: **Orca → Lokaler Server…**. Sie legt die Dateien (`docker-compose.yml`, `.env.example`, `Caddyfile`) in ihren Datenordner (unter Windows `%APPDATA%\Orca Desktop\server`), erzeugt `.env` im selben Format wie `orca-server.ps1` und startet, stoppt und aktualisiert den Stack mit `docker compose`. Das Skript `orca-server.ps1`/`.sh` lässt sich auf diesen Ordner anwenden (Skript dorthin kopieren), und umgekehrt. Dabei gilt der Projektname `hello-orca`: zwei Installationen auf einer Maschine teilen sich Container und Volumes. Siehe `apps/desktop/README.md`.
 
 ## Befehle
 

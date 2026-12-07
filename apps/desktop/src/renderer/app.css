@@ -145,3 +145,100 @@ button:disabled {
 .status.error {
   color: var(--error);
 }
+
+/* Seite «Lokaler Server» */
+main.wide {
+  max-width: 860px;
+}
+
+h2 {
+  margin-top: 24px;
+}
+
+.actions.left {
+  justify-content: flex-start;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 4px 16px;
+}
+
+input[type="text"],
+input[type="number"],
+input[type="password"],
+select {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+input[type="number"]:focus-visible,
+input[type="password"]:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+
+label.inline {
+  display: inline;
+  font-weight: normal;
+  margin: 0;
+}
+
+.services {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.services li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+
+.services li.ok {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.services li.bad {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+pre.log {
+  max-height: 260px;
+  min-height: 3em;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+button.danger {
+  border-color: var(--error);
+  color: var(--error);
+}

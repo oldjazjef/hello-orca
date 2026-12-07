@@ -6,12 +6,16 @@ on:
   pull_request:
     paths:
       - "apps/desktop/**"
+      - "deploy/server/**"
+      - "docker/Caddyfile"
       - ".github/workflows/*desktop*"
       - "pnpm-lock.yaml"
   push:
     branches: [main]
     paths:
       - "apps/desktop/**"
+      - "deploy/server/**"
+      - "docker/Caddyfile"
       - ".github/workflows/*desktop*"
       - "pnpm-lock.yaml"
   workflow_dispatch:
