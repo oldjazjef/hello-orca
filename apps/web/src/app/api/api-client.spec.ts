@@ -45,4 +45,15 @@ describe("ApiClient", () => {
     http.expectOne("/api/health").flush({}, { status: 503, statusText: "Service Unavailable" });
     expect(errors).toHaveLength(1);
   });
+
+  it("validiert den Server-Status und meldet 403 als HTTP-Fehler", () => {
+    const errors: unknown[] = [];
+    client.getServerStatus().subscribe({ error: (error: unknown) => errors.push(error) });
+    http.expectOne("/api/admin/status").flush({ info: "kaputt" });
+    expect(errors[0]).toBeInstanceOf(ZodError);
+
+    client.getServerStatus().subscribe({ error: (error: unknown) => errors.push(error) });
+    http.expectOne("/api/admin/status").flush({ message: "Nein" }, { status: 403, statusText: "Forbidden" });
+    expect(errors).toHaveLength(2);
+  });
 });

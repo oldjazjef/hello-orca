@@ -18,6 +18,7 @@ import {
   CreateRegistrationTokenResponse,
   type CreateProjectRequestInput,
   HealthResponse,
+  ServerStatus,
   Host,
   HostListResponse,
   type InstantiateTemplateRequest,
@@ -71,6 +72,11 @@ export class ApiClient {
   /** `GET /api/health`. Bei HTTP-Fehlern (z. B. 503) oder ungültigem Body kommt ein Fehler. */
   getHealth(): Observable<HealthResponse> {
     return this.http.get<unknown>("/api/health").pipe(map((body) => HealthResponse.parse(body)));
+  }
+
+  /** `GET /api/admin/status`: nur für Instanz-Admins (sonst 403). */
+  getServerStatus(): Observable<ServerStatus> {
+    return this.http.get<unknown>("/api/admin/status").pipe(map((body) => ServerStatus.parse(body)));
   }
 
   getSetupStatus(): Observable<SetupStatus> {

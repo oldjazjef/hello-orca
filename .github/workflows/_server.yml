@@ -1,0 +1,194 @@
+# Server-Build: die Docker-Images (orca-server, orca-host, orca-runner) nach GHCR und das Server-Bundle
+# `orca-server-<version>.zip` (und .tar.gz), angehängt an ein GitHub-Release.
+#
+# - Wird von release.yml aufgerufen, direkt nachdem das Release angelegt wurde (parallel zum Desktop-Build). Er
+#   muss in diesem Workflow liegen: Ein mit GITHUB_TOKEN angelegtes Release löst keine `release`-Events anderer
+#   Workflows aus.
+# - Von Hand ausführbar (Actions → Server-Build → Run workflow, Tag z. B. v1.2.3), um Images und Bundle eines
+#   bestehenden Releases neu zu bauen; `--clobber` ersetzt die vorhandenen Dateien.
+# - Die Version ist der Tag ohne „v“ (1.2.3). Images: ghcr.io/<besitzer>/orca-{server,host,runner}:<version>
+#   (linux/amd64). `latest` zeigt nur dann auf den Build, wenn der Tag die höchste Version ist; so verschiebt ein
+#   Neubau eines alten Tags `latest` nicht.
+# - Die Images sind so privat wie das Repository. Zum Ziehen braucht es `docker login ghcr.io` mit einem
+#   Token (read:packages), siehe deploy/server/README.md.
+name: Server-Build
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release-Tag, an den das Server-Bundle angehängt wird (vX.Y.Z)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Bestehender Release-Tag, z. B. v1.2.3
+        required: true
+        type: string
+
+permissions:
+  contents: write # Bundle an das Release hochladen
+  packages: write # Images nach GHCR pushen
+
+jobs:
+  images:
+    name: Docker-Images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          filter: tree:0
+          fetch-depth: 0
+
+      - name: Version und Image-Namen
+        id: meta
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Der Tag muss wie v1.2.3 aussehen (ist $TAG)."
+            exit 1
+          fi
+          version="${TAG#v}"
+          # GHCR verlangt Kleinbuchstaben.
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          highest="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+          if [ "$highest" = "$TAG" ]; then
+            latest=true
+          else
+            latest=false
+            echo "Hinweis: $TAG ist nicht die höchste Version ($highest), «latest» bleibt unverändert."
+          fi
+          {
+            echo "version=$version"
+            echo "latest=$latest"
+            echo "server=ghcr.io/$owner/orca-server"
+            echo "host=ghcr.io/$owner/orca-host"
+            echo "runner=ghcr.io/$owner/orca-runner"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Das Runner-Image zuerst: Es ist die Basis des Host-Images.
+      - name: orca-runner bauen und pushen
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: images/runner/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.meta.outputs.runner }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.runner) || '' }}
+          cache-from: type=gha,scope=orca-runner
+          cache-to: type=gha,scope=orca-runner,mode=max
+
+      - name: orca-host bauen und pushen
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/host.Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          build-args: |
+            RUNNER_IMAGE=${{ steps.meta.outputs.runner }}:${{ steps.meta.outputs.version }}
+          tags: |
+            ${{ steps.meta.outputs.host }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.host) || '' }}
+          cache-from: type=gha,scope=orca-host
+          cache-to: type=gha,scope=orca-host,mode=max
+
+      - name: orca-server bauen und pushen
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/server.Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          build-args: |
+            ORCA_VERSION=${{ steps.meta.outputs.version }}
+          tags: |
+            ${{ steps.meta.outputs.server }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.server) || '' }}
+          cache-from: type=gha,scope=orca-server
+          cache-to: type=gha,scope=orca-server,mode=max
+
+  bundle:
+    name: Server-Bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Bundle zusammenstellen
+        id: bundle
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Der Tag muss wie v1.2.3 aussehen (ist $TAG)."
+            exit 1
+          fi
+          version="${TAG#v}"
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          name="orca-server-$version"
+          out="$RUNNER_TEMP/bundle"
+          rm -rf "$out"
+          mkdir -p "$out/$name"
+          # Inhalt von deploy/server (inklusive .env.example), dazu das Caddyfile und das Host-Skript aus docker/.
+          cp -a deploy/server/. "$out/$name/"
+          cp docker/Caddyfile "$out/$name/Caddyfile"
+          cp docker/orca-host.ps1 "$out/$name/orca-host.ps1"
+          echo "$version" > "$out/$name/VERSION"
+          # Im Bundle zeigt orca-host.ps1 standardmässig auf die veröffentlichten Images dieser Version.
+          sed -i \
+            -e "s|^\(  \[string\]\$Image = \)\"orca-host\", # ORCA-BUNDLE-IMAGE|\1\"ghcr.io/$owner/orca-host:$version\", # ORCA-BUNDLE-IMAGE|" \
+            -e "s|^\(  \[string\]\$RunnerImage = \)\"\" # ORCA-BUNDLE-RUNNER-IMAGE|\1\"ghcr.io/$owner/orca-runner:$version\" # ORCA-BUNDLE-RUNNER-IMAGE|" \
+            "$out/$name/orca-host.ps1"
+          grep -q "ghcr.io/$owner/orca-host:$version" "$out/$name/orca-host.ps1" \
+            || { echo "::error::Image-Standardwert in orca-host.ps1 nicht ersetzt."; exit 1; }
+          grep -q "ghcr.io/$owner/orca-runner:$version" "$out/$name/orca-host.ps1" \
+            || { echo "::error::Runner-Image-Standardwert in orca-host.ps1 nicht ersetzt."; exit 1; }
+          # Windows PowerShell 5.1 liest Skripte ohne BOM als ANSI; mit BOM bleiben die Umlaute erhalten.
+          for f in "$out/$name"/*.ps1; do
+            sed -i '1s/^\xEF\xBB\xBF//;1s/^/\xEF\xBB\xBF/' "$f"
+          done
+          chmod +x "$out/$name/orca-server.sh"
+          (
+            cd "$out"
+            zip -qr "$name.zip" "$name"
+            tar -czf "$name.tar.gz" "$name"
+          )
+          echo "dir=$out" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          unzip -l "$out/$name.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orca-server-bundle
+          path: |
+            ${{ steps.bundle.outputs.dir }}/${{ steps.bundle.outputs.name }}.zip
+            ${{ steps.bundle.outputs.dir }}/${{ steps.bundle.outputs.name }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Bundle an das Release hängen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          DIR: ${{ steps.bundle.outputs.dir }}
+          NAME: ${{ steps.bundle.outputs.name }}
+        run: gh release upload "$TAG" "$DIR/$NAME.zip" "$DIR/$NAME.tar.gz" --clobber

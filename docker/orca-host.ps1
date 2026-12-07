@@ -5,8 +5,15 @@
 #   .\docker\orca-host.ps1 run             Daemon im Hintergrund starten (Container «orca-host», startet mit Docker neu)
 #   .\docker\orca-host.ps1 status|logs|stop
 #
-# Vorher: docker build -f images/runner/Dockerfile -t orca-runner .
-#         docker build -f docker/host.Dockerfile -t orca-host .
+# Images:
+#   Entwicklung (Repository-Checkout): lokal bauen, die Standardwerte -Image orca-host und Runner-Image orca-runner passen.
+#     docker build -f images/runner/Dockerfile -t orca-runner .
+#     docker build -f docker/host.Dockerfile -t orca-host .
+#   Server-Bundle (Release): beim Bauen des Bundles setzt der Workflow die Standardwerte auf die veröffentlichten Images
+#     (ghcr.io/<besitzer>/orca-host:<version> und .../orca-runner:<version>). Die Registry ist privat: vorher
+#     `docker login ghcr.io` (Token mit read:packages). Mit -Image und -RunnerImage lassen sich andere Images angeben.
+#     Das Runner-Image merkt sich `join` in der Host-Konfiguration (orca-host join --image); ein späteres `run`
+#     nutzt es weiter. Nach einem Update des Bundles `join` erneut ausführen, um ein neues Runner-Image zu setzen.
 param(
   [Parameter(Mandatory = $true, Position = 0)][ValidateSet("join", "run", "status", "logs", "stop")][string]$Command,
   [Parameter(Position = 1)][string]$Link,
@@ -14,7 +21,11 @@ param(
   # Zusätzliche docker run --security-opt je Runner, z. B. "seccomp=unconfined" für die Sandbox der Codex-CLI.
   [string[]]$SecurityOpt = @(),
   # Compose-Netz der Instanz, falls sie auf derselben Maschine läuft (dann ist sie als http://server:3000 erreichbar).
-  [string]$Network = "hello-orca_default"
+  [string]$Network = "hello-orca_default",
+  # Image des Host-Containers. Im Bundle zeigt der Standardwert auf das veröffentlichte Image.
+  [string]$Image = "orca-host", # ORCA-BUNDLE-IMAGE
+  # Runner-Image, das `join` in der Host-Konfiguration speichert (leer: Standard des Hosts, «orca-runner»).
+  [string]$RunnerImage = "" # ORCA-BUNDLE-RUNNER-IMAGE
 )
 $ErrorActionPreference = "Stop"
 
@@ -59,15 +70,16 @@ switch ($Command) {
   "join" {
     if (-not $Link) { throw "Bitte den Join-Link angeben (Web: Workspace > Hosts > Join-Befehl erzeugen)." }
     # Der Ordner in der Docker-VM gehört root; orca-host läuft als uid 1000.
-    docker run --rm --entrypoint sh -v "${configDir}:/d" orca-host -c "chown 1000:1000 /d"
+    docker run --rm --entrypoint sh -v "${configDir}:/d" $Image -c "chown 1000:1000 /d"
     $hostArgs = Get-OrcaHostArgs
     $optArgs = $SecurityOpt | ForEach-Object { "--security-opt"; $_ }
-    docker run --rm @hostArgs orca-host join $Link --name $Name @optArgs
+    $imageArgs = if ($RunnerImage) { @("--image", $RunnerImage) } else { @() }
+    docker run --rm @hostArgs $Image join $Link --name $Name @imageArgs @optArgs
   }
   "run" {
     if ((docker ps -a --format "{{.Names}}") -contains "orca-host") { docker rm -f orca-host | Out-Null }
     $hostArgs = Get-OrcaHostArgs
-    docker run -d --name orca-host --restart unless-stopped @hostArgs orca-host run
+    docker run -d --name orca-host --restart unless-stopped @hostArgs $Image run
   }
   "status" { docker exec orca-host orca-host status }
   "logs" { docker logs -f orca-host }

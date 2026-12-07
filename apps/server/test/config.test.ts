@@ -16,6 +16,7 @@ describe("parseConfig", () => {
       tlsMode: "auto",
       defaultBaseUrl: "https://localhost",
       adminEmail: undefined,
+      version: "dev",
       loginRateLimit: 10,
       hostHeartbeatIntervalMs: 15_000,
       hostOfflineTimeoutMs: 45_000,
@@ -42,6 +43,11 @@ describe("parseConfig", () => {
     expect(config.nodeEnv).toBe("production");
     expect(config.tlsMode).toBe("internal");
     expect(config.adminEmail).toBe("admin@example.com");
+  });
+
+  it("liest ORCA_VERSION und nutzt sonst «dev»", () => {
+    expect(parseConfig({ ...validEnv, ORCA_VERSION: "1.4.2" }).version).toBe("1.4.2");
+    expect(parseConfig({ ...validEnv, ORCA_VERSION: "" }).version).toBe("dev");
   });
 
   it("liest die Host-Zeitgrenzen und lehnt zu kleine Werte ab", () => {

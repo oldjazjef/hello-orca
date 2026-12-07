@@ -1,12 +1,13 @@
-# Release: eine Version veröffentlichen und das Windows-Installer-Paket der Desktop-App bauen.
+# Release: eine Version veröffentlichen, das Windows-Installer-Paket der Desktop-App und den Server bauen.
 #
 # - "Run workflow" auf main (Version um patch/minor/major erhöhen oder eine exakte Version angeben)
 #   legt das nächste Release selbst an; der Tag zeigt auf den Commit, auf dem der Workflow läuft.
 # - Oder ein GitHub-Release von Hand veröffentlichen (Tag vX.Y.Z auf einem Commit von main).
 #
 # In beiden Fällen baut derselbe Lauf die Desktop-App (`_desktop.yml`) und hängt den Installer an
-# das Release. Die Release-Notizen bekommen einen Installationshinweis für die (noch nicht
-# signierte) App.
+# das Release, und er baut die Server-Images (GHCR) samt Server-Bundle (`_server.yml`). Die
+# Release-Notizen bekommen einen Installationshinweis für die (noch nicht signierte) App und einen
+# Abschnitt zum Server.
 name: Release
 
 on:
@@ -118,10 +119,57 @@ jobs:
           } > "$notes"
           gh release edit "$TAG" --notes-file "$notes"
 
+      # Ebenfalls beide Wege: den Server-Abschnitt ergänzen, mit eigener Markierung (Idempotenz wie oben).
+      - name: Hinweise Server
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          marker='<!-- orca-server-notes -->'
+          body="$(gh release view "$TAG" --json body --jq .body)"
+          if grep -qF -- "$marker" <<<"$body"; then
+            echo "Release $TAG hat die Server-Hinweise bereits."
+            exit 0
+          fi
+          version="${TAG#v}"
+          notes="$RUNNER_TEMP/release-notes-server.md"
+          {
+            if [ -n "$body" ]; then printf '%s\n\n' "$body"; fi
+            echo "$marker"
+            cat <<'EOF'
+          ## Server
+
+          Der Server läuft ohne Repository-Checkout aus veröffentlichten Docker-Images. Das Bundle
+          erscheint unter _Assets_ wenige Minuten nach der Veröffentlichung:
+          `orca-server-@VERSION@.zip` (oder `.tar.gz`). Voraussetzung ist Docker mit Compose v2
+          (unter Windows Docker Desktop).
+
+          1. Bundle herunterladen und entpacken.
+          2. Bei der privaten Registry anmelden (einmalig, Token mit Berechtigung `read:packages`):
+             `docker login ghcr.io -u <github-benutzer>`
+          3. Einrichten und starten, unter Windows mit `.\orca-server.ps1`, sonst mit `./orca-server.sh`:
+             `install` (z. B. mit `-Url orca.example.ch -Tls auto` bzw. `--url orca.example.ch --tls auto`),
+             danach `start`.
+
+          Die Statusseite für den Instanz-Admin ist unter `<URL>/admin` erreichbar (lokal
+          `http://localhost/admin`). Aktualisieren: `update @VERSION@`. Alle Befehle, Backup und der
+          Host-Betrieb stehen in der `README.md` im Bundle.
+          EOF
+          } | sed "s/@VERSION@/$version/g" > "$notes"
+          gh release edit "$TAG" --notes-file "$notes"
+
   desktop:
     needs: release
     permissions:
       contents: write # Installer an das Release hängen
     uses: ./.github/workflows/_desktop.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+
+  server:
+    needs: release
+    permissions:
+      contents: write # Bundle an das Release hängen
+      packages: write # Images nach GHCR pushen
+    uses: ./.github/workflows/_server.yml
     with:
       tag: ${{ needs.release.outputs.tag }}

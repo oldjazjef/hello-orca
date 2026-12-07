@@ -1,0 +1,61 @@
+# Orca-Server aus den veröffentlichten Images (GHCR), ohne Repository-Checkout.
+# Verwaltung über orca-server.ps1 (Windows) bzw. orca-server.sh (Linux/macOS); Einstellungen stehen in .env.
+# Der Projektname bleibt «hello-orca», damit das Compose-Netz «hello-orca_default» heisst (orca-host.ps1 nutzt es).
+name: hello-orca
+
+services:
+  server:
+    # ORCA_VERSION steht in .env (setzt `install`, ändert `update`); die Images sind privat: vorher `docker login ghcr.io`.
+    image: ghcr.io/oldjazjef/orca-server:${ORCA_VERSION:?ORCA_VERSION fehlt in .env (orca-server install ausführen)}
+    env_file: .env
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    volumes:
+      - orca-data:/data
+
+  postgres:
+    image: postgres:17
+    env_file: .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    # Nur die beiden Werte, die das Caddyfile braucht (Site-Adresse, TLS-Modus); keine Datenbank-Zugangsdaten.
+    environment:
+      ORCA_PUBLIC_URL: ${ORCA_PUBLIC_URL:-localhost}
+      ORCA_TLS_MODE: ${ORCA_TLS_MODE:-auto}
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      server:
+        condition: service_healthy
+    volumes:
+      # Wird beim Bauen des Bundles aus docker/Caddyfile des Repositorys kopiert.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  orca-data:
+  pg-data:
+  caddy-data:

@@ -67,6 +67,9 @@ type WorkspacesState =
     </form>
     <h2>Systemstatus</h2>
     <orca-health-status />
+    @if (authState.user()?.isInstanceAdmin === true) {
+      <p><a routerLink="/admin" data-testid="admin-link">Server-Status (Admin)</a></p>
+    }
   `,
   styles: `
     .session {

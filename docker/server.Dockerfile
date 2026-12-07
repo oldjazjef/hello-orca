@@ -28,6 +28,9 @@ RUN pnpm --filter @orca/protocol build \
 # ---- Runtime ----
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
+# Version des Images (setzt der Release-Workflow `_server.yml`; lokal «dev»).
+ARG ORCA_VERSION=dev
+ENV ORCA_VERSION=$ORCA_VERSION
 WORKDIR /app
 COPY --from=build --chown=node:node /out/ ./
 # Angular-Build, wird vom Server ausgeliefert (siehe WEB_DIST_DIR).
