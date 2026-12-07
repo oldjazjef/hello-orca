@@ -1,3 +1,25 @@
-{$ORCA_PUBLIC_URL:localhost} {
-  reverse_proxy server:3000
+# Site-Adresse und TLS-Modus kommen aus .env (docker-compose.yml gibt sie an Caddy weiter).
+#   ORCA_TLS_MODE=auto      Let's Encrypt (öffentlicher Hostname nötig)
+#   ORCA_TLS_MODE=internal  selbstsigniertes Zertifikat von Caddys eigener CA
+#   ORCA_TLS_MODE=off       nur HTTP auf Port 80, z. B. lokal oder hinter einem bestehenden Reverse-Proxy
+
+(site_auto) {
+	{$ORCA_PUBLIC_URL:localhost} {
+		reverse_proxy server:3000
+	}
 }
+
+(site_internal) {
+	{$ORCA_PUBLIC_URL:localhost} {
+		tls internal
+		reverse_proxy server:3000
+	}
+}
+
+(site_off) {
+	http://{$ORCA_PUBLIC_URL:localhost} {
+		reverse_proxy server:3000
+	}
+}
+
+import site_{$ORCA_TLS_MODE:auto}

@@ -19,6 +19,23 @@ node apps/host/dist/index.js --help   # oder: pnpm --filter @orca/host exec orca
 
 `package.json` enthält den `bin`-Eintrag `orca-host` (`dist/index.js`); ein globaler Aufruf als `orca-host` geht z. B. mit `pnpm link --global` im Ordner `apps/host`.
 
+## Windows (Docker Desktop)
+
+Unter Windows läuft `orca-host` nicht direkt: Node kann dort keine Unix-Sockets anlegen (`listen EACCES`), und der MCP-Server im Runner erreicht den Host nur über einen solchen Socket. Darum läuft `orca-host` unter Windows selbst als Linux-Container in der Docker-VM; Host und Runner teilen sich dann ein Linux-Dateisystem (`/var/lib/orca-host` in der VM).
+
+```powershell
+docker build -f images/runner/Dockerfile -t orca-runner .
+docker build -f docker/host.Dockerfile -t orca-host .
+.\docker\orca-host.ps1 join <link>     # Link aus «Hosts» im Web
+.\docker\orca-host.ps1 run             # Container «orca-host», startet mit Docker Desktop neu
+.\docker\orca-host.ps1 status          # oder: logs, stop
+```
+
+- Läuft die Instanz per `docker compose` auf derselben Maschine, hängt das Skript den Container ins Compose-Netz `hello-orca_default`. Der Link muss dann auf `http://server:3000/hosts/join/<token>` zeigen (Host-Teil des Links ersetzen), weil `localhost` im Container der Container selbst ist.
+- Die Logins werden aus dem Windows-Home read-only gemountet, unter dem Pfad, den der Docker-Daemon dafür kennt (`/run/desktop/mnt/host/c/Users/<name>`); `orca-host` bekommt diesen Pfad als `HOME`. Die GitHub-CLI speichert unter Windows in `%APPDATA%\GitHub CLI` (wird zu `~/.config/gh`); ihr Token muss in der Datei stehen, nicht im Windows-Anmeldeinformationsspeicher: `gh auth login --insecure-storage`. Ist `gh` angemeldet, richtet der Runner es auch als Git-Credential-Helper für github.com ein.
+- Das Claude-Login liegt in `%USERPROFILE%\.claude\.credentials.json`. Ist es abgelaufen, im Windows-Terminal `claude` starten und `/login` ausführen, danach den Runner neu hochfahren.
+- Der Daemon läuft als uid 1000 mit der Gruppe `root` (Zugriff auf `/var/run/docker.sock` der VM); die Runner erben uid 1000.
+
 ## Befehle
 
 ```text

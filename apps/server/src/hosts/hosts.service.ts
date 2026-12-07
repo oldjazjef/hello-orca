@@ -36,7 +36,7 @@ export class HostsService {
       expiresAt,
     });
     const [settings] = await this.db.select({ publicUrl: instanceSettings.publicUrl }).from(instanceSettings).limit(1);
-    const publicUrl = (settings?.publicUrl ?? `https://${this.config.publicUrl}`).replace(/\/+$/, "");
+    const publicUrl = (settings?.publicUrl ?? this.config.defaultBaseUrl).replace(/\/+$/, "");
     return { join: `orca-host join ${publicUrl}/hosts/join/${token}`, expiresAt: toIso(expiresAt) };
   }
 

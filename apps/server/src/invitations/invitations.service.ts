@@ -64,7 +64,7 @@ export class InvitationsService {
   async create(membership: WorkspaceMembership, request: CreateInvitationRequest): Promise<CreateInvitationResponse> {
     const token = randomBytes(32).toString("base64url");
     const settings = await this.settings();
-    const publicUrl = settings?.publicUrl ?? `https://${this.config.publicUrl}`;
+    const publicUrl = settings?.publicUrl ?? this.config.defaultBaseUrl;
     const row = await this.db.transaction(async (tx) => {
       const [created] = await tx
         .insert(invitations)

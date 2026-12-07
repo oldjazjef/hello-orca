@@ -1,0 +1,5 @@
+# Shell-Skripte laufen in Linux-Containern; mit CRLF (core.autocrlf unter Windows) scheitert der Shebang.
+*.sh text eol=lf
+Caddyfile text eol=lf
+*.Dockerfile text eol=lf
+Dockerfile text eol=lf

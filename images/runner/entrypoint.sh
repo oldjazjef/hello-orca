@@ -60,6 +60,11 @@ fi
 # Unbekannte Host-Schlüssel beim ersten Kontakt übernehmen, da im Container kein interaktives Nachfragen möglich ist.
 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes}"
 export GIT_SSH_COMMAND
+# Ist gh angemeldet, dient es auch als Git-Credential-Helper für github.com (Klonen privater Repositories und Push per
+# HTTPS), z. B. unter Windows, wo ~/.git-credentials meist fehlt und der Credential Manager nicht mitkommt.
+if [ -f "$HOME/.config/gh/hosts.yml" ] && gh auth status >/dev/null 2>&1; then
+  gh auth setup-git >/dev/null 2>&1 || echo "orca-runner: Hinweis, gh auth setup-git ist fehlgeschlagen."
+fi
 git lfs install --skip-repo >/dev/null 2>&1 || echo "orca-runner: Hinweis, git-lfs ist nicht verfügbar (LFS-Dateien werden nicht geladen)."
 
 # --- 2. Repositories klonen --------------------------------------------------------------------------------------------
