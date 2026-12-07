@@ -31,7 +31,7 @@ describe("Tagestrenner", () => {
   });
 
   it("setzt einen Trenner nur beim Tageswechsel", () => {
-    const message = (id: string, createdAt: string): ChatMessage => ({ id, createdAt, body: "", kind: "human", projectId: id, threadId: null, authorUserId: null, authorName: null, authorAgentId: null, mentions: [], jobId: null, question: null, planId: null });
+    const message = (id: string, createdAt: string): ChatMessage => ({ id, createdAt, body: "", kind: "human", projectId: id, threadId: null, authorUserId: null, authorName: null, authorAgentId: null, mentions: [], jobId: null, question: null, planId: null, attachments: [] });
     const entries = withSeparators([message("a", at(6, 9)), message("b", at(6, 10)), message("c", at(7, 9))], now);
     expect(entries.map((entry) => entry.separator)).toEqual(["Gestern", null, "Heute"]);
   });

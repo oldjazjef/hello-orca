@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
-import type { ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
+import type { ChatAttachment, ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
+import { ChatStore } from "./chat-store";
 import { PlanCard } from "./plan-card";
 import { Avatar } from "../ui/avatar";
 import { Clock } from "../ui/clock";
@@ -56,7 +57,14 @@ export function bodyParts(body: string): BodyPart[] {
         @if (question(); as question) {
           <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
         }
-        <p class="body">@for (part of parts(); track $index) {<span [class.mention]="part.mention">{{ part.text }}</span>}</p>
+        @if (message().body !== "") {
+          <p class="body">@for (part of parts(); track $index) {<span [class.mention]="part.mention">{{ part.text }}</span>}</p>
+        }
+        @for (image of message().attachments; track image.id) {
+          <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" data-testid="chat-image-link">
+            <img class="image" [src]="imageUrl(image)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
+          </a>
+        }
         @if (message().planId; as planId) {
           <orca-plan-card [planId]="planId" />
         }
@@ -143,6 +151,18 @@ export function bodyParts(body: string): BodyPart[] {
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    .image-link {
+      display: block;
+      margin-block-start: calc(var(--spacing) * 1);
+    }
+    .image {
+      display: block;
+      max-inline-size: 100%;
+      max-block-size: 24rem;
+      object-fit: contain;
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
+    }
     .body:empty {
       display: none;
     }
@@ -213,6 +233,14 @@ export class ChatMessageItem {
   readonly selected = input(false);
   /** Thread-Wurzel öffnen (die auslösende Nachricht des Jobs). */
   readonly openThread = output<string>();
+
+  private readonly store = inject(ChatStore);
+
+  /** Adresse der Bildbytes (`GET …/attachments/:id`) im Projekt dieses Chats. */
+  protected imageUrl(image: ChatAttachment): string {
+    const { workspaceId, projectId } = this.store.projectScope;
+    return `/api/workspaces/${workspaceId}/projects/${projectId}/attachments/${image.id}`;
+  }
 
   /** Die Frage des Agents, sofern die Nachricht eine ist (FR-CHAT-05). */
   protected question(): ChatQuestion | null {

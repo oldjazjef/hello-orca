@@ -32,6 +32,45 @@ export const ChatQuestion = z.object({
 });
 export type ChatQuestion = z.infer<typeof ChatQuestion>;
 
+/** Bildtypen, die der Chat anzeigt (kein SVG: darin kann Skript stecken). */
+export const ImageMimeType = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+export type ImageMimeType = z.infer<typeof ImageMimeType>;
+
+/** Grösste erlaubte Bilddatei (vor der Base64-Kodierung). */
+export const IMAGE_MAX_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Bestimmt den Bildtyp an den Magic Bytes, nie an der Dateiendung: So wird eine andere Datei (z. B. Zugangsdaten)
+ * nicht als «Bild» gepostet. `undefined`, wenn es kein PNG, JPEG, GIF oder WebP ist.
+ */
+export function detectImageType(bytes: Uint8Array): ImageMimeType | undefined {
+  const startsWith = (offset: number, signature: readonly number[]): boolean => signature.every((byte, index) => bytes[offset + index] === byte);
+  if (startsWith(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+    return "image/png";
+  }
+  if (startsWith(0, [0xff, 0xd8, 0xff])) {
+    return "image/jpeg";
+  }
+  // «GIF87a» bzw. «GIF89a»
+  if (startsWith(0, [0x47, 0x49, 0x46, 0x38]) && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
+    return "image/gif";
+  }
+  // «RIFF» <Länge> «WEBP»
+  if (startsWith(0, [0x52, 0x49, 0x46, 0x46]) && startsWith(8, [0x57, 0x45, 0x42, 0x50])) {
+    return "image/webp";
+  }
+  return undefined;
+}
+
+/** Ein Bild an einer Nachricht (z. B. ein Screenshot); die Bytes liefert `GET .../attachments/:attachmentId`. */
+export const ChatAttachment = z.object({
+  id: z.uuid(),
+  mimeType: ImageMimeType,
+  fileName: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+});
+export type ChatAttachment = z.infer<typeof ChatAttachment>;
+
 export const ChatMessage = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -49,6 +88,8 @@ export const ChatMessage = z.object({
   question: ChatQuestion.nullable(),
   /** Gesetzt, wenn die Nachricht den Plan eines Koordinators zeigt (FR-KOOR-03); sonst `null`. */
   planId: z.uuid().nullable(),
+  /** Bilder der Nachricht; meist leer. */
+  attachments: z.array(ChatAttachment),
   createdAt: IsoTimestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

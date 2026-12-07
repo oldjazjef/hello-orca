@@ -5,7 +5,10 @@ import {
   type AgentResponseMessage,
   type AgentToolResult,
   type AskHumanInput,
+  detectImageType,
+  IMAGE_MAX_BYTES,
   type JobStatus,
+  type PostImageInput,
   type PostMessageInput,
   type ReadMessagesInput,
   type ReadMessagesResult,
@@ -14,7 +17,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, jobs, projects, runners } from "../db/schema.js";
+import { type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, jobs, messageAttachments, projects, runners } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 /** Status, in denen der Agent Werkzeuge aufrufen darf (FR-MCP-02/03/05). */
@@ -97,6 +100,9 @@ export class AgentToolsService {
     }
     if (call.tool === "post_message") {
       return this.guarded(job, request, () => this.postMessage(job, request.requestId, call.input));
+    }
+    if (call.tool === "post_image") {
+      return this.guarded(job, request, () => this.postImage(job, request.requestId, call.input));
     }
     return this.guarded(job, request, () => this.askHuman(job, request.requestId, call.input));
   }
@@ -235,6 +241,46 @@ export class AgentToolsService {
     });
     if (outcome === undefined) {
       // Doppelt zugestellt: die gespeicherte Antwort gilt.
+      return (await this.storedOutcome(job.id, requestId))?.outcome;
+    }
+    await this.chat.announce([outcome.message]);
+    return outcome.outcome;
+  }
+
+  /** Speichert ein Bild als Agent-Nachricht. Die Bytes liegen nur in `message_attachments`, nie im gespeicherten Ergebnis. */
+  private async postImage(job: OwnedJob, requestId: string, input: PostImageInput): Promise<Reply> {
+    const data = Buffer.from(input.data, "base64");
+    if (data.byteLength === 0 || data.byteLength > IMAGE_MAX_BYTES) {
+      return failure(`Das Bild ist leer oder grösser als ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.`);
+    }
+    // Der Typ gilt nur, wenn die Bytes ihn bestätigen; die Angabe des Aufrufers allein genügt nicht.
+    if (detectImageType(data) !== input.mimeType) {
+      return failure("Die Datei ist kein gültiges Bild (PNG, JPEG, GIF oder WebP).");
+    }
+    const outcome = await this.db.transaction(async (tx): Promise<{ message: ChatMessageRow; outcome: AgentOutcome } | undefined> => {
+      if (!(await this.claim(tx, job, requestId, "post_image"))) {
+        return undefined;
+      }
+      const message = await this.chat.insert(tx, {
+        projectId: job.projectId,
+        threadId: job.threadRootMessageId,
+        kind: "agent",
+        authorAgentId: job.agentId ?? undefined,
+        body: input.caption ?? "",
+        jobId: job.id,
+      });
+      const [attachment] = await tx
+        .insert(messageAttachments)
+        .values({ messageId: message.id, mimeType: input.mimeType, fileName: input.fileName, sizeBytes: data.byteLength, data })
+        .returning({ id: messageAttachments.id });
+      if (attachment === undefined) {
+        throw new Error("Bild nicht gespeichert.");
+      }
+      const result: AgentOutcome = { ok: true, result: { tool: "post_image", messageId: message.id, attachmentId: attachment.id } };
+      await this.complete(tx, job.id, requestId, result);
+      return { message, outcome: result };
+    });
+    if (outcome === undefined) {
       return (await this.storedOutcome(job.id, requestId))?.outcome;
     }
     await this.chat.announce([outcome.message]);

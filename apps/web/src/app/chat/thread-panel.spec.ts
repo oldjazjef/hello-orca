@@ -236,6 +236,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         createdAt: "2026-12-06T10:02:00.000Z",
         question: { status: "pending", answerMessageId: null },
         planId: null,
+        attachments: [],
       },
     ]);
     fixture.detectChanges();
@@ -244,5 +245,39 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(message?.classList.contains("message--question")).toBe(true);
     expect(query("[data-testid=question-heading]")?.textContent).toContain("Frage von @coder");
     expect(query("[data-testid=question-status]")?.textContent).toContain("Wartet auf Antwort");
+  });
+
+  it("zeigt Bilder einer Agent-Nachricht, die sich in einem neuen Tab öffnen lassen; ohne Text entfällt der Textabsatz", () => {
+    show(jobWith({ status: "running" }));
+    const imageId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    store.threadMessages.set([
+      {
+        id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        projectId: PROJECT_ID,
+        threadId: ROOT_ID,
+        kind: "agent",
+        authorUserId: null,
+        authorName: "Coder",
+        authorAgentId: AGENT_ID,
+        body: "",
+        jobId: JOB_ID,
+        mentions: [],
+        createdAt: "2026-12-06T10:02:00.000Z",
+        question: null,
+        planId: null,
+        attachments: [{ id: imageId, mimeType: "image/png", fileName: "start.png", sizeBytes: 1234 }],
+      },
+    ]);
+    fixture.detectChanges();
+    const url = `${PROJECT_URL}/attachments/${imageId}`;
+    const image = query("[data-testid=chat-image]");
+    expect(image?.getAttribute("src")).toBe(url);
+    expect(image?.getAttribute("alt")).toBe("start.png");
+    expect(image?.getAttribute("loading")).toBe("lazy");
+    const link = query("[data-testid=chat-image-link]");
+    expect(link?.getAttribute("href")).toBe(url);
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener");
+    expect(query("[data-testid=chat-message] .body")).toBeNull();
   });
 });

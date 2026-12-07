@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Post, Query, UseGuards } from "@nestjs/common";
+import { Controller, Get, Header, Param, Post, Query, StreamableFile, UseGuards } from "@nestjs/common";
 import { type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
@@ -23,6 +23,18 @@ export class MessagesController {
   @Post("messages")
   post(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @ZodBody(PostMessageRequest) body: PostMessageRequest): Promise<ChatMessage> {
     return this.messages.post(membership, projectId, body);
+  }
+
+  /** Bytes eines Chat-Bildes. Nur die vier Rastertypen (kein SVG), damit aus einem Bild kein Skript wird. */
+  @Get("attachments/:attachmentId")
+  @Header("X-Content-Type-Options", "nosniff")
+  @Header("Cache-Control", "private, max-age=31536000, immutable")
+  attachment(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("attachmentId", UuidPipe) attachmentId: string,
+  ): Promise<StreamableFile> {
+    return this.messages.attachment(membership, projectId, attachmentId);
   }
 
   @Get("mention-candidates")

@@ -37,7 +37,7 @@ describe("Runner-MCP als Prozess (stdio)", () => {
     await client.connect(transport);
 
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "ask_human", "read_messages", "request_job", "propose_plan"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan"]);
 
     const pending = client.callTool({ name: "post_message", arguments: { text: "Hallo aus dem Runner" } });
     const incoming = await host.nextRequest();
