@@ -19,6 +19,8 @@ export interface RunnerManagerOptions {
   readonly mounts: (runnerId: string) => readonly BindMount[];
   /** `uid:gid` des Host-Benutzers (nicht unter Windows). */
   readonly user: string | undefined;
+  /** `--security-opt` je Runner aus der Konfiguration (`runnerSecurityOpts`). */
+  readonly securityOpts?: readonly string[];
   readonly logger: Logger;
   /** Wird bei jeder Zustandsänderung eines Runners aufgerufen (z. B. um `runnerStatus` zu senden). */
   readonly onReport: (report: RunnerReport) => void;
@@ -174,6 +176,7 @@ export class RunnerManager {
       },
       mounts: this.options.mounts(message.runnerId),
       user: this.options.user,
+      securityOpts: this.options.securityOpts ?? [],
       healthCommand: `test -f ${READY_FILE}`,
     };
   }

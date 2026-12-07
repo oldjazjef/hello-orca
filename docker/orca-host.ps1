@@ -1,7 +1,7 @@
 # orca-host unter Windows (Docker Desktop) als Container betreiben. Hintergrund und Grenzen: apps/host/README.md,
 # Abschnitt «Windows (Docker Desktop)».
 #
-#   .\docker\orca-host.ps1 join <link>     einmalig: Host beitreten lassen
+#   .\docker\orca-host.ps1 join <link> [-SecurityOpt seccomp=unconfined]   einmalig: Host beitreten lassen
 #   .\docker\orca-host.ps1 run             Daemon im Hintergrund starten (Container «orca-host», startet mit Docker neu)
 #   .\docker\orca-host.ps1 status|logs|stop
 #
@@ -11,6 +11,8 @@ param(
   [Parameter(Mandatory = $true, Position = 0)][ValidateSet("join", "run", "status", "logs", "stop")][string]$Command,
   [Parameter(Position = 1)][string]$Link,
   [string]$Name = $env:COMPUTERNAME,
+  # Zusätzliche docker run --security-opt je Runner, z. B. "seccomp=unconfined" für die Sandbox der Codex-CLI.
+  [string[]]$SecurityOpt = @(),
   # Compose-Netz der Instanz, falls sie auf derselben Maschine läuft (dann ist sie als http://server:3000 erreichbar).
   [string]$Network = "hello-orca_default"
 )
@@ -59,7 +61,8 @@ switch ($Command) {
     # Der Ordner in der Docker-VM gehört root; orca-host läuft als uid 1000.
     docker run --rm --entrypoint sh -v "${configDir}:/d" orca-host -c "chown 1000:1000 /d"
     $hostArgs = Get-OrcaHostArgs
-    docker run --rm @hostArgs orca-host join $Link --name $Name
+    $optArgs = $SecurityOpt | ForEach-Object { "--security-opt"; $_ }
+    docker run --rm @hostArgs orca-host join $Link --name $Name @optArgs
   }
   "run" {
     if ((docker ps -a --format "{{.Names}}") -contains "orca-host") { docker rm -f orca-host | Out-Null }

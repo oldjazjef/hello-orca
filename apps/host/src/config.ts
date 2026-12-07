@@ -19,6 +19,11 @@ export const InstanceConfig = z.object({
   /** Eigene Capabilities des Besitzers (FR-HOST-03b), z. B. `gpu`. Die Datei darf von Hand ergänzt werden. */
   capabilities: z.array(HostCapability).default([]),
   runnerImage: z.string().min(1).default(DEFAULT_RUNNER_IMAGE),
+  /**
+   * Zusätzliche `docker run --security-opt` je Runner, z. B. `seccomp=unconfined`, damit die Sandbox der Codex-CLI
+   * (bubblewrap) im Container Namensräume anlegen darf. Schwächt die Abschottung des Runners; nur bewusst setzen.
+   */
+  runnerSecurityOpts: z.array(z.string().min(1).regex(/^[a-z][a-z-]*(?:[=:].+)?$/)).default([]),
 });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
 

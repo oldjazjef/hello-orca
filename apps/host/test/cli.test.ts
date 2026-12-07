@@ -27,12 +27,13 @@ function context(docker = new FakeDocker(), fetchFn?: CommandContext["fetch"]): 
 
 describe("parseCli", () => {
   it("parst join mit Link, Name, mehreren Capabilities und Image", () => {
-    expect(parseCli(["join", "https://x/hosts/join/t", "--name", "PC", "--capability", "gpu", "--capability", "unity=6", "--image", "mein-runner"])).toEqual({
+    expect(parseCli(["join", "https://x/hosts/join/t", "--name", "PC", "--capability", "gpu", "--capability", "unity=6", "--image", "mein-runner", "--security-opt", "seccomp=unconfined"])).toEqual({
       command: "join",
       link: "https://x/hosts/join/t",
       name: "PC",
       image: "mein-runner",
       capabilities: ["gpu", "unity=6"],
+      securityOpts: ["seccomp=unconfined"],
     });
   });
 
@@ -107,7 +108,7 @@ describe("status", () => {
     const { context: ctx, lines, store } = context();
     await main(["status"], ctx, new AbortController().signal, "0.0.0");
     expect(lines.join("\n")).toContain("Noch keiner Instanz beigetreten");
-    store.save({ serverUrl: "https://orca.example.com", hostId: HOST_ID, hostToken: "t", name: "PC", capabilities: [], runnerImage: "orca-runner" });
+    store.save({ serverUrl: "https://orca.example.com", hostId: HOST_ID, hostToken: "t", name: "PC", capabilities: [], runnerImage: "orca-runner", runnerSecurityOpts: [] });
     lines.length = 0;
     await main(["status"], ctx, new AbortController().signal, "0.0.0");
     const output = lines.join("\n");

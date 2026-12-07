@@ -20,6 +20,8 @@ export interface ContainerSpec {
   readonly mounts: readonly BindMount[];
   /** `uid:gid`, damit gemountete Logins auch mit restriktiven Rechten lesbar sind; `undefined` unter Windows. */
   readonly user: string | undefined;
+  /** Werte für `--security-opt` (z. B. `seccomp=unconfined`); leer heisst Docker-Standard. */
+  readonly securityOpts: readonly string[];
   /** Shell-Befehl, der erfolgreich endet, sobald der Runner bereit ist (Repositories geklont). */
   readonly healthCommand: string;
 }
@@ -96,6 +98,9 @@ export class CliDocker implements DockerAdapter {
     const args = ["run", "--detach", "--init", "--name", spec.name];
     if (spec.user !== undefined) {
       args.push("--user", spec.user);
+    }
+    for (const option of spec.securityOpts) {
+      args.push("--security-opt", option);
     }
     for (const [key, value] of Object.entries(spec.labels)) {
       args.push("--label", `${key}=${value}`);
