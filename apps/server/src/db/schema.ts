@@ -1,6 +1,6 @@
-import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -28,6 +28,9 @@ export const pullRequestStateEnum = pgEnum("pull_request_state", PullRequestStat
 export const mergeMethodEnum = pgEnum("merge_method", MergeMethod.enum);
 /** Zustand eines Koordinator-Plans (FR-KOOR-03); Werte aus `PlanStatus`. */
 export const planStatusEnum = pgEnum("plan_status", PlanStatus.enum);
+
+/** Binärdaten (Postgres `bytea`) als Node-Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -443,6 +446,25 @@ export const chatMessages = pgTable(
 );
 
 export type ChatMessageRow = typeof chatMessages.$inferSelect;
+
+/** Bilder an Nachrichten (`post_image`); die Bytes liegen in der Datenbank, die Auslieferung prüft das Projekt. */
+export const messageAttachments = pgTable(
+  "message_attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    mimeType: text("mime_type").$type<ImageMimeType>().notNull(),
+    fileName: text("file_name").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    data: bytea("data").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("message_attachments_message_id_idx").on(table.messageId)],
+);
+
+export type MessageAttachmentRow = typeof messageAttachments.$inferSelect;
 
 /** Auftrag an einen Agent (FR-JOB-01..04). Jeder Job hat seinen Thread; die auslösende Nachricht ist die Wurzel. */
 export const jobs = pgTable(

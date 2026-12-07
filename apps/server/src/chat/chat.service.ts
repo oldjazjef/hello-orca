@@ -1,10 +1,10 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type QuestionStatus } from "@orca/protocol";
-import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { type ChatAttachment, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type QuestionStatus } from "@orca/protocol";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, plans, projectAgents, users } from "../db/schema.js";
+import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, type MessageAttachmentRow, messageAttachments, plans, projectAgents, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 export interface NewChatMessage {
@@ -83,7 +83,11 @@ export class ChatService {
 
   async get(messageId: string): Promise<ChatMessage | undefined> {
     const [row] = await this.select().where(eq(chatMessages.id, messageId)).limit(1);
-    return row === undefined ? undefined : toChatMessage(row);
+    if (row === undefined) {
+      return undefined;
+    }
+    const attachments = await this.attachmentsOf([row.message.id]);
+    return toChatMessage(row, attachments.get(row.message.id) ?? []);
   }
 
   /**
@@ -122,10 +126,26 @@ export class ChatService {
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
     const oldest = page.at(-1);
+    const attachments = await this.attachmentsOf(page.map((row) => row.message.id));
     return {
-      messages: page.reverse().map(toChatMessage),
+      messages: page.reverse().map((row) => toChatMessage(row, attachments.get(row.message.id) ?? [])),
       nextCursor: rows.length > query.limit && oldest !== undefined ? String(oldest.message.seq) : null,
     };
+  }
+
+  /** Ein Bild samt Bytes; 404, wenn es nicht zu einer Nachricht dieses Projekts gehört. */
+  async attachment(workspaceId: string, projectId: string, attachmentId: string): Promise<MessageAttachmentRow> {
+    await requireProject(this.db, workspaceId, projectId);
+    const [row] = await this.db
+      .select({ attachment: messageAttachments })
+      .from(messageAttachments)
+      .innerJoin(chatMessages, eq(chatMessages.id, messageAttachments.messageId))
+      .where(and(eq(messageAttachments.id, attachmentId), eq(chatMessages.projectId, projectId)))
+      .limit(1);
+    if (row === undefined) {
+      throw new NotFoundException("Bild nicht gefunden.");
+    }
+    return row.attachment;
   }
 
   /** Thread-Wurzel prüfen: eine Hauptkanal-Nachricht dieses Projekts. */
@@ -138,6 +158,29 @@ export class ChatService {
     if (root === undefined) {
       throw new NotFoundException("Thread nicht gefunden.");
     }
+  }
+
+  /** Metadaten der Bilder (ohne Bytes) je Nachricht; eine eigene Abfrage, damit kein Join die Zeilen vervielfacht. */
+  private async attachmentsOf(messageIds: readonly string[]): Promise<Map<string, ChatAttachment[]>> {
+    const byMessage = new Map<string, ChatAttachment[]>();
+    if (messageIds.length === 0) {
+      return byMessage;
+    }
+    const rows = await this.db
+      .select({
+        id: messageAttachments.id,
+        messageId: messageAttachments.messageId,
+        mimeType: messageAttachments.mimeType,
+        fileName: messageAttachments.fileName,
+        sizeBytes: messageAttachments.sizeBytes,
+      })
+      .from(messageAttachments)
+      .where(inArray(messageAttachments.messageId, [...messageIds]))
+      .orderBy(messageAttachments.createdAt, messageAttachments.id);
+    for (const { messageId, ...attachment } of rows) {
+      byMessage.set(messageId, [...(byMessage.get(messageId) ?? []), attachment]);
+    }
+    return byMessage;
   }
 
   private select() {
@@ -157,7 +200,10 @@ export function questionStateOf(row: Pick<AgentQuestionRow, "answeredAt" | "clos
   return { status, answerMessageId: row.answeredMessageId };
 }
 
-function toChatMessage(row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; planId: string | null }): ChatMessage {
+function toChatMessage(
+  row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; planId: string | null },
+  attachments: ChatAttachment[],
+): ChatMessage {
   const { message } = row;
   return {
     id: message.id,
@@ -172,6 +218,7 @@ function toChatMessage(row: { message: ChatMessageRow; userName: string | null; 
     jobId: message.jobId,
     question: row.question === null ? null : questionStateOf(row.question),
     planId: row.planId,
+    attachments,
     createdAt: toIso(message.createdAt),
   };
 }

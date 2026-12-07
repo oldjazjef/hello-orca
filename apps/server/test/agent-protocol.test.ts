@@ -9,6 +9,8 @@ import {
   ChatMessage,
   HostToServerMessage,
   parseWireMessage,
+  PostImageInput,
+  PostImageToolInput,
   PostMessageInput,
   ReadMessagesInput,
   PubSubEvent,
@@ -26,6 +28,19 @@ describe("Runner-MCP: Eingaben der Werkzeuge", () => {
     expect(PostMessageInput.safeParse({ text: "   " }).success).toBe(false);
     expect(PostMessageInput.safeParse({ text: "x".repeat(10_001) }).success).toBe(false);
     expect(PostMessageInput.safeParse({}).success).toBe(false);
+  });
+
+  it("post_image braucht Base64-Daten, einen Rastertyp (kein SVG) und einen Dateinamen", () => {
+    const ok = { data: "iVBORw0KGgo=", mimeType: "image/png", fileName: "shot.png" };
+    expect(PostImageInput.parse({ ...ok, caption: "  Startseite " })).toEqual({ ...ok, caption: "Startseite" });
+    expect(PostImageInput.safeParse({ ...ok, mimeType: "image/svg+xml" }).success).toBe(false);
+    expect(PostImageInput.safeParse({ ...ok, data: "kein base64!" }).success).toBe(false);
+    expect(PostImageInput.safeParse({ ...ok, data: "" }).success).toBe(false);
+    expect(PostImageInput.safeParse({ ...ok, data: "A".repeat(5_600_000) }).success).toBe(false);
+    expect(PostImageInput.safeParse({ ...ok, fileName: "" }).success).toBe(false);
+    expect(AgentToolCall.parse({ tool: "post_image", input: ok }).tool).toBe("post_image");
+    expect(PostImageToolInput.parse({ path: "shot.png" })).toEqual({ path: "shot.png" });
+    expect(PostImageToolInput.safeParse({ path: "" }).success).toBe(false);
   });
 
   it("ask_human braucht eine Frage; das optionale Handle muss ein gültiges Handle sein", () => {
@@ -108,6 +123,7 @@ describe("Runner-MCP: Nachrichten zwischen Host und Server", () => {
       jobId: JOB,
       question: null,
       planId: null,
+      attachments: [],
       createdAt: "2026-12-06T10:00:00.000Z",
     };
     expect(ChatMessage.parse({ ...base, question: null }).question).toBeNull();

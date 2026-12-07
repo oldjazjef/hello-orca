@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, mkdir, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -9,7 +9,10 @@ import {
   type AgentSocketResult,
   AskHumanInput,
   type ChatMessage,
+  detectImageType,
+  IMAGE_MAX_BYTES,
   ListFilesInput,
+  PostImageToolInput,
   PostMessageInput,
   type ProjectFile,
   ReadFileToolInput,
@@ -54,6 +57,17 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       inputSchema: PostMessageInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "post_message", input })),
+  );
+
+  server.registerTool(
+    "post_image",
+    {
+      title: "Bild zeigen",
+      description:
+        "Zeigt ein Bild (PNG, JPEG, GIF, WebP, höchstens 4 MB) mit optionaler Bildunterschrift im Thread dieses Auftrags, z. B. einen Screenshot. path ist absolut oder relativ zum Arbeitsverzeichnis.",
+      inputSchema: PostImageToolInput.shape,
+    },
+    async (input) => toToolResult(await postImage(caller, input)),
   );
 
   server.registerTool(
@@ -130,7 +144,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       description: `Holt eine Datei der Ablage des Projekts in den Container. path ist der Pfad in der Ablage; target optional der Zielpfad im Container (ohne Angabe unter ${DEFAULT_READ_DIR}/<path>). Danach kannst du die Datei mit deinen normalen Werkzeugen lesen.`,
       inputSchema: ReadFileToolInput.shape,
     },
-    async (input) => readFile(caller, options.filesDir, cwd, input),
+    async (input) => readFromStore(caller, options.filesDir, cwd, input),
   );
 
   server.registerTool(
@@ -141,7 +155,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         "Legt eine Datei aus dem Container in der Ablage des Projekts ab, damit andere Agents und Menschen sie sehen. source ist die Datei im Container (absolut oder relativ zum Arbeitsverzeichnis), path der Pfad in der Ablage (z. B. \"entwuerfe/logo-v2.png\"); eine bestehende Datei mit diesem Pfad wird ersetzt. Ordner entstehen automatisch.",
       inputSchema: WriteFileToolInput.shape,
     },
-    async (input) => toToolResult(await writeFile(caller, options.filesDir, cwd, input)),
+    async (input) => toToolResult(await writeToStore(caller, options.filesDir, cwd, input)),
   );
 
   return server;
@@ -149,7 +163,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
 
 const FILES_UNAVAILABLE = "Die Ablage ist in diesem Runner nicht verfügbar. Der Runner muss mit einer aktuellen Version von orca-host neu gestartet werden.";
 
-async function writeFile(caller: AgentCaller, filesDir: string | undefined, cwd: string, input: WriteFileToolInput): Promise<AgentSocketOutcome> {
+async function writeToStore(caller: AgentCaller, filesDir: string | undefined, cwd: string, input: WriteFileToolInput): Promise<AgentSocketOutcome> {
   const parsed = WriteFileToolInput.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") };
@@ -178,7 +192,7 @@ async function writeFile(caller: AgentCaller, filesDir: string | undefined, cwd:
   return outcome;
 }
 
-async function readFile(caller: AgentCaller, filesDir: string | undefined, cwd: string, input: ReadFileToolInput): Promise<CallToolResult> {
+async function readFromStore(caller: AgentCaller, filesDir: string | undefined, cwd: string, input: ReadFileToolInput): Promise<CallToolResult> {
   const parsed = ReadFileToolInput.safeParse(input);
   if (!parsed.success) {
     return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
@@ -208,6 +222,46 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Liest die Bilddatei, prüft Grösse und Typ (an den Magic Bytes) und schickt sie als Base64 an den Host. */
+async function postImage(caller: AgentCaller, input: PostImageToolInput): Promise<AgentSocketOutcome> {
+  const path = resolve(input.path);
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) {
+      return { ok: false, error: `«${input.path}» ist keine Datei.` };
+    }
+    const tooLarge = imageSizeError(info.size);
+    if (tooLarge !== undefined) {
+      return { ok: false, error: tooLarge };
+    }
+    const bytes = await readFile(path);
+    // Die Datei kann zwischen stat und Lesen gewachsen sein.
+    const tooLargeNow = imageSizeError(bytes.byteLength);
+    if (tooLargeNow !== undefined) {
+      return { ok: false, error: tooLargeNow };
+    }
+    const mimeType = detectImageType(bytes);
+    if (mimeType === undefined) {
+      return { ok: false, error: `«${input.path}» ist kein Bild. Erlaubt sind PNG, JPEG, GIF und WebP.` };
+    }
+    return await caller.call({
+      tool: "post_image",
+      input: { data: bytes.toString("base64"), mimeType, fileName: basename(path).slice(0, 200) || "bild", caption: input.caption },
+    });
+  } catch (error: unknown) {
+    const code = error instanceof Error && "code" in error ? error.code : undefined;
+    if (code === "ENOENT") {
+      return { ok: false, error: `Die Datei «${input.path}» gibt es nicht.` };
+    }
+    return { ok: false, error: `Die Datei «${input.path}» konnte nicht gelesen werden.` };
+  }
+}
+
+/** Fehlermeldung, wenn die Datei zu gross ist; sonst `undefined`. */
+function imageSizeError(sizeBytes: number): string | undefined {
+  return sizeBytes > IMAGE_MAX_BYTES ? `Das Bild ist grösser als ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.` : undefined;
+}
+
 /** Übersetzt ein Ergebnis des Hosts in eine Antwort des Werkzeugs; Fehler kommen als `isError` mit der deutschen Meldung. */
 export function toToolResult(outcome: AgentSocketOutcome): CallToolResult {
   if (!outcome.ok) {
@@ -221,6 +275,8 @@ export function describeResult(result: AgentSocketResult): string {
   switch (result.tool) {
     case "post_message":
       return `Nachricht gespeichert (ID ${result.messageId}).`;
+    case "post_image":
+      return `Bild gespeichert (Nachricht ${result.messageId}).`;
     case "ask_human":
       return `Antwort von ${result.author ?? "einem Menschen"}:\n${result.answer}`;
     case "read_messages":
@@ -260,5 +316,6 @@ function compactMessage(message: ChatMessage): Record<string, unknown> {
     threadId: message.threadId,
     body: message.body,
     ...(message.question === null ? {} : { question: message.question.status }),
+    ...(message.attachments.length === 0 ? {} : { images: message.attachments.map((attachment) => attachment.fileName) }),
   };
 }

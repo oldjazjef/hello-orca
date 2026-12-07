@@ -34,7 +34,7 @@ import { RunnersService } from "./runners.service.js";
 
 const ACTIVE_STATES = ["starting", "running"] as const;
 /** Grösste akzeptierte Nachricht; Hello und Heartbeats sind klein. */
-const MAX_PAYLOAD_BYTES = 1024 * 1024;
+const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 const SHUTDOWN_GRACE_MS = 2000;
 
 /** Verbindungszustand eines Sockets; vor dem `hello` ist `hostId` nicht gesetzt. */

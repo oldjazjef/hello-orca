@@ -189,6 +189,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 |---|---|---|
 | FR-MCP-01 | Jeder Runner stellt der CLI einen lokalen MCP-Server mit Orca-Tools bereit. | M |
 | FR-MCP-02 | Tool `post_message`: Der Agent schreibt eine Nachricht in den Projekt-Chat. | M |
+| FR-MCP-02b | Tool `post_image`: Der Agent zeigt ein Bild aus einer Datei (PNG, JPEG, GIF, WebP, höchstens 4 MB), z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. Der Typ wird an den Magic Bytes geprüft. | S |
 | FR-MCP-03 | Tool `ask_human`: Der Agent stellt eine Frage und wartet auf eine Antwort (Job-Status `waiting_for_input`). | M |
 | FR-MCP-04 | Tool `request_job`: Der Agent beauftragt ein anderes Team (z. B. Code-Agent bestellt ein Sprite bei Team Grafik). | S |
 | FR-MCP-04b | **Kontext:** Ein Agent erhält beim Job-Start automatisch nur den eigenen Job-Thread (inkl. Auftrag und Team- bzw. Agent-Prompt), nicht den ganzen Projekt-Chat. | M |

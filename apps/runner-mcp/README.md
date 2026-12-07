@@ -11,13 +11,14 @@ Nicht enthalten (noch offen): `report_artifact` (FR-MCP-06). Die Koordinator-Wer
 | `post_message` | `text` | Nachricht im Thread des Jobs (Zwischenstände, Ergebnisse) |
 | `ask_human` | `question`, optional `mention` | stellt die Frage im Thread und wartet, bis ein Mensch antwortet; die Antwort kommt als Ergebnis zurück |
 | `read_messages` | `scope` (`thread` oder `main`), optional `limit` (Standard 20, höchstens 100), `before` (Cursor für ältere Seiten), `mentionsMe` (nur Erwähnungen des Agenten) | Nachrichten und `nextCursor` |
+| `post_image` | `path` (absolut oder relativ zum Arbeitsverzeichnis), optional `caption` | zeigt ein Bild (PNG, JPEG, GIF, WebP, höchstens 4 MB) im Thread; der Typ wird an den Magic Bytes erkannt, andere Dateien werden abgelehnt |
 | `request_job` | `target` (Handle ohne @), `instruction`, optional `repositories` (Aliasse), `dependsOnCurrent` (Standard `false`) | stellt einen Auftrag an ein anderes Team oder einen anderen Agent des Projekts; Ergebnis mit Job-Nummer und Id (FR-MCP-04) |
 | `propose_plan` | `summary`, `tasks` (je `key`, `target`, `instruction`, optional `repositories` und `dependsOn`) | legt einen Plan mit Teilaufgaben und Abhängigkeiten vor; Zyklen und doppelte Schlüssel werden abgelehnt (FR-KOOR-03) |
 | `list_files` | optional `prefix` (z. B. `entwuerfe/`) | Dateien der Ablage des Projekts (Pfad, Grösse, Typ, wer zuletzt geschrieben hat) |
 | `read_file` | `path`, optional `target` (Ziel im Container, Standard `/tmp/orca-ablage/<path>`) | holt eine Datei der Ablage in den Container |
 | `write_file` | `path` (Pfad in der Ablage), `source` (Datei im Container, absolut oder relativ zum Arbeitsverzeichnis) | legt die Datei in der Ablage ab; ein bestehender Pfad wird ersetzt |
 
-Claude sieht die Werkzeuge als `mcp__orca__post_message`, `mcp__orca__ask_human`, `mcp__orca__read_messages`, `mcp__orca__request_job`, `mcp__orca__propose_plan`, `mcp__orca__list_files`, `mcp__orca__read_file` und `mcp__orca__write_file`. Der Host erlaubt genau diese Werkzeuge per `--allowedTools` und startet den Server mit `--strict-mcp-config`, sodass keine weiteren MCP-Server dazukommen.
+Claude sieht die Werkzeuge als `mcp__orca__post_message`, `mcp__orca__post_image`, `mcp__orca__ask_human`, `mcp__orca__read_messages`, `mcp__orca__request_job`, `mcp__orca__propose_plan`, `mcp__orca__list_files`, `mcp__orca__read_file` und `mcp__orca__write_file`. Der Host erlaubt genau diese Werkzeuge per `--allowedTools` und startet den Server mit `--strict-mcp-config`, sodass keine weiteren MCP-Server dazukommen.
 
 Fehler des Servers oder Ablehnungen durch Orca kommen als Werkzeugergebnis mit `isError` und einer deutschen Meldung für Claude zurück, zum Beispiel «Der Orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.» oder bei einer zweiten offenen Frage im selben Job eine Meldung, dass schon eine Frage auf Antwort wartet. `request_job` und `propose_plan` prüft der Server: Nur der Koordinator darf einen Plan vorlegen, und ein Job darf höchstens 10 Aufträge stellen (Tiefe höchstens 3); Verstösse kommen als deutsche Meldung zurück.
 
