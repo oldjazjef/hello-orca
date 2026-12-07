@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orca Desktop</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main>
+      <div class="panel">
+        <h1>Orca Desktop</h1>
+        <p>Mit welchem Orca-Server soll sich die App verbinden?</p>
+        <form id="settings-form" novalidate>
+          <label for="server-url">Server-Adresse</label>
+          <input
+            id="server-url"
+            type="text"
+            placeholder="http://localhost"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <p class="hint">Für den lokalen Docker-Stack: <code>http://localhost</code></p>
+          <div class="actions">
+            <button type="button" id="test-button">Verbindung testen</button>
+            <button type="submit" id="save-button" class="primary">Speichern und verbinden</button>
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </main>
+    <script src="settings.js"></script>
+  </body>
+</html>

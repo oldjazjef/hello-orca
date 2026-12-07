@@ -102,6 +102,7 @@ hello-orca/
 │   ├── server/      NestJS-Server: Chat, Host-Verbindungen, API
 │   ├── web/         Angular-Frontend (Build wird vom Server ausgeliefert)
 │   ├── host/        orca-host Daemon: verbindet sich zur Instanz, startet Runner
+│   ├── desktop/     Orca Desktop: Windows-App (Electron) als Hülle für den Server
 │   ├── runner-mcp/  Orca-MCP-Server im Runner: Werkzeuge für Agenten (stdio)
 │   └── mobile/      Flutter-App (letzte Phase): Workspaces, Projekte, Chats, Freigaben
 ├── packages/
@@ -135,6 +136,10 @@ Das Runner-Image wird aus dem Repository-Wurzelverzeichnis gebaut, weil der Orca
 ```bash
 docker build -f images/runner/Dockerfile -t orca-runner .
 ```
+
+## Desktop-App
+
+Für Windows gibt es die Desktop-App [Orca Desktop](apps/desktop/README.md). Sie ist eine dünne Hülle: Sie öffnet die Adresse eines Orca-Servers (für den lokalen Docker-Stack `http://localhost`) in einem eigenen Fenster. Der Installer `Orca-Setup-<version>.exe` hängt an jedem GitHub-Release; das Release startet man unter **Actions → Release**. Die App ist noch nicht signiert, Windows SmartScreen warnt deshalb beim ersten Start.
 
 ## Begriffe
 

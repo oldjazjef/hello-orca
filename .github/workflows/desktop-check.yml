@@ -1,0 +1,71 @@
+# Prüfung der Desktop-App auf einem echten Windows-Runner: Typen, Tests, Build und NSIS-Installer
+# (Version 0.0.0). Der Installer wird nur als Artefakt für sieben Tage abgelegt, nicht veröffentlicht.
+name: Desktop-Check
+
+on:
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/*desktop*"
+      - "pnpm-lock.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/desktop/**"
+      - ".github/workflows/*desktop*"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Typen, Tests und Installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Abhängigkeiten installieren
+        run: pnpm install --frozen-lockfile
+        shell: bash
+
+      - name: Typen prüfen
+        run: pnpm --filter @orca/desktop typecheck
+        shell: bash
+
+      - name: Lint
+        run: pnpm --filter @orca/desktop lint
+        shell: bash
+
+      - name: Tests
+        run: pnpm --filter @orca/desktop test
+        shell: bash
+
+      - name: Bauen
+        run: pnpm --filter @orca/desktop build
+        shell: bash
+
+      - name: Installer bauen (NSIS, Version 0.0.0)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs \
+            --win nsis --x64 --publish never -c.extraMetadata.version=0.0.0
+        shell: bash
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-desktop-setup-ci
+          path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 7

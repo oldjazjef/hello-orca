@@ -1,0 +1,100 @@
+# Desktop-Build: die Electron-App `apps/desktop` als Windows-Installer (NSIS), angehängt an ein
+# GitHub-Release.
+#
+# - Wird von release.yml aufgerufen, direkt nachdem das Release angelegt wurde. Er muss in diesem
+#   Workflow liegen: Ein mit GITHUB_TOKEN angelegtes Release löst keine `release`-Events anderer
+#   Workflows aus.
+# - Von Hand ausführbar (Actions → Desktop-Build → Run workflow, Tag z. B. v1.2.3), um den
+#   Installer eines bestehenden Releases neu zu bauen; `--clobber` ersetzt die vorhandene Datei.
+# - Die App-Version ist der Tag ohne „v“ (`-c.extraMetadata.version`).
+#
+# Nicht signiert (CSC_IDENTITY_AUTO_DISCOVERY=false): SmartScreen-Warnung, siehe Hinweis in
+# release.yml. Später signieren mit den Repository-Secrets CSC_LINK und CSC_KEY_PASSWORD, dann
+# die Zeile CSC_IDENTITY_AUTO_DISCOVERY entfernen.
+name: Desktop-Build
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release-Tag, an den der Installer angehängt wird (vX.Y.Z)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Bestehender Release-Tag, z. B. v1.2.3
+        required: true
+        type: string
+
+permissions:
+  contents: write # Installer an das Release hochladen
+
+jobs:
+  build:
+    name: Windows-Installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Abhängigkeiten installieren
+        run: pnpm install --frozen-lockfile
+        shell: bash
+
+      - name: Version aus dem Tag prüfen
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Der Tag muss wie v1.2.3 aussehen (ist $TAG)."
+            exit 1
+          fi
+
+      - name: Desktop-App bauen
+        shell: bash
+        env:
+          # Noch keine Signierung: kein Zertifikat automatisch suchen.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # Später (Repository-Secrets):
+          # CSC_LINK: ${{ secrets.CSC_LINK }}
+          # CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          pnpm --filter @orca/desktop build
+          pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs \
+            --win nsis --x64 --publish never -c.extraMetadata.version="${TAG#v}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-desktop-setup
+          path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Installer an das Release hängen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          shopt -s nullglob
+          installers=(apps/desktop/release/*.exe)
+          if [ "${#installers[@]}" -eq 0 ]; then
+            echo "::error::Kein Installer in apps/desktop/release/ gefunden."
+            exit 1
+          fi
+          printf 'Lade hoch: %s\n' "${installers[@]}"
+          gh release upload "$TAG" "${installers[@]}" --clobber

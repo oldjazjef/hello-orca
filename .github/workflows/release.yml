@@ -1,0 +1,127 @@
+# Release: eine Version veröffentlichen und das Windows-Installer-Paket der Desktop-App bauen.
+#
+# - "Run workflow" auf main (Version um patch/minor/major erhöhen oder eine exakte Version angeben)
+#   legt das nächste Release selbst an; der Tag zeigt auf den Commit, auf dem der Workflow läuft.
+# - Oder ein GitHub-Release von Hand veröffentlichen (Tag vX.Y.Z auf einem Commit von main).
+#
+# In beiden Fällen baut derselbe Lauf die Desktop-App (`_desktop.yml`) und hängt den Installer an
+# das Release. Die Release-Notizen bekommen einen Installationshinweis für die (noch nicht
+# signierte) App.
+name: Release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Versionsteil erhöhen
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: Stattdessen eine exakte Version (z. B. v1.2.3), optional
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Release anlegen und Installationshinweise ergänzen
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          filter: tree:0
+          fetch-depth: 0
+
+      - name: Version
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = release ]; then
+            tag="$RELEASE_TAG"
+          elif [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Diesen Workflow auf main ausführen (aktuell $GITHUB_REF)."
+            exit 1
+          elif [ -n "$VERSION" ]; then
+            tag="v${VERSION#v}"
+          else
+            latest="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            IFS=. read -r major minor patch <<<"${latest:-v0.0.0}"
+            major="${major#v}"
+            case "$BUMP" in
+              major) tag="v$((major + 1)).0.0" ;;
+              minor) tag="v$major.$((minor + 1)).0" ;;
+              *) tag="v$major.$minor.$((patch + 1))" ;;
+            esac
+            echo "Letztes Release: ${latest:-keines}, nächstes: $tag"
+          fi
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Der Release-Tag muss wie v1.2.3 aussehen (ist $tag)."
+            exit 1
+          fi
+          if [ "$EVENT" != release ] && git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
+            echo "::error::$tag existiert bereits."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Release anlegen
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+
+      # Beide Wege: den nicht signierten Desktop-Installer erklären. Idempotent: ein erneuter Lauf
+      # findet die Markierung und lässt die Notizen unverändert.
+      - name: Installationshinweise Desktop-App
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          marker='<!-- orca-desktop-notes -->'
+          body="$(gh release view "$TAG" --json body --jq .body)"
+          if grep -qF -- "$marker" <<<"$body"; then
+            echo "Release $TAG hat die Installationshinweise bereits."
+            exit 0
+          fi
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            if [ -n "$body" ]; then printf '%s\n\n' "$body"; fi
+            echo "$marker"
+            cat <<'EOF'
+          ## Desktop-App (Windows)
+
+          Der Installer erscheint unter _Assets_ wenige Minuten nach der Veröffentlichung:
+          `Orca-Setup-<version>.exe`.
+
+          Die App ist **noch nicht signiert**. Windows SmartScreen warnt beim ersten Start:
+          **Weitere Informationen** → **Trotzdem ausführen**.
+
+          Die App verbindet sich mit einem Orca-Server. Für den lokalen Docker-Stack ist die
+          Adresse `http://localhost`; sie lässt sich in der App unter **Orca → Server ändern…**
+          anpassen.
+          EOF
+          } > "$notes"
+          gh release edit "$TAG" --notes-file "$notes"
+
+  desktop:
+    needs: release
+    permissions:
+      contents: write # Installer an das Release hängen
+    uses: ./.github/workflows/_desktop.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
