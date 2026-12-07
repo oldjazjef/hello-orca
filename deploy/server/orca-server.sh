@@ -62,7 +62,8 @@ random_password() {
   if command -v openssl > /dev/null 2>&1; then
     openssl rand -hex 24
   else
-    LC_ALL=C tr -dc 'a-f0-9' < /dev/urandom | head -c 48
+    # Nicht «tr < /dev/urandom | head»: tr endet dort mit SIGPIPE, und mit pipefail bricht das Skript ab (Exit 141).
+    od -An -tx1 -N24 /dev/urandom | tr -d ' \n'
   fi
 }
 
@@ -132,6 +133,31 @@ load_image_file() {
 
 # Name des Server-Images laut Compose-Datei und .env.
 expected_image() { compose config --images 2> /dev/null | grep -E '(^|/)orca-server:' | head -n 1 || true; }
+
+# Gibt einer bestehenden Datenbank das Passwort aus .env. Postgres übernimmt POSTGRES_PASSWORD nur beim allerersten
+# Start eines leeren Volumes. Gibt es das Volume <projekt>_pg-data schon (früherer Start per docker compose aus dem
+# Repository, frühere Installation ohne .env, install --force), passt das neue Passwort nicht mehr und der Server kann
+# sich nicht anmelden. Darum: Container stoppen, die das Volume nutzen, und das Passwort im Einzelbenutzermodus von
+# Postgres setzen. Die Daten bleiben unverändert.
+set_existing_db_password() {
+  local pw="$1" project volume user pg_image running out
+  project="$(compose config 2> /dev/null | sed -n 's/^name: *//p' | head -n 1)"
+  volume="${project:-hello-orca}_pg-data"
+  docker volume inspect "$volume" > /dev/null 2>&1 || return 0
+  user="$(get_env POSTGRES_USER)"
+  [[ "$user" =~ ^[a-z_][a-z0-9_]*$ ]] || die "POSTGRES_USER «$user» in .env ist ungültig."
+  pg_image="$(compose config --images 2> /dev/null | grep -E '(^|/)postgres:' | head -n 1 || true)"
+  echo "Bestehende Datenbank gefunden (Volume $volume). Sie bekommt das Passwort aus .env; die Daten bleiben erhalten."
+  running="$(docker ps -q --filter "volume=$volume")"
+  # shellcheck disable=SC2086 # mehrere Container-IDs
+  [ -z "$running" ] || docker stop $running > /dev/null
+  [ -n "$pw" ] || die "POSTGRES_PASSWORD fehlt in .env."
+  if ! out="$(printf 'ALTER USER "%s" WITH PASSWORD '\''%s'\'';\n' "$user" "${pw//\'/\'\'}" \
+    | docker run --rm -i --user postgres -v "$volume:/var/lib/postgresql/data" "${pg_image:-postgres:17}" \
+      postgres --single -D /var/lib/postgresql/data postgres 2>&1)" || [[ "$out" == *"ERROR:"* ]]; then
+    die "Das Passwort der bestehenden Datenbank konnte nicht gesetzt werden: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+  fi
+}
 
 # Bricht mit klarer Meldung ab, wenn das Server-Image nicht geladen ist.
 require_image() {
@@ -210,6 +236,9 @@ cmd_install() {
     set_env DATABASE_URL "postgres://$(get_env POSTGRES_USER):$pw@postgres:5432/$(get_env POSTGRES_DB)"
     echo ".env erstellt (Version $version, Adresse $url, TLS $tls)."
   fi
+  # Auch bei bestehender .env: heilt eine Datenbank, deren Passwort nicht zu .env passt (z. B. nach einem früheren
+  # Lauf, der eine neue .env neben einer alten Datenbank angelegt hat). Ohne bestehende Datenbank passiert nichts.
+  set_existing_db_password "$(get_env POSTGRES_PASSWORD)"
   if [ "$start" -eq 1 ]; then
     require_image
     compose up -d --wait
