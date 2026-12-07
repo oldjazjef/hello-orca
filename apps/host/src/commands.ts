@@ -45,7 +45,7 @@ export function dockerProblemMessage(check: Extract<DockerCheck, { ok: false }>)
 /** `orca-host join <link>`: Voraussetzungen prüfen, beitreten, Konfiguration speichern (FR-SRV-07, FR-HOST-02/03). */
 export async function joinCommand(
   context: CommandContext,
-  options: { readonly link: string; readonly name: string | undefined; readonly capabilities: readonly string[]; readonly image: string | undefined },
+  options: { readonly link: string; readonly name: string | undefined; readonly capabilities: readonly string[]; readonly image: string | undefined; readonly securityOpts?: readonly string[] },
 ): Promise<void> {
   const { io } = context;
   const link = parseJoinLink(options.link);
@@ -84,6 +84,7 @@ export async function joinCommand(
     workspaceId: enrolled.workspaceId,
     capabilities: custom,
     runnerImage: image,
+    runnerSecurityOpts: [...(options.securityOpts ?? [])],
   };
   context.store.save(instance);
   io.out(`Host «${name}» ist ${link.serverUrl} beigetreten. Konfiguration: ${context.store.filePath} (nur für Sie lesbar).`);
@@ -153,6 +154,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
     image: instance.runnerImage,
     mounts: (runnerId) => [...loginMounts(), agents.mountFor(runnerId)],
     user: typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined,
+    securityOpts: instance.runnerSecurityOpts,
     logger,
     onReport: (report) => {
       clientRef.current?.send({ type: "runnerStatus", ...report });
@@ -239,6 +241,9 @@ export async function statusCommand(context: CommandContext): Promise<void> {
     io.out(`\nInstanz ${instance.serverUrl}`);
     io.out(`  Host: ${instance.name} (${instance.hostId})`);
     io.out(`  Runner-Image: ${instance.runnerImage}`);
+    if (instance.runnerSecurityOpts.length > 0) {
+      io.out(`  Runner --security-opt: ${instance.runnerSecurityOpts.join(", ")}`);
+    }
     io.out(`  Eigene Capabilities: ${instance.capabilities.length === 0 ? "keine" : instance.capabilities.map((c) => (c.version === undefined ? c.name : `${c.name}=${c.version}`)).join(", ")}`);
     const state = readRuntimeState(join(context.store.dir, stateFileName(instance.serverUrl)));
     if (state === undefined || !processAlive(state.pid)) {

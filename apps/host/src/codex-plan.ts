@@ -42,6 +42,8 @@ function tomlString(value: string): string {
 /**
  * Überschreibungen (`-c`), mit denen Codex den Orca-MCP-Server startet: derselbe Server wie bei Claude, mit dem Socket des
  * Jobs in `ORCA_MCP_SOCKET`. `tool_timeout_sec` gibt einer Frage an einen Menschen dieselbe Zeit wie bei Claude.
+ * `default_tools_approval_mode="approve"` gibt die Orca-Werkzeuge frei: Mit `approval_policy="never"` lehnt Codex sonst
+ * jeden Aufruf ab, weil er eine Freigabe bräuchte (geprüft mit Codex CLI 0.174.0; Werte auto, prompt, writes, approve).
  */
 export function codexMcpOverrides(socketPath: string): string[] {
   const server = `mcp_servers.${ORCA_MCP_SERVER}`;
@@ -54,6 +56,8 @@ export function codexMcpOverrides(socketPath: string): string[] {
     `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)}}`,
     "-c",
     `${server}.tool_timeout_sec=${String(Math.ceil(MCP_TOOL_TIMEOUT_MS / 1000))}`,
+    "-c",
+    `${server}.default_tools_approval_mode="approve"`,
   ];
 }
 

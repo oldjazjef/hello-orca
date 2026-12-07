@@ -5,8 +5,9 @@ import { CliError } from "./errors.js";
 export const USAGE = `orca-host – verbindet diese Maschine mit einer Orca-Instanz
 
 Aufruf:
-  orca-host join <link> [--name <name>] [--capability <name[=version]>]... [--image <image>]
-      Tritt einer Instanz bei (Link aus dem Web-UI unter «Hosts»).
+  orca-host join <link> [--name <name>] [--capability <name[=version]>]... [--image <image>] [--security-opt <opt>]...
+      Tritt einer Instanz bei (Link aus dem Web-UI unter «Hosts»). --security-opt geht an jeden Runner
+      (docker run), z. B. seccomp=unconfined für die Sandbox der Codex-CLI.
   orca-host run [--server <url>]
       Verbindet sich mit der Instanz und führt Runner-Container aus.
   orca-host status
@@ -22,6 +23,7 @@ export interface ParsedCommand {
   readonly server?: string;
   readonly image?: string;
   readonly capabilities: readonly string[];
+  readonly securityOpts?: readonly string[];
 }
 
 /** Parst die Argumente typisiert mit `node:util.parseArgs`; Fehler werden zu `CliError`. */
@@ -37,6 +39,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
         server: { type: "string" },
         image: { type: "string" },
         capability: { type: "string", multiple: true },
+        "security-opt": { type: "string", multiple: true },
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "v" },
       },
@@ -64,7 +67,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
       if (link === undefined || extra.length > 0) {
         throw new CliError(`join erwartet genau einen Link.\n\n${USAGE}`);
       }
-      return { command: "join", link, capabilities, ...optional };
+      return { command: "join", link, capabilities, securityOpts: values["security-opt"] ?? [], ...optional };
     }
     case "run":
     case "status":
@@ -89,7 +92,7 @@ export async function main(argv: readonly string[], context: CommandContext, sig
       context.io.out(version);
       return;
     case "join":
-      await joinCommand(context, { link: command.link ?? "", name: command.name, capabilities: command.capabilities, image: command.image });
+      await joinCommand(context, { link: command.link ?? "", name: command.name, capabilities: command.capabilities, image: command.image, securityOpts: command.securityOpts ?? [] });
       return;
     case "run":
       await runCommand(context, { server: command.server }, signal);

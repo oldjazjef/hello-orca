@@ -33,6 +33,7 @@ describe("CliDocker", () => {
       env: { A: "b" },
       mounts: [{ hostPath: "/home/ada/.claude", containerPath: "/orca/host-login/claude", readOnly: true }],
       user: "1000:1000",
+      securityOpts: ["seccomp=unconfined"],
       healthCommand: "test -f /tmp/orca-ready",
     });
     const args = calls[0] ?? [];
@@ -41,12 +42,13 @@ describe("CliDocker", () => {
     expect(args).toContain("/home/ada/.claude:/orca/host-login/claude:ro");
     expect(args).toContain("orca.managed=true");
     expect(args).toContain("A=b");
+    expect(args.join(" ")).toContain("--security-opt seccomp=unconfined");
     expect(args.at(-1)).toBe("orca-runner");
   });
 
   it("wirft bei fehlgeschlagenem docker run den Fehlertext von Docker", async () => {
     const { docker } = runnerWith({ run: { stdout: "", stderr: "name already in use", exitCode: 125 } });
-    await expect(docker.start({ name: "n", image: "i", labels: {}, env: {}, mounts: [], user: undefined, healthCommand: "true" })).rejects.toThrow("name already in use");
+    await expect(docker.start({ name: "n", image: "i", labels: {}, env: {}, mounts: [], user: undefined, securityOpts: [], healthCommand: "true" })).rejects.toThrow("name already in use");
   });
 });
 

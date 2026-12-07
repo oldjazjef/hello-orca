@@ -28,6 +28,7 @@ const instance = (serverUrl: string, hostId = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9
   name: "Laptop",
   capabilities: [{ name: "gpu" }],
   runnerImage: "orca-runner",
+  runnerSecurityOpts: [],
 });
 
 describe("ConfigStore", () => {
