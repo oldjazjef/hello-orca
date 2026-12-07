@@ -1,0 +1,29 @@
+{
+  "name": "@orca/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Orca Desktop: Electron-Hülle für einen Orca-Server (Windows-Installer per NSIS)",
+  "main": "dist/main.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-static.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "start": "pnpm build && electron .",
+    "package:win": "pnpm build && electron-builder --config electron-builder.config.cjs --win nsis --publish never"
+  },
+  "dependencies": {
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
+  },
+  "author": "Orca"
+}

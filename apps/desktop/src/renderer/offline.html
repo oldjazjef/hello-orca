@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Orca Desktop</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <main>
+      <div class="panel">
+        <h1>Orca-Server nicht erreichbar</h1>
+        <p>Die App konnte keine Verbindung zu diesem Server aufbauen:</p>
+        <p><code id="server-address"></code></p>
+        <p class="muted" id="error-detail"></p>
+        <p class="hint">
+          Läuft der lokale Stack nicht, starte ihn im Projektordner mit
+          <code>docker compose up -d</code>.
+        </p>
+        <div class="actions">
+          <button type="button" id="server-change-button">Server ändern</button>
+          <button type="button" id="retry-button" class="primary">Erneut versuchen</button>
+        </div>
+      </div>
+    </main>
+    <script src="offline.js"></script>
+  </body>
+</html>
