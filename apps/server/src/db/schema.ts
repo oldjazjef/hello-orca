@@ -693,6 +693,8 @@ export const plans = pgTable(
       .references(() => jobs.id, { onDelete: "cascade" }),
     /** Die Nachricht, die den Plan im Thread zeigt. */
     messageId: uuid("message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
+    /** Der Hinweis auf den Plan im Hauptkanal; dort zeigt der Chat dieselbe Plan-Karte mit Freigabe. */
+    pointerMessageId: uuid("pointer_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
     status: planStatusEnum("status").notNull().default("proposed"),
     summary: text("summary").notNull(),
     approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
@@ -702,6 +704,7 @@ export const plans = pgTable(
   (table) => [
     uniqueIndex("plans_coordinator_job_unique").on(table.coordinatorJobId),
     uniqueIndex("plans_message_unique").on(table.messageId),
+    uniqueIndex("plans_pointer_message_unique").on(table.pointerMessageId),
     index("plans_project_status_idx").on(table.projectId, table.status),
   ],
 );

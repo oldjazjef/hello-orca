@@ -75,22 +75,34 @@ describe.skipIf(databaseUrl === undefined)("Projekt-Chat (mit Postgres)", () => 
     ]);
   });
 
-  it("legt Threads an: Die Thread-Liste enthält die Wurzel, Antworten bleiben im Thread und Erwähnungen dort legen keinen Job an", async () => {
+  it("legt Threads an: Die Thread-Liste enthält die Wurzel, Antworten bleiben im Thread, eine Erwähnung dort ist ein Folgeauftrag", async () => {
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
     const root = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe den Code");
     expect(root.jobId).not.toBeNull();
 
+    const plain = await postMessage(server, owner, workspaceId, projectId, "Danke, sieht gut aus", root.id);
+    expect(plain).toMatchObject({ threadId: root.id, jobId: null });
+    expect(await server.sql`SELECT count(*)::int AS n FROM jobs`).toEqual([{ n: 1 }]);
+
+    // Eine Erwähnung im Thread ist ein Folgeauftrag: eigener Job auf dem Branch des ersten, Wurzel im Hauptkanal.
     const reply = await postMessage(server, owner, workspaceId, projectId, "Bitte auch @code-reviewer im Thread", root.id);
     expect(reply).toMatchObject({ threadId: root.id, jobId: null });
+    const rows = await server.sql<{ number: number; branch: string; thread_root_message_id: string; instruction: string }[]>`
+      SELECT number, branch, thread_root_message_id, instruction FROM jobs ORDER BY number`;
+    expect(rows).toHaveLength(2);
+    const [first, followUp] = rows;
+    expect(followUp?.branch).toBe(first?.branch);
+    expect(followUp?.instruction).toContain("Bitte auch @code-reviewer im Thread");
+    expect(followUp?.instruction).toContain(`Folgeauftrag zu Job #${String(first?.number)}`);
 
     const main = await listMessages(server, owner, workspaceId, projectId);
-    expect(main.messages.map((message) => message.id)).toEqual([root.id]);
+    expect(main.messages.map((message) => message.id)).toEqual([root.id, followUp?.thread_root_message_id]);
 
     const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`);
-    expect(thread.messages.map((message) => message.id)).toEqual(expect.arrayContaining([root.id, reply.id]));
+    expect(thread.messages.map((message) => message.id)).toEqual(expect.arrayContaining([root.id, plain.id, reply.id]));
     expect(thread.messages[0]?.id).toBe(root.id);
-    expect(await server.sql`SELECT count(*)::int AS n FROM jobs`).toEqual([{ n: 1 }]);
+    expect(thread.messages.some((message) => message.kind === "system" && message.body.startsWith(`Folgeauftrag: #${String(followUp?.number)}`))).toBe(true);
 
     // Antworten in einen Thread, der keine Hauptkanal-Nachricht ist, gibt es nicht.
     expect((await server.request("POST", messagesPath(), { body: { body: "x", threadId: reply.id }, cookie: owner })).status).toBe(404);

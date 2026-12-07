@@ -10,6 +10,10 @@ export class FakeDocker implements DockerAdapter {
   checkResult: DockerCheck = { ok: true, version: "99.0.0" };
   imagePresent = true;
   startError: string | undefined;
+  /** Hält `start` an, bis das Versprechen erfüllt ist (langsames `docker run`). */
+  startGate: Promise<void> | undefined;
+  /** `inspect` schlägt mit dieser Meldung fehl (Docker antwortet nicht). */
+  inspectError: string | undefined;
   logs = "";
 
   check(): Promise<DockerCheck> {
@@ -20,9 +24,10 @@ export class FakeDocker implements DockerAdapter {
     return Promise.resolve(this.imagePresent);
   }
 
-  start(spec: ContainerSpec): Promise<void> {
+  async start(spec: ContainerSpec): Promise<void> {
+    await this.startGate;
     if (this.startError !== undefined) {
-      return Promise.reject(new Error(this.startError));
+      throw new Error(this.startError);
     }
     this.started.push(spec);
     this.containers.set(spec.name, {
@@ -32,10 +37,12 @@ export class FakeDocker implements DockerAdapter {
       health: "starting",
       exitCode: 0,
     });
-    return Promise.resolve();
   }
 
   inspect(name: string): Promise<ContainerInfo | undefined> {
+    if (this.inspectError !== undefined) {
+      return Promise.reject(new Error(this.inspectError));
+    }
     return Promise.resolve(this.containers.get(name));
   }
 

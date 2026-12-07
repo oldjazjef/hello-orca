@@ -1,0 +1,3 @@
+ALTER TABLE "plans" ADD COLUMN "pointer_message_id" uuid;--> statement-breakpoint
+ALTER TABLE "plans" ADD CONSTRAINT "plans_pointer_message_id_chat_messages_id_fk" FOREIGN KEY ("pointer_message_id") REFERENCES "public"."chat_messages"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "plans_pointer_message_unique" ON "plans" USING btree ("pointer_message_id");

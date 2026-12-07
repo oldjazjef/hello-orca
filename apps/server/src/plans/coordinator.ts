@@ -50,7 +50,7 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
     "",
     "Antworte mit dem Werkzeug mcp__orca__propose_plan. Teilaufgaben haben einen eindeutigen Schlüssel, und dependsOn nennt die Schlüssel der Vorgänger (ohne Zyklen).",
     `Teilaufgaben ohne dependsOn laufen parallel, bis zu ${String(maxParallelJobs)} Jobs gleichzeitig pro Runner im Projekt. Setze dependsOn nur, wenn eine Teilaufgabe das Ergebnis einer anderen braucht; sonst bremst du die Ausführung unnötig.`,
-    "Eine abhängige Teilaufgabe bekommt die Branches ihrer Vorgänger automatisch in ihren eigenen Branch gemerged. Der Pull Request der letzten Teilaufgabe enthält deshalb alle Ergebnisse.",
+    "Alle Teilaufgaben eines Plans arbeiten auf einem gemeinsamen Branch und landen in einem einzigen Pull Request; eine abhängige Teilaufgabe startet mit dem Stand ihrer Vorgänger. Eine reine Prüfung ohne Änderungen erzeugt keinen Commit und keinen Pull Request.",
     "Stelle keine Fragen, bevor du den Plan vorschlägst; ein Mensch prüft und gibt ihn frei.",
   );
   return lines.join("\n");

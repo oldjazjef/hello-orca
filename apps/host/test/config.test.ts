@@ -86,10 +86,17 @@ describe("Capabilities und Mounts", () => {
 
   it("mountet nur vorhandene Logins, alle read-only", () => {
     const present = new Set(["/home/ada/.claude", "/home/ada/.ssh"]);
-    const mounts = loginMounts("/home/ada", (path) => present.has(path));
+    const mounts = loginMounts("/home/ada", (path) => present.has(path), undefined);
     expect(mounts).toEqual([
       { hostPath: "/home/ada/.claude", containerPath: "/orca/host-login/claude", readOnly: true },
       { hostPath: "/home/ada/.ssh", containerPath: "/orca/host-login/ssh", readOnly: true },
     ]);
+  });
+
+  it("nimmt den gh-Login aus GH_CONFIG_DIR (Windows: %APPDATA%\\GitHub CLI)", () => {
+    const appData = "/mnt/c/Users/ada/AppData/Roaming/GitHub CLI";
+    const present = new Set([appData, "/mnt/c/Users/ada/.config/gh"]);
+    const mounts = loginMounts("/mnt/c/Users/ada", (path) => present.has(path), appData);
+    expect(mounts).toEqual([{ hostPath: appData, containerPath: "/orca/host-login/gh", readOnly: true }]);
   });
 });

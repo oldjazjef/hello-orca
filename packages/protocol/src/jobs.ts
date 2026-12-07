@@ -117,6 +117,14 @@ export function jobBranchName(jobNumber: number): string {
   return `orca/job-${String(jobNumber)}`;
 }
 
+/**
+ * Gemeinsamer Branch aller Aufträge eines Plans (Nummer des Koordinator-Jobs): ein Pull Request pro Plan. Jeder Job
+ * arbeitet lokal auf `orca/job-<n>` und veröffentlicht auf diesen Branch.
+ */
+export function planBranchName(coordinatorJobNumber: number): string {
+  return `orca/plan-${String(coordinatorJobNumber)}`;
+}
+
 /** Trailer, den jeder Commit eines Jobs trägt (FR-AUD-02), z. B. `Orca-Job: #142`. */
 export function jobCommitTrailer(jobNumber: number): string {
   return `Orca-Job: #${String(jobNumber)}`;

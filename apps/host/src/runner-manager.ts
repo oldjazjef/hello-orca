@@ -48,6 +48,10 @@ export function imageBuildCommand(image: string): string {
  */
 export class RunnerManager {
   private readonly runners = new Map<string, Tracked>();
+  /** Runner, deren `docker run` noch läuft: Der Abgleich fasst sie nicht an, sonst gelten sie als gestoppt, bevor der Container existiert. */
+  private readonly launching = new Set<string>();
+  /** Läuft gerade ein Abgleich? Ein langsames Docker (z. B. Rancher Desktop) darf Abgleiche nicht überlappen lassen. */
+  private polling = false;
   private maxRunners: number;
   private paused = false;
 
@@ -109,6 +113,7 @@ export class RunnerManager {
       this.fail(message.runnerId, `Ungültige Repository-URL für «${unsafe.alias}».`);
       return;
     }
+    this.launching.add(message.runnerId);
     this.set(message.runnerId, { state: "starting", error: undefined });
     try {
       if (!(await this.options.docker.imageExists(this.options.image))) {
@@ -118,6 +123,8 @@ export class RunnerManager {
       this.options.logger.info(`Runner ${message.runnerId} gestartet (${containerName(message.runnerId)}).`);
     } catch (error) {
       this.fail(message.runnerId, errorText(error));
+    } finally {
+      this.launching.delete(message.runnerId);
     }
   }
 
@@ -136,21 +143,44 @@ export class RunnerManager {
 
   /** Gleicht den Zustand mit Docker ab: `starting` -> `running` (Healthcheck), beendete Container -> `stopped`/`failed`. */
   async poll(): Promise<void> {
-    for (const [runnerId, tracked] of [...this.runners]) {
-      if (!isActive(tracked.state)) {
-        continue;
+    if (this.polling) {
+      return;
+    }
+    this.polling = true;
+    try {
+      for (const [runnerId, tracked] of [...this.runners]) {
+        await this.pollOne(runnerId, tracked);
       }
-      const container = await this.options.docker.inspect(containerName(runnerId));
-      if (container === undefined) {
-        this.set(runnerId, { state: "stopped", error: undefined });
-      } else if (container.status === "running") {
-        const next = stateOf(container);
-        if (next !== tracked.state) {
-          this.set(runnerId, { state: next, error: undefined });
-        }
-      } else {
-        await this.finish(runnerId, container);
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  private async pollOne(runnerId: string, tracked: Tracked): Promise<void> {
+    if (!isActive(tracked.state) || this.launching.has(runnerId)) {
+      return;
+    }
+    let container: ContainerInfo | undefined;
+    try {
+      container = await this.options.docker.inspect(containerName(runnerId));
+    } catch (error) {
+      // Docker hat nicht geantwortet: Zustand behalten und beim nächsten Abgleich erneut fragen.
+      this.options.logger.warn(`Runner ${runnerId}: Zustand nicht abfragbar (${errorText(error)}).`);
+      return;
+    }
+    // Während des Abfragens kann sich der Runner geändert haben (Stopp, neuer Start): dann gilt der neuere Zustand.
+    if (this.runners.get(runnerId) !== tracked || this.launching.has(runnerId)) {
+      return;
+    }
+    if (container === undefined) {
+      this.set(runnerId, { state: "stopped", error: undefined });
+    } else if (container.status === "running") {
+      const next = stateOf(container);
+      if (next !== tracked.state) {
+        this.set(runnerId, { state: next, error: undefined });
       }
+    } else {
+      await this.finish(runnerId, container);
     }
   }
 

@@ -52,6 +52,31 @@ describe("RunnerManager", () => {
     expect(reports).toHaveLength(2); // keine doppelten Meldungen
   });
 
+  it("meldet einen Runner nicht als gestoppt, solange docker run noch läuft", async () => {
+    const { docker, manager, reports } = setup();
+    let release = (): void => undefined;
+    docker.startGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const starting = manager.handleStart(start(RUNNER_A));
+    await manager.poll(); // der Container existiert noch nicht
+    release();
+    await starting;
+    await manager.poll();
+    expect(reports).toEqual([{ runnerId: RUNNER_A, state: "starting" }]);
+    docker.setContainer(`orca-runner-${RUNNER_A}`, { health: "healthy" });
+    await manager.poll();
+    expect(reports.at(-1)).toEqual({ runnerId: RUNNER_A, state: "running" });
+  });
+
+  it("behält den Zustand, wenn Docker beim Abgleich nicht antwortet", async () => {
+    const { docker, manager, reports } = setup();
+    await manager.handleStart(start(RUNNER_A));
+    docker.inspectError = "error during connect: context deadline exceeded";
+    await manager.poll();
+    expect(reports).toEqual([{ runnerId: RUNNER_A, state: "starting" }]);
+  });
+
   it("setzt das lokale Limit durch und meldet failed", async () => {
     const { docker, manager, reports } = setup(1);
     await manager.handleStart(start(RUNNER_A));

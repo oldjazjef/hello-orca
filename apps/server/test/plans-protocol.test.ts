@@ -183,10 +183,11 @@ describe("runnerCapacity", () => {
 });
 
 describe("coordinatorTeamPrompt", () => {
-  it("erklärt Parallelität, dependsOn und das automatische Zusammenführen der Vorgänger", () => {
+  it("erklärt Parallelität, dependsOn und den gemeinsamen Pull Request des Plans", () => {
     const prompt = coordinatorTeamPrompt([], ["web"], 5);
     expect(prompt).toContain("bis zu 5 Jobs gleichzeitig");
     expect(prompt).toContain("dependsOn nur");
-    expect(prompt).toContain("Branches ihrer Vorgänger");
+    expect(prompt).toContain("einem einzigen Pull Request");
+    expect(prompt).toContain("keinen Pull Request");
   });
 });

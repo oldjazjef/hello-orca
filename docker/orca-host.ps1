@@ -61,9 +61,18 @@ $configDir = "/var/lib/orca-host"
 # Das Windows-Home, wie der Docker-Daemon es sieht. orca-host bekommt es als HOME, damit die Login-Mounts der Runner
 # (z. B. $HOME/.claude) Pfade sind, die der Daemon auflösen kann. Docker Desktop: /run/desktop/mnt/host/<laufwerk>/...;
 # andere WSL-Engines (Rancher Desktop): /mnt/<laufwerk>/....
-$userPath = $env:USERPROFILE -replace "\\", "/"
 $mountRoot = if ($engineOs -match "Docker Desktop") { "/run/desktop/mnt/host/" } else { "/mnt/" }
-$vmHome = $mountRoot + $userPath.Substring(0, 1).ToLower() + $userPath.Substring(2)
+function ConvertTo-VmPath([string]$WindowsPath) {
+  $p = $WindowsPath -replace "\\", "/"
+  return $mountRoot + $p.Substring(0, 1).ToLower() + $p.Substring(2)
+}
+$vmHome = ConvertTo-VmPath $env:USERPROFILE
+
+# gh speichert unter Windows in %APPDATA%\GitHub CLI, nicht in ~/.config/gh. orca-host bekommt den Ordner unter dem
+# Pfad, den der Docker-Daemon kennt, und als GH_CONFIG_DIR: Von dort mountet er ihn in die Runner (dort ~/.config/gh).
+# Ein Mount nach $vmHome/.config/gh reicht nicht: Den Pfad gibt es auf dem Daemon nicht, der Runner bekäme einen leeren Ordner.
+$ghConfig = if ($env:GH_CONFIG_DIR) { $env:GH_CONFIG_DIR } else { Join-Path $env:APPDATA "GitHub CLI" }
+$vmGhConfig = ConvertTo-VmPath $ghConfig
 
 $logins = @{
   ".claude"      = Join-Path $env:USERPROFILE ".claude"
@@ -72,8 +81,17 @@ $logins = @{
   ".gitconfig"   = Join-Path $env:USERPROFILE ".gitconfig"
   ".git-credentials" = Join-Path $env:USERPROFILE ".git-credentials"
   ".ssh"         = Join-Path $env:USERPROFILE ".ssh"
-  # gh speichert unter Windows in %APPDATA%\GitHub CLI; im Runner wird daraus ~/.config/gh.
-  ".config/gh"   = Join-Path $env:APPDATA "GitHub CLI"
+}
+
+# Runner sehen nur Dateien. Liegt das gh-Token im Windows-Anmeldeinformationsspeicher, fehlt es in hosts.yml, und
+# der Klon privater Repositories sowie Pull Requests scheitern im Runner.
+function Test-GhLogin {
+  $hostsFile = Join-Path $ghConfig "hosts.yml"
+  if (-not (Test-Path -LiteralPath $hostsFile)) {
+    Write-Warning "Kein gh-Login gefunden ($hostsFile). Für private Repositories und Pull Requests: gh auth login --insecure-storage"
+  } elseif (-not (Select-String -LiteralPath $hostsFile -Pattern "oauth_token:" -Quiet)) {
+    Write-Warning "gh speichert das Token im Windows-Anmeldeinformationsspeicher; Runner sehen es nicht. Einmalig ausführen: gh auth login --insecure-storage"
+  }
 }
 
 function Get-OrcaHostArgs {
@@ -88,6 +106,9 @@ function Get-OrcaHostArgs {
       $list += @("-v", "$($entry.Value):$vmHome/$($entry.Key):ro")
     }
   }
+  if (Test-Path -LiteralPath $ghConfig) {
+    $list += @("-v", "${ghConfig}:${vmGhConfig}:ro", "-e", "GH_CONFIG_DIR=$vmGhConfig")
+  }
   if ((docker network ls --format "{{.Name}}") -contains $Network) {
     $list += @("--network", $Network)
   }
@@ -96,6 +117,7 @@ function Get-OrcaHostArgs {
 
 switch ($Command) {
   "join" {
+    Test-GhLogin
     if (-not $Link) { throw "Bitte den Join-Link angeben (Web: Workspace > Hosts > Join-Befehl erzeugen)." }
     # Der Ordner in der Docker-VM gehört root; orca-host läuft als uid 1000.
     docker run --rm --entrypoint sh -v "${configDir}:/d" $Image -c "chown 1000:1000 /d"
@@ -105,6 +127,7 @@ switch ($Command) {
     docker run --rm @hostArgs $Image join $Link --name $Name @imageArgs @optArgs
   }
   "run" {
+    Test-GhLogin
     if ((docker ps -a --format "{{.Names}}") -contains "orca-host") { docker rm -f orca-host | Out-Null }
     $hostArgs = Get-OrcaHostArgs
     docker run -d --name orca-host --restart unless-stopped @hostArgs $Image run

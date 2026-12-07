@@ -219,7 +219,7 @@ export class ChatService {
       .leftJoin(users, eq(users.id, chatMessages.authorUserId))
       .leftJoin(projectAgents, eq(projectAgents.id, chatMessages.authorAgentId))
       .leftJoin(agentQuestions, eq(agentQuestions.messageId, chatMessages.id))
-      .leftJoin(plans, eq(plans.messageId, chatMessages.id));
+      .leftJoin(plans, or(eq(plans.messageId, chatMessages.id), eq(plans.pointerMessageId, chatMessages.id)));
   }
 }
 

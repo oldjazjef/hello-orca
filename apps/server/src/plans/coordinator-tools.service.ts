@@ -31,6 +31,7 @@ interface OwnedJob {
   readonly createdByUserId: string | null;
   readonly coordinator: boolean;
   readonly requestDepth: number;
+  readonly branch: string;
 }
 
 /**
@@ -139,6 +140,8 @@ export class CoordinatorToolsService {
       requestedByJobId: job.id,
       requestDepth: depth,
       dependsOn: input.dependsOnCurrent ? [job.id] : [],
+      // Baut der Auftrag auf diesem Job auf, landet er im selben Branch und damit im selben Pull Request.
+      ...(input.dependsOnCurrent ? { branch: job.branch } : {}),
     });
     return {
       projectId: job.projectId,
@@ -195,6 +198,7 @@ export class CoordinatorToolsService {
       createdByUserId: job.createdByUserId,
       coordinator: job.coordinator,
       requestDepth: job.requestDepth,
+      branch: job.branch,
     };
   }
 }

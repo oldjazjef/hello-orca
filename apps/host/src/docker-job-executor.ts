@@ -6,19 +6,27 @@ import { type AgentChannel, type AgentPaths, type JobExecutor, type JobSender } 
 import { type CliAdapter, type CliRunFacts, adapterFor } from "./cli-adapter.js";
 import {
   addAllArgv,
-  aheadCountArgv,
+  CommitHash,
   commitArgv,
   commitSubject,
   compareUrlFor,
   CountOutput,
   fetchArgv,
+  fetchBranchArgv,
+  GhOpenPrList,
   ghAuthArgv,
+  headArgv,
+  isPushRejected,
   isGithubRemote,
   jobWorkDir,
   launchArgv,
+  localBranchOf,
   mergeAbortArgv,
   mergeBaseBranchArgv,
   mkdirArgv,
+  openPrOfBranchArgv,
+  otherBaseBranches,
+  ownCommitCountArgv,
   parsePullRequestUrl,
   pidFilePath,
   prCreateArgv,
@@ -36,7 +44,7 @@ import {
   workingDirectory,
 } from "./job-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
-import { GhPrUrl, parseGhJson, prUrlOfBranchArgv } from "./change-set-plan.js";
+import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
 import { JobOutputBatcher } from "./output-batcher.js";
 import { type FinalResult, LineSplitter } from "./stream-json.js";
@@ -57,7 +65,12 @@ interface JobContext {
   readonly batcher: JobOutputBatcher;
   /** Stand der Repositories; wird während des Veröffentlichens fortgeschrieben. */
   readonly repositories: JobResultRepository[];
+  /** Startpunkt je Repository (Commit nach dem Anlegen des Worktrees): Was danach dazukommt, hat der Job beigetragen. */
+  readonly startCommits: Map<string, string>;
 }
+
+/** Wie oft ein abgewiesener Push nach dem Zusammenführen mit dem neueren Stand wiederholt wird. */
+const PUSH_ATTEMPTS = 3;
 
 interface Outcome {
   readonly status: HostJobFinalStatus;
@@ -164,6 +177,7 @@ export class DockerJobExecutor implements JobExecutor {
       running,
       batcher,
       repositories: job.repositories.map((repository) => toEntry(repository.alias, job.branch, false, 0, undefined, undefined, undefined)),
+      startCommits: new Map(),
     };
     const timer = setTimeout(() => {
       this.abort(job.jobId, "timeout");
@@ -237,7 +251,11 @@ export class DockerJobExecutor implements JobExecutor {
     return { status: "succeeded", error: undefined, summary };
   }
 
-  /** Worktrees anlegen: je Repository `git fetch origin` und `git worktree add -B <branch> … origin/<default>`. */
+  /**
+   * Worktrees anlegen: je Repository `git fetch origin` und `git worktree add -B orca/job-<n> … origin/<start>`. Start ist
+   * der Branch des Jobs, wenn es ihn auf `origin` schon gibt (Plan, Folgeauftrag, Konfliktjob: der Job setzt den
+   * bestehenden Pull Request fort), sonst der Standard-Branch. Danach werden Branches der Vorgänger zusammengeführt.
+   */
   private async prepare(ctx: JobContext): Promise<void> {
     const { job } = ctx;
     // Reste eines früheren, abgebrochenen Laufs entfernen, sonst scheitert `-B` an einem belegten Branch.
@@ -251,15 +269,17 @@ export class DockerJobExecutor implements JobExecutor {
       const worktree = worktreePath(job.jobNumber, repository.alias);
       const existing = await this.withRepoLock(ctx, repository.alias, async () => {
         await this.mustRun(ctx, fetchArgv(repo), `Fetch von «${repository.alias}»`);
-        // Konfliktjob (FR-MERGE-05): den bestehenden Remote-Branch auschecken, sonst frisch ab dem Standard-Branch.
-        const startPoint = job.existingBranch === true ? job.branch : repository.defaultBranch;
-        await this.mustRun(ctx, worktreeAddArgv(repo, job.branch, worktree, startPoint), `Worktree für «${repository.alias}»`);
+        const published = await this.remoteBranchExists(ctx, repo, job.branch);
+        if (job.existingBranch === true && !published) {
+          throw new Error(`Der Branch «${job.branch}» fehlt im Repository «${repository.alias}».`);
+        }
+        const startPoint = published ? job.branch : repository.defaultBranch;
+        await this.mustRun(ctx, worktreeAddArgv(repo, localBranchOf(job), worktree, startPoint), `Worktree für «${repository.alias}»`);
         // Welche Branches der Vorgänger gibt es in diesem Repository? (Nach dem Fetch prüfen; fehlende werden übersprungen.)
         const found: string[] = [];
         if (job.existingBranch !== true) {
-          for (const base of job.baseBranches ?? []) {
-            const check = await this.start(ctx.container, remoteBranchExistsArgv(repo, base), {}, ctx.running.controller.signal);
-            if (check.exitCode === 0) {
+          for (const base of otherBaseBranches(job)) {
+            if (await this.remoteBranchExists(ctx, repo, base)) {
               found.push(base);
             }
           }
@@ -273,7 +293,17 @@ export class DockerJobExecutor implements JobExecutor {
           throw new Error(`Der Branch «${base}» des Vorgänger-Jobs lässt sich im Repository «${repository.alias}» nicht ohne Konflikt in «${job.branch}» zusammenführen${detail(merge)}`);
         }
       }
+      const head = CommitHash.safeParse((await this.mustRun(ctx, headArgv(worktree), `Startpunkt von «${repository.alias}»`)).stdout);
+      if (!head.success) {
+        throw new Error(`Der Startpunkt von «${repository.alias}» ist kein gültiger Commit.`);
+      }
+      ctx.startCommits.set(repository.alias, head.data);
     }
+  }
+
+  private async remoteBranchExists(ctx: JobContext, repo: string, branch: string): Promise<boolean> {
+    const check = await this.start(ctx.container, remoteBranchExistsArgv(repo, branch), {}, ctx.running.controller.signal);
+    return check.exitCode === 0;
   }
 
   /** Führt `task` aus, solange kein anderer Job im selben Container am selben Repository Git-Befehle ausführt. */
@@ -368,7 +398,10 @@ export class DockerJobExecutor implements JobExecutor {
     clearTimeout(timer);
   }
 
-  /** Commit, Push und PR bzw. Vergleichslink je Repository mit Änderungen (FR-MERGE-01). Fehler betreffen nur dieses Repository. */
+  /**
+   * Commit, Push und PR bzw. Vergleichslink je Repository mit eigenen Commits (FR-MERGE-01). Ein Job ohne eigene Commits
+   * (z. B. eine reine Prüfung) pusht nichts und öffnet keinen PR. Fehler betreffen nur dieses Repository.
+   */
   private async publish(ctx: JobContext): Promise<void> {
     const { job, repositories } = ctx;
     let githubReady: boolean | undefined;
@@ -385,7 +418,11 @@ export class DockerJobExecutor implements JobExecutor {
           await this.mustRun(ctx, addAllArgv(worktree), `git add («${repository.alias}»)`);
           await this.mustRun(ctx, commitArgv(worktree, commitSubject(job), job.commitTrailer), `Commit («${repository.alias}»)`);
         }
-        const counted = CountOutput.safeParse((await this.mustRun(ctx, aheadCountArgv(worktree, repository.defaultBranch), "Zählen der Commits")).stdout);
+        const start = ctx.startCommits.get(repository.alias);
+        if (start === undefined) {
+          throw new Error(`Der Startpunkt von «${repository.alias}» ist unbekannt.`);
+        }
+        const counted = CountOutput.safeParse((await this.mustRun(ctx, ownCommitCountArgv(worktree, start), "Zählen der Commits")).stdout);
         if (!counted.success) {
           throw new Error(`Die Commit-Zahl von «${repository.alias}» ist ungültig.`);
         }
@@ -394,9 +431,9 @@ export class DockerJobExecutor implements JobExecutor {
           repositories[index] = toEntry(repository.alias, job.branch, false, 0, undefined, undefined, undefined);
           continue;
         }
-        const push = await this.start(ctx.container, pushArgv(worktree, job.branch), {}, ctx.running.controller.signal);
-        if (push.exitCode !== 0) {
-          repositories[index] = toEntry(repository.alias, job.branch, false, commitCount, undefined, undefined, `Push fehlgeschlagen${detail(push)}`);
+        const pushError = await this.pushWithRetry(ctx, repository.alias, worktree);
+        if (pushError !== undefined) {
+          repositories[index] = toEntry(repository.alias, job.branch, false, commitCount, undefined, undefined, pushError);
           continue;
         }
         pushed = true;
@@ -405,7 +442,7 @@ export class DockerJobExecutor implements JobExecutor {
         if (isGithubRemote(repository)) {
           githubReady ??= await this.ghReady(ctx);
           if (githubReady) {
-            const pr = await this.createPullRequest(ctx, worktree, repository.defaultBranch);
+            const pr = await this.pullRequestFor(ctx, worktree, repository.defaultBranch);
             pullRequestUrl = pr.url;
             prError = pr.error;
           }
@@ -418,20 +455,45 @@ export class DockerJobExecutor implements JobExecutor {
     }
   }
 
+  /**
+   * Pusht `HEAD` als Branch des Jobs. Hat ein paralleler Job desselben Plans inzwischen auf denselben Branch gepusht, wird
+   * dessen Stand zusammengeführt und erneut gepusht. Liefert die Fehlermeldung oder `undefined` bei Erfolg.
+   */
+  private async pushWithRetry(ctx: JobContext, alias: string, worktree: string): Promise<string | undefined> {
+    const { job } = ctx;
+    for (let attempt = 1; ; attempt += 1) {
+      const push = await this.start(ctx.container, pushArgv(worktree, job.branch), {}, ctx.running.controller.signal);
+      if (push.exitCode === 0) {
+        return undefined;
+      }
+      if (attempt >= PUSH_ATTEMPTS || !isPushRejected(push.stderr)) {
+        return `Push fehlgeschlagen${detail(push)}`;
+      }
+      await this.withRepoLock(ctx, alias, () => this.mustRun(ctx, fetchBranchArgv(repoPath(alias), job.branch), `Fetch von «${job.branch}»`));
+      const merge = await this.start(ctx.container, mergeBaseBranchArgv(worktree, job.branch), {}, ctx.running.controller.signal);
+      if (merge.exitCode !== 0) {
+        await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
+        return `Push fehlgeschlagen: «${job.branch}» hat inzwischen Änderungen eines anderen Jobs, die sich nicht ohne Konflikt zusammenführen lassen${detail(merge)}`;
+      }
+    }
+  }
+
   private async ghReady(ctx: JobContext): Promise<boolean> {
     const result = await this.start(ctx.container, ghAuthArgv(), {}, ctx.running.controller.signal).catch(() => undefined);
     return result?.exitCode === 0;
   }
 
-  private async createPullRequest(ctx: JobContext, worktree: string, defaultBranch: string): Promise<{ url: string | undefined; error: string | undefined }> {
+  /**
+   * Der PR zum Branch des Jobs: Gibt es schon einen offenen (früherer Job desselben Plans, Folgeauftrag, Konfliktjob),
+   * aktualisiert der Push ihn, und hier wird nur seine Adresse gelesen. Sonst wird er erstellt.
+   */
+  private async pullRequestFor(ctx: JobContext, worktree: string, defaultBranch: string): Promise<{ url: string | undefined; error: string | undefined }> {
     const { job } = ctx;
-    if (job.existingBranch === true) {
-      // Der PR zum Branch existiert schon (Konfliktjob): der Push aktualisiert ihn, hier wird nur seine Adresse gelesen.
-      const existing = await this.start(ctx.container, prUrlOfBranchArgv(job.branch), { cwd: worktree }, ctx.running.controller.signal);
-      const parsed = existing.exitCode === 0 ? parseGhJson(GhPrUrl, existing.stdout) : undefined;
-      return parsed === undefined
-        ? { url: undefined, error: `Pull Request zum Branch «${job.branch}» nicht gefunden${detail(existing)}` }
-        : { url: parsed.url, error: undefined };
+    const listed = await this.start(ctx.container, openPrOfBranchArgv(job.branch), { cwd: worktree }, ctx.running.controller.signal);
+    const open = listed.exitCode === 0 ? parseGhJson(GhOpenPrList, listed.stdout) : undefined;
+    const existing = open?.[0];
+    if (existing !== undefined) {
+      return { url: existing.url, error: undefined };
     }
     const body = `Orca-Job #${String(job.jobNumber)}\n\nAuftrag:\n${job.prompt.instruction}`;
     const result = await this.start(

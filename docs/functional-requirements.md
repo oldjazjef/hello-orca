@@ -214,6 +214,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 | ID | Anforderung | Prio |
 |---|---|---|
 | FR-MERGE-01 | Nach erfolgreichem Job pusht der Runner die Branches und Orca erstellt pro geändertem Repository einen PR. Repos ohne Änderungen erhalten keinen PR. | M |
+| FR-MERGE-01a | Ein PR pro Plan bzw. Feature: Alle Aufträge eines Plans, abhängige Aufträge (`request_job` mit `dependsOnCurrent`), Folgeaufträge (Erwähnung eines Agents oder Teams im Thread eines Jobs) und erneute Versuche veröffentlichen auf denselben Branch und aktualisieren dessen offenen PR. Ein Job ohne eigene Commits (z. B. reine Prüfung) pusht nicht und öffnet keinen PR. Ein Change Set gibt es je PR: Das neueste ersetzt offene ältere. | M |
 | FR-MERGE-02 | PRs eines Jobs werden als **Change Set** verknüpft und gemeinsam angezeigt. | M |
 | FR-MERGE-03 | Ein Change Set wird nur durch einen berechtigten Menschen freigegeben und gemergt, optional mit vorgelagertem Review durch einen Agent. | M |
 | FR-MERGE-04 | Ein Change Set wird ganz oder gar nicht gemergt. Bei Abhängigkeiten gilt eine definierte Reihenfolge (z. B. `assets` vor `game-client`). | S |

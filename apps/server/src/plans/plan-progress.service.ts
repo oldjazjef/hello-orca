@@ -3,7 +3,7 @@ import { type JobStatus } from "@orca/protocol";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { changeSets, jobs, planTasks, plans } from "../db/schema.js";
+import { changeSets, jobs, type PlanRow, planTasks, plans } from "../db/schema.js";
 
 /** Stand einer Teilaufgabe für die Bewertung des Plans. */
 export type TaskState = "succeeded" | "failed" | "cancelled" | "blocked" | "pending";
@@ -157,9 +157,7 @@ export class PlanProgressService {
     if (coordinator !== undefined) {
       await this.chat.post({ projectId: plan.projectId, threadId: coordinator.threadRootMessageId, kind: "system", body: lines.join("\n") });
     }
-    if (plan.messageId !== null) {
-      await this.chat.announceUpdated([{ id: plan.messageId, projectId: plan.projectId }]);
-    }
+    await this.chat.announceUpdated(planMessageIds(plan).map((id) => ({ id, projectId: plan.projectId })));
   }
 
   private async coordinatorThread(coordinatorJobId: string): Promise<{ threadRootMessageId: string } | undefined> {
@@ -182,4 +180,9 @@ function stateText(state: TaskState, number: number | null): string {
     case "pending":
       return `${label}offen`;
   }
+}
+
+/** Die Nachrichten, die die Plan-Karte zeigen (Thread des Koordinators, Hinweis im Hauptkanal). */
+export function planMessageIds(plan: Pick<PlanRow, "messageId" | "pointerMessageId">): string[] {
+  return [plan.messageId, plan.pointerMessageId].filter((id): id is string => id !== null);
 }

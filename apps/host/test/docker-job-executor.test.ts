@@ -37,10 +37,19 @@ interface Scenario {
   readonly failFetch?: boolean;
   /** Branches, die es im Repository auf dem Remote nicht gibt (`rev-parse` schlägt fehl). */
   readonly missingRemote?: readonly string[];
+  /** Gibt es den Branch des Jobs schon auf dem Remote (Plan, Folgeauftrag)? Standard: nein. */
+  readonly branchPublished?: boolean;
   readonly mergeConflict?: boolean;
+  /** Ausgabe von `gh pr list --head` (offene PRs des Branches); Standard: keiner. */
+  readonly openPrs?: string;
+  /** Antworten der Push-Versuche der Reihe nach; danach gelingt jeder Push. */
+  readonly pushSequence?: readonly Script[];
 }
 
+const START = "1".repeat(40);
+
 function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
+  const pushes = [...(scenario.pushSequence ?? [])];
   return (argv) => {
     if (argv.includes("claude")) {
       return scenario.claude ?? { lines: SUCCESS_LINES };
@@ -52,7 +61,11 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
       return { exitCode: 128, stderr: "fatal: could not read from remote repository" };
     }
     if (argv.includes("rev-parse") && argv.includes("--verify")) {
-      return { exitCode: (scenario.missingRemote ?? []).some((branch) => argv.includes(`refs/remotes/origin/${branch}`)) ? 1 : 0 };
+      const missing = [...(scenario.missingRemote ?? []), ...(scenario.branchPublished === true ? [] : ["orca/job-142"])];
+      return { exitCode: missing.some((branch) => argv.includes(`refs/remotes/origin/${branch}`)) ? 1 : 0 };
+    }
+    if (argv.includes("rev-parse") && argv.includes("HEAD")) {
+      return { stdout: `${START}\n` };
     }
     if (argv.includes("merge") && !argv.includes("--abort") && scenario.mergeConflict === true) {
       return { exitCode: 1, stdout: "CONFLICT (content): Merge conflict in a.ts" };
@@ -64,7 +77,14 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
       return { stdout: `${scenario.ahead ?? "1"}\n` };
     }
     if (argv.includes("push")) {
-      return { exitCode: scenario.pushExit ?? 0, stderr: scenario.pushExit === undefined ? "" : "rejected" };
+      const next = pushes.shift();
+      if (next !== undefined) {
+        return next;
+      }
+      return { exitCode: scenario.pushExit ?? 0, stderr: scenario.pushExit === undefined ? "" : "fatal: Authentication failed" };
+    }
+    if (argv[0] === "gh" && argv[1] === "pr" && argv[2] === "list") {
+      return { stdout: scenario.openPrs ?? "[]" };
     }
     if (argv[0] === "gh" && argv[1] === "auth") {
       return { exitCode: scenario.ghAuthExit ?? 1 };
@@ -126,7 +146,7 @@ describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
     expect(add?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/main"]);
     const commit = exec.callsWith("commit")[0];
     expect(commit?.argv.slice(-4)).toEqual(["-m", "Orca-Job #142: Füge eine Funktion hinzu", "-m", "Orca-Job: #142"]);
-    expect(exec.callsWith("push")[0]?.argv).toContain("orca/job-142");
+    expect(exec.callsWith("push")[0]?.argv).toContain("HEAD:refs/heads/orca/job-142");
     // Aufräumen: Worktree entfernt, Branch bleibt (kein branch -D).
     expect(exec.callsWith("remove").length).toBe(1);
     expect(exec.calls.some((call) => call.argv.includes("-D"))).toBe(false);
@@ -170,7 +190,8 @@ describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
     const { exec, sent } = await runJob({ ghAuthExit: 0 });
     const [entry] = resultOf(sent).repositories;
     expect(entry).toEqual({ alias: "app", branch: "orca/job-142", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/owner/app/pull/7" });
-    const pr = exec.callsWith("pr")[0];
+    expect(exec.callsWith("list")[0]?.argv).toEqual(["gh", "pr", "list", "--head", "orca/job-142", "--state", "open", "--json", "url", "--limit", "1"]);
+    const pr = exec.callsWith("create")[0];
     expect(pr?.argv.slice(0, 6)).toEqual(["gh", "pr", "create", "--head", "orca/job-142", "--base"]);
     expect(pr?.cwd).toBe("/work/job-142/app");
   });
@@ -462,18 +483,63 @@ describe("DockerJobExecutor: Branches der Vorgänger-Jobs", () => {
   });
 });
 
-describe("DockerJobExecutor: Konfliktjob auf bestehendem Branch (FR-MERGE-05)", () => {
-  it("checkt den Remote-Branch aus und liest den bestehenden PR, statt einen neuen anzulegen", async () => {
-    const { exec, sent } = await runJob({ ghAuthExit: 0, prStdout: '{"url":"https://github.com/owner/app/pull/7"}' }, { existingBranch: true });
+describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, Konfliktjob)", () => {
+  const PR = "https://github.com/owner/app/pull/7";
+
+  it("setzt einen veröffentlichten Branch fort und nutzt dessen offenen PR, statt einen neuen anzulegen", async () => {
+    const { exec, sent } = await runJob({ ghAuthExit: 0, branchPublished: true, openPrs: JSON.stringify([{ url: PR }]) }, { existingBranch: true });
     const worktree = exec.calls.find((call) => call.argv.includes("worktree") && call.argv.includes("add"));
-    expect(worktree?.argv.at(-1)).toBe("origin/orca/job-142");
-    expect(exec.calls.some((call) => call.argv.join(" ") === "gh pr view orca/job-142 --json url")).toBe(true);
+    expect(worktree?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/orca/job-142"]);
     expect(exec.calls.some((call) => call.argv[1] === "pr" && call.argv[2] === "create")).toBe(false);
-    expect(resultOf(sent).repositories[0]?.pullRequestUrl).toBe("https://github.com/owner/app/pull/7");
+    expect(resultOf(sent).repositories[0]?.pullRequestUrl).toBe(PR);
   });
 
-  it("meldet einen fehlenden PR zum Branch als Fehler des Repositories", async () => {
-    const { sent } = await runJob({ ghAuthExit: 0, prExit: 1, prStdout: "" }, { existingBranch: true });
-    expect(resultOf(sent).repositories[0]?.error).toContain("Pull Request zum Branch «orca/job-142» nicht gefunden");
+  it("schlägt fehl, wenn der Branch eines Konfliktjobs auf dem Remote fehlt", async () => {
+    const { sent } = await runJob({}, { existingBranch: true });
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("Der Branch «orca/job-142» fehlt");
+  });
+
+  it("Plan: arbeitet lokal auf orca/job-<n>, startet vom gemeinsamen Branch und pusht dorthin, ohne ihn mit sich selbst zu mergen", async () => {
+    const { exec, sent } = await runJob({ ghAuthExit: 0, openPrs: JSON.stringify([{ url: PR }]) }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
+    const worktree = exec.calls.find((call) => call.argv.includes("worktree") && call.argv.includes("add"));
+    expect(worktree?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/orca/plan-3"]);
+    expect(exec.calls.filter((call) => call.argv.includes("merge"))).toHaveLength(0);
+    expect(exec.callsWith("push")[0]?.argv).toContain("HEAD:refs/heads/orca/plan-3");
+    expect(resultOf(sent).repositories[0]).toEqual({ alias: "app", branch: "orca/plan-3", pushed: true, commitCount: 1, pullRequestUrl: PR });
+    // Der Prompt nennt den lokalen Branch und den veröffentlichten.
+    const launch = exec.calls.find((call) => call.argv.includes("claude"));
+    expect(launch?.argv.join(" ")).toContain("«orca/plan-3»");
+  });
+
+  it("zählt nur eigene Commits: ohne Änderungen wird nichts gepusht und kein PR geöffnet (reine Prüfung)", async () => {
+    const { exec, sent } = await runJob({ ghAuthExit: 0, dirty: false, ahead: "0" }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
+    const ahead = exec.callsWith("rev-list")[0];
+    expect(ahead?.argv.at(-1)).toBe(`${START}..HEAD`);
+    expect(exec.callsWith("push")).toHaveLength(0);
+    expect(exec.calls.some((call) => call.argv[0] === "gh" && call.argv[1] === "pr")).toBe(false);
+    const result = resultOf(sent);
+    expect(result.status).toBe("succeeded");
+    expect(result.repositories[0]).toEqual({ alias: "app", branch: "orca/plan-3", pushed: false, commitCount: 0 });
+  });
+
+  it("führt bei abgewiesenem Push den neueren Stand eines parallelen Jobs zusammen und pusht erneut", async () => {
+    const rejected = { exitCode: 1, stderr: " ! [rejected]        HEAD -> orca/plan-3 (fetch first)\nerror: failed to push some refs" };
+    const { exec, sent } = await runJob({ pushSequence: [rejected] }, { branch: "orca/plan-3" });
+    expect(exec.callsWith("push")).toHaveLength(2);
+    expect(exec.calls.some((call) => call.argv.includes("refs/heads/orca/plan-3:refs/remotes/origin/orca/plan-3"))).toBe(true);
+    expect(exec.calls.find((call) => call.argv.includes("merge"))?.argv).toEqual(["git", "-C", "/work/job-142/app", "merge", "--no-edit", "origin/orca/plan-3"]);
+    expect(resultOf(sent).repositories[0]).toMatchObject({ pushed: true, branch: "orca/plan-3" });
+  });
+
+  it("meldet einen Konflikt mit dem parallelen Job als Push-Fehler", async () => {
+    const rejected = { exitCode: 1, stderr: " ! [rejected]        HEAD -> orca/plan-3 (fetch first)" };
+    const { exec, sent } = await runJob({ pushSequence: [rejected], mergeConflict: true }, { branch: "orca/plan-3" });
+    expect(exec.callsWith("push")).toHaveLength(1);
+    expect(exec.calls.some((call) => call.argv.includes("--abort"))).toBe(true);
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.repositories[0]?.error).toContain("nicht ohne Konflikt");
   });
 });

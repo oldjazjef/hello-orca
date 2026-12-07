@@ -210,6 +210,9 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       const thread = await threadOf(threadId);
       expect(thread.some((message) => message.planId === planId)).toBe(true);
       expect(await jobsList()).toHaveLength(1);
+      // Der Hinweis im Hauptkanal zeigt dieselbe Plan-Karte: Freigabe ohne Umweg über den Thread.
+      const pointer = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body.startsWith("Plan von #"));
+      expect(pointer).toMatchObject({ threadId: null, kind: "system", planId });
 
       const res = await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
       expect(res.status).toBe(200);
@@ -219,6 +222,10 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       const code = approved.tasks.find((row) => row.key === "code");
       expect(sprite?.jobId).toBeTruthy();
       expect(code?.jobId).toBeTruthy();
+      // Ein Plan, ein Branch: beide Aufträge veröffentlichen auf den Branch des Plans (ein Pull Request).
+      const coordinator = await jobOf(jobId);
+      expect((await jobOf(String(sprite?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
+      expect((await jobOf(String(code?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
 
       // Der Sprite-Job bekommt den Runner; der Code-Job wartet auf ihn (FR-JOB-12).
       await assignedTo(String(sprite?.jobId));

@@ -78,6 +78,16 @@ export interface NewJobFromMention {
   readonly createdByUserId: string;
 }
 
+/** Ein Folgeauftrag aus einer Thread-Antwort, die ein Team oder einen Agent erwähnt. */
+export interface NewFollowUp {
+  readonly projectId: string;
+  /** Wurzel des Threads, in dem die Antwort steht (die Thread-Wurzel des ursprünglichen Jobs). */
+  readonly threadRootId: string;
+  readonly message: ChatMessageRow;
+  readonly target: MentionTarget;
+  readonly createdByUserId: string;
+}
+
 /** Alles, was ein neuer Job braucht; die Wurzelnachricht ist schon gespeichert (`insertJob`). */
 export interface NewJobSpec {
   readonly projectId: string;
@@ -94,6 +104,11 @@ export interface NewJobSpec {
   readonly requestDepth?: number | undefined;
   /** Vorgänger-Jobs, die erfolgreich sein müssen (FR-JOB-12). */
   readonly dependsOn?: readonly string[] | undefined;
+  /**
+   * Branch, auf den der Job veröffentlicht; ohne Angabe ein eigener (`orca/job-<n>`). Jobs mit demselben Branch teilen
+   * sich einen Pull Request (Plan, abhängiger Auftrag, Folgeauftrag).
+   */
+  readonly branch?: string | undefined;
 }
 
 /** Die Job-Zeile mit dem Host und dem Besitzer des Runners (sofern noch zugeordnet). */
@@ -143,6 +158,52 @@ export class JobsService {
   }
 
   /**
+   * Folgeauftrag (Erwähnung eines Agents oder Teams im Thread eines Jobs): Der neue Job setzt den Branch des Jobs fort,
+   * sein Ergebnis landet also im selben Pull Request. Er bekommt eine eigene Wurzelnachricht im Hauptkanal, im alten
+   * Thread steht ein Hinweis. `undefined`, wenn der Thread keinem gewöhnlichen Job gehört (z. B. dem Koordinator) oder
+   * das Team keinen Agent hat.
+   */
+  async createFollowUp(tx: Transaction, input: NewFollowUp): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
+    const agent: ProjectAgentRow | undefined = input.target.kind === "agent" ? input.target.agent : input.target.agents[0];
+    if (agent === undefined || agent.coordinator) {
+      return undefined;
+    }
+    const [origin] = await tx
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.projectId, input.projectId), eq(jobs.threadRootMessageId, input.threadRootId)))
+      .limit(1);
+    if (origin === undefined || origin.coordinator) {
+      return undefined;
+    }
+    const headline = firstLineOf(input.message.body);
+    const root = await this.chat.insert(tx, {
+      projectId: input.projectId,
+      threadId: null,
+      kind: "system",
+      body: `Folgeauftrag zu #${String(origin.number)} an @${agent.handle}: ${headline}`,
+    });
+    const aliases = origin.repositoryAliases.length > 0 ? origin.repositoryAliases : await this.repositoryAliasesFor(tx, input.projectId, agent);
+    const job = await this.insertJob(tx, {
+      projectId: input.projectId,
+      agent,
+      team: input.target.team,
+      instruction: `${input.message.body}\n\n(Folgeauftrag zu Job #${String(origin.number)}: «${firstLineOf(origin.instruction)}». Dein Branch enthält dessen Stand; dein Ergebnis landet im selben Pull Request.)`,
+      repositoryAliases: aliases,
+      createdByUserId: input.createdByUserId,
+      threadRoot: root,
+      branch: origin.branch,
+    });
+    const note = await this.chat.insert(tx, {
+      projectId: input.projectId,
+      threadId: origin.threadRootMessageId,
+      kind: "system",
+      body: `Folgeauftrag: #${String(job.number)} (@${agent.handle}, gleicher Branch «${origin.branch}»)`,
+    });
+    return { job, notes: [root, note] };
+  }
+
+  /**
    * Legt einen Job mit Nummer, Branch und Prompt an (gemeinsame Stelle für Chat, `request_job`, Pläne und den Koordinator).
    * Die Wurzelnachricht ist bereits gespeichert; sie bekommt den Job als `jobId`. Abhängigkeiten (FR-JOB-12) sind vorher
    * geprüft: `dependsOn` nennt Jobs desselben Projekts. Läuft in der Transaktion des Aufrufers.
@@ -176,7 +237,7 @@ export class JobsService {
         repositoryAliases: [...spec.repositoryAliases],
         createdByUserId: spec.createdByUserId,
         threadRootMessageId: spec.threadRoot.id,
-        branch: jobBranchName(number),
+        branch: spec.branch ?? jobBranchName(number),
         timeoutMs: this.config.jobLimits.timeoutMs,
         maxTurns: this.config.jobLimits.maxTurns,
         coordinator: spec.coordinator ?? false,
@@ -419,7 +480,8 @@ export class JobsService {
           repositoryAliases: origin.repositoryAliases,
           createdByUserId: membership.userId,
           threadRootMessageId: root.id,
-          branch: jobBranchName(number),
+          // Derselbe Branch: Was der erste Versuch schon veröffentlicht hat, bleibt im selben Pull Request.
+          branch: origin.branch,
           timeoutMs: origin.timeoutMs,
           maxTurns: origin.maxTurns,
           retryOfJobId: origin.id,
@@ -1007,4 +1069,10 @@ function repositoryText(repository: JobRepository): string {
     parts.push(repository.commitCount === 0 ? "keine Änderungen" : `${String(repository.commitCount)} Commits, nicht gepusht`);
   }
   return parts.join(" · ");
+}
+
+/** Erste Zeile eines Textes, auf 120 Zeichen gekürzt (für Hinweise im Chat). */
+function firstLineOf(text: string): string {
+  const line = text.split("\n")[0]?.trim() ?? "";
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
 }
