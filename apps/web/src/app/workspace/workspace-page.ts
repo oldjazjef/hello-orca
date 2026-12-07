@@ -1,95 +1,70 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
-import { CreateProjectRequest, type Project, type WorkspaceDetail } from "@orca/protocol";
-import { catchError, filter, forkJoin, map, type Observable, of, switchMap, tap } from "rxjs";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideHash, lucidePlus } from "@ng-icons/lucide";
+import type { Host, WorkspaceDetail } from "@orca/protocol";
+import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
-import { apiErrorMessage } from "../api/error-message";
-import { visibleError, zodValidator } from "../auth/zod-validator";
+import { AuthState } from "../auth/auth-state";
+import { hostStatusLabel } from "../host/host-labels";
 import { TeamTemplatesSection } from "../teams/team-templates-section";
+import { EmptyState } from "../ui/empty-state";
+import { PageHeader } from "../ui/page-header";
+import { Pill, type PillVariant } from "../ui/pill";
+import { CreateProjectDialog } from "./create-project-dialog";
 import { ROLE_LABELS } from "./role-labels";
+import { WorkspaceState } from "./workspace-state";
 
-type PageState =
+type DetailState =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "loaded"; readonly workspace: WorkspaceDetail; readonly projects: readonly Project[] };
+  | { readonly kind: "loaded"; readonly workspace: WorkspaceDetail };
 
-/** Ein Workspace: Projektliste und Formular für neue Projekte (FR-PRJ-01). */
+/** Tageszeitabhängige Begrüssung. */
+export function greeting(hour: number): string {
+  if (hour < 11) {
+    return "Guten Morgen";
+  }
+  return hour < 17 ? "Guten Tag" : "Guten Abend";
+}
+
+/** Übersicht eines Workspaces: Kennzahlen, Projekte (FR-PRJ-01) und Hosts auf einen Blick. */
 @Component({
   selector: "orca-workspace-page",
-  imports: [ReactiveFormsModule, RouterLink, TeamTemplatesSection],
+  imports: [RouterLink, NgIcon, PageHeader, Pill, EmptyState, CreateProjectDialog, TeamTemplatesSection],
+  providers: [provideIcons({ lucideHash, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `
-    @let current = state();
-    @switch (current.kind) {
-      @case ("loading") {
-        <p role="status">Workspace wird geladen …</p>
-      }
-      @case ("error") {
-        <p role="alert" class="error">Der Workspace wurde nicht gefunden oder konnte nicht geladen werden.</p>
-        <a routerLink="/">Zur Startseite</a>
-      }
-      @case ("loaded") {
-        <h1 data-testid="workspace-name">{{ current.workspace.name }}</h1>
-        <p>
-          Ihre Rolle: {{ roleLabel(current.workspace.role) }} ·
-          <a [routerLink]="['/w', current.workspace.id, 'members']">Mitglieder und Einladungen</a> ·
-          <a [routerLink]="['/w', current.workspace.id, 'hosts']">Hosts</a>
-        </p>
-
-        <h2>Projekte</h2>
-        @if (current.projects.length === 0) {
-          <p>In diesem Workspace gibt es noch keine Projekte.</p>
-        } @else {
-          <ul data-testid="project-list">
-            @for (project of current.projects; track project.id) {
-              <li>
-                <a [routerLink]="['/w', current.workspace.id, 'p', project.id]">{{ project.name }}</a>
-                @if (project.description !== "") {
-                  <small> – {{ project.description }}</small>
-                }
-              </li>
-            }
-          </ul>
-        }
-
-        <h3>Neues Projekt</h3>
-        <form class="form" [formGroup]="form" (ngSubmit)="create(current.workspace.id)" novalidate>
-          <label for="project-name">Name</label>
-          <input id="project-name" formControlName="name" />
-          @if (error(form.controls.name); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          <label for="project-description">Beschreibung (optional)</label>
-          <textarea id="project-description" rows="3" formControlName="description"></textarea>
-          @if (error(form.controls.description); as message) {
-            <p class="field-error" role="alert">{{ message }}</p>
-          }
-          @if (createError(); as message) {
-            <p class="field-error" role="alert" data-testid="project-error">{{ message }}</p>
-          }
-          <button type="submit" [disabled]="creating()">Projekt erstellen</button>
-        </form>
-
-        @if (current.workspace.role !== "member") {
-          <orca-team-templates [workspaceId]="current.workspace.id" />
-        }
-      }
-    }
-  `,
+  host: { class: "page page--wide" },
+  templateUrl: "./workspace-page.html",
+  styleUrl: "./workspace-page.css",
 })
 export class WorkspacePage {
   private readonly api = inject(ApiClient);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly authState = inject(AuthState);
+  protected readonly workspaceState = inject(WorkspaceState);
 
-  protected readonly state = signal<PageState>({ kind: "loading" });
+  protected readonly detail = signal<DetailState>({ kind: "loading" });
   protected readonly creating = signal(false);
-  protected readonly createError = signal<string | null>(null);
-  readonly form = inject(NonNullableFormBuilder).group({
-    name: ["", zodValidator(CreateProjectRequest.shape.name)],
-    description: ["", zodValidator(CreateProjectRequest.shape.description)],
+
+  protected readonly context = this.workspaceState.context;
+  protected readonly hostsOnline = computed(() => {
+    const context = this.context();
+    return context.kind === "loaded" ? context.hosts.filter((host) => host.status === "online").length : 0;
+  });
+  protected readonly runnerUsage = computed(() => {
+    const context = this.context();
+    const hosts = context.kind === "loaded" ? context.hosts : [];
+    return {
+      active: hosts.reduce((sum, host) => sum + host.activeRunners, 0),
+      max: hosts.reduce((sum, host) => sum + host.maxRunners, 0),
+    };
+  });
+  protected readonly greetingText = computed(() => {
+    const name = this.authState.user()?.displayName.split(/\s+/)[0];
+    return `${greeting(new Date().getHours())}${name === undefined ? "" : ", " + name}`;
   });
 
   constructor() {
@@ -97,19 +72,20 @@ export class WorkspacePage {
       .pipe(
         map((params) => params.get("workspaceId")),
         filter((id) => id !== null),
-        tap(() => {
-          this.state.set({ kind: "loading" });
+        tap((id) => {
+          this.detail.set({ kind: "loading" });
+          this.workspaceState.loadContext(id, true);
         }),
-        switchMap((id): Observable<PageState> =>
-          forkJoin([this.api.getWorkspace(id), this.api.listProjects(id)]).pipe(
-            map(([workspace, projects]): PageState => ({ kind: "loaded", workspace, projects: projects.projects })),
-            catchError(() => of<PageState>({ kind: "error" })),
+        switchMap((id) =>
+          this.api.getWorkspace(id).pipe(
+            map((workspace): DetailState => ({ kind: "loaded", workspace })),
+            catchError(() => of<DetailState>({ kind: "error" })),
           ),
         ),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((next) => {
-        this.state.set(next);
+        this.detail.set(next);
       });
   }
 
@@ -117,31 +93,29 @@ export class WorkspacePage {
     return ROLE_LABELS[role];
   }
 
-  protected error(control: Parameters<typeof visibleError>[0]): string | null {
-    return visibleError(control);
+  protected hostLabel(host: Host): string {
+    return hostStatusLabel(host);
   }
 
-  protected create(workspaceId: string): void {
-    this.form.markAllAsTouched();
-    const current = this.state();
-    if (this.form.invalid || this.creating() || current.kind !== "loaded") {
-      return;
+  protected hostVariant(host: Host): PillVariant {
+    if (host.status === "online") {
+      return host.activeRunners >= host.maxRunners ? "warning" : "success";
     }
-    this.creating.set(true);
-    this.createError.set(null);
-    this.api
-      .createProject(workspaceId, this.form.getRawValue())
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (project) => {
-          this.creating.set(false);
-          this.form.reset();
-          this.state.set({ ...current, projects: [project, ...current.projects] });
-        },
-        error: (error: unknown) => {
-          this.creating.set(false);
-          this.createError.set(apiErrorMessage(error, "Das Projekt konnte nicht erstellt werden."));
-        },
-      });
+    return host.status === "paused" ? "warning" : "neutral";
+  }
+
+  protected hostDot(host: Host): string {
+    if (host.status !== "online") {
+      return "";
+    }
+    return host.activeRunners >= host.maxRunners ? "status-dot--busy" : "status-dot--online";
+  }
+
+  protected percent(host: Host): string {
+    return `${String(Math.min(100, Math.round((host.activeRunners / Math.max(host.maxRunners, 1)) * 100)))}%`;
+  }
+
+  protected formatDate(iso: string): string {
+    return new Date(iso).toLocaleDateString("de-CH");
   }
 }

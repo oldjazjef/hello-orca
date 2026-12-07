@@ -1,45 +1,70 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import type { Mock } from "vitest";
 import { TestBed } from "@angular/core/testing";
-import { provideRouter } from "@angular/router";
+import { provideRouter, Router } from "@angular/router";
 import { AuthState } from "../auth/auth-state";
 import { hostElement } from "../test-dom";
+import { WorkspaceState } from "../workspace/workspace-state";
 import { StartPage } from "./start-page";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
+const OTHER_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b02";
 
-describe("StartPage (Workspace-Liste)", () => {
-  it("zeigt Name und Rolle mit Leerzeichen dazwischen: «Studio (Owner)»", () => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
-    const http = TestBed.inject(HttpTestingController);
+function setup(): { navigate: Mock<Router["navigate"]>; state: WorkspaceState } {
+  localStorage.clear();
+  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+  TestBed.inject(AuthState).setUser({ id: "11111111-1111-4111-8111-111111111111", email: "ada@example.com", displayName: "Ada Lovelace", isInstanceAdmin: false });
+  const router = TestBed.inject(Router);
+  const navigate = vi.fn<Router["navigate"]>().mockResolvedValue(true);
+  vi.spyOn(router, "navigate").mockImplementation(navigate);
+  return { navigate, state: TestBed.inject(WorkspaceState) };
+}
+
+describe("StartPage", () => {
+  it("leitet in den ersten Workspace, wenn es keinen zuletzt verwendeten gibt", () => {
+    const { navigate, state } = setup();
     const fixture = TestBed.createComponent(StartPage);
     fixture.detectChanges();
-    http.expectOne("/api/workspaces").flush({ workspaces: [{ id: WORKSPACE_ID, name: "Studio", role: "owner" }] });
+    state.load();
+    TestBed.inject(HttpTestingController).expectOne("/api/workspaces").flush({
+      workspaces: [
+        { id: WORKSPACE_ID, name: "Studio", role: "owner" },
+        { id: OTHER_ID, name: "Zweiter", role: "member" },
+      ],
+    });
     fixture.detectChanges();
-
-    const list = hostElement(fixture).querySelector("[data-testid=workspace-list]");
-    expect(list?.textContent.replace(/\s+/g, " ").trim()).toBe("Studio (Owner)");
-    expect(list?.textContent).not.toContain("Studio(Owner)");
+    expect(navigate).toHaveBeenCalledWith(["/w", WORKSPACE_ID], { replaceUrl: true });
   });
-});
 
-describe("StartPage (Admin-Link)", () => {
-  function render(isInstanceAdmin: boolean): HTMLElement {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
-    TestBed.inject(AuthState).setUser({ id: "11111111-1111-4111-8111-111111111111", email: "ada@example.com", displayName: "Ada", isInstanceAdmin });
-    const http = TestBed.inject(HttpTestingController);
+  it("leitet in den zuletzt verwendeten Workspace", () => {
+    const { navigate, state } = setup();
+    state.rememberWorkspace(OTHER_ID);
     const fixture = TestBed.createComponent(StartPage);
     fixture.detectChanges();
-    http.expectOne("/api/workspaces").flush({ workspaces: [] });
+    state.load();
+    TestBed.inject(HttpTestingController).expectOne("/api/workspaces").flush({
+      workspaces: [
+        { id: WORKSPACE_ID, name: "Studio", role: "owner" },
+        { id: OTHER_ID, name: "Zweiter", role: "member" },
+      ],
+    });
     fixture.detectChanges();
-    return hostElement(fixture);
-  }
-
-  it("verlinkt den Server-Status nur für Instanz-Admins", () => {
-    expect(render(true).querySelector("[data-testid=admin-link]")?.getAttribute("href")).toBe("/admin");
+    expect(navigate).toHaveBeenCalledWith(["/w", OTHER_ID], { replaceUrl: true });
   });
 
-  it("zeigt den Link Nicht-Admins nicht", () => {
-    expect(render(false).querySelector("[data-testid=admin-link]")).toBeNull();
+  it("zeigt ohne Workspace einen leeren Zustand mit «Workspace erstellen»", () => {
+    const { navigate, state } = setup();
+    const fixture = TestBed.createComponent(StartPage);
+    fixture.detectChanges();
+    state.load();
+    TestBed.inject(HttpTestingController).expectOne("/api/workspaces").flush({ workspaces: [] });
+    fixture.detectChanges();
+    const host = hostElement(fixture);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Willkommen bei Orca, Ada");
+    host.querySelector<HTMLButtonElement>("[data-testid=empty-create-workspace]")?.click();
+    fixture.detectChanges();
+    expect(host.querySelector("[role=dialog]")).not.toBeNull();
   });
 });

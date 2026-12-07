@@ -12,8 +12,8 @@ import { RunnerSection } from "../host/runner-section";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { CoordinatorSettingsSection } from "./coordinator-settings-section";
 import { MergeSettingsSection } from "./merge-settings-section";
-import { type ProjectTabItem, ProjectTabs } from "./project-tabs";
 import { ProjectTeamsSection } from "../teams/project-teams-section";
+import { type TabItem, TabBar } from "../ui/tab-bar";
 
 type PageState =
   | { readonly kind: "loading" }
@@ -21,7 +21,7 @@ type PageState =
   | { readonly kind: "loaded"; readonly workspaceId: string; readonly project: ProjectDetail };
 
 /** Die Reiter der Projektseite; `id` steht in der URL als `?tab=…`. */
-const PROJECT_TABS: readonly ProjectTabItem[] = [
+const PROJECT_TABS: readonly TabItem[] = [
   { id: "chat", label: "Chat" },
   { id: "teams", label: "Teams" },
   { id: "runner", label: "Runner" },
@@ -53,9 +53,15 @@ function isTabId(value: string | null): value is string {
     ProjectTeamsSection,
     MergeSettingsSection,
     CoordinatorSettingsSection,
-    ProjectTabs,
+    TabBar,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: "page page--full" },
+  styles: `
+    :host {
+      gap: var(--stack-gap);
+    }
+  `,
   template: `
     @let current = state();
     @switch (current.kind) {
@@ -67,13 +73,12 @@ function isTabId(value: string | null): value is string {
         <a routerLink="/">Zur Startseite</a>
       }
       @case ("loaded") {
-        <p><a [routerLink]="['/w', current.workspaceId]">« Zurück zum Workspace</a></p>
         <h1 data-testid="project-name">{{ current.project.name }}</h1>
         @if (current.project.description !== "") {
           <p>{{ current.project.description }}</p>
         }
 
-        <orca-project-tabs [tabs]="tabs()" [active]="activeTab()" (selected)="selectTab($event)" />
+        <orca-tab-bar label="Projektbereiche" [tabs]="tabs()" [active]="activeTab()" (selected)="selectTab($event)" />
 
         <section id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" [hidden]="activeTab() !== 'chat'">
           <orca-project-chat [workspaceId]="current.workspaceId" [projectId]="current.project.id" />

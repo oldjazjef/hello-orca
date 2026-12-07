@@ -57,7 +57,7 @@ import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
     }
     .template-list li {
       padding: 0.5rem 0;
-      border-bottom: 1px solid #d0d7de;
+      border-bottom: 1px solid var(--border);
     }
   `,
 })

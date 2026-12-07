@@ -158,9 +158,9 @@ function eventValue(event: Event): string {
       gap: 0.5rem;
       margin-top: 0.375rem;
       padding: 0.5rem 0.75rem;
-      border: 1px solid #0b3d5c;
+      border: 1px solid var(--primary);
       border-radius: 6px;
-      background: #fff;
+      background: var(--card);
     }
     .plan-header {
       display: flex;
@@ -171,8 +171,8 @@ function eventValue(event: Event): string {
       font-size: 0.75rem;
       padding: 0 0.375rem;
       border-radius: 4px;
-      background: #0b3d5c;
-      color: #fff;
+      background: var(--primary);
+      color: var(--primary-foreground);
     }
     .summary {
       margin: 0;
@@ -193,7 +193,7 @@ function eventValue(event: Event): string {
     }
     .task-status {
       font-size: 0.8125rem;
-      color: #57606a;
+      color: var(--muted-foreground);
     }
     .task input,
     .task textarea {
@@ -205,7 +205,7 @@ function eventValue(event: Event): string {
       gap: 0.5rem;
     }
     .hint {
-      color: #57606a;
+      color: var(--muted-foreground);
       font-size: 0.8125rem;
     }
   `,

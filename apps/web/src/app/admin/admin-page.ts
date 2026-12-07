@@ -4,6 +4,7 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import type { AdminHost, AdminJob, ServerStatus } from "@orca/protocol";
 import { catchError, map, merge, Observable, of, Subject, switchMap, takeWhile, timer } from "rxjs";
+import { PageHeader } from "../ui/page-header";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { JOB_STATUS_LABELS } from "../chat/job-labels";
@@ -28,15 +29,15 @@ const REFRESH_MS = 5000;
 /** Server-Status für Instanz-Admins: Info und Zähler, Jobs sowie Hosts mit Runnern; aktualisiert sich alle 5 Sekunden. */
 @Component({
   selector: "orca-admin-page",
-  imports: [RouterLink],
+  imports: [RouterLink, PageHeader],
+  host: { class: "page" },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p><a routerLink="/">« Zur Startseite</a></p>
-    <h1>Server-Status</h1>
+    <orca-page-header heading="Server-Status" eyebrow="Instanz" description="Zustand, Jobs und Hosts dieser Orca-Instanz." />
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p role="status">Status wird geladen …</p>
+        <p role="status" class="muted">Status wird geladen …</p>
       }
       @case ("forbidden") {
         <p role="alert" class="error" data-testid="admin-forbidden">
@@ -50,32 +51,32 @@ const REFRESH_MS = 5000;
       @case ("loaded") {
         @let status = current.status;
         <div class="inline-actions">
-          <button type="button" (click)="refresh()" data-testid="admin-refresh">Aktualisieren</button>
+          <button type="button" class="btn btn-sm" (click)="refresh()" data-testid="admin-refresh">Aktualisieren</button>
           <span class="hint">Aktualisiert sich alle 5 Sekunden.</span>
         </div>
         @if (current.refreshError; as message) {
           <p class="field-error" role="alert" data-testid="admin-refresh-error">{{ message }}</p>
         }
 
-        <h2>Info und Statistik</h2>
+        <h2 class="gap">Info und Statistik</h2>
         <div class="tiles" data-testid="admin-tiles">
-          <div class="tile"><span class="tile-label">Version</span><strong data-testid="tile-version">{{ status.info.version }}</strong></div>
-          <div class="tile"><span class="tile-label">Laufzeit</span><strong data-testid="tile-uptime">{{ uptime(status) }}</strong></div>
-          <div class="tile"><span class="tile-label">Gestartet</span><strong>{{ dateTime(status.info.startedAt) }}</strong></div>
-          <div class="tile"><span class="tile-label">Node.js</span><strong>{{ status.info.nodeVersion }}</strong></div>
-          <div class="tile">
+          <div class="card tile"><span class="tile-label">Version</span><strong data-testid="tile-version">{{ status.info.version }}</strong></div>
+          <div class="card tile"><span class="tile-label">Laufzeit</span><strong data-testid="tile-uptime">{{ uptime(status) }}</strong></div>
+          <div class="card tile"><span class="tile-label">Gestartet</span><strong>{{ dateTime(status.info.startedAt) }}</strong></div>
+          <div class="card tile"><span class="tile-label">Node.js</span><strong>{{ status.info.nodeVersion }}</strong></div>
+          <div class="card tile">
             <span class="tile-label">Datenbank</span>
             <strong data-testid="tile-database" [class.bad]="!status.info.database.ok">{{ databaseText(status) }}</strong>
           </div>
-          <div class="tile"><span class="tile-label">Datenbankgrösse</span><strong>{{ bytes(status.info.database.sizeBytes) }}</strong></div>
-          <div class="tile"><span class="tile-label">Benutzer</span><strong data-testid="tile-users">{{ status.counts.users }}</strong></div>
-          <div class="tile"><span class="tile-label">Workspaces</span><strong>{{ status.counts.workspaces }}</strong></div>
-          <div class="tile"><span class="tile-label">Projekte</span><strong>{{ status.counts.projects }}</strong></div>
-          <div class="tile">
+          <div class="card tile"><span class="tile-label">Datenbankgrösse</span><strong>{{ bytes(status.info.database.sizeBytes) }}</strong></div>
+          <div class="card tile"><span class="tile-label">Benutzer</span><strong data-testid="tile-users">{{ status.counts.users }}</strong></div>
+          <div class="card tile"><span class="tile-label">Workspaces</span><strong>{{ status.counts.workspaces }}</strong></div>
+          <div class="card tile"><span class="tile-label">Projekte</span><strong>{{ status.counts.projects }}</strong></div>
+          <div class="card tile">
             <span class="tile-label">Hosts online</span>
             <strong data-testid="tile-hosts">{{ status.counts.hosts.online }} / {{ status.counts.hosts.total }}</strong>
           </div>
-          <div class="tile">
+          <div class="card tile">
             <span class="tile-label">Jobs (24 Std.)</span>
             <strong data-testid="tile-jobs-24h">{{ status.counts.jobsLast24h.finished }} beendet, {{ status.counts.jobsLast24h.failed }} fehlgeschlagen</strong>
           </div>
@@ -90,13 +91,13 @@ const REFRESH_MS = 5000;
           {{ status.counts.jobs.failed }} fehlgeschlagen, {{ status.counts.jobs.cancelled }} abgebrochen.
         </p>
 
-        <h2>Jobs</h2>
+        <h2 class="gap">Jobs</h2>
         <h3>Aktive Jobs</h3>
         @if (status.activeJobs.length === 0) {
           <p data-testid="no-active-jobs">Zurzeit ist kein Job aktiv.</p>
         } @else {
-          <div class="scroll">
-            <table class="table" data-testid="active-jobs">
+          <div class="table-wrap">
+            <table data-testid="active-jobs">
               <thead>
                 <tr><th>Job</th><th>Status</th><th>Agent</th><th>Projekt</th><th>Host / Runner</th><th>Erstellt</th><th>Gestartet</th></tr>
               </thead>
@@ -123,8 +124,8 @@ const REFRESH_MS = 5000;
         @if (status.recentJobs.length === 0) {
           <p data-testid="no-recent-jobs">Es wurden noch keine Jobs beendet.</p>
         } @else {
-          <div class="scroll">
-            <table class="table" data-testid="recent-jobs">
+          <div class="table-wrap">
+            <table data-testid="recent-jobs">
               <thead>
                 <tr><th>Job</th><th>Status</th><th>Agent</th><th>Projekt</th><th>Beendet</th><th>Dauer</th></tr>
               </thead>
@@ -147,12 +148,12 @@ const REFRESH_MS = 5000;
           </div>
         }
 
-        <h2>Hosts und Runner</h2>
+        <h2 class="gap">Hosts und Runner</h2>
         @if (status.hosts.length === 0) {
           <p data-testid="no-hosts">Es sind keine Hosts verbunden.</p>
         } @else {
           @for (host of status.hosts; track host.id) {
-            <section class="host" data-testid="admin-host">
+            <section class="card host" data-testid="admin-host">
               <h3>
                 {{ host.name }}
                 <span class="badge" [class]="'badge host-' + host.status" data-testid="host-badge">{{ hostLabel(host) }}</span>
@@ -164,8 +165,8 @@ const REFRESH_MS = 5000;
               @if (host.runners.length === 0) {
                 <p>Kein aktiver Runner.</p>
               } @else {
-                <div class="scroll">
-                  <table class="table" data-testid="host-runners">
+                <div class="table-wrap">
+                  <table data-testid="host-runners">
                     <thead>
                       <tr><th>Projekt</th><th>Zustand</th><th>Richtlinie</th><th>Aktueller Job</th><th>Letzter Herzschlag</th></tr>
                     </thead>
@@ -201,65 +202,75 @@ const REFRESH_MS = 5000;
     }
   `,
   styles: `
+    h2.gap {
+      margin-block-start: var(--stack-gap);
+    }
+    :host {
+      gap: var(--stack-gap);
+    }
     .tiles {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-      gap: 0.75rem;
-      margin: 1rem 0;
+      grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+      gap: var(--stack-gap);
     }
     .tile {
       display: flex;
       flex-direction: column;
-      gap: 0.25rem;
-      padding: 0.75rem;
-      background: #f3f6f8;
-      border-radius: 0.25rem;
+      gap: var(--spacing);
+      padding: calc(var(--spacing) * 4);
+    }
+    .tile strong {
+      font-size: var(--text-lg);
     }
     .tile-label {
-      font-size: 0.85rem;
-      color: #57606a;
+      font-size: var(--text-sm);
+      color: var(--muted-foreground);
     }
     .bad,
     .error {
-      color: #b00020;
-    }
-    .scroll {
-      overflow-x: auto;
+      color: var(--destructive);
     }
     .host {
-      margin: 1rem 0;
+      display: grid;
+      gap: calc(var(--spacing) * 3);
+      margin-block-start: var(--stack-gap);
+    }
+    .host h3 {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
     }
     .badge {
       display: inline-block;
-      padding: 0.1rem 0.5rem;
-      border-radius: 1rem;
-      font-size: 0.8rem;
-      font-weight: 400;
-      background: #eaeef2;
-      color: #24292f;
+      padding: 0.0625rem 0.625rem;
+      border-radius: var(--pill-radius);
+      font-size: var(--text-xs);
+      font-weight: 600;
+      background: var(--neutral-bg);
+      color: var(--neutral-fg);
     }
     .host-online,
     .runner-running,
     .job-succeeded {
-      background: #dafbe1;
-      color: #116329;
+      background: var(--success-bg);
+      color: var(--success-fg);
     }
     .host-paused,
     .runner-starting,
     .job-queued,
     .job-assigned,
     .job-waiting_for_input {
-      background: #fff8c5;
-      color: #7d4e00;
+      background: var(--warning-bg);
+      color: var(--warning-fg);
     }
     .runner-failed,
     .job-failed {
-      background: #ffebe9;
-      color: #b00020;
+      background: var(--danger-bg);
+      color: var(--danger-fg);
     }
     .job-running {
-      background: #ddf4ff;
-      color: #0550ae;
+      background: var(--info-bg);
+      color: var(--info-fg);
     }
   `,
 })

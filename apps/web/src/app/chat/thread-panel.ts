@@ -105,9 +105,9 @@ import { JobOutputView } from "./job-output-view";
     .thread {
       margin-top: 1rem;
       padding: 0.75rem 1rem;
-      border: 1px solid #d0d7de;
+      border: 1px solid var(--border);
       border-radius: 6px;
-      background: #fff;
+      background: var(--card);
       display: grid;
       gap: 0.5rem;
     }
@@ -127,7 +127,7 @@ import { JobOutputView } from "./job-output-view";
       margin: 0;
     }
     .facts dt {
-      color: #57606a;
+      color: var(--muted-foreground);
     }
     .facts dd {
       margin: 0;

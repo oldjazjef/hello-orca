@@ -1,0 +1,154 @@
+/*
+ * Die einzige Datei mit Design-Werten (Tokens) der Orca-Oberfläche. Komponenten und Seiten verwenden nur diese
+ * Variablen, nie rohe Farben oder Masse. Hell (:root) und dunkel (:root.dark). Markenfarben aus dem Logo:
+ * Primär #1572a1, Akzent/Cyan #3fc1d6, Neutrale leicht blau getönt.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Typografie */
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.625rem;
+  --line-height-body: 1.5;
+
+  /* Masse (alles in rem) */
+  --spacing: 0.25rem;
+  --radius: 0.625rem;
+  --size-target: 2.25rem;
+  --border-width: 0.0625rem;
+  --focus-width: 0.1875rem;
+  --focus-offset: 0.125rem;
+  --control-radius: var(--radius);
+  --card-padding: calc(var(--spacing) * 5);
+  --card-radius: calc(var(--radius) * 1.2);
+  --pill-radius: 62.5rem;
+  --stack-gap: calc(var(--spacing) * 4);
+  --section-gap: calc(var(--spacing) * 8);
+  --page-width: 60rem;
+  --page-width-wide: 88rem;
+  --sidebar-width: 15.5rem;
+  --header-height: 3.5rem;
+
+  /* Schatten */
+  --shadow-xs: 0 0.0625rem 0.125rem 0 oklch(0.2 0.03 245 / 6%);
+  --shadow-sm: 0 0.0625rem 0.1875rem 0 oklch(0.2 0.03 245 / 8%), 0 0.0625rem 0.125rem -0.0625rem oklch(0.2 0.03 245 / 8%);
+  --shadow-lg: 0 0.5rem 1.5rem -0.25rem oklch(0.2 0.03 245 / 18%), 0 0.125rem 0.5rem oklch(0.2 0.03 245 / 8%);
+
+  /* Flächen und Text */
+  --background: oklch(0.978 0.004 247);
+  --foreground: oklch(0.22 0.025 250);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.025 250);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.025 250);
+  --primary: oklch(0.524 0.109 237);
+  --primary-hover: oklch(0.46 0.105 237);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.008 247);
+  --secondary-foreground: oklch(0.3 0.04 245);
+  --muted: oklch(0.955 0.006 247);
+  --muted-foreground: oklch(0.5 0.025 252);
+  --accent: oklch(0.95 0.03 215);
+  --accent-foreground: oklch(0.38 0.08 235);
+  --brand-cyan: oklch(0.75 0.113 210);
+  --destructive: oklch(0.52 0.19 27);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.915 0.009 247);
+  --input: oklch(0.8 0.012 247);
+  --field: oklch(1 0 0);
+  --track: oklch(0.93 0.008 247);
+  --ring: oklch(0.58 0.11 232);
+  --overlay: oklch(0.2 0.03 245 / 45%);
+
+  /* Seitenleiste (in beiden Themes dunkles Marineblau) */
+  --sidebar: oklch(0.212 0.025 246);
+  --sidebar-foreground: oklch(0.87 0.022 245);
+  --sidebar-muted: oklch(0.68 0.035 248);
+  --sidebar-accent: oklch(0.315 0.044 243);
+  --sidebar-accent-foreground: oklch(1 0 0);
+  --sidebar-border: oklch(0.29 0.03 246);
+  --sidebar-hover: oklch(0.26 0.035 245);
+  --sidebar-ring: oklch(0.75 0.113 210);
+
+  /* Status: Fläche (-bg) und Schrift (-fg), je mit mindestens 4.5:1 */
+  --neutral-bg: oklch(0.945 0.007 247);
+  --neutral-fg: oklch(0.42 0.025 252);
+  --info-bg: oklch(0.94 0.035 225);
+  --info-fg: oklch(0.4 0.09 237);
+  --success-bg: oklch(0.945 0.045 156);
+  --success-fg: oklch(0.4 0.1 156);
+  --warning-bg: oklch(0.955 0.06 85);
+  --warning-fg: oklch(0.44 0.1 65);
+  --danger-bg: oklch(0.945 0.03 22);
+  --danger-fg: oklch(0.45 0.16 27);
+  --purple-bg: oklch(0.94 0.035 295);
+  --purple-fg: oklch(0.43 0.16 287);
+  --dot-online: oklch(0.72 0.16 155);
+  --dot-busy: oklch(0.78 0.15 75);
+  --dot-offline: oklch(0.6 0.02 250);
+
+  /* Avatare: Hintergründe für weisse Initialen */
+  --avatar-1: oklch(0.52 0.11 237);
+  --avatar-2: oklch(0.55 0.1 195);
+  --avatar-3: oklch(0.52 0.11 156);
+  --avatar-4: oklch(0.55 0.17 295);
+  --avatar-5: oklch(0.55 0.16 25);
+  --avatar-6: oklch(0.55 0.12 70);
+  --avatar-7: oklch(0.5 0.16 350);
+  --avatar-8: oklch(0.5 0.05 250);
+}
+
+:root.dark {
+  color-scheme: dark;
+
+  --shadow-xs: 0 0.0625rem 0.125rem 0 oklch(0 0 0 / 30%);
+  --shadow-sm: 0 0.0625rem 0.1875rem 0 oklch(0 0 0 / 40%), 0 0.0625rem 0.125rem -0.0625rem oklch(0 0 0 / 40%);
+  --shadow-lg: 0 0.5rem 1.5rem -0.25rem oklch(0 0 0 / 60%), 0 0.125rem 0.5rem oklch(0 0 0 / 40%);
+
+  --background: oklch(0.18 0.018 248);
+  --foreground: oklch(0.95 0.008 247);
+  --card: oklch(0.225 0.02 247);
+  --card-foreground: oklch(0.95 0.008 247);
+  --popover: oklch(0.245 0.022 247);
+  --popover-foreground: oklch(0.95 0.008 247);
+  --primary: oklch(0.72 0.11 232);
+  --primary-hover: oklch(0.78 0.11 228);
+  --primary-foreground: oklch(0.16 0.03 248);
+  --secondary: oklch(0.29 0.025 247);
+  --secondary-foreground: oklch(0.95 0.008 247);
+  --muted: oklch(0.27 0.02 247);
+  --muted-foreground: oklch(0.74 0.02 250);
+  --accent: oklch(0.32 0.05 225);
+  --accent-foreground: oklch(0.92 0.04 215);
+  --destructive: oklch(0.72 0.16 22);
+  --destructive-foreground: oklch(0.16 0.03 248);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 28%);
+  --field: oklch(0.16 0.018 248);
+  --track: oklch(0.31 0.02 247);
+  --ring: oklch(0.75 0.113 210);
+  --overlay: oklch(0 0 0 / 60%);
+
+  --sidebar: oklch(0.15 0.02 248);
+  --sidebar-border: oklch(0.25 0.025 246);
+
+  --neutral-bg: oklch(0.3 0.015 247);
+  --neutral-fg: oklch(0.84 0.015 250);
+  --info-bg: oklch(0.32 0.06 235);
+  --info-fg: oklch(0.86 0.07 225);
+  --success-bg: oklch(0.3 0.06 156);
+  --success-fg: oklch(0.86 0.1 156);
+  --warning-bg: oklch(0.33 0.06 80);
+  --warning-fg: oklch(0.88 0.1 85);
+  --danger-bg: oklch(0.31 0.07 22);
+  --danger-fg: oklch(0.85 0.1 22);
+  --purple-bg: oklch(0.32 0.08 295);
+  --purple-fg: oklch(0.87 0.08 295);
+}

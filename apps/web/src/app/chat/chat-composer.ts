@@ -87,8 +87,8 @@ import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./
       margin: 0 0 0.25rem;
       padding: 0.25rem 0;
       list-style: none;
-      background: #fff;
-      border: 1px solid #d0d7de;
+      background: var(--card);
+      border: 1px solid var(--border);
       border-radius: 6px;
       max-height: 16rem;
       overflow-y: auto;
@@ -101,7 +101,7 @@ import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./
       cursor: pointer;
     }
     .suggestions li.active {
-      background: #eef6fb;
+      background: var(--accent);
     }
     .kind {
       flex: none;
@@ -109,16 +109,16 @@ import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./
       border-radius: 4px;
       font-size: 0.75rem;
       line-height: 1.25rem;
-      background: #e6e9ee;
-      color: #24292f;
+      background: var(--muted);
+      color: var(--foreground);
     }
     .kind[data-kind="agent"] {
-      background: #ddf4ff;
-      color: #0b3d5c;
+      background: var(--info-bg);
+      color: var(--primary);
     }
     .kind[data-kind="team"] {
-      background: #dafbe1;
-      color: #116329;
+      background: var(--success-bg);
+      color: var(--success-fg);
     }
     .visually-hidden {
       position: absolute;

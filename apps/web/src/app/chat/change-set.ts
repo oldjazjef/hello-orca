@@ -134,13 +134,13 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
     .note,
     .empty,
     .order {
-      color: #57606a;
+      color: var(--muted-foreground);
     }
     .empty {
       margin: 0;
     }
     .badge {
-      border: 1px solid #d0d7de;
+      border: 1px solid var(--border);
       border-radius: 999px;
       padding: 0 0.5rem;
       font-size: 0.875rem;
@@ -160,7 +160,7 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
       gap: 0.5rem;
     }
     .hint {
-      color: #57606a;
+      color: var(--muted-foreground);
       margin: 0.25rem 0 0;
     }
   `,

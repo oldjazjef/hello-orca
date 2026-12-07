@@ -46,40 +46,40 @@ import { jobChipText } from "./job-labels";
     .message {
       padding: 0.5rem 0.75rem;
       border-radius: 6px;
-      background: #fff;
-      border: 1px solid #d0d7de;
+      background: var(--card);
+      border: 1px solid var(--border);
     }
     .message--agent {
-      background: #eef6fb;
-      border-left: 4px solid #0b3d5c;
+      background: var(--accent);
+      border-left: 4px solid var(--primary);
     }
     .message--job_status {
-      background: #f6f8fa;
+      background: var(--muted);
       font-size: 0.875rem;
-      color: #57606a;
+      color: var(--muted-foreground);
     }
     .message--system {
       background: transparent;
       border-style: dashed;
       font-style: italic;
-      color: #57606a;
+      color: var(--muted-foreground);
     }
     .message--question {
-      background: #fff8e1;
-      border-left: 4px solid #9a6700;
+      background: var(--warning-bg);
+      border-left: 4px solid var(--warning-fg);
     }
     .question-heading {
       margin: 0.25rem 0 0;
       font-weight: 600;
-      color: #7d4e00;
+      color: var(--warning-fg);
     }
     .question-status {
       margin: 0.25rem 0 0;
       font-size: 0.8125rem;
-      color: #57606a;
+      color: var(--muted-foreground);
     }
     .question-status[data-status="pending"] {
-      color: #7d4e00;
+      color: var(--warning-fg);
       font-weight: 600;
     }
     header {
@@ -90,15 +90,15 @@ import { jobChipText } from "./job-labels";
     }
     time {
       margin-left: auto;
-      color: #57606a;
+      color: var(--muted-foreground);
       font-size: 0.8125rem;
     }
     .badge {
       font-size: 0.75rem;
       padding: 0 0.375rem;
       border-radius: 4px;
-      background: #0b3d5c;
-      color: #fff;
+      background: var(--primary);
+      color: var(--primary-foreground);
     }
     .body {
       margin: 0.25rem 0 0;

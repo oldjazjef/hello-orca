@@ -65,7 +65,7 @@ import { apiErrorMessage } from "../api/error-message";
       align-items: center;
     }
     .hint {
-      color: #57606a;
+      color: var(--muted-foreground);
     }
   `,
 })
