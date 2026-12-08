@@ -31,6 +31,30 @@ export function bodyParts(body: string): BodyPart[] {
   return parts;
 }
 
+/** Kopfzeile und voller Text eines Auftrags, den ein Agent vergeben hat; `null` für alle anderen Nachrichten. */
+export interface Assignment {
+  readonly lead: string;
+  readonly instruction: string;
+  readonly agentHandle: string;
+}
+
+/** Erkennt die Wurzelnachricht eines Auftrags von Agent zu Agent: Sie enthält den Auftragstext des Jobs. */
+export function assignmentOf(
+  message: Pick<ChatMessage, "kind" | "body" | "jobId">,
+  job: Pick<Job, "id" | "instruction" | "agentHandle" | "coordinator"> | undefined,
+): Assignment | null {
+  const instruction = job?.instruction.trim() ?? "";
+  if (job === undefined || message.kind !== "agent" || job.id !== message.jobId || instruction === "" || job.coordinator) {
+    return null;
+  }
+  const at = message.body.indexOf(instruction);
+  if (at === -1) {
+    return null;
+  }
+  const lead = (message.body.slice(0, at) + message.body.slice(at + instruction.length)).trim().replace(/[\s:–-]+$/, "");
+  return { lead, instruction, agentHandle: job.agentHandle };
+}
+
 /** Thread-Wurzel zur Job-Karte einer Nachricht: der Thread des Jobs, sonst der Thread der Nachricht. */
 export function jobThreadRootId(message: ChatMessage, job: Job | undefined): string {
   return job?.threadRootMessageId ?? message.threadId ?? message.id;
@@ -63,8 +87,16 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
         @if (question(); as question) {
           <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
         }
-        @if (message().body !== "") {
-          <p class="body">@for (part of parts(); track $index) {<span [class.mention]="part.mention">{{ part.text }}</span>}</p>
+        @if (assignment(); as task) {
+          @if (task.lead !== "") {
+            <p class="lead" data-testid="assignment-lead">{{ task.lead }}</p>
+          }
+        } @else if (message().body !== "" && message().planId === null) {
+          @if (plainKind()) {
+            <p class="body">@for (part of parts(); track $index) {<span [class.mention]="part.mention">{{ part.text }}</span>}</p>
+          } @else {
+            <orca-rich-text class="body" [text]="message().body" [maxLines]="20" />
+          }
         }
         @for (image of message().attachments; track image.id) {
           <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" data-testid="chat-image-link">
@@ -80,12 +112,13 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           </p>
         }
         @if (message().jobId !== null && showJobCard() && answerJob() === undefined) {
-          <button
-            type="button"
+          <div
             class="job-card"
             [class.selected]="selected()"
             [attr.aria-current]="selected() ? 'true' : null"
+            tabindex="-1"
             (click)="openThread.emit(threadRootId())"
+            (keydown.enter)="openThread.emit(threadRootId())"
             data-testid="job-chip"
           >
             @let current = job();
@@ -97,7 +130,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
               } @else {
                 <strong class="job-title">Auftrag</strong>
               }
-              <span class="open">Öffnen ›</span>
+              <button type="button" class="open" (click)="$event.stopPropagation(); openThread.emit(threadRootId())">Öffnen ›</button>
             </span>
             @if (current) {
               @if (progress(current); as text) {
@@ -109,11 +142,11 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
               @if (current.latestReply; as reply) {
                 <span class="job-reply" data-testid="job-reply">
                   <strong class="reply-author">{{ current.agentName }}</strong>
-                  <span class="reply-body">{{ reply.body }}</span>
+                  <orca-rich-text class="reply-body" [text]="reply.body" [maxLines]="6" [expandable]="false" />
                 </span>
               }
             }
-          </button>
+          </div>
           @if (previews(); as images) {
             <button
               type="button"
@@ -130,6 +163,12 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
               }
             </button>
           }
+        }
+        @if (assignment(); as task) {
+          <details class="assignment" [open]="!showJobCard()" data-testid="assignment">
+            <summary>Ganzer Auftrag an &#64;{{ task.agentHandle }}</summary>
+            <orca-rich-text class="assignment-body" [text]="task.instruction" data-testid="assignment-body" />
+          </details>
         }
       </div>
     </article>
@@ -151,7 +190,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             </button>
           </header>
           @if (current.latestReply; as reply) {
-            <orca-rich-text class="answer-body" [text]="reply.body" data-testid="coordinator-answer-body" />
+            <orca-rich-text class="answer-body" [text]="reply.body" [maxLines]="40" data-testid="coordinator-answer-body" />
           }
           @if (answerProgress(current); as text) {
             <span class="job-progress" role="status" data-testid="job-progress">
@@ -349,13 +388,34 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
       font-weight: 600;
     }
     .reply-body {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 4;
-      line-clamp: 4;
-      overflow: hidden;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
+      inline-size: 100%;
+    }
+    .body {
+      inline-size: 100%;
+    }
+    .lead {
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
+    }
+    .assignment {
+      inline-size: min(100%, 44rem);
+      font-size: var(--text-sm);
+    }
+    .assignment summary {
+      inline-size: fit-content;
+      color: var(--muted-foreground);
+      cursor: pointer;
+    }
+    .assignment summary:hover,
+    .assignment[open] summary {
+      color: var(--primary);
+    }
+    .assignment-body {
+      margin-block-start: calc(var(--spacing) * 2);
+      padding: calc(var(--spacing) * 3);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--card-radius);
+      background: var(--card);
     }
     @media (max-width: 40rem) {
       .job-head {
@@ -413,6 +473,11 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
     .open {
       flex: none;
       margin-inline-start: auto;
+      padding: 0;
+      border: 0;
+      background: none;
+      font: inherit;
+      cursor: pointer;
       color: var(--primary);
       font-size: var(--text-sm);
       white-space: nowrap;
@@ -485,6 +550,16 @@ export class ChatMessageItem {
   }
 
   private readonly clock = inject(Clock);
+
+  /** System- und Statusnachrichten bleiben schlichter Text; Menschen und Agents schreiben Markdown. */
+  protected readonly plainKind = computed(() => this.message().kind === "system" || this.message().kind === "job_status");
+
+  /**
+   * Ein Auftrag, den ein Agent (Koordinator oder \`request_job\`) an einen anderen vergeben hat: Die Nachricht enthält den
+   * vollen Auftragstext. Im Chat steht dann nur die Kopfzeile («Plan-Schritt …») und die Job-Karte; der Auftrag selbst ist
+   * aufklappbar und als Markdown dargestellt.
+   */
+  protected readonly assignment = computed(() => assignmentOf(this.message(), this.job()));
   protected readonly parts = computed(() => bodyParts(this.message().body));
 
   protected statusLabel(job: Job): string {

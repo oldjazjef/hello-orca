@@ -1,5 +1,5 @@
 import type { ChatMessage, Job } from "@orca/protocol";
-import { jobChipText, jobProgressText, jobStatusDisplay, withLatestReply } from "./job-labels";
+import { jobChipText, jobNumberLabel, jobProgressText, jobStatusDisplay, withLatestReply } from "./job-labels";
 
 const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
 const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -27,12 +27,15 @@ function job(overrides: Partial<Job>): Job {
     error: null,
     threadRootMessageId: ROOT_ID,
     branch: "orca/job-3",
+    attempt: 1,
     retryOfJobId: null,
     requestedByJobId: null,
     coordinator: true,
     activity: null,
     latestReply: null,
     changeSetStatus: null,
+    dependsOnJobIds: [],
+    plannedByJobId: null,
     createdAt: "2026-12-08T10:00:00.000Z",
     startedAt: null,
     finishedAt: null,
@@ -110,5 +113,13 @@ describe("jobStatusDisplay (Ergebnis statt nur Laufstatus)", () => {
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open" })).toEqual({ label: "Erfolgreich", variant: "success" });
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: null })).toEqual({ label: "Erfolgreich", variant: "success" });
     expect(jobStatusDisplay({ status: "failed", changeSetStatus: "conflict" })).toEqual({ label: "Fehlgeschlagen", variant: "danger" });
+  });
+});
+
+describe("jobNumberLabel", () => {
+  it("zeigt ab dem zweiten Versuch die Nummer mit Versuch", () => {
+    expect(jobNumberLabel({ number: 19, attempt: 1 })).toBe("#19");
+    expect(jobNumberLabel({ number: 19, attempt: 2 })).toBe("#19 (Versuch 2)");
+    expect(jobChipText({ number: 19, attempt: 3, status: "queued", changeSetStatus: null })).toBe("#19 (Versuch 3) · In der Warteschlange");
   });
 });
