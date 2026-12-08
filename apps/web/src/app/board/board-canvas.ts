@@ -110,11 +110,7 @@ const NOTE_FONT_SIZE = 18;
               }
               @case ("note") {
                 <foreignObject [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" class="fo">
-                  <div class="note" [style.background]="data.color" data-testid="board-note">
-                    @if (editing()?.id !== element.id) {
-                      {{ data.text }}
-                    }
-                  </div>
+                  <div class="note" [style.background]="data.color" data-testid="board-note" [textContent]="editing()?.id === element.id ? '' : data.text"></div>
                 </foreignObject>
               }
               @case ("image") {
