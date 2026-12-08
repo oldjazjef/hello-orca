@@ -11,6 +11,7 @@ import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
 import { canRetargetJob, canRetryJob, jobDuration, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
+import { LoginRequired } from "./login-required";
 
 /**
  * Thread eines Jobs (FR-CHAT-04) als Seitenbereich: Status, Titel, Agent, Laufzeit und Repositories im Kopf, darunter
@@ -21,7 +22,7 @@ import { JobOutputView } from "./job-output-view";
  */
 @Component({
   selector: "orca-thread-panel",
-  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule, Pill, NgIcon],
+  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule, Pill, NgIcon, LoginRequired],
   providers: [provideIcons({ lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(keydown)": "onKeydown($event)" },
@@ -46,6 +47,9 @@ import { JobOutputView } from "./job-output-view";
 
       <div class="body">
         @if (job(); as job) {
+          @if (job.waitingForLogin !== null) {
+            <orca-login-required [job]="job" [workspaceId]="store.projectScope.workspaceId" />
+          }
           <dl class="facts" data-testid="job-facts">
             @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null) {
               <dt>Warteschlange</dt>

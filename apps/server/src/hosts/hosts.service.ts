@@ -184,6 +184,7 @@ function toHost(row: HostRow, ownerName: string, activeRunners: number): Host {
     maxRunners: row.maxRunners,
     activeRunners,
     lastSeenAt: row.lastSeenAt === null ? null : toIso(row.lastSeenAt),
+    logins: row.agentLogins,
     createdAt: toIso(row.createdAt),
   };
 }

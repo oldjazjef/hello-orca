@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
 import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets.js";
+import { AgentLoginStatus, LoginCode, LoginFlowFields, LoginProvider } from "./logins.js";
 import { AgentModel } from "./models.js";
 import { AgentPermissions } from "./permissions.js";
 
@@ -35,10 +36,14 @@ import { AgentPermissions } from "./permissions.js";
  *
  * Version 8 (Modell pro Agent): `assignJob` trägt optional `model`; der Host startet die CLI damit. Ältere Hosts würden
  * das Feld still übergehen und mit dem Standardmodell arbeiten; deshalb werden sie abgewiesen.
+ *
+ * Version 9 (Anmeldungen der CLIs): Host → Server `agentLogins` (Anmeldestatus je Anbieter) und `loginFlow` (Stand eines
+ * Anmeldeablaufs); Server → Host `startLogin`, `loginCode`, `cancelLogin` und `recheckLogins`. `jobResult` trägt
+ * optional `loginRequired`: Die CLI wurde abgewiesen, der Job wartet auf eine neue Anmeldung statt fehlzuschlagen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 8;
+export const HOST_PROTOCOL_VERSION = 9;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -266,8 +271,28 @@ export const JobResultMessage = z.object({
    */
   usageLimit: z.object({ resetsAt: z.iso.datetime().nullable() }).optional(),
   repositories: z.array(JobResultRepository).max(100),
+  /**
+   * Die CLI wurde vom Anbieter abgewiesen (Login abgelaufen oder ungültig). Der Server wertet den Job dann nicht als
+   * fehlgeschlagen, sondern stellt ihn zurück in die Queue, bis der Host wieder angemeldet ist.
+   */
+  loginRequired: z.object({ provider: LoginProvider }).optional(),
 });
 export type JobResultMessage = z.infer<typeof JobResultMessage>;
+
+/** Anmeldestatus aller Anbieter; nach dem `welcome` und bei jeder Änderung (FR-HOST-08). Enthält nie Zugangsdaten. */
+export const AgentLoginsMessage = z.object({
+  type: z.literal("agentLogins"),
+  logins: z.array(AgentLoginStatus).max(10),
+});
+export type AgentLoginsMessage = z.infer<typeof AgentLoginsMessage>;
+
+/** Stand eines Anmeldeablaufs, den der Server mit `startLogin` angestossen hat. */
+export const LoginFlowMessage = LoginFlowFields.extend({
+  type: z.literal("loginFlow"),
+  flowId: z.uuid(),
+  provider: LoginProvider,
+});
+export type LoginFlowMessage = z.infer<typeof LoginFlowMessage>;
 
 /** Nachrichten zu einem Job, die der Host zwischenspeichert und nach einem Reconnect nachliefert. */
 export type JobReportMessage = JobStatusMessage | JobOutputMessage | JobResultMessage | PrStatusMessage | MergeResultMessage;
@@ -282,6 +307,8 @@ export const HostToServerMessage = z.discriminatedUnion("type", [
   PrStatusMessage,
   MergeResultMessage,
   AgentRequestMessage,
+  AgentLoginsMessage,
+  LoginFlowMessage,
 ]);
 export type HostToServerMessage = z.infer<typeof HostToServerMessage>;
 
@@ -413,6 +440,21 @@ export const RefreshChangeSetMessage = z.object({
 });
 export type RefreshChangeSetMessage = z.infer<typeof RefreshChangeSetMessage>;
 
+/** Anmeldung bei einem Anbieter starten; der Host antwortet mit `loginFlow` (Link, Gerätecode). Nur der Besitzer des Hosts. */
+export const StartLoginMessage = z.object({ type: z.literal("startLogin"), flowId: z.uuid(), provider: LoginProvider });
+export type StartLoginMessage = z.infer<typeof StartLoginMessage>;
+
+/** Bestätigungscode, den die Person nach dem Anmelden im Browser eingefügt hat (Claude). Wird nicht gespeichert. */
+export const LoginCodeMessage = z.object({ type: z.literal("loginCode"), flowId: z.uuid(), code: LoginCode });
+export type LoginCodeMessage = z.infer<typeof LoginCodeMessage>;
+
+export const CancelLoginMessage = z.object({ type: z.literal("cancelLogin"), flowId: z.uuid() });
+export type CancelLoginMessage = z.infer<typeof CancelLoginMessage>;
+
+/** Anmeldungen neu prüfen: Abweisungen vergessen (z. B. nach einer Anmeldung im Terminal) und den Status melden. */
+export const RecheckLoginsMessage = z.object({ type: z.literal("recheckLogins") });
+export type RecheckLoginsMessage = z.infer<typeof RecheckLoginsMessage>;
+
 export const ServerToHostMessage = z.discriminatedUnion("type", [
   WelcomeMessage,
   RejectMessage,
@@ -425,6 +467,10 @@ export const ServerToHostMessage = z.discriminatedUnion("type", [
   MergeChangeSetMessage,
   RefreshChangeSetMessage,
   AgentResponseMessage,
+  StartLoginMessage,
+  LoginCodeMessage,
+  CancelLoginMessage,
+  RecheckLoginsMessage,
 ]);
 export type ServerToHostMessage = z.infer<typeof ServerToHostMessage>;
 

@@ -8,7 +8,18 @@ import { DATABASE, type Database, type Transaction } from "../db/database.module
 import { hosts, type JobRow, jobDependencies, jobs, projects, runners, usageLimits, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { formatUtcClock } from "../common/time.js";
-import { type ActiveUsageLimits, hostHasCapability, policyAllows, reasonFor, type SchedulingRunner, splitByUsageLimit, usageLimitKey, usageLimitReason } from "./scheduling.js";
+import {
+  type ActiveUsageLimits,
+  hostHasCapability,
+  loginBlock,
+  loginExpired,
+  policyAllows,
+  reasonFor,
+  type SchedulingRunner,
+  splitByUsageLimit,
+  usageLimitKey,
+  usageLimitReason,
+} from "./scheduling.js";
 
 /** Obergrenze für Jobs, die ein Durchlauf anfasst; Rest folgt beim nächsten Auslöser. */
 const PASS_LIMIT = 50;
@@ -100,6 +111,7 @@ export class JobScheduler {
         hostName: hosts.name,
         hostStatus: hosts.status,
         hostCapabilities: hosts.capabilities,
+        hostLogins: hosts.agentLogins,
         ownerName: users.displayName,
       })
       .from(runners)
@@ -125,6 +137,7 @@ export class JobScheduler {
         ownerName: candidate.ownerName,
         policy: candidate.runner.policy,
         capabilities: candidate.hostCapabilities,
+        logins: candidate.hostLogins,
       }));
     // Arbeitsjobs und Koordinator-Läufe zählen getrennt (s. COORDINATOR_SLOTS_PER_RUNNER).
     const load = new Map<string, number>();
@@ -154,8 +167,8 @@ export class JobScheduler {
         const failedWaiting = waitingFor.find((blocker) => blocker.status === "failed" || blocker.status === "cancelled");
         const reason =
           failedWaiting === undefined ? `Wartet auf #${String(firstWaiting.number)}` : `Wartet auf #${String(failedWaiting.number)} (fehlgeschlagen)`;
-        if (job.queueReason !== reason || job.usageLimitUntil !== null) {
-          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null }).where(eq(jobs.id, job.id));
+        if (job.queueReason !== reason || job.usageLimitUntil !== null || job.waitingForLogin !== null) {
+          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
             notices.push({ job, body: `Job #${String(job.number)}: ${reason}.` });
           }
@@ -163,14 +176,16 @@ export class JobScheduler {
         continue;
       }
       const capable = available.filter((runner) => hostHasCapability(runner, job.capability));
-      const allowed = capable.filter((runner) => policyAllows(runner, job.createdByUserId));
+      // Ein Runner, dessen Host für diese Capability abgemeldet ist, bekommt den Job nicht (er würde gleich wieder scheitern).
+      const signedIn = capable.filter((runner) => !loginExpired(runner, job.capability));
+      const allowed = signedIn.filter((runner) => policyAllows(runner, job.createdByUserId));
       const slots = job.coordinator ? coordinatorLoad : load;
       const limit = job.coordinator ? COORDINATOR_SLOTS_PER_RUNNER : capacity;
       const { usable, resetsAt } = splitByUsageLimit(allowed, job.capability, limits);
       if (resetsAt !== undefined) {
         const reason = usageLimitReason(job.capability, formatUtcClock(resetsAt, now));
-        if (job.queueReason !== reason || job.usageLimitUntil?.getTime() !== resetsAt.getTime()) {
-          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: resetsAt }).where(eq(jobs.id, job.id));
+        if (job.queueReason !== reason || job.usageLimitUntil?.getTime() !== resetsAt.getTime() || job.waitingForLogin !== null) {
+          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: resetsAt, waitingForLogin: null }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
             notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
           }
@@ -179,9 +194,11 @@ export class JobScheduler {
       }
       const target = usable.find((runner) => (slots.get(runner.id) ?? 0) < limit);
       if (target === undefined) {
-        const reason = reasonFor(job.capability, capable, allowed);
-        if (job.queueReason !== reason || job.usageLimitUntil !== null) {
-          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null }).where(eq(jobs.id, job.id));
+        const blocked = loginBlock(job.capability, capable, signedIn, job.createdByUserId);
+        const reason = blocked?.reason ?? reasonFor(job.capability, capable, allowed);
+        const waiting = blocked?.waiting ?? null;
+        if (job.queueReason !== reason || job.usageLimitUntil !== null || (job.waitingForLogin === null) !== (waiting === null)) {
+          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: waiting }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
             notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
           }
@@ -190,7 +207,7 @@ export class JobScheduler {
       }
       const updated = await tx
         .update(jobs)
-        .set({ status: "assigned", runnerId: target.id, queueReason: null, usageLimitUntil: null, assignedAt: new Date() })
+        .set({ status: "assigned", runnerId: target.id, queueReason: null, waitingForLogin: null, usageLimitUntil: null, assignedAt: new Date() })
         .where(and(eq(jobs.id, job.id), eq(jobs.status, "queued")))
         .returning({ id: jobs.id });
       if (updated.length === 0) {

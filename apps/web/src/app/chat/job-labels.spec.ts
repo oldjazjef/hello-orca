@@ -25,6 +25,7 @@ function job(overrides: Partial<Job>): Job {
     hostName: null,
     runnerOwnerName: null,
     queueReason: null,
+    waitingForLogin: null,
     usageLimitUntil: null,
     error: null,
     threadRootMessageId: ROOT_ID,
@@ -70,7 +71,8 @@ function agentMessage(overrides: Partial<ChatMessage>): ChatMessage {
 describe("jobProgressText (wo die Arbeit steht)", () => {
   it("bestätigt sofort, dass die Nachricht angekommen ist", () => {
     expect(jobProgressText(job({}))).toBe("Koordinator hat die Nachricht erhalten und wartet auf einen freien Runner");
-    expect(jobProgressText(job({ queueReason: "Wartet auf #2" }))).toBe("Wartet: Wartet auf #2");
+    expect(jobProgressText(job({ queueReason: "Wartet auf #2" }))).toBe("Wartet auf #2");
+    expect(jobProgressText(job({ queueReason: "Alle Runner sind ausgelastet." }))).toBe("Wartet: Alle Runner sind ausgelastet.");
   });
 
   it("zeigt Start, Tätigkeit und Rückfrage", () => {

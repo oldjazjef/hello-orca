@@ -43,6 +43,7 @@ const job: Job = {
   hostName: "Mini",
   runnerOwnerName: "Ada",
   queueReason: null,
+  waitingForLogin: null,
   usageLimitUntil: null,
   error: null,
   threadRootMessageId: ROOT_ID,

@@ -16,6 +16,9 @@ import { DEFAULT_JOB_EXECUTOR_CONFIG } from "./job-config.js";
 import { enrollHost, type FetchFn } from "./enroll.js";
 import { CliError, errorText } from "./errors.js";
 import { parseJoinLink } from "./link.js";
+import { dockerLoginProcess, LoginFlowManager } from "./login-flow.js";
+import { LoginStore } from "./login-store.js";
+import { RunnerLoginSync } from "./login-sync.js";
 import { loginMounts } from "./mounts.js";
 import { imageBuildCommand, type Logger, RunnerManager } from "./runner-manager.js";
 import { readHostVersion } from "./version.js";
@@ -151,12 +154,18 @@ export async function runCommand(context: CommandContext, options: { readonly se
     writeFileSync(stateFile, `${JSON.stringify(state)}\n`, { mode: 0o600 });
   };
 
+  // Eigene Anmeldungen von Orca (Claude, Codex, GitHub): Status, Anmelden aus dem Web-UI und frisch in jeden Job.
+  const runnerUser = typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined;
+  const loginStore = new LoginStore(join(context.store.dir, "agent-logins"));
+  const loginFlows = new LoginFlowManager({ store: loginStore, processes: dockerLoginProcess({ image: instance.runnerImage, user: runnerUser }), logger });
+  const jobExec = new DockerExec();
+
   const clientRef: { current: HostClient | undefined } = { current: undefined };
   const manager = new RunnerManager({
     docker: context.docker,
     image: instance.runnerImage,
     mounts: (runnerId) => [...loginMounts(), ...agents.mountsFor(runnerId)],
-    user: typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined,
+    user: runnerUser,
     securityOpts: instance.runnerSecurityOpts,
     logger,
     onRemoved: (runnerId) => {
@@ -173,9 +182,10 @@ export async function runCommand(context: CommandContext, options: { readonly se
     hostToken: instance.hostToken,
     version: readHostVersion(),
     manager,
-    jobs: new DockerJobExecutor({ exec: new DockerExec(), config: DEFAULT_JOB_EXECUTOR_CONFIG, logger, agents }),
+    jobs: new DockerJobExecutor({ exec: jobExec, config: DEFAULT_JOB_EXECUTOR_CONFIG, logger, agents, logins: new RunnerLoginSync(loginStore, jobExec, logger) }),
     changeSets: new ChangeSetExecutor({ exec: new DockerExec(), logger }),
     agents,
+    logins: { store: loginStore, flows: loginFlows },
     collectCapabilities: () => collectCapabilities(instance.capabilities),
     resources: () => ({ cpus: Math.max(1, cpus().length), memoryMb: Math.max(1, Math.round(totalmem() / (1024 * 1024))) }),
     logger,
@@ -206,6 +216,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
     throw error;
   } finally {
     clearInterval(poller);
+    await loginFlows.stopAll();
     latest = { state: "stopped", detail: "Beendet.", at: new Date() };
     writeState();
   }

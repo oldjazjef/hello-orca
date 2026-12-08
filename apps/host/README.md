@@ -33,7 +33,7 @@ docker build -f docker/host.Dockerfile -t orca-host .
 
 - Läuft die Instanz per `docker compose` auf derselben Maschine, hängt das Skript den Container ins Compose-Netz `hello-orca_default`. Der Link muss dann auf `http://server:3000/hosts/join/<token>` zeigen (Host-Teil des Links ersetzen), weil `localhost` im Container der Container selbst ist.
 - Die Logins werden aus dem Windows-Home read-only gemountet, unter dem Pfad, den der Docker-Daemon dafür kennt (`/run/desktop/mnt/host/c/Users/<name>`); `orca-host` bekommt diesen Pfad als `HOME`. Die GitHub-CLI speichert unter Windows in `%APPDATA%\GitHub CLI`; das Skript mountet den Ordner unter seinem Daemon-Pfad und setzt `GH_CONFIG_DIR` für `orca-host`, der ihn von dort in die Runner mountet (dort `~/.config/gh`). Ihr Token muss in der Datei stehen, nicht im Windows-Anmeldeinformationsspeicher: `gh auth login --insecure-storage`. Ist `gh` angemeldet, richtet der Runner es auch als Git-Credential-Helper für github.com ein.
-- Das Claude-Login liegt in `%USERPROFILE%\.claude\.credentials.json`. Ist es abgelaufen, im Windows-Terminal `claude` starten und `/login` ausführen, danach den Runner neu hochfahren.
+- Das Claude-Login liegt in `%USERPROFILE%\.claude\.credentials.json`. Ist es abgelaufen, im Web-UI unter **Hosts › Anmeldungen der Agents** «Anmelden» wählen (siehe unten). Ein neuer Login im Terminal (`claude`, `/login`) wird ebenfalls übernommen, vor dem nächsten Job, ohne Neustart des Runners.
 - Der Daemon läuft als uid 1000 mit der Gruppe `root` (Zugriff auf `/var/run/docker.sock` der VM); die Runner erben uid 1000.
 
 ## Befehle
@@ -139,6 +139,16 @@ Read-only gemountet werden, falls vorhanden (nach `/orca/host-login/…`, der En
 | `~/.config/gh/` | Login der GitHub-CLI für Pull Requests (FR-MERGE-01); der Entrypoint kopiert sie nach `~/.config/gh` im Container |
 
 ## Sicherheit und Grenzen
+
+### Anmelden aus Orca (FR-HOST-09)
+
+Unter **Hosts › Anmeldungen der Agents** sieht jedes Mitglied den Status je Host und Anbieter; der Besitzer kann sich dort anmelden oder erneuern:
+
+- **Claude:** `claude setup-token` läuft in einem kurzlebigen Container aus dem Runner-Image. Orca zeigt den Link auf claude.ai, danach den dort angezeigten Code in Orca einfügen. Ergebnis ist ein Token für ein Jahr ohne Refresh-Token: Es kann den Login im Terminal nicht entwerten und umgekehrt. Der Runner bekommt es pro Job als `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Codex:** `codex login --device-auth` (Link und Gerätecode). In den ChatGPT-Einstellungen muss die Anmeldung per Gerätecode erlaubt sein. Codex erneuert sein Token selbst; der neuere Stand wird nach jedem Job zurück auf den Host übernommen.
+- **GitHub:** `gh auth login --web` (Link und Gerätecode); dient auch als Git-Credential-Helper.
+
+Die Zugangsdaten liegen in `agent-logins/` im Konfigurationsordner (Ordner 0700, Dateien 0600), gehen per Standardeingabe in den Container (nie als Argument) und nie an den Server. Über den Server laufen nur Status, Link, Gerätecode und der Bestätigungscode von Claude (nur durchgereicht, nicht gespeichert). Ohne Orca-Login gilt der Login der CLI auf dem Rechner; er wird vor jedem Job frisch aus dem Mount übernommen, sobald er neuer ist. Weist ein Anbieter die CLI ab, meldet der Host den Login als abgelaufen und der Job wartet auf die neue Anmeldung. «Erneut prüfen» vergisst die Abweisung, z. B. nach einer Anmeldung im Terminal.
 
 - **Logins verlassen den Host nie (FR-HOST-08).** Die Dateien werden nur lokal in den Container gemountet; zum Server gehen ausschliesslich Capabilities, Ressourcen, Versionen und Runner-Zustände. Die Datei `config.json` enthält das Host-Token (Modus `0600`); wer sie liest, kann sich als dieser Host verbinden. Im Web lässt sich das Token jederzeit durch Entfernen des Hosts widerrufen.
 - Im Container liegt eine **Kopie** der Zugangsdaten (im beschreibbaren Container-Dateisystem, mit dem Entfernen des Containers weg). Die Mounts selbst sind read-only. Ein Agent im Container kann diese Zugangsdaten also lesen und nutzen; das ist der Preis dafür, dass er in Ihrem Namen arbeitet. Runner anderer Benutzer (Policy `alle im Projekt`, später) laufen mit **Ihren** Zugangsdaten: vorher die Nutzungsbedingungen von Anthropic und OpenAI prüfen.

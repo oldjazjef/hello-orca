@@ -130,6 +130,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 | FR-HOST-06 | Der Besitzer kann den Host jederzeit pausieren, entfernen oder den Token widerrufen. | M |
 | FR-HOST-07 | Ein Host kann für mehrere Workspaces freigegeben werden, mit einem eigenen Token pro Workspace. | S |
 | FR-HOST-08 | CLI-Logins (Claude, Codex) bleiben auf dem Host und werden nie an Orca übertragen. | M |
+| FR-HOST-09 | Anmeldestatus je Host und Anbieter (Claude, Codex, GitHub) im Web-UI: angemeldet, läuft bald ab, abgelaufen, fehlt. Der Besitzer kann sich direkt aus Orca anmelden bzw. erneuern (Link und Gerätecode des Anbieters, bei Claude Code zurück einfügen), ohne Terminal; die Zugangsdaten entstehen und bleiben auf dem Host. Logins gehen vor jedem Job frisch in den Runner. Weist der Anbieter eine CLI ab, wartet der Job (gleiche Nummer) auf die neue Anmeldung statt fehlzuschlagen und verbraucht keinen Reparaturversuch. | M |
 
 ### 4.7 Runner
 

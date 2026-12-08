@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ChatMessage } from "./chat.js";
 import { Runner } from "./host-api.js";
 import { Job } from "./jobs.js";
+import { LoginCode } from "./logins.js";
 
 // Echtzeit: Browser-WebSocket (`/api/projects/stream`) und interner Pub/Sub-Bus (FR-SRV-04b).
 
@@ -114,5 +115,14 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hostStopRunner"), hostId: z.uuid(), runnerId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: das gespeicherte `agentResponse` zu dieser Anfrage senden. */
   z.object({ type: z.literal("hostAgentResponse"), hostId: z.uuid(), jobId: z.uuid(), requestId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: `startLogin` senden (Anbieter steht im Ablauf in der Datenbank). */
+  z.object({ type: z.literal("hostStartLogin"), hostId: z.uuid(), flowId: z.uuid() }),
+  /**
+   * An die Replika, die den Socket des Hosts hält: den Bestätigungscode weiterreichen. Der Code geht nur durch dieses
+   * flüchtige NOTIFY (und nur, wenn eine andere Replika den Socket hält), nie in eine Tabelle.
+   */
+  z.object({ type: z.literal("hostLoginCode"), hostId: z.uuid(), flowId: z.uuid(), code: LoginCode }),
+  z.object({ type: z.literal("hostCancelLogin"), hostId: z.uuid(), flowId: z.uuid() }),
+  z.object({ type: z.literal("hostRecheckLogins"), hostId: z.uuid() }),
 ]);
 export type PubSubEvent = z.infer<typeof PubSubEvent>;

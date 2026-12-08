@@ -1,3 +1,4 @@
+import { provideRouter } from "@angular/router";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
@@ -42,6 +43,7 @@ function jobWith(overrides: Partial<Job>): Job {
     hostName: null,
     runnerOwnerName: null,
     queueReason: null,
+    waitingForLogin: null,
     usageLimitUntil: null,
     error: null,
     threadRootMessageId: ROOT_ID,
@@ -70,7 +72,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), ChatStore, ...fakeStreamProviders().providers],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]), ChatStore, ...fakeStreamProviders().providers],
     });
     http = TestBed.inject(HttpTestingController);
     store = TestBed.inject(ChatStore);
@@ -116,6 +118,13 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(query("[data-testid=job-host]")?.textContent).toContain("Noch kein Host zugewiesen");
     expect(query("[data-testid=cancel-job]")).not.toBeNull();
     expect(query("h3")?.textContent).toContain("#142");
+  });
+
+  it("zeigt bei einem abgemeldeten Host den direkten Weg zum Anmelden", () => {
+    const hostId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    show(jobWith({ status: "queued", queueReason: "Wartet auf Anmeldung: Claude auf Host Laptop", waitingForLogin: { hostId, hostName: "Laptop", provider: "claude" } }));
+    expect(query("[data-testid=login-required]")?.textContent).toContain("Claude ist auf Laptop abgemeldet");
+    expect(query("[data-testid=login-required-link]")?.getAttribute("href")).toBe(`/w/${WORKSPACE_ID}/hosts?login=${hostId}&provider=claude`);
   });
 
   it("zeigt laufende Jobs mit Branch, Host und Besitzer des Runners (FR-JOB-11)", () => {

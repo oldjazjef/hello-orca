@@ -169,6 +169,13 @@
       "when": 1796743675069,
       "tag": "0023_change_set_review",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796744963942,
+      "tag": "0024_agent_logins",
+      "breakpoints": true
     }
   ]
 }

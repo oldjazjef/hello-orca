@@ -28,6 +28,7 @@ function host(id: string, ownerId: string, overrides: Record<string, unknown> = 
     maxRunners: 2,
     activeRunners: 0,
     lastSeenAt: null,
+    logins: null,
     createdAt: "2026-12-05T09:00:00.000Z",
     ...overrides,
   };

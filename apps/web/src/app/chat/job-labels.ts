@@ -188,7 +188,7 @@ export function jobProgressText(
       if (job.queueReason === null) {
         return `${job.agentName} hat die Nachricht erhalten und wartet auf einen freien Runner`;
       }
-      return `Wartet: ${job.queueReason}`;
+      return job.queueReason.startsWith("Wartet") ? job.queueReason : `Wartet: ${job.queueReason}`;
     }
     case "assigned":
       return job.hostName === null ? `${job.agentName} startet` : `${job.agentName} startet auf ${job.hostName}`;

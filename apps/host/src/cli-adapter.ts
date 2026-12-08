@@ -3,6 +3,7 @@ import { codexArgv } from "./codex-plan.js";
 import { codexStderrOutput, createCodexParser, type CodexLineParser } from "./codex-stream.js";
 import type { AgentPaths } from "./job-executor.js";
 import { buildPrompt, claudeArgv, claudeEnv } from "./job-plan.js";
+import { withClaudeToken } from "./login-sync.js";
 import { errorOutput, type FinalResult, type ParsedLine, parseStreamLine } from "./stream-json.js";
 
 // Eine Schnittstelle für die CLIs, die Orca im Runner startet (FR-JOB-05). Der Executor kennt nur diesen Adapter: Start,
@@ -64,7 +65,8 @@ function codexFailure(run: CliRunFacts): string {
 export const CLAUDE_ADAPTER: CliAdapter = {
   name: "claude",
   enforcesTurnLimit: true,
-  launch: (job, paths) => ({ argv: claudeArgv(job, paths.mcpConfigPath), env: claudeEnv() }),
+  // Mit Orca-Login bekommt Claude sein Token beim Start aus dem Container (CLAUDE_CODE_OAUTH_TOKEN), sonst gilt der übernommene Login.
+  launch: (job, paths) => ({ argv: withClaudeToken(claudeArgv(job, paths.mcpConfigPath)), env: claudeEnv() }),
   createParser: () => ({ parseLine: parseStreamLine }),
   classifyStderr: (line) => errorOutput(line),
   failure: claudeFailure,

@@ -133,6 +133,7 @@ describe("Job und Branch", () => {
       hostName: null,
       runnerOwnerName: null,
       queueReason: "Kein Runner mit Capability claude verfügbar.",
+      waitingForLogin: null,
       usageLimitUntil: null,
       error: null,
       threadRootMessageId: id,
@@ -160,7 +161,7 @@ describe("Host-Drahtprotokoll für Jobs", () => {
   const runnerId = "11111111-2222-4333-8444-555555555555";
 
   it("ist in Version 7", () => {
-    expect(HOST_PROTOCOL_VERSION).toBe(8);
+    expect(HOST_PROTOCOL_VERSION).toBe(9);
   });
 
   it("akzeptiert assignJob und cancelJob vom Server", () => {

@@ -2,7 +2,7 @@ import { DOCUMENT } from "@angular/common";
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, RouterLink } from "@angular/router";
-import { type CreateRegistrationTokenResponse, type Host, MAX_RUNNERS_LIMIT } from "@orca/protocol";
+import { type AgentLoginStatus, type CreateRegistrationTokenResponse, type Host, LOGIN_PROVIDER_LABELS, type LoginProvider, LoginProvider as LoginProviderSchema, MAX_RUNNERS_LIMIT } from "@orca/protocol";
 import { catchError, filter, map, of, startWith, switchMap, tap, timer } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
@@ -10,7 +10,15 @@ import { AuthState } from "../auth/auth-state";
 import { EmptyState } from "../ui/empty-state";
 import { PageHeader } from "../ui/page-header";
 import { Pill, type PillVariant } from "../ui/pill";
-import { capabilityText, hostStatusLabel } from "./host-labels";
+import { capabilityText, hostStatusLabel, LOGIN_STATE_LABELS, LOGIN_STATE_VARIANTS, loginActionLabel, loginSourceText } from "./host-labels";
+import { LoginDialog } from "./login-dialog";
+
+/** Anmeldung, deren Dialog gerade offen ist. */
+interface OpenLogin {
+  readonly hostId: string;
+  readonly hostName: string;
+  readonly provider: LoginProvider;
+}
 
 type PageState =
   | { readonly kind: "loading" }
@@ -22,7 +30,7 @@ const REFRESH_MS = 5000;
 /** Hosts eines Workspaces: Join-Befehl erzeugen (FR-HOST-01), Status und Besitzer (FR-HOST-04), eigene Hosts verwalten (FR-HOST-05/06). */
 @Component({
   selector: "orca-hosts-page",
-  imports: [RouterLink, EmptyState, PageHeader, Pill],
+  imports: [RouterLink, EmptyState, PageHeader, Pill, LoginDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "page" },
   template: `
@@ -95,14 +103,75 @@ const REFRESH_MS = 5000;
           }
         </section>
 
+        @if (current.hosts.length > 0) {
+          <section class="section" aria-labelledby="logins-heading">
+            <h2 id="logins-heading">Anmeldungen der Agents</h2>
+            <p class="muted">
+              Damit Claude, Codex und GitHub in den Runnern arbeiten können, braucht jeder Host einen gültigen Login. Melden Sie sich hier an
+              oder erneuern Sie ihn; die Zugangsdaten bleiben auf dem Host.
+            </p>
+            @for (host of current.hosts; track host.id) {
+              <div class="card logins" [attr.data-testid]="'logins-' + host.id">
+                <div class="logins-head">
+                  <span class="host-name"><span class="status-dot" [class]="'status-dot ' + dot(host)" aria-hidden="true"></span>{{ host.name }}</span>
+                  <span class="muted">{{ host.ownerName }}</span>
+                  @if (isOwn(host) && host.logins !== null) {
+                    <button type="button" class="btn btn-sm recheck" (click)="recheck(current.workspaceId, host)" title="Nach einer Anmeldung im Terminal">Erneut prüfen</button>
+                  }
+                </div>
+                @if (host.logins === null) {
+                  <p class="muted">Dieser Host meldet noch keinen Anmeldestatus. Bitte orca-host aktualisieren und neu starten.</p>
+                } @else {
+                  <ul class="login-list">
+                    @for (login of host.logins; track login.provider) {
+                      <li class="login-row" [attr.data-testid]="'login-' + login.provider">
+                        <span class="provider">{{ providerLabel(login.provider) }}</span>
+                        <orca-pill [variant]="loginVariant(login)">{{ loginLabel(login) }}</orca-pill>
+                        <span class="muted source">
+                          {{ sourceText(login) }}
+                          @if (login.state === "expired" && login.detail !== undefined) {
+                            <span class="reason">· {{ login.detail }}</span>
+                          }
+                        </span>
+                        @if (isOwn(host)) {
+                          <button
+                            type="button"
+                            class="btn btn-sm"
+                            [class.btn-primary]="login.state === 'expired' || login.state === 'missing'"
+                            [disabled]="host.status === 'offline'"
+                            (click)="openLogin(host, login.provider)"
+                            [attr.data-testid]="'login-action-' + login.provider"
+                          >
+                            {{ actionLabel(login) }}
+                          </button>
+                        }
+                      </li>
+                    }
+                  </ul>
+                }
+              </div>
+            }
+          </section>
+        }
+
+        @if (openedLogin(); as opened) {
+          <orca-login-dialog
+            [workspaceId]="current.workspaceId"
+            [hostId]="opened.hostId"
+            [hostName]="opened.hostName"
+            [provider]="opened.provider"
+            (done)="closeLogin()"
+          />
+        }
+
         <section class="card section" aria-labelledby="connect-heading">
           <h2 id="connect-heading">Eigene Maschine verbinden</h2>
           <p>Voraussetzungen auf der Maschine:</p>
           <ul class="requirements">
             <li><strong>Docker</strong> ist installiert und läuft (Runner laufen immer als Docker-Container).</li>
             <li>
-              Sie sind bei der <strong>Claude Code CLI</strong> angemeldet (<code>claude</code>, danach <code>/login</code>); die Anmeldung wird
-              read-only in den Runner übernommen.
+              Anmelden bei <strong>Claude</strong>, <strong>Codex</strong> und <strong>GitHub</strong> können Sie sich danach direkt hier unter
+              «Anmeldungen der Agents». Ein Login der CLIs im Terminal wird ebenfalls übernommen, vor jedem Job frisch.
             </li>
             <li>Für private Repositories: Git-Zugang per SSH-Schlüssel oder <code>~/.git-credentials</code> auf der Maschine.</li>
             <li><code>orca-host</code> ist installiert.</li>
@@ -149,6 +218,52 @@ const REFRESH_MS = 5000;
       gap: calc(var(--spacing) * 2);
       font-weight: 500;
     }
+    .logins {
+      display: grid;
+      gap: calc(var(--spacing) * 3);
+      margin-block-end: calc(var(--spacing) * 3);
+    }
+    .logins-head {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+    }
+    .recheck {
+      margin-inline-start: auto;
+    }
+    .login-list {
+      display: grid;
+      gap: calc(var(--spacing) * 2);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .login-row {
+      display: grid;
+      grid-template-columns: 5rem auto 1fr auto;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+      padding-block: calc(var(--spacing) * 1.5);
+      border-block-start: var(--border-width) solid var(--border);
+    }
+    .provider {
+      font-weight: 600;
+    }
+    .source {
+      font-size: var(--text-sm);
+    }
+    .reason {
+      color: var(--danger-fg);
+    }
+    @media (max-width: 40rem) {
+      .login-row {
+        grid-template-columns: auto 1fr auto;
+      }
+      .source {
+        grid-column: 1 / -1;
+        grid-row: 2;
+      }
+    }
     .requirements {
       display: grid;
       gap: var(--spacing);
@@ -171,8 +286,17 @@ export class HostsPage {
   protected readonly tokenError = signal<string | null>(null);
   protected readonly copied = signal(false);
   protected readonly actionError = signal<string | null>(null);
+  protected readonly openedLogin = signal<OpenLogin | null>(null);
+  /** Anmeldung aus einem Link («Jetzt anmelden» an einem wartenden Job): öffnet sich, sobald die Hosts geladen sind. */
+  private pendingLogin: { readonly hostId: string; readonly provider: LoginProvider } | undefined;
 
   constructor() {
+    const query = this.route.snapshot.queryParamMap;
+    const provider = LoginProviderSchema.safeParse(query.get("provider"));
+    const loginHost = query.get("login");
+    if (loginHost !== null && provider.success) {
+      this.pendingLogin = { hostId: loginHost, provider: provider.data };
+    }
     this.route.paramMap
       .pipe(
         map((params) => params.get("workspaceId")),
@@ -198,10 +322,64 @@ export class HostsPage {
       .subscribe((next) => {
         if (next !== undefined) {
           this.state.set(next);
+          this.openPendingLogin(next);
         } else if (this.state().kind === "loading") {
           this.state.set({ kind: "error" });
         }
       });
+  }
+
+  protected providerLabel(provider: LoginProvider): string {
+    return LOGIN_PROVIDER_LABELS[provider];
+  }
+
+  protected loginLabel(login: AgentLoginStatus): string {
+    return LOGIN_STATE_LABELS[login.state];
+  }
+
+  protected loginVariant(login: AgentLoginStatus): PillVariant {
+    return LOGIN_STATE_VARIANTS[login.state];
+  }
+
+  protected sourceText(login: AgentLoginStatus): string {
+    return loginSourceText(login);
+  }
+
+  protected actionLabel(login: AgentLoginStatus): string {
+    return loginActionLabel(login);
+  }
+
+  protected openLogin(host: Host, provider: LoginProvider): void {
+    this.actionError.set(null);
+    this.openedLogin.set({ hostId: host.id, hostName: host.name, provider });
+  }
+
+  protected closeLogin(): void {
+    this.openedLogin.set(null);
+  }
+
+  protected recheck(workspaceId: string, host: Host): void {
+    this.actionError.set(null);
+    this.api
+      .recheckLogins(workspaceId, host.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        error: (error: unknown) => {
+          this.actionError.set(apiErrorMessage(error, "Die Anmeldungen konnten nicht neu geprüft werden."));
+        },
+      });
+  }
+
+  private openPendingLogin(state: PageState): void {
+    const pending = this.pendingLogin;
+    if (pending === undefined || state.kind !== "loaded") {
+      return;
+    }
+    this.pendingLogin = undefined;
+    const host = state.hosts.find((candidate) => candidate.id === pending.hostId);
+    if (host !== undefined && this.isOwn(host) && host.logins !== null) {
+      this.openLogin(host, pending.provider);
+    }
   }
 
   protected statusLabel(host: Host): string {

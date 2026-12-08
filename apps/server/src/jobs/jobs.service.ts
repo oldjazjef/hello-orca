@@ -20,6 +20,8 @@ import {
   jobCommitTrailer,
   type JobStatusMessage,
   type JobStatus,
+  LOGIN_PROVIDER_LABELS,
+  type LoginProvider,
   type RepositorySpec,
 } from "@orca/protocol";
 import { and, asc, desc, eq, gt, inArray, isNotNull, lte, type SQL, sql } from "drizzle-orm";
@@ -1099,6 +1101,10 @@ export class JobsService {
       return;
     }
     const job = row.job;
+    if (message.status === "failed" && message.loginRequired !== undefined) {
+      await this.waitForLogin(hostId, job, message.loginRequired.provider);
+      return;
+    }
     if (message.usageLimit !== undefined || (message.status === "failed" && USAGE_LIMIT_ERROR.test(message.error ?? ""))) {
       await this.requeueForUsageLimit(hostId, job, message.usageLimit?.resetsAt ?? null);
       return;
@@ -1155,6 +1161,85 @@ export class JobsService {
     await this.announce(job.projectId, job.id);
     await this.startRecovery(job.id);
     await this.planProgress.jobFinished(job.id);
+    await this.scheduler.schedule(job.projectId);
+  }
+
+  /**
+   * Die CLI wurde auf dem Host abgewiesen (Login abgelaufen): Der Job schlägt nicht fehl, sondern geht mit derselben Nummer
+   * zurück in die Queue. Der Scheduler gibt ihn keinem Runner dieses Hosts, solange dort der Login als abgelaufen gilt;
+   * nach der neuen Anmeldung (oder auf einem anderen Host) läuft er weiter. Ein abgewiesener Login verbraucht keinen
+   * Reparaturversuch des Koordinators. Im Hauptchat steht einmal je Host und Anbieter, wer sich wo anmelden muss.
+   */
+  private async waitForLogin(hostId: string, job: JobRow, provider: LoginProvider): Promise<void> {
+    const [host] = await this.db.select({ name: hosts.name, agentLogins: hosts.agentLogins }).from(hosts).where(eq(hosts.id, hostId)).limit(1);
+    const hostName = host?.name ?? "unbekannt";
+    const label = LOGIN_PROVIDER_LABELS[provider];
+    const reason = `Wartet auf Anmeldung: ${label} auf Host ${hostName}`;
+    const requeued = await this.db.transaction(async (tx) => {
+      const updated = await tx
+        .update(jobs)
+        .set({
+          status: "queued",
+          runnerId: null,
+          startedAt: null,
+          assignedAt: null,
+          finishedAt: null,
+          error: null,
+          activity: null,
+          usageLimitUntil: null,
+          queueReason: reason,
+          waitingForLogin: { hostId, hostName, provider },
+        })
+        .where(and(eq(jobs.id, job.id), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
+        .returning({ id: jobs.id });
+      if (updated.length === 0) {
+        return false;
+      }
+      // Der neue Lauf zählt seine Ausgabe wieder ab 1; die alten Blöcke würden sie sonst als Wiederholung verwerfen.
+      await tx.delete(jobOutput).where(eq(jobOutput.jobId, job.id));
+      return true;
+    });
+    if (!requeued) {
+      return;
+    }
+    // Der Host meldet den Status selbst (meist schon vor dem Ergebnis); sonst wird er hier als abgelaufen vermerkt.
+    const logins = host?.agentLogins ?? null;
+    const alreadyExpired = logins?.some((login) => login.provider === provider && login.state === "expired") === true;
+    if (logins !== null && !alreadyExpired) {
+      const next = logins.map((login) => (login.provider === provider ? { ...login, state: "expired" as const } : login));
+      await this.db.update(hosts).set({ agentLogins: next }).where(eq(hosts.id, hostId));
+    }
+    await this.agents.closeOpenQuestions(job.id, "Der Job wartet auf eine neue Anmeldung.");
+    await this.chat.post({
+      projectId: job.projectId,
+      threadId: job.threadRootMessageId,
+      kind: "job_status",
+      body: `${label} ist auf Host ${hostName} nicht mehr angemeldet. Job #${String(job.number)} wartet und läuft nach der neuen Anmeldung automatisch weiter.`,
+      jobId: job.id,
+    });
+    // Eine Meldung im Hauptchat je Projekt, Host und Anbieter: nur, wenn nicht schon ein anderer Job darauf wartet.
+    const [otherWaiting] = await this.db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.projectId, job.projectId),
+          eq(jobs.status, "queued"),
+          sql`${jobs.id} <> ${job.id}`,
+          sql`${jobs.waitingForLogin} ->> 'hostId' = ${hostId}`,
+          sql`${jobs.waitingForLogin} ->> 'provider' = ${provider}`,
+        ),
+      )
+      .limit(1);
+    if (otherWaiting === undefined) {
+      await this.chat.post({
+        projectId: job.projectId,
+        threadId: null,
+        kind: "system",
+        body: `${label} ist auf Host ${hostName} abgemeldet. Jobs warten, bis sich der Besitzer des Hosts neu anmeldet: Hosts › Anmeldungen › «${label} anmelden».`,
+      });
+    }
+    await this.announce(job.projectId, job.id);
     await this.scheduler.schedule(job.projectId);
   }
 
@@ -1228,6 +1313,17 @@ export class JobsService {
     }
     await this.announce(job.projectId, job.id);
     await this.scheduler.schedule(job.projectId);
+  }
+
+  /** Projekte mit laufenden Runnern auf dem Host neu einplanen (z. B. nach einer neuen Anmeldung). */
+  async scheduleHostProjects(hostId: string): Promise<void> {
+    const projectRows = await this.db
+      .selectDistinct({ projectId: runners.projectId })
+      .from(runners)
+      .where(and(eq(runners.hostId, hostId), eq(runners.state, "running")));
+    for (const row of projectRows) {
+      await this.scheduler.schedule(row.projectId);
+    }
   }
 
   /**
@@ -1524,6 +1620,7 @@ export function toJob(row: {
     hostName: row.hostName,
     runnerOwnerName: row.runnerOwnerName,
     queueReason: job.queueReason,
+    waitingForLogin: job.status === "queued" ? (job.waitingForLogin ?? null) : null,
     usageLimitUntil: job.usageLimitUntil === null ? null : toIso(job.usageLimitUntil),
     error: job.error,
     threadRootMessageId: job.threadRootMessageId,
