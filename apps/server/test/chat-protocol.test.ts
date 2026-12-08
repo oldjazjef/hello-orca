@@ -148,6 +148,8 @@ describe("Job und Branch", () => {
       dependsOnJobIds: [],
       plannedByJobId: null,
       reviewsJobId: null,
+      closedAt: null,
+      closeReason: null,
       createdAt: "2026-12-06T12:00:00.000Z",
       startedAt: null,
       finishedAt: null,

@@ -58,6 +58,8 @@ const job: Job = {
   dependsOnJobIds: [],
   plannedByJobId: null,
   reviewsJobId: null,
+  closedAt: null,
+  closeReason: null,
   createdAt: "2026-12-06T10:00:00.000Z",
   startedAt: "2026-12-06T10:01:00.000Z",
   finishedAt: null,

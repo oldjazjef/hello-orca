@@ -572,6 +572,9 @@ export const jobs = pgTable(
       .notNull()
       .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
     branch: text("branch").notNull(),
+    /** Geschlossen vom Koordinator (`close_job`/`close_plan`): erledigt, ersetzt oder nicht mehr nötig. */
+    closedAt: timestamptz("closed_at"),
+    closeReason: text("close_reason"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     startedAt: timestamptz("started_at"),
     finishedAt: timestamptz("finished_at"),
@@ -785,6 +788,9 @@ export const plans = pgTable(
     summary: text("summary").notNull(),
     approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
     approvedAt: timestamptz("approved_at"),
+    /** Geschlossen vom Koordinator (`close_plan`), weil die Arbeit anders erledigt oder überholt ist. */
+    closedAt: timestamptz("closed_at"),
+    closeReason: text("close_reason"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [

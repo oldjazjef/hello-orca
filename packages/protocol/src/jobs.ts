@@ -84,6 +84,13 @@ export const Job = z.object({
    * unter seiner Antwort dann «Freigeben und mergen» für dieses Change Set. `null` bei allen anderen Jobs.
    */
   reviewsJobId: z.uuid().nullable(),
+  /**
+   * Geschlossen (vom Koordinator per `close_job` oder mit seinem Plan): Die Arbeit ist erledigt, ersetzt oder nicht mehr
+   * nötig. Ein geschlossener Job gilt nicht mehr als offen, auch wenn er fehlschlug oder einen Konflikt hat.
+   */
+  closedAt: IsoTimestamp.nullable(),
+  /** Begründung beim Schliessen, für Menschen. */
+  closeReason: z.string().nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
