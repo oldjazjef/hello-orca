@@ -58,6 +58,7 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       agentName: "Prüfer",
       teamId: null,
       teamName: "Code",
+      model: null,
       instruction: "prüfe",
       repositoryAliases: ["hello"],
       createdById: null,

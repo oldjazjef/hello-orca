@@ -240,6 +240,11 @@ export function buildPrompt(job: AssignJobMessage): string {
  * nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als Option gelesen wird. Es gibt keinen Shell-String: jedes
  * Element ist ein eigenes Argument.
  */
+/** `--model <name>` für Claude, wenn der Agent ein Modell vorgibt; sonst nichts (Standardmodell der CLI). */
+export function claudeModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
+  return job.model === undefined ? [] : ["--model", job.model];
+}
+
 export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string[] {
   return [
     "claude",
@@ -249,6 +254,7 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string
     "--verbose",
     "--max-turns",
     String(job.limits.maxTurns),
+    ...claudeModelArgs(job),
     ...claudePermissionArgs(job.permissions),
     "--mcp-config",
     mcpConfigPath,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
 import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets.js";
+import { AgentModel } from "./models.js";
 import { AgentPermissions } from "./permissions.js";
 
 /**
@@ -29,10 +30,13 @@ import { AgentPermissions } from "./permissions.js";
  *
  * Version 7 (Schritt 7c, Koordinator): `agentRequest` kennt die Werkzeuge `request_job` (FR-MCP-04) und `propose_plan`
  * (FR-KOOR-03). Hosts unter Version 7 kennen diese Werkzeuge nicht und werden mit `incompatible_version` abgewiesen.
+ *
+ * Version 8 (Modell pro Agent): `assignJob` trägt optional `model`; der Host startet die CLI damit. Ältere Hosts würden
+ * das Feld still übergehen und mit dem Standardmodell arbeiten; deshalb werden sie abgewiesen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 7;
+export const HOST_PROTOCOL_VERSION = 8;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -356,6 +360,8 @@ export const AssignJobMessage = z.object({
   capability: CapabilityName,
   /** Berechtigungen des Agents zum Zeitpunkt der Erstellung des Jobs (FR-TEAM-02, Schritt 7a). */
   permissions: AgentPermissions,
+  /** Modell der CLI (`--model`); fehlt es, nimmt die CLI ihr Standardmodell. */
+  model: AgentModel.optional(),
   /** Zeile, die jeder Commit des Jobs als Trailer trägt, z. B. `Orca-Job: #142` (FR-AUD-02). */
   commitTrailer: z.string().min(1).max(200),
 });

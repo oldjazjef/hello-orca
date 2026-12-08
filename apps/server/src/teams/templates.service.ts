@@ -101,6 +101,7 @@ export class TemplatesService {
         repositoryAliases: agent.repositoryAliases,
         permissionMode: agent.permissions.mode,
         allowedCommands: agent.permissions.allowedCommands,
+        model: agent.model,
         position,
       })),
     );
