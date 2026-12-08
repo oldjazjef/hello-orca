@@ -29,6 +29,8 @@ const envSchema = z
     ORCA_PUBLIC_URL: z.string().min(1).default("localhost"),
     ORCA_TLS_MODE: z.enum(["auto", "internal", "off"]).default("auto"),
     ORCA_ADMIN_EMAIL: z.email().optional(),
+    /** Optionaler Setup-Code: schützt die Ersteinrichtung, solange die Instanz öffentlich erreichbar ist. */
+    ORCA_SETUP_TOKEN: z.string().trim().min(16, { error: "Der Setup-Code muss mindestens 16 Zeichen lang sein." }).optional(),
     /** Version dieser Instanz (z. B. vom Release-Build gesetzt); wird im Server-Status angezeigt. */
     ORCA_VERSION: z.string().min(1).default("dev"),
     WEB_DIST_DIR: z.string().min(1).default(defaultWebDistDir),
@@ -62,6 +64,7 @@ const envSchema = z
     /** Adresse für Links (Einladung, Host-Beitritt), solange im Setup keine eigene hinterlegt ist. */
     defaultBaseUrl: defaultBaseUrl(env.ORCA_PUBLIC_URL, env.ORCA_TLS_MODE),
     adminEmail: env.ORCA_ADMIN_EMAIL,
+    setupToken: env.ORCA_SETUP_TOKEN,
     version: env.ORCA_VERSION,
     webDistDir: resolve(env.WEB_DIST_DIR),
     loginRateLimit: env.ORCA_LOGIN_RATE_LIMIT,

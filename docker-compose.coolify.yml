@@ -1,0 +1,57 @@
+# Orca-Server für Coolify (Build Pack «Docker Compose» aus diesem Git-Repository).
+# Anleitung: deploy/coolify/README.md
+#
+# Unterschiede zu docker-compose.yml:
+#   - kein Caddy und keine `ports`: HTTPS, Zertifikat und Domain macht Coolifys Proxy (Traefik/Caddy).
+#   - keine .env-Datei: Werte kommen aus Coolify (Environment Variables); Passwörter erzeugt Coolify selbst.
+#   - ORCA_SETUP_TOKEN schützt die Ersteinrichtung, solange die frische Instanz öffentlich erreichbar ist.
+services:
+  server:
+    build:
+      context: .
+      dockerfile: docker/server.Dockerfile
+    restart: unless-stopped
+    environment:
+      # Domain-Routing in Coolify: Service «server», interner Port 3000.
+      SERVICE_URL_SERVER_3000:
+      # Öffentliche Adresse mit https://, z. B. https://orca.example.ch (für Links: Einladung, Host-Beitritt).
+      ORCA_PUBLIC_URL: ${ORCA_PUBLIC_URL:?}
+      # TLS endet an Coolifys Proxy; der Server spricht intern nur HTTP.
+      ORCA_TLS_MODE: "off"
+      # Setup-Code für die Ersteinrichtung; in Coolify unter Environment Variables sichtbar.
+      ORCA_SETUP_TOKEN: ${SERVICE_PASSWORD_SETUP}
+      DATABASE_URL: postgres://orca:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/orca
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    volumes:
+      - orca-data:/data
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orca
+      POSTGRES_DB: orca
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orca -d orca"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+volumes:
+  orca-data:
+  pg-data:

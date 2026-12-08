@@ -37,10 +37,10 @@ describe.skipIf(databaseUrl === undefined)("Setup und Authentifizierung (mit Pos
   describe("Setup", () => {
     it("meldet, dass die Einrichtung nötig ist, und danach, dass sie fertig ist", async () => {
       const before = await server.request("GET", "/api/setup/status");
-      expect(SetupStatus.parse(before.body)).toEqual({ setupRequired: true });
+      expect(SetupStatus.parse(before.body)).toEqual({ setupRequired: true, setupTokenRequired: false });
       await runSetup();
       const after = await server.request("GET", "/api/setup/status");
-      expect(SetupStatus.parse(after.body)).toEqual({ setupRequired: false });
+      expect(SetupStatus.parse(after.body)).toEqual({ setupRequired: false, setupTokenRequired: false });
     });
 
     it("legt Admin, Workspace und Einstellungen an und meldet den Admin an", async () => {

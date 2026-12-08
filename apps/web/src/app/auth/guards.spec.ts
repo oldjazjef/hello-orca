@@ -50,10 +50,10 @@ describe("Route-Guards", () => {
     return router.url;
   }
 
-  const setupRequired = { url: "/api/setup/status", body: { setupRequired: true } };
+  const setupRequired = { url: "/api/setup/status", body: { setupRequired: true, setupTokenRequired: false } };
   const unauthorized = { url: "/api/auth/me", status: 401 };
   const loggedIn = { url: "/api/auth/me", body: user };
-  const setupDone = { url: "/api/setup/status", body: { setupRequired: false } };
+  const setupDone = { url: "/api/setup/status", body: { setupRequired: false, setupTokenRequired: false } };
 
   it("leitet von der Startseite zu /setup, solange die Einrichtung offen ist", async () => {
     expect(await navigate("/", [setupRequired, setupRequired])).toBe("/setup");
