@@ -16,17 +16,26 @@ describe("SetupPage", () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([{ path: "", children: [] }])],
     });
+    http = TestBed.inject(HttpTestingController);
+    create(false);
+  });
+
+  /** Erzeugt die Seite; der Route-Guard hätte den Status zuvor in `AuthState` abgelegt. */
+  function create(setupTokenRequired: boolean): void {
+    if (setupTokenRequired) {
+      TestBed.inject(AuthState).resolve().subscribe();
+      http.expectOne("/api/setup/status").flush({ setupRequired: true, setupTokenRequired });
+    }
     fixture = TestBed.createComponent(SetupPage);
     page = fixture.componentInstance;
-    http = TestBed.inject(HttpTestingController);
-  });
+  }
 
   afterEach(() => {
     http.verify();
   });
 
   function fillValidSteps(): void {
-    page.instanceForm.setValue({ instanceName: "Meine Instanz" });
+    page.instanceForm.setValue({ instanceName: "Meine Instanz", setupToken: "" });
     page.next();
     page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "Ada@Example.com", password: "ein-langes-passwort", passwordRepeat: "ein-langes-passwort" });
     page.next();
@@ -49,7 +58,7 @@ describe("SetupPage", () => {
   });
 
   it("prüft das Admin-Konto mit denselben Regeln wie der Server", () => {
-    page.instanceForm.setValue({ instanceName: "X" });
+    page.instanceForm.setValue({ instanceName: "X", setupToken: "" });
     page.next();
     expect(page.step()).toBe(1);
     page.adminForm.setValue({ adminDisplayName: "", adminEmail: "keine-mail", password: "kurz", passwordRepeat: "anders" });
@@ -63,7 +72,7 @@ describe("SetupPage", () => {
   });
 
   it("akzeptiert ein Passwort mit genau 10 Zeichen, wenn beide Felder übereinstimmen", () => {
-    page.instanceForm.setValue({ instanceName: "X" });
+    page.instanceForm.setValue({ instanceName: "X", setupToken: "" });
     page.next();
     page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "ada@example.com", password: "1234567890", passwordRepeat: "1234567890" });
     page.next();
@@ -122,11 +131,51 @@ describe("SetupPage", () => {
   });
 
   it("kann zurück navigieren", () => {
-    page.instanceForm.setValue({ instanceName: "X" });
+    page.instanceForm.setValue({ instanceName: "X", setupToken: "" });
     page.next();
     page.back();
     expect(page.step()).toBe(0);
     page.back();
     expect(page.step()).toBe(0);
+  });
+
+  describe("mit Setup-Code", () => {
+    beforeEach(() => {
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([{ path: "", children: [] }])],
+      });
+      http = TestBed.inject(HttpTestingController);
+      create(true);
+    });
+
+    it("zeigt das Feld im ersten Schritt und verlangt den Code", async () => {
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const element: unknown = fixture.nativeElement;
+      expect(element instanceof HTMLElement && element.querySelector("#setupToken")).toBeTruthy();
+      page.instanceForm.setValue({ instanceName: "X", setupToken: "  " });
+      page.next();
+      expect(page.step()).toBe(0);
+      page.instanceForm.setValue({ instanceName: "X", setupToken: "geheimer-code-1234" });
+      page.next();
+      expect(page.step()).toBe(1);
+    });
+
+    it("sendet den Code mit und meldet bei 403 einen falschen Code", async () => {
+      page.instanceForm.setValue({ instanceName: "Meine Instanz", setupToken: " geheimer-code-1234 " });
+      page.next();
+      page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "ada@example.com", password: "ein-langes-passwort", passwordRepeat: "ein-langes-passwort" });
+      page.next();
+      page.next();
+      page.workspaceForm.setValue({ workspaceName: "WS" });
+      page.finish();
+      const request = http.expectOne("/api/setup");
+      expect(request.request.body).toMatchObject({ setupToken: "geheimer-code-1234" });
+      request.flush({}, { status: 403, statusText: "Forbidden" });
+      await fixture.whenStable();
+      const element: unknown = fixture.nativeElement;
+      expect(element instanceof HTMLElement && element.querySelector("[data-testid=setup-error]")?.textContent).toContain("Setup-Code stimmt nicht");
+    });
   });
 });

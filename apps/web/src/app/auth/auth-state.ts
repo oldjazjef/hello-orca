@@ -15,7 +15,11 @@ export class AuthState {
   /** Nach abgeschlossener Einrichtung wird sie nie wieder nötig, daher reicht ein einmaliger Abruf. */
   private setupDone = false;
 
+  private readonly setupTokenRequiredSignal = signal(false);
+
   readonly user = this.userSignal.asReadonly();
+  /** Der Server verlangt für die Einrichtung einen Setup-Code (`ORCA_SETUP_TOKEN`); stammt aus dem letzten Statusabruf. */
+  readonly setupTokenRequired = this.setupTokenRequiredSignal.asReadonly();
 
   setUser(user: UserProfile): void {
     this.setupDone = true;
@@ -41,10 +45,11 @@ export class AuthState {
       return of(false);
     }
     return this.api.getSetupStatus().pipe(
-      map((status) => status.setupRequired),
-      tap((required) => {
-        this.setupDone = !required;
+      tap((status) => {
+        this.setupDone = !status.setupRequired;
+        this.setupTokenRequiredSignal.set(status.setupTokenRequired);
       }),
+      map((status) => status.setupRequired),
     );
   }
 

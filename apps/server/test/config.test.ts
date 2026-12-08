@@ -18,6 +18,7 @@ describe("parseConfig", () => {
       tlsMode: "auto",
       defaultBaseUrl: "https://localhost",
       adminEmail: undefined,
+      setupToken: undefined,
       version: "dev",
       loginRateLimit: 10,
       hostHeartbeatIntervalMs: 15_000,
@@ -58,6 +59,13 @@ describe("parseConfig", () => {
     const config = parseConfig({ ...validEnv, ORCA_HOST_HEARTBEAT_INTERVAL_MS: "200", ORCA_HOST_OFFLINE_TIMEOUT_MS: "900", ORCA_HOST_SWEEP_INTERVAL_MS: "100" });
     expect([config.hostHeartbeatIntervalMs, config.hostOfflineTimeoutMs, config.hostSweepIntervalMs]).toEqual([200, 900, 100]);
     expect(() => parseConfig({ ...validEnv, ORCA_HOST_OFFLINE_TIMEOUT_MS: "1" })).toThrow(ConfigError);
+  });
+
+  it("liest ORCA_SETUP_TOKEN getrimmt, behandelt leer als nicht gesetzt und verlangt mindestens 16 Zeichen", () => {
+    expect(parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "  0123456789abcdef  " }).setupToken).toBe("0123456789abcdef");
+    expect(parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "" }).setupToken).toBeUndefined();
+    expect(() => parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "kurz" })).toThrow(ConfigError);
+    expect(() => parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "              x  " })).toThrow(ConfigError);
   });
 
   it("behandelt leere Variablen als nicht gesetzt", () => {

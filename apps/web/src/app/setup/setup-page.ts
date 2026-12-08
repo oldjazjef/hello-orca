@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { type AbstractControl, NonNullableFormBuilder, ReactiveFormsModule, type ValidationErrors } from "@angular/forms";
 import { Router } from "@angular/router";
-import { SetupAddressStep, SetupAdminStep, SetupInstanceStep, SetupRequest, SetupWorkspaceStep } from "@orca/protocol";
+import { SetupAddressStep, SetupAdminStep, SetupInstanceStep, SetupRequest, SetupToken, SetupWorkspaceStep } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
 import { visibleError, zodValidator } from "../auth/zod-validator";
@@ -37,6 +37,16 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
       @switch (step()) {
         @case (0) {
           <form class="form" [formGroup]="instanceForm" (ngSubmit)="next()" novalidate>
+            @if (tokenRequired()) {
+              <orca-form-field
+                label="Setup-Code"
+                inputId="setupToken"
+                hint="Steht in der Server-Konfiguration (ORCA_SETUP_TOKEN), z. B. in Coolify unter Environment Variables."
+                [error]="error(instanceForm.controls.setupToken)"
+              >
+                <input id="setupToken" type="password" autocomplete="off" formControlName="setupToken" />
+              </orca-form-field>
+            }
             <orca-form-field label="Name der Instanz" inputId="instanceName" [error]="error(instanceForm.controls.instanceName)">
               <input id="instanceName" formControlName="instanceName" />
             </orca-form-field>
@@ -139,12 +149,15 @@ export class SetupPage {
 
   protected readonly steps = SETUP_STEPS;
   readonly step = signal(0);
+  /** Der Server verlangt einen Setup-Code (`ORCA_SETUP_TOKEN`); der Route-Guard hat den Status schon abgerufen. */
+  protected readonly tokenRequired = this.authState.setupTokenRequired;
   protected readonly submitting = signal(false);
   protected readonly submitError = signal<string | null>(null);
 
   // Jedes Feld nutzt das Zod-Schema der jeweiligen Stufe aus @orca/protocol, damit Client und Server gleich prüfen.
   readonly instanceForm = this.fb.group({
     instanceName: ["", zodValidator(SetupInstanceStep.shape.instanceName)],
+    setupToken: ["", zodValidator(SetupToken)],
   });
   readonly adminForm = this.fb.group(
     {
@@ -172,6 +185,9 @@ export class SetupPage {
   /** Weiter zum nächsten Schritt, aber nur wenn der aktuelle gültig ist. */
   next(): void {
     const form = this.forms[this.step()];
+    if (this.step() === 0 && this.tokenRequired() && this.instanceForm.controls.setupToken.value.trim() === "") {
+      this.instanceForm.controls.setupToken.setErrors({ zod: "Bitte den Setup-Code eingeben." });
+    }
     form?.markAllAsTouched();
     if (form === undefined || form.invalid) {
       return;
@@ -190,7 +206,8 @@ export class SetupPage {
     }
     const { adminDisplayName, adminEmail, password } = this.adminForm.getRawValue();
     const request = SetupRequest.safeParse({
-      ...this.instanceForm.getRawValue(),
+      instanceName: this.instanceForm.getRawValue().instanceName,
+      ...(this.tokenRequired() ? { setupToken: this.instanceForm.getRawValue().setupToken } : {}),
       adminDisplayName,
       adminEmail,
       password,
@@ -213,7 +230,9 @@ export class SetupPage {
         },
         error: (error: unknown) => {
           this.submitting.set(false);
-          if (error instanceof HttpErrorResponse && error.status === 409) {
+          if (error instanceof HttpErrorResponse && error.status === 403) {
+            this.submitError.set("Der Setup-Code stimmt nicht.");
+          } else if (error instanceof HttpErrorResponse && error.status === 409) {
             this.submitError.set("Die Einrichtung wurde bereits abgeschlossen. Bitte melden Sie sich an.");
           } else {
             this.submitError.set("Die Einrichtung ist fehlgeschlagen. Bitte die Angaben prüfen und erneut versuchen.");

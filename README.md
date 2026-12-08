@@ -149,6 +149,10 @@ Es braucht weder GitHub-Konto noch Token; die Image-Datei wird mit `docker load`
 
 Anleitung (Installer, Befehle, Update, Backup, Image-Datei, Host unter Windows): [deploy/server/README.md](deploy/server/README.md).
 
+## Server mit Coolify (VPS)
+
+Coolify baut den Server direkt aus diesem Repository (`docker-compose.coolify.yml`, ohne Caddy, HTTPS macht Coolify). Host und Runner bleiben am eigenen PC. Anleitung: [deploy/coolify/README.md](deploy/coolify/README.md).
+
 ## Desktop-App
 
 Für Windows gibt es die Desktop-App [Orca Desktop](apps/desktop/README.md). Sie ist eine dünne Hülle: Sie öffnet die Adresse eines Orca-Servers (für den lokalen Docker-Stack `http://localhost`) in einem eigenen Fenster. Die App kann auf Wunsch auch einen lokalen Orca-Server mit Docker einrichten und starten (**Orca → Lokaler Server…**). Der Installer `Orca-Setup-<version>.exe` hängt an jedem GitHub-Release; das Release startet man unter **Actions → Release**. Die App ist noch nicht signiert, Windows SmartScreen warnt deshalb beim ersten Start.

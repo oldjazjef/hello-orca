@@ -1,11 +1,20 @@
-import { ConflictException, Inject, Injectable } from "@nestjs/common";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { ConflictException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
 import type { SetupRequest, SetupStatus, UserProfile } from "@orca/protocol";
 import { isNotNull, sql } from "drizzle-orm";
+import { CONFIG } from "../config/config.module.js";
+import type { AppConfig } from "../config/env.js";
 import { PasswordService } from "../auth/password.service.js";
 import { type IssuedSession, SessionService } from "../auth/session.service.js";
 import { UserHandleService } from "../auth/user-handles.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { instanceSettings, users, workspaceMembers, workspaces } from "../db/schema.js";
+
+/** Vergleicht zwei Strings in konstanter Zeit und unabhängig von der Länge (über SHA-256-Digests). */
+function secretsMatch(expected: string, given: string): boolean {
+  const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
+  return timingSafeEqual(digest(expected), digest(given));
+}
 
 /** Schlüssel des Advisory-Locks, der parallele Setup-Aufrufe serialisiert. */
 const SETUP_LOCK_KEY = 7_041_001;
@@ -19,6 +28,7 @@ export interface SetupResult {
 export class SetupService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(CONFIG) private readonly config: AppConfig,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     private readonly handles: UserHandleService,
@@ -30,7 +40,7 @@ export class SetupService {
       .from(instanceSettings)
       .where(isNotNull(instanceSettings.setupCompletedAt))
       .limit(1);
-    return { setupRequired: completed === undefined };
+    return { setupRequired: completed === undefined, setupTokenRequired: this.config.setupToken !== undefined };
   }
 
   /**
@@ -38,6 +48,10 @@ export class SetupService {
    * wer den Lock als Zweiter erhält, sieht die abgeschlossene Einrichtung und bekommt 409.
    */
   async complete(input: SetupRequest): Promise<SetupResult> {
+    const { setupToken } = this.config;
+    if (setupToken !== undefined && (input.setupToken === undefined || !secretsMatch(setupToken, input.setupToken))) {
+      throw new ForbiddenException("Der Setup-Code stimmt nicht.");
+    }
     const passwordHash = await this.passwords.hash(input.password); // teuer, daher ausserhalb der Transaktion
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${SETUP_LOCK_KEY})`);
