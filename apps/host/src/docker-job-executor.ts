@@ -1,4 +1,4 @@
-import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository } from "@orca/protocol";
+import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository, LoginProvider } from "@orca/protocol";
 import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
 import type { JobExecutorConfig } from "./job-config.js";
@@ -46,6 +46,7 @@ import {
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
+import { detectLoginFailure, type JobLogins } from "./login-sync.js";
 import { JobOutputBatcher } from "./output-batcher.js";
 import { type FinalResult, LineSplitter } from "./stream-json.js";
 
@@ -76,6 +77,8 @@ interface Outcome {
   readonly status: HostJobFinalStatus;
   readonly error: string | undefined;
   readonly summary: string | undefined;
+  /** Die CLI wurde vom Anbieter abgewiesen: Der Job wartet auf eine neue Anmeldung statt fehlzuschlagen. */
+  readonly loginRequired?: LoginProvider;
 }
 
 /** Ergebnis des Laufs der CLI (Claude oder Codex) im Container. */
@@ -89,11 +92,14 @@ export interface DockerJobExecutorOptions {
   readonly logger: Logger;
   /** Werkzeugkanal der Jobs zum Runner-MCP-Server (FR-MCP-01); pro Job geöffnet und nach dem Job geschlossen. */
   readonly agents: AgentChannel;
+  /** Logins der CLIs: vor jedem Job frisch in den Runner, Abweisungen melden. Ohne sie bleibt es beim Stand des Containers. */
+  readonly logins?: JobLogins;
   /** Name des Runner-Containers zu einer Runner-ID; Standard ist die Namenskonvention von `orca-host`. */
   readonly containerOf?: (runnerId: string) => string;
 }
 
 const MAX_ERROR = 2000;
+const LOGIN_LABELS: Readonly<Record<"claude" | "codex", string>> = { claude: "Claude", codex: "Codex" };
 const MAX_SUMMARY = 8000;
 const STDERR_TAIL_LINES = 5;
 
@@ -186,6 +192,7 @@ export class DockerJobExecutor implements JobExecutor {
 
     const outcome = await this.runSafely(ctx);
     clearTimeout(timer);
+    await this.options.logins?.collect(ctx.container);
     await this.cleanup(ctx);
     await this.options.agents.close(job.jobId).catch((error: unknown) => {
       this.options.logger.warn(`Job #${String(job.jobNumber)}: Werkzeugkanal nicht vollständig geschlossen (${errorText(error)}).`);
@@ -202,6 +209,7 @@ export class DockerJobExecutor implements JobExecutor {
       repositories: ctx.repositories,
       ...(outcome.error === undefined ? {} : { error: clip(outcome.error, MAX_ERROR) }),
       ...(outcome.summary === undefined ? {} : { summary: clip(outcome.summary, MAX_SUMMARY) }),
+      ...(outcome.loginRequired === undefined ? {} : { loginRequired: { provider: outcome.loginRequired } }),
     });
   }
 
@@ -221,6 +229,7 @@ export class DockerJobExecutor implements JobExecutor {
       return failed(`Auf diesem Runner gibt es keine CLI für die Capability «${ctx.job.capability}».`);
     }
     const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId);
+    await this.options.logins?.prepare(ctx.container);
     await this.prepare(ctx);
     const cli = await this.runCli(ctx, adapter, paths);
     const stopped = stoppedOutcome(ctx.running);
@@ -231,6 +240,16 @@ export class DockerJobExecutor implements JobExecutor {
       return failed("Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Bitte später erneut versuchen.");
     }
     if (cli.exitCode !== 0 || cli.final?.isError === true) {
+      const loginFailure = detectLoginFailure(adapter.name, [cli.final?.text, cli.stderrTail]);
+      if (loginFailure !== undefined) {
+        this.options.logins?.reject(adapter.name, loginFailure);
+        return {
+          status: "failed",
+          error: `${LOGIN_LABELS[adapter.name]} ist auf diesem Host nicht mehr angemeldet (${loginFailure}). Der Job wartet, bis sich der Besitzer des Hosts in Orca unter «Hosts» neu anmeldet.`,
+          summary: undefined,
+          loginRequired: adapter.name,
+        };
+      }
       return failed(adapter.failure(cli, ctx.job.limits.maxTurns));
     }
     const summary = cli.final?.isError === false ? cli.final.text : undefined;
@@ -555,6 +574,11 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   private complete(jobId: string, send: JobSender, result: JobResultMessage): void {
+    // Wartet der Job auf eine Anmeldung, weist der Server ihn danach erneut zu: Dann soll er wirklich neu laufen.
+    if (result.loginRequired !== undefined) {
+      send(result);
+      return;
+    }
     this.completed.set(jobId, result);
     if (this.completed.size > this.options.config.completedMemory) {
       const oldest = this.completed.keys().next();

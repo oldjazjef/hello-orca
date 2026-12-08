@@ -11,6 +11,7 @@ export * from "./health.js";
 export * from "./host-api.js";
 export * from "./host.js";
 export * from "./jobs.js";
+export * from "./logins.js";
 export * from "./models.js";
 export * from "./permissions.js";
 export * from "./plans.js";

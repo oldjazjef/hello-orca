@@ -16,6 +16,8 @@ export interface ExecOptions {
   /** Live-Ausgabe (Textstücke, nicht unbedingt Zeilen). */
   readonly onStdout?: (text: string) => void;
   readonly onStderr?: (text: string) => void;
+  /** Text für die Standardeingabe (z. B. Zugangsdaten, damit sie nie in einer Argumentliste stehen). */
+  readonly stdin?: string;
 }
 
 /** Ein laufender Befehl. `kill` beendet nur den lokalen Client-Prozess; den Prozess im Container stoppt der Aufrufer. */
@@ -33,15 +35,25 @@ export interface ContainerExec {
 }
 
 /** Argumente für `docker exec`; rein, damit der Aufbau testbar ist. */
-export function dockerExecArgs(container: string, argv: readonly string[], cwd: string | undefined, env: Readonly<Record<string, string>> = {}): string[] {
+export function dockerExecArgs(
+  container: string,
+  argv: readonly string[],
+  cwd: string | undefined,
+  env: Readonly<Record<string, string>> = {},
+  interactive = false,
+): string[] {
   const envArgs = Object.entries(env).flatMap(([key, value]) => ["--env", `${key}=${value}`]);
-  return ["exec", ...(cwd === undefined ? [] : ["--workdir", cwd]), ...envArgs, container, ...argv];
+  return ["exec", ...(interactive ? ["--interactive"] : []), ...(cwd === undefined ? [] : ["--workdir", cwd]), ...envArgs, container, ...argv];
 }
 
 /** `ContainerExec` über das `docker`-CLI (`spawn` ohne Shell). */
 export class DockerExec implements ContainerExec {
   start(container: string, argv: readonly string[], options: ExecOptions = {}): ExecProcess {
-    const child = spawn("docker", dockerExecArgs(container, argv, options.cwd, options.env), { stdio: ["ignore", "pipe", "pipe"] });
+    const interactive = options.stdin !== undefined;
+    const child = spawn("docker", dockerExecArgs(container, argv, options.cwd, options.env, interactive), { stdio: ["pipe", "pipe", "pipe"] });
+    // Ohne `--interactive` liest docker die Standardeingabe nicht; sie wird gleich geschlossen.
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(options.stdin ?? "");
     const outDecoder = new StringDecoder("utf8");
     const errDecoder = new StringDecoder("utf8");
     let stdout = "";

@@ -19,6 +19,8 @@ import { ChangeSetExecutor } from "./change-set-executor.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG } from "./job-config.js";
 import { errorText } from "./errors.js";
 import { type JobExecutor, JobExecutorStub } from "./job-executor.js";
+import type { LoginFlowManager } from "./login-flow.js";
+import type { LoginStore } from "./login-store.js";
 import { Outbox } from "./outbox.js";
 import type { Logger, RunnerManager } from "./runner-manager.js";
 
@@ -68,7 +70,14 @@ export interface HostClientOptions {
   readonly agents?: AgentRelay;
   /** Change Sets (FR-MERGE-03, FR-CHAT-06): PR-Stand abfragen und mergen; ohne ihn melden Merges einen Fehler. */
   readonly changeSets?: ChangeSetExecutor;
+  /** Anmeldungen der CLIs (Status und Anmelden aus Orca); ohne sie meldet der Host keinen Anmeldestatus. */
+  readonly logins?: { readonly store: LoginStore; readonly flows: LoginFlowManager };
+  /** Wie oft der Anmeldestatus neu bestimmt wird (Login auf dem Rechner erneuert, Ablauf naht). */
+  readonly loginPollMs?: number;
 }
+
+/** Standard: Anmeldestatus alle 30 Sekunden neu bestimmen; gesendet wird nur bei einer Änderung. */
+const DEFAULT_LOGIN_POLL_MS = 30_000;
 
 /** `reject`-Gründe, bei denen ein erneuter Verbindungsversuch nichts ändert; der Daemon endet mit einer Meldung. */
 const FATAL_REJECTIONS: ReadonlySet<string> = new Set(["unauthorized", "revoked", "incompatible_version"]);
@@ -105,6 +114,8 @@ export class HostClient {
   private readonly jobs: JobExecutor;
   private readonly changeSets: ChangeSetExecutor | undefined;
   private readonly outbox: Outbox;
+  /** Zuletzt gesendeter Anmeldestatus (JSON), damit nur Änderungen rausgehen. */
+  private lastLogins: string | undefined;
 
   constructor(private readonly options: HostClientOptions) {
     this.backoff = options.backoff ?? DEFAULT_BACKOFF;
@@ -114,6 +125,30 @@ export class HostClient {
     options.agents?.attach((message) => {
       this.send(message);
     });
+    options.logins?.store.onChange(() => {
+      this.reportLogins(true);
+    });
+  }
+
+  /** Sendet den Anmeldestatus, wenn er sich seit dem letzten Senden geändert hat (oder `force`). */
+  private reportLogins(force: boolean): void {
+    const logins = this.options.logins;
+    if (logins === undefined || !this.connected) {
+      return;
+    }
+    let statuses;
+    try {
+      statuses = logins.store.statuses();
+    } catch (error) {
+      this.options.logger.warn(`Anmeldestatus nicht lesbar: ${errorText(error)}`);
+      return;
+    }
+    const json = JSON.stringify(statuses);
+    if (!force && json === this.lastLogins) {
+      return;
+    }
+    this.lastLogins = json;
+    this.send({ type: "agentLogins", logins: statuses });
   }
 
   /** Läuft bis `signal` abbricht oder die Verbindung endgültig abgewiesen wird (dann `FatalHostError`). */
@@ -189,6 +224,7 @@ export class HostClient {
       const outcome: SessionOutcome = { reason: "Verbindung getrennt.", welcomed: false, fatal: undefined };
       let heartbeat: NodeJS.Timeout | undefined;
       let watchdog: NodeJS.Timeout | undefined;
+      let loginPoll: NodeJS.Timeout | undefined;
       let welcomeTimer: NodeJS.Timeout | undefined;
       let lastMessageAt = Date.now();
       let queue: Promise<void> = Promise.resolve();
@@ -196,6 +232,7 @@ export class HostClient {
       const cleanup = (): void => {
         clearInterval(heartbeat);
         clearInterval(watchdog);
+        clearInterval(loginPoll);
         clearTimeout(welcomeTimer);
         signal.removeEventListener("abort", onAbort);
       };
@@ -239,6 +276,12 @@ export class HostClient {
             const repeated = this.options.agents?.resend() ?? 0;
             if (repeated > 0) {
               this.options.logger.info(`${String(repeated)} Werkzeugaufruf(e) ohne Antwort erneut gesendet.`);
+            }
+            this.reportLogins(true);
+            if (this.options.logins !== undefined) {
+              loginPoll = setInterval(() => {
+                this.reportLogins(false);
+              }, this.options.loginPollMs ?? DEFAULT_LOGIN_POLL_MS);
             }
             const interval = Math.max(100, message.heartbeatIntervalMs || DEFAULT_HEARTBEAT_INTERVAL_MS);
             heartbeat = setInterval(() => {
@@ -296,6 +339,24 @@ export class HostClient {
           case "agentResponse":
             this.options.agents?.deliver(message);
             break;
+          case "startLogin":
+            this.loginFlows()?.start(message.flowId, message.provider, (report) => {
+              this.send(report);
+            });
+            break;
+          case "loginCode":
+            this.loginFlows()?.submitCode(message.flowId, message.code, (report) => {
+              this.send(report);
+            });
+            break;
+          case "cancelLogin":
+            this.loginFlows()?.cancel(message.flowId, (report) => {
+              this.send(report);
+            });
+            break;
+          case "recheckLogins":
+            this.options.logins?.store.clearRejections();
+            break;
         }
       });
 
@@ -314,6 +375,13 @@ export class HostClient {
         resolve(outcome);
       });
     });
+  }
+
+  private loginFlows(): LoginFlowManager | undefined {
+    if (this.options.logins === undefined) {
+      this.options.logger.warn("Anmeldung angefragt, aber dieser Host verwaltet keine Anmeldungen.");
+    }
+    return this.options.logins?.flows;
   }
 
   private async sendHello(ws: WebSocket): Promise<void> {

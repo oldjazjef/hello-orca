@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ChangeSet, ChangeSetStatus, PullRequestState } from "./change-sets.js";
 import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
+import { LoginProvider } from "./logins.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // Jobs (FR-JOB-01..04, 07, 08, 11). Das Drahtprotokoll zum Host steht in `host.ts`.
@@ -46,6 +47,11 @@ export const Job = z.object({
   runnerOwnerName: z.string().nullable(),
   /** Grund, warum ein Job in der Queue bleibt (FR-JOB-04). */
   queueReason: z.string().nullable(),
+  /**
+   * Der Job wartet, weil die CLI auf diesem Host abgemeldet ist: Wer den Host besitzt, meldet sich unter Hosts neu an,
+   * danach läuft der Job weiter. `null`, wenn der Job nicht auf eine Anmeldung wartet.
+   */
+  waitingForLogin: z.object({ hostId: z.uuid(), hostName: z.string(), provider: LoginProvider }).nullable(),
   /** Fehlermeldung bei `failed`. */
   error: z.string().nullable(),
   threadRootMessageId: z.uuid(),

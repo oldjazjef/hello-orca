@@ -166,7 +166,8 @@ describe("Adapter-Auswahl nach Capability", () => {
   it("baut den Start je Adapter aus Job und Pfaden; Codex bekommt keine Claude-Umgebung", () => {
     const paths = { mcpConfigPath: MCP_CONFIG, socketPath: SOCKET };
     const claude = CLAUDE_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
-    expect(claude.argv[0]).toBe("claude");
+    expect(claude.argv.slice(0, 2)).toEqual(["sh", "-c"]);
+    expect(claude.argv[4]).toBe("claude");
     expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000" });
     const codex = CODEX_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
     expect(codex.argv[0]).toBe("codex");

@@ -225,6 +225,56 @@ describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
   });
 });
 
+describe("DockerJobExecutor: abgelaufener Login", () => {
+  const EXPIRED = ['{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}'];
+
+  function withLogins() {
+    const calls: string[] = [];
+    const logins = {
+      prepare: (container: string) => {
+        calls.push(`prepare ${container}`);
+        return Promise.resolve();
+      },
+      collect: (container: string) => {
+        calls.push(`collect ${container}`);
+        return Promise.resolve();
+      },
+      reject: (provider: string, detail: string) => {
+        calls.push(`reject ${provider}: ${detail}`);
+      },
+    };
+    return { calls, logins };
+  }
+
+  it("bringt die Logins vor dem Job in den Runner und holt danach Erneuerungen zurück", async () => {
+    const { calls, logins } = withLogins();
+    const exec = new FakeExec(scriptFor({}));
+    const executor = new DockerJobExecutor({ exec, config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
+    await executor.assign(assignment(), () => undefined);
+    await executor.drain();
+    expect(calls).toEqual([`prepare ${CONTAINER}`, `collect ${CONTAINER}`]);
+  });
+
+  it("meldet einen abgewiesenen Login als «wartet auf Anmeldung» und führt den Job bei erneuter Zuweisung wirklich neu aus", async () => {
+    const { calls, logins } = withLogins();
+    const exec = new FakeExec(scriptFor({ claude: { lines: EXPIRED } }));
+    const executor = new DockerJobExecutor({ exec, config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
+    const sent: JobReportMessage[] = [];
+    await executor.assign(assignment(), (message) => sent.push(message));
+    await executor.drain();
+    const result = resultOf(sent);
+    expect(result.loginRequired).toEqual({ provider: "claude" });
+    expect(result.error).toContain("nicht mehr angemeldet");
+    expect(calls).toContain("reject claude: Failed to authenticate: OAuth session expired and could not be refreshed");
+    expect(exec.callsWith("commit")).toHaveLength(0);
+
+    const again: JobReportMessage[] = [];
+    await executor.assign(assignment(), (message) => again.push(message));
+    await executor.drain();
+    expect(again[0]).toEqual({ type: "jobStatus", jobId: JOB_ID, status: "running" });
+  });
+});
+
 describe("DockerJobExecutor: Fehlerfälle", () => {
   it("schlägt fehl, wenn Claude mit Fehlercode endet, und committet dann nichts", async () => {
     const { exec, sent } = await runJob({ claude: { exitCode: 1, stderr: "boom\nletzte Zeile" } });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HostCapability, HostResources, RunnerState } from "./host.js";
+import { AgentLoginStatus } from "./logins.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // REST-Schemas für Hosts und Runner (FR-HOST-01/04/05/06, FR-RUN-01/05). Das Drahtprotokoll steht in `host.ts`.
@@ -61,6 +62,8 @@ export const Host = z.object({
   /** Runner in den Zuständen `starting` und `running`. */
   activeRunners: z.number().int(),
   lastSeenAt: IsoTimestamp.nullable(),
+  /** Anmeldestatus der CLIs auf dem Host; `null`, solange der Host keinen gemeldet hat. */
+  logins: z.array(AgentLoginStatus).nullable(),
   createdAt: IsoTimestamp,
 });
 export type Host = z.infer<typeof Host>;
