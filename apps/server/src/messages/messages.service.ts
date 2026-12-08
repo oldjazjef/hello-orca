@@ -95,6 +95,14 @@ export class MessagesService {
       if (followUp !== undefined) {
         notes.push(...followUp.notes);
       }
+      // Eine Antwort ohne Erwähnung im Thread eines Jobs, der nicht läuft, ginge ins Leere: Der Koordinator antwortet dort.
+      const threadReply =
+        request.threadId !== null && answer === undefined && followUp === undefined && resolved.mentions.length === 0
+          ? await this.jobs.createThreadReply(tx, { projectId, threadRootId: request.threadId, message, createdByUserId: membership.userId })
+          : undefined;
+      if (threadReply !== undefined) {
+        notes.push(...threadReply.notes);
+      }
       // Eine Erwähnung des Koordinators legt einen Koordinator-Job an (FR-KOOR-02); sonst ein gewöhnlicher Auftrag.
       // Eine Nachricht im Hauptkanal ganz ohne Erwähnung geht ebenfalls an den Koordinator: sonst bliebe sie ohne jede
       // Antwort. Wer nur Menschen erwähnt, spricht mit ihnen; dann entsteht kein Job.
@@ -113,7 +121,7 @@ export class MessagesService {
         const handle = extra.kind === "agent" ? extra.agent.handle : extra.team.handle;
         notes.push(await this.chat.insert(tx, { projectId, threadId: message.id, kind: "system", body: `Pro Nachricht wird nur ein Auftrag erstellt; @${handle} wurde nicht beauftragt.` }));
       }
-      return { message, job: job ?? followUp?.job, notes, answer };
+      return { message, job: job ?? followUp?.job ?? threadReply?.job, notes, answer };
     });
 
     await this.chat.announce([result.message, ...result.notes]);

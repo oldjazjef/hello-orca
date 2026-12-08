@@ -1,3 +1,4 @@
+import { splitInstruction } from "./markdown";
 import type { PillVariant } from "../ui/pill";
 import { type ChangeSetStatus, type ChatMessage, type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
 
@@ -44,9 +45,15 @@ export function jobStatusDisplay(job: { readonly status: JobStatus; readonly cha
   return { label: JOB_STATUS_LABELS[job.status], variant: jobStatusVariant(job.status) };
 }
 
-/** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft` oder `#142 · Konflikt`. */
-export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus">): string {
-  return `#${String(job.number)} · ${jobStatusDisplay(job).label}`;
+/** Nummer des Jobs, ab dem zweiten Versuch mit Versuch: `#142` bzw. `#142 (Versuch 2)`. */
+export function jobNumberLabel(job: Pick<Job, "number"> & Partial<Pick<Job, "attempt">>): string {
+  const attempt = job.attempt ?? 1;
+  return attempt > 1 ? `#${String(job.number)} (Versuch ${String(attempt)})` : `#${String(job.number)}`;
+}
+
+/** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft`, `#142 · Konflikt` oder `#142 (Versuch 2) · Läuft`. */
+export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt">>): string {
+  return `${jobNumberLabel(job)} · ${jobStatusDisplay(job).label}`;
 }
 
 /** Umverteilen (FR-KOOR-04) ist nur für wartende Jobs möglich; Koordinator-Läufe nicht. */
@@ -108,9 +115,8 @@ export function jobStatusVariant(status: JobStatus): PillVariant {
 
 /** Kurzer Titel eines Jobs: die erste Zeile des Auftrags ohne führende @mentions, höchstens 70 Zeichen. */
 export function jobTitle(job: Pick<Job, "instruction">): string {
-  const line = (job.instruction.split("\n")[0] ?? "").replace(/^(\s*@[a-zA-Z0-9-]+)+\s*/, "").trim();
-  const text = line === "" ? job.instruction.trim() : line;
-  return text.length > 70 ? `${text.slice(0, 69)}…` : text;
+  const text = job.instruction.trim().replace(/^(\s*@[a-zA-Z0-9-]+)+\s*/, "");
+  return splitInstruction(text === "" ? job.instruction : text, 70).title;
 }
 
 /** Laufzeit als «4 Min.» oder «1 Std. 5 Min.»; `undefined`, solange der Job nicht gestartet ist. */
