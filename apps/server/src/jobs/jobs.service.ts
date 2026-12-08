@@ -64,6 +64,7 @@ import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.j
 import { activityOf } from "./job-activity.js";
 import { giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
+import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
 import { JobScheduler } from "./job-scheduler.js";
 import { coordinatorAgentOf, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "../plans/coordinator.js";
 import { loadProjectStatus, projectStatusText } from "../plans/project-status.js";
@@ -123,6 +124,17 @@ export interface NewJobSpec {
   readonly branch?: string | undefined;
   /** Fehleranalyse des Koordinators: der fehlgeschlagene Job, um den sich der Lauf kümmert. */
   readonly recoversJobId?: string | undefined;
+  /** Freigabe durch den Koordinator: der Job, dessen Change Set der Lauf beurteilt. */
+  readonly reviewsJobId?: string | undefined;
+}
+
+/** Ein Freigabe-Lauf des Koordinators für das Change Set eines Jobs (`startChangeSetReview`). */
+export interface NewChangeSetReview {
+  /** Der Job, dessen Change Set beurteilt wird. */
+  readonly jobId: string;
+  readonly facts: ReviewFacts;
+  /** Der Mensch, der im Hauptchat erwähnt wird (Ersteller des Jobs); `undefined` ohne Erwähnung. */
+  readonly mention?: { readonly id: string; readonly handle: string } | undefined;
 }
 
 /** Was sich bei einem neuen Versuch ändern darf (`createRetry`). */
@@ -273,6 +285,7 @@ export class JobsService {
         requestedByJobId: spec.requestedByJobId ?? null,
         requestDepth: spec.requestDepth ?? 0,
         recoversJobId: spec.recoversJobId ?? null,
+        reviewsJobId: spec.reviewsJobId ?? null,
       })
       .returning();
     if (job === undefined) {
@@ -591,6 +604,12 @@ export class JobsService {
     }
     if (job.coordinator) {
       // Die Fehleranalyse selbst ist fehlgeschlagen: kein weiterer Lauf, ein Mensch muss ran.
+      if (job.reviewsJobId !== null) {
+        const [reviewed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.reviewsJobId)).limit(1);
+        if (reviewed !== undefined) {
+          await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
+        }
+      }
       if (job.recoversJobId !== null) {
         const [failed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.recoversJobId)).limit(1);
         if (failed !== undefined) {
@@ -674,6 +693,67 @@ export class JobsService {
     await this.chat.announce(created.notes);
     await this.announce(job.projectId, created.recovery.id);
     await this.scheduler.schedule(job.projectId);
+  }
+
+  /**
+   * Freigabe über den Koordinator: Braucht ein fertiges Change Set eine Entscheidung, startet hier ein Koordinator-Lauf
+   * «Freigabe» (`reviewsJobId`). Er mergt per `merge_change_set`, wenn die Projekt-Einstellungen das decken, sonst fragt
+   * er im Hauptchat nach. Höchstens ein offener Lauf je Change Set. `false`, wenn kein Lauf gestartet wurde (kein
+   * Koordinator, schon einer offen); der Aufrufer meldet dann selbst im Chat.
+   */
+  async startChangeSetReview(input: NewChangeSetReview): Promise<boolean> {
+    const created = await this.db.transaction(async (tx) => {
+      const [job] = await tx.select().from(jobs).where(eq(jobs.id, input.jobId)).for("update");
+      if (job === undefined) {
+        return undefined;
+      }
+      const [open] = await tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(eq(jobs.reviewsJobId, job.id), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
+        .limit(1);
+      if (open !== undefined) {
+        return undefined;
+      }
+      const agent = await coordinatorAgentOf(tx, job.projectId);
+      if (agent === undefined) {
+        return undefined;
+      }
+      const [team] = await tx.select().from(projectTeams).where(eq(projectTeams.id, agent.teamId)).limit(1);
+      if (team === undefined) {
+        return undefined;
+      }
+      const root = await this.chat.insert(tx, {
+        projectId: job.projectId,
+        threadId: null,
+        kind: "agent",
+        authorAgentId: agent.id,
+        body: reviewRootText(input.facts),
+        mentions: input.mention === undefined ? [] : [{ kind: "user", id: input.mention.id, handle: input.mention.handle }],
+      });
+      const review = await this.insertJob(tx, {
+        projectId: job.projectId,
+        agent,
+        team,
+        instruction: reviewInstruction(input.facts),
+        repositoryAliases: job.repositoryAliases,
+        createdByUserId: job.createdByUserId,
+        threadRoot: root,
+        teamPrompt: reviewTeamPrompt(),
+        coordinator: true,
+        reviewsJobId: job.id,
+      });
+      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `Der Koordinator prüft die Freigabe: #${String(review.number)}` });
+      return { projectId: job.projectId, review, notes: [root, note] };
+    });
+    if (created === undefined) {
+      return false;
+    }
+    await this.chat.announce(created.notes);
+    await this.announce(created.projectId, created.review.id);
+    await this.announce(created.projectId, input.jobId);
+    await this.scheduler.schedule(created.projectId);
+    return true;
   }
 
   /**
@@ -1357,6 +1437,7 @@ export function toJob(row: {
     changeSetStatus: row.changeSetStatus ?? null,
     dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
     plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
+    reviewsJobId: job.reviewsJobId,
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

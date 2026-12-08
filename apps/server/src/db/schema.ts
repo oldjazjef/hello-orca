@@ -536,6 +536,11 @@ export const jobs = pgTable(
     requestDepth: integer("request_depth").notNull().default(0),
     /** Fehleranalyse des Koordinators: der fehlgeschlagene Job, um den sich dieser Koordinator-Lauf kümmert. */
     recoversJobId: uuid("recovers_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /**
+     * Freigabe durch den Koordinator: der Job, dessen Change Set dieser Koordinator-Lauf beurteilt (mergen oder einen
+     * Menschen fragen).
+     */
+    reviewsJobId: uuid("reviews_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("jobs_project_number_attempt_unique").on(table.projectId, table.number, table.attempt),
@@ -543,6 +548,7 @@ export const jobs = pgTable(
     index("jobs_project_status_idx").on(table.projectId, table.status),
     index("jobs_runner_id_idx").on(table.runnerId),
     index("jobs_recovers_job_idx").on(table.recoversJobId),
+    index("jobs_reviews_job_idx").on(table.reviewsJobId),
   ],
 );
 

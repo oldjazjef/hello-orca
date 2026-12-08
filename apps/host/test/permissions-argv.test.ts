@@ -16,6 +16,7 @@ const ORCA_TOOLS = [
   "mcp__orca__propose_plan",
   "mcp__orca__retry_job",
   "mcp__orca__release_job",
+  "mcp__orca__merge_change_set",
   "mcp__orca__list_files",
   "mcp__orca__read_file",
   "mcp__orca__write_file",

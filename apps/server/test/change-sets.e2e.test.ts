@@ -1,4 +1,5 @@
-import { type AssignJobMessage, ChangeSet, type ChatMessage, JobDetail, type MergeChangeSetMessage, MergeSettings, type RefreshChangeSetMessage, type ServerToHostMessage } from "@orca/protocol";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, ChangeSet, type ChatMessage, JobDetail, type MergeChangeSetMessage, MergeSettings, type RefreshChangeSetMessage, type ServerToHostMessage } from "@orca/protocol";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { connectHost, enrollHost, TestHostSocket, type EnrolledHost } from "./host-client.js";
@@ -150,17 +151,27 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
       expect(detail.changeSet).toMatchObject({ id: changeSetId, status: "open", mergeableByOrca: true, canApprove: true, canResolveConflicts: true, approvedByName: null });
       expect(detail.repositories.find((row) => row.alias === "hello")).toMatchObject({ prNumber: 7, prState: "open", mergeable: true });
 
-      // Der Stand ist „bereit zur Freigabe“: Mitteilung im Hauptkanal mit Erwähnung des Erstellers.
+      // Der Stand ist „bereit zur Freigabe“: Der Koordinator übernimmt (Freigabe-Lauf) und kündigt das im Hauptkanal mit
+      // Erwähnung des Erstellers an; seine Empfehlung steht danach direkt darunter.
       await expect
         .poll(async () => (await listMessages(server, owner, workspaceId, projectId)).messages.some((message) => message.body.includes("ist bereit zur Freigabe")), { timeout: 2000 })
         .toBe(true);
       const main = await listMessages(server, owner, workspaceId, projectId);
       const ready = main.messages.find((message) => message.body.includes("ist bereit zur Freigabe"));
-      expect(ready?.body).toContain("Change Set #1 ist bereit zur Freigabe");
-      expect(ready?.kind).toBe("system");
+      expect(ready?.body).toContain("Change Set #1 von code-reviewer ist bereit zur Freigabe");
+      expect(ready?.kind).toBe("agent");
       expect(ready?.mentions.map((mention) => mention.kind)).toEqual(["user"]);
       expect(ready?.body.startsWith("@ada-admin")).toBe(true);
       expect(threadId).not.toBe(ready?.id);
+      const reviews = z
+        .array(z.object({ number: z.number(), coordinator: z.boolean(), instruction: z.string() }))
+        .parse(await server.sql`SELECT number, coordinator, instruction FROM jobs WHERE reviews_job_id = ${jobId}`);
+      expect(reviews).toHaveLength(1);
+      expect(reviews[0]?.coordinator).toBe(true);
+      expect(reviews[0]?.instruction).toContain("Du darfst #1 nicht selbst mergen");
+      expect(ready?.jobId).not.toBeNull();
+      const view = await detailOf(jobId);
+      expect(view.changeSet?.autoMergeNote).toContain("Der Koordinator prüft die Freigabe");
     });
 
     it("ersetzt das offene Change Set eines früheren Jobs, der auf denselben PR gepusht hat", async () => {
@@ -395,7 +406,7 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
     ];
 
     async function mainChatTexts(): Promise<string[]> {
-      return (await listMessages(server, owner, workspaceId, projectId)).messages.filter((message) => message.kind === "system").map((message) => message.body);
+      return (await listMessages(server, owner, workspaceId, projectId)).messages.filter((message) => message.kind === "system" || message.kind === "agent").map((message) => message.body);
     }
 
     async function threadTexts(threadId: string): Promise<string[]> {
@@ -459,7 +470,7 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
       await setAutoMerge(true);
       const { jobId, changeSetId } = await jobWithChangeSet();
       sendStatus(jobId, changeSetId, both("failing"));
-      const notice = "Change Set #1 wird nicht automatisch gemergt: Checks in «assets» sind rot.";
+      const notice = "Change Set #1 von code-reviewer wird nicht automatisch gemergt: Checks in «assets» sind rot. Ich schaue es mir an und merge selbst oder frage hier nach.";
       await expect.poll(mainChatTexts, { timeout: 3000 }).toContain(notice);
 
       // Zweiter gleicher Stand: keine zweite Meldung.
@@ -471,7 +482,12 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
       expect((await mainChatTexts()).filter((text) => text === notice)).toHaveLength(1);
       expect(messagesOf("mergeChangeSet")).toHaveLength(0);
       const main = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body === notice);
-      expect(main?.jobId).toBe(jobId);
+      // Die Meldung ist die Ankündigung des Koordinators, der die Freigabe übernimmt (Freigabe-Lauf für #1).
+      expect(main?.kind).toBe("agent");
+      const reviews = z.array(z.object({ id: z.uuid() })).parse(await server.sql`SELECT id FROM jobs WHERE reviews_job_id = ${jobId}`);
+      expect(reviews).toHaveLength(1);
+      expect(main?.jobId).toBe(reviews[0]?.id);
+      expect((await detailOf(jobId)).changeSet?.autoMergeNote).toContain("Der Koordinator prüft die Freigabe");
       expect((await detailOf(jobId)).changeSet?.status).toBe("open");
     });
 
@@ -532,7 +548,7 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
       sendStatus(jobId, changeSetId, both("pending"));
       await nextOf("refreshChangeSet", 1);
       await server.sql`UPDATE change_sets SET created_at = now() - interval '3 hours' WHERE id = ${changeSetId}`;
-      const notice = "Change Set #1 wird nicht automatisch gemergt: es wartet seit 2 Stunden auf Checks, bitte selbst prüfen.";
+      const notice = "Change Set #1 von code-reviewer wird nicht automatisch gemergt: es wartet seit 2 Stunden auf Checks, bitte selbst prüfen. Ich schaue es mir an und merge selbst oder frage hier nach.";
       await expect.poll(mainChatTexts, { timeout: 3000 }).toContain(notice);
       await new Promise((resolve) => setTimeout(resolve, 600));
       const count = messagesOf("refreshChangeSet").length;
@@ -608,12 +624,107 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
         reportResult(jobId);
         const first = await socket.waitFor("refreshChangeSet", 3000);
         sendStatus(jobId, first.changeSetId, both("passing"));
-        const notice = "Change Set #1 wird nicht automatisch gemergt: der Plan ist nicht vollständig abgeschlossen.";
+        const notice = "Change Set #1 von code-reviewer wird nicht automatisch gemergt: der Plan ist nicht vollständig abgeschlossen. Ich schaue es mir an und merge selbst oder frage hier nach.";
         await expect.poll(mainChatTexts, { timeout: 3000 }).toContain(notice);
         await new Promise((resolve) => setTimeout(resolve, 400));
         expect(messagesOf("mergeChangeSet")).toHaveLength(0);
         expect((await mainChatTexts()).filter((text) => text === notice)).toHaveLength(1);
       });
+    });
+  });
+
+  describe("Freigabe über den Koordinator (merge_change_set)", () => {
+    async function setAutoMergeTo(enabled: boolean): Promise<void> {
+      const res = await server.request("PUT", `${projectPath()}/merge-settings`, { cookie: owner, body: { mergeOrder: [], mergeMethod: "squash", membersMayMerge: false, autoMerge: enabled } });
+      expect(res.status).toBe(200);
+    }
+
+    /** Der Freigabe-Lauf des Koordinators für den Job; wartet, bis er dem Runner zugewiesen ist, und meldet ihn als laufend. */
+    async function runningReview(jobId: string): Promise<{ id: string; number: number }> {
+      let review: { id: string; number: number } | undefined;
+      await expect
+        .poll(async () => {
+          review = z.array(z.object({ id: z.uuid(), number: z.number() })).parse(await server.sql`SELECT id, number FROM jobs WHERE reviews_job_id = ${jobId}`)[0];
+          return review !== undefined && messagesOf("assignJob").some((message) => message.jobId === review?.id);
+        }, { timeout: 3000 })
+        .toBe(true);
+      if (review === undefined) {
+        throw new Error("Kein Freigabe-Lauf.");
+      }
+      socket.send({ type: "jobStatus", jobId: review.id, status: "running" });
+      const reviewId = review.id;
+      await expect.poll(async () => (await detailOf(reviewId)).status, { timeout: 2000 }).toBe("running");
+      return review;
+    }
+
+    async function callTool(jobId: string, call: AgentToolCall): Promise<AgentOutcome> {
+      const requestId = randomUUID();
+      const request: AgentRequestMessage = { type: "agentRequest", jobId, requestId, call };
+      socket.send(request);
+      const isResponse = (message: unknown): message is AgentResponseMessage =>
+        typeof message === "object" && message !== null && "type" in message && message.type === "agentResponse" && "requestId" in message && message.requestId === requestId;
+      await expect.poll(() => socket.messages.some(isResponse), { timeout: 3000 }).toBe(true);
+      const found = socket.messages.find(isResponse);
+      if (found === undefined) {
+        throw new Error("unerreichbar");
+      }
+      return found.outcome;
+    }
+
+    it("Auto-Merge an, Plan fehlgeschlagen: der Koordinator prüft, mergt selbst und der Thread nennt ihn", async () => {
+      await setAutoMergeTo(true);
+      const { jobId, threadId } = await assignedJob();
+      const [plan] = z.array(z.object({ id: z.uuid() })).parse(
+        await server.sql`INSERT INTO plans (project_id, coordinator_job_id, status, summary) VALUES (${projectId}, ${jobId}, 'failed', 'Test') RETURNING id`,
+      );
+      await server.sql`INSERT INTO plan_tasks (plan_id, key, target, instruction, position, job_id) VALUES (${String(plan?.id)}, 'sprites', 'code-reviewer', 'x', 0, ${jobId})`;
+      reportResult(jobId);
+      const first = await socket.waitFor("refreshChangeSet", 3000);
+      socket.send({ type: "prStatus", jobId, changeSetId: first.changeSetId, repositories: ["assets", "hello"].map((alias) => ({ alias, prState: "open" as const, mergeable: true, checks: "passing" as const })) });
+
+      const review = await runningReview(jobId);
+      const assign = messagesOf("assignJob").find((message) => message.jobId === review.id);
+      expect(assign?.prompt.team).toContain("mcp__orca__merge_change_set");
+      expect(assign?.prompt.instruction).toContain("Du darfst #1 selbst mit mcp__orca__merge_change_set mergen");
+      expect(assign?.prompt.instruction).toContain("- sprites: Job #1, succeeded");
+      expect((await detailOf(review.id)).reviewsJobId).toBe(jobId);
+
+      const outcome = await callTool(review.id, { tool: "merge_change_set", input: { job: 1, reason: "Der Schritt sprites ist für sich fertig." } });
+      expect(outcome).toEqual({ ok: true, result: { tool: "merge_change_set", jobNumber: 1 } });
+      await socket.waitFor("mergeChangeSet", 3000);
+      expect((await detailOf(jobId)).changeSet?.status).toBe("merging");
+      const thread = (await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`)).messages.map((message) => message.body);
+      expect(thread).toContain(
+        `Change Set #1 vom Koordinator freigegeben (#${String(review.number)}): Der Schritt sprites ist für sich fertig. Merge-Methode: squash.`,
+      );
+      // Ein zweiter Aufruf findet kein offenes Change Set mehr.
+      const again = await callTool(review.id, { tool: "merge_change_set", input: { job: 1, reason: "Nochmal." } });
+      expect(again.ok).toBe(false);
+    });
+
+    it("Auto-Merge aus: der Freigabe-Lauf darf nicht mergen, die Freigabe bleibt beim Menschen", async () => {
+      const { jobId } = await readyChangeSet();
+      const review = await runningReview(jobId);
+      const outcome = await callTool(review.id, { tool: "merge_change_set", input: { job: 1, reason: "Sieht gut aus." } });
+      expect(outcome.ok).toBe(false);
+      expect(outcome.ok ? "" : outcome.error).toContain("«Automatisch mergen» ist in diesem Projekt aus");
+      expect(messagesOf("mergeChangeSet")).toHaveLength(0);
+      // Der Mensch gibt frei (Knopf unter der Antwort des Koordinators): Merge wie bisher.
+      const res = await approve(jobId);
+      expect(res.status).toBe(200);
+      await socket.waitFor("mergeChangeSet", 3000);
+    });
+
+    it("lehnt rote Checks ab, auch wenn Auto-Merge an ist", async () => {
+      await setAutoMergeTo(true);
+      const { jobId } = await assignedJob();
+      reportResult(jobId);
+      const first = await socket.waitFor("refreshChangeSet", 3000);
+      socket.send({ type: "prStatus", jobId, changeSetId: first.changeSetId, repositories: ["assets", "hello"].map((alias) => ({ alias, prState: "open" as const, mergeable: true, checks: "failing" as const })) });
+      const review = await runningReview(jobId);
+      const outcome = await callTool(review.id, { tool: "merge_change_set", input: { job: 1, reason: "Egal." } });
+      expect(outcome.ok ? "" : outcome.error).toContain("Checks in «assets» sind rot");
+      expect(messagesOf("mergeChangeSet")).toHaveLength(0);
     });
   });
 

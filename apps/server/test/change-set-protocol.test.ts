@@ -132,6 +132,7 @@ describe("Change-Set-Antworten und Merge-Einstellungen (FR-MERGE-03/04)", () => 
     mergeableByOrca: true,
     canApprove: false,
     canResolveConflicts: false,
+    autoMergeNote: null,
   };
 
   it("ChangeSet und JobRepository beschreiben PR-Stand, Reihenfolge und Fehler", () => {
