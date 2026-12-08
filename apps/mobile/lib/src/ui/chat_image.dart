@@ -1,0 +1,144 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/src/api/models/chat.dart';
+import 'package:orca_mobile/src/ui/theme.dart';
+
+/// Lädt die Bytes eines Bildes (mit Session-Cookie, deshalb nicht über `Image.network`).
+typedef ImageLoader = Future<Uint8List> Function(String attachmentId);
+
+/// Ein Bild im Chat (z. B. ein Screenshot eines Agents). Antippen zeigt es bildschirmfüllend mit Zoom.
+class ChatImage extends StatefulWidget {
+  const ChatImage({
+    required this.attachment,
+    required this.loader,
+    this.maxHeight = 280,
+    this.fit = BoxFit.contain,
+    this.onTap,
+    super.key,
+  });
+
+  final ChatAttachment attachment;
+  final ImageLoader loader;
+  final double maxHeight;
+  final BoxFit fit;
+
+  /// Statt der Vollbildansicht etwas anderes tun (z. B. den Thread öffnen).
+  final VoidCallback? onTap;
+
+  @override
+  State<ChatImage> createState() => _ChatImageState();
+}
+
+class _ChatImageState extends State<ChatImage> {
+  late Future<Uint8List> _bytes = widget.loader(widget.attachment.id);
+
+  @override
+  void didUpdateWidget(ChatImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.attachment.id != widget.attachment.id) {
+      _bytes = widget.loader(widget.attachment.id);
+    }
+  }
+
+  void _openFull(Uint8List bytes) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) =>
+              _FullImage(bytes: bytes, title: widget.attachment.fileName),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    return FutureBuilder<Uint8List>(
+      future: _bytes,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        final Widget child;
+        if (bytes != null) {
+          child = Image.memory(
+            bytes,
+            fit: widget.fit,
+            semanticLabel: widget.attachment.fileName,
+            gaplessPlayback: true,
+          );
+        } else if (snapshot.hasError) {
+          child = Container(
+            height: 64,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              'Bild konnte nicht geladen werden',
+              style: TextStyle(color: colors.mutedForeground, fontSize: 12),
+              textAlign: TextAlign.center,
+            ),
+          );
+        } else {
+          child = SizedBox(
+            height: widget.maxHeight.clamp(0, 120),
+            child: const Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        }
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: widget.maxHeight),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: colors.border),
+              borderRadius: BorderRadius.circular(OrcaSizes.radius),
+              color: colors.muted,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(OrcaSizes.radius - 1),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap:
+                      widget.onTap ??
+                      (bytes == null ? null : () => _openFull(bytes)),
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FullImage extends StatelessWidget {
+  const _FullImage({required this.bytes, required this.title});
+
+  final Uint8List bytes;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(title),
+        shape: const Border(),
+      ),
+      body: InteractiveViewer(
+        maxScale: 6,
+        child: Center(child: Image.memory(bytes)),
+      ),
+    );
+  }
+}

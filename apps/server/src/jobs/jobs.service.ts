@@ -64,6 +64,7 @@ import { activityOf } from "./job-activity.js";
 import { mayManageJob } from "./job-permissions.js";
 import { JobScheduler } from "./job-scheduler.js";
 import { mayChangePlan, resolveTarget } from "../plans/coordinator.js";
+import { loadProjectStatus, projectStatusText } from "../plans/project-status.js";
 import { PlanProgressService } from "../plans/plan-progress.service.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
@@ -646,12 +647,25 @@ export class JobsService {
       runnerId: row.runnerId,
       branch: row.job.branch,
       repositories,
-      prompt: { team: row.job.teamPrompt, agent: row.job.agentPrompt, instruction: row.job.instruction },
+      prompt: { team: await this.teamPromptFor(row.job), agent: row.job.agentPrompt, instruction: row.job.instruction },
       limits: { timeoutMs: row.job.timeoutMs, maxTurns: row.job.maxTurns },
       capability: row.job.capability,
       permissions: { mode: row.job.permissionMode, allowedCommands: row.job.allowedCommands },
       commitTrailer: jobCommitTrailer(row.job.number),
     };
+  }
+
+  /**
+   * Der Team-Prompt beim Start: Ein Koordinator-Lauf bekommt zusätzlich den aktuellen Projektstand (Jobs, Pull Requests,
+   * Change Sets, Pläne), damit er Fragen nach dem Stand aus den Daten beantwortet statt im Code zu raten. Er wird erst
+   * hier gebaut, damit er nach einer Wartezeit in der Queue noch stimmt.
+   */
+  private async teamPromptFor(job: JobRow): Promise<string> {
+    if (!job.coordinator) {
+      return job.teamPrompt;
+    }
+    const status = await loadProjectStatus(this.db, job.projectId, { excludeJobId: job.id });
+    return `${job.teamPrompt}\n\n${projectStatusText(status)}`;
   }
 
   /** Die `cancelJob`-Nachricht für den Host, wenn der Job noch auf diesem Host liegt. */

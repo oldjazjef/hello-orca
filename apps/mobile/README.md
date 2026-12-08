@@ -6,8 +6,24 @@ Webapp. Die App führt keine Runner aus. Verwaltung (Workspaces, Mitglieder, Hos
 
 Dies ist kein pnpm-Paket und ist in `pnpm-workspace.yaml` ausgeschlossen.
 
-**Status:** Erster lauffähiger Stand der Anforderungen FR-MOB-02 bis FR-MOB-06 und FR-MOB-08 (siehe
-[docs/functional-requirements.md](../../docs/functional-requirements.md), Abschnitt 4.16). Offen: siehe unten.
+**Status:** Anforderungen FR-MOB-02 bis FR-MOB-06 und FR-MOB-08 (siehe
+[docs/functional-requirements.md](../../docs/functional-requirements.md), Abschnitt 4.16), im Design der Weboberfläche
+(Tokens aus `apps/web/src/styles/theme.css`, hell und dunkel nach Geräteeinstellung). Offen: siehe unten.
+
+## Installieren (Android)
+
+Jedes Release hängt `Orca-<version>.apk` an (Workflow `_mobile.yml`, aufgerufen von `release.yml`). Die APK auf dem
+Handy öffnen und installieren, beim ersten Start die Server-Adresse eingeben (`https://…` oder im Heimnetz
+`http://192.168.…`). Jeder PR, der `apps/mobile` ändert, baut zusätzlich eine Test-APK (Artefakt `orca-android-ci`
+im Lauf «Mobile-Check», sieben Tage).
+
+Signatur: Mit den Repository-Secrets `ORCA_ANDROID_KEYSTORE_BASE64` (Keystore als Base64),
+`ORCA_ANDROID_KEYSTORE_PASSWORD`, `ORCA_ANDROID_KEY_ALIAS` und `ORCA_ANDROID_KEY_PASSWORD` signiert der Release-Build
+mit einem festen Schlüssel; dann installiert sich jede neue Version als Update. Ohne Secrets wird mit einem
+Debug-Schlüssel signiert, der sich von Lauf zu Lauf ändert: Vor einem Update die alte App deinstallieren. Lokal liest
+`android/app/build.gradle.kts` dieselben Werte aus `android/key.properties` (nicht eingecheckt).
+
+iOS: Das Projekt baut, ist aber nicht im Release; dafür braucht es einen Mac-Runner und ein Apple-Entwicklerkonto.
 
 ## Starten
 
@@ -33,8 +49,10 @@ flutter analyze             # muss ohne Befunde sein
 flutter test
 ```
 
-Eine Kompilierprüfung für das Web genügt zum Testen der Plattformtrennung: `flutter build web` (das Web ist kein
-Zielplattform, siehe unten).
+Der Web-Build (`flutter build web --no-web-resources-cdn`) dient für Screenshots und schnelle Tests: Der Server
+liefert ihn aus, wenn `WEB_DIST_DIR` auf `apps/mobile/build/web` zeigt. Im Browser hält der Browser das Session-Cookie
+selbst (`browserManagedSession` in `orca_api_client.dart`); die App läuft dann nur unter derselben Adresse wie der
+Server.
 
 ## Typsicherheit
 
@@ -73,6 +91,11 @@ lib/
     chat_controller.dart       Kanäle (Hauptkanal, Job-Threads), Cursor, Live-Ereignisse
     mentions.dart             @mention-Erkennung wie protocol/chat.ts und Vervollständigung
   src/ui/                      Bildschirme und Widgets (Deutsch, Schweizer Schreibweise, kein ß)
+    theme.dart                 Farben und Masse aus der Weboberfläche (OrcaColors, hell/dunkel)
+    widgets.dart               Logo, Avatar, Pille, @mention-Text, Karte
+    home_screen.dart           Übersicht: Workspace und Projekte
+    project_chat_screen.dart   Projekt-Chat mit Job-Karten, Plan-Karte und Bildvorschau
+    thread_screen.dart         Auftrag: Status, Change Set, Ausgabe und Thread
 ```
 
 Zustand: `ChangeNotifier` mit `ListenableBuilder`, ohne zusätzliche State-Bibliothek.
@@ -103,16 +126,15 @@ Zustand: `ChangeNotifier` mit `ListenableBuilder`, ohne zusätzliche State-Bibli
 | FR-MOB-02 Instanz, Einladungslink, Anmeldung, mehrere Instanzen | umgesetzt (Einladungslink liefert Instanz und Token; Annahme in der App offen) |
 | FR-MOB-03 Workspaces | umgesetzt |
 | FR-MOB-04 Projekte | umgesetzt (archivierte Projekte werden ausgeblendet) |
-| FR-MOB-05 Chat, Job-Threads, ältere Nachrichten, @mentions, Live-Updates | umgesetzt |
+| FR-MOB-05 Chat, Job-Threads, ältere Nachrichten, @mentions, Live-Updates, Bilder | umgesetzt |
 | FR-MOB-06 Job- und Runner-Status (nur lesend), Ausgabe-Schluss | umgesetzt |
 | FR-MOB-07 Push-Benachrichtigungen | offen (braucht Firebase bzw. APNs) |
-| FR-MOB-08 Freigaben: Plan freigeben oder ablehnen, Change Set "Freigeben und mergen", Antwort auf `ask_human` im Thread | umgesetzt. Freigabe der Runner-Policy ist serverseitig nicht umgesetzt und entfällt deshalb |
+| FR-MOB-08 Freigaben: Plan freigeben oder ablehnen (Plan-Karte im Chat), Change Set "Freigeben und mergen", Antwort auf `ask_human` im Thread | umgesetzt; Plan anpassen nur in der Webapp. Freigabe der Runner-Policy ist serverseitig nicht umgesetzt und entfällt deshalb |
 | FR-MOB-09 keine Verwaltung | eingehalten |
 
 ## Offen
 
-- **Keine Kompilierung für iOS und Android geprüft.** Im Entwicklungscontainer ist kein Android SDK und kein Xcode
-  vorhanden. Geprüft sind Analyse, Tests und `flutter build web` (Kompilierprüfung, kein Zielsystem).
+- iOS-Build ungeprüft (kein Mac in CI); Android baut in CI (`mobile-check.yml`).
 - Einladung in der App annehmen (ein neues Konto über den Einladungslink).
 - QR-Code scannen (braucht Kamera-Rechte und plattformspezifische Einrichtung).
 - Push-Benachrichtigungen (FR-MOB-07).

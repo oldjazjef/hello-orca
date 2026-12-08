@@ -203,6 +203,42 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(job).toMatchObject({ agentHandle: "koordinator" });
     });
 
+    it("gibt dem Koordinator den aktuellen Projektstand mit und startet ihn auch, wenn alle Plätze belegt sind", async () => {
+      const conflicted = String((await postMessage(server, owner, workspaceId, projectId, "@code-reviewer Prüfe das Login")).jobId);
+      await runJob(conflicted);
+      await finishJob(conflicted, "succeeded");
+      await server.sql`INSERT INTO change_sets (job_id, status, error) VALUES (${conflicted}, 'conflict', 'web: Konflikt in login.ts')`;
+      const failed = String((await postMessage(server, owner, workspaceId, projectId, "@grafiker Male ein Logo")).jobId);
+      await runJob(failed);
+      await finishJob(failed, "failed", "Build kaputt");
+      const retriedOrigin = String((await postMessage(server, owner, workspaceId, projectId, "@grafiker Male ein Icon")).jobId);
+      await runJob(retriedOrigin);
+      await finishJob(retriedOrigin, "failed", "Zeitlimit");
+      const retry = await server.request("POST", `${base()}/jobs/${retriedOrigin}/retry`, { cookie: owner });
+      expect(retry.status).toBe(201);
+      const retried = Job.parse(retry.body).id;
+      await runJob(retried);
+      await finishJob(retried, "succeeded");
+      const running = String((await postMessage(server, owner, workspaceId, projectId, "@code-reviewer Prüfe die Tests")).jobId);
+      await runJob(running);
+
+      // max_parallel_jobs = 1 und ein Job läuft: Der Koordinator bekommt trotzdem einen eigenen Platz.
+      const question = await postMessage(server, owner, workspaceId, projectId, "ok sind alle jobs durch?");
+      const assigned = await assignedTo(String(question.jobId));
+      const team = assigned.prompt.team;
+      const numbers = new Map((await jobsList()).map((job) => [job.id, job.number]));
+      const n = (id: string): string => `#${String(numbers.get(id))}`;
+      expect(team).toContain("Aktueller Projektstand");
+      expect(team).toContain(`${n(running)} @code-reviewer: läuft`);
+      expect(team).toContain(`${n(failed)} @grafiker: fehlgeschlagen`);
+      expect(team).toContain("Fehler: Build kaputt");
+      expect(team).toContain(`${n(conflicted)} @code-reviewer: Konflikt`);
+      expect(team).toContain("Change Set: Merge-Konflikt (web: Konflikt in login.ts)");
+      expect(team).toContain(`${n(retriedOrigin)} @grafiker: fehlgeschlagen, erneut versucht als ${n(retried)}`);
+      expect(team).toContain(`Offen sind noch ${n(running)}, ${n(failed)}, ${n(conflicted)}.`);
+      expect(team).not.toContain(`${n(String(question.jobId))} @koordinator`);
+    });
+
     it("legt keinen Job an, wenn eine Nachricht im Hauptkanal nur Menschen erwähnt", async () => {
       const message = await postMessage(server, owner, workspaceId, projectId, "@ada-admin schau mal");
       expect(message.jobId).toBeNull();

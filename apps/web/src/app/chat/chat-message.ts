@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
-import type { ChatAttachment, ChatMessage, ChatQuestion, Job, QuestionStatus } from "@orca/protocol";
+import { type ChatAttachment, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job, type QuestionStatus } from "@orca/protocol";
 import { ChatStore } from "./chat-store";
 import { PlanCard } from "./plan-card";
+import { RichText } from "./rich-text";
 import { Avatar } from "../ui/avatar";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
@@ -41,7 +42,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill],
+  imports: [PlanCard, Avatar, Pill, RichText],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
@@ -78,7 +79,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             {{ questionStatusLabel(question.status) }}
           </p>
         }
-        @if (message().jobId !== null && showJobCard()) {
+        @if (message().jobId !== null && showJobCard() && answerJob() === undefined) {
           <button
             type="button"
             class="job-card"
@@ -132,6 +133,38 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
         }
       </div>
     </article>
+    @if (answerJob(); as current) {
+      <article class="message message--agent message--answer" data-kind="agent" [attr.data-status]="current.status" data-testid="coordinator-answer">
+        <orca-avatar [name]="current.agentName" />
+        <div class="content">
+          <header>
+            <strong>{{ current.agentName }}</strong>
+            <orca-pill variant="info">Agent</orca-pill>
+            @if (current.latestReply; as reply) {
+              <time [attr.datetime]="reply.createdAt">{{ timeOf(reply.createdAt) }}</time>
+            }
+            @if (failedLabel(current); as label) {
+              <orca-pill [variant]="variant(current)">{{ label }}</orca-pill>
+            }
+            <button type="button" class="answer-open" [class.selected]="selected()" (click)="openThread.emit(threadRootId())" data-testid="coordinator-answer-open">
+              Verlauf ›
+            </button>
+          </header>
+          @if (current.latestReply; as reply) {
+            <orca-rich-text class="answer-body" [text]="reply.body" data-testid="coordinator-answer-body" />
+          }
+          @if (answerProgress(current); as text) {
+            <span class="job-progress" role="status" data-testid="job-progress">
+              <span class="working" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="progress-text">{{ text }}</span>
+            </span>
+          }
+          @if (current.status === "failed" && current.error; as error) {
+            <p class="answer-error">{{ error }}</p>
+          }
+        </div>
+      </article>
+    }
   `,
   styles: `
     .message {
@@ -280,6 +313,30 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
         animation: none;
         opacity: 0.6;
       }
+    }
+    .message--answer .content {
+      gap: calc(var(--spacing) * 1.5);
+    }
+    .answer-body {
+      inline-size: 100%;
+    }
+    .answer-open {
+      margin-inline-start: auto;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--muted-foreground);
+      font: inherit;
+      font-size: var(--text-xs);
+      cursor: pointer;
+    }
+    .answer-open:hover,
+    .answer-open.selected {
+      color: var(--primary);
+    }
+    .answer-error {
+      color: var(--destructive, var(--muted-foreground));
+      font-size: var(--text-sm);
     }
     .job-reply {
       display: grid;
@@ -448,6 +505,35 @@ export class ChatMessageItem {
 
   protected duration(job: Job): string | undefined {
     return jobDuration(job, this.clock.now());
+  }
+
+  /**
+   * Der Koordinator-Job, dessen Antwort unter dieser Nachricht direkt im Chat steht: Eine Frage an den Koordinator
+   * bekommt keine Job-Karte, sondern seine Antwort als eigene Nachricht (Pläne zeigt die Plan-Karte daneben).
+   */
+  protected readonly answerJob = computed<Job | undefined>(() => {
+    const job = this.job();
+    if (job === undefined || !job.coordinator || !this.showJobCard() || job.threadRootMessageId !== this.message().id) {
+      return undefined;
+    }
+    return job;
+  });
+
+  /** Stand, solange der Koordinator noch arbeitet; danach nichts. */
+  protected answerProgress(job: Job): string | undefined {
+    if (!isActiveJobStatus(job.status)) {
+      return undefined;
+    }
+    return this.progress(job) ?? "Denkt nach …";
+  }
+
+  /** Status-Pille nur, wenn der Lauf nicht erfolgreich war. */
+  protected failedLabel(job: Job): string | undefined {
+    return job.status === "failed" || job.status === "cancelled" ? jobStatusDisplay(job).label : undefined;
+  }
+
+  protected timeOf(iso: string): string {
+    return new Date(iso).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
   }
 
   protected authorLabel(): string {
