@@ -1,6 +1,7 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, input, output, signal, viewChild } from "@angular/core";
 import {
   BOARD_PIN_SIZE,
+  boardAuthorLabel,
   type BoardBounds,
   type BoardElement,
   type BoardElementData,
@@ -150,6 +151,13 @@ const NOTE_FONT_SIZE = 18;
         </g>
       </svg>
 
+      @for (badge of agentBadges(); track badge.id) {
+        <span class="agent-badge" [style.left.px]="badge.left" [style.top.px]="badge.top" [attr.title]="badge.title" data-testid="board-agent-badge">{{ badge.name }}</span>
+      }
+      @if (selectionInfo(); as info) {
+        <span class="selection-info" [style.left.px]="info.left" [style.top.px]="info.top" data-testid="board-selection-info">{{ info.text }}</span>
+      }
+
       @for (pin of pins(); track pin.id) {
         <button
           type="button"
@@ -278,6 +286,34 @@ export class BoardCanvas {
       const pos = toScreen(vp, data);
       return [{ id: element.id, left: pos.x, top: pos.y - BOARD_PIN_SIZE, text: data.text, resolved: data.resolved, count: data.replies.length + 1 }];
     });
+  });
+
+  /** Kleine Marke an Elementen, die ein Agent zuletzt geändert hat (wer hat was gemacht). */
+  protected readonly agentBadges = computed(() => {
+    const vp = this.ui.viewport();
+    return this.rendered().flatMap((element) => {
+      const author = element.updatedBy;
+      if (author.kind !== "agent" || this.ui.selection().has(element.id)) {
+        return [];
+      }
+      const box = elementBounds(element.data);
+      const pos = toScreen(vp, box);
+      return [{ id: element.id, left: pos.x, top: pos.y - 20, name: author.name, title: `Zuletzt geändert von ${boardAuthorLabel(author)}` }];
+    });
+  });
+
+  /** Urheber des ausgewählten Elements. */
+  protected readonly selectionInfo = computed(() => {
+    const ids = [...this.ui.selection()];
+    const element = ids.length === 1 && ids[0] !== undefined ? this.store.element(ids[0]) : undefined;
+    if (element === undefined || element.data.kind === "comment" || this.gesture !== undefined) {
+      return undefined;
+    }
+    const data = this.dataOf(element.id) ?? element.data;
+    const pos = toScreen(this.ui.viewport(), elementBounds(data));
+    const created = boardAuthorLabel(element.createdBy);
+    const updated = boardAuthorLabel(element.updatedBy);
+    return { left: pos.x - 4, top: pos.y - 30, text: created === updated ? `Von ${created}` : `Von ${created} · geändert von ${updated}` };
   });
 
   protected readonly openCommentPin = computed(() => {

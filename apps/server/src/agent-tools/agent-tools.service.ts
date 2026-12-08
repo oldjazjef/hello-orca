@@ -14,6 +14,7 @@ import {
   type ReadMessagesResult,
 } from "@orca/protocol";
 import { and, eq, isNull } from "drizzle-orm";
+import { BoardService } from "../board/board.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
@@ -71,6 +72,7 @@ export class AgentToolsService {
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly chat: ChatService,
     private readonly mentions: MentionsService,
+    private readonly board: BoardService,
   ) {}
 
   /**
@@ -83,7 +85,7 @@ export class AgentToolsService {
       return this.reply(request.jobId, request.requestId, failure("Der Job ist auf diesem Host nicht aktiv."));
     }
     const call = request.call;
-    if (call.tool === "request_job" || call.tool === "propose_plan" || call.tool === "retry_job" || call.tool === "release_job") {
+    if (call.tool === "request_job" || call.tool === "propose_plan" || call.tool === "retry_job" || call.tool === "release_job" || call.tool === "merge_change_set") {
       // Diese Werkzeuge verarbeitet `CoordinatorToolsService`; der Host-Gateway leitet sie dorthin.
       return this.reply(job.id, request.requestId, failure("Dieses Werkzeug ist hier nicht verfügbar."));
     }
@@ -291,6 +293,12 @@ export class AgentToolsService {
       return (await this.storedOutcome(job.id, requestId))?.outcome;
     }
     await this.chat.announce([outcome.message]);
+    // Grafische Ergebnisse gehören auch aufs Board, damit Menschen und Agents dort daran weiterarbeiten können.
+    try {
+      await this.board.placeJobImage(job.projectId, job.id, { fileName: withImageExtension(input.fileName, input.mimeType), bytes: data, caption: input.caption });
+    } catch (error: unknown) {
+      this.logger.warn(`Bild von Job ${String(job.number)} nicht aufs Board gelegt: ${error instanceof Error ? error.message : String(error)}`);
+    }
     return outcome.outcome;
   }
 
@@ -462,4 +470,16 @@ function statusLabel(status: JobStatus): string {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Dateiname mit der Endung, die zum geprüften Bildtyp passt (die Ablage leitet den Typ aus der Endung ab). */
+function withImageExtension(fileName: string, mimeType: PostImageInput["mimeType"]): string {
+  const extensions: Record<PostImageInput["mimeType"], readonly string[]> = {
+    "image/png": [".png"],
+    "image/jpeg": [".jpg", ".jpeg"],
+    "image/gif": [".gif"],
+    "image/webp": [".webp"],
+  };
+  const allowed = extensions[mimeType];
+  return allowed.some((extension) => fileName.toLowerCase().endsWith(extension)) ? fileName : `${fileName}${allowed[0] ?? ""}`;
 }

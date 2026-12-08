@@ -98,6 +98,15 @@ export class WorkspaceState {
     );
   }
 
+  /** Nimmt ein gelöschtes Projekt aus Seitenleiste und Übersicht. */
+  removeProject(workspaceId: string, projectId: string): void {
+    this.contextSignal.update((current) =>
+      current.kind === "loaded" && current.workspaceId === workspaceId
+        ? { ...current, projects: current.projects.filter((project) => project.id !== projectId) }
+        : current,
+    );
+  }
+
   /** Der zuletzt geöffnete Workspace (für die Startseite und die Seitenleiste ausserhalb eines Workspaces). */
   lastWorkspaceId(): string | undefined {
     try {

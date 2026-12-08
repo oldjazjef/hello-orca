@@ -70,7 +70,20 @@ export async function startServer(): Promise<TestServer> {
       };
     },
     async truncate() {
-      await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
+      // Hintergrundarbeit des vorigen Tests (Scheduler, Koordinator-Läufe) kann kurz Sperren halten; ein Deadlock beim
+      // Leeren ist dann kein Fehler des Tests, sondern wird wiederholt.
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
+          return;
+        } catch (error: unknown) {
+          const deadlock = typeof error === "object" && error !== null && "code" in error && error.code === "40P01";
+          if (!deadlock || attempt >= 5) {
+            throw error;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 100 * attempt));
+        }
+      }
     },
     async close() {
       await app.close();

@@ -1,7 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideDownload, lucideFileText } from "@ng-icons/lucide";
 import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job, type QuestionStatus } from "@orca/protocol";
+import { ApiClient } from "../api/api-client";
+import { apiErrorMessage } from "../api/error-message";
 import { ChatStore } from "./chat-store";
 import { LoginRequired } from "./login-required";
 import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
@@ -242,6 +245,21 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           }
           @if (current.status === "failed" && current.error; as error) {
             <p class="answer-error">{{ error }}</p>
+          }
+          @if (reviewed(); as target) {
+            <div class="review-actions" data-testid="review-actions">
+              @if (target.changeSetStatus === "open" && !isActive(current)) {
+                <button type="button" class="btn btn-primary" (click)="approveReviewed(target)" [disabled]="reviewBusy()" data-testid="review-approve">
+                  Freigeben und mergen #{{ target.number }}
+                </button>
+              } @else if (reviewedLabel(target); as label) {
+                <span class="review-state" data-testid="review-state">Change Set #{{ target.number }}: {{ label }}</span>
+              }
+              <button type="button" class="answer-open" (click)="openThread.emit(target.threadRootMessageId)" data-testid="review-open">Job #{{ target.number }} ›</button>
+              @if (reviewError(); as error) {
+                <p class="answer-error" role="alert">{{ error }}</p>
+              }
+            </div>
           }
         </div>
       </article>
@@ -577,6 +595,17 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
     .job-previews:hover .preview {
       border-color: var(--input);
     }
+    .review-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+      margin-block-start: calc(var(--spacing) * 1);
+    }
+    .review-state {
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
+    }
     .open {
       flex: none;
       margin-inline-start: auto;
@@ -699,7 +728,7 @@ export class ChatMessageItem {
   }
 
   protected progress(job: Job): string | undefined {
-    return jobProgressText(job);
+    return jobProgressText(job, this.clock.now());
   }
 
   protected duration(job: Job): string | undefined {
@@ -717,6 +746,66 @@ export class ChatMessageItem {
     }
     return job;
   });
+
+  private readonly api = inject(ApiClient);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly reviewBusy = signal(false);
+  protected readonly reviewError = signal<string | null>(null);
+
+  /**
+   * Freigabe über den Koordinator: Beurteilt dieser Koordinator-Lauf das Change Set eines Jobs, steht unter seiner Antwort
+   * «Freigeben und mergen» für genau dieses Change Set, damit niemand das Job-Panel suchen muss.
+   */
+  protected readonly reviewed = computed<Job | undefined>(() => {
+    const job = this.answerJob();
+    const target = job?.reviewsJobId ?? null;
+    return target === null ? undefined : this.store.jobById().get(target);
+  });
+
+  protected isActive(job: Job): boolean {
+    return isActiveJobStatus(job.status);
+  }
+
+  /** Stand des beurteilten Change Sets, wenn es nicht (mehr) offen ist. */
+  protected reviewedLabel(job: Job): string | undefined {
+    switch (job.changeSetStatus) {
+      case null:
+      case "open":
+        return undefined;
+      case "approved":
+        return "freigegeben";
+      case "merging":
+        return "wird gemergt";
+      case "merged":
+        return "gemergt";
+      case "partially_merged":
+        return "teilweise gemergt";
+      case "conflict":
+        return "Konflikt";
+      case "failed":
+        return "Merge fehlgeschlagen";
+      case "closed":
+        return "geschlossen";
+    }
+  }
+
+  protected approveReviewed(job: Job): void {
+    const { workspaceId, projectId } = this.store.projectScope;
+    this.reviewBusy.set(true);
+    this.reviewError.set(null);
+    this.api
+      .approveChangeSet(workspaceId, projectId, job.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.reviewBusy.set(false);
+        },
+        error: (error: unknown) => {
+          this.reviewBusy.set(false);
+          this.reviewError.set(apiErrorMessage(error, "Das Change Set konnte nicht freigegeben werden."));
+        },
+      });
+  }
 
   /** Stand, solange der Koordinator noch arbeitet; danach nichts. */
   protected answerProgress(job: Job): string | undefined {

@@ -16,9 +16,13 @@ const ORCA_TOOLS = [
   "mcp__orca__propose_plan",
   "mcp__orca__retry_job",
   "mcp__orca__release_job",
+  "mcp__orca__merge_change_set",
   "mcp__orca__list_files",
   "mcp__orca__read_file",
   "mcp__orca__write_file",
+  "mcp__orca__board_read",
+  "mcp__orca__board_view",
+  "mcp__orca__board_edit",
   "mcp__browser",
 ];
 
@@ -171,7 +175,7 @@ describe("Adapter-Auswahl nach Capability", () => {
     expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000" });
     const codex = CODEX_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
     expect(codex.argv[0]).toBe("codex");
-    expect(codex.env).toEqual({});
+    expect(codex.env).toEqual({ TZ: "UTC" });
   });
 });
 

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from "@angular/core";
 import type { Job } from "@orca/protocol";
 import { ChatStore } from "../chat/chat-store";
-import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle } from "../chat/job-labels";
+import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "../chat/job-labels";
 import { Clock } from "../ui/clock";
 import { EmptyState } from "../ui/empty-state";
 import { DEFAULT_METRICS, type JobEdgeKind, type JobFlow, layoutJobFlows } from "./job-graph-layout";
@@ -30,10 +30,14 @@ export function jobNodeTone(job: Pick<Job, "status" | "changeSetStatus">): JobNo
 
 /** Zweite Zeile eines Knotens: woran der Job arbeitet, worauf er wartet, der Fehler oder die Laufzeit. */
 export function jobNodeDetail(job: Job, now: number): string {
+  const resume = usageLimitText(job, now);
+  if (job.status === "queued" && resume !== undefined) {
+    return resume;
+  }
   if (job.status === "queued" && job.queueReason !== null) {
     return job.queueReason;
   }
-  const progress = jobProgressText(job);
+  const progress = jobProgressText(job, now);
   if (progress !== undefined) {
     return progress;
   }
@@ -132,6 +136,7 @@ const FLOW_PAGE = 8;
                       type="button"
                       [class]="'node node--stacked node--' + tone(job)"
                       [class.node--selected]="job.threadRootMessageId === store.openThreadId()"
+                      [class.node--quota]="job.status === 'queued' && job.usageLimitUntil !== null"
                       (click)="store.openThread(job.threadRootMessageId)"
                       [attr.aria-label]="'Auftrag #' + job.number + ', ' + statusLabel(job) + ': ' + title(job)"
                       data-testid="graph-node"
@@ -183,6 +188,7 @@ const FLOW_PAGE = 8;
                     class="node"
                     [class]="'node node--' + tone(node.job)"
                     [class.node--selected]="node.job.threadRootMessageId === store.openThreadId()"
+                    [class.node--quota]="node.job.status === 'queued' && node.job.usageLimitUntil !== null"
                     [style.left.px]="node.x"
                     [style.top.px]="node.y"
                     [style.width.px]="metrics().nodeWidth"
@@ -406,6 +412,11 @@ const FLOW_PAGE = 8;
       border-style: dashed;
       border-inline-start-style: solid;
     }
+    .node--quota {
+      --tone: var(--warning-fg);
+      --tone-bg: var(--warning-bg);
+      --tone-fg: var(--warning-fg);
+    }
     .node--done {
       --tone: var(--success-fg);
       --tone-bg: var(--success-bg);
@@ -623,7 +634,10 @@ export class JobGraph {
   }
 
   protected statusLabel(job: Job): string {
-    return job.status === "queued" ? "Wartet" : jobStatusDisplay(job).label;
+    if (job.status === "queued") {
+      return job.usageLimitUntil === null ? "Wartet" : "Nutzungsvolumen";
+    }
+    return jobStatusDisplay(job).label;
   }
 
   protected title(job: Job): string {

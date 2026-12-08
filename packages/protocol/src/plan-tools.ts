@@ -200,3 +200,23 @@ export const ReleaseJobResult = z.object({
   waitingFor: z.array(z.number().int().min(1)),
 });
 export type ReleaseJobResult = z.infer<typeof ReleaseJobResult>;
+
+/**
+ * Eingabe von `merge_change_set`: Der Koordinator gibt das offene Change Set eines Jobs frei und lässt es mergen. Nur
+ * erlaubt, wenn die Projekt-Einstellungen das decken («Automatisch mergen» an) oder ein Mensch, der freigeben darf, den
+ * Koordinator-Lauf ausgelöst hat. Konflikte, rote Checks und laufende Merges lehnt der Server ab.
+ */
+export const MergeChangeSetInput = z.object({
+  /** Nummer des Jobs, dessen Change Set gemergt wird (ohne #). */
+  job: z.number().int().min(1),
+  /** Ein Satz für Menschen, warum gemergt wird (erscheint im Thread des Jobs). */
+  reason: z.string().trim().min(1, { error: "Die Begründung ist leer." }).max(500, { error: "Höchstens 500 Zeichen erlaubt." }),
+});
+export type MergeChangeSetInput = z.output<typeof MergeChangeSetInput>;
+
+/** Ergebnis von `merge_change_set`: der Merge ist gestartet; das Ergebnis meldet Orca im Thread des Jobs. */
+export const MergeChangeSetResult = z.object({
+  tool: z.literal("merge_change_set"),
+  jobNumber: z.number().int().min(1),
+});
+export type MergeChangeSetResult = z.infer<typeof MergeChangeSetResult>;

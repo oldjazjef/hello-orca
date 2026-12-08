@@ -38,7 +38,7 @@ export interface CliAdapter {
   launch(job: AssignJobMessage, paths: AgentPaths): CliLaunch;
   createParser(): LineParser;
   /** Eine Zeile der Standardfehlerausgabe: Ausgabe-Eintrag und ob ein Nutzungslimit gemeldet wurde. */
-  classifyStderr(line: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean };
+  classifyStderr(line: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean; readonly usageLimitResetsAt?: Date };
   /** Fehlertext des Jobs, wenn die CLI nicht erfolgreich beendet wurde. */
   failure(run: CliRunFacts, maxTurns: number): string;
 }
@@ -75,7 +75,7 @@ export const CLAUDE_ADAPTER: CliAdapter = {
 export const CODEX_ADAPTER: CliAdapter = {
   name: "codex",
   enforcesTurnLimit: false,
-  launch: (job, paths) => ({ argv: codexArgv(job, buildPrompt(job), paths.socketPath), env: {} }),
+  launch: (job, paths) => ({ argv: codexArgv(job, buildPrompt(job), paths.socketPath), env: { TZ: "UTC" } }),
   createParser: (): CodexLineParser => createCodexParser(),
   classifyStderr: codexStderrOutput,
   failure: (run) => codexFailure(run),

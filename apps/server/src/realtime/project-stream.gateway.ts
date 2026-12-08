@@ -149,7 +149,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       event.type === "hostStartLogin" ||
       event.type === "hostLoginCode" ||
       event.type === "hostCancelLogin" ||
-      event.type === "hostRecheckLogins"
+      event.type === "hostRecheckLogins" ||
+      event.type === "hostStopRunner"
     ) {
       return;
     }
@@ -165,6 +166,10 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
     for (const ws of targets) {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(text);
+      }
+      if (event.type === "projectDeleted") {
+        // Das Projekt gibt es nicht mehr: Abo beenden, damit nichts Verwaistes mehr zugestellt wird.
+        this.subscriptions.get(ws)?.delete(event.projectId);
       }
     }
   }
@@ -187,6 +192,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         const runner = await this.runners.get(event.runnerId).catch(() => undefined);
         return runner === undefined ? undefined : { type: "runnerUpdated", projectId: event.projectId, runner };
       }
+      case "projectDeleted":
+        return { type: "projectDeleted", projectId: event.projectId };
       case "boardChanged":
         // Nur die Version: der Browser lädt die Änderungen über die REST-Schnittstelle nach.
         return { type: "boardChanged", projectId: event.projectId, version: event.version };

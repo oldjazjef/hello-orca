@@ -144,7 +144,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 | FR-RUN-06 | Runner senden Heartbeats. Fällt ein Runner aus, gilt er als offline und seine laufenden Jobs werden neu eingeplant. | M |
 | FR-RUN-07 | Runner können manuell gestoppt werden. Nach einer konfigurierbaren Idle-Zeit stoppt sie der Host automatisch. | S |
 | FR-RUN-08 | Pro Projekt können mehrere Runner (auch auf verschiedenen Hosts) gleichzeitig aktiv sein. | S |
-| FR-RUN-09 | Erreicht eine CLI ihr Nutzungslimit, meldet der Runner das. Orca markiert die Capability temporär als nicht verfügbar. | S |
+| FR-RUN-09 | Erreicht eine CLI ihr Nutzungslimit, meldet der Runner das samt Rücksetzzeit (Claude: `rate_limit_event`, Codex: «try again at …»). Der Job schlägt nicht fehl, sondern wartet mit derselben Nummer in der Queue («Wartet auf Nutzungsvolumen»); die Capability ist auf diesem Host bis zur Rücksetzung gesperrt (ohne Zeitangabe 30 Minuten), andere Capabilities laufen weiter. Danach startet der Server die wartenden Jobs selbst. | S |
 
 ### 4.8 Teams & Agents
 

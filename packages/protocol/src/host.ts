@@ -264,6 +264,12 @@ export const JobResultMessage = z.object({
   error: z.string().max(2000).optional(),
   /** Abschlussbericht der CLI, gekürzt. */
   summary: z.string().max(8000).optional(),
+  /**
+   * Die CLI hat ihr Nutzungslimit erreicht: Der Server stellt den Job wieder in die Queue, statt ihn fehlschlagen zu
+   * lassen. `resetsAt` ist der Zeitpunkt, ab dem die CLI wieder Volumen hat (`null`, wenn die CLI ihn nicht nennt).
+   * `status` ist dabei weiterhin `failed`, damit ältere Server den Job wie bisher als fehlgeschlagen behandeln.
+   */
+  usageLimit: z.object({ resetsAt: z.iso.datetime().nullable() }).optional(),
   repositories: z.array(JobResultRepository).max(100),
   /**
    * Die CLI wurde vom Anbieter abgewiesen (Login abgelaufen oder ungültig). Der Server wertet den Job dann nicht als

@@ -1,10 +1,12 @@
 import type { ChangeSet, HostStatus, PlanStatus, RunnerState } from "@orca/protocol";
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { toIso } from "../common/time.js";
 import type { Database, Transaction } from "../db/database.module.js";
 import { type ChangeSetRow, changeSets, hosts, type JobRepositoryRow, type JobRow, jobRepositories, jobs, planTasks, plans, projects, runners, users, type Project } from "../db/schema.js";
 import { mayApproveChangeSet, mayManageJob } from "../jobs/job-permissions.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { autoMergeNote, type ReviewPlan, type ReviewRun } from "./change-set-review.js";
 import { changeSetMembers, mergeableByOrca } from "./change-set-rules.js";
 
 /** Der Runner eines Jobs mit Host und Besitzer; `undefined`, wenn der Job keinen Runner (mehr) hat. */
@@ -28,6 +30,10 @@ export interface ChangeSetContext {
   readonly repositories: JobRepositoryRow[];
   readonly runner: RunnerContext | undefined;
   readonly approverName: string | null;
+  /** Der Plan, zu dem der Job als Teilaufgabe gehört; `undefined` ausserhalb von Plänen. */
+  readonly plan: ReviewPlan | undefined;
+  /** Der neueste Freigabe-Lauf des Koordinators für dieses Change Set, sofern es einen gab. */
+  readonly review: ReviewRun | undefined;
 }
 
 /** Lädt den Job mit Change Set, Repositories, Runner und Namen; `undefined`, wenn es den Job nicht gibt. */
@@ -45,6 +51,13 @@ export async function loadChangeSetContext(db: Database | Transaction, jobId: st
   const repositories = await db.select().from(jobRepositories).where(eq(jobRepositories.jobId, jobId)).orderBy(asc(jobRepositories.alias));
   const runner = row.job.runnerId === null ? undefined : await runnerContextOf(db, row.job.runnerId);
   const approverName = row.changeSet?.approvedBy ? await nameOf(db, row.changeSet.approvedBy) : null;
+  const plan = await planOfJob(db, jobId);
+  const [review] = await db
+    .select({ number: jobs.number, status: jobs.status })
+    .from(jobs)
+    .where(eq(jobs.reviewsJobId, jobId))
+    .orderBy(desc(jobs.createdAt))
+    .limit(1);
   return {
     workspaceId: row.project.workspaceId,
     project: row.project,
@@ -53,6 +66,8 @@ export async function loadChangeSetContext(db: Database | Transaction, jobId: st
     repositories,
     runner,
     approverName,
+    plan,
+    review,
   };
 }
 
@@ -75,6 +90,14 @@ export function changeSetViewOf(context: ChangeSetContext, membership: Workspace
     mergeableByOrca: mergeableByOrca(changeSetMembers(context.repositories)),
     canApprove: mayApproveChangeSet(membership, context.project.membersMayMerge, context.job.createdByUserId),
     canResolveConflicts: mayManageJob(membership, context.job.createdByUserId, context.runner?.ownerId ?? null),
+    autoMergeNote: autoMergeNote({
+      autoMerge: context.project.autoMerge,
+      status: changeSet.status,
+      members: changeSetMembers(context.repositories),
+      plan: context.plan,
+      notice: changeSet.autoMergeNotice,
+      review: context.review,
+    }),
   };
 }
 
@@ -124,4 +147,29 @@ export async function planStatusOfJob(db: Database | Transaction, jobId: string)
     .where(eq(planTasks.jobId, jobId))
     .limit(1);
   return row?.status ?? null;
+}
+
+/**
+ * Der Plan, zu dem der Job als Teilaufgabe gehört, mit allen Teilaufgaben und dem Stand ihrer Jobs; `undefined`, wenn der
+ * Job zu keinem Plan gehört.
+ */
+export async function planOfJob(db: Database | Transaction, jobId: string): Promise<ReviewPlan | undefined> {
+  const coordinators = alias(jobs, "plan_coordinators");
+  const [link] = await db
+    .select({ planId: plans.id, status: plans.status, coordinatorNumber: coordinators.number })
+    .from(planTasks)
+    .innerJoin(plans, eq(plans.id, planTasks.planId))
+    .innerJoin(coordinators, eq(coordinators.id, plans.coordinatorJobId))
+    .where(eq(planTasks.jobId, jobId))
+    .limit(1);
+  if (link === undefined) {
+    return undefined;
+  }
+  const tasks = await db
+    .select({ key: planTasks.key, number: jobs.number, status: jobs.status })
+    .from(planTasks)
+    .leftJoin(jobs, eq(jobs.id, planTasks.jobId))
+    .where(eq(planTasks.planId, link.planId))
+    .orderBy(asc(planTasks.position));
+  return { coordinatorNumber: link.coordinatorNumber, status: link.status, tasks };
 }

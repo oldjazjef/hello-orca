@@ -5,6 +5,7 @@ import {
   type AgentResponseMessage,
   type JobStatus,
   instructionWithTitle,
+  type MergeChangeSetInput,
   REQUEST_JOB_MAX_DEPTH,
   REQUEST_JOB_MAX_PER_JOB,
   type RequestJobInput,
@@ -15,6 +16,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { agentRequests, type AgentRequestRow, jobDependencies, type JobRow, jobs, projectRepositories, runners } from "../db/schema.js";
+import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { resolveTarget } from "./coordinator.js";
 import { type ActionEffects, PlansService } from "./plans.service.js";
@@ -36,6 +38,7 @@ interface OwnedJob {
   readonly requestDepth: number;
   readonly branch: string;
   readonly recoversJobId: string | null;
+  readonly reviewsJobId: string | null;
 }
 
 /**
@@ -51,6 +54,7 @@ export class CoordinatorToolsService {
     private readonly chat: ChatService,
     private readonly jobs: JobsService,
     private readonly plans: PlansService,
+    private readonly changeSets: ChangeSetsService,
   ) {}
 
   /** Verarbeitet einen der beiden Werkzeugaufrufe; die Antwort geht sofort an den Host. */
@@ -67,6 +71,9 @@ export class CoordinatorToolsService {
       return reply(job.id, request.requestId, failure(`Der Job läuft nicht mehr (Status: ${job.status}).`));
     }
     const call = request.call;
+    if (call.tool === "merge_change_set") {
+      return reply(job.id, request.requestId, await this.mergeChangeSet(job, request.requestId, call.input));
+    }
     try {
       const outcome = await this.db.transaction(async (tx): Promise<ActionEffects | undefined> => {
         if (!(await this.claim(tx, job.id, request.requestId, call.tool))) {
@@ -84,6 +91,26 @@ export class CoordinatorToolsService {
     } catch (error: unknown) {
       this.logger.error(`Werkzeug ${call.tool} fehlgeschlagen: ${errorText(error)}`);
       return reply(job.id, request.requestId, failure("Der Orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen."));
+    }
+  }
+
+  /**
+   * `merge_change_set` läuft ausserhalb der Transaktion der übrigen Werkzeuge: Der Merge selbst schreibt in eigenen
+   * Transaktionen und schickt den Befehl an den Runner. Der Aufruf wird vorher beansprucht, damit eine Wiederholung
+   * derselben Anfrage nicht zweimal mergt.
+   */
+  private async mergeChangeSet(job: OwnedJob, requestId: string, input: MergeChangeSetInput): Promise<AgentOutcome | undefined> {
+    try {
+      const claimed = await this.db.transaction(async (tx) => this.claim(tx, job.id, requestId, "merge_change_set"));
+      if (!claimed) {
+        return await this.storedOutcome(job.id, requestId);
+      }
+      const outcome = await this.changeSets.mergeForCoordinator(job, input);
+      await this.db.transaction(async (tx) => this.complete(tx, job.id, requestId, outcome));
+      return outcome;
+    } catch (error: unknown) {
+      this.logger.error(`Werkzeug merge_change_set fehlgeschlagen: ${errorText(error)}`);
+      return failure("Der Orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen.");
     }
   }
 
@@ -357,6 +384,7 @@ export class CoordinatorToolsService {
       requestDepth: job.requestDepth,
       branch: job.branch,
       recoversJobId: job.recoversJobId,
+      reviewsJobId: job.reviewsJobId,
     };
   }
 }

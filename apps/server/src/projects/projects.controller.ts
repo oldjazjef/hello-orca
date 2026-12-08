@@ -2,6 +2,7 @@ import { Controller, Delete, Get, HttpCode, Param, Post, UseGuards } from "@nest
 import {
   AddRepositoryRequest,
   CreateProjectRequest,
+  DeleteProjectRequest,
   type OkResponse,
   type Project,
   type ProjectDetail,
@@ -11,10 +12,13 @@ import {
 } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody } from "../common/zod-validation.pipe.js";
-import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { ProjectsService } from "./projects.service.js";
 
-/** Projekte und ihre Repositories; Owner, Admins und Members dürfen alles, Nicht-Mitglieder bekommen 404. */
+/**
+ * Projekte und ihre Repositories; Owner, Admins und Members dürfen alles ausser Löschen (nur Owner und Admins),
+ * Nicht-Mitglieder bekommen 404.
+ */
 @Controller("workspaces/:workspaceId/projects")
 @UseGuards(WorkspaceAccessGuard)
 export class ProjectsController {
@@ -33,6 +37,18 @@ export class ProjectsController {
   @Get(":projectId")
   get(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<ProjectDetail> {
     return this.projects.get(membership.workspaceId, projectId);
+  }
+
+  /** Löscht das Projekt endgültig; der Body muss den Projektnamen als Bestätigung enthalten. */
+  @Delete(":projectId")
+  @HttpCode(200)
+  @RequireRole(...MANAGER_ROLES)
+  delete(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @ZodBody(DeleteProjectRequest) body: DeleteProjectRequest,
+  ): Promise<OkResponse> {
+    return this.projects.delete(membership, projectId, body);
   }
 
   @Post(":projectId/repositories")

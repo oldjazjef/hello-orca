@@ -22,6 +22,7 @@ export const SETTINGS_SECTIONS = [
   { id: "runner", label: "Runner", adminOnly: false },
   { id: "merge", label: "Merge", adminOnly: true },
   { id: "coordinator", label: "Koordinator", adminOnly: true },
+  { id: "delete", label: "Projekt löschen", adminOnly: true },
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];

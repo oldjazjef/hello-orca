@@ -64,6 +64,7 @@ const changeSetBase: ChangeSet = {
   mergeableByOrca: true,
   canApprove: true,
   canResolveConflicts: false,
+  autoMergeNote: null,
 };
 const prRepository: JobRepository = {
   ...base,

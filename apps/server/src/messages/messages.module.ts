@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { BoardModule } from "../board/board.module.js";
 import { AgentToolsModule } from "../agent-tools/agent-tools.module.js";
 import { ChatModule } from "../chat/chat.module.js";
 import { FilesModule } from "../files/files.module.js";
@@ -7,5 +8,5 @@ import { PlansModule } from "../plans/plans.module.js";
 import { MessagesController } from "./messages.controller.js";
 import { MessagesService } from "./messages.service.js";
 
-@Module({ imports: [ChatModule, FilesModule, JobsModule, AgentToolsModule, PlansModule], controllers: [MessagesController], providers: [MessagesService] })
+@Module({ imports: [ChatModule, FilesModule, BoardModule, JobsModule, AgentToolsModule, PlansModule], controllers: [MessagesController], providers: [MessagesService] })
 export class MessagesModule {}

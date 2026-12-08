@@ -4,7 +4,12 @@ import { open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type AgentSocketOutcome,
-  type FileToolCall,
+  BOARD_REGION_HEADER,
+  type BoardEditInput,
+  BoardOpsResponse,
+  BoardRegion,
+  BoardResponse,
+  type BoardViewInput,
   HOST_ID_HEADER,
   type ProjectFile,
   ProjectFile as ProjectFileSchema,
@@ -12,6 +17,7 @@ import {
   UPLOAD_HEADER,
 } from "@orca/protocol";
 import { z } from "zod";
+import type { HostToolCall } from "./agent-relay.js";
 
 /** Ordner im Runner-Container, in dem MCP-Server und Host Dateien der Ablage bereitlegen (eigener Bind-Mount je Runner). */
 export const CONTAINER_FILES_DIR = "/orca/files";
@@ -50,9 +56,17 @@ export class FileBridge {
   }
 
   /** Führt einen Aufruf aus; Fehler kommen als `ok: false` mit deutscher Meldung, nie als Ausnahme. */
-  async handle(jobId: string, stagingDir: string, call: FileToolCall): Promise<AgentSocketOutcome> {
+  async handle(jobId: string, stagingDir: string, call: HostToolCall): Promise<AgentSocketOutcome> {
     try {
       switch (call.tool) {
+        case "board_read": {
+          const response = await this.request(jobId, "", "GET", {}, undefined, "board");
+          return { ok: true, result: { tool: "board_read", board: BoardResponse.parse(await response.json()) } };
+        }
+        case "board_edit":
+          return { ok: true, result: { tool: "board_edit", result: await this.editBoard(jobId, call.input) } };
+        case "board_view":
+          return { ok: true, result: { tool: "board_view", ...(await this.viewBoard(jobId, stagingDir, call.input)) } };
         case "list_files": {
           const query = call.input.prefix === undefined || call.input.prefix === "" ? "" : `?prefix=${encodeURIComponent(call.input.prefix)}`;
           const response = await this.request(jobId, query);
@@ -93,6 +107,39 @@ export class FileBridge {
     return ProjectFileSchema.parse(await response.json());
   }
 
+  private async editBoard(jobId: string, input: BoardEditInput): Promise<BoardOpsResponse> {
+    const body = new TextEncoder().encode(JSON.stringify(input));
+    const response = await this.request(jobId, "/ops", "POST", { "content-type": "application/json" }, body, "board");
+    return BoardOpsResponse.parse(await response.json());
+  }
+
+  /** Lädt das Bild des Boards und legt es exklusiv im Bereitstellungsordner ab. */
+  private async viewBoard(jobId: string, stagingDir: string, input: BoardViewInput): Promise<{ staged: string; region: BoardRegion; width: number; height: number }> {
+    const params = new URLSearchParams();
+    if (input.region !== undefined) {
+      params.set("x", String(input.region.x));
+      params.set("y", String(input.region.y));
+      params.set("w", String(input.region.w));
+      params.set("h", String(input.region.h));
+    }
+    if (input.elementIds !== undefined) {
+      params.set("ids", input.elementIds.join(","));
+    }
+    const query = params.size === 0 ? "" : `?${params.toString()}`;
+    const response = await this.request(jobId, `/view${query}`, "GET", {}, undefined, "board");
+    const region = BoardRegion.parse(JSON.parse(response.headers.get(BOARD_REGION_HEADER) ?? "null"));
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const staged = randomUUID();
+    const handle = await open(join(stagingDir, staged), "wx", 0o644);
+    try {
+      await handle.writeFile(bytes);
+    } finally {
+      await handle.close();
+    }
+    // Breite und Höhe stehen im IHDR-Block des PNG.
+    return { staged, region, width: bytes.length >= 24 ? bytes.readUInt32BE(16) : 0, height: bytes.length >= 24 ? bytes.readUInt32BE(20) : 0 };
+  }
+
   /** Metadaten einer Datei über die Liste (der Download liefert nur die Bytes). */
   private async find(jobId: string, path: string): Promise<ProjectFile> {
     const response = await this.request(jobId, `?prefix=${encodeURIComponent(path)}`);
@@ -103,8 +150,15 @@ export class FileBridge {
     return file;
   }
 
-  private async request(jobId: string, suffix: string, method: "GET" | "PUT" = "GET", headers: Record<string, string> = {}, body?: Uint8Array<ArrayBuffer>): Promise<Response> {
-    const url = new URL(`/api/host/jobs/${encodeURIComponent(jobId)}/files${suffix}`, this.options.serverUrl);
+  private async request(
+    jobId: string,
+    suffix: string,
+    method: "GET" | "PUT" | "POST" = "GET",
+    headers: Record<string, string> = {},
+    body?: Uint8Array<ArrayBuffer>,
+    area: "files" | "board" = "files",
+  ): Promise<Response> {
+    const url = new URL(`/api/host/jobs/${encodeURIComponent(jobId)}/${area}${suffix}`, this.options.serverUrl);
     let response: Response;
     try {
       response = await this.fetchImpl(url, {

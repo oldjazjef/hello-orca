@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH } from "./chat.js";
+import { BoardEditResult, BoardReadResult, BoardToolCall, BoardViewResult } from "./board-tools.js";
 import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
-import { ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
+import { MergeChangeSetInput, MergeChangeSetResult, ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
 // Runner-MCP (FR-MCP-01..05): Die Orca-Werkzeuge, die Claude im Runner aufruft. Der MCP-Server im Container spricht
@@ -10,10 +11,10 @@ import { HANDLE_PATTERN } from "./workspaces.js";
 // dessen Socket sie kam: Der Container kann nie für einen anderen Job sprechen.
 
 /**
- * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan`, `retry_job` und `release_job` sind dem Koordinator vorbehalten (FR-KOOR-03); andere
+ * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan`, `retry_job`, `release_job` und `merge_change_set` sind dem Koordinator vorbehalten (FR-KOOR-03); andere
  * Agents bekommen dafür einen Fehler. Die Werkzeuge der Ablage stehen in `files.ts` (`FileToolName`).
  */
-export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job"]);
+export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "merge_change_set"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
 
 /** Höchstzahl Nachrichten je `read_messages`-Aufruf. */
@@ -93,6 +94,7 @@ export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("propose_plan"), input: ProposePlanInput }),
   z.object({ tool: z.literal("retry_job"), input: RetryJobInput }),
   z.object({ tool: z.literal("release_job"), input: ReleaseJobInput }),
+  z.object({ tool: z.literal("merge_change_set"), input: MergeChangeSetInput }),
 ]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 
@@ -123,7 +125,7 @@ export const ReadMessagesResult = z.object({
 });
 export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 
-export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult]);
+export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, MergeChangeSetResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 /** Antwort auf einen Werkzeugaufruf: Erfolg mit Ergebnis oder Fehler mit deutscher Meldung für Claude. */
@@ -137,10 +139,10 @@ export type AgentOutcome = z.infer<typeof AgentOutcome>;
  * Ein Aufruf über den Job-Socket: die Werkzeuge des Servers (`AgentToolCall`) und die der Ablage (`FileToolCall`), die der
  * Host selbst per HTTP ausführt.
  */
-export const AgentSocketCall = z.discriminatedUnion("tool", [...AgentToolCall.options, ...FileToolCall.options]);
+export const AgentSocketCall = z.discriminatedUnion("tool", [...AgentToolCall.options, ...FileToolCall.options, ...BoardToolCall.options]);
 export type AgentSocketCall = z.infer<typeof AgentSocketCall>;
 
-export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult]);
+export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult, BoardReadResult, BoardViewResult, BoardEditResult]);
 export type AgentSocketResult = z.infer<typeof AgentSocketResult>;
 
 /** Antwort über den Job-Socket; eine `AgentOutcome` des Servers ist immer auch eine gültige `AgentSocketOutcome`. */

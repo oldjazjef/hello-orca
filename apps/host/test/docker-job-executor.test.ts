@@ -295,6 +295,29 @@ describe("DockerJobExecutor: Fehlerfälle", () => {
     expect(outputTexts(sent).some((text) => text.includes("Nutzungslimit"))).toBe(true);
   });
 
+  it("meldet das Nutzungslimit aus rate_limit_event mit Rücksetzzeit an den Server", async () => {
+    const lines = [
+      '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1767000000,"rateLimitType":"five_hour"}}',
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"You\'ve hit your limit · resets 3pm (UTC)"}]},"error":"rate_limit"}',
+      '{"type":"result","subtype":"success","is_error":true,"result":"You\'ve hit your limit · resets 3pm (UTC)"}',
+    ];
+    const { exec, sent } = await runJob({ claude: { exitCode: 1, lines } });
+    const result = resultOf(sent);
+    expect(result.usageLimit).toEqual({ resetsAt: new Date(1767000000 * 1000).toISOString() });
+    expect(exec.callsWith("commit")).toHaveLength(0);
+  });
+
+  it("ein abgewiesenes Limit, nach dem Claude erfolgreich weiterarbeitet, ist kein Nutzungslimit", async () => {
+    const lines = [
+      '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1767000000,"rateLimitType":"seven_day_opus"}}',
+      '{"type":"result","subtype":"success","is_error":false,"result":"Fertig."}',
+    ];
+    const { sent } = await runJob({ claude: { exitCode: 0, lines } });
+    const result = resultOf(sent);
+    expect(result.status).toBe("succeeded");
+    expect(result.usageLimit).toBeUndefined();
+  });
+
   it("meldet ein erreichtes Rundenlimit als Fehler", async () => {
     const lines = ['{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}'];
     const { sent } = await runJob({ claude: { exitCode: 0, lines } }, { limits: { timeoutMs: 60_000, maxTurns: 3 } });

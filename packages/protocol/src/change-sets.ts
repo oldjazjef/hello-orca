@@ -76,5 +76,10 @@ export const ChangeSet = z.object({
   canApprove: z.boolean(),
   /** Ob der anfragende Benutzer einen Konfliktjob starten darf (wie erneut starten, FR-JOB-10). */
   canResolveConflicts: z.boolean(),
+  /**
+   * Worauf das Change Set wartet bzw. wer entscheidet, als Satz für Menschen: «Orca mergt automatisch, sobald der Plan
+   * von #35 fertig ist», «Der Koordinator prüft die Freigabe (#52).». `null`, wenn es nichts zu sagen gibt.
+   */
+  autoMergeNote: z.string().nullable(),
 });
 export type ChangeSet = z.infer<typeof ChangeSet>;

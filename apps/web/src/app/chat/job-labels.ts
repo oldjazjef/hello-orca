@@ -22,7 +22,15 @@ export interface JobStatusDisplay {
  * Statusanzeige eines Jobs für Menschen. Ein erfolgreicher Lauf ist erst erledigt, wenn seine Änderungen ankommen: Hat
  * sein Change Set einen Konflikt oder scheiterte der Merge, zeigt die Anzeige das statt «Erfolgreich».
  */
-export function jobStatusDisplay(job: { readonly status: JobStatus; readonly changeSetStatus: ChangeSetStatus | null }): JobStatusDisplay {
+export function jobStatusDisplay(job: {
+  readonly status: JobStatus;
+  readonly changeSetStatus: ChangeSetStatus | null;
+  /** Fehlt bei Quellen ohne diese Angabe (Plan-Aufgaben); dann gilt ein wartender Job als gewöhnlich wartend. */
+  readonly usageLimitUntil?: string | null;
+}): JobStatusDisplay {
+  if (job.status === "queued" && job.usageLimitUntil !== undefined && job.usageLimitUntil !== null) {
+    return { label: "Wartet auf Nutzungsvolumen", variant: "warning" };
+  }
   if (job.status === "succeeded" && job.changeSetStatus !== null) {
     switch (job.changeSetStatus) {
       case "conflict":
@@ -52,8 +60,25 @@ export function jobNumberLabel(job: Pick<Job, "number"> & Partial<Pick<Job, "att
 }
 
 /** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft`, `#142 · Konflikt` oder `#142 (Versuch 2) · Läuft`. */
-export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt">>): string {
+export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt" | "usageLimitUntil">>): string {
   return `${jobNumberLabel(job)} · ${jobStatusDisplay(job).label}`;
+}
+
+/**
+ * Wann ein Job, der auf Nutzungsvolumen wartet, weiterläuft, in der Ortszeit des Browsers: «Weiter um 15:04», an einem
+ * anderen Tag «Weiter am 9.12. um 15:04». `undefined`, wenn der Job nicht auf Nutzungsvolumen wartet.
+ */
+export function usageLimitText(job: Pick<Job, "usageLimitUntil">, now: number): string | undefined {
+  if (job.usageLimitUntil === null) {
+    return undefined;
+  }
+  const date = new Date(job.usageLimitUntil);
+  const time = date.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === new Date(now).toDateString()) {
+    return `Weiter um ${time}`;
+  }
+  const day = date.toLocaleDateString("de-CH", { day: "numeric", month: "numeric" });
+  return `Weiter am ${day} um ${time}`;
 }
 
 /** Umverteilen (FR-KOOR-04) ist nur für wartende Jobs möglich; Koordinator-Läufe nicht. */
@@ -149,13 +174,22 @@ export function jobStartedLabel(job: Pick<Job, "startedAt" | "createdAt">, now: 
  * Was die Job-Karte im Hauptkanal unter dem Titel zeigt, solange der Job läuft: wo die Arbeit steht und woran der
  * Agent gerade arbeitet. `undefined` für abgeschlossene Jobs.
  */
-export function jobProgressText(job: Pick<Job, "status" | "queueReason" | "hostName" | "activity" | "agentName">): string | undefined {
+export function jobProgressText(
+  job: Pick<Job, "status" | "queueReason" | "hostName" | "activity" | "agentName" | "usageLimitUntil">,
+  now: number = Date.now(),
+): string | undefined {
   switch (job.status) {
-    case "queued":
+    case "queued": {
+      // Beim Nutzungslimit zählt die Ortszeit der Fortsetzung, nicht der Grund mit UTC-Zeit vom Server.
+      const resume = usageLimitText(job, now);
+      if (resume !== undefined) {
+        return `${resume} · ${job.agentName} wartet auf Nutzungsvolumen`;
+      }
       if (job.queueReason === null) {
         return `${job.agentName} hat die Nachricht erhalten und wartet auf einen freien Runner`;
       }
       return job.queueReason.startsWith("Wartet") ? job.queueReason : `Wartet: ${job.queueReason}`;
+    }
     case "assigned":
       return job.hostName === null ? `${job.agentName} startet` : `${job.agentName} startet auf ${job.hostName}`;
     case "running":

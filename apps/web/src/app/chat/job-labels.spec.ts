@@ -1,5 +1,5 @@
 import type { ChatMessage, Job } from "@orca/protocol";
-import { jobChipText, jobNumberLabel, jobProgressText, jobStatusDisplay, withLatestReply } from "./job-labels";
+import { jobChipText, jobNumberLabel, jobProgressText, jobStatusDisplay, usageLimitText, withLatestReply } from "./job-labels";
 
 const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
 const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -26,6 +26,7 @@ function job(overrides: Partial<Job>): Job {
     runnerOwnerName: null,
     queueReason: null,
     waitingForLogin: null,
+    usageLimitUntil: null,
     error: null,
     threadRootMessageId: ROOT_ID,
     branch: "orca/job-3",
@@ -38,6 +39,7 @@ function job(overrides: Partial<Job>): Job {
     changeSetStatus: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
+    reviewsJobId: null,
     createdAt: "2026-12-08T10:00:00.000Z",
     startedAt: null,
     finishedAt: null,
@@ -104,7 +106,7 @@ describe("withLatestReply (Zwischenstand an der Job-Karte)", () => {
 describe("jobStatusDisplay (Ergebnis statt nur Laufstatus)", () => {
   it("zeigt einen erfolgreichen Lauf mit Merge-Konflikt rot als Konflikt", () => {
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict" })).toEqual({ label: "Konflikt", variant: "danger" });
-    expect(jobChipText({ number: 20, status: "succeeded", changeSetStatus: "conflict" })).toBe("#20 · Konflikt");
+    expect(jobChipText({ number: 20, status: "succeeded", changeSetStatus: "conflict", usageLimitUntil: null })).toBe("#20 · Konflikt");
   });
 
   it("zeigt gescheiterte, laufende und fertige Merges", () => {
@@ -117,6 +119,31 @@ describe("jobStatusDisplay (Ergebnis statt nur Laufstatus)", () => {
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open" })).toEqual({ label: "Erfolgreich", variant: "success" });
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: null })).toEqual({ label: "Erfolgreich", variant: "success" });
     expect(jobStatusDisplay({ status: "failed", changeSetStatus: "conflict" })).toEqual({ label: "Fehlgeschlagen", variant: "danger" });
+  });
+});
+
+describe("Wartet auf Nutzungsvolumen", () => {
+  // Ortszeit des Browsers: Die Zeitpunkte entstehen aus lokalen Bestandteilen, damit der Test in jeder Zeitzone gilt.
+  const now = new Date(2026, 11, 8, 10, 0).getTime();
+  const sameDay = new Date(2026, 11, 8, 15, 4).toISOString();
+  const nextDay = new Date(2026, 11, 9, 15, 4).toISOString();
+
+  it("zeigt wartende Jobs mit Nutzungslimit gelb statt als gewöhnliche Warteschlange", () => {
+    expect(jobStatusDisplay({ status: "queued", changeSetStatus: null, usageLimitUntil: sameDay })).toEqual({ label: "Wartet auf Nutzungsvolumen", variant: "warning" });
+    expect(jobStatusDisplay({ status: "queued", changeSetStatus: null, usageLimitUntil: null })).toEqual({ label: "In der Warteschlange", variant: "neutral" });
+    expect(jobChipText(job({ number: 7, usageLimitUntil: sameDay }))).toBe("#7 · Wartet auf Nutzungsvolumen");
+  });
+
+  it("nennt den Zeitpunkt in Ortszeit, an einem anderen Tag mit Datum", () => {
+    expect(usageLimitText({ usageLimitUntil: sameDay }, now)).toBe("Weiter um 15:04");
+    expect(usageLimitText({ usageLimitUntil: nextDay }, now)).toBe("Weiter am 9.12. um 15:04");
+    expect(usageLimitText({ usageLimitUntil: null }, now)).toBeUndefined();
+  });
+
+  it("hängt den Zeitpunkt an den Fortschrittstext", () => {
+    expect(jobProgressText(job({ queueReason: "Wartet auf Nutzungsvolumen (Claude) bis ca. 14:04 UTC", usageLimitUntil: sameDay }), now)).toBe(
+      `Weiter um 15:04 · ${job({}).agentName} wartet auf Nutzungsvolumen`,
+    );
   });
 });
 

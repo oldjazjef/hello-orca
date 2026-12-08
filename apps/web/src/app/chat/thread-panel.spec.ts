@@ -44,6 +44,7 @@ function jobWith(overrides: Partial<Job>): Job {
     runnerOwnerName: null,
     queueReason: null,
     waitingForLogin: null,
+    usageLimitUntil: null,
     error: null,
     threadRootMessageId: ROOT_ID,
     attempt: 1,
@@ -55,6 +56,7 @@ function jobWith(overrides: Partial<Job>): Job {
     changeSetStatus: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
+    reviewsJobId: null,
     branch: "orca/job-142",
     createdAt: "2026-12-06T10:00:00.000Z",
     startedAt: null,
@@ -100,6 +102,14 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
   function query(selector: string): HTMLElement | null {
     return hostElement(fixture).querySelector<HTMLElement>(selector);
   }
+
+  it("zeigt bei wartendem Nutzungsvolumen Status und Zeitpunkt des Weiterlaufens", () => {
+    show(jobWith({ status: "queued", queueReason: "Wartet auf Nutzungsvolumen (Claude) bis ca. 15:04 UTC", usageLimitUntil: new Date(Date.now() + 60_000).toISOString() }));
+    expect(query("[data-testid=job-status]")?.textContent).toContain("Wartet auf Nutzungsvolumen");
+    expect(query("[data-testid=usage-limit]")?.textContent).toContain("Weiter");
+    // Der Grund mit UTC-Zeit vom Server erscheint nicht doppelt neben der Ortszeit.
+    expect(query("[data-testid=queue-reason]")).toBeNull();
+  });
 
   it("zeigt wartende Jobs mit dem Grund aus der Queue (FR-JOB-04)", () => {
     show(jobWith({ status: "queued", queueReason: "Kein Claude-Runner verfügbar" }));
@@ -224,6 +234,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
       mergeableByOrca: true,
       canApprove: true,
       canResolveConflicts: false,
+      autoMergeNote: null,
     };
     const job = jobWith({ status: "succeeded", finishedAt: "2026-12-06T10:05:00.000Z" });
     show(job);

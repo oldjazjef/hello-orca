@@ -16,6 +16,21 @@ const AssistantEvent = z.looseObject({
     content: z.array(ContentBlock).optional(),
     error: z.string().optional(),
   }),
+  /** Fehlerart der CLI (z. B. `rate_limit`); steht auf der Ebene des Ereignisses, neben `message`. */
+  error: z.string().optional(),
+});
+
+const RateLimitStatus = z.enum(["allowed", "allowed_warning", "rejected"]);
+
+/** Zustand des Abonnement-Limits; `resetsAt` sind Unix-Sekunden. */
+const RateLimitEvent = z.looseObject({
+  type: z.literal("rate_limit_event"),
+  rate_limit_info: z.looseObject({
+    status: RateLimitStatus,
+    resetsAt: z.number().optional(),
+    rateLimitType: z.string().optional(),
+    overageStatus: RateLimitStatus.optional(),
+  }),
 });
 
 const SystemEvent = z.looseObject({ type: z.literal("system"), subtype: z.string().optional() });
@@ -28,7 +43,7 @@ const ResultEvent = z.looseObject({
   num_turns: z.number().optional(),
 });
 
-const KnownEvent = z.union([AssistantEvent, SystemEvent, ResultEvent]);
+const KnownEvent = z.union([AssistantEvent, SystemEvent, ResultEvent, RateLimitEvent]);
 const GenericEvent = z.looseObject({ type: z.string() });
 
 /** Abschluss eines Laufs, aus dem `result`-Ereignis. */
@@ -44,11 +59,14 @@ export interface ParsedLine {
   readonly final: FinalResult | undefined;
   /** Die Zeile meldet ein erreichtes Nutzungslimit der CLI (FR-RUN-09). */
   readonly usageLimit: boolean;
+  /** Zeitpunkt, an dem das Nutzungslimit zurückgesetzt wird, soweit die Zeile ihn nennt. */
+  readonly usageLimitResetsAt?: Date;
   /** Die Zeile beginnt eine neue Runde (nur für CLIs, die das Rundenlimit nicht selbst durchsetzen). */
   readonly turnStarted?: boolean;
 }
 
-const USAGE_LIMIT_PATTERN = /usage limit reached|nutzungslimit|claude ai usage limit/i;
+const USAGE_LIMIT_PATTERN =
+  /usage limit reached|nutzungslimit|claude ai usage limit|you['’]ve hit your (?:usage )?limit|you['’]ve reached your .*limit/i;
 const MAX_TOOL_SUMMARY = 160;
 
 /** Erkennt die Meldung, dass das Nutzungslimit der CLI erreicht ist. */
@@ -116,6 +134,8 @@ export function parseStreamLine(line: string): ParsedLine {
         };
       case "result":
         return resultLine(event);
+      case "rate_limit_event":
+        return rateLimitLine(event);
     }
   }
 
@@ -126,11 +146,13 @@ export function parseStreamLine(line: string): ParsedLine {
 
 function assistantLine(event: z.infer<typeof AssistantEvent>): ParsedLine {
   const chunks: JobOutputChunk[] = [];
+  const texts: string[] = [];
   let usageLimit = false;
   for (const block of event.message.content ?? []) {
     const text = TextBlock.safeParse(block);
     if (text.success) {
       if (text.data.text.trim() !== "") {
+        texts.push(text.data.text);
         chunks.push(chunk("text", text.data.text));
       }
       continue;
@@ -141,12 +163,36 @@ function assistantLine(event: z.infer<typeof AssistantEvent>): ParsedLine {
       chunks.push(chunk("tool", summary === "" ? tool.data.name : `${tool.data.name} ${summary}`));
     }
   }
-  if (event.message.error !== undefined) {
-    const { chunk: errorOut, usageLimit: limit } = errorOutput(`Fehler der CLI: ${event.message.error}`);
+  const errors = [event.message.error, event.error].filter((error) => error !== undefined);
+  for (const error of errors) {
+    const { chunk: errorOut, usageLimit: limit } = errorOutput(`Fehler der CLI: ${error}`);
     chunks.push(errorOut);
-    usageLimit = limit;
+    usageLimit ||= limit;
+  }
+  // `error: "rate_limit"` allein kann auch eine kurzzeitige Drosselung sein: Erst der Text der Meldung macht es zum Limit.
+  if (errors.length > 0 && !usageLimit) {
+    usageLimit = texts.some((text) => isUsageLimitText(text));
   }
   return { chunks, final: undefined, usageLimit };
+}
+
+/** Das Ereignis `rate_limit_event`: nur eine abgewiesene Anfrage ohne Zusatznutzung ist ein Nutzungslimit. */
+function rateLimitLine(event: z.infer<typeof RateLimitEvent>): ParsedLine {
+  const info = event.rate_limit_info;
+  const covered = info.overageStatus === "allowed" || info.overageStatus === "allowed_warning";
+  if (info.status !== "rejected" || covered) {
+    return { chunks: [], final: undefined, usageLimit: false };
+  }
+  const resetsAt = info.resetsAt === undefined ? undefined : new Date(info.resetsAt * 1000);
+  const valid = resetsAt !== undefined && !Number.isNaN(resetsAt.getTime()) ? resetsAt : undefined;
+  const type = info.rateLimitType === undefined ? "" : ` (${info.rateLimitType})`;
+  const reset = valid === undefined ? "" : `, Rücksetzung ${valid.toISOString()}`;
+  return {
+    chunks: [chunk("error", `Nutzungslimit erreicht${type}${reset}`)],
+    final: undefined,
+    usageLimit: true,
+    ...(valid === undefined ? {} : { usageLimitResetsAt: valid }),
+  };
 }
 
 function resultLine(event: z.infer<typeof ResultEvent>): ParsedLine {

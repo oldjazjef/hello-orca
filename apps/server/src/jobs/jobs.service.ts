@@ -24,7 +24,7 @@ import {
   type LoginProvider,
   type RepositorySpec,
 } from "@orca/protocol";
-import { and, asc, desc, eq, gt, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
@@ -36,7 +36,7 @@ import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { requireProject } from "../common/project-lookup.js";
-import { toIso } from "../common/time.js";
+import { formatUtcClock, toIso } from "../common/time.js";
 import { teamPromptText } from "../teams/team-views.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import {
@@ -59,6 +59,7 @@ import {
   projects,
   projectTeams,
   runners,
+  usageLimits,
   users,
 } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -66,13 +67,19 @@ import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.j
 import { activityOf } from "./job-activity.js";
 import { giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
+import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
 import { JobScheduler } from "./job-scheduler.js";
+import { capabilityLabel, usageLimitReason } from "./scheduling.js";
 import { coordinatorAgentOf, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "../plans/coordinator.js";
 import { loadProjectStatus, projectStatusText } from "../plans/project-status.js";
 import { PlanProgressService, planMessageIds } from "../plans/plan-progress.service.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 const RUNNER_BOUND_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
+/** Meldung älterer Hosts, die ein Nutzungslimit nur im Fehlertext melden (ohne `usageLimit`). */
+const USAGE_LIMIT_ERROR = /^Nutzungslimit erreicht/i;
+/** Zuschlag auf den gemeldeten Zeitpunkt der Rücksetzung, damit der Job nicht auf die Sekunde genau startet. */
+const USAGE_LIMIT_GRACE_MS = 60_000;
 /**
  * Status, in denen das Zeitlimit greift (FR-JOB-09): der Job liegt beim Host und hat noch kein Ergebnis. Auch während
  * einer Frage an einen Menschen (`waiting_for_input`) läuft die Zeit weiter: Das Zeitlimit zählt ab der Zuweisung.
@@ -125,6 +132,17 @@ export interface NewJobSpec {
   readonly branch?: string | undefined;
   /** Fehleranalyse des Koordinators: der fehlgeschlagene Job, um den sich der Lauf kümmert. */
   readonly recoversJobId?: string | undefined;
+  /** Freigabe durch den Koordinator: der Job, dessen Change Set der Lauf beurteilt. */
+  readonly reviewsJobId?: string | undefined;
+}
+
+/** Ein Freigabe-Lauf des Koordinators für das Change Set eines Jobs (`startChangeSetReview`). */
+export interface NewChangeSetReview {
+  /** Der Job, dessen Change Set beurteilt wird. */
+  readonly jobId: string;
+  readonly facts: ReviewFacts;
+  /** Der Mensch, der im Hauptchat erwähnt wird (Ersteller des Jobs); `undefined` ohne Erwähnung. */
+  readonly mention?: { readonly id: string; readonly handle: string } | undefined;
 }
 
 /** Was sich bei einem neuen Versuch ändern darf (`createRetry`). */
@@ -276,6 +294,7 @@ export class JobsService {
         requestedByJobId: spec.requestedByJobId ?? null,
         requestDepth: spec.requestDepth ?? 0,
         recoversJobId: spec.recoversJobId ?? null,
+        reviewsJobId: spec.reviewsJobId ?? null,
       })
       .returning();
     if (job === undefined) {
@@ -596,6 +615,12 @@ export class JobsService {
     }
     if (job.coordinator) {
       // Die Fehleranalyse selbst ist fehlgeschlagen: kein weiterer Lauf, ein Mensch muss ran.
+      if (job.reviewsJobId !== null) {
+        const [reviewed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.reviewsJobId)).limit(1);
+        if (reviewed !== undefined) {
+          await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
+        }
+      }
       if (job.recoversJobId !== null) {
         const [failed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.recoversJobId)).limit(1);
         if (failed !== undefined) {
@@ -679,6 +704,67 @@ export class JobsService {
     await this.chat.announce(created.notes);
     await this.announce(job.projectId, created.recovery.id);
     await this.scheduler.schedule(job.projectId);
+  }
+
+  /**
+   * Freigabe über den Koordinator: Braucht ein fertiges Change Set eine Entscheidung, startet hier ein Koordinator-Lauf
+   * «Freigabe» (`reviewsJobId`). Er mergt per `merge_change_set`, wenn die Projekt-Einstellungen das decken, sonst fragt
+   * er im Hauptchat nach. Höchstens ein offener Lauf je Change Set. `false`, wenn kein Lauf gestartet wurde (kein
+   * Koordinator, schon einer offen); der Aufrufer meldet dann selbst im Chat.
+   */
+  async startChangeSetReview(input: NewChangeSetReview): Promise<boolean> {
+    const created = await this.db.transaction(async (tx) => {
+      const [job] = await tx.select().from(jobs).where(eq(jobs.id, input.jobId)).for("update");
+      if (job === undefined) {
+        return undefined;
+      }
+      const [open] = await tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(eq(jobs.reviewsJobId, job.id), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
+        .limit(1);
+      if (open !== undefined) {
+        return undefined;
+      }
+      const agent = await coordinatorAgentOf(tx, job.projectId);
+      if (agent === undefined) {
+        return undefined;
+      }
+      const [team] = await tx.select().from(projectTeams).where(eq(projectTeams.id, agent.teamId)).limit(1);
+      if (team === undefined) {
+        return undefined;
+      }
+      const root = await this.chat.insert(tx, {
+        projectId: job.projectId,
+        threadId: null,
+        kind: "agent",
+        authorAgentId: agent.id,
+        body: reviewRootText(input.facts),
+        mentions: input.mention === undefined ? [] : [{ kind: "user", id: input.mention.id, handle: input.mention.handle }],
+      });
+      const review = await this.insertJob(tx, {
+        projectId: job.projectId,
+        agent,
+        team,
+        instruction: reviewInstruction(input.facts),
+        repositoryAliases: job.repositoryAliases,
+        createdByUserId: job.createdByUserId,
+        threadRoot: root,
+        teamPrompt: reviewTeamPrompt(),
+        coordinator: true,
+        reviewsJobId: job.id,
+      });
+      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `Der Koordinator prüft die Freigabe: #${String(review.number)}` });
+      return { projectId: job.projectId, review, notes: [root, note] };
+    });
+    if (created === undefined) {
+      return false;
+    }
+    await this.chat.announce(created.notes);
+    await this.announce(created.projectId, created.review.id);
+    await this.announce(created.projectId, input.jobId);
+    await this.scheduler.schedule(created.projectId);
+    return true;
   }
 
   /**
@@ -1019,6 +1105,10 @@ export class JobsService {
       await this.waitForLogin(hostId, job, message.loginRequired.provider);
       return;
     }
+    if (message.usageLimit !== undefined || (message.status === "failed" && USAGE_LIMIT_ERROR.test(message.error ?? ""))) {
+      await this.requeueForUsageLimit(hostId, job, message.usageLimit?.resetsAt ?? null);
+      return;
+    }
     const error = message.status === "failed" ? (message.error ?? null) : null;
     const applied = await this.db.transaction(async (tx) => {
       const updated = await tx
@@ -1068,14 +1158,6 @@ export class JobsService {
       body: resultText(job.number, message.status, error ?? undefined, repositories),
       jobId: job.id,
     });
-    if (message.status === "failed" && /nutzungslimit/i.test(error ?? "")) {
-      await this.chat.post({
-        projectId: job.projectId,
-        threadId: null,
-        kind: "system",
-        body: `Die Capability „${job.capability}“ ist vorübergehend nicht verfügbar: Nutzungslimit erreicht.`,
-      });
-    }
     await this.announce(job.projectId, job.id);
     await this.startRecovery(job.id);
     await this.planProgress.jobFinished(job.id);
@@ -1093,12 +1175,31 @@ export class JobsService {
     const hostName = host?.name ?? "unbekannt";
     const label = LOGIN_PROVIDER_LABELS[provider];
     const reason = `Wartet auf Anmeldung: ${label} auf Host ${hostName}`;
-    const requeued = await this.db
-      .update(jobs)
-      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, error: null, queueReason: reason, waitingForLogin: { hostId, hostName, provider } })
-      .where(and(eq(jobs.id, job.id), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
-      .returning({ id: jobs.id });
-    if (requeued.length === 0) {
+    const requeued = await this.db.transaction(async (tx) => {
+      const updated = await tx
+        .update(jobs)
+        .set({
+          status: "queued",
+          runnerId: null,
+          startedAt: null,
+          assignedAt: null,
+          finishedAt: null,
+          error: null,
+          activity: null,
+          usageLimitUntil: null,
+          queueReason: reason,
+          waitingForLogin: { hostId, hostName, provider },
+        })
+        .where(and(eq(jobs.id, job.id), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
+        .returning({ id: jobs.id });
+      if (updated.length === 0) {
+        return false;
+      }
+      // Der neue Lauf zählt seine Ausgabe wieder ab 1; die alten Blöcke würden sie sonst als Wiederholung verwerfen.
+      await tx.delete(jobOutput).where(eq(jobOutput.jobId, job.id));
+      return true;
+    });
+    if (!requeued) {
       return;
     }
     // Der Host meldet den Status selbst (meist schon vor dem Ergebnis); sonst wird er hier als abgelaufen vermerkt.
@@ -1142,12 +1243,103 @@ export class JobsService {
     await this.scheduler.schedule(job.projectId);
   }
 
+  /**
+   * Die CLI eines Jobs hat ihr Nutzungslimit erreicht (FR-RUN-09): Der Job schlägt nicht fehl, sondern geht mit
+   * derselben Nummer zurück in die Queue und läuft nach der Rücksetzung automatisch weiter. Das Limit gilt für alle
+   * Jobs derselben Capability auf diesem Host (Tabelle `usage_limits`); der Scheduler startet sie dort nicht.
+   */
+  private async requeueForUsageLimit(hostId: string, job: JobRow, reportedResetsAt: string | null): Promise<void> {
+    const now = new Date();
+    const reported = reportedResetsAt === null ? undefined : new Date(reportedResetsAt);
+    const base = reported !== undefined && reported.getTime() > now.getTime() ? reported : new Date(now.getTime() + this.config.usageLimitFallbackMs);
+    const resetsAt = new Date(base.getTime() + USAGE_LIMIT_GRACE_MS);
+    const reason = usageLimitReason(job.capability, formatUtcClock(resetsAt, now));
+    const outcome = await this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ resetsAt: usageLimits.resetsAt })
+        .from(usageLimits)
+        .where(and(eq(usageLimits.hostId, hostId), eq(usageLimits.capability, job.capability), gt(usageLimits.resetsAt, now)))
+        .limit(1);
+      const [stored] = await tx
+        .insert(usageLimits)
+        .values({ hostId, capability: job.capability, resetsAt })
+        .onConflictDoUpdate({
+          target: [usageLimits.hostId, usageLimits.capability],
+          set: { resetsAt: sql`greatest(${usageLimits.resetsAt}, excluded.resets_at)` },
+        })
+        .returning({ resetsAt: usageLimits.resetsAt });
+      const until = stored?.resetsAt ?? resetsAt;
+      const updated = await tx
+        .update(jobs)
+        .set({
+          status: "queued",
+          runnerId: null,
+          startedAt: null,
+          assignedAt: null,
+          finishedAt: null,
+          error: null,
+          activity: null,
+          usageLimitUntil: until,
+          queueReason: reason,
+        })
+        .where(and(eq(jobs.id, job.id), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
+        .returning({ id: jobs.id });
+      if (updated.length === 0) {
+        return undefined;
+      }
+      // Der neue Lauf zählt seine Ausgabe wieder ab 1; die alten Blöcke würden sie sonst als Wiederholung verwerfen.
+      await tx.delete(jobOutput).where(eq(jobOutput.jobId, job.id));
+      return { until, first: existing === undefined };
+    });
+    if (outcome === undefined) {
+      return;
+    }
+    const label = capabilityLabel(job.capability);
+    await this.agents.closeOpenQuestions(job.id, "Das Nutzungsvolumen ist aufgebraucht; der Job läuft später von vorn.");
+    await this.chat.post({
+      projectId: job.projectId,
+      threadId: job.threadRootMessageId,
+      kind: "job_status",
+      body: `Nutzungsvolumen von ${label} aufgebraucht. Job #${String(job.number)} wartet und läuft automatisch weiter, sobald es wieder verfügbar ist.`,
+      jobId: job.id,
+    });
+    if (outcome.first) {
+      await this.chat.post({
+        projectId: job.projectId,
+        threadId: null,
+        kind: "system",
+        body: `${label} hat das Nutzungsvolumen aufgebraucht. Betroffene Jobs warten und laufen automatisch weiter, sobald es wieder verfügbar ist; die Uhrzeit steht an den Jobs.`,
+      });
+    }
+    await this.announce(job.projectId, job.id);
+    await this.scheduler.schedule(job.projectId);
+  }
+
   /** Projekte mit laufenden Runnern auf dem Host neu einplanen (z. B. nach einer neuen Anmeldung). */
   async scheduleHostProjects(hostId: string): Promise<void> {
     const projectRows = await this.db
       .selectDistinct({ projectId: runners.projectId })
       .from(runners)
       .where(and(eq(runners.hostId, hostId), eq(runners.state, "running")));
+    for (const row of projectRows) {
+      await this.scheduler.schedule(row.projectId);
+    }
+  }
+
+  /**
+   * Zeitwächter, zweiter Teil: Abgelaufene Nutzungslimits werden gelöscht; die Projekte der Runner auf diesen Hosts
+   * werden neu eingeplant, damit wartende Jobs wieder starten. `delete … returning` macht das mit mehreren Replikas
+   * idempotent: Jede Zeile wird nur von einer Replika abgeholt.
+   */
+  async releaseUsageLimits(now: Date = new Date()): Promise<void> {
+    const released = await this.db.delete(usageLimits).where(lte(usageLimits.resetsAt, now)).returning({ hostId: usageLimits.hostId });
+    if (released.length === 0) {
+      return;
+    }
+    const projectRows = await this.db
+      .selectDistinct({ projectId: runners.projectId })
+      .from(runners)
+      .where(and(inArray(runners.hostId, [...new Set(released.map((row) => row.hostId))]), eq(runners.state, "running")));
     for (const row of projectRows) {
       await this.scheduler.schedule(row.projectId);
     }
@@ -1199,7 +1391,7 @@ export class JobsService {
     }
     const released = await this.db
       .update(jobs)
-      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, queueReason: null })
+      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, queueReason: null, usageLimitUntil: null })
       .where(and(inArray(jobs.runnerId, [...runnerIds]), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
       .returning();
     const projectIds = new Set<string>();
@@ -1429,6 +1621,7 @@ export function toJob(row: {
     runnerOwnerName: row.runnerOwnerName,
     queueReason: job.queueReason,
     waitingForLogin: job.status === "queued" ? (job.waitingForLogin ?? null) : null,
+    usageLimitUntil: job.usageLimitUntil === null ? null : toIso(job.usageLimitUntil),
     error: job.error,
     threadRootMessageId: job.threadRootMessageId,
     branch: job.branch,
@@ -1441,6 +1634,7 @@ export function toJob(row: {
     changeSetStatus: row.changeSetStatus ?? null,
     dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
     plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
+    reviewsJobId: job.reviewsJobId,
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

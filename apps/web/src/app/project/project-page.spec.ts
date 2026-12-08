@@ -44,6 +44,7 @@ const job: Job = {
   runnerOwnerName: "Ada",
   queueReason: null,
   waitingForLogin: null,
+  usageLimitUntil: null,
   error: null,
   threadRootMessageId: ROOT_ID,
   branch: "orca/job-7",
@@ -56,6 +57,7 @@ const job: Job = {
   changeSetStatus: null,
   dependsOnJobIds: [],
   plannedByJobId: null,
+  reviewsJobId: null,
   createdAt: "2026-12-06T10:00:00.000Z",
   startedAt: "2026-12-06T10:01:00.000Z",
   finishedAt: null,
@@ -282,6 +284,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
         "Runner",
         "Merge",
         "Koordinator",
+        "Projekt löschen",
       ]);
       expect(element("orca-project-teams")).not.toBeNull();
       expect(element("orca-runner-section")).toBeNull();

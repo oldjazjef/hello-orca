@@ -168,6 +168,9 @@ export async function runCommand(context: CommandContext, options: { readonly se
     user: runnerUser,
     securityOpts: instance.runnerSecurityOpts,
     logger,
+    onRemoved: (runnerId) => {
+      agents.removeRunner(runnerId);
+    },
     onReport: (report) => {
       clientRef.current?.send({ type: "runnerStatus", ...report });
       writeState();

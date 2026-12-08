@@ -1,14 +1,15 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, type OnInit, signal, viewChild } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, type OnInit, output, signal, viewChild } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideHistory, lucideMaximize, lucideMinus, lucidePlus, lucideScan, lucideX } from "@ng-icons/lucide";
-import { boardImagePath } from "@orca/protocol";
+import { lucideHistory, lucideMaximize, lucideMessageSquare, lucideMinus, lucidePlus, lucideScan, lucideX } from "@ng-icons/lucide";
+import { boardImagePath, type ChatMessage } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { BoardActivity } from "./board-activity";
 import { BoardCanvas } from "./board-canvas";
 import { fitImage, fitViewport, type Point, zoomAt } from "./board-geometry";
 import { BoardStore } from "./board-store";
+import { BoardTask } from "./board-task";
 import { BoardToolbar } from "./board-toolbar";
 import { BoardUi, clampZoom } from "./board-ui";
 
@@ -19,8 +20,8 @@ import { BoardUi, clampZoom } from "./board-ui";
  */
 @Component({
   selector: "orca-board-view",
-  imports: [BoardCanvas, BoardToolbar, BoardActivity, NgIcon],
-  providers: [BoardStore, BoardUi, provideIcons({ lucideHistory, lucideMinus, lucidePlus, lucideScan, lucideMaximize, lucideX })],
+  imports: [BoardCanvas, BoardToolbar, BoardActivity, BoardTask, NgIcon],
+  providers: [BoardStore, BoardUi, provideIcons({ lucideHistory, lucideMessageSquare, lucideMinus, lucidePlus, lucideScan, lucideMaximize, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[class.compact]": "compact()", "data-testid": "board-view" },
   template: `
@@ -42,14 +43,24 @@ import { BoardUi, clampZoom } from "./board-ui";
           [class.on]="ui.sidebarOpen()"
           [attr.aria-pressed]="ui.sidebarOpen()"
           data-testid="board-activity-toggle"
+          aria-label="Kommentare & Verlauf"
+          title="Kommentare & Verlauf"
           (click)="ui.sidebarOpen.set(!ui.sidebarOpen())"
         >
           <ng-icon name="lucideHistory" aria-hidden="true" />
-          @if (!compact()) {
+          @if (!compact() && !chatOpen()) {
             Kommentare & Verlauf
           }
         </button>
+        @if (chatOpen() !== undefined) {
+          <button type="button" class="btn btn-sm" [class.on]="chatOpen()" [attr.aria-pressed]="chatOpen()" data-testid="board-chat-toggle" (click)="toggleChat.emit()">
+            <ng-icon name="lucideMessageSquare" aria-hidden="true" />
+            Chat
+          </button>
+        }
       </div>
+
+      <orca-board-task class="task" [workspaceId]="workspaceId()" [projectId]="projectId()" (started)="taskStarted.emit($event)" />
 
       <div class="corner bottom-left zoom" role="group" aria-label="Zoom">
         <button type="button" class="btn btn-sm btn-icon" aria-label="Verkleinern" (click)="zoomBy(1 / 1.25)"><ng-icon name="lucideMinus" aria-hidden="true" /></button>
@@ -134,9 +145,15 @@ import { BoardUi, clampZoom } from "./board-ui";
       text-align: center;
       pointer-events: none;
     }
-    .toast {
+    .task {
       position: absolute;
       inset-block-end: calc(var(--spacing) * 3);
+      inset-inline: calc(var(--spacing) * 3);
+      z-index: 5;
+    }
+    .toast {
+      position: absolute;
+      inset-block-end: calc(var(--spacing) * 16);
       inset-inline-start: 50%;
       z-index: 5;
       translate: -50% 0;
@@ -178,6 +195,11 @@ export class BoardView implements OnInit {
   readonly compact = input(false);
   /** Schliessen (nur im Seitenbereich). */
   readonly closeBoard = input<(() => void) | undefined>(undefined);
+  /** Chat neben dem Board offen; `undefined` = kein Knopf (z. B. im Seitenbereich neben dem Chat). */
+  readonly chatOpen = input<boolean | undefined>(undefined);
+  readonly toggleChat = output();
+  /** Ein Auftrag vom Board ist im Chat angekommen. */
+  readonly taskStarted = output<ChatMessage>();
 
   protected readonly canvas = viewChild.required(BoardCanvas);
   protected readonly uploading = signal(0);

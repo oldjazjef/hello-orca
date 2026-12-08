@@ -1,5 +1,5 @@
 {
-  "id": "8aec514d-4aae-4400-b733-33055aff8428",
+  "id": "e1fe4f9d-79c7-4838-84e9-63f40aab3ee7",
   "prevId": "198040cd-4773-443e-90ad-3118abb737b9",
   "version": "7",
   "dialect": "postgresql",
@@ -878,133 +878,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.host_login_flows": {
-      "name": "host_login_flows",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "host_id": {
-          "name": "host_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "login_provider",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "login_flow_state",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'starting'"
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "user_code": {
-          "name": "user_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "needs_code": {
-          "name": "needs_code",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "host_login_flows_host_id_idx": {
-          "name": "host_login_flows_host_id_idx",
-          "columns": [
-            {
-              "expression": "host_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "host_login_flows_host_id_hosts_id_fk": {
-          "name": "host_login_flows_host_id_hosts_id_fk",
-          "tableFrom": "host_login_flows",
-          "tableTo": "hosts",
-          "columnsFrom": [
-            "host_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "host_login_flows_user_id_users_id_fk": {
-          "name": "host_login_flows_user_id_users_id_fk",
-          "tableFrom": "host_login_flows",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.host_registration_tokens": {
       "name": "host_registration_tokens",
       "schema": "",
@@ -1177,12 +1050,6 @@
         "last_seen_at": {
           "name": "last_seen_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "agent_logins": {
-          "name": "agent_logins",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -1915,12 +1782,6 @@
         "queue_reason": {
           "name": "queue_reason",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "waiting_for_login": {
-          "name": "waiting_for_login",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -4278,7 +4139,8 @@
         "plan.approved",
         "plan.rejected",
         "plan.edited",
-        "coordinator.settings_changed"
+        "coordinator.settings_changed",
+        "project.deleted"
       ]
     },
     "public.change_set_status": {
@@ -4343,27 +4205,6 @@
         "succeeded",
         "failed",
         "cancelled"
-      ]
-    },
-    "public.login_flow_state": {
-      "name": "login_flow_state",
-      "schema": "public",
-      "values": [
-        "starting",
-        "waiting",
-        "verifying",
-        "succeeded",
-        "failed",
-        "cancelled"
-      ]
-    },
-    "public.login_provider": {
-      "name": "login_provider",
-      "schema": "public",
-      "values": [
-        "claude",
-        "codex",
-        "github"
       ]
     },
     "public.merge_method": {

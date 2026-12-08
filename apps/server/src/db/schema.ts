@@ -315,6 +315,25 @@ export const hostRegistrationTokens = pgTable(
 
 export type HostRegistrationToken = typeof hostRegistrationTokens.$inferSelect;
 
+/**
+ * Erreichtes Nutzungslimit einer CLI (Capability) auf einem Host: Bis `resetsAt` startet der Scheduler dort keine Jobs
+ * dieser Capability. Der Zeitwächter löscht abgelaufene Zeilen und plant die betroffenen Projekte neu ein.
+ */
+export const usageLimits = pgTable(
+  "usage_limits",
+  {
+    hostId: uuid("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    capability: text("capability").notNull(),
+    resetsAt: timestamptz("resets_at").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.hostId, table.capability] })],
+);
+
+export type UsageLimit = typeof usageLimits.$inferSelect;
+
 /** Ein Runner ist ein Docker-Container pro Projekt auf einem Host (FR-RUN-01/02). */
 export const runners = pgTable(
   "runners",
@@ -544,6 +563,8 @@ export const jobs = pgTable(
     queueReason: text("queue_reason"),
     /** Der Job wartet, weil die CLI auf diesem Host abgemeldet ist; gesetzt beim Zurückstellen, gelöscht bei der nächsten Zuweisung. */
     waitingForLogin: jsonb("waiting_for_login").$type<{ hostId: string; hostName: string; provider: LoginProvider }>(),
+    /** Der Job wartet auf Nutzungsvolumen bis zu diesem Zeitpunkt; `null`, wenn er nicht wegen eines Nutzungslimits wartet. */
+    usageLimitUntil: timestamptz("usage_limit_until"),
     /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor dem ersten Ausgabeblock. */
     activity: text("activity"),
     error: text("error"),
@@ -578,6 +599,11 @@ export const jobs = pgTable(
     requestDepth: integer("request_depth").notNull().default(0),
     /** Fehleranalyse des Koordinators: der fehlgeschlagene Job, um den sich dieser Koordinator-Lauf kümmert. */
     recoversJobId: uuid("recovers_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /**
+     * Freigabe durch den Koordinator: der Job, dessen Change Set dieser Koordinator-Lauf beurteilt (mergen oder einen
+     * Menschen fragen).
+     */
+    reviewsJobId: uuid("reviews_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
   },
   (table) => [
     uniqueIndex("jobs_project_number_attempt_unique").on(table.projectId, table.number, table.attempt),
@@ -585,6 +611,7 @@ export const jobs = pgTable(
     index("jobs_project_status_idx").on(table.projectId, table.status),
     index("jobs_runner_id_idx").on(table.runnerId),
     index("jobs_recovers_job_idx").on(table.recoversJobId),
+    index("jobs_reviews_job_idx").on(table.reviewsJobId),
   ],
 );
 

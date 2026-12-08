@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, type ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, ProjectTeamListResponse } from "@orca/protocol";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, BoardOpsResponse, ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, ProjectTeamListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type EnrolledHost, TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -10,6 +10,11 @@ process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
 const MIGRATION_FILE = new URL("../drizzle/0009_coordinator_plans.sql", import.meta.url);
 const MIGRATION_FILE_0010 = new URL("../drizzle/0010_coordinator_team_handles.sql", import.meta.url);
+/**
+ * Ein Fehlschlag, für den Orca keine Fehleranalyse startet (der Fehler nennt ein Kontolimit, das kein neuer Versuch
+ * behebt). Kein «Nutzungslimit erreicht» vom Host: Das wäre kein Fehlschlag, der Job würde auf neues Volumen warten.
+ */
+const ACCOUNT_LIMIT_ERROR = "Konto gesperrt: Nutzungslimit des Kontos überschritten";
 
 /** Eine Teilaufgabe für Pläne in den Tests. */
 function task(key: string, target: string, dependsOn: string[] = [], instruction = `Auftrag ${key}`) {
@@ -201,6 +206,33 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(assigned.permissions.mode).toBe("read_only");
       const job = (await jobsList()).find((row) => row.id === jobId);
       expect(job).toMatchObject({ agentHandle: "koordinator", createdByName: "Ada Admin" });
+    });
+
+    it("startet einen Auftrag vom Board aus: der Koordinator bekommt die Auswahl als Kontext, der Chat einen Hinweis", async () => {
+      const boardUrl = `/api/workspaces/${workspaceId}/projects/${projectId}/board/ops`;
+      const created = await server.request("POST", boardUrl, {
+        cookie: owner,
+        body: {
+          ops: [
+            { op: "create", element: { kind: "note", x: 0, y: 0, w: 200, h: 160, text: "Dunkles Menü\nmit Icons", color: "#fde68a" } },
+            { op: "create", element: { kind: "comment", x: 10, y: 10, text: "Auch fürs Handy?" } },
+          ],
+        },
+      });
+      expect(created.status).toBe(200);
+      const ids = BoardOpsResponse.parse(created.body).elements.map((element) => element.id);
+      const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { cookie: owner, body: { body: "Mach daraus einen Plan", boardElementIds: ids } });
+      expect(res.status).toBe(201);
+      const message = ChatMessage.parse(res.body);
+      expect(message.body).toBe("Mach daraus einen Plan\n\nKontext vom Board: 1 Notiz, 1 Kommentar");
+      const assigned = await assignedTo(String(message.jobId));
+      expect(assigned.prompt.instruction).toContain("Mach daraus einen Plan\n\nKontext vom Board (2 ausgewählte Elemente):");
+      expect(assigned.prompt.instruction).toContain(`- Notiz \`${String(ids[0])}\`: «Dunkles Menü mit Icons»`);
+      expect(assigned.prompt.instruction).toContain(`- Kommentar \`${String(ids[1])}\`: «Auch fürs Handy?»`);
+      expect(assigned.prompt.instruction).toContain("mcp__orca__board_view");
+
+      const unknown = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { cookie: owner, body: { body: "Los", boardElementIds: [randomUUID()] } });
+      expect(unknown.status).toBe(400);
     });
 
     it("gibt eine Nachricht im Hauptkanal ohne Erwähnung dem Koordinator, der auch ohne Plan antworten darf", async () => {
@@ -458,8 +490,20 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
     });
 
-    it("startet keine Fehleranalyse bei einem Nutzungslimit, bei Jobs ohne Wartende und lehnt retry_job von gewöhnlichen Agents ab", async () => {
-      const { sprite } = await failedPlan("Nutzungslimit erreicht");
+    it("startet keine Fehleranalyse bei einem Nutzungslimit (der Job wartet), bei Jobs ohne Wartende und lehnt retry_job von gewöhnlichen Agents ab", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      await runJob(sprite);
+      socket.send({ type: "jobResult", jobId: sprite, status: "failed", repositories: [], error: "Nutzungslimit erreicht", usageLimit: { resetsAt: null } });
+      // Ein Nutzungslimit ist kein Fehlschlag: Der Job geht zurück in die Queue und wartet auf neues Volumen.
+      await expect.poll(async () => (await jobOf(sprite)).usageLimitUntil, { timeout: 2000 }).not.toBeNull();
+      expect((await jobOf(sprite)).status).toBe("queued");
+      // Das Limit sperrt den Host für alle Claude-Jobs; für den Rest des Tests wird es aufgehoben und der wartende Job
+      // weggeräumt, damit er den einzigen Platz nicht belegt.
+      await server.sql`UPDATE jobs SET status = 'cancelled' WHERE id = ${sprite}`;
+      await server.sql`DELETE FROM usage_limits`;
       const lone = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
       const loneId = String(lone.jobId);
       await runJob(loneId);
@@ -472,7 +516,7 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
     });
 
     it("«Erneut versuchen» durch einen Menschen hängt den wartenden Nachfolger auf den neuen Versuch um", async () => {
-      const { planId, sprite, code } = await failedPlan("Nutzungslimit erreicht");
+      const { planId, sprite, code } = await failedPlan(ACCOUNT_LIMIT_ERROR);
       await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
       const res = await server.request("POST", `${base()}/jobs/${sprite}/retry`, { body: {}, cookie: owner });
       expect(res.status).toBe(201);
@@ -496,7 +540,7 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       if (!outcome.ok || outcome.result.tool !== "request_job") {
         throw new Error("request_job abgelehnt");
       }
-      await finishJob(failedId, "failed", "Nutzungslimit erreicht");
+      await finishJob(failedId, "failed", ACCOUNT_LIMIT_ERROR);
       const fixMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer baue das Modul, diesmal richtig");
       const fixId = String(fixMessage.jobId);
       await runJob(fixId);

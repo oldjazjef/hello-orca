@@ -32,6 +32,10 @@ ENV NODE_ENV=production
 ARG ORCA_VERSION=dev
 ENV ORCA_VERSION=$ORCA_VERSION
 WORKDIR /app
+# Schrift für das Bild des Boards (board_view rendert Texte serverseitig mit resvg).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chown=node:node /out/ ./
 # Angular-Build, wird vom Server ausgeliefert (siehe WEB_DIST_DIR).
 COPY --from=build --chown=node:node /repo/apps/web/dist/web/browser/ ./web/
