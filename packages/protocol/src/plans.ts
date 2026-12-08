@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ChangeSetStatus } from "./change-sets.js";
 import { JobStatus } from "./host.js";
 import { PlanTaskInput, planGraphProblem } from "./plan-tools.js";
 import { HANDLE_PATTERN, IsoTimestamp } from "./workspaces.js";
@@ -25,6 +26,8 @@ export const PlanTaskView = z.object({
   jobId: z.uuid().nullable(),
   jobNumber: z.number().int().min(1).nullable(),
   jobStatus: JobStatus.nullable(),
+  /** Stand des Change Sets des Jobs (z. B. `conflict`); `null` ohne Change Set. */
+  changeSetStatus: ChangeSetStatus.nullable(),
   /** Grund, warum der Job in der Queue wartet (z. B. „Wartet auf #3“). */
   queueReason: z.string().nullable(),
 });

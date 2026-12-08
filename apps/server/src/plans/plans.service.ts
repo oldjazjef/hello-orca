@@ -21,6 +21,7 @@ import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import {
   type ChatMessageRow,
+  changeSets,
   chatMessages,
   type JobRow,
   jobs,
@@ -479,9 +480,10 @@ export class PlansService {
   private async view(plan: PlanRow, membership: WorkspaceMembership | undefined): Promise<Plan> {
     const coordinator = await this.coordinatorJobOf(this.db, plan);
     const taskRows = await this.db
-      .select({ task: planTasks, job: jobs })
+      .select({ task: planTasks, job: jobs, changeSetStatus: changeSets.status })
       .from(planTasks)
       .leftJoin(jobs, eq(jobs.id, planTasks.jobId))
+      .leftJoin(changeSets, eq(changeSets.jobId, jobs.id))
       .where(eq(planTasks.planId, plan.id))
       .orderBy(asc(planTasks.position));
     const tasks: PlanTaskView[] = [];
@@ -498,6 +500,7 @@ export class PlansService {
         jobId: row.job?.id ?? null,
         jobNumber: row.job?.number ?? null,
         jobStatus: row.job?.status ?? null,
+        changeSetStatus: row.changeSetStatus,
         queueReason: row.job?.queueReason ?? null,
       });
     }

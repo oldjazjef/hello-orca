@@ -9,7 +9,7 @@ import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { canRetargetJob, canRetryJob, JOB_STATUS_LABELS, jobDuration, jobProgressText, jobStatusVariant, jobTitle } from "./job-labels";
+import { canRetargetJob, canRetryJob, jobDuration, jobProgressText, jobStatusDisplay, jobTitle } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 
 /**
@@ -291,7 +291,7 @@ export class ThreadPanel {
   }
 
   protected variant(job: Job): PillVariant {
-    return jobStatusVariant(job.status);
+    return jobStatusDisplay(job).variant;
   }
 
   protected progress(job: Job): string | undefined {
@@ -303,7 +303,7 @@ export class ThreadPanel {
   }
 
   protected statusLabel(job: Job): string {
-    return JOB_STATUS_LABELS[job.status];
+    return jobStatusDisplay(job).label;
   }
 
   protected repositoryAliases(job: Job): string {

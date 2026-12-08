@@ -27,6 +27,7 @@ import {
   autoMergeGivenUp,
   changeSetMembers,
   changeSetStatusLabel,
+  conflictReason,
   inMergeOrder,
   isReadyForApproval,
   mergeableByOrca,
@@ -181,7 +182,7 @@ export class ChangeSetsService {
     const noticed = previous.autoMergeNotice;
     switch (decision.kind) {
       case "blocked":
-        await this.noticeAutoMerge(context, previous, decision.reason);
+        await this.noticeAutoMerge(context, previous, decision.reason, status === "conflict");
         return decision;
       case "wait":
         if (decision.until === "github" && autoMergeGivenUp(previous.createdAt, new Date())) {
@@ -208,7 +209,7 @@ export class ChangeSetsService {
    * Meldet im Hauptchat, warum Orca ein Change Set nicht automatisch mergt. Der Grund wird am Change Set gespeichert und
    * nur gemeldet, wenn er sich ändert (atomar, damit zwei Replikas nicht doppelt melden).
    */
-  private async noticeAutoMerge(context: ChangeSetContext, changeSet: ChangeSetRow, reason: string): Promise<void> {
+  private async noticeAutoMerge(context: ChangeSetContext, changeSet: Pick<ChangeSetRow, "id">, reason: string, conflict = false): Promise<void> {
     const updated = await this.db
       .update(changeSets)
       .set({ autoMergeNotice: reason })
@@ -217,11 +218,17 @@ export class ChangeSetsService {
     if (updated.length === 0) {
       return;
     }
+    // Konflikt: einmal selbst einen Agenten lösen lassen; dessen Change Set ersetzt dieses und wird wieder automatisch gemergt.
+    const resolver = conflict ? await this.jobs.autoResolveConflicts(context.project.id, context.job.id) : undefined;
+    const next =
+      resolver === undefined
+        ? ""
+        : ` Orca lässt den Konflikt von @${resolver.agentHandle} lösen (Job #${String(resolver.number)}) und mergt danach automatisch.`;
     await this.chat.post({
       projectId: context.project.id,
       threadId: null,
       kind: "system",
-      body: `Change Set #${String(context.job.number)} wird nicht automatisch gemergt: ${reason}.`,
+      body: `Change Set #${String(context.job.number)} wird nicht automatisch gemergt: ${reason}.${next}`,
       jobId: context.job.id,
     });
   }
@@ -321,6 +328,10 @@ export class ChangeSetsService {
       body: finalMergeText(number, message),
       jobId: context.job.id,
     });
+    if (status === "conflict" && context.project.autoMerge) {
+      const alias = message.repositories.find((report) => report.prState === "conflict")?.alias ?? message.repositories[0]?.alias ?? "ein Repository";
+      await this.noticeAutoMerge(context, changeSet, conflictReason(alias), true);
+    }
     await this.jobs.announce(context.project.id, context.job.id);
   }
 
