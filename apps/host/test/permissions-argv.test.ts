@@ -19,6 +19,9 @@ const ORCA_TOOLS = [
   "mcp__orca__list_files",
   "mcp__orca__read_file",
   "mcp__orca__write_file",
+  "mcp__orca__board_read",
+  "mcp__orca__board_view",
+  "mcp__orca__board_edit",
   "mcp__browser",
 ];
 

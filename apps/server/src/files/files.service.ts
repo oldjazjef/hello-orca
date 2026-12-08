@@ -167,6 +167,33 @@ export class FilesService {
     return row === undefined ? undefined : this.toDto(row);
   }
 
+  /** Eine Datei des Projekts über ihren Pfad; `undefined`, wenn es sie nicht gibt (z. B. für Bilder des Boards). */
+  async findByPath(projectId: string, path: string): Promise<ProjectFile | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(projectFiles)
+      .where(and(eq(projectFiles.projectId, projectId), eq(projectFiles.path, path)))
+      .limit(1);
+    return row === undefined ? undefined : this.toDto(row);
+  }
+
+  /** Der Inhalt einer Datei des Projekts im Speicher (nur für kleine Dateien wie Bilder des Boards). */
+  async readBytes(projectId: string, fileId: string): Promise<Buffer | undefined> {
+    const [row] = await this.db
+      .select({ storageKey: projectFiles.storageKey })
+      .from(projectFiles)
+      .where(and(eq(projectFiles.id, fileId), eq(projectFiles.projectId, projectId)))
+      .limit(1);
+    if (row === undefined) {
+      return undefined;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of this.storage.read(projectId, row.storageKey)) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+    }
+    return Buffer.concat(chunks);
+  }
+
   private async listResponse(projectId: string, prefix: string): Promise<ProjectFileListResponse> {
     const rows = await this.db
       .select()

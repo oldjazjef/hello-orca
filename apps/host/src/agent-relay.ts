@@ -9,6 +9,8 @@ import {
   type AgentSocketResponse,
   AgentSocketRequest,
   type AgentToolCall,
+  type BoardToolCall,
+  BoardToolName,
   type FileToolCall,
   FileToolName,
   parseWireMessage,
@@ -52,8 +54,11 @@ interface PendingRequest {
 
 /** Führt die Werkzeuge der Ablage aus (`FileBridge`); Tests setzen eine Fälschung ein. */
 export interface FileToolHandler {
-  handle(jobId: string, stagingDir: string, call: FileToolCall): Promise<AgentSocketOutcome>;
+  handle(jobId: string, stagingDir: string, call: HostToolCall): Promise<AgentSocketOutcome>;
 }
+
+/** Werkzeuge, die der Host selbst per HTTP ausführt: Ablage und Board. */
+export type HostToolCall = FileToolCall | BoardToolCall;
 
 export interface AgentRelayOptions {
   /** Host-Ordner, in dem je Runner ein Unterordner mit den Job-Ordnern liegt (`<Konfiguration>/run`). */
@@ -63,10 +68,10 @@ export interface AgentRelayOptions {
   readonly files?: FileToolHandler;
 }
 
-const FILE_TOOLS: ReadonlySet<string> = new Set(FileToolName.options);
+const HOST_TOOLS: ReadonlySet<string> = new Set([...FileToolName.options, ...BoardToolName.options]);
 
-function isFileToolCall(call: AgentToolCall | FileToolCall): call is FileToolCall {
-  return FILE_TOOLS.has(call.tool);
+function isHostToolCall(call: AgentToolCall | HostToolCall): call is HostToolCall {
+  return HOST_TOOLS.has(call.tool);
 }
 
 /**
@@ -246,8 +251,8 @@ export class AgentRelay implements AgentChannel {
       return;
     }
     const call = request.call;
-    if (isFileToolCall(call)) {
-      // Werkzeuge der Ablage führt der Host selbst aus (HTTP); sie gehen nicht über den WebSocket.
+    if (isHostToolCall(call)) {
+      // Werkzeuge der Ablage und des Boards führt der Host selbst aus (HTTP); sie gehen nicht über den WebSocket.
       void this.runFileTool(job, connection, request.requestId, call);
       return;
     }
@@ -262,7 +267,7 @@ export class AgentRelay implements AgentChannel {
     this.send?.(message);
   }
 
-  private async runFileTool(job: JobSocket, connection: Socket, requestId: string, call: FileToolCall): Promise<void> {
+  private async runFileTool(job: JobSocket, connection: Socket, requestId: string, call: HostToolCall): Promise<void> {
     const outcome: AgentSocketOutcome =
       this.options.files === undefined
         ? { ok: false, error: "Die Ablage ist auf diesem Host nicht verfügbar." }

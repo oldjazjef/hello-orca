@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH } from "./chat.js";
+import { BoardEditResult, BoardReadResult, BoardToolCall, BoardViewResult } from "./board-tools.js";
 import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
 import { ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
@@ -137,10 +138,10 @@ export type AgentOutcome = z.infer<typeof AgentOutcome>;
  * Ein Aufruf über den Job-Socket: die Werkzeuge des Servers (`AgentToolCall`) und die der Ablage (`FileToolCall`), die der
  * Host selbst per HTTP ausführt.
  */
-export const AgentSocketCall = z.discriminatedUnion("tool", [...AgentToolCall.options, ...FileToolCall.options]);
+export const AgentSocketCall = z.discriminatedUnion("tool", [...AgentToolCall.options, ...FileToolCall.options, ...BoardToolCall.options]);
 export type AgentSocketCall = z.infer<typeof AgentSocketCall>;
 
-export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult]);
+export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult, BoardReadResult, BoardViewResult, BoardEditResult]);
 export type AgentSocketResult = z.infer<typeof AgentSocketResult>;
 
 /** Antwort über den Job-Socket; eine `AgentOutcome` des Servers ist immer auch eine gültige `AgentSocketOutcome`. */
