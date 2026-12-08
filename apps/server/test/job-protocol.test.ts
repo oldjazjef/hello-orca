@@ -68,6 +68,7 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       hostName: null,
       runnerOwnerName: null,
       queueReason: null,
+      usageLimitUntil: null,
       error: null,
       threadRootMessageId: "2f6a1c2e-7d1b-4c1e-9a55-0f1c2d3e4f51",
       branch: "orca/job-3",

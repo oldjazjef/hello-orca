@@ -44,6 +44,8 @@ export const Job = z.object({
   runnerOwnerName: z.string().nullable(),
   /** Grund, warum ein Job in der Queue bleibt (FR-JOB-04). */
   queueReason: z.string().nullable(),
+  /** Wartet auf Nutzungsvolumen bis …; `null`, wenn der Job nicht wegen eines Nutzungslimits wartet. */
+  usageLimitUntil: IsoTimestamp.nullable(),
   /** Fehlermeldung bei `failed`. */
   error: z.string().nullable(),
   threadRootMessageId: z.uuid(),

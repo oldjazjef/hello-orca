@@ -41,6 +41,7 @@ function jobWith(overrides: Partial<Job>): Job {
     hostName: null,
     runnerOwnerName: null,
     queueReason: null,
+    usageLimitUntil: null,
     error: null,
     threadRootMessageId: ROOT_ID,
     retryOfJobId: null,
@@ -94,6 +95,12 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
   function query(selector: string): HTMLElement | null {
     return hostElement(fixture).querySelector<HTMLElement>(selector);
   }
+
+  it("zeigt bei wartendem Nutzungsvolumen Status und Zeitpunkt des Weiterlaufens", () => {
+    show(jobWith({ status: "queued", queueReason: "Wartet auf Nutzungsvolumen (Claude) bis ca. 15:04 UTC", usageLimitUntil: new Date(Date.now() + 60_000).toISOString() }));
+    expect(query("[data-testid=job-status]")?.textContent).toContain("Wartet auf Nutzungsvolumen");
+    expect(query("[data-testid=usage-limit]")?.textContent).toContain("Weiter");
+  });
 
   it("zeigt wartende Jobs mit dem Grund aus der Queue (FR-JOB-04)", () => {
     show(jobWith({ status: "queued", queueReason: "Kein Claude-Runner verfügbar" }));

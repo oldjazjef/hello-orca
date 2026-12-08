@@ -105,6 +105,7 @@ describe("Job und Branch", () => {
       hostName: null,
       runnerOwnerName: null,
       queueReason: "Kein Runner mit Capability claude verfügbar.",
+      usageLimitUntil: null,
       error: null,
       threadRootMessageId: id,
       branch: "orca/job-1",

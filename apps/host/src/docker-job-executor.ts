@@ -76,11 +76,14 @@ interface Outcome {
   readonly status: HostJobFinalStatus;
   readonly error: string | undefined;
   readonly summary: string | undefined;
+  /** Die CLI hat ihr Nutzungslimit erreicht; der Server stellt den Job dann wieder in die Queue. */
+  readonly usageLimit?: { readonly resetsAt: string | null };
 }
 
 /** Ergebnis des Laufs der CLI (Claude oder Codex) im Container. */
 interface CliRun extends CliRunFacts {
   readonly usageLimit: boolean;
+  readonly usageLimitResetsAt: Date | undefined;
 }
 
 export interface DockerJobExecutorOptions {
@@ -202,6 +205,7 @@ export class DockerJobExecutor implements JobExecutor {
       repositories: ctx.repositories,
       ...(outcome.error === undefined ? {} : { error: clip(outcome.error, MAX_ERROR) }),
       ...(outcome.summary === undefined ? {} : { summary: clip(outcome.summary, MAX_SUMMARY) }),
+      ...(outcome.usageLimit === undefined ? {} : { usageLimit: outcome.usageLimit }),
     });
   }
 
@@ -228,7 +232,13 @@ export class DockerJobExecutor implements JobExecutor {
       return stopped;
     }
     if (cli.usageLimit) {
-      return failed("Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Bitte später erneut versuchen.");
+      // Weiterhin `failed`, damit ältere Server den Job wie bisher behandeln; neue Server stellen ihn wieder in die Queue.
+      return {
+        status: "failed",
+        error: "Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Der Job läuft weiter, sobald wieder Volumen verfügbar ist.",
+        summary: undefined,
+        usageLimit: { resetsAt: cli.usageLimitResetsAt?.toISOString() ?? null },
+      };
     }
     if (cli.exitCode !== 0 || cli.final?.isError === true) {
       return failed(adapter.failure(cli, ctx.job.limits.maxTurns));
@@ -320,7 +330,12 @@ export class DockerJobExecutor implements JobExecutor {
     const splitter = new LineSplitter();
     const stderrSplitter = new LineSplitter();
     const stderr: string[] = [];
-    const seen: { final: FinalResult | undefined; usageLimit: boolean; turns: number } = { final: undefined, usageLimit: false, turns: 0 };
+    const seen: { final: FinalResult | undefined; usageLimit: boolean; usageLimitResetsAt: Date | undefined; turns: number } = {
+      final: undefined,
+      usageLimit: false,
+      usageLimitResetsAt: undefined,
+      turns: 0,
+    };
 
     const handleLine = (line: string): void => {
       const parsed = parser.parseLine(line);
@@ -331,6 +346,7 @@ export class DockerJobExecutor implements JobExecutor {
         seen.final = parsed.final;
       }
       seen.usageLimit ||= parsed.usageLimit;
+      seen.usageLimitResetsAt = parsed.usageLimitResetsAt ?? seen.usageLimitResetsAt;
       if (parsed.turnStarted === true) {
         seen.turns += 1;
         // Die CLI setzt das Rundenlimit nicht selbst durch (Codex): Orca bricht ab, sobald es überschritten wird.
@@ -344,9 +360,10 @@ export class DockerJobExecutor implements JobExecutor {
         return;
       }
       stderr.push(line);
-      const { chunk, usageLimit } = adapter.classifyStderr(line);
+      const { chunk, usageLimit, usageLimitResetsAt } = adapter.classifyStderr(line);
       batcher.add(chunk.kind, chunk.text);
       seen.usageLimit ||= usageLimit;
+      seen.usageLimitResetsAt = usageLimitResetsAt ?? seen.usageLimitResetsAt;
     };
 
     const options: ExecOptions = {
@@ -384,7 +401,7 @@ export class DockerJobExecutor implements JobExecutor {
     for (const line of stderrSplitter.flush()) {
       handleStderr(line);
     }
-    return { exitCode: result.exitCode, final: seen.final, usageLimit: seen.usageLimit, stderrTail: stderr.slice(-STDERR_TAIL_LINES).join("\n") };
+    return { exitCode: result.exitCode, final: seen.final, usageLimit: seen.usageLimit, usageLimitResetsAt: seen.usageLimitResetsAt, stderrTail: stderr.slice(-STDERR_TAIL_LINES).join("\n") };
   }
 
   /** SIGTERM an den Prozess im Container, nach `killGraceMs` SIGKILL; der Client-Prozess wird dabei ebenfalls beendet. */

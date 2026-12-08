@@ -16,6 +16,41 @@ export function isCodexUsageLimitText(text: string): boolean {
   return CODEX_USAGE_LIMIT_PATTERN.test(text) || isUsageLimitText(text);
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const RESET_TIME_PATTERN = /try again at (?:([a-z]{3})[a-z]* (\d{1,2})(?:st|nd|rd|th)?, (\d{4}) )?(\d{1,2}):(\d{2})\s*(AM|PM)/i;
+/** Toleranz, bis zu der eine Uhrzeit von heute noch als heute gilt (Uhrenabweichung zwischen Container und Host). */
+const SAME_DAY_TOLERANCE_MS = 5 * 60_000;
+const DAY_MS = 24 * 3_600_000;
+
+/**
+ * Liest den Zeitpunkt aus der Meldung zum Nutzungslimit von Codex («… try again at 3:04 PM.» bzw. «… at Dec 9th, 2026
+ * 3:04 PM.»). Codex nennt die Ortszeit des Containers; Orca startet Codex mit `TZ=UTC`, die Zeit gilt also als UTC. Ohne
+ * Datum ist heute gemeint, bzw. morgen, wenn die Uhrzeit schon deutlich vorbei ist. Ohne Zeitangabe («try again later»)
+ * ist das Ergebnis `undefined`.
+ */
+export function parseCodexResetTime(text: string, now: Date): Date | undefined {
+  const match = RESET_TIME_PATTERN.exec(text);
+  if (match === null) {
+    return undefined;
+  }
+  const [, monthName, day, year, hourText, minuteText, meridiem] = match;
+  const hour12 = Number(hourText);
+  const minute = Number(minuteText);
+  if (hour12 < 1 || hour12 > 12 || minute > 59) {
+    return undefined;
+  }
+  const hour = (hour12 % 12) + (meridiem?.toUpperCase() === "PM" ? 12 : 0);
+  if (monthName === undefined || day === undefined || year === undefined) {
+    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute);
+    return new Date(today < now.getTime() - SAME_DAY_TOLERANCE_MS ? today + DAY_MS : today);
+  }
+  const month = MONTHS.indexOf(monthName.toLowerCase());
+  if (month < 0) {
+    return undefined;
+  }
+  return new Date(Date.UTC(Number(year), month, Number(day), hour, minute));
+}
+
 const CodexItem = z.looseObject({
   type: z.string(),
   text: z.string().optional(),
@@ -43,15 +78,23 @@ function text(kind: JobOutputChunk["kind"], value: string): JobOutputChunk {
 }
 
 /** Fehler- oder Statuseintrag für eine Codex-Meldung; ein Nutzungslimit wird immer als Fehler mit Schlüsselwort gemeldet (FR-RUN-09). */
-function messageOutput(kind: "status" | "error", value: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean } {
+function messageOutput(
+  kind: "status" | "error",
+  value: string,
+): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean; readonly usageLimitResetsAt?: Date } {
   if (isCodexUsageLimitText(value)) {
-    return { chunk: { kind: "error", text: `Nutzungslimit erreicht: ${value}` }, usageLimit: true };
+    const resetsAt = parseCodexResetTime(value, new Date());
+    return {
+      chunk: { kind: "error", text: `Nutzungslimit erreicht: ${value}` },
+      usageLimit: true,
+      ...(resetsAt === undefined ? {} : { usageLimitResetsAt: resetsAt }),
+    };
   }
   return { chunk: text(kind, value), usageLimit: false };
 }
 
 /** Eine Zeile der Standardfehlerausgabe von Codex: Verbindungsprotokoll ist Status, ein Nutzungslimit ist ein Fehler. */
-export function codexStderrOutput(line: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean } {
+export function codexStderrOutput(line: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean; readonly usageLimitResetsAt?: Date } {
   return messageOutput("status", line);
 }
 
@@ -71,8 +114,8 @@ export function createCodexParser(): CodexLineParser {
       return { chunks: body.trim() === "" ? [] : [text("text", body)], final: undefined, usageLimit: false };
     }
     if (kind === "item.completed" && entry.type === "error") {
-      const { chunk, usageLimit } = messageOutput("status", entry.message ?? "Unbekannte Meldung von Codex");
-      return { chunks: [chunk], final: undefined, usageLimit };
+      const { chunk, usageLimit, usageLimitResetsAt } = messageOutput("status", entry.message ?? "Unbekannte Meldung von Codex");
+      return { chunks: [chunk], final: undefined, usageLimit, ...(usageLimitResetsAt === undefined ? {} : { usageLimitResetsAt }) };
     }
     if (kind === "item.started") {
       switch (entry.type) {
@@ -113,13 +156,18 @@ export function createCodexParser(): CodexLineParser {
       }
       case "turn.failed": {
         const message = event.error?.message ?? "Unbekannter Fehler";
-        const { chunk, usageLimit } = messageOutput("error", message);
-        return { chunks: [chunk], final: { isError: true, subtype: "turn.failed", text: message, numTurns: undefined }, usageLimit };
+        const { chunk, usageLimit, usageLimitResetsAt } = messageOutput("error", message);
+        return {
+          chunks: [chunk],
+          final: { isError: true, subtype: "turn.failed", text: message, numTurns: undefined },
+          usageLimit,
+          ...(usageLimitResetsAt === undefined ? {} : { usageLimitResetsAt }),
+        };
       }
       case "error": {
         const message = event.message ?? "Unbekannter Fehler";
-        const { chunk, usageLimit } = message.startsWith("Reconnecting...") ? messageOutput("status", message) : messageOutput("error", message);
-        return { chunks: [chunk], final: undefined, usageLimit };
+        const { chunk, usageLimit, usageLimitResetsAt } = message.startsWith("Reconnecting...") ? messageOutput("status", message) : messageOutput("error", message);
+        return { chunks: [chunk], final: undefined, usageLimit, ...(usageLimitResetsAt === undefined ? {} : { usageLimitResetsAt }) };
       }
     }
   }
@@ -134,8 +182,11 @@ export function createCodexParser(): CodexLineParser {
       try {
         json = JSON.parse(trimmed);
       } catch {
-        const { chunk, usageLimit } = isCodexUsageLimitText(trimmed) ? messageOutput("error", trimmed) : { chunk: text("text", trimmed), usageLimit: false };
-        return { chunks: [chunk], final: undefined, usageLimit };
+        if (isCodexUsageLimitText(trimmed)) {
+          const { chunk, usageLimit, usageLimitResetsAt } = messageOutput("error", trimmed);
+          return { chunks: [chunk], final: undefined, usageLimit, ...(usageLimitResetsAt === undefined ? {} : { usageLimitResetsAt }) };
+        }
+        return { chunks: [text("text", trimmed)], final: undefined, usageLimit: false };
       }
       const parsed = parseEvent(json);
       if (parsed !== undefined) {

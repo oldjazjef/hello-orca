@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createCodexParser, isCodexUsageLimitText } from "../src/codex-stream.js";
+import { createCodexParser, isCodexUsageLimitText, parseCodexResetTime } from "../src/codex-stream.js";
 
 function lines(...entries: string[]) {
   const parser = createCodexParser();
@@ -85,5 +85,40 @@ describe("Codex: Auswertung von codex exec --json", () => {
     expect(empty?.chunks).toEqual([]);
     expect(text?.chunks).toEqual([{ kind: "text", text: "Nur Text" }]);
     expect(limit?.usageLimit).toBe(true);
+  });
+});
+
+describe("Codex: Zeitpunkt der Rücksetzung des Nutzungslimits", () => {
+  const now = new Date("2026-12-08T14:00:00Z");
+
+  it("liest eine Uhrzeit ohne Datum als heute (UTC)", () => {
+    expect(parseCodexResetTime("You’ve hit your usage limit. Try again at 3:04 PM.", now)).toEqual(new Date("2026-12-08T15:04:00Z"));
+    expect(parseCodexResetTime("limit, or try again at 12:30 AM.", new Date("2026-12-08T00:10:00Z"))).toEqual(new Date("2026-12-08T00:30:00Z"));
+  });
+
+  it("nimmt den nächsten Tag an, wenn die Uhrzeit längst vorbei ist", () => {
+    expect(parseCodexResetTime("Try again at 9:00 AM.", now)).toEqual(new Date("2026-12-09T09:00:00Z"));
+    expect(parseCodexResetTime("Try again at 1:58 PM.", now)).toEqual(new Date("2026-12-08T13:58:00Z"));
+  });
+
+  it("liest Datum mit Ordnungszahl-Endung", () => {
+    expect(parseCodexResetTime("You’ve hit your usage limit. Try again at Dec 9th, 2026 3:04 PM.", now)).toEqual(new Date("2026-12-09T15:04:00Z"));
+    expect(parseCodexResetTime("Try again at Jan 1st, 2027 12:00 AM.", now)).toEqual(new Date("2027-01-01T00:00:00Z"));
+    expect(parseCodexResetTime("Try again at Feb 22nd, 2027 11:59 PM.", now)).toEqual(new Date("2027-02-22T23:59:00Z"));
+    expect(parseCodexResetTime("Try again at Mar 3rd, 2027 1:05 PM.", now)).toEqual(new Date("2027-03-03T13:05:00Z"));
+  });
+
+  it("liefert ohne Zeitangabe nichts", () => {
+    expect(parseCodexResetTime("You’ve hit your usage limit. Try again later.", now)).toBeUndefined();
+  });
+
+  it("setzt den Zeitpunkt in der Zeile für turn.failed", () => {
+    const parser = createCodexParser();
+    const line = parser.parseLine('{"type":"turn.failed","error":{"message":"You’ve hit your usage limit. Try again at Dec 9th, 2099 3:04 PM."}}');
+    expect(line.usageLimit).toBe(true);
+    expect(line.usageLimitResetsAt).toEqual(new Date("2099-12-09T15:04:00Z"));
+    const later = parser.parseLine('{"type":"error","message":"You’ve hit your usage limit. Try again later."}');
+    expect(later.usageLimit).toBe(true);
+    expect(later.usageLimitResetsAt).toBeUndefined();
   });
 });

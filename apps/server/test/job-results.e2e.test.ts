@@ -2,11 +2,12 @@ import { type ChatMessage, Job, JobDetail, JobOutputPage, JobOutputQuery, PROJEC
 import { WebSocket } from "ws";
 import { z } from "zod";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { connectHost, enrollHost, TestHostSocket, type EnrolledHost } from "./host-client.js";
+import { connectHost, enrollHost, helloFor, TestHostSocket, type EnrolledHost } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { agentBody, createProject, createTemplate, idOf, instantiate, listMessages, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
+process.env["ORCA_JOB_WATCHDOG_INTERVAL_MS"] = "100";
 
 const RepositoryRow = z.object({
   alias: z.string(),
@@ -262,23 +263,58 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       expect(z.array(RepositoryRow).parse(await server.sql`SELECT alias, pushed, commit_count, pull_request_url, compare_url, error FROM job_repositories WHERE job_id = ${jobId}`)).toEqual([]);
     });
 
-    it("schreibt Fehler je Repository und Nutzungslimit als Systemnachricht im Hauptkanal (FR-RUN-09)", async () => {
-      const { jobId, threadId } = await assignedJob();
+    it("stellt den Job bei einem Nutzungslimit zurück in die Queue und lässt weitere Jobs der Capability warten (FR-RUN-09)", async () => {
+      const { jobId, threadId, number } = await assignedJob();
+      const resetsAt = new Date(Date.now() + 2 * 3_600_000);
       socket.send({
         type: "jobResult",
         jobId,
         status: "failed",
-        error: "Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Bitte später erneut versuchen.",
+        error: "Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht.",
+        usageLimit: { resetsAt: resetsAt.toISOString() },
         repositories: [{ alias: "hello", branch: "orca/job-1", pushed: false, commitCount: 1, error: "Push fehlgeschlagen" }],
       });
 
-      await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("failed");
+      await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("queued");
+      const detail = await jobDetail(jobId);
+      expect(detail).toMatchObject({ number, error: null, runnerId: null, activity: null, startedAt: null, finishedAt: null });
+      expect(detail.queueReason).toMatch(/^Wartet auf Nutzungsvolumen \(Claude\) bis ca\. .* UTC$/);
+      // Zeitpunkt der Rücksetzung plus eine Minute Nachfrist.
+      expect(new Date(detail.usageLimitUntil ?? "").getTime()).toBe(resetsAt.getTime() + 60_000);
+
       const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(thread.messages.filter((message) => message.kind === "job_status").at(-1)?.body).toContain("- hello: Fehler: Push fehlgeschlagen");
+      expect(thread.messages.filter((message) => message.kind === "job_status").some((message) => message.body.startsWith(`Nutzungsvolumen von Claude aufgebraucht. Job #${String(number)} wartet`))).toBe(true);
+      expect(thread.messages.some((message) => message.body.includes("- hello:"))).toBe(false);
+      expect(await server.sql`SELECT 1 FROM job_repositories WHERE job_id = ${jobId}`).toHaveLength(0);
+
+      // Ein zweiter Job derselben Capability startet nicht und löst keine zweite Systemnachricht aus.
+      const second = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer noch ein Job");
+      const secondId = String(second.jobId);
+      await expect.poll(async () => (await jobDetail(secondId)).queueReason, { timeout: 2000 }).toMatch(/^Wartet auf Nutzungsvolumen \(Claude\)/);
+      expect((await jobDetail(secondId)).status).toBe("queued");
+      expect((await jobDetail(secondId)).usageLimitUntil).toBe(detail.usageLimitUntil);
+      expect(socket.messages.filter((message) => message.type === "assignJob")).toHaveLength(1);
 
       const main = await listMessages(server, owner, workspaceId, projectId);
-      const notice = main.messages.find((message) => message.kind === "system" && message.body.includes("vorübergehend nicht verfügbar"));
-      expect(notice?.body).toBe("Die Capability „claude“ ist vorübergehend nicht verfügbar: Nutzungslimit erreicht.");
+      const notices = main.messages.filter((message) => message.kind === "system" && message.body.includes("hat das Nutzungsvolumen aufgebraucht"));
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.body).toMatch(/^Claude hat das Nutzungsvolumen aufgebraucht\. Betroffene Jobs warten bis ca\. .* UTC und laufen dann automatisch weiter\.$/);
+
+      // Läuft das Limit ab, gibt der Zeitwächter die Jobs wieder frei: Beide laufen mit derselben Nummer erneut an.
+      await server.sql`UPDATE usage_limits SET resets_at = now() - interval '1 second'`;
+      await expect.poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber), { timeout: 5000 }).toEqual([number, number, number + 1]);
+      expect(await jobDetail(jobId)).toMatchObject({ status: "assigned", usageLimitUntil: null, queueReason: null });
+      expect(await server.sql`SELECT 1 FROM usage_limits`).toHaveLength(0);
+    });
+
+    it("behandelt die Meldung älterer Hosts (nur Fehlertext, ohne usageLimit) ebenso", async () => {
+      const { jobId } = await assignedJob();
+      socket.send({ type: "jobResult", jobId, status: "failed", error: "Nutzungslimit erreicht: Bitte später erneut versuchen.", repositories: [] });
+      await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("queued");
+      // Ohne Zeitangabe gilt die Wartezeit aus der Konfiguration (30 Minuten) plus Nachfrist.
+      const until = new Date((await jobDetail(jobId)).usageLimitUntil ?? "").getTime();
+      expect(until - Date.now()).toBeGreaterThan(30 * 60_000);
+      expect(until - Date.now()).toBeLessThanOrEqual(31 * 60_000 + 1000);
     });
   });
 
@@ -317,5 +353,46 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       expect(again.status).toBe(201);
       expect(idOf(again.body)).not.toBe(jobId);
     });
+  });
+});
+
+describe.skipIf(databaseUrl === undefined)("Nutzungslimit je Capability (FR-RUN-09, mit Postgres)", () => {
+  let server: TestServer;
+  let socket: TestHostSocket | undefined;
+
+  beforeAll(async () => {
+    server = await startServer();
+  });
+
+  afterAll(async () => {
+    socket?.close();
+    await server.close();
+  });
+
+  it("hält nur Jobs der erschöpften Capability an; Jobs der anderen Capability laufen weiter", async () => {
+    await server.truncate();
+    const { cookie: owner, workspaceId } = await setupAdmin(server);
+    const projectId = await createProject(server, owner, workspaceId);
+    const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer"), agentBody("coder", "codex")] }));
+    await instantiate(server, owner, workspaceId, projectId, template.id);
+    const host = await enrollHost(server, owner, workspaceId, "Laptop");
+    const connected = await TestHostSocket.connect(server.baseUrl);
+    socket = connected;
+    connected.send(helloFor(host, { capabilities: [{ name: "claude", version: "2.0.0" }, { name: "codex", version: "0.174.0" }] }));
+    await connected.waitFor("welcome");
+    await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, connected);
+    const detailOf = async (jobId: string): Promise<JobDetail> => JobDetail.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}`, { cookie: owner })).body);
+
+    const first = await postMessage(server, owner, workspaceId, projectId, "@coder baue es");
+    const assigned = await connected.waitFor("assignJob", 3000);
+    expect(assigned.jobId).toBe(String(first.jobId));
+    connected.send({ type: "jobResult", jobId: assigned.jobId, status: "failed", error: "Nutzungslimit erreicht: Bitte später erneut versuchen.", usageLimit: { resetsAt: null }, repositories: [] });
+    await expect.poll(async () => (await detailOf(assigned.jobId)).queueReason, { timeout: 2000 }).toMatch(/^Wartet auf Nutzungsvolumen \(Codex\)/);
+
+    const codex = await postMessage(server, owner, workspaceId, projectId, "@coder noch einer");
+    const claude = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe");
+    await expect.poll(async () => (await detailOf(String(claude.jobId))).status, { timeout: 3000 }).toBe("assigned");
+    await expect.poll(async () => (await detailOf(String(codex.jobId))).queueReason, { timeout: 3000 }).toMatch(/^Wartet auf Nutzungsvolumen \(Codex\)/);
+    expect((await detailOf(String(codex.jobId))).status).toBe("queued");
   });
 });

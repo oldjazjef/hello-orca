@@ -168,6 +168,6 @@ describe("Adapter-Auswahl nach Capability", () => {
     expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000" });
     const codex = CODEX_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
     expect(codex.argv[0]).toBe("codex");
-    expect(codex.env).toEqual({});
+    expect(codex.env).toEqual({ TZ: "UTC" });
   });
 });
