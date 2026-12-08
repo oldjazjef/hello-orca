@@ -62,6 +62,7 @@ export class ProjectTeamsService {
               repositoryAliases: agent.repositoryAliases,
               permissionMode: agent.permissionMode,
               allowedCommands: agent.allowedCommands,
+              model: agent.model,
               position,
             })),
           );
@@ -113,6 +114,7 @@ export class ProjectTeamsService {
             repositoryAliases: agent.repositoryAliases,
             permissionMode: agent.permissions.mode,
             allowedCommands: agent.permissions.allowedCommands,
+            model: agent.model,
             position,
           };
           if (agent.id === undefined) {

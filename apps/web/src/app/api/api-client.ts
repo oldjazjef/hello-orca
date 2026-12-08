@@ -1,6 +1,11 @@
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import {
+  type BoardOp,
+  type DeleteProjectRequestInput,
+  BoardChangesResponse,
+  BoardOpsResponse,
+  BoardResponse,
   AcceptInvitationResponse,
   ChangeSet,
   CoordinatorSettings,
@@ -182,6 +187,13 @@ export class ApiClient {
       .pipe(map((body) => ProjectDetail.parse(body)));
   }
 
+  /** Löscht das Projekt endgültig (nur Owner und Admins); `confirmName` muss dem Projektnamen entsprechen. */
+  deleteProject(workspaceId: string, projectId: string, request: DeleteProjectRequestInput): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}`, { body: request })
+      .pipe(map((body) => OkResponse.parse(body)));
+  }
+
   addRepository(workspaceId: string, projectId: string, request: AddRepositoryRequestInput): Observable<Repository> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/repositories`, request)
@@ -229,6 +241,26 @@ export class ApiClient {
     return this.http
       .delete<unknown>(`${this.filesPath(workspaceId, projectId)}/${fileId}`, { body: {} })
       .pipe(map((body) => OkResponse.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Board des Projekts
+
+  private boardPath(workspaceId: string, projectId: string): string {
+    return `/api/workspaces/${workspaceId}/projects/${projectId}/board`;
+  }
+
+  getBoard(workspaceId: string, projectId: string): Observable<BoardResponse> {
+    return this.http.get<unknown>(this.boardPath(workspaceId, projectId)).pipe(map((body) => BoardResponse.parse(body)));
+  }
+
+  boardChanges(workspaceId: string, projectId: string, since: number): Observable<BoardChangesResponse> {
+    return this.http
+      .get<unknown>(`${this.boardPath(workspaceId, projectId)}/changes`, { params: { since } })
+      .pipe(map((body) => BoardChangesResponse.parse(body)));
+  }
+
+  applyBoardOps(workspaceId: string, projectId: string, ops: readonly BoardOp[]): Observable<BoardOpsResponse> {
+    return this.http.post<unknown>(`${this.boardPath(workspaceId, projectId)}/ops`, { ops }).pipe(map((body) => BoardOpsResponse.parse(body)));
   }
 
   /** FR-HOST-01: erzeugt einen einmaligen Join-Befehl; er wird nur in dieser Antwort ausgegeben. */

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
+import { modelSuggestionsFor } from "@orca/protocol";
 import { type AbstractControl, type FormArray, ReactiveFormsModule } from "@angular/forms";
 import { visibleError } from "../auth/zod-validator";
 import { FormField } from "../ui/form-field";
@@ -35,6 +36,19 @@ import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup,
               <input [id]="'agent-' + index + '-repos'" formControlName="repositoryAliases" autocomplete="off" />
             </orca-form-field>
           </div>
+          <orca-form-field
+            label="Modell (optional)"
+            [inputId]="'agent-' + index + '-model'"
+            hint="Leer lassen für den Standard der CLI. Vorschläge passen zur Capability; jeder Modellname der CLI geht, z. B. sonnet oder claude-sonnet-5-5."
+            [error]="error(agent.controls.model)"
+          >
+            <input [id]="'agent-' + index + '-model'" formControlName="model" autocomplete="off" placeholder="Standard der CLI" [attr.list]="'agent-' + index + '-models'" />
+            <datalist [id]="'agent-' + index + '-models'">
+              @for (model of suggestions(agent.controls.capability.value); track model) {
+                <option [value]="model"></option>
+              }
+            </datalist>
+          </orca-form-field>
           <orca-form-field label="Rolle bzw. Prompt-Ergänzung" [inputId]="'agent-' + index + '-role'" [error]="error(agent.controls.rolePrompt)">
             <textarea [id]="'agent-' + index + '-role'" formControlName="rolePrompt" rows="3"></textarea>
           </orca-form-field>
@@ -105,6 +119,11 @@ export class AgentsEditor {
 
   protected error(control: AbstractControl): string | null {
     return visibleError(control);
+  }
+
+  /** Modellvorschläge zur eingetragenen Capability (z. B. Aliase von Claude oder die Modelle der Codex CLI). */
+  protected suggestions(capability: string): readonly string[] {
+    return modelSuggestionsFor(capability.trim());
   }
 
   protected help(mode: string): string {

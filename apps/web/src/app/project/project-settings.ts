@@ -4,17 +4,18 @@ import type { Repository } from "@orca/protocol";
 import { RunnerSection } from "../host/runner-section";
 import { ProjectTeamsSection } from "../teams/project-teams-section";
 import { CoordinatorSettingsSection } from "./coordinator-settings-section";
+import { DeleteProjectSection } from "./delete-project-section";
 import { MergeSettingsSection } from "./merge-settings-section";
 import { type SettingsSection, visibleSections } from "./project-location";
 import { RepositoriesSection } from "./repositories-section";
 
 /**
  * Einstellungen eines Projekts: links die Unternavigation, rechts genau ein Abschnitt. Der Abschnitt steht in der
- * URL (`?tab=settings&section=…`). Merge und Koordinator sehen nur Owner und Admins.
+ * URL (`?tab=settings&section=…`). Merge, Koordinator und Löschen sehen nur Owner und Admins.
  */
 @Component({
   selector: "orca-project-settings",
-  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection],
+  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, DeleteProjectSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="snav" aria-label="Einstellungen">
@@ -49,6 +50,9 @@ import { RepositoriesSection } from "./repositories-section";
         }
         @case ("coordinator") {
           <orca-coordinator-settings [workspaceId]="workspaceId()" [projectId]="projectId()" />
+        }
+        @case ("delete") {
+          <orca-delete-project [workspaceId]="workspaceId()" [projectId]="projectId()" [projectName]="projectName()" />
         }
       }
     </div>
@@ -126,6 +130,7 @@ import { RepositoriesSection } from "./repositories-section";
 export class ProjectSettings {
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
+  readonly projectName = input("");
   readonly repositories = input<readonly Repository[]>([]);
   readonly section = input.required<SettingsSection>();
   readonly canAdmin = input(true);

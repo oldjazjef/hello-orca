@@ -140,7 +140,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
 
   /** Zustellung eines Pub/Sub-Ereignisses an die lokal abonnierten Sockets (Daten frisch aus der Datenbank). */
   private async deliver(event: PubSubEvent): Promise<void> {
-    if (event.type === "hostAssignJob" || event.type === "hostCancelJob" || event.type === "hostAgentResponse" || event.type === "hostMergeChangeSet" || event.type === "hostRefreshChangeSet") {
+    if (event.type === "hostAssignJob" || event.type === "hostCancelJob" || event.type === "hostAgentResponse" || event.type === "hostMergeChangeSet" || event.type === "hostRefreshChangeSet" || event.type === "hostStopRunner") {
       return;
     }
     const targets = [...this.subscriptions].filter(([, projectIds]) => projectIds.has(event.projectId)).map(([ws]) => ws);
@@ -155,6 +155,10 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
     for (const ws of targets) {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(text);
+      }
+      if (event.type === "projectDeleted") {
+        // Das Projekt gibt es nicht mehr: Abo beenden, damit nichts Verwaistes mehr zugestellt wird.
+        this.subscriptions.get(ws)?.delete(event.projectId);
       }
     }
   }
@@ -177,6 +181,11 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         const runner = await this.runners.get(event.runnerId).catch(() => undefined);
         return runner === undefined ? undefined : { type: "runnerUpdated", projectId: event.projectId, runner };
       }
+      case "projectDeleted":
+        return { type: "projectDeleted", projectId: event.projectId };
+      case "boardChanged":
+        // Nur die Version: der Browser lädt die Änderungen über die REST-Schnittstelle nach.
+        return { type: "boardChanged", projectId: event.projectId, version: event.version };
       case "jobOutput":
         // Nur IDs: der Browser lädt die Blöcke ab seinem letzten `seq` über die REST-Schnittstelle nach.
         return { type: "jobOutput", projectId: event.projectId, jobId: event.jobId, seq: event.seq };

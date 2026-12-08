@@ -158,6 +158,16 @@ describe.skipIf(databaseUrl === undefined)("Browser-Stream /api/projects/stream 
     expect(received.message.body).toBe("über zwei Instanzen");
   });
 
+  it("meldet ein gelöschtes Projekt (auch über eine andere Instanz) und beendet das Abo", async () => {
+    const client = await stream({ cookie: owner }, replica);
+    client.send({ type: "subscribe", projectIds: [projectId] });
+    await client.waitFor("subscribed", (message) => message.projectIds.includes(projectId));
+    const [row] = await server.sql`SELECT name FROM projects WHERE id = ${projectId}`;
+    const res = await server.request("DELETE", `/api/workspaces/${workspaceId}/projects/${projectId}`, { body: { confirmName: String(row?.["name"]) }, cookie: owner });
+    expect(res.status).toBe(200);
+    expect(await client.waitFor("projectDeleted")).toEqual({ type: "projectDeleted", projectId });
+  });
+
   it("meldet unbekannte Projekte als verboten und nimmt neu angelegte Projekte an", async () => {
     const client = await stream();
     const unknown = "00000000-0000-4000-8000-000000000000";

@@ -32,6 +32,8 @@ export const Job = z.object({
   agentName: z.string(),
   teamId: z.uuid().nullable(),
   teamName: z.string(),
+  /** Modell, mit dem der Job läuft (zum Zeitpunkt der Erstellung); `null` = Standard der CLI. */
+  model: z.string().nullable(),
   instruction: z.string(),
   repositoryAliases: z.array(z.string()),
   createdById: z.uuid().nullable(),

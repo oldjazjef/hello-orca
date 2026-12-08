@@ -132,6 +132,14 @@ export const CreateProjectRequest = z.object({
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequest>;
 export type CreateProjectRequestInput = z.input<typeof CreateProjectRequest>;
 
+/**
+ * Body von `DELETE /api/workspaces/:id/projects/:projectId`: Zur Sicherheit muss der Projektname genau so mitgeschickt
+ * werden, wie er heisst (Leerzeichen am Rand zählen nicht). Nur Owner und Admins.
+ */
+export const DeleteProjectRequest = z.object({ confirmName: z.string().trim().min(1, { error: "Bitte den Projektnamen eintippen." }).max(200) });
+export type DeleteProjectRequest = z.infer<typeof DeleteProjectRequest>;
+export type DeleteProjectRequestInput = z.input<typeof DeleteProjectRequest>;
+
 export const Project = z.object({
   id: z.uuid(),
   workspaceId: z.uuid(),
@@ -243,6 +251,7 @@ export const AuditAction = z.enum([
   "plan.rejected",
   "plan.edited",
   "coordinator.settings_changed",
+  "project.deleted",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

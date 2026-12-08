@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, OnInit, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, effect, inject, input, OnInit, output, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import type { ProjectDetail } from "@orca/protocol";
 import { map } from "rxjs";
+import { BoardView } from "../board/board-view";
 import { ChatStore } from "../chat/chat-store";
 import { ProjectChat } from "../chat/project-chat";
 import { ThreadPanel } from "../chat/thread-panel";
@@ -18,7 +19,7 @@ import { ProjectSettings } from "./project-settings";
  */
 @Component({
   selector: "orca-project-body",
-  imports: [ProjectChat, JobsView, ProjectFilesSection, ProjectSettings, ThreadPanel],
+  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ProjectSettings, ThreadPanel],
   providers: [ChatStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -33,6 +34,12 @@ import { ProjectSettings } from "./project-settings";
         </section>
       }
 
+      @if (location().tab === "board") {
+        <section id="panel-board" class="panel" role="tabpanel" aria-labelledby="tab-board">
+          <orca-board-view [workspaceId]="workspaceId()" [projectId]="project().id" />
+        </section>
+      }
+
       @if (location().tab === "files") {
         <section id="panel-files" class="panel scroll" role="tabpanel" aria-labelledby="tab-files">
           <orca-project-files [workspaceId]="workspaceId()" [projectId]="project().id" />
@@ -44,6 +51,7 @@ import { ProjectSettings } from "./project-settings";
           <orca-project-settings
             [workspaceId]="workspaceId()"
             [projectId]="project().id"
+            [projectName]="project().name"
             [repositories]="project().repositories"
             [section]="location().section"
             [canAdmin]="canAdmin()"
@@ -52,7 +60,13 @@ import { ProjectSettings } from "./project-settings";
       }
     </div>
 
-    @if (store.openThreadId() !== null && location().tab !== "settings") {
+    @if (boardSide() && location().tab === "chat") {
+      <div class="side board-side" data-testid="board-side">
+        <orca-board-view [workspaceId]="workspaceId()" [projectId]="project().id" [compact]="true" [closeBoard]="closeBoard" />
+      </div>
+    }
+
+    @if (store.openThreadId() !== null && location().tab !== "settings" && location().tab !== "board") {
       <div class="side" data-testid="job-side">
         <orca-thread-panel />
       </div>
@@ -89,6 +103,11 @@ import { ProjectSettings } from "./project-settings";
       border-inline-start: var(--border-width) solid var(--border);
       background: var(--card);
     }
+    .board-side {
+      display: flex;
+      inline-size: min(48vw, 56rem);
+      background: var(--board-bg);
+    }
     @media (max-width: 48rem) {
       .side {
         position: fixed;
@@ -112,6 +131,12 @@ export class ProjectBody implements OnInit {
   readonly project = input.required<ProjectDetail>();
   readonly location = input.required<ProjectLocation>();
   readonly canAdmin = input(true);
+  /** Board als Seitenbereich neben dem Chat. */
+  readonly boardSide = input(false);
+  readonly closeBoardSide = output();
+  protected readonly closeBoard = (): void => {
+    this.closeBoardSide.emit();
+  };
 
   private readonly jobParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("job"))), { initialValue: null });
   /** Die Job-ID, die zuletzt zwischen URL und Zustand abgeglichen wurde. */

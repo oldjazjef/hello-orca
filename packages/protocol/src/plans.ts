@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { OptionalAgentModel } from "./models.js";
 import { ChangeSetStatus } from "./change-sets.js";
 import { JobStatus } from "./host.js";
 import { PlanTaskInput, planGraphProblem } from "./plan-tools.js";
@@ -75,6 +76,10 @@ export const CoordinatorSettings = z.object({
   prompt: z.string().max(30_000),
   /** Handle des Koordinators, z. B. `koordinator`. */
   handle: z.string().regex(HANDLE_PATTERN),
+  /** Capability des Koordinators (bestimmt die CLI und damit die Modellvorschläge). */
+  capability: z.string(),
+  /** Modell des Koordinators; `null` = Standard der CLI. */
+  model: z.string().nullable(),
 });
 export type CoordinatorSettings = z.infer<typeof CoordinatorSettings>;
 
@@ -82,6 +87,8 @@ export const UpdateCoordinatorSettingsRequest = z.object({
   planApprovalRequired: z.boolean(),
   maxParallelJobs: z.number().int({ error: "Ganze Zahl erforderlich." }).min(1, { error: "Mindestens 1 Job." }).max(8, { error: "Höchstens 8 Jobs." }),
   prompt: z.string().trim().max(30_000, { error: "Höchstens 30000 Zeichen erlaubt." }),
+  /** Modell des Koordinators; leer oder fehlend = Standard der CLI. */
+  model: OptionalAgentModel,
 });
 export type UpdateCoordinatorSettingsRequest = z.infer<typeof UpdateCoordinatorSettingsRequest>;
 

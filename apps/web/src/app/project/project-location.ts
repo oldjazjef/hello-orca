@@ -1,7 +1,7 @@
 import type { TabItem } from "../ui/tab-bar";
 
 /** Die Reiter der Projektseite; `id` steht in der URL als `?tab=…`. */
-export type ProjectTab = "chat" | "jobs" | "files" | "settings";
+export type ProjectTab = "chat" | "jobs" | "board" | "files" | "settings";
 
 interface ProjectTabItem extends TabItem {
   readonly id: ProjectTab;
@@ -10,6 +10,7 @@ interface ProjectTabItem extends TabItem {
 export const PROJECT_TABS: readonly ProjectTabItem[] = [
   { id: "chat", label: "Chat" },
   { id: "jobs", label: "Jobs" },
+  { id: "board", label: "Board" },
   { id: "files", label: "Ablage" },
   { id: "settings", label: "Einstellungen" },
 ];
@@ -21,6 +22,7 @@ export const SETTINGS_SECTIONS = [
   { id: "runner", label: "Runner", adminOnly: false },
   { id: "merge", label: "Merge", adminOnly: true },
   { id: "coordinator", label: "Koordinator", adminOnly: true },
+  { id: "delete", label: "Projekt löschen", adminOnly: true },
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
@@ -54,6 +56,8 @@ export function resolveLocation(tab: string | null, section: string | null, canA
       return { tab: "jobs", section: DEFAULT_SECTION };
     case "files":
       return { tab: "files", section: DEFAULT_SECTION };
+    case "board":
+      return { tab: "board", section: DEFAULT_SECTION };
     case "teams":
     case "runner":
     case "repositories":

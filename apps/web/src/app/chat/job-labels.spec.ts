@@ -14,6 +14,7 @@ function job(overrides: Partial<Job>): Job {
     agentName: "Koordinator",
     teamId: null,
     teamName: "Koordination",
+    model: null,
     instruction: "Mach das Login schöner",
     repositoryAliases: [],
     createdById: null,

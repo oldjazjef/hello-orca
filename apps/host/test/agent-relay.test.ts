@@ -162,6 +162,10 @@ describe("AgentRelay", () => {
       for (const mount of mounts) {
         expect(existsSync(mount.hostPath)).toBe(true);
       }
+      relay.removeRunner(RUNNER);
+      for (const mount of mounts) {
+        expect(existsSync(mount.hostPath)).toBe(false);
+      }
     });
   });
 

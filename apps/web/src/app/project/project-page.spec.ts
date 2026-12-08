@@ -32,6 +32,7 @@ const job: Job = {
   agentName: "Coder",
   teamId: null,
   teamName: "Entwicklung",
+  model: null,
   instruction: "@coder Baue den Startbildschirm",
   repositoryAliases: ["game-client"],
   createdById: null,
@@ -194,7 +195,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(element("[data-testid=project-name]")?.textContent).toContain("# Spiel");
       expect(element("orca-project-header")?.textContent).toContain("Browser-Spiel");
       const labels = Array.from(element("[role=tablist]")?.querySelectorAll("[role=tab]") ?? []).map((item) => item.textContent.trim());
-      expect(labels).toEqual(["Chat", "Jobs", "Ablage", "Einstellungen"]);
+      expect(labels).toEqual(["Chat", "Jobs", "Board", "Ablage", "Einstellungen"]);
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
       expect(element("#panel-chat")?.hidden).toBe(false);
       expect(element("#panel-jobs")).toBeNull();
@@ -281,6 +282,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
         "Runner",
         "Merge",
         "Koordinator",
+        "Projekt löschen",
       ]);
       expect(element("orca-project-teams")).not.toBeNull();
       expect(element("orca-runner-section")).toBeNull();

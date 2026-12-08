@@ -26,7 +26,7 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
   });
 
   function settingsBody(): Record<string, unknown> {
-    return { handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "Plane klein." };
+    return { handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "Plane klein.", capability: "claude", model: null };
   }
 
   function flushLoad(role: "owner" | "admin" | "member"): void {
@@ -59,13 +59,20 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
       approval.checked = false;
       approval.dispatchEvent(new Event("change"));
     }
+    const model = element.querySelector<HTMLInputElement>("[data-testid=coordinator-model-input]");
+    expect(model?.value).toBe("");
+    expect(element.querySelector("#coordinator-models option[value=opus]")).not.toBeNull();
+    if (model !== null) {
+      model.value = " opus ";
+      model.dispatchEvent(new Event("input"));
+    }
     fixture.detectChanges();
     element.querySelector("[data-testid=coordinator-form]")?.dispatchEvent(new Event("submit"));
     fixture.detectChanges();
 
     const request = http.expectOne({ method: "PUT", url: COORDINATOR_URL });
-    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben." });
-    request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben." });
+    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben.", model: "opus" });
+    request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben.", capability: "claude", model: "opus" });
     fixture.detectChanges();
   });
 
