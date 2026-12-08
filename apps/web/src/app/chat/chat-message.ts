@@ -529,7 +529,7 @@ export class ChatMessageItem {
 
   /** Status-Pille nur, wenn der Lauf nicht erfolgreich war. */
   protected failedLabel(job: Job): string | undefined {
-    return job.status === "failed" || job.status === "cancelled" ? JOB_STATUS_LABELS[job.status] : undefined;
+    return job.status === "failed" || job.status === "cancelled" ? jobStatusDisplay(job).label : undefined;
   }
 
   protected timeOf(iso: string): string {
