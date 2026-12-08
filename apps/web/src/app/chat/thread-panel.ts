@@ -4,12 +4,12 @@ import { lucideX } from "@ng-icons/lucide";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { type ChangeSet, type Job, type JobRepository, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
 import { ChangeSetView } from "./change-set";
-import { ChatComposer } from "./chat-composer";
+import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { canRetargetJob, canRetryJob, jobDuration, jobProgressText, jobStatusDisplay, jobTitle } from "./job-labels";
+import { canRetargetJob, canRetryJob, jobDuration, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 
 /**
@@ -125,6 +125,7 @@ import { JobOutputView } from "./job-output-view";
           [startsJobs]="false"
           [compact]="true"
           [disabled]="store.posting()"
+          [uploader]="upload"
           (submitted)="send($event)"
         />
         @if (store.postError(); as message) {
@@ -270,7 +271,7 @@ export class ThreadPanel {
   );
   protected readonly heading = computed(() => {
     const job = this.job();
-    return job === undefined ? "Thread" : `#${String(job.number)} ${jobTitle(job)}`;
+    return job === undefined ? "Thread" : `${jobNumberLabel(job)} ${jobTitle(job)}`;
   });
 
   constructor() {
@@ -342,12 +343,19 @@ export class ThreadPanel {
     return jobId === null ? undefined : this.store.jobById().get(jobId);
   }
 
-  protected send(body: string): void {
+  protected readonly upload: ChatUploader = (name, content) => this.store.uploadChatFile(name, content);
+
+  protected send(submission: ComposerSubmission): void {
     const rootId = this.store.openThreadId();
     if (rootId !== null) {
-      this.store.post(body, rootId, () => {
-        this.composer().clear();
-      });
+      this.store.post(
+        submission.body,
+        rootId,
+        () => {
+          this.composer().clear();
+        },
+        submission.fileIds,
+      );
     }
   }
 }

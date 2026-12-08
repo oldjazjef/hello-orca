@@ -1,7 +1,7 @@
 import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, signal, viewChild } from "@angular/core";
 import type { ChatMessage, Job } from "@orca/protocol";
 import { ProjectStream } from "../realtime/project-stream";
-import { ChatComposer } from "./chat-composer";
+import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatMessageItem, jobThreadRootId } from "./chat-message";
 import { ChatStore } from "./chat-store";
 
@@ -89,6 +89,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
           [candidates]="store.candidates()"
           [disabled]="store.posting()"
           (focused)="store.refreshCandidates()"
+          [uploader]="upload"
           (submitted)="send($event)"
         />
         @if (store.postError(); as message) {
@@ -273,10 +274,17 @@ export class ProjectChat {
     this.unseen.set(false);
   }
 
-  protected send(body: string): void {
-    this.store.post(body, null, () => {
-      this.composer().clear();
-      this.following.set(true);
-    });
+  protected readonly upload: ChatUploader = (name, content) => this.store.uploadChatFile(name, content);
+
+  protected send(submission: ComposerSubmission): void {
+    this.store.post(
+      submission.body,
+      null,
+      () => {
+        this.composer().clear();
+        this.following.set(true);
+      },
+      submission.fileIds,
+    );
   }
 }

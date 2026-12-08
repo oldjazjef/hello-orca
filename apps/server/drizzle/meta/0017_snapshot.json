@@ -1,5 +1,5 @@
 {
-  "id": "02637930-a6b7-4bb9-b87c-53df9b3c938a",
+  "id": "3e80402a-dc11-42d7-96ea-cb830db592f2",
   "prevId": "26eab7d4-4ca2-48c6-b4cf-710c82b4f851",
   "version": "7",
   "dialect": "postgresql",
@@ -1516,12 +1516,6 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "team_prompt": {
           "name": "team_prompt",
           "type": "text",
@@ -1650,6 +1644,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
         "retry_of_job_id": {
           "name": "retry_of_job_id",
           "type": "uuid",
@@ -1682,11 +1683,17 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "recovers_job_id": {
+          "name": "recovers_job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
-        "jobs_project_number_unique": {
-          "name": "jobs_project_number_unique",
+        "jobs_project_number_attempt_unique": {
+          "name": "jobs_project_number_attempt_unique",
           "columns": [
             {
               "expression": "project_id",
@@ -1696,6 +1703,12 @@
             },
             {
               "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "attempt",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1747,6 +1760,21 @@
           "columns": [
             {
               "expression": "runner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "jobs_recovers_job_idx": {
+          "name": "jobs_recovers_job_idx",
+          "columns": [
+            {
+              "expression": "recovers_job_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1856,6 +1884,19 @@
           "tableTo": "jobs",
           "columnsFrom": [
             "requested_by_job_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "jobs_recovers_job_id_jobs_id_fk": {
+          "name": "jobs_recovers_job_id_jobs_id_fk",
+          "tableFrom": "jobs",
+          "tableTo": "jobs",
+          "columnsFrom": [
+            "recovers_job_id"
           ],
           "columnsTo": [
             "id"
@@ -2369,12 +2410,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "position": {
           "name": "position",
@@ -3302,12 +3337,6 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -3733,7 +3762,9 @@
         "ask_human",
         "read_messages",
         "request_job",
-        "propose_plan"
+        "propose_plan",
+        "retry_job",
+        "release_job"
       ]
     },
     "public.audit_action": {

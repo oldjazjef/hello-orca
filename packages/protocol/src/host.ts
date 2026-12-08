@@ -30,6 +30,8 @@ import { AgentPermissions } from "./permissions.js";
  *
  * Version 7 (Schritt 7c, Koordinator): `agentRequest` kennt die Werkzeuge `request_job` (FR-MCP-04) und `propose_plan`
  * (FR-KOOR-03). Hosts unter Version 7 kennen diese Werkzeuge nicht und werden mit `incompatible_version` abgewiesen.
+ * Später dazugekommen (kompatibel, kein Versionssprung): `retry_job` und `release_job` für die Fehlerbehandlung des Koordinators; ein
+ * älterer Host bietet es Claude nur nicht an.
  *
  * Version 8 (Modell pro Agent): `assignJob` trägt optional `model`; der Host startet die CLI damit. Ältere Hosts würden
  * das Feld still übergehen und mit dem Standardmodell arbeiten; deshalb werden sie abgewiesen.

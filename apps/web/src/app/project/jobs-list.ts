@@ -36,7 +36,7 @@ import { Pill } from "../ui/pill";
             @for (job of rows(); track job.id) {
               <tr [class.selected]="job.threadRootMessageId === store.openThreadId()" data-testid="job-row">
                 <td><orca-pill [variant]="variant(job)">{{ statusLabel(job) }}</orca-pill></td>
-                <td class="num">#{{ job.number }}</td>
+                <td class="num">#{{ job.number }}@if (job.attempt > 1) {<span class="attempt"> · V{{ job.attempt }}</span>}</td>
                 <td>
                   <button type="button" class="link" (click)="store.openThread(job.threadRootMessageId)" [attr.aria-label]="'Auftrag #' + job.number + ' öffnen'" data-testid="job-row-open">
                     {{ title(job) }}

@@ -46,12 +46,15 @@ const job: Job = {
   error: null,
   threadRootMessageId: ROOT_ID,
   branch: "orca/job-7",
+  attempt: 1,
   retryOfJobId: null,
   requestedByJobId: null,
   coordinator: false,
   activity: null,
   latestReply: null,
   changeSetStatus: null,
+  dependsOnJobIds: [],
+  plannedByJobId: null,
   createdAt: "2026-12-06T10:00:00.000Z",
   startedAt: "2026-12-06T10:01:00.000Z",
   finishedAt: null,
@@ -69,6 +72,7 @@ const rootMessage = {
   jobId: JOB_ID,
   planId: null,
   attachments: [],
+  files: [],
   question: null,
   createdAt: "2026-12-06T10:00:00.000Z",
 };
@@ -355,18 +359,34 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(TestBed.inject(Router).url).not.toContain("job=");
     });
 
-    it("öffnet sich aus der Jobliste", async () => {
+    it("öffnet sich aus dem Ablauf-Graphen", async () => {
+      localStorage.removeItem("orca.jobs.view");
       await open("?tab=jobs", [job]);
-      expect(element("[data-testid=jobs-table]")?.textContent).toContain("Baue den Startbildschirm");
-      element("[data-testid=job-row-open]")?.click();
+      const node = element("[data-testid=graph-node]");
+      expect(node?.textContent).toContain("Baue den Startbildschirm");
+      expect(node?.getAttribute("data-tone")).toBe("active");
+      node?.click();
       await settle({ jobs: [job] });
       expect(element("[data-testid=thread-panel]")).not.toBeNull();
       expect(TestBed.inject(Router).url).toContain(`job=${JOB_ID}`);
     });
 
-    it("zeigt in der Jobliste einen leeren Zustand ohne Jobs", async () => {
+    it("öffnet sich aus der Jobliste", async () => {
+      await open("?tab=jobs", [job]);
+      element("[data-testid=jobs-view-list]")?.click();
+      await settle({ jobs: [job] });
+      expect(element("[data-testid=jobs-table]")?.textContent).toContain("Baue den Startbildschirm");
+      element("[data-testid=job-row-open]")?.click();
+      await settle({ jobs: [job] });
+      expect(element("[data-testid=thread-panel]")).not.toBeNull();
+      expect(TestBed.inject(Router).url).toContain(`job=${JOB_ID}`);
+      localStorage.removeItem("orca.jobs.view");
+    });
+
+    it("zeigt im Reiter Jobs einen leeren Zustand ohne Jobs", async () => {
+      localStorage.removeItem("orca.jobs.view");
       await open("?tab=jobs");
-      expect(element("[data-testid=jobs-empty]")).not.toBeNull();
+      expect(element("[data-testid=graph-empty]")).not.toBeNull();
     });
   });
 });

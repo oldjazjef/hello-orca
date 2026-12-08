@@ -85,13 +85,18 @@ describe.skipIf(databaseUrl === undefined)("Projekt-Chat (mit Postgres)", () => 
 
     const plain = await postMessage(server, owner, workspaceId, projectId, "Danke, sieht gut aus", root.id);
     expect(plain).toMatchObject({ threadId: root.id, jobId: null });
-    expect(await server.sql`SELECT count(*)::int AS n FROM jobs`).toEqual([{ n: 1 }]);
+    // Der Job wartet noch (kein Runner): Damit die Nachricht nicht ins Leere geht, antwortet der Koordinator im Thread.
+    expect(await server.sql`SELECT count(*)::int AS n FROM jobs WHERE coordinator`).toEqual([{ n: 1 }]);
+    const coordinatorThread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`);
+    const coordinatorRoot = coordinatorThread.messages.find((message) => message.body.startsWith("Der Koordinator schaut sich Job #"));
+    expect(coordinatorRoot).toMatchObject({ threadId: root.id, kind: "system" });
+    expect(coordinatorRoot?.jobId).not.toBeNull();
 
     // Eine Erwähnung im Thread ist ein Folgeauftrag: eigener Job auf dem Branch des ersten, Wurzel im Hauptkanal.
     const reply = await postMessage(server, owner, workspaceId, projectId, "Bitte auch @code-reviewer im Thread", root.id);
     expect(reply).toMatchObject({ threadId: root.id, jobId: null });
     const rows = await server.sql<{ number: number; branch: string; thread_root_message_id: string; instruction: string }[]>`
-      SELECT number, branch, thread_root_message_id, instruction FROM jobs ORDER BY number`;
+      SELECT number, branch, thread_root_message_id, instruction FROM jobs WHERE NOT coordinator ORDER BY number`;
     expect(rows).toHaveLength(2);
     const [first, followUp] = rows;
     expect(followUp?.branch).toBe(first?.branch);
