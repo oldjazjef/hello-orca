@@ -18,6 +18,12 @@ export function runnerCapacity(projectMaxParallelJobs: number | undefined, insta
   return Math.max(1, Math.min(projectMaxParallelJobs ?? instanceMax, instanceMax));
 }
 
+/**
+ * Plätze je Runner für Koordinator-Läufe, zusätzlich zu den parallelen Jobs des Projekts. Koordinator-Läufe ändern keine
+ * Dateien und sind kurz; eine Frage wie «Sind alle Jobs durch?» soll nicht warten, bis ein Arbeitsjob fertig ist.
+ */
+export const COORDINATOR_SLOTS_PER_RUNNER = 2;
+
 /** Eine Zuweisung, die nach dem Commit an den Host geht. */
 export interface Assignment {
   readonly jobId: string;
@@ -102,10 +108,10 @@ export class JobScheduler {
       .orderBy(asc(runners.createdAt), asc(runners.id))
       .for("update", { of: runners });
     const busy = await tx
-      .select({ runnerId: jobs.runnerId, active: count() })
+      .select({ runnerId: jobs.runnerId, coordinator: jobs.coordinator, active: count() })
       .from(jobs)
       .where(and(eq(jobs.projectId, projectId), inArray(jobs.status, ACTIVE_JOB_STATUSES)))
-      .groupBy(jobs.runnerId);
+      .groupBy(jobs.runnerId, jobs.coordinator);
 
     // Nur Hosts, die online sind (nicht pausiert, nicht offline) kommen in Frage.
     const available: SchedulingRunner[] = candidates
@@ -119,10 +125,12 @@ export class JobScheduler {
         policy: candidate.runner.policy,
         capabilities: candidate.hostCapabilities,
       }));
+    // Arbeitsjobs und Koordinator-Läufe zählen getrennt (s. COORDINATOR_SLOTS_PER_RUNNER).
     const load = new Map<string, number>();
+    const coordinatorLoad = new Map<string, number>();
     for (const row of busy) {
       if (row.runnerId !== null) {
-        load.set(row.runnerId, row.active);
+        (row.coordinator ? coordinatorLoad : load).set(row.runnerId, row.active);
       }
     }
     const [project] = await tx.select({ maxParallelJobs: projects.maxParallelJobs }).from(projects).where(eq(projects.id, projectId)).limit(1);
@@ -145,7 +153,9 @@ export class JobScheduler {
       }
       const capable = available.filter((runner) => hostHasCapability(runner, job.capability));
       const allowed = capable.filter((runner) => policyAllows(runner, job.createdByUserId));
-      const target = allowed.find((runner) => (load.get(runner.id) ?? 0) < capacity);
+      const slots = job.coordinator ? coordinatorLoad : load;
+      const limit = job.coordinator ? COORDINATOR_SLOTS_PER_RUNNER : capacity;
+      const target = allowed.find((runner) => (slots.get(runner.id) ?? 0) < limit);
       if (target === undefined) {
         const reason = reasonFor(job.capability, capable, allowed);
         if (job.queueReason !== reason) {
@@ -162,7 +172,7 @@ export class JobScheduler {
       if (updated.length === 0) {
         continue;
       }
-      load.set(target.id, (load.get(target.id) ?? 0) + 1);
+      slots.set(target.id, (slots.get(target.id) ?? 0) + 1);
       assignments.push({ jobId: job.id, hostId: target.hostId });
       notices.push({ job, body: `Job #${String(job.number)} dem Runner von ${target.ownerName} auf Host ${target.hostName} zugewiesen.` });
     }
