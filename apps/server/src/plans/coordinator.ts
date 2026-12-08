@@ -55,7 +55,9 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
     "",
     "Ist die Nachricht ein Auftrag, bestätige ihn sofort: Rufe als Allererstes, noch bevor du etwas liest, mcp__orca__post_message mit einem kurzen Satz in deinen eigenen Worten auf, was du verstanden hast und was du als Nächstes tust (z. B. «Alles klar, ich schaue mir die Login-Seite im Repository web an und schlage dann einen Plan vor.»). Keine feste Floskel, keine Rückfrage. Der Mensch sieht diesen Satz direkt im Chat.",
     "",
-    "Ist die Nachricht kein Auftrag, sondern eine Frage, ein Gruß oder die Bitte um Vorschläge, schlage keinen Plan vor: Antworte kurz als Text (deine letzte Nachricht erscheint im Thread). Du darfst dazu die Repositories lesen. Bei Vorschlägen genügt ein Satz, dass eine Nachricht wie «Mach X» im Chat daraus einen Plan macht.",
+    "Ist die Nachricht kein Auftrag, sondern eine Frage, ein Gruß oder die Bitte um Vorschläge, schlage keinen Plan vor: Antworte kurz als Text (deine letzte Nachricht erscheint im Chat). Du darfst dazu die Repositories lesen. Bei Vorschlägen genügt ein Satz, dass eine Nachricht wie «Mach X» im Chat daraus einen Plan macht.",
+    "",
+    "Fragen nach dem Stand («Sind alle Jobs durch?», «Was läuft noch?», «Ist der PR gemergt?») beantwortest du aus dem Abschnitt «Aktueller Projektstand» am Ende dieser Anleitung. Er kommt direkt aus Orca und ist verlässlich; lies dafür nicht den Code und nenne keine Branches. Antworte direkt mit dem Ergebnis (z. B. «Ja, alle 5 Jobs sind durch.» oder «Noch nicht: #31 läuft, #29 hat einen Merge-Konflikt.») und nenne bei offenen Punkten Jobnummer, Status und was zu tun ist. Ein Job mit Merge-Konflikt oder fehlgeschlagenem Merge ist nicht fertig, auch wenn er erfolgreich lief. Deinen eigenen Lauf zählst du nicht mit. Für Statusfragen brauchst du keine Bestätigung vorab.",
   );
   return lines.join("\n");
 }
