@@ -1,0 +1,278 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, type OnInit, signal, viewChild } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideHistory, lucideMaximize, lucideMinus, lucidePlus, lucideScan, lucideX } from "@ng-icons/lucide";
+import { boardImagePath } from "@orca/protocol";
+import { ApiClient } from "../api/api-client";
+import { apiErrorMessage } from "../api/error-message";
+import { BoardActivity } from "./board-activity";
+import { BoardCanvas } from "./board-canvas";
+import { fitImage, fitViewport, type Point, zoomAt } from "./board-geometry";
+import { BoardStore } from "./board-store";
+import { BoardToolbar } from "./board-toolbar";
+import { BoardUi, clampZoom } from "./board-ui";
+
+/**
+ * Board (Kreativboard) eines Projekts: freie Fläche zum Malen, Schreiben, für Notizen, Bilder und Kommentare. Menschen und
+ * Agents arbeiten auf demselben Board; Änderungen erscheinen live. Als Reiter oder als Seitenbereich neben dem Chat
+ * (`compact`). Bilder landen in der Ablage unter `board/`.
+ */
+@Component({
+  selector: "orca-board-view",
+  imports: [BoardCanvas, BoardToolbar, BoardActivity, NgIcon],
+  providers: [BoardStore, BoardUi, provideIcons({ lucideHistory, lucideMinus, lucidePlus, lucideScan, lucideMaximize, lucideX })],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { "[class.compact]": "compact()", "data-testid": "board-view" },
+  template: `
+    <div class="stage">
+      <orca-board-canvas class="canvas" [imageUrl]="imageUrl" (imagesDropped)="addImages($event.files, $event.at)" />
+
+      <orca-board-toolbar class="toolbar" (pickImage)="fileInput.click()" />
+      <input #fileInput type="file" accept="image/*" multiple hidden data-testid="board-image-input" (change)="onFilesPicked(fileInput)" />
+
+      <div class="corner top-right">
+        @if (compact()) {
+          <button type="button" class="btn btn-sm btn-icon" aria-label="Board schliessen" title="Board schliessen" (click)="close()">
+            <ng-icon name="lucideX" aria-hidden="true" />
+          </button>
+        }
+        <button
+          type="button"
+          class="btn btn-sm"
+          [class.on]="ui.sidebarOpen()"
+          [attr.aria-pressed]="ui.sidebarOpen()"
+          data-testid="board-activity-toggle"
+          (click)="ui.sidebarOpen.set(!ui.sidebarOpen())"
+        >
+          <ng-icon name="lucideHistory" aria-hidden="true" />
+          @if (!compact()) {
+            Kommentare & Verlauf
+          }
+        </button>
+      </div>
+
+      <div class="corner bottom-left zoom" role="group" aria-label="Zoom">
+        <button type="button" class="btn btn-sm btn-icon" aria-label="Verkleinern" (click)="zoomBy(1 / 1.25)"><ng-icon name="lucideMinus" aria-hidden="true" /></button>
+        <button type="button" class="btn btn-sm percent" title="Auf 100 %" (click)="zoomTo(1)">{{ ui.zoomPercent() }} %</button>
+        <button type="button" class="btn btn-sm btn-icon" aria-label="Vergrössern" (click)="zoomBy(1.25)"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
+        <button type="button" class="btn btn-sm btn-icon" aria-label="Alles zeigen" title="Alles zeigen" data-testid="board-fit" (click)="fit()"><ng-icon name="lucideScan" aria-hidden="true" /></button>
+      </div>
+
+      @if (store.loading()) {
+        <p class="status" role="status">Board wird geladen …</p>
+      } @else if (store.elements().length === 0 && !hintDismissed()) {
+        <p class="status hint" data-testid="board-empty">Leeres Board. Malen, schreiben, Notizen oder Bilder (Strg+V) hinzufügen. Agents des Projekts sehen und bearbeiten es ebenfalls.</p>
+      }
+      @if (store.error() ?? uploadError(); as message) {
+        <p class="toast" role="alert" data-testid="board-error">{{ message }}</p>
+      }
+      @if (uploading() > 0) {
+        <p class="toast info" role="status">{{ uploading() === 1 ? "Bild wird hochgeladen …" : uploading() + " Bilder werden hochgeladen …" }}</p>
+      }
+    </div>
+    @if (ui.sidebarOpen()) {
+      <orca-board-activity class="activity" (reveal)="canvas().reveal($event)" />
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex: 1;
+      min-block-size: 0;
+      min-inline-size: 0;
+    }
+    .stage {
+      position: relative;
+      flex: 1;
+      min-inline-size: 0;
+    }
+    .canvas {
+      position: absolute;
+      inset: 0;
+    }
+    .toolbar {
+      position: absolute;
+      inset-block-start: calc(var(--spacing) * 3);
+      inset-inline: calc(var(--spacing) * 3);
+      z-index: 3;
+    }
+    :host(.compact) .toolbar {
+      inset-block-start: calc(var(--spacing) * 14);
+    }
+    .corner {
+      position: absolute;
+      z-index: 4;
+      display: flex;
+      gap: calc(var(--spacing) * 1);
+    }
+    .top-right {
+      inset-block-start: calc(var(--spacing) * 3);
+      inset-inline-end: calc(var(--spacing) * 3);
+    }
+    .bottom-left {
+      inset-block-end: calc(var(--spacing) * 3);
+      inset-inline-start: calc(var(--spacing) * 3);
+    }
+    .zoom .btn,
+    .top-right .btn {
+      background: var(--card);
+    }
+    .btn.on {
+      background: var(--accent);
+      color: var(--accent-foreground);
+    }
+    .percent {
+      min-inline-size: 3.75rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .status {
+      position: absolute;
+      inset-block-start: 45%;
+      inset-inline: 0;
+      margin-inline: auto;
+      max-inline-size: 26rem;
+      text-align: center;
+      pointer-events: none;
+    }
+    .toast {
+      position: absolute;
+      inset-block-end: calc(var(--spacing) * 3);
+      inset-inline-start: 50%;
+      z-index: 5;
+      translate: -50% 0;
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+      border-radius: var(--control-radius);
+      background: var(--danger-bg);
+      color: var(--danger-fg);
+      font-size: var(--text-sm);
+      box-shadow: var(--shadow-sm);
+    }
+    .toast.info {
+      background: var(--info-bg);
+      color: var(--info-fg);
+    }
+    .activity {
+      flex: none;
+      inline-size: 20rem;
+      border-inline-start: var(--border-width) solid var(--border);
+    }
+    @media (max-width: 48rem) {
+      .activity {
+        position: absolute;
+        inset: 0;
+        z-index: 8;
+        inline-size: auto;
+      }
+    }
+  `,
+})
+export class BoardView implements OnInit {
+  protected readonly store = inject(BoardStore);
+  protected readonly ui = inject(BoardUi);
+  private readonly api = inject(ApiClient);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly workspaceId = input.required<string>();
+  readonly projectId = input.required<string>();
+  /** Als Seitenbereich neben dem Chat (schmal, mit Schliessen). */
+  readonly compact = input(false);
+  /** Schliessen (nur im Seitenbereich). */
+  readonly closeBoard = input<(() => void) | undefined>(undefined);
+
+  protected readonly canvas = viewChild.required(BoardCanvas);
+  private readonly fileInputRef = viewChild<ElementRef<HTMLInputElement>>("fileInput");
+  protected readonly uploading = signal(0);
+  protected readonly uploadError = signal<string | null>(null);
+  protected readonly hintDismissed = signal(false);
+  private fitted = false;
+
+  protected readonly imageUrl = (fileId: string): string => `${this.api.filesPath(this.workspaceId(), this.projectId())}/${fileId}/content`;
+
+  ngOnInit(): void {
+    this.store.start(this.workspaceId(), this.projectId());
+    // Beim ersten Laden den Inhalt zeigen.
+    const timer = setInterval(() => {
+      if (!this.store.loading()) {
+        clearInterval(timer);
+        if (!this.fitted) {
+          this.fitted = true;
+          if (this.store.elements().length > 0) {
+            this.fit();
+          }
+        }
+      }
+    }, 50);
+    this.destroyRef.onDestroy(() => {
+      clearInterval(timer);
+    });
+  }
+
+  protected close(): void {
+    this.closeBoard()?.();
+  }
+
+  protected fit(): void {
+    const { width, height } = this.canvas().size();
+    this.ui.viewport.set(fitViewport(this.canvas().contentBounds(), width, height));
+  }
+
+  protected zoomBy(factor: number): void {
+    this.zoomTo(this.ui.viewport().zoom * factor);
+  }
+
+  protected zoomTo(zoom: number): void {
+    const { width, height } = this.canvas().size();
+    this.ui.viewport.set(zoomAt(this.ui.viewport(), { x: width / 2, y: height / 2 }, clampZoom(zoom)));
+  }
+
+  protected onFilesPicked(field: HTMLInputElement): void {
+    const files = [...(field.files ?? [])];
+    field.value = "";
+    if (files.length > 0) {
+      this.addImages(files, this.canvas().center());
+    }
+  }
+
+  /** Lädt Bilder in die Ablage (`board/…`) und legt sie nebeneinander ab dem Punkt auf das Board. */
+  protected addImages(files: readonly File[], at: Point): void {
+    this.uploadError.set(null);
+    let offsetX = 0;
+    for (const file of files) {
+      const slot = offsetX;
+      this.uploading.update((value) => value + 1);
+      void imageSize(file).then((natural) => {
+        const size = fitImage(natural.width, natural.height);
+        offsetX += size.w + 24;
+        const path = boardImagePath(file.name || "bild.png", new Date(), crypto.randomUUID().slice(0, 8));
+        this.api
+          .uploadFile(this.workspaceId(), this.projectId(), path, file)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe({
+            next: (stored) => {
+              this.uploading.update((value) => value - 1);
+              const id = this.store.create({ kind: "image", x: Math.round(at.x - size.w / 2 + slot), y: Math.round(at.y - size.h / 2), w: size.w, h: size.h, fileId: stored.id, path: stored.path });
+              this.ui.tool.set("select");
+              this.ui.select([id]);
+            },
+            error: (error: unknown) => {
+              this.uploading.update((value) => value - 1);
+              this.uploadError.set(apiErrorMessage(error, `«${file.name}» konnte nicht hochgeladen werden.`));
+            },
+          });
+      });
+    }
+    void this.fileInputRef;
+  }
+}
+
+/** Natürliche Grösse eines Bilds; bei Fehlern eine Vorgabe. */
+async function imageSize(file: Blob): Promise<{ width: number; height: number }> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const size = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return size;
+  } catch {
+    return { width: 480, height: 320 };
+  }
+}

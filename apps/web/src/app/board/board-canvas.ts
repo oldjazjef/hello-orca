@@ -1,0 +1,864 @@
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
+import {
+  BOARD_PIN_SIZE,
+  type BoardBounds,
+  type BoardElement,
+  type BoardElementData,
+  type BoardPatch,
+  type BoardPoint,
+  elementBounds,
+  estimateTextSize,
+  unionBounds,
+} from "@orca/protocol";
+import { BoardComment } from "./board-comment";
+import { displayColor, hits, intersects, moved, pathOf, type Point, rectFrom, shapeRect, toScreen, toWorld, topmostAt, zoomAt } from "./board-geometry";
+import { BoardStore } from "./board-store";
+import { BoardUi, clampZoom, TOOL_KEYS } from "./board-ui";
+
+/** Laufende Geste mit der Maus, dem Stift oder dem Finger. */
+type Gesture =
+  | { readonly kind: "pan"; readonly startScreen: Point; readonly startViewport: { x: number; y: number } }
+  | { readonly kind: "draw"; readonly origin: Point; readonly points: BoardPoint[] }
+  | { readonly kind: "shape"; readonly origin: Point; current: Point }
+  | { readonly kind: "erase"; readonly ids: Set<string> }
+  | { readonly kind: "move"; readonly origin: Point; readonly ids: readonly string[]; dx: number; dy: number }
+  | { readonly kind: "resize"; readonly id: string; readonly origin: Point; readonly start: BoardElementData }
+  | { readonly kind: "marquee"; readonly origin: Point; current: Point; readonly additive: boolean };
+
+/** Text in Bearbeitung (neuer Text, neue Notiz oder bestehendes Element). */
+interface Editing {
+  readonly id: string | null;
+  readonly kind: "text" | "note";
+  readonly x: number;
+  readonly y: number;
+  readonly w: number | null;
+  readonly h: number | null;
+  readonly fontSize: number;
+  readonly color: string;
+  readonly text: string;
+}
+
+const NOTE_SIZE = 200;
+const TEXT_SIZE = 24;
+const NOTE_FONT_SIZE = 18;
+
+/**
+ * Zeichenfläche des Boards (SVG): Elemente zeichnen, Werkzeuge bedienen, Auswahl, Verschieben, Grösse ändern, Zoom und
+ * Verschieben der Ansicht. Texte und Notizen werden in einem Textfeld über der Fläche bearbeitet, Kommentare als Nadeln
+ * über der Fläche gezeigt (gleich gross bei jedem Zoom).
+ */
+@Component({
+  selector: "orca-board-canvas",
+  imports: [BoardComment],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: "board-canvas" },
+  template: `
+    @let vp = ui.viewport();
+    <div
+      #surface
+      class="surface"
+      tabindex="0"
+      role="application"
+      aria-label="Board-Zeichenfläche"
+      data-testid="board-surface"
+      [attr.data-tool]="activeTool()"
+      (pointerdown)="onPointerDown($event)"
+      (pointermove)="onPointerMove($event)"
+      (pointerup)="onPointerUp($event)"
+      (pointercancel)="onPointerUp($event)"
+      (wheel)="onWheel($event)"
+      (dblclick)="onDoubleClick($event)"
+      (keydown)="onKeyDown($event)"
+      (keyup)="onKeyUp($event)"
+      (dragover)="$event.preventDefault()"
+      (drop)="onDrop($event)"
+    >
+      <svg class="svg" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="board-grid" [attr.width]="24 * vp.zoom" [attr.height]="24 * vp.zoom" patternUnits="userSpaceOnUse" [attr.x]="-vp.x * vp.zoom" [attr.y]="-vp.y * vp.zoom">
+            <circle [attr.cx]="vp.zoom" [attr.cy]="vp.zoom" [attr.r]="Math.max(0.6, vp.zoom)" class="grid-dot" />
+          </pattern>
+        </defs>
+        @if (vp.zoom >= 0.35) {
+          <rect width="100%" height="100%" fill="url(#board-grid)" />
+        }
+        <g [attr.transform]="'scale(' + vp.zoom + ') translate(' + -vp.x + ',' + -vp.y + ')'">
+          @for (element of rendered(); track element.id) {
+            @let data = element.data;
+            @switch (data.kind) {
+              @case ("stroke") {
+                <path [attr.d]="pathOf(data)" [style.fill]="displayColor(data.color)" [attr.data-kind]="'stroke'" />
+              }
+              @case ("shape") {
+                @if (data.shape === "rect") {
+                  @let r = shapeRect(data);
+                  <rect [attr.x]="r.x" [attr.y]="r.y" [attr.width]="r.w" [attr.height]="r.h" rx="6" [style.stroke]="displayColor(data.color)" [style.fill]="data.fill ?? 'none'" [attr.stroke-width]="data.size" />
+                } @else if (data.shape === "ellipse") {
+                  @let r = shapeRect(data);
+                  <ellipse [attr.cx]="r.x + r.w / 2" [attr.cy]="r.y + r.h / 2" [attr.rx]="r.w / 2" [attr.ry]="r.h / 2" [style.stroke]="displayColor(data.color)" [style.fill]="data.fill ?? 'none'" [attr.stroke-width]="data.size" />
+                } @else {
+                  <path [attr.d]="pathOf(data)" [style.stroke]="displayColor(data.color)" fill="none" [attr.stroke-width]="data.size" stroke-linecap="round" stroke-linejoin="round" />
+                }
+              }
+              @case ("text") {
+                @if (editing()?.id !== element.id) {
+                  @let size = textSize(data);
+                  <foreignObject [attr.x]="data.x" [attr.y]="data.y" [attr.width]="size.w" [attr.height]="size.h" class="fo">
+                    <div class="text" [class.wrap]="data.w !== null" [style.font-size.px]="data.fontSize" [style.color]="displayColor(data.color)">{{ data.text }}</div>
+                  </foreignObject>
+                }
+              }
+              @case ("note") {
+                <foreignObject [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" class="fo">
+                  <div class="note" [style.background]="data.color" data-testid="board-note">
+                    @if (editing()?.id !== element.id) {
+                      {{ data.text }}
+                    }
+                  </div>
+                </foreignObject>
+              }
+              @case ("image") {
+                <image [attr.href]="imageUrl(data.fileId)" [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" preserveAspectRatio="none" />
+              }
+            }
+          }
+
+          @if (draft(); as d) {
+            @switch (d.kind) {
+              @case ("stroke") {
+                <path [attr.d]="pathOf(d)" [style.fill]="displayColor(d.color)" />
+              }
+              @case ("shape") {
+                @if (d.shape === "rect") {
+                  @let r = shapeRect(d);
+                  <rect [attr.x]="r.x" [attr.y]="r.y" [attr.width]="r.w" [attr.height]="r.h" rx="6" [style.stroke]="displayColor(d.color)" fill="none" [attr.stroke-width]="d.size" />
+                } @else if (d.shape === "ellipse") {
+                  @let r = shapeRect(d);
+                  <ellipse [attr.cx]="r.x + r.w / 2" [attr.cy]="r.y + r.h / 2" [attr.rx]="r.w / 2" [attr.ry]="r.h / 2" [style.stroke]="displayColor(d.color)" fill="none" [attr.stroke-width]="d.size" />
+                } @else {
+                  <path [attr.d]="pathOf(d)" [style.stroke]="displayColor(d.color)" fill="none" [attr.stroke-width]="d.size" stroke-linecap="round" />
+                }
+              }
+            }
+          }
+
+          @for (box of selectionBoxes(); track box.id) {
+            <rect class="selection" [attr.x]="box.x - 4 / vp.zoom" [attr.y]="box.y - 4 / vp.zoom" [attr.width]="box.w + 8 / vp.zoom" [attr.height]="box.h + 8 / vp.zoom" [attr.stroke-width]="1.5 / vp.zoom" />
+          }
+          @if (handle(); as h) {
+            <rect class="handle" [attr.x]="h.x - 5 / vp.zoom" [attr.y]="h.y - 5 / vp.zoom" [attr.width]="10 / vp.zoom" [attr.height]="10 / vp.zoom" [attr.stroke-width]="1.5 / vp.zoom" />
+          }
+          @if (marquee(); as m) {
+            <rect class="marquee" [attr.x]="m.x" [attr.y]="m.y" [attr.width]="m.w" [attr.height]="m.h" [attr.stroke-width]="1 / vp.zoom" />
+          }
+        </g>
+      </svg>
+
+      @for (pin of pins(); track pin.id) {
+        <button
+          type="button"
+          class="pin"
+          [class.resolved]="pin.resolved"
+          [class.open]="ui.openComment() === pin.id"
+          [class.selected]="ui.selection().has(pin.id)"
+          [style.left.px]="pin.left"
+          [style.top.px]="pin.top"
+          [attr.aria-label]="'Kommentar: ' + pin.text"
+          data-testid="board-pin"
+          (pointerdown)="onPinDown($event, pin.id)"
+        >
+          {{ pin.count }}
+        </button>
+      }
+
+      @if (editing(); as e) {
+        @let pos = toScreen(vp, e);
+        <textarea
+          #editor
+          class="editor"
+          [class.note-editor]="e.kind === 'note'"
+          [style.left.px]="pos.x"
+          [style.top.px]="pos.y"
+          [style.width.px]="e.w === null ? null : e.w * vp.zoom"
+          [style.height.px]="e.h === null ? null : e.h * vp.zoom"
+          [style.font-size.px]="e.fontSize * vp.zoom"
+          [style.color]="e.kind === 'note' ? null : displayColor(e.color)"
+          [style.background]="e.kind === 'note' ? e.color : null"
+          [value]="e.text"
+          aria-label="Text bearbeiten"
+          data-testid="board-editor"
+          (pointerdown)="$event.stopPropagation()"
+          (keydown)="onEditorKey($event, editor)"
+          (blur)="commitEditing(editor.value)"
+        ></textarea>
+      }
+
+      @if (newComment(); as point) {
+        @let pos = toScreen(vp, point);
+        <orca-board-comment [left]="pos.x" [top]="pos.y" (created)="createComment(point, $event)" (closed)="newComment.set(null)" />
+      }
+      @if (openCommentPin(); as pin) {
+        <orca-board-comment [left]="pin.left + 14" [top]="pin.top" [elementId]="pin.id" (closed)="ui.openComment.set(null)" />
+      }
+    </div>
+  `,
+  styleUrl: "./board-canvas.css",
+})
+export class BoardCanvas {
+  protected readonly ui = inject(BoardUi);
+  protected readonly store = inject(BoardStore);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly Math = Math;
+  protected readonly pathOf = pathOf;
+  protected readonly shapeRect = shapeRect;
+  protected readonly displayColor = displayColor;
+  protected readonly toScreen = toScreen;
+
+  /** Adresse eines Bilds aus der Ablage. */
+  readonly imageUrl = input.required<(fileId: string) => string>();
+  /** Bilder (eingefügt oder hineingezogen) an einer Weltposition hochladen. */
+  readonly imagesDropped = output<{ files: readonly File[]; at: Point }>();
+
+  private readonly surface = viewChild.required<ElementRef<HTMLDivElement>>("surface");
+  private readonly editor = viewChild<ElementRef<HTMLTextAreaElement>>("editor");
+
+  private gesture: Gesture | undefined;
+  private spaceHeld = signal(false);
+  /** Vorschau während einer Geste: geänderte Inhalte und ausgeblendete Elemente. */
+  private readonly overrides = signal<ReadonlyMap<string, BoardElementData>>(new Map());
+  private readonly hidden = signal<ReadonlySet<string>>(new Set());
+  protected readonly draft = signal<BoardElementData | null>(null);
+  protected readonly marquee = signal<BoardBounds | null>(null);
+  protected readonly editing = signal<Editing | null>(null);
+  protected readonly newComment = signal<Point | null>(null);
+
+  protected readonly activeTool = computed(() => (this.spaceHeld() ? "hand" : this.ui.tool()));
+
+  /** Elemente mit Vorschau (ohne Kommentare, die als Nadeln gezeigt werden). */
+  protected readonly rendered = computed<readonly BoardElement[]>(() => {
+    const overrides = this.overrides();
+    const hidden = this.hidden();
+    return this.store
+      .elements()
+      .filter((element) => element.data.kind !== "comment" && !hidden.has(element.id))
+      .map((element) => {
+        const data = overrides.get(element.id);
+        return data === undefined ? element : { ...element, data };
+      });
+  });
+
+  private readonly dataOf = (id: string): BoardElementData | undefined => this.overrides().get(id) ?? this.store.element(id)?.data;
+
+  protected readonly selectionBoxes = computed(() =>
+    [...this.ui.selection()].flatMap((id) => {
+      const data = this.dataOf(id);
+      return data === undefined || data.kind === "comment" ? [] : [{ id, ...elementBounds(data) }];
+    }),
+  );
+
+  /** Anfasser zum Ändern der Grösse (nur bei genau einem Element, das eine Grösse hat). */
+  protected readonly handle = computed<Point | null>(() => {
+    const ids = [...this.ui.selection()];
+    const only = ids.length === 1 && ids[0] !== undefined ? this.dataOf(ids[0]) : undefined;
+    if (only === undefined || only.kind === "stroke" || only.kind === "comment") {
+      return null;
+    }
+    if (only.kind === "shape" && (only.shape === "line" || only.shape === "arrow")) {
+      return { x: only.x + only.w, y: only.y + only.h };
+    }
+    const box = elementBounds(only);
+    return { x: box.x + box.w, y: box.y + box.h };
+  });
+
+  protected readonly pins = computed(() => {
+    const vp = this.ui.viewport();
+    const overrides = this.overrides();
+    return this.store.elements().flatMap((element) => {
+      const data = overrides.get(element.id) ?? element.data;
+      if (data.kind !== "comment") {
+        return [];
+      }
+      const pos = toScreen(vp, data);
+      return [{ id: element.id, left: pos.x, top: pos.y - BOARD_PIN_SIZE, text: data.text, resolved: data.resolved, count: data.replies.length + 1 }];
+    });
+  });
+
+  protected readonly openCommentPin = computed(() => {
+    const id = this.ui.openComment();
+    return id === null ? undefined : this.pins().find((pin) => pin.id === id);
+  });
+
+  constructor() {
+    const onPaste = (event: ClipboardEvent): void => {
+      this.onPaste(event);
+    };
+    document.addEventListener("paste", onPaste);
+    this.destroyRef.onDestroy(() => {
+      document.removeEventListener("paste", onPaste);
+    });
+  }
+
+  protected textSize(data: Extract<BoardElementData, { kind: "text" }>): { w: number; h: number } {
+    const size = estimateTextSize(data.text, data.fontSize, data.w);
+    return { w: size.w + data.fontSize, h: size.h + data.fontSize * 0.5 };
+  }
+
+  /** Breite und Höhe der Fläche in Pixeln. */
+  size(): { width: number; height: number } {
+    const rect = this.surface().nativeElement.getBoundingClientRect();
+    return { width: rect.width, height: rect.height };
+  }
+
+  /** Weltpunkt in der Mitte der Ansicht. */
+  center(): Point {
+    const { width, height } = this.size();
+    return toWorld(this.ui.viewport(), { x: width / 2, y: height / 2 });
+  }
+
+  focus(): void {
+    this.surface().nativeElement.focus({ preventScroll: true });
+  }
+
+  private screenPoint(event: { clientX: number; clientY: number }): Point {
+    const rect = this.surface().nativeElement.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  private worldPoint(event: { clientX: number; clientY: number }): Point {
+    return toWorld(this.ui.viewport(), this.screenPoint(event));
+  }
+
+  private tolerance(): number {
+    return 6 / this.ui.viewport().zoom;
+  }
+
+  // ---------------------------------------------------------------- Zeiger
+
+  protected onPointerDown(event: PointerEvent): void {
+    if (this.editing() !== null) {
+      this.commitEditing(this.editor()?.nativeElement.value ?? "");
+    }
+    if (this.newComment() !== null) {
+      this.newComment.set(null);
+      return;
+    }
+    if (event.button === 2) {
+      return;
+    }
+    this.focus();
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture(event.pointerId);
+    const world = this.worldPoint(event);
+    const tool = this.activeTool();
+    if (tool === "hand" || event.button === 1) {
+      const vp = this.ui.viewport();
+      this.gesture = { kind: "pan", startScreen: this.screenPoint(event), startViewport: { x: vp.x, y: vp.y } };
+      return;
+    }
+    this.ui.openComment.set(null);
+    switch (tool) {
+      case "pen":
+        this.gesture = { kind: "draw", origin: world, points: [[0, 0, ...(event.pointerType === "pen" ? [event.pressure] : [])] as BoardPoint] };
+        this.updateDraft();
+        return;
+      case "eraser":
+        this.gesture = { kind: "erase", ids: new Set() };
+        this.eraseAt(world);
+        return;
+      case "rect":
+      case "ellipse":
+      case "arrow":
+        this.gesture = { kind: "shape", origin: world, current: world };
+        this.updateDraft();
+        return;
+      case "text":
+        this.editing.set({ id: null, kind: "text", x: world.x, y: world.y - TEXT_SIZE * 0.65, w: null, h: null, fontSize: TEXT_SIZE, color: this.ui.color(), text: "" });
+        this.ui.tool.set("select");
+        this.focusEditorSoon();
+        return;
+      case "note": {
+        const x = world.x - NOTE_SIZE / 2;
+        const y = world.y - NOTE_SIZE / 2;
+        const id = this.store.create({ kind: "note", x, y, w: NOTE_SIZE, h: NOTE_SIZE, text: "", color: this.ui.noteColor() });
+        this.ui.select([id]);
+        this.ui.tool.set("select");
+        this.editing.set({ id, kind: "note", x, y, w: NOTE_SIZE, h: NOTE_SIZE, fontSize: NOTE_FONT_SIZE, color: this.ui.noteColor(), text: "" });
+        this.focusEditorSoon();
+        return;
+      }
+      case "comment":
+        this.newComment.set(world);
+        this.ui.tool.set("select");
+        return;
+      case "select":
+        this.startSelectGesture(event, world);
+        return;
+    }
+  }
+
+  private startSelectGesture(event: PointerEvent, world: Point): void {
+    const handle = this.handle();
+    const tolerance = this.tolerance();
+    const [selectedId] = [...this.ui.selection()];
+    if (handle !== null && selectedId !== undefined && Math.abs(world.x - handle.x) <= tolerance * 1.5 && Math.abs(world.y - handle.y) <= tolerance * 1.5) {
+      const start = this.store.element(selectedId)?.data;
+      if (start !== undefined) {
+        this.gesture = { kind: "resize", id: selectedId, origin: world, start };
+        return;
+      }
+    }
+    const hit = topmostAt(this.rendered(), world, tolerance);
+    if (hit === undefined) {
+      if (!event.shiftKey) {
+        this.ui.clearSelection();
+      }
+      this.gesture = { kind: "marquee", origin: world, current: world, additive: event.shiftKey };
+      return;
+    }
+    const selection = this.ui.selection();
+    if (event.shiftKey) {
+      const next = new Set(selection);
+      if (next.has(hit.id)) {
+        next.delete(hit.id);
+      } else {
+        next.add(hit.id);
+      }
+      this.ui.select(next);
+    } else if (!selection.has(hit.id)) {
+      this.ui.select([hit.id]);
+    }
+    this.gesture = { kind: "move", origin: world, ids: [...this.ui.selection()], dx: 0, dy: 0 };
+  }
+
+  protected onPinDown(event: PointerEvent, id: string): void {
+    event.stopPropagation();
+    if (this.ui.tool() === "eraser") {
+      this.store.remove([id]);
+      return;
+    }
+    this.ui.select([id]);
+    this.ui.openComment.set(this.ui.openComment() === id ? null : id);
+  }
+
+  protected onPointerMove(event: PointerEvent): void {
+    const gesture = this.gesture;
+    if (gesture === undefined) {
+      return;
+    }
+    const world = this.worldPoint(event);
+    switch (gesture.kind) {
+      case "pan": {
+        const screen = this.screenPoint(event);
+        const zoom = this.ui.viewport().zoom;
+        this.ui.viewport.set({ zoom, x: gesture.startViewport.x - (screen.x - gesture.startScreen.x) / zoom, y: gesture.startViewport.y - (screen.y - gesture.startScreen.y) / zoom });
+        return;
+      }
+      case "draw": {
+        const last = gesture.points[gesture.points.length - 1];
+        const dx = world.x - gesture.origin.x;
+        const dy = world.y - gesture.origin.y;
+        if (last !== undefined && Math.hypot(dx - last[0], dy - last[1]) * this.ui.viewport().zoom < 1.5) {
+          return;
+        }
+        if (gesture.points.length < 4000) {
+          gesture.points.push((event.pointerType === "pen" ? [round(dx), round(dy), event.pressure] : [round(dx), round(dy)]) as BoardPoint);
+          this.updateDraft();
+        }
+        return;
+      }
+      case "shape":
+        gesture.current = world;
+        this.updateDraft();
+        return;
+      case "erase":
+        this.eraseAt(world);
+        return;
+      case "move": {
+        gesture.dx = world.x - gesture.origin.x;
+        gesture.dy = world.y - gesture.origin.y;
+        const next = new Map<string, BoardElementData>();
+        for (const id of gesture.ids) {
+          const data = this.store.element(id)?.data;
+          if (data !== undefined) {
+            next.set(id, moved(data, gesture.dx, gesture.dy));
+          }
+        }
+        this.overrides.set(next);
+        return;
+      }
+      case "resize": {
+        const resized = resize(gesture.start, world.x - gesture.origin.x, world.y - gesture.origin.y, event.shiftKey);
+        this.overrides.set(new Map([[gesture.id, resized]]));
+        return;
+      }
+      case "marquee":
+        gesture.current = world;
+        this.marquee.set(rectFrom(gesture.origin, world));
+        return;
+    }
+  }
+
+  protected onPointerUp(event: PointerEvent): void {
+    const gesture = this.gesture;
+    this.gesture = undefined;
+    if (gesture === undefined) {
+      return;
+    }
+    switch (gesture.kind) {
+      case "pan":
+        return;
+      case "draw": {
+        const draft = this.draft();
+        this.draft.set(null);
+        if (draft !== null) {
+          this.store.create(draft);
+        }
+        return;
+      }
+      case "shape": {
+        const draft = this.draft();
+        this.draft.set(null);
+        if (draft !== null && draft.kind === "shape" && Math.hypot(draft.w, draft.h) * this.ui.viewport().zoom >= 4) {
+          const id = this.store.create(draft);
+          this.ui.tool.set("select");
+          this.ui.select([id]);
+        }
+        return;
+      }
+      case "erase":
+        this.hidden.set(new Set());
+        this.store.remove([...gesture.ids]);
+        return;
+      case "move": {
+        this.overrides.set(new Map());
+        if (Math.hypot(gesture.dx, gesture.dy) * this.ui.viewport().zoom >= 1) {
+          this.store.update(
+            gesture.ids.flatMap((id) => {
+              const data = this.store.element(id)?.data;
+              return data === undefined ? [] : [{ id, patch: { x: round(data.x + gesture.dx), y: round(data.y + gesture.dy) } }];
+            }),
+          );
+        }
+        return;
+      }
+      case "resize": {
+        const preview = this.overrides().get(gesture.id);
+        this.overrides.set(new Map());
+        if (preview !== undefined) {
+          this.store.update([{ id: gesture.id, patch: sizePatch(preview) }]);
+        }
+        return;
+      }
+      case "marquee": {
+        this.marquee.set(null);
+        const box = rectFrom(gesture.origin, gesture.current);
+        if (box.w * this.ui.viewport().zoom < 3 && box.h * this.ui.viewport().zoom < 3) {
+          return;
+        }
+        const inside = this.store
+          .elements()
+          .filter((element) => intersects(box, elementBounds(element.data)))
+          .map((element) => element.id);
+        this.ui.select(gesture.additive ? [...this.ui.selection(), ...inside] : inside);
+        void event;
+        return;
+      }
+    }
+  }
+
+  private updateDraft(): void {
+    const gesture = this.gesture;
+    if (gesture?.kind === "draw") {
+      this.draft.set({ kind: "stroke", x: round(gesture.origin.x), y: round(gesture.origin.y), points: [...gesture.points], color: this.ui.color(), size: this.ui.size() });
+    } else if (gesture?.kind === "shape") {
+      const tool = this.ui.tool();
+      const shape = tool === "ellipse" ? "ellipse" : tool === "arrow" ? "arrow" : "rect";
+      this.draft.set({
+        kind: "shape",
+        shape,
+        x: round(gesture.origin.x),
+        y: round(gesture.origin.y),
+        w: round(gesture.current.x - gesture.origin.x),
+        h: round(gesture.current.y - gesture.origin.y),
+        color: this.ui.color(),
+        fill: null,
+        size: this.ui.size(),
+      });
+    }
+  }
+
+  private eraseAt(world: Point): void {
+    const gesture = this.gesture;
+    if (gesture?.kind !== "erase") {
+      return;
+    }
+    const hit = topmostAt(this.rendered(), world, this.tolerance());
+    if (hit !== undefined && !gesture.ids.has(hit.id)) {
+      gesture.ids.add(hit.id);
+      this.hidden.set(new Set(gesture.ids));
+    }
+  }
+
+  protected onWheel(event: WheelEvent): void {
+    event.preventDefault();
+    const vp = this.ui.viewport();
+    if (event.ctrlKey || event.metaKey) {
+      const zoom = clampZoom(vp.zoom * Math.exp(-event.deltaY * 0.01));
+      this.ui.viewport.set(zoomAt(vp, this.screenPoint(event), zoom));
+      return;
+    }
+    this.ui.viewport.set({ ...vp, x: vp.x + event.deltaX / vp.zoom, y: vp.y + event.deltaY / vp.zoom });
+  }
+
+  protected onDoubleClick(event: MouseEvent): void {
+    const world = this.worldPoint(event);
+    const hit = topmostAt(this.rendered(), world, this.tolerance());
+    if (hit?.data.kind === "text" || hit?.data.kind === "note") {
+      this.startEditing(hit);
+      return;
+    }
+    if (hit === undefined && this.ui.tool() === "select") {
+      this.editing.set({ id: null, kind: "text", x: world.x, y: world.y - TEXT_SIZE * 0.65, w: null, h: null, fontSize: TEXT_SIZE, color: this.ui.color(), text: "" });
+      this.focusEditorSoon();
+    }
+  }
+
+  /** Öffnet das Textfeld für einen Text oder eine Notiz. */
+  startEditing(element: BoardElement): void {
+    const data = element.data;
+    if (data.kind === "text") {
+      this.editing.set({ id: element.id, kind: "text", x: data.x, y: data.y, w: data.w, h: null, fontSize: data.fontSize, color: data.color, text: data.text });
+    } else if (data.kind === "note") {
+      this.editing.set({ id: element.id, kind: "note", x: data.x, y: data.y, w: data.w, h: data.h, fontSize: NOTE_FONT_SIZE, color: data.color, text: data.text });
+    } else {
+      return;
+    }
+    this.ui.select([element.id]);
+    this.focusEditorSoon();
+  }
+
+  private focusEditorSoon(): void {
+    setTimeout(() => {
+      const editor = this.editor()?.nativeElement;
+      editor?.focus();
+      editor?.setSelectionRange(editor.value.length, editor.value.length);
+    });
+  }
+
+  protected onEditorKey(event: KeyboardEvent, editor: HTMLTextAreaElement): void {
+    event.stopPropagation();
+    if (event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey))) {
+      event.preventDefault();
+      this.commitEditing(editor.value);
+      this.focus();
+    }
+  }
+
+  /** Übernimmt den Text: neuer Text wird angelegt, ein geleerter Text gelöscht (Notizen dürfen leer sein). */
+  commitEditing(value: string): void {
+    const editing = this.editing();
+    if (editing === null) {
+      return;
+    }
+    this.editing.set(null);
+    const text = value.replace(/\s+$/, "");
+    if (editing.id === null) {
+      if (text.trim() !== "") {
+        const id = this.store.create({ kind: "text", x: round(editing.x), y: round(editing.y), w: null, text, fontSize: editing.fontSize, color: editing.color });
+        this.ui.select([id]);
+      }
+      return;
+    }
+    if (editing.kind === "text" && text.trim() === "") {
+      this.store.remove([editing.id]);
+      return;
+    }
+    if (text !== editing.text) {
+      this.store.update([{ id: editing.id, patch: { text } }]);
+    }
+  }
+
+  protected createComment(point: Point, text: string): void {
+    this.newComment.set(null);
+    const id = this.store.create({ kind: "comment", x: round(point.x), y: round(point.y), text, resolved: false, replies: [] });
+    this.ui.select([id]);
+  }
+
+  // ---------------------------------------------------------------- Tastatur, Einfügen, Ablegen
+
+  protected onKeyDown(event: KeyboardEvent): void {
+    const mod = event.ctrlKey || event.metaKey;
+    if (event.key === " " && !this.spaceHeld()) {
+      event.preventDefault();
+      this.spaceHeld.set(true);
+      return;
+    }
+    if (mod && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        this.store.redo();
+      } else {
+        this.store.undo();
+      }
+      return;
+    }
+    if (mod && event.key.toLowerCase() === "y") {
+      event.preventDefault();
+      this.store.redo();
+      return;
+    }
+    if (mod && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      this.ui.select(this.store.elements().map((element) => element.id));
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      this.store.remove([...this.ui.selection()]);
+      this.ui.clearSelection();
+      return;
+    }
+    if (event.key === "Escape") {
+      this.ui.clearSelection();
+      this.ui.openComment.set(null);
+      this.ui.tool.set("select");
+      return;
+    }
+    if (event.key === "Enter") {
+      const [only] = [...this.ui.selection()];
+      const element = only === undefined ? undefined : this.store.element(only);
+      if (element !== undefined) {
+        event.preventDefault();
+        this.startEditing(element);
+      }
+      return;
+    }
+    const nudge = ARROWS[event.key];
+    if (nudge !== undefined && this.ui.selection().size > 0) {
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      this.store.update(
+        [...this.ui.selection()].flatMap((id) => {
+          const data = this.store.element(id)?.data;
+          return data === undefined ? [] : [{ id, patch: { x: data.x + nudge.x * step, y: data.y + nudge.y * step } }];
+        }),
+      );
+      return;
+    }
+    if (!mod && !event.altKey) {
+      const tool = TOOL_KEYS[event.key.toLowerCase()];
+      if (tool !== undefined) {
+        this.ui.tool.set(tool);
+      }
+    }
+  }
+
+  protected onKeyUp(event: KeyboardEvent): void {
+    if (event.key === " ") {
+      this.spaceHeld.set(false);
+    }
+  }
+
+  private onPaste(event: ClipboardEvent): void {
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) {
+      return;
+    }
+    if (!this.surface().nativeElement.isConnected || this.surface().nativeElement.offsetParent === null) {
+      return;
+    }
+    const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    if (files.length > 0) {
+      event.preventDefault();
+      this.imagesDropped.emit({ files, at: this.center() });
+      return;
+    }
+    const text = event.clipboardData?.getData("text/plain").trim() ?? "";
+    if (text !== "" && document.activeElement === this.surface().nativeElement) {
+      event.preventDefault();
+      const at = this.center();
+      const id = this.store.create({ kind: "text", x: round(at.x), y: round(at.y), w: text.length > 60 ? 480 : null, text: text.slice(0, 10_000), fontSize: TEXT_SIZE, color: this.ui.color() });
+      this.ui.select([id]);
+    }
+  }
+
+  protected onDrop(event: DragEvent): void {
+    event.preventDefault();
+    const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    if (files.length > 0) {
+      this.imagesDropped.emit({ files, at: this.worldPoint(event) });
+    }
+  }
+
+  /** Zeigt ein Element (z. B. aus dem Verlauf) in der Mitte der Ansicht und wählt es aus. */
+  reveal(id: string): void {
+    const element = this.store.element(id);
+    if (element === undefined) {
+      return;
+    }
+    const box = elementBounds(element.data);
+    const { width, height } = this.size();
+    const zoom = this.ui.viewport().zoom;
+    this.ui.viewport.set({ zoom, x: box.x + box.w / 2 - width / 2 / zoom, y: box.y + box.h / 2 - height / 2 / zoom });
+    this.ui.select([id]);
+    if (element.data.kind === "comment") {
+      this.ui.openComment.set(id);
+    }
+  }
+
+  /** Umrandung aller Elemente (für «Alles zeigen»). */
+  contentBounds(): BoardBounds | undefined {
+    return unionBounds(this.store.elements().map((element) => element.data));
+  }
+
+  protected hits = hits;
+}
+
+const ARROWS: Readonly<Record<string, Point>> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+
+function round(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/** Neue Grösse beim Ziehen am Anfasser; Bilder behalten ihr Seitenverhältnis (ausser mit Umschalt). */
+function resize(start: BoardElementData, dx: number, dy: number, free: boolean): BoardElementData {
+  switch (start.kind) {
+    case "note":
+      return { ...start, w: Math.max(40, start.w + dx), h: Math.max(40, start.h + dy) };
+    case "image": {
+      if (free) {
+        return { ...start, w: Math.max(16, start.w + dx), h: Math.max(16, start.h + dy) };
+      }
+      const scale = Math.max(16 / start.w, (start.w + dx) / start.w);
+      return { ...start, w: start.w * scale, h: start.h * scale };
+    }
+    case "shape":
+      return { ...start, w: start.w + dx, h: start.h + dy };
+    case "text": {
+      const box = elementBounds(start);
+      const scale = Math.max(0.2, (box.w + dx) / Math.max(box.w, 1));
+      return { ...start, fontSize: Math.min(200, Math.max(8, Math.round(start.fontSize * scale))) };
+    }
+    default:
+      return start;
+  }
+}
+
+function sizePatch(data: BoardElementData): BoardPatch {
+  switch (data.kind) {
+    case "note":
+    case "image":
+      return { w: round(data.w), h: round(data.h) };
+    case "shape":
+      return { w: round(data.w), h: round(data.h) };
+    case "text":
+      return { fontSize: data.fontSize };
+    default:
+      return {};
+  }
+}
