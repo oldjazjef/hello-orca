@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/c
 import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, ThreadImageListResponse } from "@orca/protocol";
 import { eq } from "drizzle-orm";
 import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
+import { BoardService } from "../board/board.service.js";
 import { textWithFiles } from "../chat/attached-files.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
@@ -31,6 +32,7 @@ export class MessagesService {
     private readonly agentTools: AgentToolsService,
     private readonly plans: PlansService,
     private readonly files: FilesService,
+    private readonly board: BoardService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -65,7 +67,11 @@ export class MessagesService {
     }
     // Angehängte Dateien liegen schon in der Ablage (Upload vorher); Agents bekommen ihre Pfade im Auftrag bzw. in der Antwort.
     const files = await this.files.requireFiles(projectId, request.fileIds);
-    const agentText = textWithFiles(request.body, files);
+    const board = await this.board.selectionContext(projectId, request.boardElementIds);
+    const withBoard = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\n${board.agentNote}`;
+    const agentText = textWithFiles(withBoard, files);
+    // Menschen sehen im Chat, dass der Auftrag vom Board kommt; die Liste für den Agent stünde dort nur im Weg.
+    const body = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\nKontext vom Board: ${board.summary}`;
     const resolved = await this.mentions.resolve(membership.workspaceId, projectId, request.body);
     const primary = request.threadId === null ? resolved.targets[0] : undefined;
     const extraTargets = request.threadId === null ? resolved.targets.slice(1) : [];
@@ -78,7 +84,7 @@ export class MessagesService {
         threadId: request.threadId,
         kind: "human",
         authorUserId: membership.userId,
-        body: request.body,
+        body,
         mentions: resolved.mentions,
       });
       await this.chat.insertFiles(tx, message.id, files);

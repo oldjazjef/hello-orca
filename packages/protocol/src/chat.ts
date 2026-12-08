@@ -145,6 +145,9 @@ export const ChatMessage = z.object({
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
+/** Höchstzahl der Board-Elemente, die eine Nachricht als Kontext mitnimmt. */
+export const MESSAGE_BOARD_ELEMENTS_MAX = 50;
+
 /**
  * Body von `POST /api/workspaces/:id/projects/:projectId/messages`. Mit `threadId` landet die Nachricht im Job-Thread.
  * `fileIds` sind Dateien der Ablage (meist zuvor über `PUT …/chat-uploads` hochgeladen); mit Dateien darf der Text leer sein.
@@ -161,6 +164,11 @@ export const PostMessageRequest = z
       .array(z.uuid())
       .max(MESSAGE_FILES_MAX, { error: `Höchstens ${String(MESSAGE_FILES_MAX)} Dateien je Nachricht.` })
       .default([]),
+    /** Elemente des Boards, die als Kontext mitgehen (Auftrag vom Board aus); meist leer. */
+    boardElementIds: z
+      .array(z.uuid())
+      .max(MESSAGE_BOARD_ELEMENTS_MAX, { error: `Höchstens ${String(MESSAGE_BOARD_ELEMENTS_MAX)} Elemente des Boards je Nachricht.` })
+      .default([]),
   })
   .superRefine((request, ctx) => {
     if (request.body === "" && request.fileIds.length === 0) {
@@ -168,6 +176,9 @@ export const PostMessageRequest = z
     }
     if (new Set(request.fileIds).size !== request.fileIds.length) {
       ctx.addIssue({ code: "custom", path: ["fileIds"], message: "Eine Datei ist doppelt angehängt." });
+    }
+    if (new Set(request.boardElementIds).size !== request.boardElementIds.length) {
+      ctx.addIssue({ code: "custom", path: ["boardElementIds"], message: "Ein Element des Boards ist doppelt angegeben." });
     }
   });
 export type PostMessageRequest = z.output<typeof PostMessageRequest>;

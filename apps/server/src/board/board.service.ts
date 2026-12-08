@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
+import { Readable } from "node:stream";
 import { imageSize } from "image-size";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   applyBoardPatch,
   BOARD_ELEMENTS_MAX,
+  BOARD_INK,
+  boardSelectionSummary,
+  BOARD_TEXT_MAX,
+  boardImagePath,
   BOARD_EVENTS_RECENT,
   BOARD_KIND_LABELS,
   BOARD_REPLIES_MAX,
@@ -18,14 +23,20 @@ import {
   type BoardRegion,
   type BoardResponse,
   type FileAuthor,
+  unionBounds,
 } from "@orca/protocol";
 import { and, asc, count, desc, eq, gt, inArray, max, min } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type BoardElementRow, boardElements, type BoardEventRow, boardEvents, projectFiles, projects, users } from "../db/schema.js";
+import { type BoardElementRow, boardElements, type BoardEventRow, boardEvents, jobs, projectFiles, projects, users } from "../db/schema.js";
 import { type FileJob, FilesService } from "../files/files.service.js";
 import { boardSvg, renderPng, viewRegion } from "./board-image.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
+
+/** Breite eines Bildes, das ein Agent im Chat zeigt und das auch auf dem Board landet. */
+const BOARD_AGENT_IMAGE_WIDTH = 480;
+/** Abstand zum bisherigen Inhalt des Boards. */
+const BOARD_AGENT_IMAGE_GAP = 80;
 
 /** Wer das Board ändert: ein Mensch (Weboberfläche) oder der Agent eines Jobs (über den Host). */
 export type BoardWriter = { readonly kind: "user"; readonly userId: string } | { readonly kind: "agent"; readonly job: FileJob };
@@ -66,6 +77,57 @@ export class BoardService {
       resolved.push({ op: "create", element: { kind: "image", x: op.x, y: op.y, w, h, fileId: file.id, path: file.path } });
     }
     return this.apply(job.projectId, { kind: "agent", job }, resolved);
+  }
+
+  /**
+   * Legt ein Bild, das ein Agent im Chat zeigt (`post_image`), auch auf das Board: Bytes in die Ablage unter `board/…`,
+   * das Bild rechts neben den bisherigen Inhalt, die Bildunterschrift als Text darunter. So lässt sich dort gemeinsam
+   * weiterdenken.
+   */
+  async placeJobImage(projectId: string, jobId: string, image: { fileName: string; bytes: Buffer; caption: string | undefined }): Promise<BoardOpsResponse> {
+    const [row] = await this.db
+      .select({ id: jobs.id, number: jobs.number, projectId: jobs.projectId, agentName: jobs.agentName })
+      .from(jobs)
+      .where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId)))
+      .limit(1);
+    if (row === undefined) {
+      throw new NotFoundException("Job nicht gefunden.");
+    }
+    const job: FileJob = row;
+    const file = await this.files.writeByJob(job, boardImagePath(image.fileName, new Date(), randomUUID().slice(0, 8)), Readable.from([image.bytes]));
+    const natural = await this.naturalSize(projectId, file.id);
+    const w = Math.min(BOARD_AGENT_IMAGE_WIDTH, natural.width);
+    const h = Math.max(1, Math.round((w * natural.height) / Math.max(1, natural.width)));
+    const { elements } = await this.board(projectId);
+    const bounds = unionBounds(elements.map((element) => element.data));
+    const x = bounds === undefined ? 0 : Math.round(bounds.x + bounds.w + BOARD_AGENT_IMAGE_GAP);
+    const y = bounds === undefined ? 0 : Math.round(bounds.y);
+    const ops: BoardOp[] = [{ op: "create", element: { kind: "image", x, y, w, h, fileId: file.id, path: file.path } }];
+    const caption = image.caption?.trim().slice(0, BOARD_TEXT_MAX) ?? "";
+    if (caption !== "") {
+      ops.push({ op: "create", element: { kind: "text", x, y: y + h + 12, w, text: caption, fontSize: 16, color: BOARD_INK } });
+    }
+    return this.apply(projectId, { kind: "agent", job }, ops);
+  }
+
+  /**
+   * Kontext für einen Auftrag vom Board aus: ein Satz für Menschen («2 Notizen, 1 Bild») und eine Liste für den Agent mit
+   * Art, ID und Inhalt der Elemente. Unbekannte IDs lehnt der Server ab (400).
+   */
+  async selectionContext(projectId: string, ids: readonly string[]): Promise<{ summary: string; agentNote: string }> {
+    const rows = ids.length === 0 ? [] : await this.db.select().from(boardElements).where(and(eq(boardElements.projectId, projectId), inArray(boardElements.id, [...ids])));
+    if (rows.length !== ids.length) {
+      throw new BadRequestException("Ein Element des Boards gibt es nicht (mehr). Bitte die Auswahl neu treffen.");
+    }
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const ordered = ids.flatMap((id) => byId.get(id) ?? []);
+    const lines = ordered.map((row) => `- ${BOARD_KIND_LABELS[row.data.kind]} \`${row.id}\`${describeForAgent(row.data)}`);
+    const agentNote = [
+      `Kontext vom Board (${String(ordered.length)} ausgewählte Elemente):`,
+      ...lines,
+      `Sieh dir die Auswahl mit mcp__orca__board_view an (elementIds: ${JSON.stringify(ids)}) und lies Details mit mcp__orca__board_read. Ergebnisse, Skizzen und Rückfragen darfst du mit mcp__orca__board_edit aufs Board legen.`,
+    ].join("\n");
+    return { summary: boardSelectionSummary(ordered.map((row) => row.data.kind)), agentNote };
   }
 
   /** Das Board (oder ein Ausschnitt) als PNG, z. B. damit ein Agent es ansehen kann. */
@@ -334,6 +396,27 @@ function toElement(row: BoardElementRow): BoardElement {
 
 function toEvent(row: BoardEventRow): BoardEvent {
   return { seq: row.seq, action: row.action, elementId: row.elementId, kind: row.kind, actor: row.actor, createdAt: row.createdAt.toISOString() };
+}
+
+/** Inhalt eines Elements in einer Zeile für den Auftrag eines Agents (Text gekürzt). */
+function describeForAgent(data: BoardElementData): string {
+  const quote = (text: string): string => {
+    const flat = text.replace(/\s+/g, " ").trim();
+    return flat.length > 400 ? `${flat.slice(0, 400)}…` : flat;
+  };
+  switch (data.kind) {
+    case "note":
+    case "text":
+      return data.text.trim() === "" ? "" : `: «${quote(data.text)}»`;
+    case "comment":
+      return `: «${quote(data.text)}»${data.replies.length === 0 ? "" : ` (${String(data.replies.length)} Antworten)`}`;
+    case "image":
+      return data.path === null ? "" : ` (Ablage: \`${data.path}\`)`;
+    case "shape":
+      return ` (${data.shape})`;
+    case "stroke":
+      return "";
+  }
 }
 
 /** Kurzer Satz zu einem Verlaufseintrag, z. B. «Ada hat eine Notiz hinzugefügt». */
