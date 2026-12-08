@@ -97,7 +97,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Auftrag an ein Team",
       description:
-        "Beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). Der Auftrag läuft als eigener Job und gehört dem Menschen, der den aktuellen Auftrag ausgelöst hat. Mit dependsOnCurrent startet er erst, wenn dein Auftrag erfolgreich war. Höchstens 10 Aufträge je Job, höchstens 3 Stufen.",
+        "Beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @). title ist ein kurzer Titel für Menschen (höchstens 60 Zeichen, z. B. «Konflikt in PR 116 lösen»), instruction der gegliederte Auftrag in Markdown. Der Auftrag läuft als eigener Job und gehört dem Menschen, der den aktuellen Auftrag ausgelöst hat. Mit dependsOnCurrent startet er erst, wenn dein Auftrag erfolgreich war. Höchstens 10 Aufträge je Job, höchstens 3 Stufen.",
       inputSchema: RequestJobInput.shape,
     },
     async (input) => {
@@ -114,7 +114,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Plan vorschlagen",
       description:
-        "Nur für den Koordinator: schlägt dem Projekt einen Plan vor. tasks sind 1 bis 20 Teilaufgaben mit eindeutigem key, target (Handle eines Teams oder Agents), instruction, optional repositories und dependsOn (Schlüssel der Vorgänger, ohne Zyklen). Der Plan wird im Chat gezeigt und nach der Freigabe durch einen Menschen ausgeführt.",
+        "Nur für den Koordinator: schlägt dem Projekt einen Plan vor. tasks sind 1 bis 20 Teilaufgaben mit eindeutigem key, target (Handle eines Teams oder Agents), title (kurzer Titel für Menschen, höchstens 60 Zeichen), instruction (gegliedert in Markdown), optional repositories und dependsOn (Schlüssel der Vorgänger, ohne Zyklen). Der Plan wird im Chat gezeigt und nach der Freigabe durch einen Menschen ausgeführt.",
       inputSchema: ProposePlanInput.shape,
     },
     async (input) => {

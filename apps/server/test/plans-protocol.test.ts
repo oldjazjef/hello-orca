@@ -1,4 +1,4 @@
-import { AgentRequestMessage, CoordinatorSettings, EditPlanRequest, Plan, planGraphProblem, ProposePlanInput, RequestJobInput, RetargetJobRequest, UpdateCoordinatorSettingsRequest } from "@orca/protocol";
+import { AgentRequestMessage, CoordinatorSettings, EditPlanRequest, instructionWithTitle, Plan, PlanTaskInput, planGraphProblem, ProposePlanInput, RequestJobInput, RetargetJobRequest, UpdateCoordinatorSettingsRequest } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
 import { coordinatorTeamPrompt } from "../src/plans/coordinator.js";
 import { runnerCapacity } from "../src/jobs/job-scheduler.js";
@@ -189,5 +189,20 @@ describe("coordinatorTeamPrompt", () => {
     expect(prompt).toContain("dependsOn nur");
     expect(prompt).toContain("einem einzigen Pull Request");
     expect(prompt).toContain("keinen Pull Request");
+  });
+});
+
+describe("instructionWithTitle (Titel für Menschen)", () => {
+  it("stellt den Titel als erste Zeile vor den Auftrag", () => {
+    expect(instructionWithTitle({ title: "Konflikt in PR 116 lösen", instruction: "- `origin/main` mergen" })).toBe("Konflikt in PR 116 lösen\n\n- `origin/main` mergen");
+  });
+
+  it("lässt den Auftrag ohne Titel oder mit schon vorhandenem Titel unverändert", () => {
+    expect(instructionWithTitle({ instruction: "Mach X" })).toBe("Mach X");
+    expect(instructionWithTitle({ title: "Mach X", instruction: "Mach X\n\nDetails" })).toBe("Mach X\n\nDetails");
+  });
+
+  it("begrenzt den Titel", () => {
+    expect(PlanTaskInput.safeParse({ key: "a", target: "coder", title: "x".repeat(81), instruction: "y" }).success).toBe(false);
   });
 });

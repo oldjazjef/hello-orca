@@ -4,6 +4,7 @@ import {
   type AgentRequestMessage,
   type AgentResponseMessage,
   type JobStatus,
+  instructionWithTitle,
   REQUEST_JOB_MAX_DEPTH,
   REQUEST_JOB_MAX_PER_JOB,
   type RequestJobInput,
@@ -122,18 +123,19 @@ export class CoordinatorToolsService {
       return { ...base, notes: [], outcome: failure(`Unbekanntes Repository «${unknown}».`) };
     }
     const aliases = input.repositories !== undefined && input.repositories.length > 0 ? input.repositories : await this.jobs.repositoryAliasesFor(tx, job.projectId, target.agent);
+    const instruction = instructionWithTitle(input);
     const root = await this.chat.insert(tx, {
       projectId: job.projectId,
       threadId: null,
       kind: "agent",
       authorAgentId: job.agentId ?? undefined,
-      body: `Auftrag von @${job.agentHandle}: ${input.instruction}`,
+      body: `Auftrag von @${job.agentHandle}: ${instruction}`,
     });
     const created = await this.jobs.insertJob(tx, {
       projectId: job.projectId,
       agent: target.agent,
       team: target.team,
-      instruction: input.instruction,
+      instruction,
       repositoryAliases: aliases,
       createdByUserId: job.createdByUserId,
       threadRoot: root,

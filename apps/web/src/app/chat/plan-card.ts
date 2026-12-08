@@ -7,6 +7,8 @@ import { apiErrorMessage } from "../api/error-message";
 import { ChatStore } from "./chat-store";
 import { Pill, type PillVariant } from "../ui/pill";
 import { JOB_STATUS_LABELS } from "./job-labels";
+import { splitInstruction } from "./markdown";
+import { RichText } from "./rich-text";
 
 /** Eine Teilaufgabe im Bearbeitungsmodus (vor der Freigabe, FR-KOOR-04). */
 export interface PlanDraftTask {
@@ -93,7 +95,7 @@ function eventValue(event: Event): string {
 @Component({
   selector: "orca-plan-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Pill],
+  imports: [Pill, RichText],
   template: `
     @if (plan(); as current) {
       <section class="plan" data-testid="plan-card" [attr.data-status]="current.status" aria-label="Plan des Koordinators">
@@ -101,7 +103,7 @@ function eventValue(event: Event): string {
           <strong>Plan</strong>
           <orca-pill [variant]="statusVariant(current.status)" data-testid="plan-status">{{ statusLabel(current.status) }}</orca-pill>
         </header>
-        <p class="summary" data-testid="plan-summary">{{ current.summary }}</p>
+        <orca-rich-text class="summary" [text]="current.summary" [maxLines]="12" data-testid="plan-summary" />
         <p class="hint">
           Angefragt von {{ current.requestedByName ?? "einem Mitglied" }}
           @if (current.approvedByName !== null) {
@@ -128,7 +130,14 @@ function eventValue(event: Event): string {
               <li class="task" data-testid="plan-task" [attr.data-key]="task.key">
                 <span class="num" aria-hidden="true">{{ $index + 1 }}</span>
                 <div class="task-text">
-                  <p class="instruction"><span class="key">{{ task.key }}</span> {{ task.instruction }}</p>
+                  @let parts = split(task.instruction);
+                  <p class="instruction"><span class="key">{{ task.key }}</span> <strong class="task-title">{{ parts.title }}</strong></p>
+                  @if (parts.rest !== "") {
+                    <details class="task-details" data-testid="task-details">
+                      <summary>Details</summary>
+                      <orca-rich-text [text]="parts.rest" />
+                    </details>
+                  }
                   @if (task.dependsOn.length > 0 || task.repositories.length > 0) {
                     <p class="hint">
                       @if (task.dependsOn.length > 0) {
@@ -189,7 +198,7 @@ function eventValue(event: Event): string {
       align-items: center;
     }
     .summary {
-      white-space: pre-wrap;
+      inline-size: 100%;
     }
     .tasks {
       list-style: none;
@@ -219,8 +228,18 @@ function eventValue(event: Event): string {
       font-weight: 600;
     }
     .instruction {
-      white-space: pre-wrap;
       overflow-wrap: anywhere;
+    }
+    .task-details {
+      font-size: var(--text-sm);
+    }
+    .task-details summary {
+      inline-size: fit-content;
+      color: var(--muted-foreground);
+      cursor: pointer;
+    }
+    .task-details[open] summary {
+      margin-block-end: calc(var(--spacing) * 1.5);
     }
     .task-status {
       font-size: var(--text-xs);
@@ -246,6 +265,11 @@ function eventValue(event: Event): string {
   `,
 })
 export class PlanCard {
+  /** Titel (erste Zeile bzw. erster Satz) und Rest eines Auftrags. */
+  protected split(instruction: string): { readonly title: string; readonly rest: string } {
+    return splitInstruction(instruction);
+  }
+
   readonly planId = input.required<string>();
 
   private readonly api = inject(ApiClient);
