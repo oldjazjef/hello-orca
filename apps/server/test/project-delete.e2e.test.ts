@@ -5,7 +5,7 @@ import { AuditListResponse, ChatMessage, JobListResponse, ProjectListResponse, U
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
-import { agentBody, createProject, createTemplate, instantiate, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
+import { agentBody, idOf, createProject, createTemplate, instantiate, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 const dataDir = mkdtempSync(join(tmpdir(), "orca-project-delete-"));
@@ -114,7 +114,7 @@ describe.skipIf(databaseUrl === undefined)("Projekt löschen (mit Postgres)", ()
     expect((await server.request("DELETE", projectPath(), { body: { confirmName: "Mind World" }, cookie: member.cookie })).status).toBe(403);
 
     const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
-    const otherId = (other.body as { id: string }).id;
+    const otherId = idOf(other.body);
     expect((await server.request("DELETE", `/api/workspaces/${otherId}/projects/${projectId}`, { body: { confirmName: "Mind World" }, cookie: owner })).status).toBe(404);
 
     const admin = await registerMember(server, owner, workspaceId, "admin", "ada2@example.com");
