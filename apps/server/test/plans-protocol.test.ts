@@ -111,7 +111,7 @@ describe("Koordinator-Pläne: Schemas und Regeln (FR-KOOR-03, FR-MCP-04)", () =>
         approvedByName: null,
         approvedAt: null,
         createdAt: "2026-12-06T10:00:00.000Z",
-        tasks: [{ key: "a", target: "code", targetName: "Code", instruction: "x", repositories: [], dependsOn: [], jobId: null, jobNumber: null, jobStatus: null, queueReason: null }],
+        tasks: [{ key: "a", target: "code", targetName: "Code", instruction: "x", repositories: [], dependsOn: [], jobId: null, jobNumber: null, jobStatus: null, changeSetStatus: null, queueReason: null }],
         canEdit: true,
         canApprove: true,
       };

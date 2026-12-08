@@ -5,7 +5,7 @@ import { PlanCard } from "./plan-card";
 import { Avatar } from "../ui/avatar";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { JOB_STATUS_LABELS, jobDuration, jobProgressText, jobStatusVariant, jobTitle } from "./job-labels";
+import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle } from "./job-labels";
 
 /** Ein Stück Nachrichtentext: Text oder @mention. */
 export interface BodyPart {
@@ -431,11 +431,11 @@ export class ChatMessageItem {
   protected readonly parts = computed(() => bodyParts(this.message().body));
 
   protected statusLabel(job: Job): string {
-    return JOB_STATUS_LABELS[job.status];
+    return jobStatusDisplay(job).label;
   }
 
   protected variant(job: Job): PillVariant {
-    return jobStatusVariant(job.status);
+    return jobStatusDisplay(job).variant;
   }
 
   protected title(job: Job): string {
