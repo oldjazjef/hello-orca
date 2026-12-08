@@ -141,6 +141,13 @@
       "when": 1796742015515,
       "tag": "0019_board",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796742473336,
+      "tag": "0020_project_deleted_audit",
+      "breakpoints": true
     }
   ]
 }

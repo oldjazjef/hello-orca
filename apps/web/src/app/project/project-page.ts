@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import type { ProjectDetail } from "@orca/protocol";
 import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
+import { ProjectStream } from "../realtime/project-stream";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { PROJECT_TABS, resolveLocation } from "./project-location";
 import { ProjectBody } from "./project-body";
@@ -12,6 +13,7 @@ import { ProjectHeader } from "./project-header";
 type PageState =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
+  | { readonly kind: "deleted"; readonly workspaceId: string; readonly name: string }
   | { readonly kind: "loaded"; readonly workspaceId: string; readonly project: ProjectDetail };
 
 /**
@@ -49,6 +51,12 @@ type PageState =
           <a routerLink="/">Zur Startseite</a>
         </div>
       }
+      @case ("deleted") {
+        <div class="message stack" data-testid="project-deleted">
+          <p role="alert">Das Projekt «{{ current.name }}» wurde gelöscht.</p>
+          <a [routerLink]="['/w', current.workspaceId]">Zur Übersicht</a>
+        </div>
+      }
       @case ("loaded") {
         <orca-project-header
           [name]="current.project.name"
@@ -79,6 +87,7 @@ export class ProjectPage {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly workspaceState = inject(WorkspaceState);
+  private readonly stream = inject(ProjectStream);
 
   protected readonly state = signal<PageState>({ kind: "loading" });
   protected readonly tabs = PROJECT_TABS;
@@ -122,6 +131,15 @@ export class ProjectPage {
       .subscribe((next) => {
         this.state.set(next);
       });
+
+    // Hat jemand anderes das Projekt gelöscht, zeigt die Seite das statt veralteter Inhalte.
+    this.stream.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
+      const current = this.state();
+      if (event.type === "projectDeleted" && current.kind === "loaded" && current.project.id === event.projectId) {
+        this.workspaceState.removeProject(current.workspaceId, event.projectId);
+        this.state.set({ kind: "deleted", workspaceId: current.workspaceId, name: current.project.name });
+      }
+    });
   }
 
   protected toggleBoardSide(): void {

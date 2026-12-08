@@ -27,10 +27,12 @@ describe("resolveLocation (Reiter und Abschnitt aus der URL)", () => {
     expect(resolveLocation("settings", "gibt-es-nicht", true).section).toBe("teams");
   });
 
-  it("lässt Mitglieder nicht in Merge und Koordinator", () => {
+  it("lässt Mitglieder nicht in Merge, Koordinator und Löschen", () => {
     expect(resolveLocation("settings", null, false)).toEqual({ tab: "settings", section: "teams" });
     expect(resolveLocation("settings", "coordinator", false).section).toBe("teams");
+    expect(resolveLocation("settings", "delete", false).section).toBe("teams");
+    expect(resolveLocation("settings", "delete", true).section).toBe("delete");
     expect(visibleSections(false).map((section) => section.id)).toEqual(["teams", "repositories", "runner"]);
-    expect(visibleSections(true).length).toBe(5);
+    expect(visibleSections(true).length).toBe(6);
   });
 });
