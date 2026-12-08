@@ -99,6 +99,9 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
             <dd data-testid="change-set-approver">{{ current.approvedByName }}</dd>
           }
         </dl>
+        @if (current.autoMergeNote; as note) {
+          <p class="auto-merge-note" role="status" data-testid="auto-merge-note">{{ note }}</p>
+        }
         @if (!current.mergeableByOrca) {
           <p class="hint" data-testid="change-set-manual">Orca kann dieses Change Set nicht mergen: Mindestens ein Repository hat keinen Pull Request. Bitte manuell mergen.</p>
         }
@@ -174,6 +177,14 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
     }
     .actions:empty {
       display: none;
+    }
+    .auto-merge-note {
+      margin: 0;
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+      border-radius: var(--control-radius);
+      background: var(--muted);
+      color: var(--foreground);
+      font-size: var(--text-sm);
     }
   `,
 })

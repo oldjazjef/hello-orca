@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  type AgentOutcome,
   type ChangeSet,
   type ChangeSetRepositoryReport,
+  type MergeChangeSetInput,
   type MergeChangeSetMessage,
   type MergeRepositorySpec,
   type MergeSettings,
@@ -10,12 +12,12 @@ import {
   type RefreshChangeSetMessage,
   type UpdateMergeSettingsRequest,
 } from "@orca/protocol";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type ChangeSetRow, changeSets, jobRepositories, type JobRepositoryRow, jobs, projectRepositories, projects, users } from "../db/schema.js";
+import { type ChangeSetRow, changeSets, jobRepositories, type JobRepositoryRow, type JobRow, jobs, projectRepositories, projects, users, workspaceMembers } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { mayApproveChangeSet } from "../jobs/job-permissions.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -35,6 +37,7 @@ import {
   statusAfterMerge,
   statusAfterRefresh,
 } from "./change-set-rules.js";
+import { type ReviewTrigger } from "./change-set-review.js";
 import { type ChangeSetContext, changeSetViewOf, loadChangeSetContext, planStatusOfJob, type RunnerContext, runnerOfflineText, runnerReady } from "./change-set-loader.js";
 
 /** Zustände, in denen ein Merge-Lauf läuft oder vorbereitet wird; Abfragen und Freigaben sind dann gesperrt. */
@@ -157,9 +160,13 @@ export class ChangeSetsService {
       return { members: next, status: nextStatus };
     });
     const decision = await this.autoMergeAfterRefresh(context, changeSet, members, status);
-    // Mit Auto-Merge ist „bereit zur Freigabe“ irreführend: Orca mergt selbst oder meldet, warum nicht.
-    if (!wasReady && isReadyForApproval(members) && (decision === undefined || decision.kind === "blocked")) {
-      await this.notifyReady(context);
+    // Ohne Auto-Merge entscheidet der Koordinator: er empfiehlt und fragt im Hauptchat. Mit Auto-Merge mergt Orca selbst
+    // oder hat den Koordinator schon wegen der Blockade gefragt (`noticeAutoMerge`); ein zweites «bereit zur Freigabe»
+    // daneben wäre widersprüchlich.
+    if (!wasReady && isReadyForApproval(members) && decision === undefined && !context.project.autoMerge) {
+      if (!(await this.startReview(context, { kind: "ready" }))) {
+        await this.notifyReady(context);
+      }
     }
     await this.jobs.announce(context.project.id, context.job.id);
   }
@@ -220,6 +227,10 @@ export class ChangeSetsService {
     }
     // Konflikt: einmal selbst einen Agenten lösen lassen; dessen Change Set ersetzt dieses und wird wieder automatisch gemergt.
     const resolver = conflict ? await this.jobs.autoResolveConflicts(context.project.id, context.job.id) : undefined;
+    // Sonst entscheidet der Koordinator: Er mergt selbst, wenn es vertretbar ist, oder fragt im Hauptchat gezielt nach.
+    if (resolver === undefined && (await this.startReview(context, { kind: "blocked", reason }))) {
+      return;
+    }
     const next =
       resolver === undefined
         ? ""
@@ -464,6 +475,118 @@ export class ChangeSetsService {
     return true;
   }
 
+  /**
+   * Übergibt die Entscheidung über ein Change Set an den Koordinator (Freigabe-Lauf). `false`, wenn kein Lauf startet
+   * (kein Koordinator, schon einer offen); dann meldet der Aufrufer wie bisher selbst.
+   */
+  private async startReview(context: ChangeSetContext, trigger: ReviewTrigger): Promise<boolean> {
+    const creator = await this.creatorOf(context.job.createdByUserId);
+    return this.jobs.startChangeSetReview({
+      jobId: context.job.id,
+      mention: trigger.kind === "ready" ? creator : undefined,
+      facts: {
+        number: context.job.number,
+        agentHandle: context.job.agentHandle,
+        instruction: context.job.instruction,
+        creatorHandle: creator?.handle ?? null,
+        trigger,
+        autoMerge: context.project.autoMerge,
+        mergeMethod: context.project.mergeMethod,
+        repositories: changeSetMembers(context.repositories).map((member) => ({
+          alias: member.alias,
+          branch: member.branch,
+          commitCount: member.commitCount,
+          pullRequestUrl: member.pullRequestUrl,
+          prState: member.prState,
+          mergeable: member.mergeable,
+          checks: member.checks,
+        })),
+        plan: context.plan,
+      },
+    });
+  }
+
+  /**
+   * `merge_change_set`: Der Koordinator gibt das Change Set eines Jobs frei. Erlaubt, wenn «Automatisch mergen» an ist
+   * oder ein Mensch, der freigeben darf, den Koordinator-Lauf selbst ausgelöst hat (dann zählt die Freigabe als seine).
+   * Abgelehnt werden alles, was auch eine Freigabe von Hand verhindert, rote oder laufende Checks und ohne Menschen ein
+   * noch laufender Plan.
+   */
+  async mergeForCoordinator(coordinator: Pick<JobRow, "projectId" | "number" | "coordinator" | "createdByUserId" | "recoversJobId" | "reviewsJobId">, input: MergeChangeSetInput): Promise<AgentOutcome> {
+    if (!coordinator.coordinator) {
+      return failed("Nur der Koordinator kann Change Sets mergen.");
+    }
+    const [target] = await this.db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.projectId, coordinator.projectId), eq(jobs.number, input.job)))
+      .orderBy(desc(jobs.attempt))
+      .limit(1);
+    const context = target === undefined ? undefined : await loadChangeSetContext(this.db, target.id);
+    if (context?.changeSet === undefined) {
+      return failed(`Job #${String(input.job)} hat kein Change Set. Ein späterer Versuch oder Schritt auf demselben Branch kann es übernommen haben.`);
+    }
+    const approver = await this.humanApprover(context, coordinator);
+    if (!context.project.autoMerge && approver === undefined) {
+      return failed("«Automatisch mergen» ist in diesem Projekt aus. Frag einen Menschen, ob er das Change Set freigibt.");
+    }
+    const blocker = approvalBlocker(context);
+    if (blocker !== undefined) {
+      return failed(blocker);
+    }
+    const members = changeSetMembers(context.repositories);
+    const planStatus = context.plan?.status ?? null;
+    if (approver === undefined && planStatus === "executing") {
+      return failed(`Der Plan von #${String(context.plan?.coordinatorNumber ?? 0)} läuft noch; Orca mergt automatisch, sobald er fertig ist.`);
+    }
+    // Den Plan hat der Koordinator selbst beurteilt; hier zählen nur noch PRs und Checks.
+    const decision = autoMergeDecision(members, null);
+    if (decision.kind !== "merge") {
+      return failed(`Nicht mergebar: ${decision.reason}.`);
+    }
+    if (!runnerReady(context.runner)) {
+      return failed(runnerOfflineText(context.runner));
+    }
+    const runner = context.runner;
+    const reason = input.reason;
+    const started = await this.startMerge(context, runner, members, approver?.id ?? null, () =>
+      approver === undefined
+        ? `Change Set #${String(context.job.number)} vom Koordinator freigegeben (#${String(coordinator.number)}): ${reason} Merge-Methode: ${context.project.mergeMethod}.`
+        : `Change Set #${String(context.job.number)} vom Koordinator im Auftrag von ${approver.name} freigegeben (#${String(coordinator.number)}): ${reason} Merge-Methode: ${context.project.mergeMethod}.`,
+    );
+    if (!started) {
+      return failed("Das Change Set hat sich inzwischen geändert (z. B. schon freigegeben).");
+    }
+    return { ok: true, result: { tool: "merge_change_set", jobNumber: context.job.number } };
+  }
+
+  /**
+   * Der Mensch, in dessen Auftrag der Koordinator freigeben darf: nur bei einem Lauf, den ein Mensch selbst ausgelöst hat
+   * (nicht Fehleranalyse oder Freigabe-Lauf), und nur, wenn dieser Mensch das Change Set auch von Hand freigeben dürfte.
+   */
+  private async humanApprover(
+    context: ChangeSetContext,
+    coordinator: Pick<JobRow, "createdByUserId" | "recoversJobId" | "reviewsJobId">,
+  ): Promise<{ id: string; name: string } | undefined> {
+    if (coordinator.createdByUserId === null || coordinator.recoversJobId !== null || coordinator.reviewsJobId !== null) {
+      return undefined;
+    }
+    const [member] = await this.db
+      .select({ role: workspaceMembers.role, name: users.displayName })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(users.id, workspaceMembers.userId))
+      .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, coordinator.createdByUserId)))
+      .limit(1);
+    if (member === undefined) {
+      return undefined;
+    }
+    const membership: WorkspaceMembership = { workspaceId: context.workspaceId, userId: coordinator.createdByUserId, role: member.role };
+    if (!mayApproveChangeSet(membership, context.project.membersMayMerge, context.job.createdByUserId)) {
+      return undefined;
+    }
+    return { id: coordinator.createdByUserId, name: member.name };
+  }
+
   /** Stand der PRs neu abfragen (FR-CHAT-06): der Host antwortet mit `prStatus`, das Ergebnis kommt als `jobUpdated`. */
   async refresh(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<ChangeSet> {
     const context = await this.contextInProject(membership, projectId, jobId);
@@ -593,6 +716,10 @@ function orderedSpecs(context: ChangeSetContext): MergeRepositorySpec[] | undefi
     specs.push({ alias: member.alias, prNumber: member.prNumber, url: member.pullRequestUrl, mergeOrder: index });
   }
   return specs;
+}
+
+function failed(error: string): AgentOutcome {
+  return { ok: false, error };
 }
 
 /** Meldung im Job-Thread, wenn Orca den Merge von selbst startet. */

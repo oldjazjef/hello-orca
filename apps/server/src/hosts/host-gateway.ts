@@ -265,7 +265,8 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         // Antwort sofort, außer bei einer offenen Frage: die kommt, sobald ein Mensch geantwortet hat (`hostAgentResponse`).
         // Koordinator-Werkzeuge (FR-MCP-04, FR-KOOR-03) laufen über ihren eigenen Dienst; die übrigen über `AgentToolsService`.
         const response =
-          message.call.tool === "request_job" || message.call.tool === "propose_plan" || message.call.tool === "retry_job" || message.call.tool === "release_job"
+          message.call.tool === "request_job" || message.call.tool === "propose_plan" || message.call.tool === "retry_job" || message.call.tool === "release_job" ||
+          message.call.tool === "merge_change_set"
             ? await this.coordinatorTools.handle(state.hostId, message)
             : await this.agents.handle(state.hostId, message);
         if (response !== undefined) {

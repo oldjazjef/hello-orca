@@ -54,6 +54,7 @@ function jobWith(overrides: Partial<Job>): Job {
     changeSetStatus: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
+    reviewsJobId: null,
     branch: "orca/job-142",
     createdAt: "2026-12-06T10:00:00.000Z",
     startedAt: null,
@@ -224,6 +225,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
       mergeableByOrca: true,
       canApprove: true,
       canResolveConflicts: false,
+      autoMergeNote: null,
     };
     const job = jobWith({ status: "succeeded", finishedAt: "2026-12-06T10:05:00.000Z" });
     show(job);

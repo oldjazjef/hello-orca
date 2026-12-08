@@ -25,6 +25,7 @@ import {
   ProposePlanInput,
   ReadMessagesInput,
   RequestJobInput,
+  MergeChangeSetInput,
   ReleaseJobInput,
   RetryJobInput,
 } from "@orca/protocol";
@@ -165,6 +166,23 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
       }
       return toToolResult(await caller.call({ tool: "release_job", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "merge_change_set",
+    {
+      title: "Change Set mergen",
+      description:
+        "Nur für den Koordinator: gibt das offene Change Set (Pull Requests) eines Jobs frei und lässt es mergen (job: Nummer ohne #, reason: ein Satz für Menschen, warum). Erlaubt, wenn «Automatisch mergen» im Projekt an ist oder ein Mensch, der freigeben darf, dich beauftragt hat. Konflikte, rote oder laufende Checks lehnt Orca ab. Das Ergebnis des Merges meldet Orca im Thread des Jobs.",
+      inputSchema: MergeChangeSetInput.shape,
+    },
+    async (input) => {
+      const parsed = MergeChangeSetInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "merge_change_set", input: parsed.data }));
     },
   );
 
@@ -429,6 +447,8 @@ export function describeResult(result: AgentSocketResult): string {
       return result.waitingFor.length === 0
         ? `Job #${String(result.jobNumber)} wartet auf nichts mehr und wird eingeplant.`
         : `Job #${String(result.jobNumber)} wartet jetzt noch auf ${result.waitingFor.map((number) => `#${String(number)}`).join(", ")}.`;
+    case "merge_change_set":
+      return `Merge von Change Set #${String(result.jobNumber)} gestartet. Das Ergebnis meldet Orca im Thread des Jobs.`;
     case "list_files":
       return result.files.length === 0
         ? "Die Ablage ist leer (oder enthält unter diesem Präfix nichts)."

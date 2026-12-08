@@ -73,6 +73,11 @@ export const Job = z.object({
   dependsOnJobIds: z.array(z.uuid()),
   /** Koordinator-Lauf, dessen Plan diesen Job angelegt hat; `null` ausserhalb von Plänen. Für den Ablauf-Graphen. */
   plannedByJobId: z.uuid().nullable(),
+  /**
+   * Freigabe durch den Koordinator: der Job, dessen Change Set dieser Koordinator-Lauf beurteilt. Im Hauptchat steht
+   * unter seiner Antwort dann «Freigeben und mergen» für dieses Change Set. `null` bei allen anderen Jobs.
+   */
+  reviewsJobId: z.uuid().nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),

@@ -145,6 +145,7 @@ describe("Job und Branch", () => {
       changeSetStatus: null,
       dependsOnJobIds: [],
       plannedByJobId: null,
+      reviewsJobId: null,
       createdAt: "2026-12-06T12:00:00.000Z",
       startedAt: null,
       finishedAt: null,
