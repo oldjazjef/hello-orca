@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:orca_mobile/src/api/models/auth.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
@@ -11,6 +13,9 @@ import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
+
+/// Platzhalter für das Session-Cookie im Web-Build: Dort verwaltet der Browser das httpOnly-Cookie selbst.
+const String browserManagedSession = 'browser';
 
 /// Ergebnis einer erfolgreichen Anmeldung: der Benutzer und das Session-Cookie, das die App sicher speichert.
 class LoginResult {
@@ -72,7 +77,11 @@ class OrcaApiClient {
       '/auth/login',
       body: LoginRequest(email: email, password: password).toJson(),
     );
-    final cookie = parseSessionCookie(response.setCookie);
+    // Im Browser (Web-Build) liest kein Skript `Set-Cookie`: Das Cookie hält der Browser selbst und sendet es
+    // bei Anfragen an dieselbe Adresse mit. Die App merkt sich dann nur, dass sie angemeldet ist.
+    final cookie =
+        parseSessionCookie(response.setCookie) ??
+        (kIsWeb ? browserManagedSession : null);
     if (cookie == null) {
       throw ApiFormatException.shape('Session-Cookie fehlt');
     }
@@ -150,6 +159,28 @@ class OrcaApiClient {
     )).json;
     return ChatMessage.fromJson(json);
   }
+
+  /// `GET .../thread-images`: Bilder aus Job-Threads (die neuesten, aufsteigend nach Zeit).
+  Future<List<ThreadImage>> threadImages(
+    String workspaceId,
+    String projectId,
+  ) async {
+    final json = (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/thread-images',
+    )).json;
+    return ThreadImageListResponse.fromJson(json).images;
+  }
+
+  /// `GET .../attachments/:id`: die Bytes eines Bildes. Die Antwort ist kein JSON; der Typ steht im Anhang.
+  Future<Uint8List> attachmentBytes(
+    String workspaceId,
+    String projectId,
+    String attachmentId,
+  ) async => (await _sendRaw(
+    'GET',
+    '/workspaces/$workspaceId/projects/$projectId/attachments/$attachmentId',
+  )).bodyBytes;
 
   /// `GET .../mention-candidates`: Vorschläge für die @mention-Vervollständigung.
   Future<List<MentionCandidate>> mentionCandidates(
@@ -271,9 +302,23 @@ class OrcaApiClient {
     Map<String, String>? query,
     Object? body,
   }) async {
-    final headers = <String, String>{'accept': 'application/json'};
+    final response = await _sendRaw(method, path, query: query, body: body);
+    return _Response(
+      json: response.body.isEmpty ? null : decodeJsonText(response.body),
+      setCookie: response.headers['set-cookie'],
+    );
+  }
+
+  /// Sendet eine Anfrage und liefert die erfolgreiche Antwort unverändert; Fehler werden zu [OrcaException].
+  Future<http.Response> _sendRaw(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+  }) async {
+    final headers = <String, String>{'accept': 'application/json, image/*'};
     final cookie = sessionCookie;
-    if (cookie != null) {
+    if (cookie != null && cookie != browserManagedSession) {
       headers['cookie'] = sessionCookieHeader(cookie);
     }
     final request = http.Request(method, endpoint(path, query));
@@ -300,10 +345,7 @@ class OrcaApiClient {
 
     final status = response.statusCode;
     if (status >= 200 && status < 300) {
-      return _Response(
-        json: response.body.isEmpty ? null : decodeJsonText(response.body),
-        setCookie: response.headers['set-cookie'],
-      );
+      return response;
     }
     throw _httpError(status, response.body);
   }

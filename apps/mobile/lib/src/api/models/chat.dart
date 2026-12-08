@@ -78,6 +78,96 @@ class ChatQuestion {
   final String? answerMessageId;
 }
 
+/// Bildtypen, die der Chat anzeigt (`ImageMimeType`; kein SVG).
+enum ImageMimeType {
+  png('image/png'),
+  jpeg('image/jpeg'),
+  gif('image/gif'),
+  webp('image/webp');
+
+  const ImageMimeType(this.wire);
+
+  final String wire;
+
+  static ImageMimeType fromWire(String value) =>
+      enumFromWire(values, value, 'ImageMimeType', (type) => type.wire);
+}
+
+/// Ein Bild an einer Nachricht (`ChatAttachment`); die Bytes liefert `GET .../attachments/:attachmentId`.
+class ChatAttachment {
+  const ChatAttachment({
+    required this.id,
+    required this.mimeType,
+    required this.fileName,
+    required this.sizeBytes,
+  });
+
+  factory ChatAttachment.fromJson(Object? json) => switch (json) {
+    {
+      'id': String id,
+      'mimeType': String mimeType,
+      'fileName': String fileName,
+      'sizeBytes': int sizeBytes,
+    }
+        when isUuid(id) && sizeBytes >= 0 =>
+      ChatAttachment(
+        id: id,
+        mimeType: ImageMimeType.fromWire(mimeType),
+        fileName: fileName,
+        sizeBytes: sizeBytes,
+      ),
+    _ => throw ApiFormatException.shape('ChatAttachment'),
+  };
+
+  final String id;
+  final ImageMimeType mimeType;
+  final String fileName;
+  final int sizeBytes;
+}
+
+/// Ein Bild aus einem Job-Thread (`ThreadImage`), für die Vorschau an der Job-Karte im Hauptkanal.
+class ThreadImage {
+  const ThreadImage({
+    required this.threadId,
+    required this.messageId,
+    required this.attachment,
+  });
+
+  factory ThreadImage.fromJson(Object? json) => switch (json) {
+    {
+      'threadId': String threadId,
+      'messageId': String messageId,
+      'attachment': Object? attachment,
+    }
+        when isUuid(threadId) && isUuid(messageId) =>
+      ThreadImage(
+        threadId: threadId,
+        messageId: messageId,
+        attachment: ChatAttachment.fromJson(attachment),
+      ),
+    _ => throw ApiFormatException.shape('ThreadImage'),
+  };
+
+  /// Die Thread-Wurzel (die auslösende Nachricht des Jobs).
+  final String threadId;
+  final String messageId;
+  final ChatAttachment attachment;
+}
+
+/// Antwort von `GET .../thread-images` (`ThreadImageListResponse`), aufsteigend nach Zeit.
+class ThreadImageListResponse {
+  const ThreadImageListResponse({required this.images});
+
+  factory ThreadImageListResponse.fromJson(Object? json) => switch (json) {
+    {'images': List<Object?> images} => ThreadImageListResponse(
+      images: images.map(ThreadImage.fromJson).toList(),
+    ),
+    _ => throw ApiFormatException.shape('ThreadImageListResponse'),
+  };
+
+  final List<ThreadImage> images;
+}
+
 /// Eine Nachricht im Projekt-Chat (`ChatMessage`).
 class ChatMessage {
   const ChatMessage({
@@ -93,6 +183,7 @@ class ChatMessage {
     required this.jobId,
     required this.question,
     required this.planId,
+    required this.attachments,
     required this.createdAt,
   });
 
@@ -110,6 +201,7 @@ class ChatMessage {
       'jobId': String? jobId,
       'question': Object? question,
       'planId': String? planId,
+      'attachments': List<Object?> attachments,
       'createdAt': String createdAt,
     }
         when isUuid(id) &&
@@ -133,6 +225,7 @@ class ChatMessage {
         jobId: jobId,
         question: question == null ? null : ChatQuestion.fromJson(question),
         planId: planId,
+        attachments: attachments.map(ChatAttachment.fromJson).toList(),
         createdAt: parseIsoTimestamp(createdAt),
       ),
     _ => throw ApiFormatException.shape('ChatMessage'),
@@ -152,6 +245,9 @@ class ChatMessage {
   final String? jobId;
   final ChatQuestion? question;
   final String? planId;
+
+  /// Bilder der Nachricht (z. B. Screenshots eines Agents); meist leer.
+  final List<ChatAttachment> attachments;
   final DateTime createdAt;
 }
 

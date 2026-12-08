@@ -32,6 +32,40 @@ void main() {
       expect(message.question?.answerMessageId, isNull);
     });
 
+    test('liest Bilder einer Nachricht', () {
+      final message = ChatMessage.fromJson(
+        messageJson(kind: 'agent', attachments: [attachmentJson()]),
+      );
+      final image = message.attachments.single;
+      expect(image.id, attachmentId);
+      expect(image.mimeType, ImageMimeType.png);
+      expect(image.fileName, 'screenshot.png');
+      expect(image.sizeBytes, 1234);
+    });
+
+    test('lehnt Bildtypen ausser PNG, JPEG, GIF und WebP ab (kein SVG)', () {
+      expect(
+        () => ChatMessage.fromJson(
+          messageJson(attachments: [attachmentJson(mimeType: 'image/svg+xml')]),
+        ),
+        throwsA(isA<ApiFormatException>()),
+      );
+    });
+
+    test('liest Bilder aus Job-Threads', () {
+      final images = ThreadImageListResponse.fromJson({
+        'images': [
+          {
+            'threadId': threadId,
+            'messageId': messageId,
+            'attachment': attachmentJson(mimeType: 'image/webp'),
+          },
+        ],
+      }).images;
+      expect(images.single.threadId, threadId);
+      expect(images.single.attachment.mimeType, ImageMimeType.webp);
+    });
+
     test('lehnt unbekannte Nachrichtentypen ab', () {
       expect(
         () => ChatMessage.fromJson(messageJson(kind: 'bot')),
