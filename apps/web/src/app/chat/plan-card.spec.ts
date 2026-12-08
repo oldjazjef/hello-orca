@@ -16,13 +16,18 @@ describe("Plan-Karte (FR-KOOR-03/04)", () => {
   });
 
   it("zeigt Teilaufgaben ohne Job als noch nicht gestartet", () => {
-    const view: Pick<PlanTaskView, "jobNumber" | "jobStatus" | "queueReason"> = { jobNumber: null, jobStatus: null, queueReason: null };
+    const view: Pick<PlanTaskView, "jobNumber" | "jobStatus" | "changeSetStatus" | "queueReason"> = {
+      jobNumber: null,
+      jobStatus: null,
+      changeSetStatus: null,
+      queueReason: null,
+    };
     expect(taskStatusText(view)).toBe("Noch nicht gestartet");
   });
 
   it("zeigt Job-Nummer, Status und den Grund der Wartezeit", () => {
-    expect(taskStatusText({ jobNumber: 7, jobStatus: "running", queueReason: null })).toBe("Job #7: Läuft");
-    expect(taskStatusText({ jobNumber: 8, jobStatus: "queued", queueReason: "Wartet auf #7" })).toBe(
+    expect(taskStatusText({ jobNumber: 7, jobStatus: "running", changeSetStatus: null, queueReason: null })).toBe("Job #7: Läuft");
+    expect(taskStatusText({ jobNumber: 8, jobStatus: "queued", changeSetStatus: null, queueReason: "Wartet auf #7" })).toBe(
       "Job #8: In der Warteschlange (Wartet auf #7)",
     );
   });
@@ -38,6 +43,7 @@ describe("Plan-Karte (FR-KOOR-03/04)", () => {
       jobId: null,
       jobNumber: null,
       jobStatus: null,
+      changeSetStatus: null,
       queueReason: null,
     };
     expect(draftFromPlan({ tasks: [view] })).toEqual([

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChangeSet, PullRequestState } from "./change-sets.js";
+import { ChangeSet, ChangeSetStatus, PullRequestState } from "./change-sets.js";
 import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
 import { IsoTimestamp } from "./workspaces.js";
 
@@ -58,6 +58,11 @@ export const Job = z.object({
   activity: z.string().nullable(),
   /** Neueste Agent-Nachricht im Thread (ohne Plan-Nachrichten); `null`, solange der Agent nichts geschrieben hat. */
   latestReply: JobReply.nullable(),
+  /**
+   * Stand des Change Sets (PR) des Jobs, z. B. `conflict`: Ein erfolgreicher Lauf ist erst fertig, wenn seine Änderungen
+   * gemergt sind. `null`, wenn der Job kein Change Set hat.
+   */
+  changeSetStatus: ChangeSetStatus.nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
