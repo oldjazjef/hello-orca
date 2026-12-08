@@ -2,10 +2,12 @@ import { Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/c
 import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, ThreadImageListResponse } from "@orca/protocol";
 import { eq } from "drizzle-orm";
 import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
+import { textWithFiles } from "../chat/attached-files.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
+import { FilesService } from "../files/files.service.js";
 import { type ChatMessageRow, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
@@ -28,6 +30,7 @@ export class MessagesService {
     private readonly scheduler: JobScheduler,
     private readonly agentTools: AgentToolsService,
     private readonly plans: PlansService,
+    private readonly files: FilesService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -60,6 +63,9 @@ export class MessagesService {
     if (request.threadId !== null) {
       await this.chat.requireThreadRoot(projectId, request.threadId);
     }
+    // Angehängte Dateien liegen schon in der Ablage (Upload vorher); Agents bekommen ihre Pfade im Auftrag bzw. in der Antwort.
+    const files = await this.files.requireFiles(projectId, request.fileIds);
+    const agentText = textWithFiles(request.body, files);
     const resolved = await this.mentions.resolve(membership.workspaceId, projectId, request.body);
     const primary = request.threadId === null ? resolved.targets[0] : undefined;
     const extraTargets = request.threadId === null ? resolved.targets.slice(1) : [];
@@ -75,8 +81,9 @@ export class MessagesService {
         body: request.body,
         mentions: resolved.mentions,
       });
+      await this.chat.insertFiles(tx, message.id, files);
       const answer: AnswerEffects | undefined =
-        request.threadId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId: request.threadId, answer: message, authorName: author ?? null });
+        request.threadId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId: request.threadId, answer: message, authorName: author ?? null, answerText: agentText });
       const notes: ChatMessageRow[] = [];
       // Erwähnt eine Antwort im Thread eines Jobs ein Team oder einen Agent (und beantwortet keine offene Frage), ist sie
       // ein Folgeauftrag: Er setzt den Branch des Jobs fort und landet im selben Pull Request.
@@ -84,7 +91,7 @@ export class MessagesService {
       const followUp =
         threadTarget === undefined || request.threadId === null
           ? undefined
-          : await this.jobs.createFollowUp(tx, { projectId, threadRootId: request.threadId, message, target: threadTarget, createdByUserId: membership.userId });
+          : await this.jobs.createFollowUp(tx, { projectId, threadRootId: request.threadId, message, target: threadTarget, createdByUserId: membership.userId, instruction: agentText });
       if (followUp !== undefined) {
         notes.push(...followUp.notes);
       }
@@ -103,10 +110,10 @@ export class MessagesService {
       const toCoordinatorByDefault = request.threadId === null && resolved.mentions.length === 0 && (await coordinatorAgentOf(tx, projectId)) !== undefined;
       const job =
         coordinatorTarget !== undefined || toCoordinatorByDefault
-          ? await this.plans.createCoordinatorJob(tx, { projectId, message, createdByUserId: membership.userId })
+          ? await this.plans.createCoordinatorJob(tx, { projectId, message, createdByUserId: membership.userId, instruction: agentText })
           : primary === undefined
             ? undefined
-            : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId });
+            : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId, instruction: agentText });
       if (primary !== undefined && job === undefined) {
         notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team ohne Agents: kein Auftrag für die Erwähnung ${primary.team.handle} angelegt.` }));
       }

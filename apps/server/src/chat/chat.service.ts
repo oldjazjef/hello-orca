@@ -1,10 +1,10 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { type ChatAttachment, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type QuestionStatus, THREAD_IMAGES_LIMIT, type ThreadImage, type ThreadImageListResponse } from "@orca/protocol";
+import { CHAT_UPLOAD_PREFIX, type ChatAttachment, type ChatFile, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type ProjectFile, type QuestionStatus, THREAD_IMAGES_LIMIT, type ThreadImage, type ThreadImageListResponse } from "@orca/protocol";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, type MessageAttachmentRow, messageAttachments, plans, projectAgents, users } from "../db/schema.js";
+import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, type MessageAttachmentRow, messageAttachments, messageFiles, plans, projectAgents, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 export interface NewChatMessage {
@@ -87,7 +87,8 @@ export class ChatService {
       return undefined;
     }
     const attachments = await this.attachmentsOf([row.message.id]);
-    return toChatMessage(row, attachments.get(row.message.id) ?? []);
+    const files = await this.filesOf([row.message.id]);
+    return toChatMessage(row, attachments.get(row.message.id) ?? [], files.get(row.message.id) ?? []);
   }
 
   /**
@@ -126,9 +127,11 @@ export class ChatService {
       .limit(query.limit + 1);
     const page = rows.slice(0, query.limit);
     const oldest = page.at(-1);
-    const attachments = await this.attachmentsOf(page.map((row) => row.message.id));
+    const ids = page.map((row) => row.message.id);
+    const attachments = await this.attachmentsOf(ids);
+    const files = await this.filesOf(ids);
     return {
-      messages: page.reverse().map((row) => toChatMessage(row, attachments.get(row.message.id) ?? [])),
+      messages: page.reverse().map((row) => toChatMessage(row, attachments.get(row.message.id) ?? [], files.get(row.message.id) ?? [])),
       nextCursor: rows.length > query.limit && oldest !== undefined ? String(oldest.message.seq) : null,
     };
   }
@@ -189,6 +192,48 @@ export class ChatService {
     }
   }
 
+  /** Hängt Dateien der Ablage an eine Nachricht (in der Transaktion, die sie speichert); Reihenfolge wie übergeben. */
+  async insertFiles(executor: Database | Transaction, messageId: string, files: readonly ProjectFile[]): Promise<void> {
+    if (files.length === 0) {
+      return;
+    }
+    await executor.insert(messageFiles).values(
+      files.map((file, position) => ({
+        messageId,
+        fileId: file.id,
+        position,
+        path: file.path,
+        fileName: displayNameOf(file.path),
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+      })),
+    );
+  }
+
+  /** Angehängte Dateien je Nachricht, in der Reihenfolge beim Senden. */
+  async filesOf(messageIds: readonly string[]): Promise<Map<string, ChatFile[]>> {
+    const byMessage = new Map<string, ChatFile[]>();
+    if (messageIds.length === 0) {
+      return byMessage;
+    }
+    const rows = await this.db
+      .select({
+        messageId: messageFiles.messageId,
+        fileId: messageFiles.fileId,
+        path: messageFiles.path,
+        fileName: messageFiles.fileName,
+        mimeType: messageFiles.mimeType,
+        sizeBytes: messageFiles.sizeBytes,
+      })
+      .from(messageFiles)
+      .where(inArray(messageFiles.messageId, [...messageIds]))
+      .orderBy(messageFiles.messageId, messageFiles.position);
+    for (const { messageId, ...file } of rows) {
+      byMessage.set(messageId, [...(byMessage.get(messageId) ?? []), file]);
+    }
+    return byMessage;
+  }
+
   /** Metadaten der Bilder (ohne Bytes) je Nachricht; eine eigene Abfrage, damit kein Join die Zeilen vervielfacht. */
   private async attachmentsOf(messageIds: readonly string[]): Promise<Map<string, ChatAttachment[]>> {
     const byMessage = new Map<string, ChatAttachment[]>();
@@ -223,6 +268,12 @@ export class ChatService {
   }
 }
 
+/** Anzeigename einer angehängten Datei: der letzte Pfadteil, bei Chat-Uploads ohne die vorangestellte Kurz-ID. */
+export function displayNameOf(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return path.startsWith(`${CHAT_UPLOAD_PREFIX}/`) ? name.replace(/^[0-9a-f]{8}-/, "") : name;
+}
+
 /** Der Zustand einer Frage aus ihrer Zeile: beantwortet, geschlossen oder offen. */
 export function questionStateOf(row: Pick<AgentQuestionRow, "answeredAt" | "closedAt" | "answeredMessageId">): ChatQuestion {
   const status: QuestionStatus = row.answeredAt !== null ? "answered" : row.closedAt !== null ? "closed" : "pending";
@@ -232,6 +283,7 @@ export function questionStateOf(row: Pick<AgentQuestionRow, "answeredAt" | "clos
 function toChatMessage(
   row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; planId: string | null },
   attachments: ChatAttachment[],
+  files: ChatFile[],
 ): ChatMessage {
   const { message } = row;
   return {
@@ -248,6 +300,7 @@ function toChatMessage(
     question: row.question === null ? null : questionStateOf(row.question),
     planId: row.planId,
     attachments,
+    files,
     createdAt: toIso(message.createdAt),
   };
 }

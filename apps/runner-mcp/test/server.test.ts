@@ -165,6 +165,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
       question: null,
       planId: null,
       attachments: [],
+      files: [],
       createdAt: "2026-12-06T10:00:00.000Z",
     };
     caller.outcome = { ok: true, result: { tool: "read_messages", messages: [message], nextCursor: "41" } };

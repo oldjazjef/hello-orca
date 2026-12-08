@@ -119,7 +119,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
 
   it("zeigt im Thread keine Job-Karten, die nur auf denselben Job zeigen", () => {
     show(jobWith({ status: "succeeded" }));
-    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], createdAt: "2026-12-06T10:00:00.000Z" });
+    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
     const OTHER_JOB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     store.threadMessages.set([message(ROOT_ID, JOB_ID), message("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", JOB_ID), message("ffffffff-ffff-4fff-8fff-ffffffffffff", OTHER_JOB)]);
     fixture.detectChanges();
@@ -255,6 +255,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         question: { status: "pending", answerMessageId: null },
         planId: null,
         attachments: [],
+        files: [],
       },
     ]);
     fixture.detectChanges();
@@ -284,6 +285,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         question: null,
         planId: null,
         attachments: [{ id: imageId, mimeType: "image/png", fileName: "start.png", sizeBytes: 1234 }],
+        files: [],
       },
     ]);
     fixture.detectChanges();
@@ -297,5 +299,43 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noopener");
     expect(query("[data-testid=chat-message] .body")).toBeNull();
+  });
+
+  it("zeigt angehängte Dateien eines Menschen: Bilder als Vorschau, Dokumente als Download, gelöschte ausgegraut", () => {
+    show(jobWith({ status: "running" }));
+    const imageId = "aaaaaaaa-1111-4aaa-8aaa-aaaaaaaaaaaa";
+    const pdfId = "bbbbbbbb-2222-4bbb-8bbb-bbbbbbbbbbbb";
+    store.threadMessages.set([
+      {
+        id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeef",
+        projectId: PROJECT_ID,
+        threadId: ROOT_ID,
+        kind: "human",
+        authorUserId: null,
+        authorName: "Ada",
+        authorAgentId: null,
+        body: "Schau mal",
+        jobId: null,
+        mentions: [],
+        createdAt: "2026-12-06T10:02:00.000Z",
+        question: null,
+        planId: null,
+        attachments: [],
+        files: [
+          { fileId: imageId, path: "chat/2026-12-06/1-skizze.png", fileName: "1-skizze.png", mimeType: "image/png", sizeBytes: 2048 },
+          { fileId: pdfId, path: "chat/2026-12-06/2-bericht.pdf", fileName: "2-bericht.pdf", mimeType: "application/pdf", sizeBytes: 3 * 1024 * 1024 },
+          { fileId: null, path: "chat/2026-12-06/3-alt.txt", fileName: "3-alt.txt", mimeType: "text/plain", sizeBytes: 10 },
+        ],
+      },
+    ]);
+    fixture.detectChanges();
+    expect(query("[data-testid=chat-file-image]")?.getAttribute("src")).toBe(`${PROJECT_URL}/files/${imageId}/content`);
+    const chips = Array.from(hostElement(fixture).querySelectorAll("[data-testid=chat-file]"));
+    expect(chips).toHaveLength(2);
+    expect(chips[0]?.getAttribute("href")).toBe(`${PROJECT_URL}/files/${pdfId}/content?download=1`);
+    expect(chips[0]?.textContent).toContain("PDF");
+    expect(chips[0]?.textContent).toContain("3.0 MB");
+    expect(chips[1]?.tagName).toBe("SPAN");
+    expect(chips[1]?.textContent).toContain("gelöscht");
   });
 });

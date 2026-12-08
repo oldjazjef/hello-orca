@@ -782,3 +782,27 @@ export const projectFiles = pgTable(
 );
 
 export type ProjectFileRow = typeof projectFiles.$inferSelect;
+
+/**
+ * Dateien, die ein Mensch an eine Nachricht gehängt hat. Die Bytes liegen in der Ablage (`project_files`); Pfad, Name,
+ * Typ und Grösse sind beim Senden festgehalten, damit die Nachricht lesbar bleibt, wenn die Datei gelöscht wird.
+ */
+export const messageFiles = pgTable(
+  "message_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id").references(() => projectFiles.id, { onDelete: "set null" }),
+    position: integer("position").notNull(),
+    path: text("path").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("message_files_message_id_idx").on(table.messageId), index("message_files_file_id_idx").on(table.fileId)],
+);
+
+export type MessageFileRow = typeof messageFiles.$inferSelect;

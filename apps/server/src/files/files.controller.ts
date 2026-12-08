@@ -1,5 +1,5 @@
 import { Controller, Delete, Get, HttpCode, Param, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
-import { ListFilesQuery, type OkResponse, type ProjectFile, type ProjectFileListResponse, UploadFileQuery } from "@orca/protocol";
+import { ChatUploadQuery, ListFilesQuery, type OkResponse, type ProjectFile, type ProjectFileListResponse, UploadFileQuery } from "@orca/protocol";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { BinaryUpload } from "../common/json-only.guard.js";
@@ -59,5 +59,27 @@ export class FilesController {
   ): Promise<OkResponse> {
     await this.files.removeByMember(membership.workspaceId, projectId, fileId);
     return { ok: true };
+  }
+}
+
+/**
+ * Upload aus dem Chat: `PUT …/chat-uploads?name=<Dateiname>`, Body = Bytes wie bei der Ablage. Der Server legt die Datei
+ * unter `chat/…` in der Ablage ab; die Antwort-ID geht als `fileIds` mit der Nachricht mit. Jedes Mitglied des Workspaces.
+ */
+@Controller("workspaces/:workspaceId/projects/:projectId/chat-uploads")
+@UseGuards(WorkspaceAccessGuard)
+export class ChatUploadsController {
+  constructor(private readonly files: FilesService) {}
+
+  @Put()
+  @BinaryUpload()
+  upload(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Query() query: unknown,
+    @Req() request: Request,
+  ): Promise<ProjectFile> {
+    const { name } = parseOrBadRequest(ChatUploadQuery, query);
+    return this.files.uploadChatFile(membership.workspaceId, projectId, membership.userId, name, request);
   }
 }

@@ -49,7 +49,6 @@ import {
   jobOutput,
   jobRepositories,
   jobs,
-  planTasks,
   plans,
   planTasks,
   type ProjectAgentRow,
@@ -85,6 +84,8 @@ export interface NewJobFromMention {
   readonly message: ChatMessageRow;
   readonly target: MentionTarget;
   readonly createdByUserId: string;
+  /** Auftragstext; ohne Angabe der Text der Nachricht (mit angehängten Dateien ergänzt um deren Pfade). */
+  readonly instruction?: string | undefined;
 }
 
 /** Ein Folgeauftrag aus einer Thread-Antwort, die ein Team oder einen Agent erwähnt. */
@@ -95,6 +96,8 @@ export interface NewFollowUp {
   readonly message: ChatMessageRow;
   readonly target: MentionTarget;
   readonly createdByUserId: string;
+  /** Auftragstext; ohne Angabe der Text der Nachricht. */
+  readonly instruction?: string | undefined;
 }
 
 /** Alles, was ein neuer Job braucht; die Wurzelnachricht ist schon gespeichert (`insertJob`). */
@@ -175,7 +178,7 @@ export class JobsService {
       projectId: input.projectId,
       agent,
       team,
-      instruction: input.message.body,
+      instruction: input.instruction ?? input.message.body,
       repositoryAliases: await this.repositoryAliasesFor(tx, input.projectId, agent),
       createdByUserId: input.createdByUserId,
       threadRoot: input.message,
@@ -201,7 +204,8 @@ export class JobsService {
     if (origin === undefined || origin.coordinator) {
       return undefined;
     }
-    const headline = firstLineOf(input.message.body);
+    const text = input.instruction ?? input.message.body;
+    const headline = firstLineOf(text);
     const root = await this.chat.insert(tx, {
       projectId: input.projectId,
       threadId: null,
@@ -213,7 +217,7 @@ export class JobsService {
       projectId: input.projectId,
       agent,
       team: input.target.team,
-      instruction: `${input.message.body}\n\n(Folgeauftrag zu Job #${String(origin.number)}: «${firstLineOf(origin.instruction)}». Dein Branch enthält dessen Stand; dein Ergebnis landet im selben Pull Request.)`,
+      instruction: `${text}\n\n(Folgeauftrag zu Job #${String(origin.number)}: «${firstLineOf(origin.instruction)}». Dein Branch enthält dessen Stand; dein Ergebnis landet im selben Pull Request.)`,
       repositoryAliases: aliases,
       createdByUserId: input.createdByUserId,
       threadRoot: root,
