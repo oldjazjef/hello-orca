@@ -11,9 +11,15 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   cancelled: "Abgebrochen",
 };
 
+/** Nummer des Jobs, ab dem zweiten Versuch mit Versuch: `#142` bzw. `#142 (Versuch 2)`. */
+export function jobNumberLabel(job: Pick<Job, "number"> & Partial<Pick<Job, "attempt">>): string {
+  const attempt = job.attempt ?? 1;
+  return attempt > 1 ? `#${String(job.number)} (Versuch ${String(attempt)})` : `#${String(job.number)}`;
+}
+
 /** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft`. */
-export function jobChipText(job: Pick<Job, "number" | "status">): string {
-  return `#${String(job.number)} · ${JOB_STATUS_LABELS[job.status]}`;
+export function jobChipText(job: Pick<Job, "number" | "status"> & Partial<Pick<Job, "attempt">>): string {
+  return `${jobNumberLabel(job)} · ${JOB_STATUS_LABELS[job.status]}`;
 }
 
 /** Umverteilen (FR-KOOR-04) ist nur für wartende Jobs möglich; Koordinator-Läufe nicht. */

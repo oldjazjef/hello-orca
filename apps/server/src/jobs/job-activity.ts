@@ -51,6 +51,14 @@ export function toolActivity(text: string): string {
       }
       case "propose_plan":
         return "Schreibt den Plan";
+      case "retry_job": {
+        const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
+        return job === undefined ? "Startet einen Job neu" : `Startet Job #${job} neu`;
+      }
+      case "release_job": {
+        const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
+        return job === undefined ? "Gibt einen wartenden Job frei" : `Gibt Job #${job} frei`;
+      }
       case "list_files":
         return "Schaut in die Ablage";
       case "read_file":

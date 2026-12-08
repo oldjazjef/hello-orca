@@ -45,7 +45,7 @@ export class ChatService {
       .insert(chatMessages)
       .values({
         projectId: message.projectId,
-        threadId: message.threadId,
+        threadId: await threadRootOf(executor, message.threadId),
         kind: message.kind,
         authorUserId: message.authorUserId ?? null,
         authorAgentId: message.authorAgentId ?? null,
@@ -250,4 +250,16 @@ function toChatMessage(
     attachments,
     createdAt: toIso(message.createdAt),
   };
+}
+
+/**
+ * Threads haben eine Ebene: Ist das Ziel selbst eine Antwort in einem Thread (z. B. die Wurzel eines Koordinator-Laufs,
+ * der im Thread eines Jobs antwortet), landet die Nachricht im Thread dieser Antwort.
+ */
+async function threadRootOf(executor: Database | Transaction, threadId: string | null): Promise<string | null> {
+  if (threadId === null) {
+    return null;
+  }
+  const [parent] = await executor.select({ threadId: chatMessages.threadId }).from(chatMessages).where(eq(chatMessages.id, threadId)).limit(1);
+  return parent?.threadId ?? threadId;
 }

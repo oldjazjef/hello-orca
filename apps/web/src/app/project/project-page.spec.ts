@@ -45,6 +45,7 @@ const job: Job = {
   error: null,
   threadRootMessageId: ROOT_ID,
   branch: "orca/job-7",
+  attempt: 1,
   retryOfJobId: null,
   requestedByJobId: null,
   coordinator: false,

@@ -20,6 +20,8 @@ import {
   ProposePlanInput,
   ReadMessagesInput,
   RequestJobInput,
+  ReleaseJobInput,
+  RetryJobInput,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
 
@@ -123,6 +125,40 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
       }
       return toToolResult(await caller.call({ tool: "propose_plan", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "retry_job",
+    {
+      title: "Fehlgeschlagenen Job neu starten",
+      description:
+        "Nur für den Koordinator: startet einen fehlgeschlagenen oder abgebrochenen Job neu (job: Nummer ohne #). Mit instruction ersetzt du den Auftrag durch einen angepassten (z. B. mit Hinweis auf die Fehlerursache), mit target gibst du ihn an ein anderes Team oder einen anderen Agent. Der neue Versuch arbeitet auf demselben Branch; Jobs und Plan-Schritte, die auf den alten Job warten, warten danach auf den neuen.",
+      inputSchema: RetryJobInput.shape,
+    },
+    async (input) => {
+      const parsed = RetryJobInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "retry_job", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "release_job",
+    {
+      title: "Wartenden Job freigeben",
+      description:
+        "Nur für den Koordinator: Ein wartender Job (job) hängt an einem fehlgeschlagenen Vorgänger, dessen Arbeit inzwischen ein anderer Job erledigt hat oder die nicht mehr nötig ist. from nennt den Vorgänger (ohne Angabe alle fehlgeschlagenen und abgebrochenen), replaceWith den Job, auf dem er stattdessen aufbauen soll. Danach wird der Job wieder eingeplant.",
+      inputSchema: ReleaseJobInput.shape,
+    },
+    async (input) => {
+      const parsed = ReleaseJobInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "release_job", input: parsed.data }));
     },
   );
 
@@ -287,6 +323,12 @@ export function describeResult(result: AgentSocketResult): string {
       return result.status === "proposed"
         ? `Plan gespeichert (ID ${result.planId}). Er wartet auf die Freigabe durch einen Menschen im Chat.`
         : `Plan gespeichert (ID ${result.planId}) und gestartet.`;
+    case "retry_job":
+      return `Neuer Versuch von #${String(result.jobNumber)} angelegt (ID ${result.jobId}).`;
+    case "release_job":
+      return result.waitingFor.length === 0
+        ? `Job #${String(result.jobNumber)} wartet auf nichts mehr und wird eingeplant.`
+        : `Job #${String(result.jobNumber)} wartet jetzt noch auf ${result.waitingFor.map((number) => `#${String(number)}`).join(", ")}.`;
     case "list_files":
       return result.files.length === 0
         ? "Die Ablage ist leer (oder enthält unter diesem Präfix nichts)."

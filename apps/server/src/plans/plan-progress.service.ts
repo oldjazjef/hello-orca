@@ -15,11 +15,14 @@ export interface TaskFact {
   readonly key: string;
   readonly dependsOn: readonly string[];
   readonly jobStatus: JobStatus | null;
+  /** Der Job ist fehlgeschlagen, aber der Koordinator kümmert sich gerade darum (Fehleranalyse läuft). */
+  readonly recovering?: boolean | undefined;
 }
 
 /**
  * Der Stand aller Teilaufgaben. Eine wartende Aufgabe ist `blocked`, wenn ein Vorgänger fehlgeschlagen, abgebrochen oder
- * selbst blockiert ist (sie startet dann nie); sonst `pending`. Die Abhängigkeiten sind azyklisch (geprüft beim Vorschlag).
+ * selbst blockiert ist (sie startet dann nie); sonst `pending`. Ein fehlgeschlagener Job, um den sich der Koordinator gerade
+ * kümmert, zählt als `pending`: Der Plan bleibt offen, bis die Fehleranalyse entschieden hat. Die Abhängigkeiten sind azyklisch (geprüft beim Vorschlag).
  */
 export function planTaskStates(tasks: readonly TaskFact[]): Map<string, TaskState> {
   const byKey = new Map(tasks.map((task) => [task.key, task]));
@@ -37,7 +40,7 @@ export function planTaskStates(tasks: readonly TaskFact[]): Map<string, TaskStat
           state = "succeeded";
           break;
         case "failed":
-          state = "failed";
+          state = task.recovering === true ? "pending" : "failed";
           break;
         case "cancelled":
           state = "cancelled";
@@ -69,9 +72,11 @@ export interface ProgressTask {
   readonly target: string;
   readonly number: number | null;
   readonly jobStatus: JobStatus | null;
+  readonly recovering?: boolean | undefined;
 }
 
 const RUNNING_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
+const OPEN_JOB_STATUSES: JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 
 /**
  * Kurzer Zwischenstand eines laufenden Plans: erledigte Teilaufgaben, laufende (Job Assigned/Running/Waiting) und
@@ -80,11 +85,16 @@ const RUNNING_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "wait
 export function planProgressText(tasks: readonly ProgressTask[], states: ReadonlyMap<string, TaskState>): string {
   const done = tasks.filter((task) => states.get(task.key) === "succeeded").length;
   const running = tasks.filter((task) => task.jobStatus !== null && RUNNING_JOB_STATUSES.includes(task.jobStatus));
-  const waiting = tasks.filter((task) => states.get(task.key) === "pending" && !running.includes(task));
+  const recovering = tasks.filter((task) => task.recovering === true && task.jobStatus === "failed");
+  const waiting = tasks.filter((task) => states.get(task.key) === "pending" && !running.includes(task) && !recovering.includes(task));
   const parts = [`Fortschritt: ${String(done)} von ${String(tasks.length)} Teilaufgaben fertig.`];
   if (running.length > 0) {
     const list = running.map((task) => `${task.key} (@${task.target}${task.number === null ? "" : `, Job #${String(task.number)}`})`);
     parts.push(`Läuft gerade: ${list.join(", ")}.`);
+  }
+  if (recovering.length > 0) {
+    const list = recovering.map((task) => `${task.key}${task.number === null ? "" : ` (Job #${String(task.number)})`}`);
+    parts.push(`Fehlgeschlagen, der Koordinator kümmert sich: ${list.join(", ")}.`);
   }
   if (waiting.length > 0) {
     parts.push(`Wartet: ${waiting.map((task) => task.key).join(", ")}.`);
@@ -112,6 +122,19 @@ export class PlanProgressService {
     const [link] = await this.db.select({ planId: planTasks.planId }).from(planTasks).where(eq(planTasks.jobId, jobId)).limit(1);
     if (link !== undefined) {
       await this.evaluate(link.planId);
+      return;
+    }
+    // Eine Fehleranalyse ist zu Ende: Der Plan des fehlgeschlagenen Jobs (oder seines neuen Versuchs) wird neu bewertet.
+    const [job] = await this.db.select({ recoversJobId: jobs.recoversJobId }).from(jobs).where(eq(jobs.id, jobId)).limit(1);
+    const recovered = job?.recoversJobId ?? null;
+    if (recovered === null) {
+      return;
+    }
+    const retries = await this.db.select({ id: jobs.id }).from(jobs).where(eq(jobs.retryOfJobId, recovered));
+    const candidates = [recovered, ...retries.map((row) => row.id)];
+    const [plan] = await this.db.select({ planId: planTasks.planId }).from(planTasks).where(inArray(planTasks.jobId, candidates)).limit(1);
+    if (plan !== undefined) {
+      await this.evaluate(plan.planId);
     }
   }
 
@@ -127,11 +150,26 @@ export class PlanProgressService {
       .leftJoin(jobs, eq(jobs.id, planTasks.jobId))
       .where(eq(planTasks.planId, planId))
       .orderBy(asc(planTasks.position));
-    const states = planTaskStates(rows.map((row) => ({ key: row.key, dependsOn: row.dependsOn, jobStatus: row.status ?? null })));
+    const failedJobIds = rows.flatMap((row) => (row.status === "failed" && row.jobId !== null ? [row.jobId] : []));
+    const recovering = new Set(
+      failedJobIds.length === 0
+        ? []
+        : (
+            await this.db
+              .select({ recoversJobId: jobs.recoversJobId })
+              .from(jobs)
+              .where(and(inArray(jobs.recoversJobId, failedJobIds), inArray(jobs.status, OPEN_JOB_STATUSES)))
+          ).flatMap((row) => (row.recoversJobId === null ? [] : [row.recoversJobId])),
+    );
+    const isRecovering = (jobId: string | null): boolean => jobId !== null && recovering.has(jobId);
+    const states = planTaskStates(rows.map((row) => ({ key: row.key, dependsOn: row.dependsOn, jobStatus: row.status ?? null, recovering: isRecovering(row.jobId) })));
     if ([...states.values()].some((state) => state === "pending")) {
       const coordinator = await this.coordinatorThread(plan.coordinatorJobId);
       if (coordinator !== undefined) {
-        const body = planProgressText(rows.map((row) => ({ key: row.key, target: row.target, number: row.number, jobStatus: row.status ?? null })), states);
+        const body = planProgressText(
+          rows.map((row) => ({ key: row.key, target: row.target, number: row.number, jobStatus: row.status ?? null, recovering: isRecovering(row.jobId) })),
+          states,
+        );
         await this.chat.post({ projectId: plan.projectId, threadId: coordinator.threadRootMessageId, kind: "system", body });
       }
       return;

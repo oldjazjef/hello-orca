@@ -83,7 +83,7 @@ export class AgentToolsService {
       return this.reply(request.jobId, request.requestId, failure("Der Job ist auf diesem Host nicht aktiv."));
     }
     const call = request.call;
-    if (call.tool === "request_job" || call.tool === "propose_plan") {
+    if (call.tool === "request_job" || call.tool === "propose_plan" || call.tool === "retry_job" || call.tool === "release_job") {
       // Diese Werkzeuge verarbeitet `CoordinatorToolsService`; der Host-Gateway leitet sie dorthin.
       return this.reply(job.id, request.requestId, failure("Dieses Werkzeug ist hier nicht verfügbar."));
     }

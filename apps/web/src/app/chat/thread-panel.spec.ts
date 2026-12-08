@@ -43,6 +43,7 @@ function jobWith(overrides: Partial<Job>): Job {
     queueReason: null,
     error: null,
     threadRootMessageId: ROOT_ID,
+    attempt: 1,
     retryOfJobId: null,
     requestedByJobId: null,
     coordinator: false,

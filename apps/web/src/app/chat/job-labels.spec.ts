@@ -1,5 +1,5 @@
 import type { ChatMessage, Job } from "@orca/protocol";
-import { jobProgressText, withLatestReply } from "./job-labels";
+import { jobChipText, jobNumberLabel, jobProgressText, withLatestReply } from "./job-labels";
 
 const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
 const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -27,6 +27,7 @@ function job(overrides: Partial<Job>): Job {
     error: null,
     threadRootMessageId: ROOT_ID,
     branch: "orca/job-3",
+    attempt: 1,
     retryOfJobId: null,
     requestedByJobId: null,
     coordinator: true,
@@ -90,5 +91,13 @@ describe("withLatestReply (Zwischenstand an der Job-Karte)", () => {
     expect(withLatestReply(empty, agentMessage({ planId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }))).toBe(empty);
     expect(withLatestReply(empty, agentMessage({ kind: "job_status" }))).toBe(empty);
     expect(withLatestReply(empty, agentMessage({ jobId: "ffffffff-ffff-4fff-8fff-ffffffffffff" }))).toBe(empty);
+  });
+});
+
+describe("jobNumberLabel", () => {
+  it("zeigt ab dem zweiten Versuch die Nummer mit Versuch", () => {
+    expect(jobNumberLabel({ number: 19, attempt: 1 })).toBe("#19");
+    expect(jobNumberLabel({ number: 19, attempt: 2 })).toBe("#19 (Versuch 2)");
+    expect(jobChipText({ number: 19, attempt: 3, status: "queued" })).toBe("#19 (Versuch 3) · In der Warteschlange");
   });
 });

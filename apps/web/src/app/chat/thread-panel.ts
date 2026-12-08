@@ -9,7 +9,7 @@ import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { canRetargetJob, canRetryJob, JOB_STATUS_LABELS, jobDuration, jobProgressText, jobStatusVariant, jobTitle } from "./job-labels";
+import { canRetargetJob, canRetryJob, JOB_STATUS_LABELS, jobDuration, jobNumberLabel, jobProgressText, jobStatusVariant, jobTitle } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 
 /**
@@ -268,7 +268,7 @@ export class ThreadPanel {
   );
   protected readonly heading = computed(() => {
     const job = this.job();
-    return job === undefined ? "Thread" : `#${String(job.number)} ${jobTitle(job)}`;
+    return job === undefined ? "Thread" : `${jobNumberLabel(job)} ${jobTitle(job)}`;
   });
 
   constructor() {
