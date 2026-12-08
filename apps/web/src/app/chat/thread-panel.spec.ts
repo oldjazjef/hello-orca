@@ -49,6 +49,8 @@ function jobWith(overrides: Partial<Job>): Job {
     activity: null,
     latestReply: null,
     changeSetStatus: null,
+    dependsOnJobIds: [],
+    plannedByJobId: null,
     branch: "orca/job-142",
     createdAt: "2026-12-06T10:00:00.000Z",
     startedAt: null,

@@ -50,6 +50,7 @@ import {
   jobRepositories,
   jobs,
   plans,
+  planTasks,
   type ProjectAgentRow,
   type ProjectTeamRow,
   projectRepositories,
@@ -973,7 +974,16 @@ export class JobsService {
     const owners = alias(users, "runner_owners");
     const creators = alias(users, "job_creators");
     return this.db
-      .select({ job: jobs, hostName: hosts.name, runnerOwnerName: owners.displayName, createdByName: creators.displayName, latestReply: latestReplyColumn(), changeSetStatus: changeSets.status })
+      .select({
+        job: jobs,
+        hostName: hosts.name,
+        runnerOwnerName: owners.displayName,
+        createdByName: creators.displayName,
+        latestReply: latestReplyColumn(),
+        changeSetStatus: changeSets.status,
+        dependsOnJobIds: dependsOnColumn(),
+        plannedByJobId: plannedByColumn(),
+      })
       .from(jobs)
       .leftJoin(runners, eq(runners.id, jobs.runnerId))
       .leftJoin(hosts, eq(hosts.id, runners.hostId))
@@ -1041,6 +1051,18 @@ function latestReplyColumn(): SQL {
   )`;
 }
 
+/** Unterabfrage: IDs der direkten Vorgänger (FR-JOB-12) als JSON-Liste; Index `job_dependencies_pk` deckt die Suche ab. */
+function dependsOnColumn(): SQL {
+  return sql`coalesce((select json_agg(d.depends_on_job_id order by d.depends_on_job_id) from ${jobDependencies} d where d.job_id = ${jobs.id}), '[]'::json)`;
+}
+
+/** Unterabfrage: der Koordinator-Lauf, dessen Plan den Job angelegt hat (über `plan_tasks.job_id`). */
+function plannedByColumn(): SQL {
+  return sql`(select p.coordinator_job_id from ${planTasks} t inner join ${plans} p on p.id = t.plan_id where t.job_id = ${jobs.id} limit 1)`;
+}
+
+const JobIdList = z.array(z.uuid());
+
 function toReply(value: unknown): JobReply | null {
   const row = LatestReplyRow.parse(value ?? null);
   return row === null ? null : { messageId: row.id, body: row.body, createdAt: toIso(new Date(row.createdAt)) };
@@ -1054,6 +1076,8 @@ export function toJob(row: {
   createdByName: string | null;
   latestReply?: unknown;
   changeSetStatus?: ChangeSetStatus | null;
+  dependsOnJobIds?: unknown;
+  plannedByJobId?: unknown;
 }): Job {
   const { job } = row;
   return {
@@ -1084,6 +1108,8 @@ export function toJob(row: {
     activity: job.activity,
     latestReply: toReply(row.latestReply),
     changeSetStatus: row.changeSetStatus ?? null,
+    dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
+    plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

@@ -114,6 +114,8 @@ describe("Job und Branch", () => {
       activity: null,
       latestReply: null,
       changeSetStatus: null,
+      dependsOnJobIds: [],
+      plannedByJobId: null,
       createdAt: "2026-12-06T12:00:00.000Z",
       startedAt: null,
       finishedAt: null,

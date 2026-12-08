@@ -63,6 +63,10 @@ export const Job = z.object({
    * gemergt sind. `null`, wenn der Job kein Change Set hat.
    */
   changeSetStatus: ChangeSetStatus.nullable(),
+  /** Direkte Vorgänger (FR-JOB-12): der Job startet erst, wenn diese Jobs erfolgreich waren. Für den Ablauf-Graphen. */
+  dependsOnJobIds: z.array(z.uuid()),
+  /** Koordinator-Lauf, dessen Plan diesen Job angelegt hat; `null` ausserhalb von Plänen. Für den Ablauf-Graphen. */
+  plannedByJobId: z.uuid().nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
