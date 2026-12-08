@@ -6,8 +6,8 @@ import { z } from "zod";
 /**
  * Modus eines Agents:
  * - `read_only`: nur lesen, keine Änderungen; Jobs committen und pushen nie.
- * - `edit`: Dateien ändern, keine Befehle (Standard).
- * - `edit_and_run`: Dateien ändern und die in `allowedCommands` freigegebenen Befehle ausführen.
+ * - `edit`: Dateien ändern und im Runner beliebige Befehle ausführen (Standard).
+ * - `edit_and_run`: Dateien ändern, aber nur die in `allowedCommands` freigegebenen Befehle ausführen.
  * - `full`: alles erlaubt; nur in isolierten Runnern empfohlen. Nur Owner und Admins dürfen ihn setzen.
  */
 export const PermissionMode = z.enum(["read_only", "edit", "edit_and_run", "full"]);

@@ -149,8 +149,8 @@ export type PermissionContext = Pick<AssignJobMessage, "permissions" | "coordina
  *   bleibt `read_only`: Orca committet und pusht nach seinem Lauf nichts, und Veröffentlichen ist ihm verboten
  *   (`--disallowedTools`, siehe `claudeDisallowedTools`).
  * - `read_only`: nur Lese- und Hilfswerkzeuge (`--tools`) und `dontAsk`, also nichts außerhalb der Freigabeliste.
- * - `edit`: `acceptEdits`; Bash ist ohne Freigabe im Headless-Modus abgelehnt.
- * - `edit_and_run`: wie `edit`, zusätzlich je freigegebenem Prefix eine `Bash(<prefix>:*)`-Regel.
+ * - `edit`: `acceptEdits` und die ganze Shell (`Bash` in `--allowedTools`): Befehle laufen im isolierten Runner.
+ * - `edit_and_run`: `acceptEdits`, aber nur je freigegebenem Prefix eine `Bash(<prefix>:*)`-Regel.
  * - `full`: `--dangerously-skip-permissions`; der Runner ist ein isolierter Container (siehe README des Hosts).
  */
 export function claudePermissionArgs(job: PermissionContext): string[] {
@@ -171,12 +171,12 @@ export function claudePermissionArgs(job: PermissionContext): string[] {
 /**
  * Werkzeuge, die Claude ohne Rückfrage nutzen darf: die Orca-Werkzeuge, alle Werkzeuge des Browsers (eine Regel ohne
  * Werkzeugnamen gilt für den ganzen MCP-Server), die Hilfswerkzeuge (Web, Unteragents, Aufgabenliste) und, im Modus
- * `edit_and_run`, die Befehle. Browser und Hilfswerkzeuge sind in jedem Modus erlaubt, auch in `read_only`: Sie ändern
+ * `edit` die ganze Shell und in `edit_and_run` die freigegebenen Befehle. Browser und Hilfswerkzeuge sind in jedem Modus erlaubt, auch in `read_only`: Sie ändern
  * keine Dateien im Repository und laufen isoliert im Runner-Container.
  */
 export function claudeAllowedTools(job: PermissionContext): string[] {
   const { permissions } = job;
-  const commands = permissions.mode === "edit_and_run" && job.coordinator !== true ? permissions.allowedCommands.map(bashRuleFor) : [];
+  const commands = job.coordinator === true ? [] : permissions.mode === "edit" ? ["Bash"] : permissions.mode === "edit_and_run" ? permissions.allowedCommands.map(bashRuleFor) : [];
   return [...ORCA_TOOLS.map(mcpToolName), `mcp__${BROWSER_MCP_SERVER}`, ...CLAUDE_HELPER_TOOLS, ...commands];
 }
 
@@ -254,7 +254,7 @@ export function orcaNote(job: AssignJobMessage): string {
   lines.push(
     job.capability === "codex"
       ? "- Du hast Websuche: Schau im Web nach, wenn du aktuelle Informationen oder Dokumentation brauchst."
-      : `- Weitere Werkzeuge wie in Claude Code: Websuche und Webseiten abrufen (WebSearch, WebFetch), Unteragents für Teilaufgaben (Agent) und eine Aufgabenliste (TodoWrite).${job.permissions.mode === "full" || job.coordinator === true ? " Dazu die Shell (Bash): Abhängigkeiten installieren, Server starten, Tests und Skripte ausführen." : ""}`,
+      : `- Weitere Werkzeuge wie in Claude Code: Websuche und Webseiten abrufen (WebSearch, WebFetch), Unteragents für Teilaufgaben (Agent) und eine Aufgabenliste (TodoWrite).${job.permissions.mode === "full" || job.permissions.mode === "edit" || job.coordinator === true ? " Dazu die Shell (Bash): Abhängigkeiten installieren, Server starten, Tests und Skripte ausführen." : ""}`,
   );
   if (job.coordinator === true) {
     lines.push(

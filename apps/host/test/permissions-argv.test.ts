@@ -69,11 +69,12 @@ describe("Claude: Flags je Berechtigungsmodus (FR-TEAM-02)", () => {
     expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
   });
 
-  it("edit: acceptEdits, ohne Befehlsfreigaben", () => {
+  it("edit: acceptEdits und die ganze Shell, ohne einzelne Befehlsfreigaben", () => {
     const argv = claudeArgv(job({ mode: "edit", allowedCommands: ["pnpm test"] }), MCP_CONFIG);
     expect(valueAfter(argv, "--permission-mode")).toBe("acceptEdits");
     expect(argv).not.toContain("--tools");
-    expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
+    expect(valuesAfter(argv, "--allowedTools")).toEqual([...ORCA_TOOLS, "Bash"]);
+    expect(argv.at(-1)).toContain("Dazu die Shell (Bash)");
   });
 
   it("edit_and_run: acceptEdits und je freigegebenem Prefix eine Bash-Regel, Orca-Werkzeuge bleiben", () => {

@@ -116,6 +116,7 @@ describe("Claude-Aufruf", () => {
       "WebFetch",
       "Agent",
       "TodoWrite",
+      "Bash",
       "--",
       buildPrompt(assignment()),
     ]);

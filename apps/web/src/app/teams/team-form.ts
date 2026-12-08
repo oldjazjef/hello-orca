@@ -39,12 +39,12 @@ export const PERMISSION_MODE_OPTIONS: readonly { readonly value: PermissionMode;
   {
     value: "edit",
     label: "Dateien ändern",
-    help: "Der Agent darf Dateien ändern, aber keine Befehle ausführen. Orca committet und pusht danach.",
+    help: "Der Agent darf Dateien ändern und im Runner Befehle ausführen (z. B. Abhängigkeiten installieren, Tests, Server starten). Orca committet und pusht danach.",
   },
   {
     value: "edit_and_run",
     label: "Dateien ändern und freigegebene Befehle ausführen",
-    help: "Wie «Dateien ändern», zusätzlich die unten freigegebenen Befehle. Für Codex-Agents noch nicht verfügbar.",
+    help: "Wie «Dateien ändern», aber nur die unten freigegebenen Befehle. Für Codex-Agents noch nicht verfügbar.",
   },
   {
     value: "full",
