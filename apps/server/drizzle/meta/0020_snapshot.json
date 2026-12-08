@@ -1,5 +1,5 @@
 {
-  "id": "d9f57be7-9269-4cff-abe5-d0728e9a4c91",
+  "id": "198040cd-4773-443e-90ad-3118abb737b9",
   "prevId": "960ea10a-a655-4024-9375-b1c2c250346c",
   "version": "7",
   "dialect": "postgresql",
@@ -1720,6 +1720,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "team_prompt": {
           "name": "team_prompt",
           "type": "text",
@@ -2742,6 +2748,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -3668,6 +3680,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -4121,8 +4139,7 @@
         "plan.approved",
         "plan.rejected",
         "plan.edited",
-        "coordinator.settings_changed",
-        "project.deleted"
+        "coordinator.settings_changed"
       ]
     },
     "public.change_set_status": {
