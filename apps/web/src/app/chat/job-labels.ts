@@ -45,9 +45,15 @@ export function jobStatusDisplay(job: { readonly status: JobStatus; readonly cha
   return { label: JOB_STATUS_LABELS[job.status], variant: jobStatusVariant(job.status) };
 }
 
-/** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft` oder `#142 · Konflikt`. */
-export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus">): string {
-  return `#${String(job.number)} · ${jobStatusDisplay(job).label}`;
+/** Nummer des Jobs, ab dem zweiten Versuch mit Versuch: `#142` bzw. `#142 (Versuch 2)`. */
+export function jobNumberLabel(job: Pick<Job, "number"> & Partial<Pick<Job, "attempt">>): string {
+  const attempt = job.attempt ?? 1;
+  return attempt > 1 ? `#${String(job.number)} (Versuch ${String(attempt)})` : `#${String(job.number)}`;
+}
+
+/** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft`, `#142 · Konflikt` oder `#142 (Versuch 2) · Läuft`. */
+export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt">>): string {
+  return `${jobNumberLabel(job)} · ${jobStatusDisplay(job).label}`;
 }
 
 /** Umverteilen (FR-KOOR-04) ist nur für wartende Jobs möglich; Koordinator-Läufe nicht. */

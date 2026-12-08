@@ -48,7 +48,9 @@ export const Job = z.object({
   error: z.string().nullable(),
   threadRootMessageId: z.uuid(),
   branch: z.string(),
-  /** Bei einem erneuten Versuch (FR-JOB-10) der ursprüngliche Job. */
+  /** Versuch (ab 1): Ein erneuter Versuch behält die Nummer des Jobs, nur `attempt` zählt hoch. */
+  attempt: z.number().int().min(1),
+  /** Bei einem erneuten Versuch (FR-JOB-10) der vorherige Versuch. */
   retryOfJobId: z.uuid().nullable(),
   /** Der Job, der diesen Auftrag per `request_job` gestellt hat (FR-MCP-04); `null` bei Aufträgen von Menschen. */
   requestedByJobId: z.uuid().nullable(),

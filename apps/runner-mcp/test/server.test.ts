@@ -53,7 +53,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
   it("stellt die Orca-Werkzeuge mit Eingabeschemas bereit (inkl. request_job und propose_plan)", async () => {
     const { client, close } = await connectClient(new RecordingCaller());
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "list_files", "read_file", "write_file"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "list_files", "read_file", "write_file"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
     expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention"]);
@@ -212,6 +212,16 @@ describe("Runner-MCP: request_job und propose_plan (FR-MCP-04, FR-KOOR-03)", () 
     const result = await client.callTool({ name: "request_job", arguments: { target: "grafik", instruction: "Ein Sprite", dependsOnCurrent: true } });
     expect(caller.calls).toEqual([{ tool: "request_job", input: { target: "grafik", instruction: "Ein Sprite", dependsOnCurrent: true } }]);
     expect(textOf(result)).toBe(`Auftrag #7 angelegt (ID ${MESSAGE_ID}).`);
+    await close();
+  });
+
+  it("reicht retry_job mit angepasstem Auftrag an den Host weiter", async () => {
+    const caller = new RecordingCaller();
+    caller.outcome = { ok: true, result: { tool: "retry_job", jobId: MESSAGE_ID, jobNumber: 9 } };
+    const { client, close } = await connectClient(caller);
+    const result = await client.callTool({ name: "retry_job", arguments: { job: 7, instruction: "Erst sprite.png anlegen" } });
+    expect(caller.calls).toEqual([{ tool: "retry_job", input: { job: 7, instruction: "Erst sprite.png anlegen" } }]);
+    expect(textOf(result)).toBe(`Neuer Versuch von #9 angelegt (ID ${MESSAGE_ID}).`);
     await close();
   });
 

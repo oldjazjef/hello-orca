@@ -8,11 +8,13 @@ import {
   REQUEST_JOB_MAX_DEPTH,
   REQUEST_JOB_MAX_PER_JOB,
   type RequestJobInput,
+  type ReleaseJobInput,
+  type RetryJobInput,
 } from "@orca/protocol";
-import { and, count, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { agentRequests, type AgentRequestRow, jobs, projectRepositories, runners } from "../db/schema.js";
+import { agentRequests, type AgentRequestRow, jobDependencies, type JobRow, jobs, projectRepositories, runners } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { resolveTarget } from "./coordinator.js";
 import { type ActionEffects, PlansService } from "./plans.service.js";
@@ -33,10 +35,11 @@ interface OwnedJob {
   readonly coordinator: boolean;
   readonly requestDepth: number;
   readonly branch: string;
+  readonly recoversJobId: string | null;
 }
 
 /**
- * Die Werkzeuge `request_job` (FR-MCP-04) und `propose_plan` (FR-KOOR-03). Der Host leitet sie wie die übrigen
+ * Die Werkzeuge `request_job` (FR-MCP-04), `propose_plan` (FR-KOOR-03), `retry_job` und `release_job` (Fehlerbehandlung). Der Host leitet sie wie die übrigen
  * Werkzeuge weiter, der Server führt sie hier aus. Dedupliziert wird über (Job, Anfrage) wie bei `AgentToolsService`.
  */
 @Injectable()
@@ -90,7 +93,14 @@ export class CoordinatorToolsService {
       case "request_job":
         return this.requestJob(tx, job, call.input);
       case "propose_plan":
+        if (job.recoversJobId !== null) {
+          return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("In der Fehleranalyse schlägst du keinen Plan vor. Nutze retry_job.") };
+        }
         return this.plans.propose(tx, job, call.input);
+      case "retry_job":
+        return this.retryJob(tx, job, call.input);
+      case "release_job":
+        return this.releaseJob(tx, job, call.input);
       default:
         return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("Dieses Werkzeug ist hier nicht verfügbar.") };
     }
@@ -154,6 +164,151 @@ export class CoordinatorToolsService {
     };
   }
 
+  /**
+   * `retry_job`: Der Koordinator startet einen fehlgeschlagenen oder abgebrochenen Job neu, optional mit angepasstem
+   * Auftrag oder an ein anderes Ziel. Wer auf den alten Job wartet, wartet danach auf den neuen (`createRetry`). Ein Job
+   * bekommt nur einen neuen Versuch; eine Fehleranalyse darf nur einmal neu starten.
+   */
+  private async retryJob(tx: Transaction, job: OwnedJob, input: RetryJobInput): Promise<ActionEffects> {
+    const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
+    if (!job.coordinator) {
+      return { ...base, outcome: failure("Nur der Koordinator kann Jobs neu starten.") };
+    }
+    const [origin] = await tx
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.projectId, job.projectId), eq(jobs.number, input.job)))
+      .orderBy(desc(jobs.attempt))
+      .limit(1)
+      .for("update");
+    if (origin === undefined) {
+      return { ...base, outcome: failure(`Job #${String(input.job)} gibt es in diesem Projekt nicht.`) };
+    }
+    if (origin.coordinator) {
+      return { ...base, outcome: failure("Ein Koordinator-Lauf wird nicht neu gestartet.") };
+    }
+    if (origin.status !== "failed" && origin.status !== "cancelled") {
+      return { ...base, outcome: failure(`Job #${String(origin.number)} ist nicht fehlgeschlagen (Status: ${origin.status}).`) };
+    }
+    const [newer] = await tx.select({ attempt: jobs.attempt }).from(jobs).where(eq(jobs.retryOfJobId, origin.id)).limit(1);
+    if (newer !== undefined) {
+      return { ...base, outcome: failure(`Für #${String(origin.number)} läuft schon Versuch ${String(newer.attempt)}.`) };
+    }
+    if (job.recoversJobId !== null) {
+      const [done] = await tx
+        .select({ value: count() })
+        .from(jobs)
+        .where(and(eq(jobs.requestedByJobId, job.id), isNotNull(jobs.retryOfJobId)));
+      if ((done?.value ?? 0) > 0) {
+        return { ...base, outcome: failure("Diese Fehleranalyse hat schon einen neuen Versuch gestartet.") };
+      }
+    }
+    const target = input.target === undefined ? undefined : await resolveTarget(tx, job.projectId, input.target);
+    if (input.target !== undefined && target === undefined) {
+      return { ...base, outcome: failure(`Unbekanntes Ziel @${input.target}. Nur Teams und Agents des Projekts sind möglich.`) };
+    }
+    const created = await this.jobs.createRetry(tx, origin, {
+      createdByUserId: origin.createdByUserId,
+      instruction: input.instruction,
+      target,
+      requestedByJobId: job.id,
+    });
+    return {
+      projectId: job.projectId,
+      notes: created.notes,
+      updatedMessageIds: created.updatedMessageIds,
+      jobIds: [created.job.id],
+      outcome: { ok: true, result: { tool: "retry_job", jobId: created.job.id, jobNumber: created.job.number } },
+    };
+  }
+
+  /**
+   * `release_job`: Ein wartender Job hängt an einem fehlgeschlagenen Vorgänger, dessen Arbeit ein anderer Job erledigt hat.
+   * Die Abhängigkeit wird gelöst und optional auf diesen Job umgestellt; im Thread des Jobs steht ein Hinweis. Ein
+   * erfolgreicher Vorgänger bleibt (seine Arbeit steckt schon im Branch).
+   */
+  private async releaseJob(tx: Transaction, job: OwnedJob, input: ReleaseJobInput): Promise<ActionEffects> {
+    const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
+    if (!job.coordinator) {
+      return { ...base, outcome: failure("Nur der Koordinator kann wartende Jobs freigeben.") };
+    }
+    const waiting = await this.latestByNumber(tx, job.projectId, input.job);
+    if (waiting === undefined) {
+      return { ...base, outcome: failure(`Job #${String(input.job)} gibt es in diesem Projekt nicht.`) };
+    }
+    if (waiting.status !== "queued") {
+      return { ...base, outcome: failure(`Job #${String(waiting.number)} wartet nicht (Status: ${waiting.status}).`) };
+    }
+    const predecessors = await tx
+      .select({ id: jobs.id, number: jobs.number, status: jobs.status })
+      .from(jobDependencies)
+      .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
+      .where(eq(jobDependencies.jobId, waiting.id))
+      .orderBy(asc(jobs.number));
+    const released = predecessors.filter((row) =>
+      input.from === undefined ? row.status === "failed" || row.status === "cancelled" : row.number === input.from && row.status !== "succeeded",
+    );
+    let replacement: JobRow | undefined;
+    if (input.replaceWith !== undefined) {
+      replacement = await this.latestByNumber(tx, job.projectId, input.replaceWith);
+      if (replacement === undefined) {
+        return { ...base, outcome: failure(`Job #${String(input.replaceWith)} gibt es in diesem Projekt nicht.`) };
+      }
+      if (replacement.id === waiting.id || replacement.coordinator) {
+        return { ...base, outcome: failure(`Job #${String(replacement.number)} kann nicht der Ersatz sein.`) };
+      }
+    }
+    if (released.length === 0 && replacement === undefined) {
+      const which = input.from === undefined ? "einen fehlgeschlagenen Vorgänger" : `#${String(input.from)} (oder der ist schon erfolgreich)`;
+      return { ...base, outcome: failure(`Job #${String(waiting.number)} wartet nicht auf ${which}.`) };
+    }
+    if (released.length > 0) {
+      await tx.delete(jobDependencies).where(and(eq(jobDependencies.jobId, waiting.id), inArray(jobDependencies.dependsOnJobId, released.map((row) => row.id))));
+    }
+    if (replacement !== undefined) {
+      await tx.insert(jobDependencies).values({ jobId: waiting.id, dependsOnJobId: replacement.id }).onConflictDoNothing();
+    }
+    // Der Grund der Wartezeit ist neu zu bestimmen; der Scheduler setzt ihn beim nächsten Durchlauf.
+    await tx.update(jobs).set({ queueReason: null }).where(eq(jobs.id, waiting.id));
+    const parts: string[] = [];
+    if (released.length > 0) {
+      parts.push(`wartet nicht mehr auf ${released.map((row) => `#${String(row.number)}`).join(", ")}`);
+    }
+    if (replacement !== undefined) {
+      parts.push(`baut auf #${String(replacement.number)} auf`);
+    }
+    const note = await this.chat.insert(tx, {
+      projectId: job.projectId,
+      threadId: waiting.threadRootMessageId,
+      kind: "system",
+      body: `Job #${String(waiting.number)} ${parts.join(" und ")} (vom Koordinator umgestellt).`,
+    });
+    const remaining = await tx
+      .select({ number: jobs.number })
+      .from(jobDependencies)
+      .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
+      .where(and(eq(jobDependencies.jobId, waiting.id), inArray(jobs.status, ["queued", "assigned", "running", "waiting_for_input", "failed", "cancelled"])))
+      .orderBy(asc(jobs.number));
+    return {
+      projectId: job.projectId,
+      notes: [note],
+      updatedMessageIds: [],
+      jobIds: [waiting.id],
+      outcome: { ok: true, result: { tool: "release_job", jobNumber: waiting.number, waitingFor: remaining.map((row) => row.number) } },
+    };
+  }
+
+  /** Der neueste Versuch eines Jobs mit dieser Nummer. */
+  private async latestByNumber(tx: Transaction, projectId: string, number: number): Promise<JobRow | undefined> {
+    const [row] = await tx
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.projectId, projectId), eq(jobs.number, number)))
+      .orderBy(desc(jobs.attempt))
+      .limit(1);
+    return row;
+  }
+
   /** Legt die Anfrage an; `false`, wenn sie schon existiert (Wiederholung). */
   private async claim(tx: Transaction, jobId: string, requestId: string, tool: AgentRequestRow["tool"]): Promise<boolean> {
     const rows = await tx
@@ -201,6 +356,7 @@ export class CoordinatorToolsService {
       coordinator: job.coordinator,
       requestDepth: job.requestDepth,
       branch: job.branch,
+      recoversJobId: job.recoversJobId,
     };
   }
 }

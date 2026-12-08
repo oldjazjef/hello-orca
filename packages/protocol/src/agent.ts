@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH } from "./chat.js";
 import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
-import { ProposePlanInput, ProposePlanResult, RequestJobInput, RequestJobResult } from "./plan-tools.js";
+import { ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
 // Runner-MCP (FR-MCP-01..05): Die Orca-Werkzeuge, die Claude im Runner aufruft. Der MCP-Server im Container spricht
@@ -10,10 +10,10 @@ import { HANDLE_PATTERN } from "./workspaces.js";
 // dessen Socket sie kam: Der Container kann nie für einen anderen Job sprechen.
 
 /**
- * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan` ist dem Koordinator vorbehalten (FR-KOOR-03); andere
+ * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan`, `retry_job` und `release_job` sind dem Koordinator vorbehalten (FR-KOOR-03); andere
  * Agents bekommen dafür einen Fehler. Die Werkzeuge der Ablage stehen in `files.ts` (`FileToolName`).
  */
-export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan"]);
+export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
 
 /** Höchstzahl Nachrichten je `read_messages`-Aufruf. */
@@ -91,6 +91,8 @@ export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("read_messages"), input: ReadMessagesInput }),
   z.object({ tool: z.literal("request_job"), input: RequestJobInput }),
   z.object({ tool: z.literal("propose_plan"), input: ProposePlanInput }),
+  z.object({ tool: z.literal("retry_job"), input: RetryJobInput }),
+  z.object({ tool: z.literal("release_job"), input: ReleaseJobInput }),
 ]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 
@@ -121,7 +123,7 @@ export const ReadMessagesResult = z.object({
 });
 export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 
-export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult]);
+export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 /** Antwort auf einen Werkzeugaufruf: Erfolg mit Ergebnis oder Fehler mit deutscher Meldung für Claude. */

@@ -71,6 +71,7 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       error: null,
       threadRootMessageId: "2f6a1c2e-7d1b-4c1e-9a55-0f1c2d3e4f51",
       branch: "orca/job-3",
+      attempt: 1,
       retryOfJobId: null,
       requestedByJobId: null,
       coordinator: false,
