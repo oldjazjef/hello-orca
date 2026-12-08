@@ -27,7 +27,13 @@ export function jobStatusDisplay(job: {
   readonly changeSetStatus: ChangeSetStatus | null;
   /** Fehlt bei Quellen ohne diese Angabe (Plan-Aufgaben); dann gilt ein wartender Job als gewöhnlich wartend. */
   readonly usageLimitUntil?: string | null;
+  /** Vom Koordinator geschlossen; fehlt bei Quellen ohne diese Angabe (Plan-Aufgaben). */
+  readonly closedAt?: string | null;
 }): JobStatusDisplay {
+  // Geschlossen heisst erledigt, ersetzt oder überholt: kein Fehler und kein Konflikt mehr, der Aufmerksamkeit braucht.
+  if (job.closedAt !== undefined && job.closedAt !== null) {
+    return { label: "Geschlossen", variant: "neutral" };
+  }
   if (job.status === "queued" && job.usageLimitUntil !== undefined && job.usageLimitUntil !== null) {
     return { label: "Wartet auf Nutzungsvolumen", variant: "warning" };
   }
@@ -60,7 +66,7 @@ export function jobNumberLabel(job: Pick<Job, "number"> & Partial<Pick<Job, "att
 }
 
 /** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft`, `#142 · Konflikt` oder `#142 (Versuch 2) · Läuft`. */
-export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt" | "usageLimitUntil">>): string {
+export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt" | "usageLimitUntil" | "closedAt">>): string {
   return `${jobNumberLabel(job)} · ${jobStatusDisplay(job).label}`;
 }
 

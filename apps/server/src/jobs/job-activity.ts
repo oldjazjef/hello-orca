@@ -59,6 +59,14 @@ export function toolActivity(text: string): string {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
         return job === undefined ? "Gibt einen wartenden Job frei" : `Gibt Job #${job} frei`;
       }
+      case "close_job": {
+        const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
+        return job === undefined ? "Schliesst einen Job" : `Schliesst Job #${job}`;
+      }
+      case "close_plan": {
+        const plan = /"plan"\s*:\s*(\d+)/.exec(input)?.[1];
+        return plan === undefined ? "Schliesst einen Plan" : `Schliesst den Plan von #${plan}`;
+      }
       case "merge_change_set": {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
         return job === undefined ? "Mergt ein Change Set" : `Mergt Change Set #${job}`;

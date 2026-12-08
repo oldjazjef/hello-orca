@@ -12,7 +12,7 @@ import {
   type RefreshChangeSetMessage,
   type UpdateMergeSettingsRequest,
 } from "@orca/protocol";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
@@ -163,7 +163,7 @@ export class ChangeSetsService {
     // Ohne Auto-Merge entscheidet der Koordinator: er empfiehlt und fragt im Hauptchat. Mit Auto-Merge mergt Orca selbst
     // oder hat den Koordinator schon wegen der Blockade gefragt (`noticeAutoMerge`); ein zweites «bereit zur Freigabe»
     // daneben wäre widersprüchlich.
-    if (!wasReady && isReadyForApproval(members) && decision === undefined && !context.project.autoMerge) {
+    if (!wasReady && isReadyForApproval(members) && decision === undefined && !context.project.autoMerge && context.job.closedAt === null) {
       if (!(await this.startReview(context, { kind: "ready" }))) {
         await this.notifyReady(context);
       }
@@ -182,7 +182,8 @@ export class ChangeSetsService {
     members: readonly JobRepositoryRow[],
     status: ChangeSetRow["status"],
   ): Promise<AutoMergeDecision | undefined> {
-    if (!context.project.autoMerge || !AUTO_MERGE_FROM.includes(previous.status) || !AUTO_MERGE_FROM.includes(status)) {
+    // Ein geschlossener Job (vom Koordinator per `close_job`) wird nicht mehr automatisch gemergt.
+    if (!context.project.autoMerge || context.job.closedAt !== null || !AUTO_MERGE_FROM.includes(previous.status) || !AUTO_MERGE_FROM.includes(status)) {
       return undefined;
     }
     const decision = autoMergeDecision(members, await planStatusOfJob(this.db, context.job.id));
@@ -255,7 +256,7 @@ export class ChangeSetsService {
       .from(changeSets)
       .innerJoin(jobs, eq(jobs.id, changeSets.jobId))
       .innerJoin(projects, eq(projects.id, jobs.projectId))
-      .where(and(eq(changeSets.status, "open"), eq(projects.autoMerge, true), sql`${changeSets.autoMergeNotice} is distinct from ${AUTO_MERGE_GIVE_UP_REASON}`));
+      .where(and(eq(changeSets.status, "open"), eq(projects.autoMerge, true), isNull(jobs.closedAt), sql`${changeSets.autoMergeNotice} is distinct from ${AUTO_MERGE_GIVE_UP_REASON}`));
     for (const { jobId } of candidates) {
       const context = await loadChangeSetContext(this.db, jobId);
       const changeSet = context?.changeSet;

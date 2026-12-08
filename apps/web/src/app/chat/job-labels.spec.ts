@@ -40,6 +40,8 @@ function job(overrides: Partial<Job>): Job {
     dependsOnJobIds: [],
     plannedByJobId: null,
     reviewsJobId: null,
+    closedAt: null,
+    closeReason: null,
     createdAt: "2026-12-08T10:00:00.000Z",
     startedAt: null,
     finishedAt: null,
@@ -104,6 +106,12 @@ describe("withLatestReply (Zwischenstand an der Job-Karte)", () => {
 });
 
 describe("jobStatusDisplay (Ergebnis statt nur Laufstatus)", () => {
+  it("zeigt einen vom Koordinator geschlossenen Job als «Geschlossen» statt Fehler oder Konflikt", () => {
+    const closedAt = "2026-12-08T19:00:00.000Z";
+    expect(jobStatusDisplay({ status: "failed", changeSetStatus: null, closedAt })).toEqual({ label: "Geschlossen", variant: "neutral" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict", closedAt })).toEqual({ label: "Geschlossen", variant: "neutral" });
+    expect(jobChipText(job({ status: "cancelled", closedAt }))).toBe("#3 · Geschlossen");
+  });
   it("zeigt einen erfolgreichen Lauf mit Merge-Konflikt rot als Konflikt", () => {
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict" })).toEqual({ label: "Konflikt", variant: "danger" });
     expect(jobChipText({ number: 20, status: "succeeded", changeSetStatus: "conflict", usageLimitUntil: null })).toBe("#20 · Konflikt");
