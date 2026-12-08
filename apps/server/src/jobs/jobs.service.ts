@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   type AssignJobMessage,
+  type ChangeSetStatus,
   type CancelJobMessage,
   type HostJobStatus,
   type Job,
@@ -65,6 +66,7 @@ import { giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, 
 import { mayManageJob } from "./job-permissions.js";
 import { JobScheduler } from "./job-scheduler.js";
 import { coordinatorAgentOf, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "../plans/coordinator.js";
+import { loadProjectStatus, projectStatusText } from "../plans/project-status.js";
 import { PlanProgressService, planMessageIds } from "../plans/plan-progress.service.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
@@ -738,11 +740,42 @@ export class JobsService {
     if (!mayAct(membership, row)) {
       throw new ForbiddenException("Nur der Ersteller, der Besitzer des Runners oder ein Admin kann den Konflikt lösen lassen.");
     }
-    const origin = row.job;
     const [changeSet] = await this.db.select({ status: changeSets.status }).from(changeSets).where(eq(changeSets.jobId, jobId)).limit(1);
     if (changeSet?.status !== "conflict") {
       throw new ConflictException("Konfliktlösung ist nur bei einem Merge-Konflikt möglich.");
     }
+    return this.startConflictJob(projectId, row.job, membership.userId);
+  }
+
+  /**
+   * Auto-Merge (Projekteinstellung): Orca startet bei einem Merge-Konflikt selbst einen Konfliktjob, ohne Klick.
+   * Höchstens ein Versuch je Kette: Ist der Job selbst schon ein Konfliktjob oder läuft für den Branch bereits einer,
+   * startet nichts (`undefined`), damit ein ungelöster Konflikt keine Endlosschleife auslöst. Der Konfliktjob läuft im
+   * Namen des Erstellers des ursprünglichen Jobs.
+   */
+  async autoResolveConflicts(projectId: string, jobId: string): Promise<Job | undefined> {
+    const [origin] = await this.db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId))).limit(1);
+    if (origin === undefined || origin.existingBranch) {
+      return undefined;
+    }
+    const [changeSet] = await this.db.select({ status: changeSets.status }).from(changeSets).where(eq(changeSets.jobId, jobId)).limit(1);
+    if (changeSet?.status !== "conflict") {
+      return undefined;
+    }
+    const [running] = await this.db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.projectId, projectId), eq(jobs.branch, origin.branch), eq(jobs.existingBranch, true), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
+      .limit(1);
+    if (running !== undefined) {
+      return undefined;
+    }
+    return this.startConflictJob(projectId, origin, origin.createdByUserId);
+  }
+
+  /** Legt den Konfliktjob für `origin` an (Thread-Hinweis, Hauptkanal, Queue). */
+  private async startConflictJob(projectId: string, origin: JobRow, createdByUserId: string | null): Promise<Job> {
+    const jobId = origin.id;
     const members = await this.db
       .select({ alias: jobRepositories.alias })
       .from(jobRepositories)
@@ -788,7 +821,7 @@ export class JobsService {
           agentPrompt: origin.agentPrompt,
           instruction: conflictInstruction(origin.branch, defaults),
           repositoryAliases: aliases,
-          createdByUserId: membership.userId,
+          createdByUserId,
           threadRootMessageId: root.id,
           branch: origin.branch,
           existingBranch: true,
@@ -838,12 +871,25 @@ export class JobsService {
       runnerId: row.runnerId,
       branch: row.job.branch,
       repositories,
-      prompt: { team: row.job.teamPrompt, agent: row.job.agentPrompt, instruction: row.job.instruction },
+      prompt: { team: await this.teamPromptFor(row.job), agent: row.job.agentPrompt, instruction: row.job.instruction },
       limits: { timeoutMs: row.job.timeoutMs, maxTurns: row.job.maxTurns },
       capability: row.job.capability,
       permissions: { mode: row.job.permissionMode, allowedCommands: row.job.allowedCommands },
       commitTrailer: jobCommitTrailer(row.job.number),
     };
+  }
+
+  /**
+   * Der Team-Prompt beim Start: Ein Koordinator-Lauf bekommt zusätzlich den aktuellen Projektstand (Jobs, Pull Requests,
+   * Change Sets, Pläne), damit er Fragen nach dem Stand aus den Daten beantwortet statt im Code zu raten. Er wird erst
+   * hier gebaut, damit er nach einer Wartezeit in der Queue noch stimmt.
+   */
+  private async teamPromptFor(job: JobRow): Promise<string> {
+    if (!job.coordinator) {
+      return job.teamPrompt;
+    }
+    const status = await loadProjectStatus(this.db, job.projectId, { excludeJobId: job.id });
+    return `${job.teamPrompt}\n\n${projectStatusText(status)}`;
   }
 
   /** Die `cancelJob`-Nachricht für den Host, wenn der Job noch auf diesem Host liegt. */
@@ -1169,12 +1215,13 @@ export class JobsService {
     const owners = alias(users, "runner_owners");
     const creators = alias(users, "job_creators");
     return this.db
-      .select({ job: jobs, hostName: hosts.name, runnerOwnerName: owners.displayName, createdByName: creators.displayName, latestReply: latestReplyColumn() })
+      .select({ job: jobs, hostName: hosts.name, runnerOwnerName: owners.displayName, createdByName: creators.displayName, latestReply: latestReplyColumn(), changeSetStatus: changeSets.status })
       .from(jobs)
       .leftJoin(runners, eq(runners.id, jobs.runnerId))
       .leftJoin(hosts, eq(hosts.id, runners.hostId))
       .leftJoin(owners, eq(owners.id, runners.ownerUserId))
       .leftJoin(creators, eq(creators.id, jobs.createdByUserId))
+      .leftJoin(changeSets, eq(changeSets.jobId, jobs.id))
       .where(where);
   }
 }
@@ -1242,7 +1289,14 @@ function toReply(value: unknown): JobReply | null {
 }
 
 /** Die Message-Projektion des Jobs für die Anzeige (FR-JOB-11). */
-export function toJob(row: { job: JobRow; hostName: string | null; runnerOwnerName: string | null; createdByName: string | null; latestReply?: unknown }): Job {
+export function toJob(row: {
+  job: JobRow;
+  hostName: string | null;
+  runnerOwnerName: string | null;
+  createdByName: string | null;
+  latestReply?: unknown;
+  changeSetStatus?: ChangeSetStatus | null;
+}): Job {
   const { job } = row;
   return {
     id: job.id,
@@ -1272,6 +1326,7 @@ export function toJob(row: { job: JobRow; hostName: string | null; runnerOwnerNa
     coordinator: job.coordinator,
     activity: job.activity,
     latestReply: toReply(row.latestReply),
+    changeSetStatus: row.changeSetStatus ?? null,
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

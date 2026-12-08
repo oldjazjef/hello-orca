@@ -5,7 +5,7 @@
 # - Oder ein GitHub-Release von Hand veröffentlichen (Tag vX.Y.Z auf einem Commit von main).
 #
 # In beiden Fällen baut derselbe Lauf die Desktop-App (`_desktop.yml`) und hängt den Installer an
-# das Release, und er baut die Server-Images (als Dateien am Release, zusätzlich GHCR) samt Server-Bundle (`_server.yml`). Die
+# das Release, er baut die Android-App (`_mobile.yml`, `Orca-<version>.apk`), und er baut die Server-Images (als Dateien am Release, zusätzlich GHCR) samt Server-Bundle (`_server.yml`). Die
 # Release-Notizen bekommen einen Installationshinweis für die (noch nicht signierte) App und einen
 # Abschnitt zum Server.
 name: Release
@@ -119,6 +119,33 @@ jobs:
           } > "$notes"
           gh release edit "$TAG" --notes-file "$notes"
 
+      # Beide Wege: Hinweis zur Android-App, mit eigener Markierung (Idempotenz wie oben).
+      - name: Hinweise Android-App
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          marker='<!-- orca-mobile-notes -->'
+          body="$(gh release view "$TAG" --json body --jq .body)"
+          if grep -qF -- "$marker" <<<"$body"; then
+            echo "Release $TAG hat die Android-Hinweise bereits."
+            exit 0
+          fi
+          version="${TAG#v}"
+          notes="$RUNNER_TEMP/release-notes-mobile.md"
+          {
+            if [ -n "$body" ]; then printf '%s\n\n' "$body"; fi
+            echo "$marker"
+            cat <<'EOF'
+          ## Android-App
+
+          `Orca-@VERSION@.apk` unter _Assets_ (erscheint wenige Minuten nach der Veröffentlichung) auf dem
+          Handy öffnen und installieren; Android fragt beim ersten Mal, ob der Browser Apps installieren darf.
+          Beim ersten Start die Adresse des Orca-Servers eingeben (z. B. `https://orca.example.com` oder im
+          Heimnetz `http://192.168.1.20`) und mit dem Orca-Konto anmelden.
+          EOF
+          } | sed "s/@VERSION@/$version/g" > "$notes"
+          gh release edit "$TAG" --notes-file "$notes"
+
       # Ebenfalls beide Wege: den Server-Abschnitt ergänzen, mit eigener Markierung (Idempotenz wie oben).
       - name: Hinweise Server
         env:
@@ -173,6 +200,15 @@ jobs:
     permissions:
       contents: write # Installer an das Release hängen
     uses: ./.github/workflows/_desktop.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+
+  mobile:
+    needs: release
+    permissions:
+      contents: write # APK an das Release hängen
+    uses: ./.github/workflows/_mobile.yml
+    secrets: inherit
     with:
       tag: ${{ needs.release.outputs.tag }}
 

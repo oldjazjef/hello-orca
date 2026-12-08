@@ -1,184 +1,309 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
+import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/ui/chat_image.dart';
+import 'package:orca_mobile/src/ui/job_labels.dart';
+import 'package:orca_mobile/src/ui/theme.dart';
+import 'package:orca_mobile/src/ui/widgets.dart';
 
-/// Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Mensch, Agent, Job-Status, System.
+/// Eine Nachricht im Chat, wie in der Webapp (FR-CHAT-02): Avatar, Name, Zeit und Text mit @mentions; Agents sind
+/// markiert. Bilder, der Plan des Koordinators und die Karte eines Auftrags stehen unter dem Text.
 class MessageTile extends StatelessWidget {
   const MessageTile({
     required this.message,
+    this.job,
     this.onOpenJob,
-    this.onOpenPlan,
+    this.planBuilder,
+    this.imageLoader,
+    this.previews = const <ChatAttachment>[],
+    this.showJobCard = true,
+    this.now,
     super.key,
   });
 
   final ChatMessage message;
 
-  /// Öffnet den Job-Thread, wenn die Nachricht zu einem Job gehört.
+  /// Der Job der Nachricht, sofern bekannt (für Status und Titel der Karte).
+  final Job? job;
+
+  /// Öffnet den Thread des Jobs mit dieser ID.
   final void Function(String jobId)? onOpenJob;
 
-  /// Öffnet den Plan, wenn die Nachricht einen Koordinator-Plan zeigt.
-  final void Function(String planId)? onOpenPlan;
+  /// Baut die Plan-Karte; ohne ihn erscheint nur ein Hinweis.
+  final Widget Function(String planId)? planBuilder;
+
+  /// Lädt Bilder; ohne ihn zeigt die Nachricht nur die Dateinamen.
+  final ImageLoader? imageLoader;
+
+  /// Bilder aus dem Thread des Jobs als Vorschau an der Karte (im Hauptkanal).
+  final List<ChatAttachment> previews;
+
+  /// Die Job-Karte zeigen; im Thread desselben Jobs entfällt sie.
+  final bool showJobCard;
+
+  /// Uhrzeit für Laufzeiten (Tests); sonst jetzt.
+  final DateTime? now;
+
+  String get _authorLabel => switch (message.kind) {
+    ChatMessageKind.human => message.authorName ?? 'Unbekannt',
+    ChatMessageKind.agent => message.authorName ?? 'Agent',
+    ChatMessageKind.jobStatus => 'Auftrag',
+    ChatMessageKind.system => 'System',
+  };
 
   @override
   Widget build(BuildContext context) {
-    return switch (message.kind) {
-      ChatMessageKind.human => _HumanBubble(
-        message: message,
-        onOpenPlan: onOpenPlan,
-      ),
-      ChatMessageKind.agent => _AgentBubble(
-        message: message,
-        onOpenPlan: onOpenPlan,
-      ),
-      ChatMessageKind.jobStatus => _JobStatusCard(
-        message: message,
-        onOpenJob: onOpenJob,
-      ),
-      ChatMessageKind.system => _SystemLine(message: message),
-    };
-  }
-}
-
-class _HumanBubble extends StatelessWidget {
-  const _HumanBubble({required this.message, this.onOpenPlan});
-
-  final ChatMessage message;
-  final void Function(String planId)? onOpenPlan;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        padding: const EdgeInsets.all(12),
-        constraints: const BoxConstraints(maxWidth: 520),
-        decoration: BoxDecoration(
-          color: scheme.primaryContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: _Body(
-          name: message.authorName ?? 'Unbekannt',
-          message: message,
-          onOpenPlan: onOpenPlan,
-        ),
-      ),
-    );
-  }
-}
-
-class _AgentBubble extends StatelessWidget {
-  const _AgentBubble({required this.message, this.onOpenPlan});
-
-  final ChatMessage message;
-  final void Function(String planId)? onOpenPlan;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        padding: const EdgeInsets.all(12),
-        constraints: const BoxConstraints(maxWidth: 520),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: scheme.outlineVariant),
-        ),
-        child: _Body(
-          name: '${message.authorName ?? 'Agent'} (Agent)',
-          message: message,
-          onOpenPlan: onOpenPlan,
-        ),
-      ),
-    );
-  }
-}
-
-/// Inhalt einer Benutzer- oder Agent-Nachricht: Name, Text, Frage-Status und Plan-Knopf.
-class _Body extends StatelessWidget {
-  const _Body({required this.name, required this.message, this.onOpenPlan});
-
-  final String name;
-  final ChatMessage message;
-  final void Function(String planId)? onOpenPlan;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final colors = OrcaColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
     final question = message.question;
+    final muted =
+        message.kind == ChatMessageKind.system ||
+        message.kind == ChatMessageKind.jobStatus;
+    final jobId = message.jobId;
     final planId = message.planId;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(name, style: theme.textTheme.labelMedium),
-        const SizedBox(height: 4),
-        SelectableText(message.body),
-        if (question != null) ...[
-          const SizedBox(height: 6),
-          Text(switch (question.status) {
-            QuestionStatus.pending => 'Offene Frage: Antwort im Thread senden',
-            QuestionStatus.answered => 'Frage beantwortet',
-            QuestionStatus.closed => 'Frage ohne Antwort geschlossen',
-          }, style: theme.textTheme.labelSmall),
+
+    final content = <Widget>[
+      Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            _authorLabel,
+            style: textTheme.titleSmall?.copyWith(
+              color: muted ? colors.mutedForeground : null,
+            ),
+          ),
+          if (message.kind == ChatMessageKind.agent)
+            const Pill(label: 'Agent', tone: Tone.info),
+          Text(
+            timeLabel(message.createdAt),
+            style: textTheme.bodySmall?.copyWith(color: colors.mutedForeground),
+          ),
         ],
-        if (planId != null && onOpenPlan != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () => onOpenPlan!(planId),
-              icon: const Icon(Icons.assignment_outlined),
-              label: const Text('Plan ansehen'),
+      ),
+      if (question != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            'Frage von @${job?.agentHandle ?? message.authorName ?? 'Agent'}',
+            style: TextStyle(
+              color: colors.warning.foreground,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      if (message.body.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: MentionText(
+            message.body,
+            style: muted
+                ? textTheme.bodyMedium?.copyWith(
+                    color: colors.mutedForeground,
+                    fontStyle: message.kind == ChatMessageKind.system
+                        ? FontStyle.italic
+                        : null,
+                  )
+                : textTheme.bodyLarge?.copyWith(height: 1.4),
+          ),
+        ),
+      for (final image in message.attachments)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: imageLoader == null
+              ? Text(image.fileName)
+              : ChatImage(attachment: image, loader: imageLoader!),
+        ),
+      if (planId != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child:
+              planBuilder?.call(planId) ??
+              Text(
+                'Plan des Koordinators',
+                style: TextStyle(color: colors.mutedForeground),
+              ),
+        ),
+      if (question != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            switch (question.status) {
+              QuestionStatus.pending =>
+                'Wartet auf Antwort: im Thread antworten',
+              QuestionStatus.answered => 'Beantwortet',
+              QuestionStatus.closed => 'Ohne Antwort beendet',
+            },
+            style: textTheme.bodySmall?.copyWith(
+              color: question.status == QuestionStatus.pending
+                  ? colors.warning.foreground
+                  : colors.mutedForeground,
+              fontWeight: question.status == QuestionStatus.pending
+                  ? FontWeight.w600
+                  : null,
+            ),
+          ),
+        ),
+      if (jobId != null && showJobCard) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: JobCard(
+            job: job,
+            now: now,
+            onTap: onOpenJob == null ? null : () => onOpenJob!(jobId),
+          ),
+        ),
+        if (previews.isNotEmpty && imageLoader != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: _Previews(
+              images: previews,
+              loader: imageLoader!,
+              onTap: onOpenJob == null ? null : () => onOpenJob!(jobId),
             ),
           ),
       ],
+    ];
+
+    Widget body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: content,
     );
-  }
-}
-
-class _JobStatusCard extends StatelessWidget {
-  const _JobStatusCard({required this.message, this.onOpenJob});
-
-  final ChatMessage message;
-  final void Function(String jobId)? onOpenJob;
-
-  @override
-  Widget build(BuildContext context) {
-    final jobId = message.jobId;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Card.outlined(
-        child: ListTile(
-          leading: const Icon(Icons.play_circle_outline),
-          title: Text(message.body),
-          trailing: jobId == null ? null : const Icon(Icons.chevron_right),
-          onTap: jobId == null || onOpenJob == null
-              ? null
-              : () => onOpenJob!(jobId),
+    if (question != null) {
+      body = Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: colors.warning.background,
+          borderRadius: BorderRadius.circular(OrcaSizes.cardRadius),
         ),
-      ),
-    );
-  }
-}
+        child: body,
+      );
+    }
 
-class _SystemLine extends StatelessWidget {
-  const _SystemLine({required this.message});
-
-  final ChatMessage message;
-
-  @override
-  Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Text(
-        message.body,
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodySmall
-            ?.copyWith(fontStyle: FontStyle.italic),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Avatar(name: _authorLabel),
+          const SizedBox(width: 12),
+          Expanded(child: body),
+        ],
       ),
+    );
+  }
+}
+
+/// Kompakte Karte eines Auftrags: Status, «#142 Titel», Agent und Laufzeit, «Öffnen ›».
+class JobCard extends StatelessWidget {
+  const JobCard({required this.job, this.onTap, this.now, super.key});
+
+  final Job? job;
+  final VoidCallback? onTap;
+  final DateTime? now;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final current = job;
+    final duration = current == null
+        ? null
+        : jobDuration(current, now ?? DateTime.now().toUtc());
+    return OrcaCard(
+      key: const Key('job-card'),
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (current != null) ...[
+            Pill(
+              label: jobStatusLabel(current.status),
+              tone: jobStatusTone(current.status),
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            current == null
+                ? 'Auftrag'
+                : '#${current.number} ${jobTitle(current)}',
+            style: textTheme.titleSmall,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (current != null)
+                Expanded(
+                  child: Text(
+                    '@${current.agentHandle}${duration == null ? '' : ' · $duration'}',
+                    style: textTheme.bodySmall?.copyWith(
+                      color: colors.mutedForeground,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                )
+              else
+                const Spacer(),
+              Text(
+                'Öffnen ›',
+                style: textTheme.bodySmall?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Vorschau der Bilder eines Job-Threads an der Karte (höchstens vier, dann «+n»).
+class _Previews extends StatelessWidget {
+  const _Previews({required this.images, required this.loader, this.onTap});
+
+  static const int _max = 4;
+
+  final List<ChatAttachment> images;
+  final ImageLoader loader;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    final shown = images.length > _max
+        ? images.sublist(images.length - _max)
+        : images;
+    return Row(
+      children: [
+        for (final image in shown)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: SizedBox(
+              width: 64,
+              height: 64,
+              child: ChatImage(
+                attachment: image,
+                loader: loader,
+                maxHeight: 64,
+                fit: BoxFit.cover,
+                onTap: onTap,
+              ),
+            ),
+          ),
+        if (images.length > _max)
+          Text(
+            '+${images.length - _max}',
+            style: TextStyle(
+              color: colors.mutedForeground,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+      ],
     );
   }
 }

@@ -77,6 +77,7 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       coordinator: false,
       activity: null,
       latestReply: null,
+      changeSetStatus: null,
       createdAt: "2026-12-06T10:00:00.000Z",
       startedAt: null,
       finishedAt: "2026-12-06T10:05:00.000Z",

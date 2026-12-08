@@ -160,7 +160,7 @@ export function autoMergeDecision(members: readonly AutoMergeMember[], planStatu
   }
   const conflict = members.find((member) => member.prState === "conflict" || member.mergeable === false);
   if (conflict !== undefined) {
-    return { kind: "blocked", reason: `«${conflict.alias}» hat einen Merge-Konflikt` };
+    return { kind: "blocked", reason: conflictReason(conflict.alias) };
   }
   const failing = members.find((member) => member.checks === "failing");
   if (failing !== undefined) {
@@ -175,6 +175,11 @@ export function autoMergeDecision(members: readonly AutoMergeMember[], planStatu
     return { kind: "wait", reason: `Checks in «${pending.alias}» laufen noch`, until: "github" };
   }
   return { kind: "merge" };
+}
+
+/** Grund im Chat, wenn ein Repository einen Merge-Konflikt hat (gleich formuliert, damit Orca ihn nur einmal meldet). */
+export function conflictReason(alias: string): string {
+  return `«${alias}» hat einen Merge-Konflikt`;
 }
 
 /** Nach dieser Zeit seit der Erstellung gibt der Auto-Merge das Warten auf Checks auf und meldet es einmal. */
