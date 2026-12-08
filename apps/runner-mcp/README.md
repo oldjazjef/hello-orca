@@ -1,6 +1,6 @@
 # @orca/runner-mcp
 
-Orca-MCP-Server im Runner-Container: Er stellt Claude Code die Werkzeuge bereit, mit denen ein Agent in den Orca-Chat schreibt, einen Menschen fragt und den Chatverlauf liest (FR-MCP-01 bis 05). Der Server spricht MCP über **stdio** und leitet jeden Werkzeugaufruf über einen **Unix-Socket** an den Host weiter; der Host gibt ihn an den Server weiter. Node 22, ESM, TypeScript strict, Zod für alle Nachrichten.
+hello-orca-MCP-Server im Runner-Container: Er stellt Claude Code die Werkzeuge bereit, mit denen ein Agent in den hello-orca-Chat schreibt, einen Menschen fragt und den Chatverlauf liest (FR-MCP-01 bis 05). Der Server spricht MCP über **stdio** und leitet jeden Werkzeugaufruf über einen **Unix-Socket** an den Host weiter; der Host gibt ihn an den Server weiter. Node 22, ESM, TypeScript strict, Zod für alle Nachrichten.
 
 Nicht enthalten (noch offen): `report_artifact` (FR-MCP-06). Die Koordinator-Werkzeuge `request_job` und `propose_plan` (Schritt 7c) sind dabei.
 
@@ -20,11 +20,11 @@ Nicht enthalten (noch offen): `report_artifact` (FR-MCP-06). Die Koordinator-Wer
 
 Claude sieht die Werkzeuge als `mcp__orca__post_message`, `mcp__orca__post_image`, `mcp__orca__ask_human`, `mcp__orca__read_messages`, `mcp__orca__request_job`, `mcp__orca__propose_plan`, `mcp__orca__list_files`, `mcp__orca__read_file` und `mcp__orca__write_file`. Der Host erlaubt genau diese Werkzeuge per `--allowedTools` und startet den Server mit `--strict-mcp-config`, sodass keine weiteren MCP-Server dazukommen.
 
-Fehler des Servers oder Ablehnungen durch Orca kommen als Werkzeugergebnis mit `isError` und einer deutschen Meldung für Claude zurück, zum Beispiel «Der Orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.» oder bei einer zweiten offenen Frage im selben Job eine Meldung, dass schon eine Frage auf Antwort wartet. `request_job` und `propose_plan` prüft der Server: Nur der Koordinator darf einen Plan vorlegen, und ein Job darf höchstens 10 Aufträge stellen (Tiefe höchstens 3); Verstösse kommen als deutsche Meldung zurück.
+Fehler des Servers oder Ablehnungen durch hello-orca kommen als Werkzeugergebnis mit `isError` und einer deutschen Meldung für Claude zurück, zum Beispiel «Der hello-orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.» oder bei einer zweiten offenen Frage im selben Job eine Meldung, dass schon eine Frage auf Antwort wartet. `request_job` und `propose_plan` prüft der Server: Nur der Koordinator darf einen Plan vorlegen, und ein Job darf höchstens 10 Aufträge stellen (Tiefe höchstens 3); Verstösse kommen als deutsche Meldung zurück.
 
 ### Ablage
 
-Die Ablage ist ein gemeinsamer Dateispeicher je Projekt auf dem Orca-Server: Alle Agents des Projekts (auch auf verschiedenen Hosts) und die Menschen (Reiter «Ablage» im Projekt) sehen dieselben Dateien. Die Bytes gehen nicht durch den Socket. Der MCP-Server kopiert die Datei in den Bereitstellungsordner `ORCA_MCP_FILES_DIR` (`/orca/files`, ein eigener Bind-Mount des Hosts je Runner) und schickt über den Socket nur den zufälligen Namen. Der Host lädt sie per HTTP mit seinem Host-Token hoch (`PUT /api/host/jobs/:jobId/files/content?path=…`) bzw. legt eine gelesene Datei dort ab; der MCP-Server kopiert sie ans Ziel. Der Host öffnet bereitgelegte Dateien ohne Symlinks zu folgen. Runner, die vor dieser Version gestartet wurden, haben den Mount nicht; die Werkzeuge melden dann, dass der Runner neu gestartet werden muss.
+Die Ablage ist ein gemeinsamer Dateispeicher je Projekt auf dem hello-orca-Server: Alle Agents des Projekts (auch auf verschiedenen Hosts) und die Menschen (Reiter «Ablage» im Projekt) sehen dieselben Dateien. Die Bytes gehen nicht durch den Socket. Der MCP-Server kopiert die Datei in den Bereitstellungsordner `ORCA_MCP_FILES_DIR` (`/orca/files`, ein eigener Bind-Mount des Hosts je Runner) und schickt über den Socket nur den zufälligen Namen. Der Host lädt sie per HTTP mit seinem Host-Token hoch (`PUT /api/host/jobs/:jobId/files/content?path=…`) bzw. legt eine gelesene Datei dort ab; der MCP-Server kopiert sie ans Ziel. Der Host öffnet bereitgelegte Dateien ohne Symlinks zu folgen. Runner, die vor dieser Version gestartet wurden, haben den Mount nicht; die Werkzeuge melden dann, dass der Runner neu gestartet werden muss.
 
 ## Start
 

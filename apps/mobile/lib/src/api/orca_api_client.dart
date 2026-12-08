@@ -25,7 +25,7 @@ class LoginResult {
   final String sessionCookie;
 }
 
-/// HTTP-Client der Orca-API für eine Instanz (FR-MOB-02..06, 08).
+/// HTTP-Client der hello-orca-API für eine Instanz (FR-MOB-02..06, 08).
 ///
 /// Der Server verwendet ein httpOnly-Cookie `orca_session`. Die App liest es aus der Antwort von `/api/auth/login`,
 /// hält es im Speicher und sendet es als `Cookie`-Header. Verändernde Anfragen senden immer

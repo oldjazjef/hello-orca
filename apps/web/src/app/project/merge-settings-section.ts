@@ -40,7 +40,7 @@ import { apiErrorMessage } from "../api/error-message";
             <label class="checkbox">
               <input type="checkbox" formControlName="autoMerge" data-testid="auto-merge-input" />
               <span>
-                Automatisch mergen: Orca mergt fertige Change Sets selbst, sobald sie mergebar sind und alle Checks grün. Bei Plänen erst, wenn alle Teilaufgaben fertig sind. Konflikte und rote Checks meldet Orca im Chat.
+                Automatisch mergen: hello-orca mergt fertige Change Sets selbst, sobald sie mergebar sind und alle Checks grün. Bei Plänen erst, wenn alle Teilaufgaben fertig sind. Konflikte und rote Checks meldet hello-orca im Chat.
               </span>
             </label>
             @if (formError(); as message) {

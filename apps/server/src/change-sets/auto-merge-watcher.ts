@@ -4,7 +4,7 @@ import type { AppConfig } from "../config/env.js";
 import { ChangeSetsService } from "./change-sets.service.js";
 
 /**
- * Wächter für den Auto-Merge: Checks und Mergeability ändern sich auf GitHub ohne Zutun von Orca. Periodisch
+ * Wächter für den Auto-Merge: Checks und Mergeability ändern sich auf GitHub ohne Zutun von hello-orca. Periodisch
  * (`ORCA_AUTO_MERGE_INTERVAL_MS`, Standard 30 s) lässt er offene Change Sets, die warten, beim Runner neu abfragen;
  * greift die Entscheidung dann, mergt `ChangeSetsService.applyPrStatus`. Läuft über die Datenbank und ist damit auch
  * mit mehreren Replikas harmlos. Der Timer ist `unref`, damit er den Prozess nicht hält; Tests setzen das Intervall

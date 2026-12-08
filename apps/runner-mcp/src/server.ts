@@ -47,7 +47,7 @@ export interface RunnerMcpOptions {
 }
 
 /**
- * Der MCP-Server des Runners (FR-MCP-01): stellt Claude die Orca-Werkzeuge bereit. Er hält keine Zugangsdaten und keinen
+ * Der MCP-Server des Runners (FR-MCP-01): stellt Claude die hello-orca-Werkzeuge bereit. Er hält keine Zugangsdaten und keinen
  * Zustand; jeder Aufruf wird über `caller` an den Host weitergereicht. Die Eingabeschemas sind dieselben Zod-Schemas wie im
  * Protokoll, damit Host, Server und dieser MCP-Server dieselbe Form haben.
  *
@@ -62,7 +62,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     "post_message",
     {
       title: "Nachricht schreiben",
-      description: "Schreibt eine Nachricht in den Thread dieses Auftrags im Orca-Chat. Für Zwischenstände und Ergebnisse, die Menschen sehen sollen.",
+      description: "Schreibt eine Nachricht in den Thread dieses Auftrags im hello-orca-Chat. Für Zwischenstände und Ergebnisse, die Menschen sehen sollen.",
       inputSchema: PostMessageInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "post_message", input })),
@@ -174,7 +174,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Change Set mergen",
       description:
-        "Nur für den Koordinator: gibt das offene Change Set (Pull Requests) eines Jobs frei und lässt es mergen (job: Nummer ohne #, reason: ein Satz für Menschen, warum). Erlaubt, wenn «Automatisch mergen» im Projekt an ist oder ein Mensch, der freigeben darf, dich beauftragt hat. Konflikte, rote oder laufende Checks lehnt Orca ab. Das Ergebnis des Merges meldet Orca im Thread des Jobs.",
+        "Nur für den Koordinator: gibt das offene Change Set (Pull Requests) eines Jobs frei und lässt es mergen (job: Nummer ohne #, reason: ein Satz für Menschen, warum). Erlaubt, wenn «Automatisch mergen» im Projekt an ist oder ein Mensch, der freigeben darf, dich beauftragt hat. Konflikte, rote oder laufende Checks lehnt hello-orca ab. Das Ergebnis des Merges meldet hello-orca im Thread des Jobs.",
       inputSchema: MergeChangeSetInput.shape,
     },
     async (input) => {
@@ -448,7 +448,7 @@ export function describeResult(result: AgentSocketResult): string {
         ? `Job #${String(result.jobNumber)} wartet auf nichts mehr und wird eingeplant.`
         : `Job #${String(result.jobNumber)} wartet jetzt noch auf ${result.waitingFor.map((number) => `#${String(number)}`).join(", ")}.`;
     case "merge_change_set":
-      return `Merge von Change Set #${String(result.jobNumber)} gestartet. Das Ergebnis meldet Orca im Thread des Jobs.`;
+      return `Merge von Change Set #${String(result.jobNumber)} gestartet. Das Ergebnis meldet hello-orca im Thread des Jobs.`;
     case "list_files":
       return result.files.length === 0
         ? "Die Ablage ist leer (oder enthält unter diesem Präfix nichts)."

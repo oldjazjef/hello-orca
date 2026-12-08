@@ -17,7 +17,7 @@ import { HealthController } from "../src/health/health.controller.js";
 import { webStaticOptions } from "../src/web/web.module.js";
 import { ServeStaticModule } from "@nestjs/serve-static";
 
-const indexHtml = "<!doctype html><title>Orca-Test</title><orca-root></orca-root>";
+const indexHtml = "<!doctype html><title>hello-orca-Test</title><orca-root></orca-root>";
 const silentLogger = { warn: () => undefined, log: () => undefined };
 
 async function createTestApp(webDistDir: string): Promise<{ app: NestExpressApplication; sql: postgres.Sql }> {

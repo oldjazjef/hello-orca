@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, ne, or } from "driz
 import type { HandleExecutor } from "../common/project-handles.js";
 import { changeSets, jobRepositories, jobs, plans, planTasks } from "../db/schema.js";
 
-// Projektstand für den Koordinator: Jobs, Pläne, Pull Requests und Change Sets aus den Daten von Orca. Der Koordinator
+// Projektstand für den Koordinator: Jobs, Pläne, Pull Requests und Change Sets aus den Daten von hello-orca. Der Koordinator
 // soll Fragen wie «Sind alle Jobs durch?» damit beantworten statt im Code zu raten. Der Stand wird erst bei der Zuweisung
 // an den Runner gebaut (nicht beim Anlegen), damit er auch nach einer Wartezeit in der Queue aktuell ist.
 
@@ -265,7 +265,7 @@ function needsAttention(job: StatusJob): boolean {
 /** Text für den Prompt des Koordinators. */
 export function projectStatusText(status: ProjectStatus): string {
   const lines: string[] = [
-    "## Aktueller Projektstand (aus Orca, nicht aus dem Code)",
+    "## Aktueller Projektstand (aus hello-orca, nicht aus dem Code)",
     `Stand: gerade eben, beim Start dieses Laufs. Zeiten sind relativ dazu.`,
     "",
     `Alle Jobs des Projekts (ohne Koordinator-Läufe): ${totalsText(status.totals)}.`,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Anmeldungen der Agent-CLIs auf einem Host (Claude, Codex, GitHub): Status sehen und direkt in Orca anmelden.
+// Anmeldungen der Agent-CLIs auf einem Host (Claude, Codex, GitHub): Status sehen und direkt in hello-orca anmelden.
 //
 // Die Zugangsdaten selbst bleiben immer auf dem Host. Über den Server laufen nur der Status (angemeldet, läuft ab,
 // abgelaufen), der Anmeldelink des Anbieters, ein einmaliger Gerätecode (Codex, GitHub) und der Bestätigungscode, den
@@ -24,7 +24,7 @@ export function loginProviderOfCapability(capability: string): LoginProvider | u
 }
 
 /**
- * Woher der Runner den Login nimmt: `orca` = in Orca angemeldet (eigener Login des Hosts, unabhängig vom Terminal),
+ * Woher der Runner den Login nimmt: `orca` = in hello-orca angemeldet (eigener Login des Hosts, unabhängig vom Terminal),
  * `host` = Login der CLI auf dem Rechner (wird vor jedem Job frisch übernommen), `none` = keiner gefunden.
  */
 export const LoginSource = z.enum(["orca", "host", "none"]);
@@ -47,7 +47,7 @@ export const AgentLoginStatus = z.object({
   state: LoginState,
   /** Konto, soweit bekannt (E-Mail oder GitHub-Benutzername). */
   account: z.string().max(200).optional(),
-  /** Ablauf des Logins, soweit bekannt (Claude: Orca-Token ein Jahr). */
+  /** Ablauf des Logins, soweit bekannt (Claude: hello-orca-Token ein Jahr). */
   expiresAt: IsoTimestamp.optional(),
   /** Seit wann der Login abgewiesen wird (`expired`). */
   rejectedAt: IsoTimestamp.optional(),
@@ -68,7 +68,7 @@ export function isFinishedLoginFlow(state: LoginFlowState): boolean {
 /** Höchstlänge des Bestätigungscodes (Claude zeigt nach dem Anmelden einen langen Code mit `#` an). */
 export const LOGIN_CODE_MAX_LENGTH = 1000;
 
-/** Bestätigungscode, den die Person nach dem Anmelden im Browser in Orca einfügt. */
+/** Bestätigungscode, den die Person nach dem Anmelden im Browser in hello-orca einfügt. */
 export const LoginCode = z
   .string()
   .trim()
@@ -92,7 +92,7 @@ export const LoginFlowFields = z.object({
     .string()
     .regex(/^[A-Za-z0-9-]{4,20}$/)
     .optional(),
-  /** Muss die Person nach dem Anmelden einen Code zurück in Orca einfügen (Claude)? */
+  /** Muss die Person nach dem Anmelden einen Code zurück in hello-orca einfügen (Claude)? */
   needsCode: z.boolean(),
   /** Bei `failed` der Grund (deutsch). */
   error: z.string().max(1000).optional(),

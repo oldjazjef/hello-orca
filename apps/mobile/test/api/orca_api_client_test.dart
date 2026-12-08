@@ -181,7 +181,7 @@ void main() {
       );
       final projects = await client.listProjects(workspaceId);
       expect(projects, hasLength(1));
-      expect(projects.single.name, 'Orca Core');
+      expect(projects.single.name, 'hello-orca Core');
     });
 
     test('jobOutput übergibt afterSeq', () async {

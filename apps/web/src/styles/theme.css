@@ -1,5 +1,5 @@
 /*
- * Die einzige Datei mit Design-Werten (Tokens) der Orca-Oberfläche. Komponenten und Seiten verwenden nur diese
+ * Die einzige Datei mit Design-Werten (Tokens) der hello-orca-Oberfläche. Komponenten und Seiten verwenden nur diese
  * Variablen, nie rohe Farben oder Masse. Hell (:root) und dunkel (:root.dark). Markenfarben aus dem Logo:
  * Primär #1572a1, Akzent/Cyan #3fc1d6, Neutrale leicht blau getönt.
  */

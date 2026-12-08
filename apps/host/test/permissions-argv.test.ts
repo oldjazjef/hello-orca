@@ -69,7 +69,7 @@ describe("Claude: Flags je Berechtigungsmodus (FR-TEAM-02)", () => {
     expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
   });
 
-  it("edit_and_run: acceptEdits und je freigegebenem Prefix eine Bash-Regel, Orca-Werkzeuge bleiben", () => {
+  it("edit_and_run: acceptEdits und je freigegebenem Prefix eine Bash-Regel, hello-orca-Werkzeuge bleiben", () => {
     const argv = claudeArgv(job({ mode: "edit_and_run", allowedCommands: ["pnpm test", "npm run build"] }), MCP_CONFIG);
     expect(valueAfter(argv, "--permission-mode")).toBe("acceptEdits");
     expect(valuesAfter(argv, "--allowedTools")).toEqual([...ORCA_TOOLS, "Bash(pnpm test:*)", "Bash(npm run build:*)"]);
@@ -120,7 +120,7 @@ describe("Codex: Flags je Berechtigungsmodus", () => {
     expect(argv).not.toContain("--sandbox");
   });
 
-  it("registriert den Orca-MCP-Server per -c mit dem Socket des Jobs und gleicher Werkzeugzeit wie bei Claude", () => {
+  it("registriert den hello-orca-MCP-Server per -c mit dem Socket des Jobs und gleicher Werkzeugzeit wie bei Claude", () => {
     const overrides = codexMcpOverrides(SOCKET);
     expect(overrides).toEqual([
       "-c",

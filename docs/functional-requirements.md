@@ -6,25 +6,25 @@ Version 0.4 · Stand 2026-12-05 · Status: Entwurf
 
 **Änderungen in 0.3:** Offene Fragen entschieden (Abschnitt 7): Runner-Policy, Container-Pflicht, PostgreSQL, Koordinator-Freigabe, Gäste, Agent-Kontext, HA-Fähigkeit, freie Capabilities.
 
-**Änderungen in 0.2:** Self-hosted Betriebsmodell. Der Orca-Server läuft als Docker-Container auf einer beliebigen Maschine oder einem VPS, alle anderen Maschinen treten bei (neuer Abschnitt 4.1). Anpassungen an Auth, Repo-Zugriff, Hosts, Einladungen, MVP und offenen Fragen.
+**Änderungen in 0.2:** Self-hosted Betriebsmodell. Der hello-orca-Server läuft als Docker-Container auf einer beliebigen Maschine oder einem VPS, alle anderen Maschinen treten bei (neuer Abschnitt 4.1). Anpassungen an Auth, Repo-Zugriff, Hosts, Einladungen, MVP und offenen Fragen.
 
 ## 1. Zweck
 
-hello-orca (kurz **Orca**) ist eine Webapplikation, in der Menschen und KI-Agents (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten. Die Agents laufen in **Runnern** auf den Maschinen der Benutzer. Jeder Benutzer bringt seine eigene Maschine und seine eigenen CLI-Logins ein.
+hello-orca (kurz **hello-orca**) ist eine Webapplikation, in der Menschen und KI-Agents (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten. Die Agents laufen in **Runnern** auf den Maschinen der Benutzer. Jeder Benutzer bringt seine eigene Maschine und seine eigenen CLI-Logins ein.
 
-Orca ist **self-hosted**. Es gibt keinen zentralen Cloud-Dienst. Die **Server-Instanz** (Webapp, Chat, Datenhaltung) läuft als **Docker-Container** und kann damit auf einer beliebigen Maschine betrieben werden: auf dem eigenen Rechner, einem Heimserver oder einem VPS. Alle anderen Maschinen treten dieser Instanz bei. Läuft der Server auf einer Maschine mit CLI-Logins, kann diese zusätzlich als Host Runner betreiben. Auf einem VPS läuft typischerweise nur der Server.
+hello-orca ist **self-hosted**. Es gibt keinen zentralen Cloud-Dienst. Die **Server-Instanz** (Webapp, Chat, Datenhaltung) läuft als **Docker-Container** und kann damit auf einer beliebigen Maschine betrieben werden: auf dem eigenen Rechner, einem Heimserver oder einem VPS. Alle anderen Maschinen treten dieser Instanz bei. Läuft der Server auf einer Maschine mit CLI-Logins, kann diese zusätzlich als Host Runner betreiben. Auf einem VPS läuft typischerweise nur der Server.
 
 ## 2. Begriffe
 
 | Begriff | Bedeutung |
 |---|---|
-| **Instanz** | Eine laufende Orca-Installation (Server). Enthält alle Daten (Benutzer, Workspaces, Chat, Jobs). |
-| **Server-Maschine** | Die Maschine bzw. der VPS, auf der der Orca-Server-Container läuft. Kann optional zusätzlich ein Host sein. |
+| **Instanz** | Eine laufende hello-orca-Installation (Server). Enthält alle Daten (Benutzer, Workspaces, Chat, Jobs). |
+| **Server-Maschine** | Die Maschine bzw. der VPS, auf der der hello-orca-Server-Container läuft. Kann optional zusätzlich ein Host sein. |
 | **Instanz-Admin** | Benutzer, der die Instanz eingerichtet hat bzw. betreibt. |
 | **Workspace** | Oberste fachliche Einheit innerhalb einer Instanz. Enthält Mitglieder, Hosts, Team-Vorlagen und Projekte. Alle Daten sind auf einen Workspace gescoped. |
 | **Projekt** | Arbeitseinheit innerhalb eines Workspaces mit eigenen Repositories, Teams, Chat und Jobs. |
 | **Repository** | Git-Repository, das einem Projekt zugeordnet ist (1 Projekt : n Repositories). |
-| **Host** | Maschine eines Benutzers, auf der der Orca-Host-Daemon läuft. Ein Host gehört genau einem Benutzer. |
+| **Host** | Maschine eines Benutzers, auf der der hello-orca-Host-Daemon läuft. Ein Host gehört genau einem Benutzer. |
 | **Runner** | Isolierte Ausführungsumgebung (z. B. Container), die ein Host **pro Projekt** startet. Führt Jobs aus. |
 | **Capability** | Fähigkeit eines Hosts/Runners, z. B. `claude`, `codex`, `gpu`. |
 | **Team** | Gruppe von Agents mit gemeinsamem Prompt (Aufgabe, Ziel, Beschreibung, Arbeitsweise), z. B. „Code“ oder „Grafiken“. |
@@ -52,7 +52,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 
 | ID | Anforderung | Prio |
 |---|---|---|
-| FR-SRV-01 | Orca besteht aus zwei Komponenten: dem **Server** (Docker-Image, z. B. `ghcr.io/…/orca-server`) und dem **Host-Daemon** (`orca-host`, auf den Maschinen der Benutzer). | M |
+| FR-SRV-01 | hello-orca besteht aus zwei Komponenten: dem **Server** (Docker-Image, z. B. `ghcr.io/…/orca-server`) und dem **Host-Daemon** (`orca-host`, auf den Maschinen der Benutzer). | M |
 | FR-SRV-01a | Der Server wird mit einer mitgelieferten `docker-compose.yml` gestartet (`docker compose up -d`). Er läuft identisch auf Linux, macOS, Windows (Docker Desktop) und auf einem VPS. | M |
 | FR-SRV-01b | Die Konfiguration erfolgt über Umgebungsvariablen bzw. eine `.env`-Datei (u. a. öffentliche URL, TLS-Modus, Admin-E-Mail). Alle Optionen sind dokumentiert. | M |
 | FR-SRV-01c | Alle persistenten Daten liegen in Docker-Volumes (Datenbank, hochgeladene Artefakte, Konfiguration). Ein Neustart oder Update des Containers verliert keine Daten. | M |
@@ -125,12 +125,12 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 | FR-HOST-03a | Auf jedem Host ist Docker Voraussetzung. `orca-host` prüft das beim Beitritt und meldet fehlende Voraussetzungen verständlich. | M |
 | FR-HOST-03 | Der Host meldet beim Verbinden seine Capabilities, Ressourcen und die Versionen der CLIs. `claude` und `codex` erkennt er automatisch. | M |
 | FR-HOST-03b | Capabilities sind **frei definierbar**: Der Host-Besitzer kann eigene Capabilities melden (z. B. `gpu`, `comfyui`, `unity`). Agents können beliebige Capabilities als Voraussetzung verlangen; das Scheduling matcht rein über diese Namen. | M |
-| FR-HOST-04 | Orca zeigt pro Host den Status (online, offline, ausgelastet) und den Besitzer an. | M |
+| FR-HOST-04 | hello-orca zeigt pro Host den Status (online, offline, ausgelastet) und den Besitzer an. | M |
 | FR-HOST-05 | Der Besitzer legt das Maximum gleichzeitiger Runner und Jobs auf seinem Host fest. | M |
 | FR-HOST-06 | Der Besitzer kann den Host jederzeit pausieren, entfernen oder den Token widerrufen. | M |
 | FR-HOST-07 | Ein Host kann für mehrere Workspaces freigegeben werden, mit einem eigenen Token pro Workspace. | S |
-| FR-HOST-08 | CLI-Logins (Claude, Codex) bleiben auf dem Host und werden nie an Orca übertragen. | M |
-| FR-HOST-09 | Anmeldestatus je Host und Anbieter (Claude, Codex, GitHub) im Web-UI: angemeldet, läuft bald ab, abgelaufen, fehlt. Der Besitzer kann sich direkt aus Orca anmelden bzw. erneuern (Link und Gerätecode des Anbieters, bei Claude Code zurück einfügen), ohne Terminal; die Zugangsdaten entstehen und bleiben auf dem Host. Logins gehen vor jedem Job frisch in den Runner. Weist der Anbieter eine CLI ab, wartet der Job (gleiche Nummer) auf die neue Anmeldung statt fehlzuschlagen und verbraucht keinen Reparaturversuch. | M |
+| FR-HOST-08 | CLI-Logins (Claude, Codex) bleiben auf dem Host und werden nie an hello-orca übertragen. | M |
+| FR-HOST-09 | Anmeldestatus je Host und Anbieter (Claude, Codex, GitHub) im Web-UI: angemeldet, läuft bald ab, abgelaufen, fehlt. Der Besitzer kann sich direkt aus hello-orca anmelden bzw. erneuern (Link und Gerätecode des Anbieters, bei Claude Code zurück einfügen), ohne Terminal; die Zugangsdaten entstehen und bleiben auf dem Host. Logins gehen vor jedem Job frisch in den Runner. Weist der Anbieter eine CLI ab, wartet der Job (gleiche Nummer) auf die neue Anmeldung statt fehlzuschlagen und verbraucht keinen Reparaturversuch. | M |
 
 ### 4.7 Runner
 
@@ -188,14 +188,14 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 
 | ID | Anforderung | Prio |
 |---|---|---|
-| FR-MCP-01 | Jeder Runner stellt der CLI einen lokalen MCP-Server mit Orca-Tools bereit. | M |
+| FR-MCP-01 | Jeder Runner stellt der CLI einen lokalen MCP-Server mit hello-orca-Tools bereit. | M |
 | FR-MCP-02 | Tool `post_message`: Der Agent schreibt eine Nachricht in den Projekt-Chat. | M |
 | FR-MCP-02b | Tool `post_image`: Der Agent zeigt ein Bild aus einer Datei (PNG, JPEG, GIF, WebP, höchstens 4 MB), z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. Der Typ wird an den Magic Bytes geprüft. | S |
 | FR-MCP-03 | Tool `ask_human`: Der Agent stellt eine Frage und wartet auf eine Antwort (Job-Status `waiting_for_input`). | M |
 | FR-MCP-04 | Tool `request_job`: Der Agent beauftragt ein anderes Team (z. B. Code-Agent bestellt ein Sprite bei Team Grafik). | S |
 | FR-MCP-04b | **Kontext:** Ein Agent erhält beim Job-Start automatisch nur den eigenen Job-Thread (inkl. Auftrag und Team- bzw. Agent-Prompt), nicht den ganzen Projekt-Chat. | M |
 | FR-MCP-05 | Tool `read_messages`: Der Agent kann bei Bedarf weiteren Chat-Verlauf des Projekts abrufen (gefiltert, z. B. nach Thread, Zeitraum oder Erwähnung). | M |
-| FR-MCP-06 | Tool `report_artifact`: Der Agent meldet erzeugte Dateien (Pfad, Typ). Orca zeigt sie im Chat mit Vorschau an. | S |
+| FR-MCP-06 | Tool `report_artifact`: Der Agent meldet erzeugte Dateien (Pfad, Typ). hello-orca zeigt sie im Chat mit Vorschau an. | S |
 
 ### 4.12 Chat
 
@@ -214,7 +214,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 
 | ID | Anforderung | Prio |
 |---|---|---|
-| FR-MERGE-01 | Nach erfolgreichem Job pusht der Runner die Branches und Orca erstellt pro geändertem Repository einen PR. Repos ohne Änderungen erhalten keinen PR. | M |
+| FR-MERGE-01 | Nach erfolgreichem Job pusht der Runner die Branches und hello-orca erstellt pro geändertem Repository einen PR. Repos ohne Änderungen erhalten keinen PR. | M |
 | FR-MERGE-01a | Ein PR pro Plan bzw. Feature: Alle Aufträge eines Plans, abhängige Aufträge (`request_job` mit `dependsOnCurrent`), Folgeaufträge (Erwähnung eines Agents oder Teams im Thread eines Jobs) und erneute Versuche veröffentlichen auf denselben Branch und aktualisieren dessen offenen PR. Ein Job ohne eigene Commits (z. B. reine Prüfung) pusht nicht und öffnet keinen PR. Ein Change Set gibt es je PR: Das neueste ersetzt offene ältere. | M |
 | FR-MERGE-02 | PRs eines Jobs werden als **Change Set** verknüpft und gemeinsam angezeigt. | M |
 | FR-MERGE-03 | Ein Change Set wird nur durch einen berechtigten Menschen freigegeben und gemergt, optional mit vorgelagertem Review durch einen Agent. | M |

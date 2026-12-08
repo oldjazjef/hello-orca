@@ -46,13 +46,13 @@ const MERGE_BUSY: readonly ChangeSet["status"][] = ["approved", "merging"];
 const REPLACEABLE: ChangeSet["status"][] = ["open", "conflict", "failed"];
 /**
  * Zustände vor einer Abfrage, in denen der Auto-Merge das Change Set bewertet. `failed` und `partially_merged` fehlen
- * absichtlich: nach einem fehlgeschlagenen Merge versucht Orca es nicht von selbst erneut.
+ * absichtlich: nach einem fehlgeschlagenen Merge versucht hello-orca es nicht von selbst erneut.
  */
 const AUTO_MERGE_FROM: readonly ChangeSet["status"][] = ["open", "conflict", "closed"];
 
 /**
  * Change Sets (FR-MERGE-01..04, FR-CHAT-06, FR-NOTI-01): Freigabe und Merge über den Runner des Jobs, Abfrage des
- * PR-Stands, Antworten des Hosts und die Meldungen im Chat. Orca speichert keine Repo-Secrets; GitHub-Befehle laufen
+ * PR-Stands, Antworten des Hosts und die Meldungen im Chat. hello-orca speichert keine Repo-Secrets; GitHub-Befehle laufen
  * im Runner des Job-Besitzers (FR-REPO-03).
  */
 @Injectable()
@@ -160,7 +160,7 @@ export class ChangeSetsService {
       return { members: next, status: nextStatus };
     });
     const decision = await this.autoMergeAfterRefresh(context, changeSet, members, status);
-    // Ohne Auto-Merge entscheidet der Koordinator: er empfiehlt und fragt im Hauptchat. Mit Auto-Merge mergt Orca selbst
+    // Ohne Auto-Merge entscheidet der Koordinator: er empfiehlt und fragt im Hauptchat. Mit Auto-Merge mergt hello-orca selbst
     // oder hat den Koordinator schon wegen der Blockade gefragt (`noticeAutoMerge`); ein zweites «bereit zur Freigabe»
     // daneben wäre widersprüchlich.
     if (!wasReady && isReadyForApproval(members) && decision === undefined && !context.project.autoMerge) {
@@ -213,7 +213,7 @@ export class ChangeSetsService {
   }
 
   /**
-   * Meldet im Hauptchat, warum Orca ein Change Set nicht automatisch mergt. Der Grund wird am Change Set gespeichert und
+   * Meldet im Hauptchat, warum hello-orca ein Change Set nicht automatisch mergt. Der Grund wird am Change Set gespeichert und
    * nur gemeldet, wenn er sich ändert (atomar, damit zwei Replikas nicht doppelt melden).
    */
   private async noticeAutoMerge(context: ChangeSetContext, changeSet: Pick<ChangeSetRow, "id">, reason: string, conflict = false): Promise<void> {
@@ -234,7 +234,7 @@ export class ChangeSetsService {
     const next =
       resolver === undefined
         ? ""
-        : ` Orca lässt den Konflikt von @${resolver.agentHandle} lösen (Job #${String(resolver.number)}) und mergt danach automatisch.`;
+        : ` hello-orca lässt den Konflikt von @${resolver.agentHandle} lösen (Job #${String(resolver.number)}) und mergt danach automatisch.`;
     await this.chat.post({
       projectId: context.project.id,
       threadId: null,
@@ -247,7 +247,7 @@ export class ChangeSetsService {
   /**
    * Regelmässige Prüfung des Auto-Merges (vom `AutoMergeWatcher` aufgerufen): offene Change Sets in Projekten mit
    * Auto-Merge, die auf GitHub warten (Checks, Mergeability), werden beim Runner neu abgefragt; nach zwei Stunden seit
-   * der Erstellung gibt Orca auf und meldet es einmal. Läuft über die Datenbank und ist mit mehreren Replikas harmlos.
+   * der Erstellung gibt hello-orca auf und meldet es einmal. Läuft über die Datenbank und ist mit mehreren Replikas harmlos.
    */
   async autoMergeSweep(now: Date = new Date()): Promise<void> {
     const candidates = await this.db
@@ -537,7 +537,7 @@ export class ChangeSetsService {
     const members = changeSetMembers(context.repositories);
     const planStatus = context.plan?.status ?? null;
     if (approver === undefined && planStatus === "executing") {
-      return failed(`Der Plan von #${String(context.plan?.coordinatorNumber ?? 0)} läuft noch; Orca mergt automatisch, sobald er fertig ist.`);
+      return failed(`Der Plan von #${String(context.plan?.coordinatorNumber ?? 0)} läuft noch; hello-orca mergt automatisch, sobald er fertig ist.`);
     }
     // Den Plan hat der Koordinator selbst beurteilt; hier zählen nur noch PRs und Checks.
     const decision = autoMergeDecision(members, null);
@@ -686,7 +686,7 @@ export function approvalBlocker(context: ChangeSetContext): string | undefined {
   }
   const withoutPr = members.find((member) => member.prNumber === null);
   if (withoutPr !== undefined) {
-    return `Dieses Change Set kann nicht von Orca gemergt werden: «${withoutPr.alias}» hat keinen Pull Request. Bitte manuell mergen.`;
+    return `Dieses Change Set kann nicht von hello-orca gemergt werden: «${withoutPr.alias}» hat keinen Pull Request. Bitte manuell mergen.`;
   }
   const conflict = members.find((member) => member.prState === "conflict" || member.mergeable === false);
   if (conflict !== undefined) {
@@ -722,7 +722,7 @@ function failed(error: string): AgentOutcome {
   return { ok: false, error };
 }
 
-/** Meldung im Job-Thread, wenn Orca den Merge von selbst startet. */
+/** Meldung im Job-Thread, wenn hello-orca den Merge von selbst startet. */
 function autoMergeStartText(context: ChangeSetContext): string {
   return `Change Set #${String(context.job.number)} wird automatisch gemergt (Projekteinstellung). Merge-Methode: ${context.project.mergeMethod}.`;
 }

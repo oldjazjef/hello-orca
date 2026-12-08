@@ -5,7 +5,7 @@
       <ng-container trigger>
         <img class="logo" src="favicon.svg" alt="" width="32" height="32" />
         <span class="ws-text">
-          <span class="ws-name" data-testid="sidebar-workspace-name">{{ workspace()?.name ?? "Orca" }}</span>
+          <span class="ws-name" data-testid="sidebar-workspace-name">{{ workspace()?.name ?? "hello-orca" }}</span>
           <span class="ws-sub">Workspace</span>
         </span>
         <ng-icon name="lucideChevronsUpDown" size="16" aria-hidden="true" />
@@ -146,7 +146,7 @@
       <button type="button" class="icon-btn burger" aria-controls="app-sidebar" [attr.aria-expanded]="drawerOpen()" aria-label="Navigation öffnen" data-testid="drawer-toggle" (click)="drawerOpen.set(!drawerOpen())">
         <ng-icon name="lucideMenu" size="20" aria-hidden="true" />
       </button>
-      <a class="brand" routerLink="/"><img src="favicon.svg" alt="" width="24" height="24" />Orca</a>
+      <a class="brand" routerLink="/"><img src="favicon.svg" alt="" width="24" height="24" />hello-orca</a>
       <button type="button" class="icon-btn tool" [attr.aria-label]="theme.dark() ? 'Helles Erscheinungsbild' : 'Dunkles Erscheinungsbild'" data-testid="theme-toggle" (click)="theme.toggle()">
         <ng-icon [name]="themeIcon()" size="18" aria-hidden="true" />
       </button>

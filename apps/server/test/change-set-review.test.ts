@@ -8,8 +8,8 @@ function facts(overrides: Partial<AutoMergeNoteFacts> = {}): AutoMergeNoteFacts 
 }
 
 describe("Freigabe über den Koordinator", () => {
-  it("sagt im Change Set, dass Orca auf den Plan wartet", () => {
-    expect(autoMergeNote(facts({ plan: { coordinatorNumber: 35, status: "executing" } }))).toBe("Orca mergt automatisch, sobald der Plan von #35 fertig ist.");
+  it("sagt im Change Set, dass hello-orca auf den Plan wartet", () => {
+    expect(autoMergeNote(facts({ plan: { coordinatorNumber: 35, status: "executing" } }))).toBe("hello-orca mergt automatisch, sobald der Plan von #35 fertig ist.");
   });
 
   it("nennt die Blockade und den Koordinator, der prüft", () => {
@@ -24,7 +24,7 @@ describe("Freigabe über den Koordinator", () => {
   });
 
   it("wartet auf laufende Checks", () => {
-    expect(autoMergeNote(facts({ members: [{ ...ready, checks: "pending" }] }))).toBe("Orca mergt automatisch, sobald es weitergeht: Checks in «mind-world» laufen noch.");
+    expect(autoMergeNote(facts({ members: [{ ...ready, checks: "pending" }] }))).toBe("hello-orca mergt automatisch, sobald es weitergeht: Checks in «mind-world» laufen noch.");
   });
 
   it("formuliert Anlass, Erlaubnis und Plan für den Koordinator", () => {

@@ -170,7 +170,7 @@ describe("HostsPage", () => {
       const mine = query(`[data-testid=logins-${MINE}]`);
       expect(mine?.querySelector("[data-testid=login-claude]")?.textContent).toContain("Abgelaufen");
       expect(mine?.querySelector("[data-testid=login-claude]")?.textContent).toContain("OAuth session expired");
-      expect(mine?.querySelector("[data-testid=login-codex]")?.textContent).toContain("In Orca angemeldet · ada@example.com");
+      expect(mine?.querySelector("[data-testid=login-codex]")?.textContent).toContain("In hello-orca angemeldet · ada@example.com");
       expect(mine?.querySelector("[data-testid=login-action-codex]")?.textContent.trim()).toBe("Erneuern");
       expect(mine?.querySelector("[data-testid=login-action-github]")?.textContent.trim()).toBe("Anmelden");
       expect(query(`[data-testid=logins-${THEIRS}]`)?.textContent).toContain("orca-host aktualisieren");

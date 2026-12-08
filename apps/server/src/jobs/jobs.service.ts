@@ -596,7 +596,7 @@ export class JobsService {
   /**
    * Fehlerbehandlung durch den Koordinator: Ist ein Job fehlgeschlagen, auf den ein laufender Plan oder andere Jobs
    * warten, startet hier ein Koordinator-Lauf «Fehleranalyse» (`recoversJobId`). Er sieht Fehler, letzte Ausgabe und
-   * Auftrag und startet den Job per `retry_job` neu. Nach `RECOVERY_MAX_ATTEMPTS` neuen Versuchen fragt Orca im
+   * Auftrag und startet den Job per `retry_job` neu. Nach `RECOVERY_MAX_ATTEMPTS` neuen Versuchen fragt hello-orca im
    * Hauptchat einen Menschen. Läuft vor der Bewertung des Plans, damit der Plan während der Analyse nicht als
    * fehlgeschlagen endet. Fehler hier dürfen das Ergebnis des Jobs nicht verhindern; sie landen im Log.
    */
@@ -844,7 +844,7 @@ export class JobsService {
   }
 
   /**
-   * Auto-Merge (Projekteinstellung): Orca startet bei einem Merge-Konflikt selbst einen Konfliktjob, ohne Klick.
+   * Auto-Merge (Projekteinstellung): hello-orca startet bei einem Merge-Konflikt selbst einen Konfliktjob, ohne Klick.
    * Höchstens ein Versuch je Kette: Ist der Job selbst schon ein Konfliktjob oder läuft für den Branch bereits einer,
    * startet nichts (`undefined`), damit ein ungelöster Konflikt keine Endlosschleife auslöst. Der Konfliktjob läuft im
    * Namen des Erstellers des ursprünglichen Jobs.
@@ -1525,7 +1525,7 @@ function conflictInstruction(branch: string, defaults: readonly { readonly alias
   return [
     `Der Branch ${branch} hat Merge-Konflikte mit den Basis-Branches. Arbeite auf dem bestehenden Branch ${branch}, nicht auf einem neuen.`,
     'Hole mit "git fetch origin" den Stand der Basis-Branches, merge sie in den Branch und löse alle Konflikte sinnvoll auf.',
-    "Führe danach die Tests aus, soweit möglich, und schliesse den Merge mit einem Commit ab. Orca committet und pusht den Branch danach selbst, du musst nicht pushen.",
+    "Führe danach die Tests aus, soweit möglich, und schliesse den Merge mit einem Commit ab. hello-orca committet und pusht den Branch danach selbst, du musst nicht pushen.",
     "Basis-Branches je Repository:",
     bases,
   ].join("\n");

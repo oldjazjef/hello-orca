@@ -141,6 +141,6 @@ describe("FileBridge", () => {
     const offline = new FileBridge({ serverUrl: "http://127.0.0.1:1", hostId: HOST_ID, hostToken: TOKEN });
     const outcome = await offline.handle(JOB_ID, staging, { tool: "list_files", input: {} });
     expect(outcome.ok).toBe(false);
-    expect(!outcome.ok && outcome.error).toMatch(/^Der Orca-Server ist nicht erreichbar/);
+    expect(!outcome.ok && outcome.error).toMatch(/^Der hello-orca-Server ist nicht erreichbar/);
   });
 });

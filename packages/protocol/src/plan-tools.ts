@@ -41,7 +41,7 @@ export const PlanTaskInput = z.object({
   key: PlanTaskKey,
   /** Handle eines Teams oder Agents des Projekts (Team: erster Agent des Teams). */
   target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
-  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); Orca stellt ihn als erste Zeile vor den Auftrag. */
+  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); hello-orca stellt ihn als erste Zeile vor den Auftrag. */
   title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
   instruction: z
     .string()
@@ -127,7 +127,7 @@ export type ProposePlanResult = z.infer<typeof ProposePlanResult>;
 /** Eingabe von `request_job` (FR-MCP-04): ein Auftrag an ein anderes Team bzw. einen anderen Agent. */
 export const RequestJobInput = z.object({
   target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
-  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); Orca stellt ihn als erste Zeile vor den Auftrag. */
+  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); hello-orca stellt ihn als erste Zeile vor den Auftrag. */
   title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
   instruction: z
     .string()
@@ -214,7 +214,7 @@ export const MergeChangeSetInput = z.object({
 });
 export type MergeChangeSetInput = z.output<typeof MergeChangeSetInput>;
 
-/** Ergebnis von `merge_change_set`: der Merge ist gestartet; das Ergebnis meldet Orca im Thread des Jobs. */
+/** Ergebnis von `merge_change_set`: der Merge ist gestartet; das Ergebnis meldet hello-orca im Thread des Jobs. */
 export const MergeChangeSetResult = z.object({
   tool: z.literal("merge_change_set"),
   jobNumber: z.number().int().min(1),

@@ -1,6 +1,6 @@
 # apps/mobile
 
-Flutter-App für Orca (iOS und Android). Sie navigiert Workspaces, Projekte und Chats und nutzt dieselbe API wie die
+Flutter-App für hello-orca (iOS und Android). Sie navigiert Workspaces, Projekte und Chats und nutzt dieselbe API wie die
 Webapp. Die App führt keine Runner aus. Verwaltung (Workspaces, Mitglieder, Hosts, Teams) bleibt der Webapp vorbehalten
 (FR-MOB-09).
 

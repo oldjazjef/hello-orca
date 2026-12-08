@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Design-Werte (Tokens) der Orca-Oberfläche, übernommen aus `apps/web/src/styles/theme.css` (OKLCH nach sRGB
+/// Design-Werte (Tokens) der hello-orca-Oberfläche, übernommen aus `apps/web/src/styles/theme.css` (OKLCH nach sRGB
 /// umgerechnet). Hell und dunkel; Markenfarben aus dem Logo: Primär #1572a1, Akzent/Cyan #3fc1d6.
 ///
 /// Widgets lesen Farben nur über `OrcaColors.of(context)` oder das [ColorScheme], nie als rohe Werte.
@@ -190,7 +190,7 @@ abstract final class OrcaSizes {
   static const double gap = 16;
 }
 
-/// Material-Theme mit den Orca-Tokens.
+/// Material-Theme mit den hello-orca-Tokens.
 ThemeData orcaTheme(Brightness brightness) {
   final colors = brightness == Brightness.light
       ? OrcaColors.light

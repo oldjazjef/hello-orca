@@ -24,7 +24,7 @@ const DAY_MS = 24 * 3_600_000;
 
 /**
  * Liest den Zeitpunkt aus der Meldung zum Nutzungslimit von Codex («… try again at 3:04 PM.» bzw. «… at Dec 9th, 2026
- * 3:04 PM.»). Codex nennt die Ortszeit des Containers; Orca startet Codex mit `TZ=UTC`, die Zeit gilt also als UTC. Ohne
+ * 3:04 PM.»). Codex nennt die Ortszeit des Containers; hello-orca startet Codex mit `TZ=UTC`, die Zeit gilt also als UTC. Ohne
  * Datum ist heute gemeint, bzw. morgen, wenn die Uhrzeit schon deutlich vorbei ist. Ohne Zeitangabe («try again later»)
  * ist das Ergebnis `undefined`.
  */

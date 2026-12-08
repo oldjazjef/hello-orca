@@ -33,7 +33,7 @@ jobs:
           set -eu
           init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
           ready='{"jsonrpc":"2.0","method":"notifications/initialized"}'
-          navigate='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_navigate","arguments":{"url":"data:text/html,<h1>Hallo Orca</h1>"}}}'
+          navigate='{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_navigate","arguments":{"url":"data:text/html,<h1>Hallo hello-orca</h1>"}}}'
           screenshot='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"browser_take_screenshot","arguments":{}}}'
           {
             printf '%s\n%s\n' "$init" "$ready"

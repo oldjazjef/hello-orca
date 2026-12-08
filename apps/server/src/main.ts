@@ -9,7 +9,7 @@ async function bootstrap(): Promise<void> {
   // init() führt die Datenbank-Migrationen aus, bevor der Server lauscht.
   await app.init();
   await app.listen(config.port);
-  new Logger("Bootstrap").log(`Orca-Server lauscht auf Port ${String(config.port)}`);
+  new Logger("Bootstrap").log(`hello-orca-Server lauscht auf Port ${String(config.port)}`);
 }
 
 bootstrap().catch((error: unknown) => {

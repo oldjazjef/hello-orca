@@ -20,8 +20,8 @@ import { WorkspaceState } from "../workspace/workspace-state";
   template: `
     @if (workspaceState.loaded() && workspaceState.workspaces().length === 0) {
       <orca-empty-state
-        [heading]="'Willkommen bei Orca' + (greetingName() === '' ? '' : ', ' + greetingName())"
-        description="Orca ist der Ort, an dem Sie mit KI-Agenten gemeinsam an Projekten arbeiten. Erstellen Sie Ihren ersten Workspace, um loszulegen."
+        [heading]="'Willkommen bei hello-orca' + (greetingName() === '' ? '' : ', ' + greetingName())"
+        description="hello-orca ist der Ort, an dem Sie mit KI-Agenten gemeinsam an Projekten arbeiten. Erstellen Sie Ihren ersten Workspace, um loszulegen."
       >
         <button actions type="button" class="btn btn-primary" data-testid="empty-create-workspace" (click)="creating.set(true)">
           <ng-icon name="lucidePlus" size="16" aria-hidden="true" />Workspace erstellen

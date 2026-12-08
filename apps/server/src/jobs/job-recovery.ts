@@ -3,7 +3,7 @@ import { type TeamOverview } from "../plans/coordinator.js";
 
 // Fehlerbehandlung durch den Koordinator: Schlägt ein Job fehl, auf den andere Jobs oder ein Plan warten, startet der
 // Server einen Koordinator-Lauf («Fehleranalyse»). Er schaut sich die Ursache an und startet den Job per `retry_job` neu,
-// mit angepasstem Auftrag oder an ein anderes Team. Höchstens `RECOVERY_MAX_ATTEMPTS` Mal je Aufgabe; danach fragt Orca
+// mit angepasstem Auftrag oder an ein anderes Team. Höchstens `RECOVERY_MAX_ATTEMPTS` Mal je Aufgabe; danach fragt hello-orca
 // einen Menschen. Hier stehen die reinen Regeln und Texte, damit sie ohne Datenbank testbar sind.
 
 /** Höchstlänge von Fehlermeldung und letzter Ausgabe im Auftrag der Fehleranalyse. */
