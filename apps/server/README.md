@@ -37,6 +37,7 @@ Die Variablen werden einmalig beim Start mit Zod validiert (`src/config/env.ts`)
 | `ORCA_JOB_MAX_TURNS` | nein | `100` | Rundenlimit je Job, wird im `assignJob` an den Host gesendet (1 bis 1000) |
 | `ORCA_JOB_WATCHDOG_GRACE_MS` | nein | `60000` | Nachfrist nach dem Zeitlimit, bevor ein Job ohne Ergebnis als fehlgeschlagen gilt (mindestens 0) |
 | `ORCA_JOB_WATCHDOG_INTERVAL_MS` | nein | `5000` | Intervall der Zeitlimit-Prüfung (mindestens 50) |
+| `ORCA_USAGE_LIMIT_FALLBACK_MS` | nein | `1800000` | Wartezeit eines Jobs, wenn die CLI ihr Nutzungslimit meldet, ohne die Rücksetzung zu nennen (mindestens 1000) |
 | `ORCA_AUTO_MERGE_INTERVAL_MS` | nein | `30000` | Intervall, in dem Orca Change Sets mit Auto-Merge, die auf Checks warten, neu abfragen lässt (mindestens 50) |
 | `ORCA_DATA_DIR` | nein | `apps/server/data` (Image: `/data`, Volume `orca-data`) | Ordner für Dateien des Servers; die Ablage liegt unter `files/<Projekt>/` |
 | `ORCA_FILE_MAX_BYTES` | nein | `26214400` (25 MiB) | grösste Datei in der Ablage eines Projekts |

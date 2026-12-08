@@ -66,3 +66,50 @@ describe("Hilfsfunktionen", () => {
     expect(splitter.flush()).toEqual([]);
   });
 });
+
+describe("Nutzungslimit von Claude: rate_limit_event und Fehlerart", () => {
+  const event = (info: string): string => `{"type":"rate_limit_event","rate_limit_info":${info},"uuid":"u","session_id":"s"}`;
+
+  it("erkennt ein abgewiesenes Limit samt Zeitpunkt der Rücksetzung", () => {
+    const line = parseStreamLine(event('{"status":"rejected","resetsAt":1767000000,"rateLimitType":"five_hour"}'));
+    expect(line.usageLimit).toBe(true);
+    expect(line.usageLimitResetsAt).toEqual(new Date(1767000000 * 1000));
+    expect(line.chunks).toEqual([{ kind: "error", text: "Nutzungslimit erreicht (five_hour), Rücksetzung 2025-12-29T09:20:00.000Z" }]);
+  });
+
+  it("meldet ein abgewiesenes Limit auch ohne Zeitpunkt", () => {
+    const line = parseStreamLine(event('{"status":"rejected"}'));
+    expect(line.usageLimit).toBe(true);
+    expect(line.usageLimitResetsAt).toBeUndefined();
+  });
+
+  it("erzeugt für erlaubte Ereignisse weder Limit noch Eintrag", () => {
+    for (const status of ["allowed", "allowed_warning"]) {
+      const line = parseStreamLine(event(`{"status":"${status}","resetsAt":1767000000}`));
+      expect(line.usageLimit).toBe(false);
+      expect(line.chunks).toEqual([]);
+    }
+  });
+
+  it("zählt ein abgewiesenes Limit nicht, wenn Zusatznutzung es deckt", () => {
+    const line = parseStreamLine(event('{"status":"rejected","overageStatus":"allowed"}'));
+    expect(line.usageLimit).toBe(false);
+    expect(line.chunks).toEqual([]);
+  });
+
+  it("wertet die Fehlerart auf Ereignisebene nur zusammen mit dem Text als Limit", () => {
+    const limit = parseStreamLine(
+      '{"type":"assistant","message":{"content":[{"type":"text","text":"You\u2019ve hit your limit · resets 3pm (UTC)"}]},"error":"rate_limit"}',
+    );
+    expect(limit.usageLimit).toBe(true);
+    const transient = parseStreamLine('{"type":"assistant","message":{"content":[{"type":"text","text":"Bitte warten."}]},"error":"rate_limit"}');
+    expect(transient.usageLimit).toBe(false);
+    expect(transient.chunks).toContainEqual({ kind: "error", text: "Fehler der CLI: rate_limit" });
+  });
+
+  it("erkennt die neuen Textmuster", () => {
+    expect(isUsageLimitText("You've hit your usage limit")).toBe(true);
+    expect(isUsageLimitText("You’ve reached your weekly limit")).toBe(true);
+    expect(isUsageLimitText("Alles gut")).toBe(false);
+  });
+});

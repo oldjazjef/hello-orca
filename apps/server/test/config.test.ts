@@ -28,6 +28,7 @@ describe("parseConfig", () => {
       jobLimits: { timeoutMs: 3_600_000, maxTurns: 100 },
       jobWatchdogGraceMs: 60_000,
       jobWatchdogIntervalMs: 5_000,
+      usageLimitFallbackMs: 1_800_000,
       autoMergeIntervalMs: 30_000,
       files: { fileMaxBytes: 25 * 1024 * 1024, projectMaxBytes: 2 * 1024 * 1024 * 1024 },
     });

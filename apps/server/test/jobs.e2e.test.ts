@@ -88,6 +88,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
         createdByName: "Ada Admin",
         threadRootMessageId: message.id,
         queueReason: "Kein Runner mit Capability claude verfügbar.",
+        usageLimitUntil: null,
         hostName: null,
         runnerId: null,
       });

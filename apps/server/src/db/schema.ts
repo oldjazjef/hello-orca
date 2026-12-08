@@ -281,6 +281,25 @@ export const hostRegistrationTokens = pgTable(
 
 export type HostRegistrationToken = typeof hostRegistrationTokens.$inferSelect;
 
+/**
+ * Erreichtes Nutzungslimit einer CLI (Capability) auf einem Host: Bis `resetsAt` startet der Scheduler dort keine Jobs
+ * dieser Capability. Der Zeitwächter löscht abgelaufene Zeilen und plant die betroffenen Projekte neu ein.
+ */
+export const usageLimits = pgTable(
+  "usage_limits",
+  {
+    hostId: uuid("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    capability: text("capability").notNull(),
+    resetsAt: timestamptz("resets_at").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.hostId, table.capability] })],
+);
+
+export type UsageLimit = typeof usageLimits.$inferSelect;
+
 /** Ein Runner ist ein Docker-Container pro Projekt auf einem Host (FR-RUN-01/02). */
 export const runners = pgTable(
   "runners",
@@ -508,6 +527,8 @@ export const jobs = pgTable(
     status: jobStatusEnum("status").notNull().default("queued"),
     runnerId: uuid("runner_id").references(() => runners.id, { onDelete: "set null" }),
     queueReason: text("queue_reason"),
+    /** Der Job wartet auf Nutzungsvolumen bis zu diesem Zeitpunkt; `null`, wenn er nicht wegen eines Nutzungslimits wartet. */
+    usageLimitUntil: timestamptz("usage_limit_until"),
     /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor dem ersten Ausgabeblock. */
     activity: text("activity"),
     error: text("error"),

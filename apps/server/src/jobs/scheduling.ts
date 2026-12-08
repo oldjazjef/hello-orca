@@ -45,3 +45,51 @@ export function reasonFor(capability: string, capable: readonly SchedulingRunner
   }
   return `Alle Runner mit Capability ${capability} sind ausgelastet.`;
 }
+
+/** Anzeigename einer CLI-Capability in Meldungen. */
+export function capabilityLabel(capability: string): string {
+  switch (capability) {
+    case "claude":
+      return "Claude";
+    case "codex":
+      return "Codex";
+    default:
+      return capability;
+  }
+}
+
+/** Aktive Nutzungslimits: Schlüssel aus `usageLimitKey`, Wert ist der Zeitpunkt der Rücksetzung. */
+export type ActiveUsageLimits = ReadonlyMap<string, Date>;
+
+export function usageLimitKey(hostId: string, capability: string): string {
+  return `${hostId}\0${capability}`;
+}
+
+/** Der Grund, warum ein Job auf Nutzungsvolumen wartet; `until` steht dabei schon als Uhrzeit («15:04 UTC»). */
+export function usageLimitReason(capability: string, until: string): string {
+  return `Wartet auf Nutzungsvolumen (${capabilityLabel(capability)}) bis ca. ${until}`;
+}
+
+/**
+ * Trennt die erlaubten Runner nach Nutzungslimit ihres Hosts für die Capability des Jobs. `usable` sind die Runner ohne
+ * aktives Limit; `resetsAt` ist, wenn es keinen gibt (aber erlaubte Runner), der früheste Zeitpunkt, an dem einer wieder
+ * frei wird.
+ */
+export function splitByUsageLimit<T extends Pick<SchedulingRunner, "hostId">>(
+  allowed: readonly T[],
+  capability: string,
+  limits: ActiveUsageLimits,
+): { readonly usable: readonly T[]; readonly resetsAt: Date | undefined } {
+  const usable = allowed.filter((runner) => !limits.has(usageLimitKey(runner.hostId, capability)));
+  if (usable.length > 0 || allowed.length === 0) {
+    return { usable, resetsAt: undefined };
+  }
+  let earliest: Date | undefined;
+  for (const runner of allowed) {
+    const resetsAt = limits.get(usageLimitKey(runner.hostId, capability));
+    if (resetsAt !== undefined && (earliest === undefined || resetsAt.getTime() < earliest.getTime())) {
+      earliest = resetsAt;
+    }
+  }
+  return { usable, resetsAt: earliest };
+}
