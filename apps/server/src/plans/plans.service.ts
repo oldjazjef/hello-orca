@@ -38,7 +38,7 @@ import {
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
-import { coordinatorAgentOf, coordinatorTeamPrompt, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "./coordinator.js";
+import { coordinatorAgentOf, coordinatorTeamPrompt, effectiveCoordinatorPrompt, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "./coordinator.js";
 
 /** Eine Aktion aus einem Werkzeug oder Endpunkt: Ergebnis für den Agent plus, was nach dem Commit zu melden ist. */
 export interface ActionEffects {
@@ -114,7 +114,7 @@ export class PlansService {
     const [project] = await tx.select({ maxParallelJobs: projects.maxParallelJobs }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
     return this.jobs.insertJob(tx, {
       projectId: input.projectId,
-      agent,
+      agent: { ...agent, rolePrompt: effectiveCoordinatorPrompt(agent.rolePrompt) },
       team,
       instruction: input.instruction ?? input.message.body,
       repositoryAliases: repositories,
@@ -314,7 +314,7 @@ export class PlansService {
     if (agent === undefined) {
       throw new ConflictException("Das Projekt hat keinen Koordinator.");
     }
-    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: agent.rolePrompt, handle: agent.handle, capability: agent.capability, model: agent.model };
+    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: effectiveCoordinatorPrompt(agent.rolePrompt), handle: agent.handle, capability: agent.capability, model: agent.model };
   }
 
   /** Speichert die Einstellungen (nur Owner und Admins, im Controller geprüft). */

@@ -35,16 +35,16 @@ const TEAM_VALIDATORS = {
 
 /** Auswahl des Berechtigungsmodus mit den Bezeichnungen aus dem Lastenheft und einer kurzen Erklärung (FR-TEAM-02). */
 export const PERMISSION_MODE_OPTIONS: readonly { readonly value: PermissionMode; readonly label: string; readonly help: string }[] = [
-  { value: "read_only", label: "Nur lesen", help: "Der Agent liest und antwortet, ändert aber keine Dateien. Es gibt keinen Commit und keinen Pull Request." },
+  { value: "read_only", label: "Nur lesen", help: "Der Agent liest, sucht im Web und antwortet, ändert aber keine Dateien. Es gibt keinen Commit und keinen Pull Request." },
   {
     value: "edit",
     label: "Dateien ändern",
-    help: "Der Agent darf Dateien ändern, aber keine Befehle ausführen. hello-orca committet und pusht danach.",
+    help: "Der Agent darf Dateien ändern und im Runner Befehle ausführen (z. B. Abhängigkeiten installieren, Tests, Server starten). hello-orca committet und pusht danach.",
   },
   {
     value: "edit_and_run",
     label: "Dateien ändern und freigegebene Befehle ausführen",
-    help: "Wie «Dateien ändern», zusätzlich die unten freigegebenen Befehle. Für Codex-Agents noch nicht verfügbar.",
+    help: "Wie «Dateien ändern», aber nur die unten freigegebenen Befehle. Für Codex-Agents noch nicht verfügbar.",
   },
   {
     value: "full",

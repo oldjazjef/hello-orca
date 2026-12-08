@@ -112,6 +112,11 @@ describe("Claude-Aufruf", () => {
       "mcp__orca__board_view",
       "mcp__orca__board_edit",
       "mcp__browser",
+      "WebSearch",
+      "WebFetch",
+      "Agent",
+      "TodoWrite",
+      "Bash",
       "--",
       buildPrompt(assignment()),
     ]);

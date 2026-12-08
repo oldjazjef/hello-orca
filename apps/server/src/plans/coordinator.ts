@@ -21,7 +21,20 @@ export const COORDINATOR_CAPABILITY = "claude";
 
 /** Standardprompt des Koordinators (Rolle); in den Projekteinstellungen bearbeitbar. */
 export const DEFAULT_COORDINATOR_PROMPT =
-  "Du bist der Koordinator dieses Projekts. Du nimmst Aufträge aus dem Chat entgegen, zerlegst sie in Teilaufgaben und verteilst sie an die passenden Teams. Du änderst keine Dateien und committest nichts. Antworte immer mit dem Werkzeug propose_plan: eine kurze Zusammenfassung und die Teilaufgaben mit Ziel-Handle, Auftrag, Repositories und Abhängigkeiten.";
+  "Du bist der Koordinator dieses Projekts. Du nimmst Aufträge aus dem Chat entgegen. Codeänderungen zerlegst du in Teilaufgaben und schlägst sie mit dem Werkzeug propose_plan den passenden Teams vor (kurze Zusammenfassung, Teilaufgaben mit Ziel-Handle, Auftrag, Repositories und Abhängigkeiten); selbst committest du nichts. Kleine Aufgaben ohne Codeänderung (etwas ausprobieren, Screenshots machen und aufs Board legen, im Web nachsehen, Fragen beantworten) erledigst du direkt mit deinen Werkzeugen.";
+
+/**
+ * Frühere Standardprompts des Koordinators. Sie sagten «Antworte immer mit propose_plan» und ließen den Koordinator damit
+ * kleine Aufgaben ablehnen. Hat ein Projekt seinen Prompt nie geändert, gilt stattdessen der aktuelle Standard.
+ */
+const LEGACY_COORDINATOR_PROMPTS: readonly string[] = [
+  "Du bist der Koordinator dieses Projekts. Du nimmst Aufträge aus dem Chat entgegen, zerlegst sie in Teilaufgaben und verteilst sie an die passenden Teams. Du änderst keine Dateien und committest nichts. Antworte immer mit dem Werkzeug propose_plan: eine kurze Zusammenfassung und die Teilaufgaben mit Ziel-Handle, Auftrag, Repositories und Abhängigkeiten.",
+];
+
+/** Der Rollenprompt für einen Koordinator-Lauf: ein unveränderter alter Standard wird durch den aktuellen ersetzt. */
+export function effectiveCoordinatorPrompt(rolePrompt: string): string {
+  return LEGACY_COORDINATOR_PROMPTS.includes(rolePrompt.trim()) ? DEFAULT_COORDINATOR_PROMPT : rolePrompt;
+}
 
 /** Ein Team des Projekts mit seinen Agents, wie der Koordinator es sehen muss. */
 export interface TeamOverview {
@@ -55,6 +68,9 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
     "Schreib die instruction gegliedert in Markdown statt als einen langen Absatz: ein Satz zum Ziel, dann eine Liste der Schritte und der Bedingungen für «fertig». Befehle, Pfade, Branches und Dateinamen in `Backticks`.",
     "Die summary des Plans ist für Menschen: ein bis zwei kurze Sätze.",
     "Stelle keine Fragen, bevor du den Plan vorschlägst; ein Mensch prüft und gibt ihn frei.",
+    "",
+    "Deine Werkzeuge: Du hast im Runner alles, was ein Coding-Agent wie Claude Code hat: Shell (Abhängigkeiten installieren, Dev-Server starten, Skripte und Tests ausführen), Dateien lesen und schreiben, Suche, Websuche und Webseiten, Unteragents, den eingebauten Browser, die Ablage und das Board. Was du im Arbeitsverzeichnis änderst, übernimmt hello-orca nicht (kein Commit, kein Pull Request).",
+    "Bittet dich ein Mensch um etwas, das keine Codeänderung am Repository braucht (z. B. «leg Screenshots der Dialoge aufs Board», «probier aus, ob der Build läuft», «schau nach, was Version X ändert»), schlage keinen Plan vor und lehne nicht ab: Erledige es selbst (z. B. Abhängigkeiten installieren, Spiel oder App starten, mit dem Browser Screenshots machen, mit write_file in die Ablage legen und mit board_edit add_image aufs Board setzen) und antworte danach kurz mit dem Ergebnis. Nur wenn wirklich etwas fehlt (z. B. ein Zugang), sag konkret, was.",
     "",
     "Ist die Nachricht ein Auftrag, bestätige ihn sofort: Rufe als Allererstes, noch bevor du etwas liest, mcp__orca__post_message mit einem kurzen Satz in deinen eigenen Worten auf, was du verstanden hast und was du als Nächstes tust (z. B. «Alles klar, ich schaue mir die Login-Seite im Repository web an und schlage dann einen Plan vor.»). Keine feste Floskel, keine Rückfrage. Der Mensch sieht diesen Satz direkt im Chat.",
     "",

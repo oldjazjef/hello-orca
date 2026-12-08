@@ -26,6 +26,10 @@ const ORCA_TOOLS = [
   "mcp__orca__board_view",
   "mcp__orca__board_edit",
   "mcp__browser",
+  "WebSearch",
+  "WebFetch",
+  "Agent",
+  "TodoWrite",
 ];
 
 function job(permissions: AgentPermissions, overrides: Partial<AssignJobMessage> = {}): AssignJobMessage {
@@ -57,18 +61,20 @@ function valuesAfter(argv: readonly string[], flag: string): string[] {
 describe("Claude: Flags je Berechtigungsmodus (FR-TEAM-02)", () => {
   it("read_only: nur Lesewerkzeuge und dontAsk, keine Schreib- oder Shell-Werkzeuge", () => {
     const argv = claudeArgv(job({ mode: "read_only", allowedCommands: [] }), MCP_CONFIG);
-    expect(valueAfter(argv, "--tools")).toBe("Read,Glob,Grep");
+    expect(valueAfter(argv, "--tools")).toBe("Read,Glob,Grep,WebSearch,WebFetch,Agent,TodoWrite");
+    expect(valueAfter(argv, "--tools")).not.toContain("Bash");
     expect(valueAfter(argv, "--permission-mode")).toBe("dontAsk");
     expect(argv).not.toContain("acceptEdits");
     expect(argv).not.toContain("--dangerously-skip-permissions");
     expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
   });
 
-  it("edit: acceptEdits, ohne Befehlsfreigaben", () => {
+  it("edit: acceptEdits und die ganze Shell, ohne einzelne Befehlsfreigaben", () => {
     const argv = claudeArgv(job({ mode: "edit", allowedCommands: ["pnpm test"] }), MCP_CONFIG);
     expect(valueAfter(argv, "--permission-mode")).toBe("acceptEdits");
     expect(argv).not.toContain("--tools");
-    expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
+    expect(valuesAfter(argv, "--allowedTools")).toEqual([...ORCA_TOOLS, "Bash"]);
+    expect(argv.at(-1)).toContain("Dazu die Shell (Bash)");
   });
 
   it("edit_and_run: acceptEdits und je freigegebenem Prefix eine Bash-Regel, hello-orca-Werkzeuge bleiben", () => {
@@ -93,7 +99,41 @@ describe("Claude: Flags je Berechtigungsmodus (FR-TEAM-02)", () => {
   });
 });
 
+describe("Koordinator: alle Werkzeuge, aber nichts veröffentlichen", () => {
+  const readOnly: AgentPermissions = { mode: "read_only", allowedCommands: [] };
+
+  it("Claude: --dangerously-skip-permissions ohne --tools, Veröffentlichen per --disallowedTools verboten", () => {
+    const argv = claudeArgv(job(readOnly, { coordinator: true }), MCP_CONFIG);
+    expect(argv).toContain("--dangerously-skip-permissions");
+    expect(argv).not.toContain("--tools");
+    expect(argv).not.toContain("--permission-mode");
+    expect(valuesAfter(argv, "--disallowedTools")).toEqual(["Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)"]);
+    expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
+    expect(argv.at(-1)).toContain("alle Werkzeuge: Shell");
+    expect(argv.at(-1)).toContain("keinen Commit und keinen Pull Request");
+  });
+
+  it("ein gewöhnlicher Job hat kein --disallowedTools", () => {
+    expect(claudeArgv(job(readOnly), MCP_CONFIG)).not.toContain("--disallowedTools");
+    expect(claudeArgv(job(readOnly), MCP_CONFIG).at(-1)).toContain("nur Lesezugriff");
+  });
+
+  it("Codex: ohne Sandbox wie full", () => {
+    const argv = codexArgv(job(readOnly, { coordinator: true }), "Prompt", SOCKET);
+    expect(argv).toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(argv).not.toContain("--sandbox");
+  });
+});
+
 describe("Codex: Flags je Berechtigungsmodus", () => {
+  it("hat in jedem Modus die Websuche", () => {
+    for (const mode of ["read_only", "edit", "full"] as const) {
+      const argv = codexArgv(job({ mode, allowedCommands: [] }), "Prompt", SOCKET);
+      expect(argv).toContain('web_search="live"');
+      expect(argv.indexOf('web_search="live"')).toBeLessThan(argv.indexOf("--"));
+    }
+  });
+
   it("read_only: Sandbox read-only, keine Freigaben", () => {
     const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
     expect(argv.slice(0, 2)).toEqual(["codex", "exec"]);
@@ -109,6 +149,7 @@ describe("Codex: Flags je Berechtigungsmodus", () => {
   it("edit: workspace-write mit dem .git jedes Repositories als --add-dir", () => {
     const argv = codexArgv(job({ mode: "edit", allowedCommands: [] }), "Prompt", SOCKET);
     expect(valueAfter(argv, "--sandbox")).toBe("workspace-write");
+    expect(argv).toContain("sandbox_workspace_write.network_access=true");
     expect(valueAfter(argv, "--add-dir")).toBe("/project/app/.git");
   });
 
