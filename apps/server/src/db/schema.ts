@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -827,3 +827,44 @@ export const messageFiles = pgTable(
 );
 
 export type MessageFileRow = typeof messageFiles.$inferSelect;
+
+/** Elemente des Boards eines Projekts (Kreativboard). Inhalt als JSON (`BoardElementData`), Urheber als `FileAuthor`. */
+export const boardElements = pgTable(
+  "board_elements",
+  {
+    id: uuid("id").primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<BoardElementKind>().notNull(),
+    data: jsonb("data").$type<BoardElementData>().notNull(),
+    z: integer("z").notNull(),
+    createdBy: jsonb("created_by").$type<FileAuthor>().notNull(),
+    updatedBy: jsonb("updated_by").$type<FileAuthor>().notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("board_elements_project_idx").on(table.projectId, table.z)],
+);
+
+export type BoardElementRow = typeof boardElements.$inferSelect;
+
+/** Verlauf des Boards: eine Zeile je Operation; `seq` ist je Projekt fortlaufend und dient als Version. */
+export const boardEvents = pgTable(
+  "board_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    action: text("action").$type<BoardAction>().notNull(),
+    elementId: uuid("element_id").notNull(),
+    kind: text("kind").$type<BoardElementKind>().notNull(),
+    actor: jsonb("actor").$type<FileAuthor>().notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("board_events_project_seq_unique").on(table.projectId, table.seq)],
+);
+
+export type BoardEventRow = typeof boardEvents.$inferSelect;

@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucidePanelRightOpen } from "@ng-icons/lucide";
 import { RunnerStatus } from "../host/runner-status";
 import { type TabItem, TabBar } from "../ui/tab-bar";
 
 /** Kopfleiste der Projektseite: «# Name», Beschreibung, Reiter (Chat, Jobs, Einstellungen) und Runner-Status rechts. */
 @Component({
   selector: "orca-project-header",
-  imports: [TabBar, RunnerStatus],
+  imports: [TabBar, RunnerStatus, NgIcon],
+  providers: [provideIcons({ lucidePanelRightOpen })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1 data-testid="project-name"><span class="hash" aria-hidden="true">#</span> {{ name() }}</h1>
@@ -13,6 +16,19 @@ import { type TabItem, TabBar } from "../ui/tab-bar";
       <p class="description" [attr.title]="description()">{{ description() }}</p>
     }
     <orca-tab-bar variant="pills" label="Projektbereiche" [tabs]="tabs()" [active]="active()" (selected)="selected.emit($event)" />
+    @if (active() === "chat") {
+      <button
+        type="button"
+        class="btn btn-sm board-toggle"
+        [class.on]="boardOpen()"
+        [attr.aria-pressed]="boardOpen()"
+        title="Board neben dem Chat öffnen"
+        data-testid="board-side-toggle"
+        (click)="toggleBoard.emit()"
+      >
+        <ng-icon name="lucidePanelRightOpen" aria-hidden="true" /> Board
+      </button>
+    }
     <orca-runner-status class="runner" [workspaceId]="workspaceId()" [projectId]="projectId()" />
   `,
   styles: `
@@ -45,6 +61,16 @@ import { type TabItem, TabBar } from "../ui/tab-bar";
     .runner {
       margin-inline-start: auto;
     }
+    .board-toggle {
+      margin-inline-start: auto;
+    }
+    .board-toggle + .runner {
+      margin-inline-start: 0;
+    }
+    .board-toggle.on {
+      background: var(--accent);
+      color: var(--accent-foreground);
+    }
     @media (max-width: 48rem) {
       :host {
         padding-inline: calc(var(--spacing) * 3);
@@ -64,4 +90,7 @@ export class ProjectHeader {
   readonly tabs = input.required<readonly TabItem[]>();
   readonly active = input.required<string>();
   readonly selected = output<string>();
+  /** Board als Seitenbereich neben dem Chat geöffnet. */
+  readonly boardOpen = input(false);
+  readonly toggleBoard = output();
 }

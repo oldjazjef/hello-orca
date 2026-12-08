@@ -57,13 +57,17 @@ type PageState =
           [projectId]="current.project.id"
           [tabs]="tabs"
           [active]="location().tab"
+          [boardOpen]="boardSide()"
           (selected)="selectTab($event)"
+          (toggleBoard)="toggleBoardSide()"
         />
         <orca-project-body
           [workspaceId]="current.workspaceId"
           [project]="current.project"
           [location]="location()"
           [canAdmin]="canAdmin()"
+          [boardSide]="boardSide()"
+          (closeBoardSide)="toggleBoardSide()"
         />
       }
     }
@@ -79,8 +83,8 @@ export class ProjectPage {
   protected readonly state = signal<PageState>({ kind: "loading" });
   protected readonly tabs = PROJECT_TABS;
   private readonly params = toSignal(
-    this.route.queryParamMap.pipe(map((query) => ({ tab: query.get("tab"), section: query.get("section") }))),
-    { initialValue: { tab: null, section: null } },
+    this.route.queryParamMap.pipe(map((query) => ({ tab: query.get("tab"), section: query.get("section"), board: query.get("board") }))),
+    { initialValue: { tab: null, section: null, board: null } },
   );
 
   /** Merge und Koordinator sehen Owner und Admins; ist die Rolle nicht bekannt, zeigt die Seite sie und der Server prüft. */
@@ -95,6 +99,9 @@ export class ProjectPage {
 
   /** Reiter und Abschnitt aus der URL (alte Werte abgebildet, Unbekanntes auf den Standard). */
   protected readonly location = computed(() => resolveLocation(this.params().tab, this.params().section, this.canAdmin()));
+
+  /** Board als Seitenbereich neben dem Chat (`?board=side`). */
+  protected readonly boardSide = computed(() => this.params().board === "side" && this.location().tab === "chat");
 
   constructor() {
     this.route.paramMap
@@ -115,6 +122,10 @@ export class ProjectPage {
       .subscribe((next) => {
         this.state.set(next);
       });
+  }
+
+  protected toggleBoardSide(): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { board: this.boardSide() ? null : "side" }, queryParamsHandling: "merge" });
   }
 
   /** Wechselt den Reiter über die URL, damit Zurück und Neuladen den Reiter behalten. */

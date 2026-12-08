@@ -194,7 +194,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(element("[data-testid=project-name]")?.textContent).toContain("# Spiel");
       expect(element("orca-project-header")?.textContent).toContain("Browser-Spiel");
       const labels = Array.from(element("[role=tablist]")?.querySelectorAll("[role=tab]") ?? []).map((item) => item.textContent.trim());
-      expect(labels).toEqual(["Chat", "Jobs", "Ablage", "Einstellungen"]);
+      expect(labels).toEqual(["Chat", "Jobs", "Board", "Ablage", "Einstellungen"]);
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
       expect(element("#panel-chat")?.hidden).toBe(false);
       expect(element("#panel-jobs")).toBeNull();
