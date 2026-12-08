@@ -1,5 +1,5 @@
 import type { PillVariant } from "../ui/pill";
-import { type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
+import { type ChatMessage, type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
 
 export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   queued: "In der Warteschlange",
@@ -104,4 +104,37 @@ export function jobStartedLabel(job: Pick<Job, "startedAt" | "createdAt">, now: 
   return sameDay
     ? date.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" })
     : date.toLocaleString("de-CH", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * Was die Job-Karte im Hauptkanal unter dem Titel zeigt, solange der Job läuft: wo die Arbeit steht und woran der
+ * Agent gerade arbeitet. `undefined` für abgeschlossene Jobs.
+ */
+export function jobProgressText(job: Pick<Job, "status" | "queueReason" | "hostName" | "activity" | "agentName">): string | undefined {
+  switch (job.status) {
+    case "queued":
+      return job.queueReason === null ? `${job.agentName} hat die Nachricht erhalten und wartet auf einen freien Runner` : `Wartet: ${job.queueReason}`;
+    case "assigned":
+      return job.hostName === null ? `${job.agentName} startet` : `${job.agentName} startet auf ${job.hostName}`;
+    case "running":
+      return job.activity ?? `${job.agentName} liest sich ein`;
+    case "waiting_for_input":
+      return "Wartet auf eine Antwort im Thread";
+    case "succeeded":
+    case "failed":
+    case "cancelled":
+      return undefined;
+  }
+}
+
+/**
+ * Der Job mit `message` als neuester Antwort, wenn sie eine neuere Agent-Nachricht in seinem Thread ist (ohne
+ * Plan-Nachrichten); sonst derselbe Job.
+ */
+export function withLatestReply(job: Job, message: ChatMessage): Job {
+  const isReply = message.kind === "agent" && message.jobId === job.id && message.threadId === job.threadRootMessageId && message.planId === null;
+  if (!isReply || (job.latestReply !== null && job.latestReply.createdAt > message.createdAt)) {
+    return job;
+  }
+  return { ...job, latestReply: { messageId: message.id, body: message.body, createdAt: message.createdAt } };
 }

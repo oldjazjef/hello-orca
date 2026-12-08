@@ -48,6 +48,8 @@ const job: Job = {
   retryOfJobId: null,
   requestedByJobId: null,
   coordinator: false,
+  activity: null,
+  latestReply: null,
   createdAt: "2026-12-06T10:00:00.000Z",
   startedAt: "2026-12-06T10:01:00.000Z",
   finishedAt: null,

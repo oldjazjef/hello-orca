@@ -502,6 +502,8 @@ export const jobs = pgTable(
     status: jobStatusEnum("status").notNull().default("queued"),
     runnerId: uuid("runner_id").references(() => runners.id, { onDelete: "set null" }),
     queueReason: text("queue_reason"),
+    /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor dem ersten Ausgabeblock. */
+    activity: text("activity"),
     error: text("error"),
     threadRootMessageId: uuid("thread_root_message_id")
       .notNull()

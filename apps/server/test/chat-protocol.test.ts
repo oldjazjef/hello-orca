@@ -111,6 +111,8 @@ describe("Job und Branch", () => {
       retryOfJobId: null,
       requestedByJobId: null,
       coordinator: false,
+      activity: null,
+      latestReply: null,
       createdAt: "2026-12-06T12:00:00.000Z",
       startedAt: null,
       finishedAt: null,

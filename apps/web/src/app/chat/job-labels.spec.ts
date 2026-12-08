@@ -1,0 +1,94 @@
+import type { ChatMessage, Job } from "@orca/protocol";
+import { jobProgressText, withLatestReply } from "./job-labels";
+
+const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
+const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+function job(overrides: Partial<Job>): Job {
+  return {
+    id: JOB_ID,
+    projectId: "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c",
+    number: 3,
+    agentId: null,
+    agentHandle: "koordinator",
+    agentName: "Koordinator",
+    teamId: null,
+    teamName: "Koordination",
+    instruction: "Mach das Login schöner",
+    repositoryAliases: [],
+    createdById: null,
+    createdByName: null,
+    priority: 0,
+    status: "queued",
+    runnerId: null,
+    hostName: null,
+    runnerOwnerName: null,
+    queueReason: null,
+    error: null,
+    threadRootMessageId: ROOT_ID,
+    branch: "orca/job-3",
+    retryOfJobId: null,
+    requestedByJobId: null,
+    coordinator: true,
+    activity: null,
+    latestReply: null,
+    createdAt: "2026-12-08T10:00:00.000Z",
+    startedAt: null,
+    finishedAt: null,
+    ...overrides,
+  };
+}
+
+function agentMessage(overrides: Partial<ChatMessage>): ChatMessage {
+  return {
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    projectId: "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c",
+    threadId: ROOT_ID,
+    kind: "agent",
+    authorUserId: null,
+    authorAgentId: null,
+    authorName: "Koordinator",
+    body: "Alles klar, ich schaue mir das Login an.",
+    mentions: [],
+    jobId: JOB_ID,
+    question: null,
+    planId: null,
+    attachments: [],
+    createdAt: "2026-12-08T10:00:20.000Z",
+    ...overrides,
+  };
+}
+
+describe("jobProgressText (wo die Arbeit steht)", () => {
+  it("bestätigt sofort, dass die Nachricht angekommen ist", () => {
+    expect(jobProgressText(job({}))).toBe("Koordinator hat die Nachricht erhalten und wartet auf einen freien Runner");
+    expect(jobProgressText(job({ queueReason: "Wartet auf #2" }))).toBe("Wartet: Wartet auf #2");
+  });
+
+  it("zeigt Start, Tätigkeit und Rückfrage", () => {
+    expect(jobProgressText(job({ status: "assigned", hostName: "Eme_Mini_Home" }))).toBe("Koordinator startet auf Eme_Mini_Home");
+    expect(jobProgressText(job({ status: "running" }))).toBe("Koordinator liest sich ein");
+    expect(jobProgressText(job({ status: "running", activity: "Liest README.md" }))).toBe("Liest README.md");
+    expect(jobProgressText(job({ status: "waiting_for_input" }))).toBe("Wartet auf eine Antwort im Thread");
+  });
+
+  it("zeigt nichts mehr, wenn der Job fertig ist", () => {
+    expect(jobProgressText(job({ status: "succeeded", activity: "Liest README.md" }))).toBeUndefined();
+  });
+});
+
+describe("withLatestReply (Zwischenstand an der Job-Karte)", () => {
+  it("übernimmt eine neue Agent-Nachricht aus dem Thread des Jobs", () => {
+    const updated = withLatestReply(job({}), agentMessage({}));
+    expect(updated.latestReply).toEqual({ messageId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", body: "Alles klar, ich schaue mir das Login an.", createdAt: "2026-12-08T10:00:20.000Z" });
+  });
+
+  it("ignoriert Plan-Nachrichten, Statusmeldungen, fremde Jobs und ältere Nachrichten", () => {
+    const original = job({ latestReply: { messageId: "x", body: "neu", createdAt: "2026-12-08T10:05:00.000Z" } });
+    expect(withLatestReply(original, agentMessage({}))).toBe(original);
+    const empty = job({});
+    expect(withLatestReply(empty, agentMessage({ planId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }))).toBe(empty);
+    expect(withLatestReply(empty, agentMessage({ kind: "job_status" }))).toBe(empty);
+    expect(withLatestReply(empty, agentMessage({ jobId: "ffffffff-ffff-4fff-8fff-ffffffffffff" }))).toBe(empty);
+  });
+});
