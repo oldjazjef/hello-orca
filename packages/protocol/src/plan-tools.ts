@@ -12,6 +12,22 @@ export const REQUEST_JOB_MAX_PER_JOB = 10;
 /** Höchsttiefe einer Kette von `request_job`-Aufträgen: ein Auftrag der Tiefe 3 darf keinen weiteren stellen. */
 export const REQUEST_JOB_MAX_DEPTH = 3;
 
+/** Höchstlänge des Titels einer Teilaufgabe bzw. eines Auftrags. */
+export const TASK_TITLE_MAX_LENGTH = 80;
+
+/**
+ * Auftragstext mit Titel als erster Zeile, so wie er gespeichert und dem Agent gegeben wird. Ohne Titel, wenn der Auftrag
+ * schon mit ihm beginnt oder zusammen zu lang wäre.
+ */
+export function instructionWithTitle(task: { readonly title?: string | undefined; readonly instruction: string }): string {
+  const title = task.title?.trim() ?? "";
+  const combined = `${title}\n\n${task.instruction}`;
+  if (title === "" || task.instruction.startsWith(title) || combined.length > MESSAGE_MAX_LENGTH) {
+    return task.instruction;
+  }
+  return combined;
+}
+
 /** Schlüssel einer Teilaufgabe im Plan (z. B. `asset`, `code`): wie ein Handle, eindeutig je Plan. */
 export const PLAN_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -25,6 +41,8 @@ export const PlanTaskInput = z.object({
   key: PlanTaskKey,
   /** Handle eines Teams oder Agents des Projekts (Team: erster Agent des Teams). */
   target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
+  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); Orca stellt ihn als erste Zeile vor den Auftrag. */
+  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
   instruction: z
     .string()
     .trim()
@@ -109,6 +127,8 @@ export type ProposePlanResult = z.infer<typeof ProposePlanResult>;
 /** Eingabe von `request_job` (FR-MCP-04): ein Auftrag an ein anderes Team bzw. einen anderen Agent. */
 export const RequestJobInput = z.object({
   target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
+  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); Orca stellt ihn als erste Zeile vor den Auftrag. */
+  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
   instruction: z
     .string()
     .trim()
@@ -127,3 +147,56 @@ export const RequestJobResult = z.object({
   jobNumber: z.number().int().min(1),
 });
 export type RequestJobResult = z.infer<typeof RequestJobResult>;
+
+/**
+ * Höchstzahl automatischer Reparaturversuche je fehlgeschlagener Aufgabe: So oft startet der Koordinator nach einem
+ * Fehlschlag von sich aus eine Fehleranalyse bzw. per `retry_job` einen neuen Versuch. Danach fragt er einen Menschen.
+ */
+export const RECOVERY_MAX_ATTEMPTS = 2;
+
+/** Eingabe von `retry_job`: der Koordinator startet einen fehlgeschlagenen Job neu, optional mit angepasstem Auftrag. */
+export const RetryJobInput = z.object({
+  /** Nummer des fehlgeschlagenen oder abgebrochenen Jobs (ohne #). */
+  job: z.number().int().min(1),
+  /** Neuer Auftrag; ohne Angabe gilt der ursprüngliche. Er ersetzt den alten Auftrag ganz. */
+  instruction: z
+    .string()
+    .trim()
+    .min(1, { error: "Der Auftrag ist leer." })
+    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
+    .optional(),
+  /** Anderes Ziel (Handle eines Teams oder Agents); ohne Angabe derselbe Agent. */
+  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }).optional(),
+});
+export type RetryJobInput = z.output<typeof RetryJobInput>;
+
+/** Ergebnis von `retry_job`: der neue Versuch. */
+export const RetryJobResult = z.object({
+  tool: z.literal("retry_job"),
+  jobId: z.uuid(),
+  jobNumber: z.number().int().min(1),
+});
+export type RetryJobResult = z.infer<typeof RetryJobResult>;
+
+/**
+ * Eingabe von `release_job`: Ein wartender Job hängt an einem fehlgeschlagenen Vorgänger, dessen Arbeit inzwischen ein
+ * anderer Job erledigt hat (oder die nicht mehr nötig ist). Der Koordinator löst die Abhängigkeit und stellt sie optional
+ * auf den anderen Job um; der wartende Job wird dann wieder eingeplant und baut auf dessen Branch auf.
+ */
+export const ReleaseJobInput = z.object({
+  /** Nummer des wartenden Jobs (ohne #). */
+  job: z.number().int().min(1),
+  /** Nummer des Vorgängers, auf den er nicht mehr warten soll; ohne Angabe alle fehlgeschlagenen und abgebrochenen. */
+  from: z.number().int().min(1).optional(),
+  /** Nummer des Jobs, der die Arbeit stattdessen erledigt hat bzw. erledigt; der wartende Job baut auf ihm auf. */
+  replaceWith: z.number().int().min(1).optional(),
+});
+export type ReleaseJobInput = z.output<typeof ReleaseJobInput>;
+
+/** Ergebnis von `release_job`: die Vorgänger, auf die der Job jetzt noch wartet. */
+export const ReleaseJobResult = z.object({
+  tool: z.literal("release_job"),
+  jobNumber: z.number().int().min(1),
+  waitingFor: z.array(z.number().int().min(1)),
+});
+export type ReleaseJobResult = z.infer<typeof ReleaseJobResult>;

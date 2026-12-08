@@ -540,7 +540,12 @@ export const jobs = pgTable(
     maxTurns: integer("max_turns").notNull().default(DEFAULT_JOB_LIMITS.maxTurns),
     /** Abschlussbericht der CLI (gekürzt), sofern der Host einen gemeldet hat. */
     summary: text("summary"),
-    /** Bei einem erneuten Versuch (FR-JOB-10) der ursprüngliche Job. */
+    /**
+     * Versuch des Jobs (ab 1). Ein erneuter Versuch behält die Nummer des Jobs und zählt hier hoch, damit «#19» über alle
+     * Versuche eindeutig bleibt; jeder Versuch ist eine eigene Zeile mit eigenem Thread.
+     */
+    attempt: integer("attempt").notNull().default(1),
+    /** Bei einem erneuten Versuch (FR-JOB-10) der vorherige Versuch. */
     retryOfJobId: uuid("retry_of_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
     /** Konfliktjob (FR-MERGE-05): der Host checkt den bestehenden Remote-Branch aus statt ihn neu anzulegen. */
     existingBranch: boolean("existing_branch").notNull().default(false),
@@ -550,12 +555,15 @@ export const jobs = pgTable(
     requestedByJobId: uuid("requested_by_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
     /** Tiefe der Kette von `request_job`-Aufträgen (0 = von einem Menschen); höchstens 3 (FR-MCP-04). */
     requestDepth: integer("request_depth").notNull().default(0),
+    /** Fehleranalyse des Koordinators: der fehlgeschlagene Job, um den sich dieser Koordinator-Lauf kümmert. */
+    recoversJobId: uuid("recovers_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
   },
   (table) => [
-    uniqueIndex("jobs_project_number_unique").on(table.projectId, table.number),
+    uniqueIndex("jobs_project_number_attempt_unique").on(table.projectId, table.number, table.attempt),
     uniqueIndex("jobs_thread_root_unique").on(table.threadRootMessageId),
     index("jobs_project_status_idx").on(table.projectId, table.status),
     index("jobs_runner_id_idx").on(table.runnerId),
+    index("jobs_recovers_job_idx").on(table.recoversJobId),
   ],
 );
 
@@ -795,3 +803,27 @@ export const projectFiles = pgTable(
 );
 
 export type ProjectFileRow = typeof projectFiles.$inferSelect;
+
+/**
+ * Dateien, die ein Mensch an eine Nachricht gehängt hat. Die Bytes liegen in der Ablage (`project_files`); Pfad, Name,
+ * Typ und Grösse sind beim Senden festgehalten, damit die Nachricht lesbar bleibt, wenn die Datei gelöscht wird.
+ */
+export const messageFiles = pgTable(
+  "message_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: uuid("message_id")
+      .notNull()
+      .references(() => chatMessages.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id").references(() => projectFiles.id, { onDelete: "set null" }),
+    position: integer("position").notNull(),
+    path: text("path").notNull(),
+    fileName: text("file_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("message_files_message_id_idx").on(table.messageId), index("message_files_file_id_idx").on(table.fileId)],
+);
+
+export type MessageFileRow = typeof messageFiles.$inferSelect;

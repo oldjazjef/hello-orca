@@ -19,6 +19,7 @@ const MESSAGE = {
   jobId: null,
   planId: null,
   attachments: [],
+  files: [],
   createdAt: "2026-12-06T10:00:00.000Z",
 };
 

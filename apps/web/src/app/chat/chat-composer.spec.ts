@@ -1,6 +1,7 @@
 import { TestBed, type ComponentFixture } from "@angular/core/testing";
-import type { MentionCandidate } from "@orca/protocol";
-import { ChatComposer } from "./chat-composer";
+import type { MentionCandidate, ProjectFile } from "@orca/protocol";
+import { Subject } from "rxjs";
+import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { hostElement } from "../test-dom";
 
 const CANDIDATES: MentionCandidate[] = [
@@ -55,7 +56,7 @@ describe("ChatComposer", () => {
 
   it("übernimmt den markierten Vorschlag mit Enter und sendet dabei nicht", () => {
     const sent: string[] = [];
-    fixture.componentInstance.submitted.subscribe((body) => sent.push(body));
+    fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission.body));
     type("hallo @cod");
     key("ArrowDown");
     key("Enter");
@@ -66,7 +67,7 @@ describe("ChatComposer", () => {
 
   it("sendet mit Enter und macht mit Shift+Enter eine neue Zeile", () => {
     const sent: string[] = [];
-    fixture.componentInstance.submitted.subscribe((body) => sent.push(body));
+    fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission.body));
     type("  @coder  hallo  ");
     key("Enter", { shiftKey: true });
     expect(sent).toEqual([]);
@@ -76,7 +77,7 @@ describe("ChatComposer", () => {
 
   it("sendet nichts Leeres", () => {
     const sent: string[] = [];
-    fixture.componentInstance.submitted.subscribe((body) => sent.push(body));
+    fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission.body));
     type("   ");
     key("Enter");
     expect(sent).toEqual([]);
@@ -105,5 +106,98 @@ describe("ChatComposer", () => {
     expect(suggestionHandles()).toEqual(["grafik", "grafik-team", "mia"]);
     const kinds = Array.from(hostElement(fixture).querySelectorAll("[data-testid=mention-kind]")).map((element) => element.textContent.trim());
     expect(kinds).toEqual(["Agent", "Team", "Mitglied"]);
+  });
+
+  describe("Anhänge", () => {
+    const uploads: { name: string; result: Subject<ProjectFile> }[] = [];
+    const uploader: ChatUploader = (name) => {
+      const result = new Subject<ProjectFile>();
+      uploads.push({ name, result });
+      return result;
+    };
+    const stored = (id: string, path: string): ProjectFile => ({
+      id,
+      projectId: "6f9619ff-8b86-4d01-b42d-00cf4fc964ff",
+      path,
+      mimeType: "image/png",
+      sizeBytes: 3,
+      sha256: "0".repeat(64),
+      updatedBy: { kind: "user", userId: null, name: "Ada" },
+      createdAt: "2026-12-08T10:00:00.000Z",
+      updatedAt: "2026-12-08T10:00:00.000Z",
+    });
+
+    beforeEach(() => {
+      uploads.length = 0;
+      fixture.componentRef.setInput("uploader", uploader);
+      fixture.detectChanges();
+    });
+
+    function paste(files: File[], types: string[] = ["Files"]): Event {
+      const event = new Event("paste", { cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: { files, types } });
+      textarea().dispatchEvent(event);
+      fixture.detectChanges();
+      return event;
+    }
+
+    function chips(): HTMLElement[] {
+      return Array.from(hostElement(fixture).querySelectorAll<HTMLElement>("[data-testid=composer-attachment]"));
+    }
+
+    function sendButton(): HTMLButtonElement {
+      const button = hostElement(fixture).querySelector("[data-testid=composer-send]");
+      if (!(button instanceof HTMLButtonElement)) {
+        throw new Error("Senden fehlt");
+      }
+      return button;
+    }
+
+    it("lädt ein eingefügtes Bild hoch und sendet es auch ohne Text", () => {
+      const sent: ComposerSubmission[] = [];
+      fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission));
+      const event = paste([new File(["PNG"], "image.png", { type: "image/png" })]);
+      expect(event.defaultPrevented).toBe(true);
+      expect(uploads.map((upload) => upload.name)).toEqual([expect.stringMatching(/^eingefuegt-\d{4}-\d{2}-\d{2}-\d{6}\.png$/)]);
+      expect(chips()[0]?.dataset["state"]).toBe("uploading");
+      expect(sendButton().disabled).toBe(true);
+
+      uploads[0]?.result.next(stored("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", "chat/2026-12-08/abcd1234-x.png"));
+      uploads[0]?.result.complete();
+      fixture.detectChanges();
+      expect(chips()[0]?.dataset["state"]).toBe("ready");
+      expect(sendButton().disabled).toBe(false);
+      key("Enter");
+      expect(sent).toEqual([{ body: "", fileIds: ["1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed"] }]);
+
+      fixture.componentInstance.clear();
+      fixture.detectChanges();
+      expect(chips()).toEqual([]);
+    });
+
+    it("lässt Text aus der Zwischenablage (z. B. aus Word mit Bild) als Text einfügen", () => {
+      const event = paste([new File(["PNG"], "image.png", { type: "image/png" })], ["text/plain", "Files"]);
+      expect(event.defaultPrevented).toBe(false);
+      expect(uploads).toEqual([]);
+    });
+
+    it("zeigt Fehler am Anhang, sperrt das Senden und entfernt ihn auf Wunsch", () => {
+      type("Hallo");
+      paste([new File(["x"], "bericht.pdf", { type: "application/pdf" })]);
+      uploads[0]?.result.error(new Error("kaputt"));
+      fixture.detectChanges();
+      expect(chips()[0]?.dataset["state"]).toBe("error");
+      expect(sendButton().disabled).toBe(true);
+      hostElement(fixture).querySelector<HTMLButtonElement>("[data-testid=composer-attachment-remove]")?.click();
+      fixture.detectChanges();
+      expect(chips()).toEqual([]);
+      expect(sendButton().disabled).toBe(false);
+    });
+
+    it("nimmt höchstens zehn Dateien je Nachricht", () => {
+      paste(Array.from({ length: 12 }, (_, index) => new File(["x"], `datei-${String(index)}.txt`, { type: "text/plain" })));
+      expect(chips()).toHaveLength(10);
+      expect(hostElement(fixture).querySelector("[data-testid=composer-notice]")?.textContent).toContain("Höchstens 10 Dateien");
+    });
   });
 });

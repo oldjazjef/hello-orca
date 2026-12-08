@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ReadStream } from "node:fs";
-import { Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
-import { FILE_LIST_MAX, type FileAuthor, type JobStatus, type ProjectFile, type ProjectFileListResponse } from "@orca/protocol";
-import { and, asc, eq, like, sql } from "drizzle-orm";
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
+import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, type FileAuthor, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
+import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { requireProject } from "../common/project-lookup.js";
@@ -65,6 +66,36 @@ export class FilesService {
   async uploadByMember(workspaceId: string, projectId: string, userId: string, path: string, body: NodeJS.ReadableStream): Promise<ProjectFile> {
     await requireProject(this.db, workspaceId, projectId);
     return this.write(projectId, path, body, { kind: "user", userId });
+  }
+
+  /**
+   * Upload aus dem Chat (Einfügen, Ziehen, Upload-Knopf): Der Server vergibt den Pfad
+   * `chat/<JJJJ-MM-TT>/<kurz-id>-<name>`, damit gleichnamige Dateien (z. B. «image.png») sich nie ersetzen.
+   */
+  async uploadChatFile(workspaceId: string, projectId: string, userId: string, name: string, body: NodeJS.ReadableStream, now = new Date()): Promise<ProjectFile> {
+    await requireProject(this.db, workspaceId, projectId);
+    const day = now.toISOString().slice(0, 10);
+    const path = `${CHAT_UPLOAD_PREFIX}/${day}/${randomUUID().slice(0, 8)}-${safeUploadName(name)}`;
+    return this.write(projectId, path, body, { kind: "user", userId });
+  }
+
+  /** Dateien des Projekts in der angefragten Reihenfolge; 400, wenn eine fehlt (z. B. gelöscht oder fremd). */
+  async requireFiles(projectId: string, fileIds: readonly string[]): Promise<ProjectFile[]> {
+    if (fileIds.length === 0) {
+      return [];
+    }
+    const rows = await this.db
+      .select()
+      .from(projectFiles)
+      .where(and(eq(projectFiles.projectId, projectId), inArray(projectFiles.id, [...fileIds])));
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return fileIds.map((id) => {
+      const row = byId.get(id);
+      if (row === undefined) {
+        throw new BadRequestException("Eine angehängte Datei gibt es nicht (mehr). Bitte erneut anhängen.");
+      }
+      return this.toDto(row);
+    });
   }
 
   async downloadForMember(workspaceId: string, projectId: string, fileId: string): Promise<FileDownload> {

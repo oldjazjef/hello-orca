@@ -10,6 +10,11 @@ process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
 const MIGRATION_FILE = new URL("../drizzle/0009_coordinator_plans.sql", import.meta.url);
 const MIGRATION_FILE_0010 = new URL("../drizzle/0010_coordinator_team_handles.sql", import.meta.url);
+/**
+ * Ein Fehlschlag, für den Orca keine Fehleranalyse startet (der Fehler nennt ein Kontolimit, das kein neuer Versuch
+ * behebt). Kein «Nutzungslimit erreicht» vom Host: Das wäre kein Fehlschlag, der Job würde auf neues Volumen warten.
+ */
+const ACCOUNT_LIMIT_ERROR = "Konto gesperrt: Nutzungslimit des Kontos überschritten";
 
 /** Eine Teilaufgabe für Pläne in den Tests. */
 function task(key: string, target: string, dependsOn: string[] = [], instruction = `Auftrag ${key}`) {
@@ -129,6 +134,16 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       throw new Error(`Plan abgelehnt: ${outcome.ok ? "falsches Ergebnis" : outcome.error}`);
     }
     return { planId: outcome.result.planId, jobId, threadId: message.id };
+  }
+
+  /** Die Fehleranalyse des Koordinators für einen fehlgeschlagenen Job (wartet, bis sie angelegt ist). */
+  async function recoveryOf(failedJobId: string): Promise<string> {
+    const find = async (): Promise<string | undefined> => {
+      const rows = await server.sql<{ id: string }[]>`SELECT id FROM jobs WHERE recovers_job_id = ${failedJobId}`;
+      return rows[0]?.id;
+    };
+    await expect.poll(find, { timeout: 3000 }).toBeDefined();
+    return String(await find());
   }
 
   async function setApprovalRequired(required: boolean): Promise<void> {
@@ -277,6 +292,11 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       const coordinator = await jobOf(jobId);
       expect((await jobOf(String(sprite?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
       expect((await jobOf(String(code?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
+      // Für den Ablauf-Graphen: der Plan hängt am Koordinator, der Code-Job am Sprite-Job.
+      const listed = await jobsList();
+      expect(listed.find((row) => row.id === sprite?.jobId)).toMatchObject({ dependsOnJobIds: [], plannedByJobId: jobId });
+      expect(listed.find((row) => row.id === code?.jobId)).toMatchObject({ dependsOnJobIds: [sprite?.jobId], plannedByJobId: jobId });
+      expect(listed.find((row) => row.id === jobId)).toMatchObject({ dependsOnJobIds: [], plannedByJobId: null });
 
       // Der Sprite-Job bekommt den Runner; der Code-Job wartet auf ihn (FR-JOB-12).
       await assignedTo(String(sprite?.jobId));
@@ -316,6 +336,11 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(await jobOf(code)).toMatchObject({ status: "queued" });
       expect(socket.messages.some((message) => message.type === "assignJob" && message.jobId === code)).toBe(false);
 
+      // Der Koordinator schaut sich den Fehler an; solange bleibt der Plan offen. Startet er nichts neu, endet der Plan.
+      const recovery = await recoveryOf(sprite);
+      expect((await planOf(planId)).status).toBe("executing");
+      await runJob(recovery);
+      await finishJob(recovery, "succeeded");
       await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
       const summary = (await threadOf(threadId)).find((message) => message.body.startsWith("Plan abgeschlossen"));
       expect(summary?.body).toContain("nicht alle Teilaufgaben sind erfolgreich");
@@ -350,6 +375,192 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(repoOutcome.ok).toBe(false);
       expect(repoOutcome.ok ? "" : repoOutcome.error).toContain("gibt-es-nicht");
       expect(await jobsList()).toHaveLength(1);
+    });
+  });
+
+  describe("Fehlerbehandlung durch den Koordinator", () => {
+    /** Plan sprite → code, freigegeben; sprite läuft und schlägt fehl. */
+    async function failedPlan(error = "Test schlägt fehl: sprite.png fehlt"): Promise<{ planId: string; sprite: string; code: string; spriteNumber: number }> {
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      const code = String(approved.tasks.find((row) => row.key === "code")?.jobId);
+      await runJob(sprite);
+      await finishJob(sprite, "failed", error);
+      return { planId, sprite, code, spriteNumber: (await jobOf(sprite)).number };
+    }
+
+    it("startet bei einem Fehlschlag eine Fehleranalyse mit Fehler, Auftrag und wartenden Jobs und kündigt sie im Hauptchat an", async () => {
+      const { planId, sprite, spriteNumber } = await failedPlan();
+      const recovery = await recoveryOf(sprite);
+      const assign = await assignedTo(recovery);
+      expect(assign.prompt.instruction).toContain(`Job #${String(spriteNumber)} (@grafiker, Plan-Schritt sprite) ist fehlgeschlagen`);
+      expect(assign.prompt.instruction).toContain("Test schlägt fehl: sprite.png fehlt");
+      expect(assign.prompt.instruction).toContain("Auftrag sprite");
+      expect(assign.prompt.instruction).toContain("Reparaturversuch 1 von höchstens 2");
+      expect(assign.prompt.team).toContain("mcp__orca__retry_job");
+      expect(assign.permissions.mode).toBe("read_only");
+      const main = await listMessages(server, owner, workspaceId, projectId);
+      expect(main.messages.some((message) => message.body.startsWith(`Job #${String(spriteNumber)} (@grafiker, Plan-Schritt sprite) ist fehlgeschlagen. Ich schaue mir die Ursache an`))).toBe(true);
+      const plan = await planOf(planId);
+      expect(plan.status).toBe("executing");
+    });
+
+    it("retry_job mit angepasstem Auftrag: der Nachfolger wartet auf den neuen Versuch, läuft danach und der Plan wird fertig", async () => {
+      const { planId, sprite, code } = await failedPlan();
+      const recovery = await recoveryOf(sprite);
+      await runJob(recovery);
+      const spriteNumber = (await jobOf(sprite)).number;
+      const requestId = callTool(recovery, { tool: "retry_job", input: { job: spriteNumber, instruction: "Auftrag sprite. Lege zuerst sprite.png an." } });
+      const outcome = await outcomeOf(requestId);
+      if (!outcome.ok || outcome.result.tool !== "retry_job") {
+        throw new Error(`retry_job abgelehnt: ${outcome.ok ? "falsches Ergebnis" : outcome.error}`);
+      }
+      const retry = outcome.result.jobId;
+      expect(await jobOf(retry)).toMatchObject({ retryOfJobId: sprite, agentHandle: "grafiker" });
+      // Ein zweiter Aufruf derselben Fehleranalyse wird abgelehnt.
+      const again = await outcomeOf(callTool(recovery, { tool: "retry_job", input: { job: spriteNumber } }));
+      expect(again.ok).toBe(false);
+      await finishJob(recovery, "succeeded");
+      expect((await planOf(planId)).status).toBe("executing");
+
+      const assign = await assignedTo(retry);
+      expect(assign.prompt.instruction).toBe("Auftrag sprite. Lege zuerst sprite.png an.");
+      expect(assign.branch).toBe((await jobOf(sprite)).branch);
+      socket.send({ type: "jobStatus", jobId: retry, status: "running" });
+      await expect.poll(async () => (await jobOf(retry)).status, { timeout: 2000 }).toBe("running");
+      await finishJob(retry, "succeeded");
+
+      await runJob(code);
+      await finishJob(code, "succeeded");
+      await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("done");
+      const plan = await planOf(planId);
+      expect(plan.tasks.find((row) => row.key === "sprite")?.jobId).toBe(retry);
+    });
+
+    it("nach zwei erfolglosen neuen Versuchen fragt Orca im Hauptchat einen Menschen statt weiter zu reparieren", async () => {
+      const { planId, sprite } = await failedPlan();
+      let failed = sprite;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const recovery = await recoveryOf(failed);
+        await runJob(recovery);
+        const outcome = await outcomeOf(callTool(recovery, { tool: "retry_job", input: { job: (await jobOf(failed)).number } }));
+        if (!outcome.ok || outcome.result.tool !== "retry_job") {
+          throw new Error("retry_job abgelehnt");
+        }
+        await finishJob(recovery, "succeeded");
+        failed = outcome.result.jobId;
+        await runJob(failed);
+        await finishJob(failed, "failed", "Immer noch kaputt");
+      }
+      const number = (await jobOf(failed)).number;
+      await expect
+        .poll(async () => (await listMessages(server, owner, workspaceId, projectId)).messages.some((message) => message.body.startsWith(`Job #${String(number)} (@grafiker) ist auch nach 2 automatischen Reparaturversuchen fehlgeschlagen`)), { timeout: 3000 })
+        .toBe(true);
+      const rows = await server.sql<{ id: string }[]>`SELECT id FROM jobs WHERE recovers_job_id = ${failed}`;
+      expect(rows).toHaveLength(0);
+      await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
+    });
+
+    it("startet keine Fehleranalyse bei einem Nutzungslimit (der Job wartet), bei Jobs ohne Wartende und lehnt retry_job von gewöhnlichen Agents ab", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      await runJob(sprite);
+      socket.send({ type: "jobResult", jobId: sprite, status: "failed", repositories: [], error: "Nutzungslimit erreicht", usageLimit: { resetsAt: null } });
+      // Ein Nutzungslimit ist kein Fehlschlag: Der Job geht zurück in die Queue und wartet auf neues Volumen.
+      await expect.poll(async () => (await jobOf(sprite)).usageLimitUntil, { timeout: 2000 }).not.toBeNull();
+      expect((await jobOf(sprite)).status).toBe("queued");
+      // Das Limit sperrt den Host für alle Claude-Jobs; für den Rest des Tests wird es aufgehoben und der wartende Job
+      // weggeräumt, damit er den einzigen Platz nicht belegt.
+      await server.sql`UPDATE jobs SET status = 'cancelled' WHERE id = ${sprite}`;
+      await server.sql`DELETE FROM usage_limits`;
+      const lone = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
+      const loneId = String(lone.jobId);
+      await runJob(loneId);
+      const refused = await outcomeOf(callTool(loneId, { tool: "retry_job", input: { job: (await jobOf(sprite)).number } }));
+      expect(refused).toMatchObject({ ok: false });
+      await finishJob(loneId, "failed", "kaputt");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const rows = await server.sql<{ id: string }[]>`SELECT id FROM jobs WHERE recovers_job_id IN (${sprite}, ${loneId})`;
+      expect(rows).toHaveLength(0);
+    });
+
+    it("«Erneut versuchen» durch einen Menschen hängt den wartenden Nachfolger auf den neuen Versuch um", async () => {
+      const { planId, sprite, code } = await failedPlan(ACCOUNT_LIMIT_ERROR);
+      await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
+      const res = await server.request("POST", `${base()}/jobs/${sprite}/retry`, { body: {}, cookie: owner });
+      expect(res.status).toBe(201);
+      const retry = Job.parse(res.body).id;
+      expect((await planOf(planId)).status).toBe("executing");
+      await runJob(retry);
+      await finishJob(retry, "succeeded");
+      await runJob(code);
+      await finishJob(code, "succeeded");
+      await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("done");
+    });
+  });
+
+  describe("Hänger lösen: release_job und Nachrichten im Thread wartender Jobs", () => {
+    /** #A schlägt fehl, #B wartet per request_job (dependsOnCurrent) auf #A; #C ist ein anderer, erfolgreicher Job. */
+    async function stuckChain(): Promise<{ failed: Job; waiting: Job; fix: Job }> {
+      const origin = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer baue das Modul");
+      const failedId = String(origin.jobId);
+      await runJob(failedId);
+      const outcome = await outcomeOf(callTool(failedId, { tool: "request_job", input: { target: "grafik", instruction: "Bilder dazu", dependsOnCurrent: true } }));
+      if (!outcome.ok || outcome.result.tool !== "request_job") {
+        throw new Error("request_job abgelehnt");
+      }
+      await finishJob(failedId, "failed", ACCOUNT_LIMIT_ERROR);
+      const fixMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer baue das Modul, diesmal richtig");
+      const fixId = String(fixMessage.jobId);
+      await runJob(fixId);
+      await finishJob(fixId, "succeeded");
+      return { failed: await jobOf(failedId), waiting: await jobOf(outcome.result.jobId), fix: await jobOf(fixId) };
+    }
+
+    it("eine Nachricht im Thread des wartenden Jobs geht an den Koordinator; release_job stellt ihn auf die Reparatur um und er läuft", async () => {
+      const { failed, waiting, fix } = await stuckChain();
+      await expect.poll(async () => (await jobOf(waiting.id)).queueReason, { timeout: 2000 }).toBe(`Wartet auf #${String(failed.number)} (fehlgeschlagen)`);
+
+      await postMessage(server, owner, workspaceId, projectId, `Wo stehen wir hier? #${String(failed.number)} wurde durch #${String(fix.number)} behoben`, waiting.threadRootMessageId);
+      const latestCoordinator = async (): Promise<string | undefined> =>
+        (await server.sql<{ id: string }[]>`SELECT id FROM jobs WHERE coordinator AND recovers_job_id IS NULL ORDER BY number DESC LIMIT 1`)[0]?.id;
+      await expect.poll(latestCoordinator, { timeout: 3000 }).toBeDefined();
+      const coordinatorId = String(await latestCoordinator());
+      const assign = await assignedTo(coordinatorId);
+      expect(assign.prompt.instruction).toContain(`Ein Mensch schreibt im Thread von Job #${String(waiting.number)}`);
+      expect(assign.prompt.instruction).toContain(`Vorgänger: #${String(failed.number)} (failed).`);
+      expect(assign.prompt.team).toContain("mcp__orca__release_job");
+      socket.send({ type: "jobStatus", jobId: coordinatorId, status: "running" });
+      await expect.poll(async () => (await jobOf(coordinatorId)).status, { timeout: 2000 }).toBe("running");
+
+      const released = await outcomeOf(callTool(coordinatorId, { tool: "release_job", input: { job: waiting.number, from: failed.number, replaceWith: fix.number } }));
+      expect(released).toEqual({ ok: true, result: { tool: "release_job", jobNumber: waiting.number, waitingFor: [] } });
+      // Die Antwort des Koordinators steht im Thread des wartenden Jobs.
+      callTool(coordinatorId, { tool: "post_message", input: { text: "Erledigt: wartet jetzt auf die Reparatur." } });
+      await finishJob(coordinatorId, "succeeded");
+      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${waiting.threadRootMessageId}`);
+      expect(thread.messages.some((message) => message.body === `Job #${String(waiting.number)} wartet nicht mehr auf #${String(failed.number)} und baut auf #${String(fix.number)} auf (vom Koordinator umgestellt).`)).toBe(true);
+      await expect.poll(async () => (await listMessages(server, owner, workspaceId, projectId, `?threadId=${waiting.threadRootMessageId}`)).messages.some((message) => message.body === "Erledigt: wartet jetzt auf die Reparatur."), { timeout: 2000 }).toBe(true);
+
+      const next = await assignedTo(waiting.id);
+      expect(next.baseBranches).toEqual([fix.branch]);
+    });
+
+    it("release_job nur für den Koordinator und nur für wartende Jobs", async () => {
+      const { failed, waiting } = await stuckChain();
+      const agentJob = String((await postMessage(server, owner, workspaceId, projectId, "@code-reviewer noch was")).jobId);
+      await runJob(agentJob);
+      expect(await outcomeOf(callTool(agentJob, { tool: "release_job", input: { job: waiting.number } }))).toMatchObject({ ok: false });
+      await finishJob(agentJob, "succeeded");
+      const coordinator = String((await postMessage(server, owner, workspaceId, projectId, "@koordinator räum auf")).jobId);
+      await runJob(coordinator);
+      expect(await outcomeOf(callTool(coordinator, { tool: "release_job", input: { job: failed.number } }))).toMatchObject({ ok: false });
+      expect(await outcomeOf(callTool(coordinator, { tool: "release_job", input: { job: waiting.number } }))).toMatchObject({ ok: true, result: { waitingFor: [] } });
+      await finishJob(coordinator, "succeeded");
     });
   });
 

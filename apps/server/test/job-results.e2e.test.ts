@@ -319,7 +319,7 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
   });
 
   describe("Erneuter Versuch (FR-JOB-10)", () => {
-    it("startet einen fehlgeschlagenen Job neu: neue Nummer, derselbe Branch, Verweis auf den Ursprung, Zuweisung", async () => {
+    it("startet einen fehlgeschlagenen Job neu: dieselbe Nummer als Versuch 2, derselbe Branch, Verweis auf den Ursprung, Zuweisung", async () => {
       const { jobId, threadId, number } = await assignedJob();
       socket.send({ type: "jobResult", jobId, status: "failed", error: "CLI beendet mit Code 1", repositories: [] });
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("failed");
@@ -327,15 +327,15 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       const res = await server.request("POST", `${jobsPath()}/${jobId}/retry`, { body: {}, cookie: owner });
       expect(res.status).toBe(201);
       const retried = Job.parse(res.body);
-      expect(retried).toMatchObject({ number: number + 1, branch: `orca/job-${String(number)}`, retryOfJobId: jobId, agentHandle: "code-reviewer", instruction: "@code-reviewer prüfe das Modul" });
+      expect(retried).toMatchObject({ number, attempt: 2, branch: `orca/job-${String(number)}`, retryOfJobId: jobId, agentHandle: "code-reviewer", instruction: "@code-reviewer prüfe das Modul" });
       expect(retried.threadRootMessageId).not.toBe(threadId);
 
       await expect
         .poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber), { timeout: 2000 })
-        .toEqual([number, number + 1]);
+        .toEqual([number, number]);
 
       const origin = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(origin.messages.some((message) => message.kind === "system" && message.body === `Neuer Versuch: #${String(number + 1)}`)).toBe(true);
+      expect(origin.messages.some((message) => message.kind === "system" && message.body === `Neuer Versuch gestartet: #${String(number)}, Versuch 2.`)).toBe(true);
       const main = await listMessages(server, owner, workspaceId, projectId);
       expect(main.messages.some((message) => message.id === retried.threadRootMessageId && message.kind === "system")).toBe(true);
     });

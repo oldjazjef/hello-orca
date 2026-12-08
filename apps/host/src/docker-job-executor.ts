@@ -231,7 +231,10 @@ export class DockerJobExecutor implements JobExecutor {
     if (stopped !== undefined) {
       return stopped;
     }
-    if (cli.usageLimit) {
+    // Nur ein Lauf, der nicht erfolgreich endete, zählt als Nutzungslimit: Claude meldet ein abgewiesenes Limit auch dann,
+    // wenn es danach mit einem anderen Modell oder Zusatzvolumen weiterarbeitet.
+    const unsuccessful = cli.exitCode !== 0 || cli.final?.isError !== false;
+    if (cli.usageLimit && unsuccessful) {
       // Weiterhin `failed`, damit ältere Server den Job wie bisher behandeln; neue Server stellen ihn wieder in die Queue.
       return {
         status: "failed",

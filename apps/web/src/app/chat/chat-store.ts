@@ -1,6 +1,6 @@
 import { DestroyRef, computed, inject, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import type { ChangeSet, ChatAttachment, ChatMessage, Job, JobDetail, MentionCandidate, ThreadImage } from "@orca/protocol";
+import type { ChangeSet, ChatAttachment, ChatMessage, Job, JobDetail, MentionCandidate, ProjectFile, ThreadImage } from "@orca/protocol";
 import { filter, type Observable } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
@@ -141,15 +141,23 @@ export class ChatStore {
       });
   }
 
-  /** Schreibt in den Hauptkanal (`threadId` `null`) oder in den Thread eines Jobs. `onSent` läuft bei Erfolg. */
-  post(body: string, threadId: string | null, onSent: () => void): void {
+  /** Lädt eine Datei für eine Nachricht hoch (in die Ablage unter `chat/…`); die ID geht danach mit `post` mit. */
+  uploadChatFile(name: string, content: Blob): Observable<ProjectFile> {
+    return this.api.uploadChatFile(this.workspaceId, this.projectId, name, content);
+  }
+
+  /**
+   * Schreibt in den Hauptkanal (`threadId` `null`) oder in den Thread eines Jobs, optional mit angehängten Dateien der
+   * Ablage. `onSent` läuft bei Erfolg.
+   */
+  post(body: string, threadId: string | null, onSent: () => void, fileIds: readonly string[] = []): void {
     if (this.posting()) {
       return;
     }
     this.posting.set(true);
     this.postError.set(null);
     this.api
-      .postMessage(this.workspaceId, this.projectId, { body, threadId })
+      .postMessage(this.workspaceId, this.projectId, { body, threadId, fileIds: [...fileIds] })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (message) => {

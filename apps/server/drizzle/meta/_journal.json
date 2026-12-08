@@ -120,6 +120,27 @@
       "when": 1796727212348,
       "tag": "0016_job_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796730941071,
+      "tag": "0017_job_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796741333476,
+      "tag": "0018_message_files",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796741873222,
+      "tag": "0019_usage_limits",
+      "breakpoints": true
     }
   ]
 }
