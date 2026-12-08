@@ -48,6 +48,7 @@ Map<String, Object?> messageJson({
   Map<String, Object?>? question,
   String body = 'Hallo @code',
   String? authorName = 'Anna',
+  List<Map<String, Object?>> attachments = const [],
 }) => {
   'id': messageId,
   'projectId': projectId,
@@ -61,7 +62,17 @@ Map<String, Object?> messageJson({
   'jobId': jobIdValue,
   'question': question,
   'planId': planIdValue,
+  'attachments': attachments,
   'createdAt': timestamp,
+};
+
+const String attachmentId = '0f1e2d3c-4b5a-4968-8776-655443322110';
+
+Map<String, Object?> attachmentJson({String mimeType = 'image/png'}) => {
+  'id': attachmentId,
+  'mimeType': mimeType,
+  'fileName': 'screenshot.png',
+  'sizeBytes': 1234,
 };
 
 Map<String, Object?> jobJson({String status = 'running'}) => {

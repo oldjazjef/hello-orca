@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/chat/plan_actions.dart';
 
 /// Nachrichten eines Kanals: der Hauptkanal (`threadId` null) oder ein Job-Thread.
 class ChatTimeline {
@@ -21,7 +25,7 @@ class ChatTimeline {
 ///
 /// Die REST-Antworten sind die Quelle der Wahrheit; eingehende Ereignisse werden in die geladenen Kanäle eingefügt.
 /// Nach einem Verbindungsabbruch lädt [refreshLoaded] die geladenen Kanäle neu, damit keine Lücke bleibt.
-class ProjectChatController extends ChangeNotifier {
+class ProjectChatController extends ChangeNotifier implements PlanActions {
   ProjectChatController({
     required this.api,
     required this.workspaceId,
@@ -37,10 +41,21 @@ class ProjectChatController extends ChangeNotifier {
   final Map<String, Runner> _runners = <String, Runner>{};
   final Map<String, int> _outputSeq = <String, int>{};
 
+  final Map<String, List<ChatAttachment>> _threadImages =
+      <String, List<ChatAttachment>>{};
+  final Map<String, Future<Uint8List>> _imageBytes =
+      <String, Future<Uint8List>>{};
+
   List<MentionCandidate> _candidates = const <MentionCandidate>[];
 
   /// Letzte Fehlermeldung beim Laden der Übersicht; `null` ohne Fehler.
   String? error;
+
+  /// Zähler, der bei Job- und Nachrichten-Ereignissen steigt; Plan-Karten laden dann ihren Stand neu.
+  int planRevision = 0;
+
+  /// Stand der Live-Verbindung, für den Hinweis unter dem Eingabefeld.
+  bool live = false;
 
   /// Vorschläge für @mentions.
   List<MentionCandidate> get candidates => _candidates;
@@ -53,6 +68,25 @@ class ProjectChatController extends ChangeNotifier {
   }
 
   Job? jobById(String jobId) => _jobs[jobId];
+
+  /// Bilder aus dem Job-Thread mit der Wurzel [threadId], aufsteigend nach Zeit (leer, wenn keine).
+  List<ChatAttachment> threadImages(String threadId) =>
+      _threadImages[threadId] ?? const <ChatAttachment>[];
+
+  /// Die Bytes eines Bildes; jedes Bild wird nur einmal geladen. Ein Fehler wird nicht zwischengespeichert.
+  Future<Uint8List> imageBytes(String attachmentId) => _imageBytes.putIfAbsent(
+    attachmentId,
+    () {
+      final future = api.attachmentBytes(workspaceId, projectId, attachmentId);
+      unawaited(
+        future.then<void>(
+          (_) {},
+          onError: (Object _) => _imageBytes.remove(attachmentId),
+        ),
+      );
+      return future;
+    },
+  );
 
   Runner? runnerById(String runnerId) => _runners[runnerId];
 
@@ -70,6 +104,7 @@ class ProjectChatController extends ChangeNotifier {
       _replaceJobs(await api.listJobs(workspaceId, projectId));
       _replaceRunners(await api.listRunners(workspaceId, projectId));
       _candidates = await api.mentionCandidates(workspaceId, projectId);
+      _replaceThreadImages(await api.threadImages(workspaceId, projectId));
     } on OrcaException catch (exception) {
       error = exception.message;
     }
@@ -147,13 +182,16 @@ class ProjectChatController extends ChangeNotifier {
     switch (event) {
       case MessageCreatedEvent(projectId: final id, message: final message)
           when id == projectId:
+        _addThreadImages(message);
         _mergeIfLoaded(message);
       case MessageUpdatedEvent(projectId: final id, message: final message)
           when id == projectId:
+        planRevision++;
         _mergeIfLoaded(message);
       case JobUpdatedEvent(projectId: final id, job: final job)
           when id == projectId:
         _jobs[job.id] = job;
+        planRevision++;
         notifyListeners();
       case RunnerUpdatedEvent(projectId: final id, runner: final runner)
           when id == projectId:
@@ -175,6 +213,26 @@ class ProjectChatController extends ChangeNotifier {
     }
   }
 
+  @override
+  Future<Plan> loadPlan(String planId) =>
+      api.getPlan(workspaceId, projectId, planId);
+
+  @override
+  Future<Plan> approvePlan(String planId) =>
+      api.approvePlan(workspaceId, projectId, planId);
+
+  @override
+  Future<Plan> rejectPlan(String planId) =>
+      api.rejectPlan(workspaceId, projectId, planId);
+
+  /// Setzt den Stand der Live-Verbindung.
+  void setLive({required bool connected}) {
+    if (live != connected) {
+      live = connected;
+      notifyListeners();
+    }
+  }
+
   /// Lädt alle geladenen Kanäle und die Übersicht neu, nach einem Verbindungsabbruch.
   Future<void> refreshLoaded() async {
     await loadOverview();
@@ -190,6 +248,28 @@ class ProjectChatController extends ChangeNotifier {
       ..clear()
       ..addEntries(jobs.map((job) => MapEntry(job.id, job)));
     notifyListeners();
+  }
+
+  void _replaceThreadImages(List<ThreadImage> images) {
+    _threadImages.clear();
+    for (final image in images) {
+      (_threadImages[image.threadId] ??= <ChatAttachment>[]).add(
+        image.attachment,
+      );
+    }
+  }
+
+  void _addThreadImages(ChatMessage message) {
+    final threadId = message.threadId;
+    if (threadId == null || message.attachments.isEmpty) {
+      return;
+    }
+    final list = _threadImages[threadId] ??= <ChatAttachment>[];
+    for (final attachment in message.attachments) {
+      if (list.every((known) => known.id != attachment.id)) {
+        list.add(attachment);
+      }
+    }
   }
 
   void _replaceRunners(List<Runner> runners) {

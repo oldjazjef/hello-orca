@@ -10,8 +10,10 @@ import 'package:orca_mobile/src/realtime/project_stream.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
-import 'package:orca_mobile/src/ui/plan_dialog.dart';
+import 'package:orca_mobile/src/ui/plan_card.dart';
+import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/thread_screen.dart';
+import 'package:orca_mobile/src/ui/widgets.dart';
 
 /// Projekt-Chat mit Hauptkanal, Job-Threads und Live-Updates (FR-MOB-05, FR-MOB-06).
 class ProjectChatScreen extends StatefulWidget {
@@ -68,6 +70,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     _stream = stream;
     _events = stream.events.listen(_chat.handleEvent);
     _states = stream.states.listen((state) {
+      _chat.setLive(connected: state == StreamState.connected);
       if (state == StreamState.reconnecting) {
         _wasDisconnected = true;
       } else if (state == StreamState.connected && _wasDisconnected) {
@@ -93,33 +96,47 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
   }
 
   void _openThread(String jobId) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ThreadScreen(chat: _chat, jobId: jobId),
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ThreadScreen(chat: _chat, jobId: jobId),
+        ),
       ),
     );
   }
 
-  void _openPlan(String planId) {
-    showPlanDialog(context, chat: _chat, planId: planId);
-  }
-
   @override
   Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
     final main = _chat.timeline(null);
     final messages = main.messages;
     final error = _chat.error;
     final runningJobs = _chat.jobs.where((job) => job.status.isActive).length;
+    // Bildvorschau nur an der neuesten Karte eines Jobs (wie in der Webapp).
+    final latestCard = <String, String>{
+      for (final message in messages) ?message.jobId: message.id,
+    };
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.project.name),
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            Text('#', style: TextStyle(color: colors.mutedForeground)),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(widget.project.name, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
         actions: [
           if (runningJobs > 0)
             Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: Chip(
-                avatar: const Icon(Icons.bolt, size: 18),
-                label: Text('$runningJobs aktiv'),
+              padding: const EdgeInsets.only(right: 4),
+              child: Pill(
+                label: runningJobs == 1
+                    ? '1 Auftrag läuft'
+                    : '$runningJobs Aufträge laufen',
+                tone: Tone.warning,
               ),
             ),
           IconButton(
@@ -133,7 +150,11 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         children: [
           if (error != null)
             MaterialBanner(
-              content: Text(error),
+              backgroundColor: colors.danger.background,
+              content: Text(
+                error,
+                style: TextStyle(color: colors.danger.foreground),
+              ),
               actions: [
                 TextButton(
                   onPressed: () => unawaited(_chat.loadOverview()),
@@ -144,6 +165,18 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           Expanded(
             child: main.loading && messages.isEmpty
                 ? const Center(child: CircularProgressIndicator())
+                : messages.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        'Noch keine Nachrichten. Mit @ sprichst du Agenten und Teams an; '
+                        'ein Auftrag entsteht beim Senden.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: colors.mutedForeground),
+                      ),
+                    ),
+                  )
                 : ListView.builder(
                     reverse: true,
                     padding: const EdgeInsets.symmetric(vertical: 8),
@@ -157,15 +190,33 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         );
                       }
                       final message = messages[messages.length - 1 - index];
+                      final jobId = message.jobId;
+                      final job = jobId == null ? null : _chat.jobById(jobId);
                       return MessageTile(
                         message: message,
+                        job: job,
                         onOpenJob: _openThread,
-                        onOpenPlan: _openPlan,
+                        imageLoader: _chat.imageBytes,
+                        previews:
+                            job == null || latestCard[job.id] != message.id
+                            ? const []
+                            : _chat.threadImages(job.threadRootMessageId),
+                        planBuilder: (planId) => PlanCard(
+                          planId: planId,
+                          actions: _chat,
+                          revision: _chat.planRevision,
+                        ),
                       );
                     },
                   ),
           ),
-          Composer(candidates: _chat.candidates, onSend: _send),
+          Composer(
+            candidates: _chat.candidates,
+            onSend: _send,
+            hintText:
+                'Nachricht an #${widget.project.name} … mit @ einen Agenten oder ein Team ansprechen',
+            status: _chat.live ? 'Live verbunden' : 'Verbinde …',
+          ),
         ],
       ),
     );

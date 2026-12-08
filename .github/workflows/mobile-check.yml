@@ -1,0 +1,61 @@
+# Prüfung der Flutter-App (apps/mobile): Format, Analyse, Tests und eine Android-APK (Version 0.0.0). Die APK liegt
+# sieben Tage als Artefakt am Lauf, damit man einen PR auf dem Handy ausprobieren kann; veröffentlicht wird sie nicht.
+name: Mobile-Check
+
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - ".github/workflows/*mobile*"
+  push:
+    branches: [main]
+    paths:
+      - "apps/mobile/**"
+      - ".github/workflows/*mobile*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Analyse, Tests und APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.2
+          cache: true
+
+      - name: Abhängigkeiten
+        run: flutter pub get
+
+      - name: Format
+        run: dart format --set-exit-if-changed lib test
+
+      - name: Analyse
+        run: flutter analyze
+
+      - name: Tests
+        run: flutter test
+
+      - name: Android-APK bauen (Version 0.0.0)
+        run: flutter build apk --release --build-name 0.0.0 --build-number 1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orca-android-ci
+          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
