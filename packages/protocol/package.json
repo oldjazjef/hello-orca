@@ -20,6 +20,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "perfect-freehand": "^1.2.3",
     "zod": "^4.6.0"
   },
   "devDependencies": {

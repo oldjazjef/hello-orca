@@ -3,6 +3,8 @@ export * from "./admin.js";
 export * from "./agent.js";
 export * from "./change-sets.js";
 export * from "./auth.js";
+export * from "./board.js";
+export * from "./board-render.js";
 export * from "./chat.js";
 export * from "./files.js";
 export * from "./health.js";
