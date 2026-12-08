@@ -1,5 +1,5 @@
 import type { ChatMessage, Job } from "@orca/protocol";
-import { jobProgressText, withLatestReply } from "./job-labels";
+import { jobChipText, jobProgressText, jobStatusDisplay, withLatestReply } from "./job-labels";
 
 const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
 const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -32,6 +32,7 @@ function job(overrides: Partial<Job>): Job {
     coordinator: true,
     activity: null,
     latestReply: null,
+    changeSetStatus: null,
     createdAt: "2026-12-08T10:00:00.000Z",
     startedAt: null,
     finishedAt: null,
@@ -90,5 +91,24 @@ describe("withLatestReply (Zwischenstand an der Job-Karte)", () => {
     expect(withLatestReply(empty, agentMessage({ planId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }))).toBe(empty);
     expect(withLatestReply(empty, agentMessage({ kind: "job_status" }))).toBe(empty);
     expect(withLatestReply(empty, agentMessage({ jobId: "ffffffff-ffff-4fff-8fff-ffffffffffff" }))).toBe(empty);
+  });
+});
+
+describe("jobStatusDisplay (Ergebnis statt nur Laufstatus)", () => {
+  it("zeigt einen erfolgreichen Lauf mit Merge-Konflikt rot als Konflikt", () => {
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict" })).toEqual({ label: "Konflikt", variant: "danger" });
+    expect(jobChipText({ number: 20, status: "succeeded", changeSetStatus: "conflict" })).toBe("#20 · Konflikt");
+  });
+
+  it("zeigt gescheiterte, laufende und fertige Merges", () => {
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "failed" })).toEqual({ label: "Merge fehlgeschlagen", variant: "danger" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "merging" })).toEqual({ label: "Wird gemergt", variant: "warning" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "merged" })).toEqual({ label: "Gemergt", variant: "success" });
+  });
+
+  it("bleibt bei offenem oder fehlendem Change Set beim Laufstatus", () => {
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open" })).toEqual({ label: "Erfolgreich", variant: "success" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: null })).toEqual({ label: "Erfolgreich", variant: "success" });
+    expect(jobStatusDisplay({ status: "failed", changeSetStatus: "conflict" })).toEqual({ label: "Fehlgeschlagen", variant: "danger" });
   });
 });

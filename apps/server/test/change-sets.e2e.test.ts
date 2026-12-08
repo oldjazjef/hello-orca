@@ -475,16 +475,41 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
       expect((await detailOf(jobId)).changeSet?.status).toBe("open");
     });
 
-    it("meldet einen Konflikt einmal und mergt nicht", async () => {
+    it("meldet einen Konflikt einmal, mergt nicht und lässt ihn einmal von einem Agenten lösen", async () => {
       await setAutoMerge(true);
       const { jobId, changeSetId } = await jobWithChangeSet();
-      sendStatus(jobId, changeSetId, [
-        { alias: "assets", prState: "open", mergeable: true, checks: "passing" },
-        { alias: "hello", prState: "conflict", mergeable: false, checks: "passing" },
-      ]);
-      await expect.poll(mainChatTexts, { timeout: 3000 }).toContain("Change Set #1 wird nicht automatisch gemergt: «hello» hat einen Merge-Konflikt.");
+      const assignedBefore = messagesOf("assignJob").length;
+      const conflict = [
+        { alias: "assets", prState: "open" as const, mergeable: true, checks: "passing" as const },
+        { alias: "hello", prState: "conflict" as const, mergeable: false, checks: "passing" as const },
+      ];
+      sendStatus(jobId, changeSetId, conflict);
+      const notice = async (): Promise<string[]> => (await mainChatTexts()).filter((text) => text.startsWith("Change Set #1 wird nicht automatisch gemergt"));
+      await expect.poll(notice, { timeout: 3000 }).toHaveLength(1);
+      expect((await notice())[0]).toMatch(/^Change Set #1 wird nicht automatisch gemergt: «hello» hat einen Merge-Konflikt\. Orca lässt den Konflikt von @[a-z0-9-]+ lösen \(Job #2\) und mergt danach automatisch\.$/);
       expect(messagesOf("mergeChangeSet")).toHaveLength(0);
-      expect((await detailOf(jobId)).changeSet?.status).toBe("conflict");
+      const detail = await detailOf(jobId);
+      expect(detail.changeSet?.status).toBe("conflict");
+      expect(detail.changeSetStatus).toBe("conflict");
+
+      // Der Konfliktjob läuft auf dem bestehenden Branch des Jobs.
+      const assigned: AssignJobMessage = await nextOf("assignJob", assignedBefore);
+      expect(assigned.existingBranch).toBe(true);
+      expect(assigned.branch).toBe("orca/job-1");
+
+      // Ein weiterer Stand mit demselben Konflikt startet keinen zweiten Konfliktjob.
+      sendStatus(jobId, changeSetId, conflict);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await notice()).toHaveLength(1);
+      expect((await mainChatTexts()).filter((text) => text.includes("Konfliktlösung für #1"))).toHaveLength(1);
+    });
+
+    it("startet bei Auto-Merge aus keinen Konfliktjob", async () => {
+      const { jobId, changeSetId } = await jobWithChangeSet();
+      sendStatus(jobId, changeSetId, [{ alias: "hello", prState: "conflict", mergeable: false, checks: "passing" }]);
+      await expect.poll(async () => (await detailOf(jobId)).changeSet?.status, { timeout: 3000 }).toBe("conflict");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect((await mainChatTexts()).filter((text) => text.includes("Konfliktlösung"))).toHaveLength(0);
     });
 
     it("wartet, solange Checks laufen, fragt von selbst neu ab und mergt, sobald sie grün sind", async () => {

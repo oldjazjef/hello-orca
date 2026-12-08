@@ -6,7 +6,7 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { ChatStore } from "./chat-store";
 import { Pill, type PillVariant } from "../ui/pill";
-import { JOB_STATUS_LABELS } from "./job-labels";
+import { jobStatusDisplay } from "./job-labels";
 
 /** Eine Teilaufgabe im Bearbeitungsmodus (vor der Freigabe, FR-KOOR-04). */
 export interface PlanDraftTask {
@@ -52,11 +52,11 @@ export function planStatusVariant(status: PlanStatus): PillVariant {
 }
 
 /** Was eine Teilaufgabe gerade tut: ohne Job noch nicht gestartet, sonst der Status des Jobs samt Grund der Wartezeit. */
-export function taskStatusText(task: Pick<PlanTaskView, "jobNumber" | "jobStatus" | "queueReason">): string {
+export function taskStatusText(task: Pick<PlanTaskView, "jobNumber" | "jobStatus" | "changeSetStatus" | "queueReason">): string {
   if (task.jobStatus === null || task.jobNumber === null) {
     return "Noch nicht gestartet";
   }
-  const label = `Job #${String(task.jobNumber)}: ${JOB_STATUS_LABELS[task.jobStatus]}`;
+  const label = `Job #${String(task.jobNumber)}: ${jobStatusDisplay({ status: task.jobStatus, changeSetStatus: task.changeSetStatus }).label}`;
   return task.jobStatus === "queued" && task.queueReason !== null ? `${label} (${task.queueReason})` : label;
 }
 

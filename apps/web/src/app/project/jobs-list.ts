@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from "@angular/core";
 import type { Job } from "@orca/protocol";
 import { ChatStore } from "../chat/chat-store";
-import { JOB_STATUS_LABELS, jobDuration, jobStartedLabel, jobStatusVariant, jobTitle } from "../chat/job-labels";
+import { jobDuration, jobStartedLabel, jobStatusDisplay, jobTitle } from "../chat/job-labels";
 import { Clock } from "../ui/clock";
 import { EmptyState } from "../ui/empty-state";
 import { Pill } from "../ui/pill";
@@ -86,11 +86,11 @@ export class JobsList {
   protected readonly rows = computed(() => [...this.store.jobs()].sort((a, b) => b.number - a.number));
 
   protected variant(job: Job) {
-    return jobStatusVariant(job.status);
+    return jobStatusDisplay(job).variant;
   }
 
   protected statusLabel(job: Job): string {
-    return JOB_STATUS_LABELS[job.status];
+    return jobStatusDisplay(job).label;
   }
 
   protected title(job: Job): string {
