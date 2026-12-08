@@ -1,5 +1,5 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type ProjectFile, type QuestionStatus, THREAD_IMAGES_LIMIT, type ThreadImage, type ThreadImageListResponse } from "@orca/protocol";
+import { CHAT_UPLOAD_PREFIX, type ChatAttachment, type ChatFile, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type ProjectFile, type QuestionStatus, THREAD_IMAGES_LIMIT, type ThreadImage, type ThreadImageListResponse } from "@orca/protocol";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
@@ -203,7 +203,7 @@ export class ChatService {
         fileId: file.id,
         position,
         path: file.path,
-        fileName: file.path.slice(file.path.lastIndexOf("/") + 1),
+        fileName: displayNameOf(file.path),
         mimeType: file.mimeType,
         sizeBytes: file.sizeBytes,
       })),
@@ -266,6 +266,12 @@ export class ChatService {
       .leftJoin(agentQuestions, eq(agentQuestions.messageId, chatMessages.id))
       .leftJoin(plans, or(eq(plans.messageId, chatMessages.id), eq(plans.pointerMessageId, chatMessages.id)));
   }
+}
+
+/** Anzeigename einer angehängten Datei: der letzte Pfadteil, bei Chat-Uploads ohne die vorangestellte Kurz-ID. */
+export function displayNameOf(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return path.startsWith(`${CHAT_UPLOAD_PREFIX}/`) ? name.replace(/^[0-9a-f]{8}-/, "") : name;
 }
 
 /** Der Zustand einer Frage aus ihrer Zeile: beantwortet, geschlossen oder offen. */

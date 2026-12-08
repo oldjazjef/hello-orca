@@ -155,8 +155,8 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       expect(res.status).toBe(201);
       const message = ChatMessage.parse(res.body);
       expect(message.files).toEqual([
-        { fileId: doc.id, path: doc.path, fileName: doc.path.split("/").at(-1), mimeType: "application/pdf", sizeBytes: 3 },
-        { fileId: image.id, path: image.path, fileName: image.path.split("/").at(-1), mimeType: "image/png", sizeBytes: 3 },
+        { fileId: doc.id, path: doc.path, fileName: "_Bericht Q4.pdf", mimeType: "application/pdf", sizeBytes: 3 },
+        { fileId: image.id, path: image.path, fileName: "image.png", mimeType: "image/png", sizeBytes: 3 },
       ]);
       const [job] = await server.sql<{ instruction: string }[]>`SELECT instruction FROM jobs`;
       expect(job?.instruction).toContain("@code-reviewer schau dir das an");
