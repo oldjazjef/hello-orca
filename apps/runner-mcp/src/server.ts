@@ -359,5 +359,7 @@ function compactMessage(message: ChatMessage): Record<string, unknown> {
     body: message.body,
     ...(message.question === null ? {} : { question: message.question.status }),
     ...(message.attachments.length === 0 ? {} : { images: message.attachments.map((attachment) => attachment.fileName) }),
+    // Angehängte Dateien liegen in der Ablage; `read_file` mit diesem Pfad holt sie.
+    ...(message.files.length === 0 ? {} : { files: message.files.map((file) => ({ path: file.path, type: file.mimeType, size: file.sizeBytes })) }),
   };
 }

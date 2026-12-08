@@ -219,6 +219,16 @@ export class ApiClient {
       .pipe(map((body) => ProjectFile.parse(body)));
   }
 
+  /** Upload aus dem Chat: Der Server legt die Datei unter `chat/…` in der Ablage ab und vergibt den Pfad. */
+  uploadChatFile(workspaceId: string, projectId: string, name: string, content: Blob): Observable<ProjectFile> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chat-uploads`, content, {
+        params: { name },
+        headers: { "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
+      })
+      .pipe(map((body) => ProjectFile.parse(body)));
+  }
+
   removeFile(workspaceId: string, projectId: string, fileId: string): Observable<OkResponse> {
     return this.http
       .delete<unknown>(`${this.filesPath(workspaceId, projectId)}/${fileId}`, { body: {} })

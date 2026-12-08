@@ -71,6 +71,55 @@ export const ChatAttachment = z.object({
 });
 export type ChatAttachment = z.infer<typeof ChatAttachment>;
 
+/** Höchstzahl angehängter Dateien je Nachricht. */
+export const MESSAGE_FILES_MAX = 10;
+/** Ordner der Ablage, in den Uploads aus dem Chat gehen (`chat/<JJJJ-MM-TT>/<kurz-id>-<name>`). */
+export const CHAT_UPLOAD_PREFIX = "chat";
+/** Grösste Länge des Dateinamens eines Chat-Uploads. */
+export const CHAT_UPLOAD_NAME_MAX_LENGTH = 100;
+
+/**
+ * Eine Datei, die ein Mensch an eine Nachricht gehängt hat (Bild, PDF, Text …). Die Bytes liegen in der Ablage des
+ * Projekts (`GET …/files/:fileId/content`); Agents holen sie über `read_file` mit `path`. `fileId` ist `null`, wenn die
+ * Datei inzwischen aus der Ablage gelöscht wurde; Name und Pfad bleiben zur Anzeige erhalten.
+ */
+export const ChatFile = z.object({
+  fileId: z.uuid().nullable(),
+  path: z.string(),
+  fileName: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+});
+export type ChatFile = z.infer<typeof ChatFile>;
+
+/** Query von `PUT …/chat-uploads`: Name der Datei; den Pfad in der Ablage vergibt der Server. */
+export const ChatUploadQuery = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, { error: "Der Dateiname fehlt." })
+    .max(255, { error: "Der Dateiname ist zu lang." }),
+});
+export type ChatUploadQuery = z.infer<typeof ChatUploadQuery>;
+
+/**
+ * Macht aus einem beliebigen Dateinamen einen gültigen Pfadteil der Ablage: ohne Steuerzeichen und Schrägstriche,
+ * ohne führende Punkte, gekürzt mit erhaltener Endung. Leer wird zu «datei».
+ */
+export function safeUploadName(name: string): string {
+  // eslint-disable-next-line no-control-regex
+  let cleaned = name.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim().replace(/^\.+/, "");
+  if (cleaned === "") {
+    cleaned = "datei";
+  }
+  if (cleaned.length <= CHAT_UPLOAD_NAME_MAX_LENGTH) {
+    return cleaned;
+  }
+  const dot = cleaned.lastIndexOf(".");
+  const extension = dot > 0 && cleaned.length - dot <= 10 ? cleaned.slice(dot) : "";
+  return `${cleaned.slice(0, CHAT_UPLOAD_NAME_MAX_LENGTH - extension.length).trimEnd()}${extension}`;
+}
+
 export const ChatMessage = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -88,21 +137,39 @@ export const ChatMessage = z.object({
   question: ChatQuestion.nullable(),
   /** Gesetzt, wenn die Nachricht den Plan eines Koordinators zeigt (FR-KOOR-03); sonst `null`. */
   planId: z.uuid().nullable(),
-  /** Bilder der Nachricht; meist leer. */
+  /** Bilder der Nachricht (von Agents über `post_image`); meist leer. */
   attachments: z.array(ChatAttachment),
+  /** Dateien, die ein Mensch angehängt hat (in der Ablage); meist leer. Ältere Server senden das Feld nicht. */
+  files: z.array(ChatFile).default([]),
   createdAt: IsoTimestamp,
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
 
-/** Body von `POST /api/workspaces/:id/projects/:projectId/messages`. Mit `threadId` landet die Nachricht im Job-Thread. */
-export const PostMessageRequest = z.object({
-  body: z
-    .string()
-    .trim()
-    .min(1, { error: "Bitte eine Nachricht eingeben." })
-    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
-  threadId: z.uuid().nullable().default(null),
-});
+/**
+ * Body von `POST /api/workspaces/:id/projects/:projectId/messages`. Mit `threadId` landet die Nachricht im Job-Thread.
+ * `fileIds` sind Dateien der Ablage (meist zuvor über `PUT …/chat-uploads` hochgeladen); mit Dateien darf der Text leer sein.
+ */
+export const PostMessageRequest = z
+  .object({
+    body: z
+      .string()
+      .trim()
+      .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
+      .default(""),
+    threadId: z.uuid().nullable().default(null),
+    fileIds: z
+      .array(z.uuid())
+      .max(MESSAGE_FILES_MAX, { error: `Höchstens ${String(MESSAGE_FILES_MAX)} Dateien je Nachricht.` })
+      .default([]),
+  })
+  .superRefine((request, ctx) => {
+    if (request.body === "" && request.fileIds.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["body"], message: "Bitte eine Nachricht eingeben." });
+    }
+    if (new Set(request.fileIds).size !== request.fileIds.length) {
+      ctx.addIssue({ code: "custom", path: ["fileIds"], message: "Eine Datei ist doppelt angehängt." });
+    }
+  });
 export type PostMessageRequest = z.output<typeof PostMessageRequest>;
 export type PostMessageRequestInput = z.input<typeof PostMessageRequest>;
 

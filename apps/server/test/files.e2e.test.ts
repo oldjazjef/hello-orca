@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HOST_ID_HEADER, ProjectFile, ProjectFileListResponse, UPLOAD_HEADER } from "@orca/protocol";
+import { ChatMessage, ChatMessageListResponse, HOST_ID_HEADER, ProjectFile, ProjectFileListResponse, UPLOAD_HEADER } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type EnrolledHost, type TestHostSocket } from "./host-client.js";
 import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -124,6 +124,70 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
     it("gibt Nicht-Mitgliedern 404", async () => {
       const res = await fetch(`${server.baseUrl}/api/workspaces/00000000-0000-4000-8000-000000000000/projects/${projectId}/files`, { headers: { cookie: owner } });
       expect(res.status).toBe(404);
+    });
+  });
+
+  describe("Dateien im Chat", () => {
+    async function chatUpload(name: string, body: string): Promise<ProjectFile> {
+      const res = await fetch(`${server.baseUrl}/api/workspaces/${workspaceId}/projects/${projectId}/chat-uploads?name=${encodeURIComponent(name)}`, {
+        method: "PUT",
+        headers: { cookie: owner, "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
+        body,
+      });
+      expect(res.status).toBe(200);
+      return ProjectFile.parse(await res.json());
+    }
+
+    it("legt Uploads unter chat/ ab, hängt sie an Nachrichten und gibt Agents die Pfade im Auftrag", async () => {
+      const image = await chatUpload("image.png", "PNG");
+      const again = await chatUpload("image.png", "PNG2");
+      expect(image.path).toMatch(/^chat\/\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-image\.png$/);
+      expect(again.path).not.toBe(image.path);
+      const doc = await chatUpload("../Bericht Q4.pdf", "PDF");
+      expect(doc.path).toMatch(/-_Bericht Q4\.pdf$/);
+
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
+      await instantiate(server, owner, workspaceId, projectId, template.id);
+      const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, {
+        body: { body: "@code-reviewer schau dir das an", fileIds: [doc.id, image.id] },
+        cookie: owner,
+      });
+      expect(res.status).toBe(201);
+      const message = ChatMessage.parse(res.body);
+      expect(message.files).toEqual([
+        { fileId: doc.id, path: doc.path, fileName: "_Bericht Q4.pdf", mimeType: "application/pdf", sizeBytes: 3 },
+        { fileId: image.id, path: image.path, fileName: "image.png", mimeType: "image/png", sizeBytes: 3 },
+      ]);
+      const [job] = await server.sql<{ instruction: string }[]>`SELECT instruction FROM jobs`;
+      expect(job?.instruction).toContain("@code-reviewer schau dir das an");
+      expect(job?.instruction).toContain(`- ${doc.path} (application/pdf, 3 Byte)`);
+      expect(job?.instruction).toContain(`- ${image.path} (image/png, 3 Byte)`);
+      expect(job?.instruction).toContain("read_file");
+
+      // Nur Dateien: geht an den Koordinator; der Auftrag besteht aus dem Hinweis auf die Datei.
+      const onlyFile = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { body: { fileIds: [again.id] }, cookie: owner });
+      expect(onlyFile.status).toBe(201);
+      expect(ChatMessage.parse(onlyFile.body)).toMatchObject({ body: "", files: [{ fileId: again.id }] });
+
+      // Nach dem Löschen in der Ablage bleibt die Datei in der Nachricht sichtbar, aber ohne fileId.
+      expect((await server.request("DELETE", `${filesPath()}/${image.id}`, { cookie: owner })).status).toBe(200);
+      const listed = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { cookie: owner });
+      const stored = ChatMessageListResponse.parse(listed.body).messages.find((entry) => entry.id === message.id);
+      expect(stored?.files[1]).toMatchObject({ fileId: null, path: image.path });
+    });
+
+    it("lehnt fremde oder gelöschte Dateien und Uploads ohne Namen ab", async () => {
+      const missing = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, {
+        body: { body: "x", fileIds: ["6f9619ff-8b86-4d01-b42d-00cf4fc964ff"] },
+        cookie: owner,
+      });
+      expect(missing.status).toBe(400);
+      const noName = await fetch(`${server.baseUrl}/api/workspaces/${workspaceId}/projects/${projectId}/chat-uploads`, {
+        method: "PUT",
+        headers: { cookie: owner, "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
+        body: "x",
+      });
+      expect(noName.status).toBe(400);
     });
   });
 
