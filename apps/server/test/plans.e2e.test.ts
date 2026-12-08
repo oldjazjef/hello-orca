@@ -277,6 +277,11 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       const coordinator = await jobOf(jobId);
       expect((await jobOf(String(sprite?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
       expect((await jobOf(String(code?.jobId))).branch).toBe(`orca/plan-${String(coordinator.number)}`);
+      // Für den Ablauf-Graphen: der Plan hängt am Koordinator, der Code-Job am Sprite-Job.
+      const listed = await jobsList();
+      expect(listed.find((row) => row.id === sprite?.jobId)).toMatchObject({ dependsOnJobIds: [], plannedByJobId: jobId });
+      expect(listed.find((row) => row.id === code?.jobId)).toMatchObject({ dependsOnJobIds: [sprite?.jobId], plannedByJobId: jobId });
+      expect(listed.find((row) => row.id === jobId)).toMatchObject({ dependsOnJobIds: [], plannedByJobId: null });
 
       // Der Sprite-Job bekommt den Runner; der Code-Job wartet auf ihn (FR-JOB-12).
       await assignedTo(String(sprite?.jobId));

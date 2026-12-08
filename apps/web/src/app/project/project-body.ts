@@ -6,7 +6,7 @@ import { map } from "rxjs";
 import { ChatStore } from "../chat/chat-store";
 import { ProjectChat } from "../chat/project-chat";
 import { ThreadPanel } from "../chat/thread-panel";
-import { JobsList } from "./jobs-list";
+import { JobsView } from "./jobs-view";
 import { ProjectFilesSection } from "./project-files-section";
 import type { ProjectLocation } from "./project-location";
 import { ProjectSettings } from "./project-settings";
@@ -18,7 +18,7 @@ import { ProjectSettings } from "./project-settings";
  */
 @Component({
   selector: "orca-project-body",
-  imports: [ProjectChat, JobsList, ProjectFilesSection, ProjectSettings, ThreadPanel],
+  imports: [ProjectChat, JobsView, ProjectFilesSection, ProjectSettings, ThreadPanel],
   providers: [ChatStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -29,7 +29,7 @@ import { ProjectSettings } from "./project-settings";
 
       @if (location().tab === "jobs") {
         <section id="panel-jobs" class="panel scroll" role="tabpanel" aria-labelledby="tab-jobs">
-          <orca-jobs-list />
+          <orca-jobs-view />
         </section>
       }
 
