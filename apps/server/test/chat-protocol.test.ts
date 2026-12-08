@@ -9,6 +9,10 @@ import {
   ListMessagesQuery,
   MESSAGE_MAX_LENGTH,
   PostMessageRequest,
+  CHAT_UPLOAD_NAME_MAX_LENGTH,
+  filePathProblem,
+  MESSAGE_FILES_MAX,
+  safeUploadName,
   ProjectClientMessage,
   ProjectServerMessage,
   PubSubEvent,
@@ -19,7 +23,17 @@ import { describe, expect, it } from "vitest";
 
 describe("PostMessageRequest", () => {
   it("trimmt den Text und setzt threadId auf null", () => {
-    expect(PostMessageRequest.parse({ body: "  Hallo  " })).toEqual({ body: "Hallo", threadId: null });
+    expect(PostMessageRequest.parse({ body: "  Hallo  " })).toEqual({ body: "Hallo", threadId: null, fileIds: [] });
+  });
+
+  it("erlaubt leeren Text mit Dateien, aber keine doppelten oder zu vielen Dateien", () => {
+    const id = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
+    expect(PostMessageRequest.parse({ fileIds: [id] })).toEqual({ body: "", threadId: null, fileIds: [id] });
+    expect(PostMessageRequest.safeParse({ body: "", fileIds: [] }).success).toBe(false);
+    expect(PostMessageRequest.safeParse({ body: "a", fileIds: [id, id] }).success).toBe(false);
+    expect(PostMessageRequest.safeParse({ body: "a", fileIds: ["nicht-uuid"] }).success).toBe(false);
+    const many = Array.from({ length: MESSAGE_FILES_MAX + 1 }, (_, index) => `6f9619ff-8b86-4d01-b42d-${index.toString().padStart(12, "0")}`);
+    expect(PostMessageRequest.safeParse({ body: "a", fileIds: many }).success).toBe(false);
   });
 
   it("lehnt leeren Text und zu lange Texte ab", () => {
@@ -30,6 +44,18 @@ describe("PostMessageRequest", () => {
 
   it("akzeptiert nur eine UUID als threadId", () => {
     expect(PostMessageRequest.safeParse({ body: "a", threadId: "nicht-uuid" }).success).toBe(false);
+  });
+});
+
+describe("safeUploadName", () => {
+  it("macht aus beliebigen Namen gültige Pfadteile der Ablage", () => {
+    expect(safeUploadName("Bericht Q4.pdf")).toBe("Bericht Q4.pdf");
+    expect(safeUploadName("../a/b\\c:d.txt")).toBe("_a_b_c_d.txt");
+    expect(safeUploadName("...")).toBe("datei");
+    const long = safeUploadName(`${"x".repeat(300)}.docx`);
+    expect(long).toHaveLength(CHAT_UPLOAD_NAME_MAX_LENGTH);
+    expect(long.endsWith(".docx")).toBe(true);
+    expect(filePathProblem(`chat/2026-12-08/abcd1234-${long}`)).toBeUndefined();
   });
 });
 

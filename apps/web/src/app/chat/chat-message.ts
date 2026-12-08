@@ -1,6 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
-import { type ChatAttachment, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job, type QuestionStatus } from "@orca/protocol";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideDownload, lucideFileText } from "@ng-icons/lucide";
+import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job, type QuestionStatus } from "@orca/protocol";
 import { ChatStore } from "./chat-store";
+import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
 import { PlanCard } from "./plan-card";
 import { RichText } from "./rich-text";
 import { Avatar } from "../ui/avatar";
@@ -42,7 +45,8 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText],
+  imports: [PlanCard, Avatar, Pill, RichText, NgIcon],
+  providers: [provideIcons({ lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
@@ -70,6 +74,37 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" data-testid="chat-image-link">
             <img class="image" [src]="imageUrl(image)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
           </a>
+        }
+        @if (fileImages().length > 0) {
+          <div class="file-images" [class.single]="fileImages().length === 1">
+            @for (file of fileImages(); track $index) {
+              <a class="image-link" [href]="fileUrl(file, false)" target="_blank" rel="noopener" [title]="file.fileName" data-testid="chat-file-image-link">
+                <img class="image" [src]="fileUrl(file, false)" [alt]="file.fileName" loading="lazy" data-testid="chat-file-image" />
+              </a>
+            }
+          </div>
+        }
+        @if (fileDocs().length > 0) {
+          <ul class="file-list" aria-label="Angehängte Dateien">
+            @for (file of fileDocs(); track $index) {
+              <li>
+                @if (file.fileId !== null) {
+                  <a class="file-chip" [href]="fileUrl(file, true)" [title]="'Herunterladen: ' + file.path" data-testid="chat-file">
+                    <span class="file-kind">{{ kind(file) }}</span>
+                    <span class="file-name">{{ file.fileName }}</span>
+                    <small>{{ size(file.sizeBytes) }}</small>
+                    <ng-icon name="lucideDownload" size="0.875rem" aria-hidden="true" />
+                  </a>
+                } @else {
+                  <span class="file-chip gone" title="Die Datei wurde aus der Ablage gelöscht." data-testid="chat-file">
+                    <ng-icon name="lucideFileText" size="0.875rem" aria-hidden="true" />
+                    <span class="file-name">{{ file.fileName }}</span>
+                    <small>gelöscht</small>
+                  </span>
+                }
+              </li>
+            }
+          </ul>
         }
         @if (message().planId; as planId) {
           <orca-plan-card [planId]="planId" />
@@ -232,6 +267,71 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
       object-fit: contain;
       border: var(--border-width) solid var(--border);
       border-radius: var(--control-radius);
+    }
+    .file-images {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+      gap: calc(var(--spacing) * 2);
+      max-inline-size: 36rem;
+      margin-block-start: calc(var(--spacing) * 1);
+    }
+    .file-images.single {
+      grid-template-columns: minmax(0, auto);
+      justify-content: start;
+    }
+    .file-images .image-link {
+      margin: 0;
+    }
+    .file-images:not(.single) .image {
+      inline-size: 100%;
+      block-size: 9rem;
+      object-fit: cover;
+    }
+    .file-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--spacing) * 2);
+      margin: calc(var(--spacing) * 1) 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      max-inline-size: 22rem;
+      padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
+      background: var(--card);
+      color: var(--foreground);
+      font-size: var(--text-sm);
+      text-decoration: none;
+    }
+    a.file-chip:hover {
+      border-color: var(--ring);
+    }
+    .file-chip.gone {
+      color: var(--muted-foreground);
+      border-style: dashed;
+    }
+    .file-kind {
+      padding: 0.1rem 0.35rem;
+      border-radius: calc(var(--control-radius) - 2px);
+      background: var(--accent);
+      color: var(--accent-foreground);
+      font-size: var(--text-xs);
+      font-weight: 600;
+    }
+    .file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .file-chip small {
+      color: var(--muted-foreground);
+      font-size: var(--text-xs);
+      white-space: nowrap;
     }
     .body:empty {
       display: none;
@@ -446,6 +546,19 @@ export class ChatMessageItem {
 
   protected previewLabel(count: number): string {
     return count === 1 ? "1 Bild im Thread öffnen" : `${String(count)} Bilder im Thread öffnen`;
+  }
+
+  /** Angehängte Bilder, die noch in der Ablage liegen (als Vorschau). */
+  protected readonly fileImages = computed(() => this.message().files.filter((file) => file.fileId !== null && isPreviewImage(file.mimeType)));
+  /** Alle anderen angehängten Dateien (als Chip mit Download). */
+  protected readonly fileDocs = computed(() => this.message().files.filter((file) => file.fileId === null || !isPreviewImage(file.mimeType)));
+  protected readonly size = formatSize;
+  protected readonly kind = fileKindLabel;
+
+  /** Adresse einer angehängten Datei in der Ablage; `download` erzwingt das Herunterladen. */
+  protected fileUrl(file: ChatFile, download: boolean): string {
+    const { workspaceId, projectId } = this.store.projectScope;
+    return `/api/workspaces/${workspaceId}/projects/${projectId}/files/${file.fileId ?? ""}/content${download ? "?download=1" : ""}`;
   }
 
   /** Adresse der Bildbytes (`GET …/attachments/:id`) im Projekt dieses Chats. */

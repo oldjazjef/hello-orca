@@ -54,6 +54,7 @@ function agentMessage(overrides: Partial<ChatMessage>): ChatMessage {
     question: null,
     planId: null,
     attachments: [],
+    files: [],
     createdAt: "2026-12-08T10:00:20.000Z",
     ...overrides,
   };

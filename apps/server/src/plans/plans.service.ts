@@ -96,7 +96,7 @@ export class PlansService {
    * Der Koordinator-Job zu einer Erwähnung von `@koordinator` (FR-KOOR-02). Läuft im Transaktionskontext der Nachricht. Der
    * Prompt enthält die Teams und Agents des Projekts; der Auftrag ist die Nachricht.
    */
-  async createCoordinatorJob(tx: Transaction, input: { readonly projectId: string; readonly message: ChatMessageRow; readonly createdByUserId: string }): Promise<JobRow> {
+  async createCoordinatorJob(tx: Transaction, input: { readonly projectId: string; readonly message: ChatMessageRow; readonly createdByUserId: string; readonly instruction?: string | undefined }): Promise<JobRow> {
     const agent = await coordinatorAgentOf(tx, input.projectId);
     if (agent === undefined) {
       throw new ConflictException("Das Projekt hat keinen Koordinator.");
@@ -112,7 +112,7 @@ export class PlansService {
       projectId: input.projectId,
       agent,
       team,
-      instruction: input.message.body,
+      instruction: input.instruction ?? input.message.body,
       repositoryAliases: repositories,
       createdByUserId: input.createdByUserId,
       threadRoot: input.message,

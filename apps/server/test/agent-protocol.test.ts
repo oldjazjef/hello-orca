@@ -124,6 +124,7 @@ describe("Runner-MCP: Nachrichten zwischen Host und Server", () => {
       question: null,
       planId: null,
       attachments: [],
+      files: [],
       createdAt: "2026-12-06T10:00:00.000Z",
     };
     expect(ChatMessage.parse({ ...base, question: null }).question).toBeNull();

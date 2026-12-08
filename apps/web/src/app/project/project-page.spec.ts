@@ -67,6 +67,7 @@ const rootMessage = {
   jobId: JOB_ID,
   planId: null,
   attachments: [],
+  files: [],
   question: null,
   createdAt: "2026-12-06T10:00:00.000Z",
 };

@@ -123,7 +123,14 @@ export class AgentToolsService {
    */
   async answerOpenQuestion(
     tx: Transaction,
-    input: { readonly projectId: string; readonly threadId: string; readonly answer: ChatMessageRow; readonly authorName: string | null },
+    input: {
+      readonly projectId: string;
+      readonly threadId: string;
+      readonly answer: ChatMessageRow;
+      readonly authorName: string | null;
+      /** Antworttext für den Agent; ohne Angabe der Text der Nachricht (mit Dateien ergänzt um deren Pfade). */
+      readonly answerText?: string | undefined;
+    },
   ): Promise<AnswerEffects | undefined> {
     const [row] = await tx
       .select({ question: agentQuestions, job: jobs, hostId: runners.hostId })
@@ -145,7 +152,7 @@ export class AgentToolsService {
     }
     const outcome: AgentOutcome = {
       ok: true,
-      result: { tool: "ask_human", messageId: input.answer.id, answer: input.answer.body, author: input.authorName },
+      result: { tool: "ask_human", messageId: input.answer.id, answer: input.answerText ?? input.answer.body, author: input.authorName },
     };
     await tx
       .update(agentRequests)
