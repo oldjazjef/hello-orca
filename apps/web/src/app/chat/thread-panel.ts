@@ -47,7 +47,7 @@ import { JobOutputView } from "./job-output-view";
       <div class="body">
         @if (job(); as job) {
           <dl class="facts" data-testid="job-facts">
-            @if (job.status === "queued" && job.queueReason !== null) {
+            @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null) {
               <dt>Warteschlange</dt>
               <dd data-testid="queue-reason">{{ job.queueReason }}</dd>
             }

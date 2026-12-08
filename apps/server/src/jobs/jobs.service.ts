@@ -1124,14 +1124,13 @@ export class JobsService {
     if (outcome === undefined) {
       return;
     }
-    const until = formatUtcClock(outcome.until, now);
     const label = capabilityLabel(job.capability);
     await this.agents.closeOpenQuestions(job.id, "Das Nutzungsvolumen ist aufgebraucht; der Job läuft später von vorn.");
     await this.chat.post({
       projectId: job.projectId,
       threadId: job.threadRootMessageId,
       kind: "job_status",
-      body: `Nutzungsvolumen von ${label} aufgebraucht. Job #${String(job.number)} wartet und läuft automatisch weiter, sobald es wieder verfügbar ist (ca. ${until}).`,
+      body: `Nutzungsvolumen von ${label} aufgebraucht. Job #${String(job.number)} wartet und läuft automatisch weiter, sobald es wieder verfügbar ist.`,
       jobId: job.id,
     });
     if (outcome.first) {
@@ -1139,7 +1138,7 @@ export class JobsService {
         projectId: job.projectId,
         threadId: null,
         kind: "system",
-        body: `${label} hat das Nutzungsvolumen aufgebraucht. Betroffene Jobs warten bis ca. ${until} und laufen dann automatisch weiter.`,
+        body: `${label} hat das Nutzungsvolumen aufgebraucht. Betroffene Jobs warten und laufen automatisch weiter, sobald es wieder verfügbar ist; die Uhrzeit steht an den Jobs.`,
       });
     }
     await this.announce(job.projectId, job.id);

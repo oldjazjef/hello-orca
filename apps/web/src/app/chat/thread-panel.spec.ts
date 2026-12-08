@@ -103,6 +103,8 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     show(jobWith({ status: "queued", queueReason: "Wartet auf Nutzungsvolumen (Claude) bis ca. 15:04 UTC", usageLimitUntil: new Date(Date.now() + 60_000).toISOString() }));
     expect(query("[data-testid=job-status]")?.textContent).toContain("Wartet auf Nutzungsvolumen");
     expect(query("[data-testid=usage-limit]")?.textContent).toContain("Weiter");
+    // Der Grund mit UTC-Zeit vom Server erscheint nicht doppelt neben der Ortszeit.
+    expect(query("[data-testid=queue-reason]")).toBeNull();
   });
 
   it("zeigt wartende Jobs mit dem Grund aus der Queue (FR-JOB-04)", () => {

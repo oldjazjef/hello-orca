@@ -298,7 +298,7 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       const main = await listMessages(server, owner, workspaceId, projectId);
       const notices = main.messages.filter((message) => message.kind === "system" && message.body.includes("hat das Nutzungsvolumen aufgebraucht"));
       expect(notices).toHaveLength(1);
-      expect(notices[0]?.body).toMatch(/^Claude hat das Nutzungsvolumen aufgebraucht\. Betroffene Jobs warten bis ca\. .* UTC und laufen dann automatisch weiter\.$/);
+      expect(notices[0]?.body).toBe("Claude hat das Nutzungsvolumen aufgebraucht. Betroffene Jobs warten und laufen automatisch weiter, sobald es wieder verfügbar ist; die Uhrzeit steht an den Jobs.");
 
       // Läuft das Limit ab, gibt der Zeitwächter die Jobs wieder frei: Beide laufen mit derselben Nummer erneut an.
       await server.sql`UPDATE usage_limits SET resets_at = now() - interval '1 second'`;

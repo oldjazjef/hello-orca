@@ -138,7 +138,7 @@ describe("Wartet auf Nutzungsvolumen", () => {
 
   it("hängt den Zeitpunkt an den Fortschrittstext", () => {
     expect(jobProgressText(job({ queueReason: "Wartet auf Nutzungsvolumen (Claude) bis ca. 14:04 UTC", usageLimitUntil: sameDay }), now)).toBe(
-      `${job({}).agentName} wartet auf Nutzungsvolumen · Weiter um 15:04`,
+      `Weiter um 15:04 · ${job({}).agentName} wartet auf Nutzungsvolumen`,
     );
   });
 });

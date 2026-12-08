@@ -183,7 +183,7 @@ export function jobProgressText(
       // Beim Nutzungslimit zählt die Ortszeit der Fortsetzung, nicht der Grund mit UTC-Zeit vom Server.
       const resume = usageLimitText(job, now);
       if (resume !== undefined) {
-        return `${job.agentName} wartet auf Nutzungsvolumen · ${resume}`;
+        return `${resume} · ${job.agentName} wartet auf Nutzungsvolumen`;
       }
       if (job.queueReason === null) {
         return `${job.agentName} hat die Nachricht erhalten und wartet auf einen freien Runner`;

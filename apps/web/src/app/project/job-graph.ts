@@ -32,7 +32,7 @@ export function jobNodeTone(job: Pick<Job, "status" | "changeSetStatus">): JobNo
 export function jobNodeDetail(job: Job, now: number): string {
   const resume = usageLimitText(job, now);
   if (job.status === "queued" && resume !== undefined) {
-    return `Nutzungsvolumen aufgebraucht · ${resume}`;
+    return resume;
   }
   if (job.status === "queued" && job.queueReason !== null) {
     return job.queueReason;
