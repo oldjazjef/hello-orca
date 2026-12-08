@@ -19,25 +19,37 @@ export type CodexSandbox = "read-only" | "workspace-write";
 
 /**
  * Sandbox und Freigaben je Modus:
+ * - Koordinator: wie `full` (`--dangerously-bypass-approvals-and-sandbox`), damit er im isolierten Runner Befehle
+ *   ausführen, Abhängigkeiten installieren und Screenshots machen kann. Er bleibt `read_only`: Orca committet nichts.
  * - `read_only`: Sandbox `read-only`, keine Schreibzugriffe.
- * - `edit`: Sandbox `workspace-write` (schreibt nur im Arbeitsverzeichnis und in `--add-dir`, ohne Netzwerk).
+ * - `edit`: Sandbox `workspace-write` (schreibt nur im Arbeitsverzeichnis und in `--add-dir`) mit Netzwerk, damit
+ *   Befehle in der Sandbox Abhängigkeiten laden können.
  * - `edit_and_run`: von Codex nicht unterstützt (Codex kennt keine Befehlsprefixe je Lauf); der Host lehnt den Job ab,
  *   der Server verhindert die Einstellung für Codex-Agents.
  * - `full`: `--dangerously-bypass-approvals-and-sandbox`; nur in isolierten Runnern.
  */
 export function codexPermissionArgs(job: AssignJobMessage): string[] {
   const { permissions } = job;
+  if (job.coordinator === true) {
+    return ["--dangerously-bypass-approvals-and-sandbox"];
+  }
   switch (permissions.mode) {
     case "read_only":
       return ["--sandbox", "read-only"];
     case "edit":
-      return ["--sandbox", "workspace-write", ...gitDirectoryArgs(job)];
+      return ["--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", ...gitDirectoryArgs(job)];
     case "edit_and_run":
       throw new Error("Der Modus «Dateien ändern und freigegebene Befehle ausführen» wird für Codex nicht unterstützt.");
     case "full":
       return ["--dangerously-bypass-approvals-and-sandbox"];
   }
 }
+
+/**
+ * Websuche von Codex in jedem Modus (`web_search="live"`, Werte laut Codex CLI 0.174.0: disabled, cached, indexed, live).
+ * Sie ändert nichts im Repository und entspricht WebSearch bei Claude.
+ */
+export const CODEX_WEB_SEARCH_ARGS: readonly string[] = ["-c", 'web_search="live"'];
 
 /** `--add-dir` für das `.git` jedes Repositories, damit Commits im Worktree in der Sandbox möglich sind. */
 export function gitDirectoryArgs(job: Pick<AssignJobMessage, "repositories">): string[] {
@@ -106,6 +118,7 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     workingDirectory(job),
     ...codexModelArgs(job),
     ...codexPermissionArgs(job),
+    ...CODEX_WEB_SEARCH_ARGS,
     "-c",
     `approval_policy=${tomlString("never")}`,
     ...codexMcpOverrides(socketPath),

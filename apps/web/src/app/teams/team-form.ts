@@ -35,7 +35,7 @@ const TEAM_VALIDATORS = {
 
 /** Auswahl des Berechtigungsmodus mit den Bezeichnungen aus dem Lastenheft und einer kurzen Erklärung (FR-TEAM-02). */
 export const PERMISSION_MODE_OPTIONS: readonly { readonly value: PermissionMode; readonly label: string; readonly help: string }[] = [
-  { value: "read_only", label: "Nur lesen", help: "Der Agent liest und antwortet, ändert aber keine Dateien. Es gibt keinen Commit und keinen Pull Request." },
+  { value: "read_only", label: "Nur lesen", help: "Der Agent liest, sucht im Web und antwortet, ändert aber keine Dateien. Es gibt keinen Commit und keinen Pull Request." },
   {
     value: "edit",
     label: "Dateien ändern",

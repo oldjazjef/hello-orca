@@ -1,4 +1,4 @@
-import { type AgentPermissions, type AssignJobMessage, AgentToolName, BoardToolName, FileToolName, jobBranchName, type RepositorySpec } from "@orca/protocol";
+import { type AssignJobMessage, AgentToolName, BoardToolName, FileToolName, jobBranchName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
@@ -114,27 +114,50 @@ export function mcpToolName(tool: (typeof ORCA_TOOLS)[number]): string {
 }
 
 /**
- * Werkzeuge, die Claude im Modus `read_only` überhaupt zur Verfügung stehen (`--tools`). Schreibende Werkzeuge (Edit,
- * Write, MultiEdit, NotebookEdit) und Bash fehlen dann ganz; die CLI kann sie also nicht aufrufen, auch wenn das Modell es
- * versuchte. Die Orca-Werkzeuge kommen über `--allowedTools` dazu.
+ * Werkzeuge von Claude Code, die nichts im Repository ändern und in jedem Modus ohne Rückfrage laufen: Websuche, Webseiten
+ * abrufen, Unteragents (`Agent`) und die Aufgabenliste. Damit kann jeder Agent wie Claude Code selbst
+ * recherchieren und Arbeit aufteilen; Unteragents haben höchstens die Werkzeuge ihres Jobs.
  */
-export const CLAUDE_READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep"];
+export const CLAUDE_HELPER_TOOLS: readonly string[] = ["WebSearch", "WebFetch", "Agent", "TodoWrite"];
+
+/**
+ * Werkzeuge, die Claude im Modus `read_only` überhaupt zur Verfügung stehen (`--tools`): Lesen und die Hilfswerkzeuge.
+ * Schreibende Werkzeuge (Edit, Write, MultiEdit, NotebookEdit) und Bash fehlen dann ganz; die CLI kann sie also nicht
+ * aufrufen, auch wenn das Modell es versuchte. Die Orca-Werkzeuge kommen über `--allowedTools` dazu.
+ */
+export const CLAUDE_READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", ...CLAUDE_HELPER_TOOLS];
+
+/**
+ * Befehle, die der Koordinator trotz voller Werkzeuge nicht ausführen darf: Er veröffentlicht nichts selbst. Codeänderungen
+ * gehen als Plan an die Teams, gemergt wird nur über `merge_change_set`, wo Orca Rechte und Checks prüft.
+ */
+export const COORDINATOR_DENIED_COMMANDS: readonly string[] = ["git push", "gh pr create", "gh pr merge"];
 
 /** Regel für `--allowedTools`, die einen freigegebenen Befehlsprefix erlaubt, z. B. `Bash(pnpm test:*)`. */
 export function bashRuleFor(prefix: string): string {
   return `Bash(${prefix}:*)`;
 }
 
+/** Was Claude über die Berechtigungen eines Jobs wissen muss: der Modus des Agents und ob es ein Koordinator-Lauf ist. */
+export type PermissionContext = Pick<AssignJobMessage, "permissions" | "coordinator">;
+
 /**
  * Flags, mit denen Claude den Berechtigungsmodus des Agents durchsetzt (FR-TEAM-02). Keine Shell, jedes Element ist ein
  * Argument:
- * - `read_only`: nur die Lesewerkzeuge (`--tools`) und `dontAsk`, also nichts außerhalb der Freigabeliste.
+ * - Koordinator: `--dangerously-skip-permissions` wie `full`, also Shell, Dateien, Web und Unteragents im isolierten
+ *   Runner, damit er kleine Aufgaben (ausprobieren, Screenshots, Abhängigkeiten installieren) selbst erledigt. Er
+ *   bleibt `read_only`: Orca committet und pusht nach seinem Lauf nichts, und Veröffentlichen ist ihm verboten
+ *   (`--disallowedTools`, siehe `claudeDisallowedTools`).
+ * - `read_only`: nur Lese- und Hilfswerkzeuge (`--tools`) und `dontAsk`, also nichts außerhalb der Freigabeliste.
  * - `edit`: `acceptEdits`; Bash ist ohne Freigabe im Headless-Modus abgelehnt.
  * - `edit_and_run`: wie `edit`, zusätzlich je freigegebenem Prefix eine `Bash(<prefix>:*)`-Regel.
  * - `full`: `--dangerously-skip-permissions`; der Runner ist ein isolierter Container (siehe README des Hosts).
  */
-export function claudePermissionArgs(permissions: AgentPermissions): string[] {
-  switch (permissions.mode) {
+export function claudePermissionArgs(job: PermissionContext): string[] {
+  if (job.coordinator === true) {
+    return ["--dangerously-skip-permissions"];
+  }
+  switch (job.permissions.mode) {
     case "read_only":
       return ["--tools", CLAUDE_READ_ONLY_TOOLS.join(","), "--permission-mode", "dontAsk"];
     case "edit":
@@ -147,12 +170,19 @@ export function claudePermissionArgs(permissions: AgentPermissions): string[] {
 
 /**
  * Werkzeuge, die Claude ohne Rückfrage nutzen darf: die Orca-Werkzeuge, alle Werkzeuge des Browsers (eine Regel ohne
- * Werkzeugnamen gilt für den ganzen MCP-Server) und, im Modus `edit_and_run`, die Befehle. Der Browser ist in jedem Modus
- * erlaubt, auch in `read_only`: Er ändert keine Dateien im Repository und läuft isoliert im Runner-Container.
+ * Werkzeugnamen gilt für den ganzen MCP-Server), die Hilfswerkzeuge (Web, Unteragents, Aufgabenliste) und, im Modus
+ * `edit_and_run`, die Befehle. Browser und Hilfswerkzeuge sind in jedem Modus erlaubt, auch in `read_only`: Sie ändern
+ * keine Dateien im Repository und laufen isoliert im Runner-Container.
  */
-export function claudeAllowedTools(permissions: AgentPermissions): string[] {
-  const commands = permissions.mode === "edit_and_run" ? permissions.allowedCommands.map(bashRuleFor) : [];
-  return [...ORCA_TOOLS.map(mcpToolName), `mcp__${BROWSER_MCP_SERVER}`, ...commands];
+export function claudeAllowedTools(job: PermissionContext): string[] {
+  const { permissions } = job;
+  const commands = permissions.mode === "edit_and_run" && job.coordinator !== true ? permissions.allowedCommands.map(bashRuleFor) : [];
+  return [...ORCA_TOOLS.map(mcpToolName), `mcp__${BROWSER_MCP_SERVER}`, ...CLAUDE_HELPER_TOOLS, ...commands];
+}
+
+/** Verbotene Befehle (`--disallowedTools`); Verbote gelten auch mit `--dangerously-skip-permissions`. Nur beim Koordinator. */
+export function claudeDisallowedTools(job: PermissionContext): string[] {
+  return job.coordinator === true ? COORDINATOR_DENIED_COMMANDS.map(bashRuleFor) : [];
 }
 
 /**
@@ -221,7 +251,19 @@ export function orcaNote(job: AssignJobMessage): string {
   lines.push(`- Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts, unabhängig vom Repository (z. B. Entwürfe, Bilder, Notizen, Zwischenergebnisse für andere Teams). ${mcpToolName("write_file")} legt eine Datei aus dem Container unter einem Pfad ab (ersetzt eine bestehende), ${mcpToolName("list_files")} zeigt den Inhalt, ${mcpToolName("read_file")} holt eine Datei in den Container. Lege dort nur ab, was andere sehen sollen; Code gehört ins Repository.`);
   lines.push(`- Board des Projekts: eine gemeinsame Zeichenfläche (Kreativboard) der Menschen und Agents mit Zeichnungen, Formen, Texten, Notizen, Bildern und Kommentaren. ${mcpToolName("board_read")} liefert alle Elemente als JSON (Weltkoordinaten in Pixeln, y nach unten) und wer sie zuletzt geändert hat, ${mcpToolName("board_view")} zeigt das Board oder einen Ausschnitt als Bild, ${mcpToolName("board_edit")} legt Elemente an, verschiebt, ändert, löscht und beantwortet Kommentare. Bilder legst du mit ${mcpToolName("write_file")} in der Ablage ab und platzierst sie mit der Operation add_image. Nutze das Board, wenn Menschen dich darauf hinweisen oder du Ideen, Skizzen oder Entwürfe sichtbar machen willst.`);
   lines.push(`- Eingebauter Browser: Die Werkzeuge mcp__${BROWSER_MCP_SERVER}__* steuern einen Chromium ohne Bildschirm in deinem Container (Seiten öffnen, klicken, Formulare ausfüllen, Screenshots). Ein Server, den du im Container startest, ist unter http://localhost:<port> erreichbar. Screenshots und Snapshots legt er in ${browserOutputDir(job.jobNumber)} ab, aber nur, wenn du beim Screenshot keinen Dateinamen angibst oder einen absoluten Pfad in diesem Ordner: Ein relativer Dateiname landet im Repository und damit im Commit. Einen Screenshot zeigst du im Thread mit ${mcpToolName("post_image")} und seinem Pfad.`);
-  if (job.permissions.mode === "read_only") {
+  lines.push(
+    job.capability === "codex"
+      ? "- Du hast Websuche: Schau im Web nach, wenn du aktuelle Informationen oder Dokumentation brauchst."
+      : `- Weitere Werkzeuge wie in Claude Code: Websuche und Webseiten abrufen (WebSearch, WebFetch), Unteragents für Teilaufgaben (Agent) und eine Aufgabenliste (TodoWrite).${job.permissions.mode === "full" || job.coordinator === true ? " Dazu die Shell (Bash): Abhängigkeiten installieren, Server starten, Tests und Skripte ausführen." : ""}`,
+  );
+  if (job.coordinator === true) {
+    lines.push(
+      "- Du bist der Koordinator und hast im Runner alle Werkzeuge: Shell, Dateien, Web, Browser und Unteragents. Erledige kleine Aufgaben ohne Codeänderung selbst, statt zu sagen, dass du es nicht kannst: etwas ausprobieren, Abhängigkeiten installieren (`npm install`, `pnpm install`), einen Dev-Server starten, Screenshots mit dem Browser machen, in die Ablage legen oder aufs Board setzen, im Web nachsehen.",
+    );
+    lines.push(
+      "- Was du im Arbeitsverzeichnis änderst, übernimmt Orca nicht: Es gibt keinen Commit und keinen Pull Request. Codeänderungen am Repository schlägst du als Plan vor. Push nicht und öffne oder merge keinen Pull Request selbst.",
+    );
+  } else if (job.permissions.mode === "read_only") {
     lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
   } else {
     lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
@@ -249,6 +291,11 @@ export function claudeModelArgs(job: Pick<AssignJobMessage, "model">): string[] 
   return job.model === undefined ? [] : ["--model", job.model];
 }
 
+function disallowedToolsArgs(job: PermissionContext): string[] {
+  const denied = claudeDisallowedTools(job);
+  return denied.length === 0 ? [] : ["--disallowedTools", ...denied];
+}
+
 export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string[] {
   return [
     "claude",
@@ -259,13 +306,14 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string
     "--max-turns",
     String(job.limits.maxTurns),
     ...claudeModelArgs(job),
-    ...claudePermissionArgs(job.permissions),
+    ...claudePermissionArgs(job),
     "--mcp-config",
     mcpConfigPath,
     browserMcpConfigText(job.jobNumber),
     "--strict-mcp-config",
+    ...disallowedToolsArgs(job),
     "--allowedTools",
-    ...claudeAllowedTools(job.permissions),
+    ...claudeAllowedTools(job),
     "--",
     buildPrompt(job),
   ];

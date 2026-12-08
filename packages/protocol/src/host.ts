@@ -40,10 +40,14 @@ import { AgentPermissions } from "./permissions.js";
  * Version 9 (Anmeldungen der CLIs): Host → Server `agentLogins` (Anmeldestatus je Anbieter) und `loginFlow` (Stand eines
  * Anmeldeablaufs); Server → Host `startLogin`, `loginCode`, `cancelLogin` und `recheckLogins`. `jobResult` trägt
  * optional `loginRequired`: Die CLI wurde abgewiesen, der Job wartet auf eine neue Anmeldung statt fehlzuschlagen.
+ *
+ * Version 10 (Werkzeuge des Koordinators): `assignJob` trägt optional `coordinator`; der Host gibt einem Koordinator-Lauf
+ * Shell, Web, Unteragents und Dateiwerkzeuge im Runner, ohne seine Änderungen zu committen. Ein älterer Host würde das
+ * Feld still übergehen und den Koordinator wie bisher nur lesen lassen; deshalb werden ältere Hosts abgewiesen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 9;
+export const HOST_PROTOCOL_VERSION = 10;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -399,6 +403,11 @@ export const AssignJobMessage = z.object({
   model: AgentModel.optional(),
   /** Zeile, die jeder Commit des Jobs als Trailer trägt, z. B. `Orca-Job: #142` (FR-AUD-02). */
   commitTrailer: z.string().min(1).max(200),
+  /**
+   * Koordinator-Lauf (FR-KOOR-02): Er bekommt im Runner alle Werkzeuge (Shell, Web, Unteragents, Dateien), committet und
+   * pusht aber nie; Codeänderungen gehen als Plan an die Teams. Fehlt das Feld, ist es ein gewöhnlicher Job.
+   */
+  coordinator: z.boolean().optional(),
 });
 export type AssignJobMessage = z.infer<typeof AssignJobMessage>;
 

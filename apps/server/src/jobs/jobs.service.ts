@@ -1025,6 +1025,7 @@ export class JobsService {
       permissions: { mode: row.job.permissionMode, allowedCommands: row.job.allowedCommands },
       ...(row.job.model === null ? {} : { model: row.job.model }),
       commitTrailer: jobCommitTrailer(row.job.number),
+      ...(row.job.coordinator ? { coordinator: true } : {}),
     };
   }
 
