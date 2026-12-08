@@ -2,6 +2,7 @@ import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import {
   type BoardOp,
+  type DeleteProjectRequestInput,
   BoardChangesResponse,
   BoardOpsResponse,
   BoardResponse,
@@ -184,6 +185,13 @@ export class ApiClient {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}`)
       .pipe(map((body) => ProjectDetail.parse(body)));
+  }
+
+  /** Löscht das Projekt endgültig (nur Owner und Admins); `confirmName` muss dem Projektnamen entsprechen. */
+  deleteProject(workspaceId: string, projectId: string, request: DeleteProjectRequestInput): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}`, { body: request })
+      .pipe(map((body) => OkResponse.parse(body)));
   }
 
   addRepository(workspaceId: string, projectId: string, request: AddRepositoryRequestInput): Observable<Repository> {
