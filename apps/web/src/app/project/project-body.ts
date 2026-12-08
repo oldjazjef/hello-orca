@@ -51,6 +51,7 @@ import { ProjectSettings } from "./project-settings";
           <orca-project-settings
             [workspaceId]="workspaceId()"
             [projectId]="project().id"
+            [projectName]="project().name"
             [repositories]="project().repositories"
             [section]="location().section"
             [canAdmin]="canAdmin()"

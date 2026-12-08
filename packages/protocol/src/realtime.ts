@@ -45,8 +45,12 @@ export type JobOutputEvent = z.infer<typeof JobOutputEvent>;
 export const BoardChangedEvent = z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) });
 export type BoardChangedEvent = z.infer<typeof BoardChangedEvent>;
 
+/** Das Projekt wurde gelöscht. Offene Ansichten verlassen es; weitere Ereignisse kommen nicht mehr. */
+export const ProjectDeletedEvent = z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() });
+export type ProjectDeletedEvent = z.infer<typeof ProjectDeletedEvent>;
+
 /** Ereignisse eines Projekts, die der Server an abonnierte Browser sendet. */
-export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent]);
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, ProjectDeletedEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
 export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
@@ -71,6 +75,7 @@ export const ProjectServerMessage = z.discriminatedUnion("type", [
   RunnerUpdatedEvent,
   JobOutputEvent,
   BoardChangedEvent,
+  ProjectDeletedEvent,
   SubscribedMessage,
   StreamErrorMessage,
 ]);
@@ -95,6 +100,8 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runnerId: z.uuid() }),
   z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) }),
   z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) }),
+  /** Das Projekt ist gelöscht; die Daten gibt es nicht mehr, darum trägt das Ereignis nur die ID. */
+  z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `assignJob` für den Job senden. */
   z.object({ type: z.literal("hostAssignJob"), hostId: z.uuid(), jobId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `cancelJob` für den Job senden. */
@@ -103,6 +110,8 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hostMergeChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `refreshChangeSet` für das Change Set senden (FR-CHAT-06). */
   z.object({ type: z.literal("hostRefreshChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: `stopRunner` senden (z. B. beim Löschen des Projekts, die Zeile ist dann schon weg). */
+  z.object({ type: z.literal("hostStopRunner"), hostId: z.uuid(), runnerId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: das gespeicherte `agentResponse` zu dieser Anfrage senden. */
   z.object({ type: z.literal("hostAgentResponse"), hostId: z.uuid(), jobId: z.uuid(), requestId: z.uuid() }),
 ]);

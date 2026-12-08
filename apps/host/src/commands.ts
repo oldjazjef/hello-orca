@@ -159,6 +159,9 @@ export async function runCommand(context: CommandContext, options: { readonly se
     user: typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined,
     securityOpts: instance.runnerSecurityOpts,
     logger,
+    onRemoved: (runnerId) => {
+      agents.removeRunner(runnerId);
+    },
     onReport: (report) => {
       clientRef.current?.send({ type: "runnerStatus", ...report });
       writeState();

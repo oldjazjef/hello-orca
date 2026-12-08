@@ -282,6 +282,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
         "Runner",
         "Merge",
         "Koordinator",
+        "Projekt löschen",
       ]);
       expect(element("orca-project-teams")).not.toBeNull();
       expect(element("orca-runner-section")).toBeNull();

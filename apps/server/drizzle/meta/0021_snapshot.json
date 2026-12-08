@@ -1,5 +1,5 @@
 {
-  "id": "4d566891-ed66-44eb-85ff-50c5040d10a3",
+  "id": "e1fe4f9d-79c7-4838-84e9-63f40aab3ee7",
   "prevId": "198040cd-4773-443e-90ad-3118abb737b9",
   "version": "7",
   "dialect": "postgresql",
@@ -1782,12 +1782,6 @@
         "queue_reason": {
           "name": "queue_reason",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "usage_limit_until": {
-          "name": "usage_limit_until",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -3885,66 +3879,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.usage_limits": {
-      "name": "usage_limits",
-      "schema": "",
-      "columns": {
-        "host_id": {
-          "name": "host_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "capability": {
-          "name": "capability",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resets_at": {
-          "name": "resets_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "usage_limits_host_id_hosts_id_fk": {
-          "name": "usage_limits_host_id_hosts_id_fk",
-          "tableFrom": "usage_limits",
-          "tableTo": "hosts",
-          "columnsFrom": [
-            "host_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "usage_limits_host_id_capability_pk": {
-          "name": "usage_limits_host_id_capability_pk",
-          "columns": [
-            "host_id",
-            "capability"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.users": {
       "name": "users",
       "schema": "",
@@ -4205,7 +4139,8 @@
         "plan.approved",
         "plan.rejected",
         "plan.edited",
-        "coordinator.settings_changed"
+        "coordinator.settings_changed",
+        "project.deleted"
       ]
     },
     "public.change_set_status": {
