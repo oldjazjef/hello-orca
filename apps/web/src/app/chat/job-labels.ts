@@ -1,5 +1,5 @@
 import type { PillVariant } from "../ui/pill";
-import { type ChatMessage, type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
+import { type ChangeSetStatus, type ChatMessage, type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
 
 export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   queued: "In der Warteschlange",
@@ -11,9 +11,42 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   cancelled: "Abgebrochen",
 };
 
-/** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft`. */
-export function jobChipText(job: Pick<Job, "number" | "status">): string {
-  return `#${String(job.number)} · ${JOB_STATUS_LABELS[job.status]}`;
+/** Was die Statusanzeige eines Jobs zeigt: Text und Farbe. */
+export interface JobStatusDisplay {
+  readonly label: string;
+  readonly variant: PillVariant;
+}
+
+/**
+ * Statusanzeige eines Jobs für Menschen. Ein erfolgreicher Lauf ist erst erledigt, wenn seine Änderungen ankommen: Hat
+ * sein Change Set einen Konflikt oder scheiterte der Merge, zeigt die Anzeige das statt «Erfolgreich».
+ */
+export function jobStatusDisplay(job: { readonly status: JobStatus; readonly changeSetStatus: ChangeSetStatus | null }): JobStatusDisplay {
+  if (job.status === "succeeded" && job.changeSetStatus !== null) {
+    switch (job.changeSetStatus) {
+      case "conflict":
+        return { label: "Konflikt", variant: "danger" };
+      case "failed":
+        return { label: "Merge fehlgeschlagen", variant: "danger" };
+      case "closed":
+        return { label: "PR geschlossen", variant: "neutral" };
+      case "partially_merged":
+        return { label: "Teilweise gemergt", variant: "warning" };
+      case "approved":
+      case "merging":
+        return { label: "Wird gemergt", variant: "warning" };
+      case "merged":
+        return { label: "Gemergt", variant: "success" };
+      case "open":
+        break;
+    }
+  }
+  return { label: JOB_STATUS_LABELS[job.status], variant: jobStatusVariant(job.status) };
+}
+
+/** Kurzform für die Chip-Anzeige im Chat, z. B. `#142 · Läuft` oder `#142 · Konflikt`. */
+export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus">): string {
+  return `#${String(job.number)} · ${jobStatusDisplay(job).label}`;
 }
 
 /** Umverteilen (FR-KOOR-04) ist nur für wartende Jobs möglich; Koordinator-Läufe nicht. */
