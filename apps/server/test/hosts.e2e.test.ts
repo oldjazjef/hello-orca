@@ -157,7 +157,8 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await TestHostSocket.connect(server.baseUrl);
       sockets.push(socket);
-      socket.send({ type: "hello", protocolVersion: 999, irgendwas: "anderes Format" });
+      const foreign: Record<string, unknown> = { type: "hello", protocolVersion: 999, irgendwas: "anderes Format" };
+      socket.send(foreign);
       const reject = await socket.waitFor("reject");
       expect(reject.code).toBe("incompatible_version");
       expect(reject.reason).toContain("Version 999");

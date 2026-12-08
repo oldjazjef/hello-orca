@@ -7,7 +7,7 @@ import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { hosts, type JobRow, jobDependencies, jobs, projects, runners, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
-import { hostHasCapability, policyAllows, reasonFor, type SchedulingRunner } from "./scheduling.js";
+import { hostHasCapability, loginBlock, loginExpired, policyAllows, reasonFor, type SchedulingRunner } from "./scheduling.js";
 
 /** Obergrenze für Jobs, die ein Durchlauf anfasst; Rest folgt beim nächsten Auslöser. */
 const PASS_LIMIT = 50;
@@ -99,6 +99,7 @@ export class JobScheduler {
         hostName: hosts.name,
         hostStatus: hosts.status,
         hostCapabilities: hosts.capabilities,
+        hostLogins: hosts.agentLogins,
         ownerName: users.displayName,
       })
       .from(runners)
@@ -124,6 +125,7 @@ export class JobScheduler {
         ownerName: candidate.ownerName,
         policy: candidate.runner.policy,
         capabilities: candidate.hostCapabilities,
+        logins: candidate.hostLogins,
       }));
     // Arbeitsjobs und Koordinator-Läufe zählen getrennt (s. COORDINATOR_SLOTS_PER_RUNNER).
     const load = new Map<string, number>();
@@ -152,21 +154,24 @@ export class JobScheduler {
         continue;
       }
       const capable = available.filter((runner) => hostHasCapability(runner, job.capability));
-      const allowed = capable.filter((runner) => policyAllows(runner, job.createdByUserId));
+      // Ein Runner, dessen Host für diese Capability abgemeldet ist, bekommt den Job nicht (er würde gleich wieder scheitern).
+      const signedIn = capable.filter((runner) => !loginExpired(runner, job.capability));
+      const allowed = signedIn.filter((runner) => policyAllows(runner, job.createdByUserId));
       const slots = job.coordinator ? coordinatorLoad : load;
       const limit = job.coordinator ? COORDINATOR_SLOTS_PER_RUNNER : capacity;
       const target = allowed.find((runner) => (slots.get(runner.id) ?? 0) < limit);
       if (target === undefined) {
-        const reason = reasonFor(job.capability, capable, allowed);
+        const blocked = loginBlock(job.capability, capable, signedIn, job.createdByUserId);
+        const reason = blocked?.reason ?? reasonFor(job.capability, capable, allowed);
         if (job.queueReason !== reason) {
-          await tx.update(jobs).set({ queueReason: reason }).where(eq(jobs.id, job.id));
+          await tx.update(jobs).set({ queueReason: reason, waitingForLogin: blocked?.waiting ?? null }).where(eq(jobs.id, job.id));
           notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
         }
         continue;
       }
       const updated = await tx
         .update(jobs)
-        .set({ status: "assigned", runnerId: target.id, queueReason: null, assignedAt: new Date() })
+        .set({ status: "assigned", runnerId: target.id, queueReason: null, waitingForLogin: null, assignedAt: new Date() })
         .where(and(eq(jobs.id, job.id), eq(jobs.status, "queued")))
         .returning({ id: jobs.id });
       if (updated.length === 0) {

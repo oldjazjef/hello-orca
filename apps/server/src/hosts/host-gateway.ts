@@ -30,6 +30,7 @@ import { CoordinatorToolsService } from "../plans/coordinator-tools.service.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { UpgradeRouter } from "../realtime/upgrade-router.js";
 import { HostConnections } from "./host-connections.js";
+import { HostLoginsService } from "./host-logins.service.js";
 import { RunnersService } from "./runners.service.js";
 
 const ACTIVE_STATES = ["starting", "running"] as const;
@@ -69,6 +70,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     private readonly agents: AgentToolsService,
     private readonly coordinatorTools: CoordinatorToolsService,
     private readonly changeSets: ChangeSetsService,
+    private readonly logins: HostLoginsService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -179,6 +181,25 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         }
         return;
       }
+      case "hostStartLogin": {
+        if (!this.connections.has(event.hostId)) {
+          return;
+        }
+        const message = await this.logins.startMessage(event.hostId, event.flowId);
+        if (message !== undefined) {
+          this.connections.send(event.hostId, message);
+        }
+        return;
+      }
+      case "hostLoginCode":
+        this.connections.send(event.hostId, { type: "loginCode", flowId: event.flowId, code: event.code });
+        return;
+      case "hostCancelLogin":
+        this.connections.send(event.hostId, { type: "cancelLogin", flowId: event.flowId });
+        return;
+      case "hostRecheckLogins":
+        this.connections.send(event.hostId, { type: "recheckLogins" });
+        return;
       default:
         return;
     }
@@ -254,6 +275,12 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         return;
       case "mergeResult":
         await this.changeSets.applyMergeResult(state.hostId, message);
+        return;
+      case "agentLogins":
+        await this.logins.applyLogins(state.hostId, message);
+        return;
+      case "loginFlow":
+        await this.logins.applyFlow(state.hostId, message);
         return;
       case "agentRequest": {
         // Antwort sofort, außer bei einer offenen Frage: die kommt, sobald ein Mensch geantwortet hat (`hostAgentResponse`).

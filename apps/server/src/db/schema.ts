@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type HostCapability, type HostResources, HostStatus, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -244,6 +244,8 @@ export const hosts = pgTable(
     version: text("version"),
     maxRunners: integer("max_runners").notNull().default(2),
     lastSeenAt: timestamptz("last_seen_at"),
+    /** Anmeldestatus der CLIs, wie der Host ihn meldet (nie Zugangsdaten); `null`, solange der Host keinen gemeldet hat. */
+    agentLogins: jsonb("agent_logins").$type<AgentLoginStatus[]>(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     revokedAt: timestamptz("revoked_at"),
   },
@@ -256,6 +258,38 @@ export const hosts = pgTable(
 );
 
 export type Host = typeof hosts.$inferSelect;
+
+export const loginProviderEnum = pgEnum("login_provider", LoginProvider.enum);
+export const loginFlowStateEnum = pgEnum("login_flow_state", LoginFlowState.enum);
+
+/**
+ * Anmeldeabläufe der CLIs, die der Besitzer eines Hosts aus dem Web-UI startet. Hier stehen nur Link und Gerätecode des
+ * Anbieters (beides kurzlebig und ohne Zugang); Zugangsdaten und der Bestätigungscode von Claude kommen nie hierher.
+ * Beendete Abläufe werden nach einer Stunde gelöscht.
+ */
+export const hostLoginFlows = pgTable(
+  "host_login_flows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hostId: uuid("host_id")
+      .notNull()
+      .references(() => hosts.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: loginProviderEnum("provider").notNull(),
+    state: loginFlowStateEnum("state").notNull().default("starting"),
+    url: text("url"),
+    userCode: text("user_code"),
+    needsCode: boolean("needs_code").notNull().default(false),
+    error: text("error"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("host_login_flows_host_id_idx").on(table.hostId)],
+);
+
+export type HostLoginFlow = typeof hostLoginFlows.$inferSelect;
 
 /** Einmalige Tokens, mit denen `orca-host join` einen Host anlegt (FR-HOST-01/02). */
 export const hostRegistrationTokens = pgTable(
@@ -508,6 +542,8 @@ export const jobs = pgTable(
     status: jobStatusEnum("status").notNull().default("queued"),
     runnerId: uuid("runner_id").references(() => runners.id, { onDelete: "set null" }),
     queueReason: text("queue_reason"),
+    /** Der Job wartet, weil die CLI auf diesem Host abgemeldet ist; gesetzt beim Zurückstellen, gelöscht bei der nächsten Zuweisung. */
+    waitingForLogin: jsonb("waiting_for_login").$type<{ hostId: string; hostName: string; provider: LoginProvider }>(),
     /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor dem ersten Ausgabeblock. */
     activity: text("activity"),
     error: text("error"),
