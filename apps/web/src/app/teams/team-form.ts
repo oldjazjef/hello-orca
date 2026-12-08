@@ -21,6 +21,7 @@ const AGENT_VALIDATORS = {
   handle: zodValidator(Handle),
   capability: zodValidator(CapabilityName),
   rolePrompt: zodValidator(AgentInput.shape.rolePrompt),
+  model: zodValidator(AgentInput.shape.model),
 };
 
 const TEAM_VALIDATORS = {
@@ -66,6 +67,8 @@ export interface AgentFormSource {
   readonly capability: string;
   readonly repositoryAliases: readonly string[];
   readonly permissions: AgentPermissions;
+  /** Modell der CLI; `null` = Standard der CLI. */
+  readonly model: string | null;
 }
 
 /** Ein Team, wie es Vorlagen und Projekt-Teams liefern. */
@@ -89,6 +92,7 @@ export interface AgentFormRaw {
   readonly repositoryAliases: string;
   readonly permissionMode: string;
   readonly allowedCommands: string;
+  readonly model: string;
 }
 
 export interface TeamFormRaw {
@@ -110,6 +114,7 @@ export type AgentGroup = FormGroup<{
   repositoryAliases: FormControl<string>;
   permissionMode: FormControl<PermissionMode>;
   allowedCommands: FormControl<string>;
+  model: FormControl<string>;
 }>;
 
 export type TeamGroup = FormGroup<{
@@ -132,6 +137,7 @@ export const EMPTY_AGENT: AgentFormSource = {
   capability: "claude",
   repositoryAliases: [],
   permissions: DEFAULT_AGENT_PERMISSIONS,
+  model: null,
 };
 
 /** Befehle aus dem Textfeld: eine Zeile je Befehl; leere Zeilen fallen weg. */
@@ -171,6 +177,7 @@ export function teamSourceOf(team: Pick<TeamTemplate, "name" | "handle" | "task"
       capability: agent.capability,
       repositoryAliases: agent.repositoryAliases,
       permissions: agent.permissions,
+      model: agent.model,
     })),
   };
 }
@@ -185,6 +192,7 @@ export function newAgentGroup(agent: AgentFormSource = EMPTY_AGENT): AgentGroup 
     repositoryAliases: new FormControl(agent.repositoryAliases.join(", "), { nonNullable: true }),
     permissionMode: new FormControl<PermissionMode>(agent.permissions.mode, { nonNullable: true }),
     allowedCommands: new FormControl(agent.permissions.allowedCommands.join("\n"), { nonNullable: true }),
+    model: new FormControl(agent.model ?? "", { nonNullable: true, validators: [AGENT_VALIDATORS.model] }),
   });
 }
 
@@ -222,6 +230,7 @@ export function buildTeamInput(raw: TeamFormRaw): TeamBuildResult {
       capability: agent.capability,
       repositoryAliases: parseAliasList(agent.repositoryAliases),
       permissions: { mode: agent.permissionMode, allowedCommands: parseCommandLines(agent.allowedCommands) },
+      model: agent.model,
     })),
   };
   const result = TeamInputSchema.safeParse(candidate);

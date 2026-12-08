@@ -1,5 +1,5 @@
 {
-  "id": "c388d9ff-c7d3-44f0-b6d2-24390c8a41a1",
+  "id": "198040cd-4773-443e-90ad-3118abb737b9",
   "prevId": "960ea10a-a655-4024-9375-b1c2c250346c",
   "version": "7",
   "dialect": "postgresql",
@@ -1720,6 +1720,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "team_prompt": {
           "name": "team_prompt",
           "type": "text",
@@ -1776,12 +1782,6 @@
         "queue_reason": {
           "name": "queue_reason",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "usage_limit_until": {
-          "name": "usage_limit_until",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -2748,6 +2748,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -3674,6 +3680,12 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -3865,66 +3877,6 @@
           "value": "\"team_templates\".\"handle\" ~ '^[a-z0-9][a-z0-9-]{0,31}$'"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.usage_limits": {
-      "name": "usage_limits",
-      "schema": "",
-      "columns": {
-        "host_id": {
-          "name": "host_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "capability": {
-          "name": "capability",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resets_at": {
-          "name": "resets_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "usage_limits_host_id_hosts_id_fk": {
-          "name": "usage_limits_host_id_hosts_id_fk",
-          "tableFrom": "usage_limits",
-          "tableTo": "hosts",
-          "columnsFrom": [
-            "host_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "usage_limits_host_id_capability_pk": {
-          "name": "usage_limits_host_id_capability_pk",
-          "columns": [
-            "host_id",
-            "capability"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.users": {

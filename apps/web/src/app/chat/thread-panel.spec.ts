@@ -31,6 +31,7 @@ function jobWith(overrides: Partial<Job>): Job {
     agentName: "Coder",
     teamId: TEAM_ID,
     teamName: "Entwicklung",
+    model: null,
     instruction: "hallo",
     repositoryAliases: ["game-client"],
     createdById: ME,

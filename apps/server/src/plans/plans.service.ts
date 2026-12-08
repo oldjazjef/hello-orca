@@ -312,7 +312,7 @@ export class PlansService {
     if (agent === undefined) {
       throw new ConflictException("Das Projekt hat keinen Koordinator.");
     }
-    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: agent.rolePrompt, handle: agent.handle };
+    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: agent.rolePrompt, handle: agent.handle, capability: agent.capability, model: agent.model };
   }
 
   /** Speichert die Einstellungen (nur Owner und Admins, im Controller geprüft). */
@@ -324,7 +324,7 @@ export class PlansService {
       if (agent === undefined) {
         throw new ConflictException("Das Projekt hat keinen Koordinator.");
       }
-      await tx.update(projectAgents).set({ rolePrompt: request.prompt }).where(eq(projectAgents.id, agent.id));
+      await tx.update(projectAgents).set({ rolePrompt: request.prompt, model: request.model }).where(eq(projectAgents.id, agent.id));
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
         actorUserId: membership.userId,

@@ -13,6 +13,7 @@ export function toAgent(row: AgentRow): Agent {
     capability: row.capability,
     repositoryAliases: row.repositoryAliases,
     permissions: { mode: row.permissionMode, allowedCommands: row.allowedCommands },
+    model: row.model,
   };
 }
 

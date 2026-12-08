@@ -32,6 +32,7 @@ const job: Job = {
   agentName: "Coder",
   teamId: null,
   teamName: "Entwicklung",
+  model: null,
   instruction: "@coder Baue den Startbildschirm",
   repositoryAliases: ["game-client"],
   createdById: null,

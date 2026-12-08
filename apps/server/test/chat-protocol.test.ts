@@ -121,6 +121,7 @@ describe("Job und Branch", () => {
       agentName: "Reviewer",
       teamId: null,
       teamName: "Code",
+      model: null,
       instruction: "Bitte prüfen",
       repositoryAliases: [],
       createdById: id,
@@ -157,7 +158,7 @@ describe("Host-Drahtprotokoll für Jobs", () => {
   const runnerId = "11111111-2222-4333-8444-555555555555";
 
   it("ist in Version 7", () => {
-    expect(HOST_PROTOCOL_VERSION).toBe(7);
+    expect(HOST_PROTOCOL_VERSION).toBe(8);
   });
 
   it("akzeptiert assignJob und cancelJob vom Server", () => {

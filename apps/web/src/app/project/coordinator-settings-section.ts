@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { type CoordinatorSettings, type UpdateCoordinatorSettingsRequest, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
+import { type CoordinatorSettings, modelSuggestionsFor, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
+import type { z } from "zod";
 import { FormField } from "../ui/form-field";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
@@ -35,6 +36,18 @@ import { apiErrorMessage } from "../api/error-message";
             <orca-form-field label="Parallele Jobs" inputId="coordinator-max-parallel" hint="So viele Jobs laufen in diesem Projekt gleichzeitig pro Runner.">
               <input id="coordinator-max-parallel" type="number" min="1" max="8" step="1" formControlName="maxParallelJobs" data-testid="max-parallel-input" />
             </orca-form-field>
+            <orca-form-field
+              label="Modell (optional)"
+              inputId="coordinator-model"
+              hint="Leer lassen für den Standard der CLI. Jeder Modellname der CLI geht, z. B. opus oder claude-opus-5-5."
+            >
+              <input id="coordinator-model" formControlName="model" autocomplete="off" placeholder="Standard der CLI" list="coordinator-models" data-testid="coordinator-model-input" />
+              <datalist id="coordinator-models">
+                @for (model of suggestions(current.capability); track model) {
+                  <option [value]="model"></option>
+                }
+              </datalist>
+            </orca-form-field>
             <orca-form-field label="Prompt des Koordinators" inputId="coordinator-prompt" hint="Die Teams und Agents des Projekts werden automatisch ergänzt.">
               <textarea id="coordinator-prompt" formControlName="prompt" rows="6" data-testid="coordinator-prompt-input"></textarea>
             </orca-form-field>
@@ -51,6 +64,8 @@ import { apiErrorMessage } from "../api/error-message";
             <dd>{{ current.planApprovalRequired ? "erforderlich" : "nicht nötig" }}</dd>
             <dt>Parallele Jobs</dt>
             <dd data-testid="max-parallel-readonly">{{ current.maxParallelJobs }}</dd>
+            <dt>Modell</dt>
+            <dd data-testid="coordinator-model-readonly">{{ current.model ?? "Standard der CLI" }}</dd>
           </dl>
         }
       }
@@ -89,6 +104,7 @@ export class CoordinatorSettingsSection implements OnInit {
     planApprovalRequired: true,
     maxParallelJobs: 3,
     prompt: "",
+    model: "",
   });
 
   ngOnInit(): void {
@@ -98,7 +114,7 @@ export class CoordinatorSettingsSection implements OnInit {
       .subscribe({
         next: (settings) => {
           this.settings.set(settings);
-          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt });
+          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt, model: settings.model ?? "" });
         },
         error: (error: unknown) => {
           this.loadError.set(apiErrorMessage(error, "Die Koordinator-Einstellungen konnten nicht geladen werden."));
@@ -141,8 +157,12 @@ export class CoordinatorSettingsSection implements OnInit {
       });
   }
 
-  private payload(): UpdateCoordinatorSettingsRequest {
+  protected suggestions(capability: string): readonly string[] {
+    return modelSuggestionsFor(capability);
+  }
+
+  private payload(): z.input<typeof UpdateSettingsSchema> {
     const value = this.form.getRawValue();
-    return { planApprovalRequired: value.planApprovalRequired, maxParallelJobs: value.maxParallelJobs, prompt: value.prompt };
+    return { planApprovalRequired: value.planApprovalRequired, maxParallelJobs: value.maxParallelJobs, prompt: value.prompt, model: value.model };
   }
 }

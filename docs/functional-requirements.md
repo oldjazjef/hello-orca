@@ -150,7 +150,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 | ID | Anforderung | Prio |
 |---|---|---|
 | FR-TEAM-01 | Admins können auf Workspace-Ebene Team-Vorlagen definieren: Name, Prompt (Aufgabe, Ziel, Beschreibung, Arbeitsweise) und Agents. | M |
-| FR-TEAM-02 | Pro Agent werden definiert: Name, Rolle bzw. Prompt-Ergänzung, benötigte Capability (`claude` / `codex`), erlaubte Repositories und Pfade. | M |
+| FR-TEAM-02 | Pro Agent werden definiert: Name, Rolle bzw. Prompt-Ergänzung, benötigte Capability (`claude` / `codex`), erlaubte Repositories und Pfade, optional das Modell der CLI (leer = Standard der CLI). | M |
 | FR-TEAM-03 | Team-Vorlagen können in einem Projekt instanziiert und dort projektspezifisch angepasst werden. | M |
 | FR-TEAM-04 | Teams können auch direkt im Projekt ohne Vorlage angelegt werden. | S |
 | FR-TEAM-05 | Teams und Agents sind im Chat per @mention ansprechbar (z. B. `@grafik`, `@code-reviewer`). | M |

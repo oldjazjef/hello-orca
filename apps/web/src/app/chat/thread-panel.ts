@@ -61,6 +61,8 @@ import { JobOutputView } from "./job-output-view";
             }
             <dt>Branch</dt>
             <dd><code>{{ job.branch }}</code></dd>
+            <dt>Modell</dt>
+            <dd data-testid="job-model">{{ job.model ?? "Standard der CLI" }}</dd>
             <dt>Host</dt>
             <dd data-testid="job-host">{{ job.hostName ?? "Noch kein Host zugewiesen" }}</dd>
             <dt>Runner-Besitzer</dt>

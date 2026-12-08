@@ -353,6 +353,30 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       expect(sent).toMatchObject({ capability: "claude", permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
     });
 
+    it("schickt das Modell des Agents mit assignJob und zeigt es am Job; ohne Modell fehlt das Feld", async () => {
+      const template = await createTemplate(
+        server,
+        owner,
+        workspaceId,
+        teamBody({ name: "Modelle", handle: "modelle", agents: [agentBody("schnell", "claude", { model: " haiku " })] }),
+      );
+      expect(template.agents[0]?.model).toBe("haiku");
+      await instantiate(server, owner, workspaceId, projectId, template.id);
+      const { socket } = await hostWithRunner();
+      await postMessage(server, owner, workspaceId, projectId, "@schnell kurz prüfen");
+
+      const sent = await socket.waitFor("assignJob");
+      expect(sent.model).toBe("haiku");
+      const listed = JobListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs`, { cookie: owner })).body);
+      expect(listed.jobs.find((job) => job.id === sent.jobId)?.model).toBe("haiku");
+
+      socket.send({ type: "jobStatus", jobId: sent.jobId, status: "running" });
+      socket.send({ type: "jobStatus", jobId: sent.jobId, status: "succeeded" });
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer ohne Modell");
+      await expect.poll(() => assignments(socket).length, { timeout: 2000 }).toBe(2);
+      expect(assignments(socket)[1]).not.toHaveProperty("model");
+    });
+
     it("legt den Modus des Agents zum Zeitpunkt des Auftrags am Job fest; spätere Änderungen wirken nicht", async () => {
       const { socket } = await hostWithRunner();
       await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erste Runde");
