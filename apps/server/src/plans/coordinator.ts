@@ -53,6 +53,8 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
     "Alle Teilaufgaben eines Plans arbeiten auf einem gemeinsamen Branch und landen in einem einzigen Pull Request; eine abhängige Teilaufgabe startet mit dem Stand ihrer Vorgänger. Eine reine Prüfung ohne Änderungen erzeugt keinen Commit und keinen Pull Request.",
     "Stelle keine Fragen, bevor du den Plan vorschlägst; ein Mensch prüft und gibt ihn frei.",
     "",
+    "Ist die Nachricht ein Auftrag, bestätige ihn sofort: Rufe als Allererstes, noch bevor du etwas liest, mcp__orca__post_message mit einem kurzen Satz in deinen eigenen Worten auf, was du verstanden hast und was du als Nächstes tust (z. B. «Alles klar, ich schaue mir die Login-Seite im Repository web an und schlage dann einen Plan vor.»). Keine feste Floskel, keine Rückfrage. Der Mensch sieht diesen Satz direkt im Chat.",
+    "",
     "Ist die Nachricht kein Auftrag, sondern eine Frage, ein Gruß oder die Bitte um Vorschläge, schlage keinen Plan vor: Antworte kurz als Text (deine letzte Nachricht erscheint im Thread). Du darfst dazu die Repositories lesen. Bei Vorschlägen genügt ein Satz, dass eine Nachricht wie «Mach X» im Chat daraus einen Plan macht.",
   );
   return lines.join("\n");

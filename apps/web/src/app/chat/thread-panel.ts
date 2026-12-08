@@ -9,7 +9,7 @@ import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { canRetargetJob, canRetryJob, JOB_STATUS_LABELS, jobDuration, jobStatusVariant, jobTitle } from "./job-labels";
+import { canRetargetJob, canRetryJob, JOB_STATUS_LABELS, jobDuration, jobProgressText, jobStatusVariant, jobTitle } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 
 /**
@@ -50,6 +50,10 @@ import { JobOutputView } from "./job-output-view";
             @if (job.status === "queued" && job.queueReason !== null) {
               <dt>Warteschlange</dt>
               <dd data-testid="queue-reason">{{ job.queueReason }}</dd>
+            }
+            @if (job.status !== "queued" && progress(job); as text) {
+              <dt>Gerade</dt>
+              <dd data-testid="job-activity">{{ text }}</dd>
             }
             <dt>Branch</dt>
             <dd><code>{{ job.branch }}</code></dd>
@@ -288,6 +292,10 @@ export class ThreadPanel {
 
   protected variant(job: Job): PillVariant {
     return jobStatusVariant(job.status);
+  }
+
+  protected progress(job: Job): string | undefined {
+    return jobProgressText(job);
   }
 
   protected duration(job: Job): string | undefined {

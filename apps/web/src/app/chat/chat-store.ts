@@ -5,6 +5,7 @@ import { filter, type Observable } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { ProjectStream } from "../realtime/project-stream";
+import { withLatestReply } from "./job-labels";
 
 /**
  * Zustand des Projekt-Chats: Hauptkanal, geöffneter Job-Thread, Jobs und @mention-Vorschläge. Wird pro Chat-Ansicht
@@ -371,6 +372,14 @@ export class ChatStore {
     }
     if (message.jobId !== null && this.jobById().get(message.jobId) === undefined) {
       this.fetchJob(message.jobId);
+    }
+    // Ein Zwischenstand des Agents erscheint sofort an der Job-Karte im Hauptkanal, ohne auf `jobUpdated` zu warten.
+    const job = message.jobId === null ? undefined : this.jobById().get(message.jobId);
+    if (job !== undefined) {
+      const updated = withLatestReply(job, message);
+      if (updated !== job) {
+        this.jobs.update((current) => current.map((existing) => (existing.id === job.id ? updated : existing)));
+      }
     }
   }
 

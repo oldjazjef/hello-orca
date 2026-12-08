@@ -129,6 +129,20 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       expect(JobOutputQuery.parse({})).toEqual({ afterSeq: 0, limit: 100 });
     });
 
+    it("zeigt am Job, woran er gerade arbeitet, und meldet nur Änderungen", async () => {
+      const { jobId } = await assignedJob();
+      socket.send({ type: "jobStatus", jobId, status: "running" });
+      expect((await jobDetail(jobId)).activity).toBeNull();
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Ich prüfe" }, { kind: "tool", text: 'Read {"file_path":"/work/hello/src/a.ts"}' }] });
+      await expect.poll(async () => (await jobDetail(jobId)).activity, { timeout: 2000 }).toBe("Liest a.ts");
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "tool", text: 'Bash {"command":"pnpm test","description":"Führt die Tests aus"}' }] });
+      await expect.poll(async () => (await jobDetail(jobId)).activity, { timeout: 2000 }).toBe("Führt die Tests aus");
+      // Ein Block ohne Tätigkeit (nur Laufende) lässt die letzte stehen.
+      socket.send({ type: "jobOutput", jobId, seq: 3, chunks: [{ kind: "status", text: "Lauf beendet." }] });
+      await expect.poll(async () => (await outputPage(jobId)).entries.length, { timeout: 2000 }).toBe(3);
+      expect((await jobDetail(jobId)).activity).toBe("Führt die Tests aus");
+    });
+
     it("liefert jobOutput-Ereignisse nur einmal je seq über den Browser-Stream", async () => {
       const received = await openStream();
       const { jobId } = await assignedJob();
@@ -224,7 +238,11 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("succeeded");
       const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
       expect(thread.messages.filter((message) => message.kind === "agent").map((message) => message.body)).toEqual(["Letzter Stand"]);
-      expect((await jobDetail(jobId)).summaryLength).toBeNull();
+      const detail = await jobDetail(jobId);
+      expect(detail.summaryLength).toBeNull();
+      // Die Antwort steht auch an der Job-Karte im Hauptkanal.
+      expect(detail.latestReply?.body).toBe("Letzter Stand");
+      expect(detail.latestReply?.messageId).toBe(thread.messages.find((message) => message.kind === "agent")?.id);
     });
 
     it("ignoriert ein Ergebnis zu einem abgebrochenen Job", async () => {

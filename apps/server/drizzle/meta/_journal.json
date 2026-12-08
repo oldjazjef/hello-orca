@@ -113,6 +113,13 @@
       "when": 1796673351503,
       "tag": "0015_auto_merge",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796727212348,
+      "tag": "0016_job_activity",
+      "breakpoints": true
     }
   ]
 }

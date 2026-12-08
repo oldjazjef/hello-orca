@@ -5,7 +5,7 @@ import { PlanCard } from "./plan-card";
 import { Avatar } from "../ui/avatar";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { JOB_STATUS_LABELS, jobDuration, jobStatusVariant, jobTitle } from "./job-labels";
+import { JOB_STATUS_LABELS, jobDuration, jobProgressText, jobStatusVariant, jobTitle } from "./job-labels";
 
 /** Ein Stück Nachrichtentext: Text oder @mention. */
 export interface BodyPart {
@@ -88,14 +88,30 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             data-testid="job-chip"
           >
             @let current = job();
+            <span class="job-head">
+              @if (current) {
+                <orca-pill [variant]="variant(current)">{{ statusLabel(current) }}</orca-pill>
+                <strong class="job-title">#{{ current.number }} {{ title(current) }}</strong>
+                <span class="job-meta">&#64;{{ current.agentHandle }}@if (duration(current); as text) { · {{ text }}}</span>
+              } @else {
+                <strong class="job-title">Auftrag</strong>
+              }
+              <span class="open">Öffnen ›</span>
+            </span>
             @if (current) {
-              <orca-pill [variant]="variant(current)">{{ statusLabel(current) }}</orca-pill>
-              <strong class="job-title">#{{ current.number }} {{ title(current) }}</strong>
-              <span class="job-meta">&#64;{{ current.agentHandle }}@if (duration(current); as text) { · {{ text }}}</span>
-            } @else {
-              <strong class="job-title">Auftrag</strong>
+              @if (progress(current); as text) {
+                <span class="job-progress" role="status" data-testid="job-progress">
+                  <span class="working" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="progress-text">{{ text }}</span>
+                </span>
+              }
+              @if (current.latestReply; as reply) {
+                <span class="job-reply" data-testid="job-reply">
+                  <strong class="reply-author">{{ current.agentName }}</strong>
+                  <span class="reply-body">{{ reply.body }}</span>
+                </span>
+              }
             }
-            <span class="open">Öffnen ›</span>
           </button>
           @if (previews(); as images) {
             <button
@@ -195,9 +211,8 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
       font-weight: 500;
     }
     .job-card {
-      display: flex;
-      align-items: center;
-      gap: calc(var(--spacing) * 3);
+      display: grid;
+      gap: calc(var(--spacing) * 2);
       inline-size: min(100%, 44rem);
       margin-block-start: calc(var(--spacing) * 1);
       padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
@@ -210,8 +225,83 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
       cursor: pointer;
       box-shadow: var(--shadow-xs);
     }
+    .job-head {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+      min-inline-size: 0;
+    }
+    .job-progress {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      min-inline-size: 0;
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
+    }
+    .progress-text {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .working {
+      display: inline-flex;
+      flex: none;
+      gap: 3px;
+    }
+    .working i {
+      inline-size: 6px;
+      block-size: 6px;
+      border-radius: 50%;
+      background: var(--primary);
+      animation: orca-working 1.2s ease-in-out infinite;
+    }
+    .working i:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+    .working i:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+    @keyframes orca-working {
+      0%,
+      80%,
+      100% {
+        opacity: 0.25;
+        transform: translateY(0);
+      }
+      40% {
+        opacity: 1;
+        transform: translateY(-2px);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .working i {
+        animation: none;
+        opacity: 0.6;
+      }
+    }
+    .job-reply {
+      display: grid;
+      gap: calc(var(--spacing) * 0.5);
+      padding-inline-start: calc(var(--spacing) * 3);
+      border-inline-start: 2px solid var(--border);
+      font-size: var(--text-sm);
+    }
+    .reply-author {
+      font-weight: 600;
+    }
+    .reply-body {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 4;
+      line-clamp: 4;
+      overflow: hidden;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
     @media (max-width: 40rem) {
-      .job-card {
+      .job-head {
         flex-wrap: wrap;
       }
       .job-title {
@@ -350,6 +440,10 @@ export class ChatMessageItem {
 
   protected title(job: Job): string {
     return jobTitle(job);
+  }
+
+  protected progress(job: Job): string | undefined {
+    return jobProgressText(job);
   }
 
   protected duration(job: Job): string | undefined {

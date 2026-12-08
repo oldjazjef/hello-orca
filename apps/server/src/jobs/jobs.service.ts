@@ -4,6 +4,7 @@ import {
   type CancelJobMessage,
   type HostJobStatus,
   type Job,
+  type JobReply,
   type JobDetail,
   type JobListResponse,
   JOB_LIST_LIMIT,
@@ -47,6 +48,7 @@ import {
   jobOutput,
   jobRepositories,
   jobs,
+  plans,
   type ProjectAgentRow,
   type ProjectTeamRow,
   projectRepositories,
@@ -56,6 +58,7 @@ import {
 } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { activityOf } from "./job-activity.js";
 import { mayManageJob } from "./job-permissions.js";
 import { JobScheduler } from "./job-scheduler.js";
 import { mayChangePlan, resolveTarget } from "../plans/coordinator.js";
@@ -698,6 +701,18 @@ export class JobsService {
       return;
     }
     await this.pubsub.publish({ type: "jobOutput", projectId: row.projectId, jobId: row.jobId, seq: message.seq });
+    // Woran der Job gerade arbeitet: nur bei einer Änderung speichern und melden, damit die Karte im Chat mitläuft.
+    const activity = activityOf(message.chunks);
+    if (activity !== undefined) {
+      const changed = await this.db
+        .update(jobs)
+        .set({ activity })
+        .where(and(eq(jobs.id, row.jobId), inArray(jobs.status, RUNNER_BOUND_STATUSES), sql`${jobs.activity} is distinct from ${activity}`))
+        .returning({ id: jobs.id });
+      if (changed.length > 0) {
+        await this.announce(row.projectId, row.jobId);
+      }
+    }
   }
 
   /**
@@ -926,7 +941,7 @@ export class JobsService {
     const owners = alias(users, "runner_owners");
     const creators = alias(users, "job_creators");
     return this.db
-      .select({ job: jobs, hostName: hosts.name, runnerOwnerName: owners.displayName, createdByName: creators.displayName })
+      .select({ job: jobs, hostName: hosts.name, runnerOwnerName: owners.displayName, createdByName: creators.displayName, latestReply: latestReplyColumn() })
       .from(jobs)
       .leftJoin(runners, eq(runners.id, jobs.runnerId))
       .leftJoin(hosts, eq(hosts.id, runners.hostId))
@@ -975,8 +990,31 @@ function toRepository(row: JobRepositoryRow): JobRepository {
   };
 }
 
+/** Die neueste Agent-Nachricht im Thread eines Jobs, wie sie die Datenbank als JSON liefert (`created_at` in ms). */
+const LatestReplyRow = z.object({ id: z.uuid(), body: z.string(), createdAt: z.number() }).nullable();
+
+/**
+ * Unterabfrage: die neueste Agent-Nachricht des Jobs in seinem Thread, ohne Plan-Nachrichten (die zeigt die Plan-Karte).
+ * Index `chat_messages_thread_id_idx` deckt die Suche über den Thread ab.
+ */
+function latestReplyColumn(): SQL {
+  return sql`(
+    select json_build_object('id', m.id, 'body', m.body, 'createdAt', (extract(epoch from m.created_at) * 1000)::float8)
+    from ${chatMessages} m
+    where m.thread_id = ${jobs.threadRootMessageId} and m.job_id = ${jobs.id} and m.kind = 'agent'
+      and not exists (select 1 from ${plans} p where p.message_id = m.id)
+    order by m.seq desc
+    limit 1
+  )`;
+}
+
+function toReply(value: unknown): JobReply | null {
+  const row = LatestReplyRow.parse(value ?? null);
+  return row === null ? null : { messageId: row.id, body: row.body, createdAt: toIso(new Date(row.createdAt)) };
+}
+
 /** Die Message-Projektion des Jobs für die Anzeige (FR-JOB-11). */
-export function toJob(row: { job: JobRow; hostName: string | null; runnerOwnerName: string | null; createdByName: string | null }): Job {
+export function toJob(row: { job: JobRow; hostName: string | null; runnerOwnerName: string | null; createdByName: string | null; latestReply?: unknown }): Job {
   const { job } = row;
   return {
     id: job.id,
@@ -1003,6 +1041,8 @@ export function toJob(row: { job: JobRow; hostName: string | null; runnerOwnerNa
     retryOfJobId: job.retryOfJobId,
     requestedByJobId: job.requestedByJobId,
     coordinator: job.coordinator,
+    activity: job.activity,
+    latestReply: toReply(row.latestReply),
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

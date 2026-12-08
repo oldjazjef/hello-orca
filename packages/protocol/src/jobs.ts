@@ -14,6 +14,14 @@ export function isActiveJobStatus(status: JobStatus): boolean {
   return ACTIVE_JOB_STATUSES.includes(status);
 }
 
+/** Die neueste Nachricht des Agents im Thread eines Jobs (Zwischenstand oder Antwort), für die Job-Karte im Hauptkanal. */
+export const JobReply = z.object({
+  messageId: z.uuid(),
+  body: z.string(),
+  createdAt: IsoTimestamp,
+});
+export type JobReply = z.infer<typeof JobReply>;
+
 export const Job = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -46,6 +54,10 @@ export const Job = z.object({
   requestedByJobId: z.uuid().nullable(),
   /** Koordinator-Lauf (FR-KOOR-02): er liefert einen Plan statt Code; nicht umverteilbar. */
   coordinator: z.boolean(),
+  /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor der ersten Ausgabe. */
+  activity: z.string().nullable(),
+  /** Neueste Agent-Nachricht im Thread (ohne Plan-Nachrichten); `null`, solange der Agent nichts geschrieben hat. */
+  latestReply: JobReply.nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
