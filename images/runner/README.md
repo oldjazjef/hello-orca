@@ -18,7 +18,7 @@ Den Container startet nicht man selbst, sondern `orca-host` (siehe [apps/host](.
 
 `entrypoint.sh` ist bewusst ein kleines POSIX-`sh`-Skript (kein eigener TypeScript-Build für drei Schritte). Es braucht nur `node` für das Parsen von JSON:
 
-1. Kopiert die read-only unter `/orca/host-login` gemounteten Logins des Hosts (Claude, Codex, Git-Konfiguration, SSH-Schlüssel, `.git-credentials`, GitHub-CLI) in ein beschreibbares `$HOME` und setzt die Rechte (`~/.ssh` 700, Schlüssel 600, `~/.config/gh` 700 mit Dateien 600). Von `~/.claude` werden nur Zugangsdaten und Einstellungen übernommen, nicht der Verlauf. Von `~/.codex` werden nur `auth.json` und `config.toml` (Modus 600) übernommen, nicht Sitzungen oder Logs.
+1. Kopiert die read-only unter `/orca/host-login` gemounteten Logins des Hosts (Claude, Codex, Git-Konfiguration, SSH-Schlüssel, `.git-credentials`, GitHub-CLI) in ein beschreibbares `$HOME` und setzt die Rechte (`~/.ssh` 700, Schlüssel 600, `~/.config/gh` 700 mit Dateien 600). Von `~/.claude` werden nur Zugangsdaten und Einstellungen übernommen, nicht der Verlauf. Von `~/.codex` werden nur `auth.json` und `config.toml` (Modus 600) übernommen, nicht Sitzungen oder Logs. Vor jedem Job übernimmt `orca-host` die Logins erneut (neuere Dateien aus dem Mount bzw. den Orca-Login), siehe `apps/host/README.md`.
 2. Liest `ORCA_REPOSITORIES` (JSON-Liste aus `{alias, url, defaultBranch}`), prüft jeden Eintrag (Alias `^[a-z0-9][a-z0-9-]{0,62}$`, URL und Branch nicht mit `-` beginnend) und klont nach `/project/<alias>`. Schlägt ein Klon fehl, endet der Container mit Fehlercode, und der Host meldet `failed` samt Log-Auszug.
 3. Legt `/tmp/orca-ready` an (Healthcheck: der Host meldet erst dann `running`) und wartet (`sleep infinity`).
 

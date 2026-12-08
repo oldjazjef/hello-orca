@@ -152,7 +152,10 @@ export function jobStartedLabel(job: Pick<Job, "startedAt" | "createdAt">, now: 
 export function jobProgressText(job: Pick<Job, "status" | "queueReason" | "hostName" | "activity" | "agentName">): string | undefined {
   switch (job.status) {
     case "queued":
-      return job.queueReason === null ? `${job.agentName} hat die Nachricht erhalten und wartet auf einen freien Runner` : `Wartet: ${job.queueReason}`;
+      if (job.queueReason === null) {
+        return `${job.agentName} hat die Nachricht erhalten und wartet auf einen freien Runner`;
+      }
+      return job.queueReason.startsWith("Wartet") ? job.queueReason : `Wartet: ${job.queueReason}`;
     case "assigned":
       return job.hostName === null ? `${job.agentName} startet` : `${job.agentName} startet auf ${job.hostName}`;
     case "running":
