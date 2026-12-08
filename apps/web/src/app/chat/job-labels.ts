@@ -1,3 +1,4 @@
+import { splitInstruction } from "./markdown";
 import type { PillVariant } from "../ui/pill";
 import { type ChangeSetStatus, type ChatMessage, type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
 
@@ -108,9 +109,8 @@ export function jobStatusVariant(status: JobStatus): PillVariant {
 
 /** Kurzer Titel eines Jobs: die erste Zeile des Auftrags ohne führende @mentions, höchstens 70 Zeichen. */
 export function jobTitle(job: Pick<Job, "instruction">): string {
-  const line = (job.instruction.split("\n")[0] ?? "").replace(/^(\s*@[a-zA-Z0-9-]+)+\s*/, "").trim();
-  const text = line === "" ? job.instruction.trim() : line;
-  return text.length > 70 ? `${text.slice(0, 69)}…` : text;
+  const text = job.instruction.trim().replace(/^(\s*@[a-zA-Z0-9-]+)+\s*/, "");
+  return splitInstruction(text === "" ? job.instruction : text, 70).title;
 }
 
 /** Laufzeit als «4 Min.» oder «1 Std. 5 Min.»; `undefined`, solange der Job nicht gestartet ist. */

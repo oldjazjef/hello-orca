@@ -12,6 +12,22 @@ export const REQUEST_JOB_MAX_PER_JOB = 10;
 /** Höchsttiefe einer Kette von `request_job`-Aufträgen: ein Auftrag der Tiefe 3 darf keinen weiteren stellen. */
 export const REQUEST_JOB_MAX_DEPTH = 3;
 
+/** Höchstlänge des Titels einer Teilaufgabe bzw. eines Auftrags. */
+export const TASK_TITLE_MAX_LENGTH = 80;
+
+/**
+ * Auftragstext mit Titel als erster Zeile, so wie er gespeichert und dem Agent gegeben wird. Ohne Titel, wenn der Auftrag
+ * schon mit ihm beginnt oder zusammen zu lang wäre.
+ */
+export function instructionWithTitle(task: { readonly title?: string | undefined; readonly instruction: string }): string {
+  const title = task.title?.trim() ?? "";
+  const combined = `${title}\n\n${task.instruction}`;
+  if (title === "" || task.instruction.startsWith(title) || combined.length > MESSAGE_MAX_LENGTH) {
+    return task.instruction;
+  }
+  return combined;
+}
+
 /** Schlüssel einer Teilaufgabe im Plan (z. B. `asset`, `code`): wie ein Handle, eindeutig je Plan. */
 export const PLAN_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
@@ -25,6 +41,8 @@ export const PlanTaskInput = z.object({
   key: PlanTaskKey,
   /** Handle eines Teams oder Agents des Projekts (Team: erster Agent des Teams). */
   target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
+  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); Orca stellt ihn als erste Zeile vor den Auftrag. */
+  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
   instruction: z
     .string()
     .trim()
@@ -109,6 +127,8 @@ export type ProposePlanResult = z.infer<typeof ProposePlanResult>;
 /** Eingabe von `request_job` (FR-MCP-04): ein Auftrag an ein anderes Team bzw. einen anderen Agent. */
 export const RequestJobInput = z.object({
   target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
+  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); Orca stellt ihn als erste Zeile vor den Auftrag. */
+  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
   instruction: z
     .string()
     .trim()

@@ -1,168 +1,217 @@
-import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, input, signal } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
+import { codeTokens, estimatedLines, richBlocks } from "./markdown";
 
-// Einfaches Markdown für Antworten von Agents im Chat: Absätze, Überschriften, Aufzählungen, Codeblöcke, **fett**,
-// *kursiv* und `Code`. Kein HTML: Die Blöcke werden mit Angular-Templates gerendert, Text bleibt Text.
+export { inlineParts, richBlocks, type InlinePart, type RichBlock } from "./markdown";
 
-/** Ein Stück Text innerhalb einer Zeile. */
-export interface InlinePart {
-  readonly text: string;
-  readonly style: "plain" | "strong" | "em" | "code";
+/** Ein Codeblock mit Sprache, einfacher Einfärbung und Knopf zum Kopieren. */
+@Component({
+  selector: "orca-code-block",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="code-head">
+      <span class="language">{{ language() || "Code" }}</span>
+      <button type="button" class="copy" (click)="copy($event)" data-testid="code-copy">{{ copied() ? "Kopiert" : "Kopieren" }}</button>
+    </div>
+    <pre><code>@for (token of tokens(); track $index) {<span [class]="'t-' + token.kind">{{ token.text }}</span>}</code></pre>
+  `,
+  styles: `
+    :host {
+      display: block;
+      min-inline-size: 0;
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius, 6px);
+      background: var(--terminal-bg);
+      color: var(--terminal-fg);
+      overflow: hidden;
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+      border-block-end: var(--border-width) solid color-mix(in oklch, var(--terminal-fg) 12%, transparent);
+      font-size: var(--text-xs);
+      color: var(--terminal-muted);
+    }
+    .copy {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .copy:hover {
+      color: var(--terminal-fg);
+    }
+    pre {
+      margin: 0;
+      padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+      overflow-x: auto;
+      white-space: pre;
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 0.85em;
+      line-height: 1.55;
+    }
+    .t-comment {
+      color: var(--terminal-muted);
+      font-style: italic;
+    }
+    .t-string {
+      color: #9ece6a;
+    }
+    .t-keyword {
+      color: #7dcfff;
+      font-weight: 500;
+    }
+    .t-number {
+      color: #ff9e64;
+    }
+    .t-added {
+      color: #9ece6a;
+    }
+    .t-removed {
+      color: var(--terminal-error, #f7768e);
+    }
+    .t-meta {
+      color: #7dcfff;
+    }
+  `,
+})
+export class CodeBlock {
+  readonly text = input.required<string>();
+  readonly language = input("");
+  protected readonly tokens = computed(() => codeTokens(this.text(), this.language()));
+  protected readonly copied = signal(false);
+
+  protected copy(event: Event): void {
+    event.stopPropagation();
+    void navigator.clipboard.writeText(this.text()).then(() => {
+      this.copied.set(true);
+      setTimeout(() => {
+        this.copied.set(false);
+      }, 1500);
+    });
+  }
 }
 
-export type RichBlock =
-  | { readonly kind: "paragraph"; readonly lines: readonly (readonly InlinePart[])[] }
-  | { readonly kind: "heading"; readonly parts: readonly InlinePart[] }
-  | { readonly kind: "list"; readonly ordered: boolean; readonly items: readonly (readonly InlinePart[])[] }
-  | { readonly kind: "code"; readonly text: string };
-
-const BULLET = /^\s*[-*•]\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
-const HEADING = /^\s*#{1,6}\s+(.*)$/;
-const FENCE = /^\s*```/;
-
-/** Zerlegt einen Text in Blöcke. Unbekanntes bleibt als Absatz stehen. */
-export function richBlocks(text: string): RichBlock[] {
-  const blocks: RichBlock[] = [];
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  let paragraph: InlinePart[][] = [];
-  let list: { ordered: boolean; items: InlinePart[][] } | undefined;
-
-  const flush = (): void => {
-    if (paragraph.length > 0) {
-      blocks.push({ kind: "paragraph", lines: paragraph });
-      paragraph = [];
-    }
-    if (list !== undefined) {
-      blocks.push({ kind: "list", ordered: list.ordered, items: list.items });
-      list = undefined;
-    }
-  };
-
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index] ?? "";
-    if (FENCE.test(line)) {
-      flush();
-      const code: string[] = [];
-      index++;
-      while (index < lines.length && !FENCE.test(lines[index] ?? "")) {
-        code.push(lines[index] ?? "");
-        index++;
-      }
-      blocks.push({ kind: "code", text: code.join("\n") });
-      continue;
-    }
-    if (line.trim() === "") {
-      flush();
-      continue;
-    }
-    const heading = HEADING.exec(line);
-    if (heading !== null) {
-      flush();
-      blocks.push({ kind: "heading", parts: inlineParts(heading[1] ?? "") });
-      continue;
-    }
-    const bullet = BULLET.exec(line);
-    const numbered = bullet === null ? NUMBERED.exec(line) : null;
-    const item = bullet ?? numbered;
-    if (item !== null) {
-      const ordered = numbered !== null;
-      if (paragraph.length > 0 || (list !== undefined && list.ordered !== ordered)) {
-        flush();
-      }
-      list ??= { ordered, items: [] };
-      list.items.push(inlineParts(item[1] ?? ""));
-      continue;
-    }
-    if (list !== undefined) {
-      flush();
-    }
-    paragraph.push(inlineParts(line));
-  }
-  flush();
-  return blocks;
-}
-
-/** Zerlegt eine Zeile in Text, **fett**, *kursiv* und `Code`. Nicht geschlossene Marker bleiben Text. */
-export function inlineParts(line: string): InlinePart[] {
-  const parts: InlinePart[] = [];
-  const pattern = /`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])/g;
-  let last = 0;
-  for (const match of line.matchAll(pattern)) {
-    if (match.index > last) {
-      parts.push({ text: line.slice(last, match.index), style: "plain" });
-    }
-    if (match[1] !== undefined) {
-      parts.push({ text: match[1], style: "code" });
-    } else if (match[2] !== undefined || match[3] !== undefined) {
-      parts.push({ text: match[2] ?? match[3] ?? "", style: "strong" });
-    } else {
-      parts.push({ text: match[4] ?? "", style: "em" });
-    }
-    last = match.index + match[0].length;
-  }
-  if (last < line.length) {
-    parts.push({ text: line.slice(last), style: "plain" });
-  }
-  return parts;
-}
-
-/** Zeigt einen Text mit einfachem Markdown (siehe `richBlocks`). */
+/**
+ * Zeigt einen Text mit Markdown (siehe `richBlocks`): Absätze, Überschriften, Listen, Zitate, Tabellen, Codeblöcke mit
+ * Einfärbung, **fett**, *kursiv*, `Code`, Links und @mentions. Mit `maxLines` wird ein langer Text gekürzt und ein Knopf
+ * «Mehr anzeigen» klappt ihn auf; mit `expandable = false` bleibt er gekürzt (z. B. in einer Karte, die den Thread öffnet).
+ */
 @Component({
   selector: "orca-rich-text",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [NgTemplateOutlet, CodeBlock],
   template: `
     <!-- Ohne Leerraum zwischen den Teilen, sonst entstehen Lücken um fett und Code. -->
     <ng-template #inline let-parts
-      >@for (part of parts; track $index) {@switch (part.style) {@case ("strong") {<strong>{{ part.text }}</strong>}@case ("em") {<em>{{ part.text }}</em>}@case ("code") {<code>{{ part.text }}</code>}@default {{{ part.text }}}}}</ng-template
+      >@for (part of parts; track $index) {@switch (part.style) {@case ("strong") {<strong>{{ part.text }}</strong>}@case ("em") {<em>{{ part.text }}</em>}@case ("code") {<code class="inline-code">{{ part.text }}</code>}@case ("link") {<a [href]="part.href" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">{{ part.text }}</a>}@case ("mention") {<span class="mention">{{ part.text }}</span>}@default {{{ part.text }}}}}</ng-template
     >
-    @for (block of blocks(); track $index) {
-      @switch (block.kind) {
-        @case ("paragraph") {
-          <p>
-            @for (line of block.lines; track $index) {
-              @if (!$first) {
-                <br />
+    <div class="blocks" [class.clamped]="clamped()" [style.--max-lines]="maxLines()" data-testid="rich-text">
+      @for (block of blocks(); track $index) {
+        @switch (block.kind) {
+          @case ("paragraph") {
+            <p>
+              @for (line of block.lines; track $index) {
+                @if (!$first) {
+                  <br />
+                }
+                <ng-container *ngTemplateOutlet="inline; context: { $implicit: line }" />
               }
-              <ng-container *ngTemplateOutlet="inline; context: { $implicit: line }" />
+            </p>
+          }
+          @case ("heading") {
+            <p class="heading"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.parts }" /></p>
+          }
+          @case ("list") {
+            @if (block.ordered) {
+              <ol [attr.start]="block.start === 1 ? null : block.start">
+                @for (item of block.items; track $index) {
+                  <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item }" /></li>
+                }
+              </ol>
+            } @else {
+              <ul>
+                @for (item of block.items; track $index) {
+                  <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item }" /></li>
+                }
+              </ul>
             }
-          </p>
-        }
-        @case ("heading") {
-          <p class="heading"><ng-container *ngTemplateOutlet="inline; context: { $implicit: block.parts }" /></p>
-        }
-        @case ("list") {
-          @if (block.ordered) {
-            <ol>
-              @for (item of block.items; track $index) {
-                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item }" /></li>
+          }
+          @case ("quote") {
+            <blockquote>
+              @for (line of block.lines; track $index) {
+                @if (!$first) {
+                  <br />
+                }
+                <ng-container *ngTemplateOutlet="inline; context: { $implicit: line }" />
               }
-            </ol>
-          } @else {
-            <ul>
-              @for (item of block.items; track $index) {
-                <li><ng-container *ngTemplateOutlet="inline; context: { $implicit: item }" /></li>
-              }
-            </ul>
+            </blockquote>
+          }
+          @case ("table") {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    @for (cell of block.header; track $index) {
+                      <th><ng-container *ngTemplateOutlet="inline; context: { $implicit: cell }" /></th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of block.rows; track $index) {
+                    <tr>
+                      @for (cell of row; track $index) {
+                        <td><ng-container *ngTemplateOutlet="inline; context: { $implicit: cell }" /></td>
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @case ("rule") {
+            <hr />
+          }
+          @case ("code") {
+            <orca-code-block [text]="block.text" [language]="block.language" data-testid="code-block" />
           }
         }
-        @case ("code") {
-          <pre><code>{{ block.text }}</code></pre>
-        }
       }
+    </div>
+    @if (long() && expandable()) {
+      <button type="button" class="more" (click)="toggle($event)" [attr.aria-expanded]="expanded()" data-testid="rich-text-more">
+        {{ expanded() ? "Weniger anzeigen" : "Mehr anzeigen" }}
+      </button>
     }
   `,
   styles: `
     :host {
       display: grid;
-      gap: calc(var(--spacing) * 2);
+      gap: calc(var(--spacing) * 1);
       min-inline-size: 0;
       overflow-wrap: anywhere;
+      justify-items: start;
+    }
+    .blocks {
+      display: grid;
+      gap: calc(var(--spacing) * 2);
+      min-inline-size: 0;
+      inline-size: 100%;
+    }
+    .blocks.clamped {
+      max-block-size: calc(var(--max-lines) * 1.5em);
+      overflow: hidden;
+      mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent);
     }
     p,
     ul,
     ol,
-    pre {
+    blockquote,
+    hr {
       margin: 0;
     }
     .heading {
@@ -174,28 +223,85 @@ export function inlineParts(line: string): InlinePart[] {
       display: grid;
       gap: calc(var(--spacing) * 0.5);
     }
-    code {
+    blockquote {
+      padding-inline-start: calc(var(--spacing) * 3);
+      border-inline-start: 3px solid var(--border);
+      color: var(--muted-foreground);
+    }
+    hr {
+      border: 0;
+      border-block-start: var(--border-width) solid var(--border);
+    }
+    .inline-code {
       font-family: var(--font-mono, ui-monospace, monospace);
-      font-size: 0.9em;
-      padding: 0 0.25em;
+      font-size: 0.875em;
+      padding: 0.1em 0.35em;
+      border: var(--border-width) solid var(--border);
       border-radius: 4px;
       background: var(--muted);
+      color: var(--foreground);
+      overflow-wrap: anywhere;
     }
-    pre {
-      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-      border-radius: var(--radius, 6px);
-      background: var(--muted);
+    a {
+      color: var(--primary);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .mention {
+      padding: 0 0.3rem;
+      border-radius: calc(var(--radius) / 2);
+      background: var(--accent);
+      color: var(--accent-foreground);
+      font-weight: 500;
+    }
+    .table-wrap {
+      max-inline-size: 100%;
       overflow-x: auto;
-      white-space: pre;
     }
-    pre code {
+    table {
+      border-collapse: collapse;
+      font-size: var(--text-sm);
+    }
+    th,
+    td {
+      padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2.5);
+      border: var(--border-width) solid var(--border);
+      text-align: start;
+      vertical-align: top;
+    }
+    th {
+      background: var(--muted);
+      font-weight: 600;
+    }
+    .more {
       padding: 0;
+      border: 0;
       background: none;
+      color: var(--primary);
+      font: inherit;
+      font-size: var(--text-sm);
+      cursor: pointer;
     }
   `,
-  imports: [NgTemplateOutlet],
 })
 export class RichText {
   readonly text = input.required<string>();
+  /** Ab so vielen (geschätzten) Zeilen wird gekürzt; `null` zeigt immer alles. */
+  readonly maxLines = input<number | null>(null);
+  /** Ob ein gekürzter Text aufgeklappt werden kann. */
+  readonly expandable = input(true);
+
   protected readonly blocks = computed(() => richBlocks(this.text()));
+  protected readonly expanded = signal(false);
+  /** Lang heisst: deutlich mehr als `maxLines`, damit nicht wegen einer Zeile ein Knopf erscheint. */
+  protected readonly long = computed(() => {
+    const max = this.maxLines();
+    return max !== null && estimatedLines(this.text()) > max + (this.expandable() ? 2 : 0);
+  });
+  protected readonly clamped = computed(() => this.long() && !this.expanded());
+
+  protected toggle(event: Event): void {
+    event.stopPropagation();
+    this.expanded.update((value) => !value);
+  }
 }
