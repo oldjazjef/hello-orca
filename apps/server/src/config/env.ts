@@ -46,6 +46,8 @@ const envSchema = z
     /** Nachfrist nach dem Zeitlimit, bevor der Server einen Job ohne Ergebnis als fehlgeschlagen markiert. */
     ORCA_JOB_WATCHDOG_GRACE_MS: z.coerce.number().int().min(0).default(60_000),
     ORCA_JOB_WATCHDOG_INTERVAL_MS: intervalMs(5_000),
+    /** Wartezeit, wenn eine CLI ihr Nutzungslimit meldet, ohne zu sagen, wann es zurückgesetzt wird. */
+    ORCA_USAGE_LIMIT_FALLBACK_MS: z.coerce.number().int().min(1_000).default(30 * 60_000),
     /** Intervall, in dem Orca Change Sets mit Auto-Merge, die auf Checks warten, beim Runner neu abfragen lässt. */
     ORCA_AUTO_MERGE_INTERVAL_MS: intervalMs(30_000),
     /** Ordner für Dateien des Servers (Ablage der Projekte unter `files/`). */
@@ -77,6 +79,7 @@ const envSchema = z
     jobLimits: { timeoutMs: env.ORCA_JOB_TIMEOUT_MS, maxTurns: env.ORCA_JOB_MAX_TURNS },
     jobWatchdogGraceMs: env.ORCA_JOB_WATCHDOG_GRACE_MS,
     jobWatchdogIntervalMs: env.ORCA_JOB_WATCHDOG_INTERVAL_MS,
+    usageLimitFallbackMs: env.ORCA_USAGE_LIMIT_FALLBACK_MS,
     autoMergeIntervalMs: env.ORCA_AUTO_MERGE_INTERVAL_MS,
     dataDir: resolve(env.ORCA_DATA_DIR),
     /** Grenzen der Ablage (FR-Ablage). */

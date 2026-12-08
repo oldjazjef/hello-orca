@@ -28,6 +28,7 @@ function job(number: number, overrides: Partial<Job> = {}): Job {
     hostName: null,
     runnerOwnerName: null,
     queueReason: null,
+    usageLimitUntil: null,
     error: null,
     threadRootMessageId: id(1000 + number),
     branch: `orca/job-${String(number)}`,

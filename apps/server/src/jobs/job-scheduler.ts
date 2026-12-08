@@ -1,13 +1,14 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type JobStatus } from "@orca/protocol";
-import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { hosts, type JobRow, jobDependencies, jobs, projects, runners, users } from "../db/schema.js";
+import { hosts, type JobRow, jobDependencies, jobs, projects, runners, usageLimits, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
-import { hostHasCapability, policyAllows, reasonFor, type SchedulingRunner } from "./scheduling.js";
+import { formatUtcClock } from "../common/time.js";
+import { type ActiveUsageLimits, hostHasCapability, policyAllows, reasonFor, type SchedulingRunner, splitByUsageLimit, usageLimitKey, usageLimitReason } from "./scheduling.js";
 
 /** Obergrenze für Jobs, die ein Durchlauf anfasst; Rest folgt beim nächsten Auslöser. */
 const PASS_LIMIT = 50;
@@ -136,6 +137,14 @@ export class JobScheduler {
     const [project] = await tx.select({ maxParallelJobs: projects.maxParallelJobs }).from(projects).where(eq(projects.id, projectId)).limit(1);
     const capacity = runnerCapacity(project?.maxParallelJobs, this.config.runnerMaxConcurrentJobs);
 
+    // Hosts, deren CLI ihr Nutzungslimit erreicht hat: Jobs der Capability starten dort erst nach der Rücksetzung.
+    const now = new Date();
+    const limitRows = await tx
+      .select({ hostId: usageLimits.hostId, capability: usageLimits.capability, resetsAt: usageLimits.resetsAt })
+      .from(usageLimits)
+      .where(and(inArray(usageLimits.hostId, [...new Set(available.map((runner) => runner.hostId))]), gt(usageLimits.resetsAt, now)));
+    const limits: ActiveUsageLimits = new Map(limitRows.map((row) => [usageLimitKey(row.hostId, row.capability), row.resetsAt]));
+
     const assignments: Assignment[] = [];
     const notices: { job: JobRow; body: string }[] = [];
     for (const job of queued) {
@@ -145,9 +154,11 @@ export class JobScheduler {
         const failedWaiting = waitingFor.find((blocker) => blocker.status === "failed" || blocker.status === "cancelled");
         const reason =
           failedWaiting === undefined ? `Wartet auf #${String(firstWaiting.number)}` : `Wartet auf #${String(failedWaiting.number)} (fehlgeschlagen)`;
-        if (job.queueReason !== reason) {
-          await tx.update(jobs).set({ queueReason: reason }).where(eq(jobs.id, job.id));
-          notices.push({ job, body: `Job #${String(job.number)}: ${reason}.` });
+        if (job.queueReason !== reason || job.usageLimitUntil !== null) {
+          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null }).where(eq(jobs.id, job.id));
+          if (job.queueReason !== reason) {
+            notices.push({ job, body: `Job #${String(job.number)}: ${reason}.` });
+          }
         }
         continue;
       }
@@ -155,18 +166,31 @@ export class JobScheduler {
       const allowed = capable.filter((runner) => policyAllows(runner, job.createdByUserId));
       const slots = job.coordinator ? coordinatorLoad : load;
       const limit = job.coordinator ? COORDINATOR_SLOTS_PER_RUNNER : capacity;
-      const target = allowed.find((runner) => (slots.get(runner.id) ?? 0) < limit);
+      const { usable, resetsAt } = splitByUsageLimit(allowed, job.capability, limits);
+      if (resetsAt !== undefined) {
+        const reason = usageLimitReason(job.capability, formatUtcClock(resetsAt, now));
+        if (job.queueReason !== reason || job.usageLimitUntil?.getTime() !== resetsAt.getTime()) {
+          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: resetsAt }).where(eq(jobs.id, job.id));
+          if (job.queueReason !== reason) {
+            notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
+          }
+        }
+        continue;
+      }
+      const target = usable.find((runner) => (slots.get(runner.id) ?? 0) < limit);
       if (target === undefined) {
         const reason = reasonFor(job.capability, capable, allowed);
-        if (job.queueReason !== reason) {
-          await tx.update(jobs).set({ queueReason: reason }).where(eq(jobs.id, job.id));
-          notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
+        if (job.queueReason !== reason || job.usageLimitUntil !== null) {
+          await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null }).where(eq(jobs.id, job.id));
+          if (job.queueReason !== reason) {
+            notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
+          }
         }
         continue;
       }
       const updated = await tx
         .update(jobs)
-        .set({ status: "assigned", runnerId: target.id, queueReason: null, assignedAt: new Date() })
+        .set({ status: "assigned", runnerId: target.id, queueReason: null, usageLimitUntil: null, assignedAt: new Date() })
         .where(and(eq(jobs.id, job.id), eq(jobs.status, "queued")))
         .returning({ id: jobs.id });
       if (updated.length === 0) {

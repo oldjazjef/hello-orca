@@ -717,7 +717,7 @@ export class ChatMessageItem {
   }
 
   protected progress(job: Job): string | undefined {
-    return jobProgressText(job);
+    return jobProgressText(job, this.clock.now());
   }
 
   protected duration(job: Job): string | undefined {

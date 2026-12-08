@@ -9,7 +9,7 @@ import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { canRetargetJob, canRetryJob, jobDuration, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle } from "./job-labels";
+import { canRetargetJob, canRetryJob, jobDuration, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 
 /**
@@ -47,9 +47,13 @@ import { JobOutputView } from "./job-output-view";
       <div class="body">
         @if (job(); as job) {
           <dl class="facts" data-testid="job-facts">
-            @if (job.status === "queued" && job.queueReason !== null) {
+            @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null) {
               <dt>Warteschlange</dt>
               <dd data-testid="queue-reason">{{ job.queueReason }}</dd>
+            }
+            @if (job.status === "queued" && usageLimit(job); as text) {
+              <dt>Nutzungsvolumen</dt>
+              <dd data-testid="usage-limit">{{ text }}</dd>
             }
             @if (job.status !== "queued" && progress(job); as text) {
               <dt>Gerade</dt>
@@ -298,7 +302,11 @@ export class ThreadPanel {
   }
 
   protected progress(job: Job): string | undefined {
-    return jobProgressText(job);
+    return jobProgressText(job, this.clock.now());
+  }
+
+  protected usageLimit(job: Job): string | undefined {
+    return usageLimitText(job, this.clock.now());
   }
 
   protected duration(job: Job): string | undefined {

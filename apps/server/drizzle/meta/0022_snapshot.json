@@ -1,5 +1,5 @@
 {
-  "id": "386706bb-ead2-40d7-99cd-9e1551b48de9",
+  "id": "4461c408-9867-4911-9333-adfc15dfabe9",
   "prevId": "e1fe4f9d-79c7-4838-84e9-63f40aab3ee7",
   "version": "7",
   "dialect": "postgresql",
@@ -1785,6 +1785,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "usage_limit_until": {
+          "name": "usage_limit_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "activity": {
           "name": "activity",
           "type": "text",
@@ -1899,12 +1905,6 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "reviews_job_id": {
-          "name": "reviews_job_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -1991,21 +1991,6 @@
           "columns": [
             {
               "expression": "recovers_job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "jobs_reviews_job_idx": {
-          "name": "jobs_reviews_job_idx",
-          "columns": [
-            {
-              "expression": "reviews_job_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -2128,19 +2113,6 @@
           "tableTo": "jobs",
           "columnsFrom": [
             "recovers_job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "jobs_reviews_job_id_jobs_id_fk": {
-          "name": "jobs_reviews_job_id_jobs_id_fk",
-          "tableFrom": "jobs",
-          "tableTo": "jobs",
-          "columnsFrom": [
-            "reviews_job_id"
           ],
           "columnsTo": [
             "id"
@@ -3913,6 +3885,66 @@
       },
       "isRLSEnabled": false
     },
+    "public.usage_limits": {
+      "name": "usage_limits",
+      "schema": "",
+      "columns": {
+        "host_id": {
+          "name": "host_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "capability": {
+          "name": "capability",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resets_at": {
+          "name": "resets_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "usage_limits_host_id_hosts_id_fk": {
+          "name": "usage_limits_host_id_hosts_id_fk",
+          "tableFrom": "usage_limits",
+          "tableTo": "hosts",
+          "columnsFrom": [
+            "host_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "usage_limits_host_id_capability_pk": {
+          "name": "usage_limits_host_id_capability_pk",
+          "columns": [
+            "host_id",
+            "capability"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.users": {
       "name": "users",
       "schema": "",
@@ -4147,8 +4179,7 @@
         "request_job",
         "propose_plan",
         "retry_job",
-        "release_job",
-        "merge_change_set"
+        "release_job"
       ]
     },
     "public.audit_action": {
