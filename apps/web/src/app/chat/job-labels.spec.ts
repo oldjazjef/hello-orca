@@ -25,6 +25,7 @@ function job(overrides: Partial<Job>): Job {
     hostName: null,
     runnerOwnerName: null,
     queueReason: null,
+    waitingForLogin: null,
     error: null,
     threadRootMessageId: ROOT_ID,
     branch: "orca/job-3",

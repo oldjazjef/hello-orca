@@ -36,6 +36,7 @@ function host(id: string, name: string, status: string): Record<string, unknown>
     maxRunners: 4,
     activeRunners: 2,
     lastSeenAt: "2026-12-05T10:00:00.000Z",
+    logins: null,
     createdAt: "2026-12-05T09:00:00.000Z",
   };
 }

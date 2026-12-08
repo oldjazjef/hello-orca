@@ -43,6 +43,7 @@ const job: Job = {
   hostName: "Mini",
   runnerOwnerName: "Ada",
   queueReason: null,
+  waitingForLogin: null,
   error: null,
   threadRootMessageId: ROOT_ID,
   branch: "orca/job-7",

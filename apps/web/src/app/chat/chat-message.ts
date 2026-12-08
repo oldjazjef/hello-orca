@@ -3,6 +3,7 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideDownload, lucideFileText } from "@ng-icons/lucide";
 import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job, type QuestionStatus } from "@orca/protocol";
 import { ChatStore } from "./chat-store";
+import { LoginRequired } from "./login-required";
 import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
 import { PlanCard } from "./plan-card";
 import { RichText } from "./rich-text";
@@ -69,7 +70,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText, NgIcon],
+  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired],
   providers: [provideIcons({ lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -174,6 +175,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
                   <span class="progress-text">{{ text }}</span>
                 </span>
               }
+              @if (current.waitingForLogin !== null) {
+                <orca-login-required [job]="current" [workspaceId]="workspaceId()" />
+              }
               @if (current.latestReply; as reply) {
                 <span class="job-reply" data-testid="job-reply">
                   <strong class="reply-author">{{ current.agentName }}</strong>
@@ -232,6 +236,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
               <span class="working" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="progress-text">{{ text }}</span>
             </span>
+          }
+          @if (current.waitingForLogin !== null) {
+            <orca-login-required [job]="current" [workspaceId]="workspaceId()" />
           }
           @if (current.status === "failed" && current.error; as error) {
             <p class="answer-error">{{ error }}</p>
@@ -598,6 +605,10 @@ export class ChatMessageItem {
   readonly openThread = output<string>();
 
   private readonly store = inject(ChatStore);
+
+  protected workspaceId(): string {
+    return this.store.projectScope.workspaceId;
+  }
   protected readonly maxPreviews = 4;
 
   /** Bilder aus dem Thread des Jobs, sofern es welche gibt; sonst `null`. */

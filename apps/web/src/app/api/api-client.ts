@@ -24,6 +24,8 @@ import {
   HealthResponse,
   ServerStatus,
   Host,
+  LoginFlow,
+  type LoginProvider,
   HostListResponse,
   type InstantiateTemplateRequest,
   Invitation,
@@ -268,6 +270,29 @@ export class ApiClient {
 
   updateHost(workspaceId: string, hostId: string, request: UpdateHostRequest): Observable<Host> {
     return this.http.patch<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}`, request).pipe(map((body) => Host.parse(body)));
+  }
+
+  /** Anmeldung einer CLI auf dem Host starten (nur Besitzer des Hosts). */
+  startLogin(workspaceId: string, hostId: string, provider: LoginProvider): Observable<LoginFlow> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}/logins`, { provider }).pipe(map((body) => LoginFlow.parse(body)));
+  }
+
+  loginFlow(workspaceId: string, hostId: string, flowId: string): Observable<LoginFlow> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}/logins/${flowId}`).pipe(map((body) => LoginFlow.parse(body)));
+  }
+
+  submitLoginCode(workspaceId: string, hostId: string, flowId: string, code: string): Observable<LoginFlow> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}/logins/${flowId}/code`, { code })
+      .pipe(map((body) => LoginFlow.parse(body)));
+  }
+
+  cancelLogin(workspaceId: string, hostId: string, flowId: string): Observable<LoginFlow> {
+    return this.http.delete<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}/logins/${flowId}`).pipe(map((body) => LoginFlow.parse(body)));
+  }
+
+  recheckLogins(workspaceId: string, hostId: string): Observable<OkResponse> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}/logins/recheck`, {}).pipe(map((body) => OkResponse.parse(body)));
   }
 
   removeHost(workspaceId: string, hostId: string): Observable<OkResponse> {

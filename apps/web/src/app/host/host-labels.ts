@@ -1,4 +1,4 @@
-import type { Host, HostStatus, Runner, RunnerPolicy, RunnerState } from "@orca/protocol";
+import type { AgentLoginStatus, Host, HostStatus, LoginState, Runner, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 export const POLICY_LABELS: Record<RunnerPolicy, string> = {
   own_only: "nur eigene Jobs",
@@ -38,4 +38,44 @@ export function capabilityText(host: Pick<Host, "capabilities">): string {
   return host.capabilities.length === 0
     ? "–"
     : host.capabilities.map((capability) => (capability.version === undefined ? capability.name : `${capability.name} ${capability.version}`)).join(", ");
+}
+
+/** Anzeige des Anmeldestatus einer CLI auf einem Host. */
+export const LOGIN_STATE_LABELS: Record<LoginState, string> = {
+  ok: "Angemeldet",
+  expiring: "Läuft bald ab",
+  expired: "Abgelaufen",
+  missing: "Nicht angemeldet",
+};
+
+export const LOGIN_STATE_VARIANTS: Record<LoginState, "success" | "warning" | "danger" | "neutral"> = {
+  ok: "success",
+  expiring: "warning",
+  expired: "danger",
+  missing: "neutral",
+};
+
+/** Woher der Runner den Login nimmt, in Worten. */
+export function loginSourceText(login: Pick<AgentLoginStatus, "source" | "account" | "expiresAt">): string {
+  switch (login.source) {
+    case "orca": {
+      const parts = ["In Orca angemeldet"];
+      if (login.account !== undefined) {
+        parts.push(login.account);
+      }
+      if (login.expiresAt !== undefined) {
+        parts.push(`gültig bis ${new Date(login.expiresAt).toLocaleDateString("de-CH")}`);
+      }
+      return parts.join(" · ");
+    }
+    case "host":
+      return "Login der CLI auf dem Rechner, vor jedem Job frisch übernommen";
+    case "none":
+      return "Kein Login gefunden";
+  }
+}
+
+/** Beschriftung der Aktion: «Erneuern», wenn schon ein gültiger Orca-Login besteht, sonst «Anmelden». */
+export function loginActionLabel(login: Pick<AgentLoginStatus, "source" | "state">): string {
+  return login.source === "orca" && login.state !== "expired" ? "Erneuern" : "Anmelden";
 }
