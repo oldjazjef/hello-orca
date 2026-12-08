@@ -11,6 +11,7 @@ function job(number: number, overrides: Partial<Job> = {}): Job {
     id: id(number),
     projectId: id(999),
     number,
+    attempt: 1,
     agentId: null,
     agentHandle: "coder",
     agentName: "Coder",
