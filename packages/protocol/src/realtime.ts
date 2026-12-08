@@ -41,8 +41,12 @@ export type RunnerUpdatedEvent = z.infer<typeof RunnerUpdatedEvent>;
 export const JobOutputEvent = z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) });
 export type JobOutputEvent = z.infer<typeof JobOutputEvent>;
 
+/** Das Board des Projekts hat sich geändert. Nur die Version: der Browser lädt die Änderungen ab seiner Version nach. */
+export const BoardChangedEvent = z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) });
+export type BoardChangedEvent = z.infer<typeof BoardChangedEvent>;
+
 /** Ereignisse eines Projekts, die der Server an abonnierte Browser sendet. */
-export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent]);
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
 export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
@@ -66,6 +70,7 @@ export const ProjectServerMessage = z.discriminatedUnion("type", [
   JobUpdatedEvent,
   RunnerUpdatedEvent,
   JobOutputEvent,
+  BoardChangedEvent,
   SubscribedMessage,
   StreamErrorMessage,
 ]);
@@ -89,6 +94,7 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("jobUpdated"), projectId: z.uuid(), jobId: z.uuid() }),
   z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runnerId: z.uuid() }),
   z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) }),
+  z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) }),
   /** An die Replika, die den Socket des Hosts hält: `assignJob` für den Job senden. */
   z.object({ type: z.literal("hostAssignJob"), hostId: z.uuid(), jobId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `cancelJob` für den Job senden. */

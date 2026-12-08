@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { AdminModule } from "./admin/admin.module.js";
 import { AuditModule } from "./audit/audit.module.js";
 import { AuthModule } from "./auth/auth.module.js";
+import { BoardModule } from "./board/board.module.js";
 import { ConfigModule } from "./config/config.module.js";
 import { DatabaseModule } from "./db/database.module.js";
 import { FilesModule } from "./files/files.module.js";
@@ -28,6 +29,7 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     InvitationsModule,
     ProjectsModule,
     FilesModule,
+    BoardModule,
     HostsModule,
     TeamsModule,
     MessagesModule,

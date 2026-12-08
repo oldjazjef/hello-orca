@@ -95,6 +95,12 @@
   --dot-offline: oklch(0.6 0.02 250);
 
   /* Terminal (Live-Ausgabe eines Jobs): in beiden Themes dunkel */
+  /* Board (Kreativboard): Fläche, Punktraster, Standardtinte, Auswahl */
+  --board-bg: oklch(0.985 0.003 247);
+  --board-grid: oklch(0.84 0.01 247);
+  --board-ink: #1e1e1e;
+  --board-selection: oklch(0.6 0.12 225);
+
   --terminal-bg: oklch(0.2 0.025 250);
   --terminal-fg: oklch(0.92 0.01 250);
   --terminal-muted: oklch(0.68 0.025 250);
@@ -158,6 +164,11 @@
   --danger-fg: oklch(0.85 0.1 22);
   --purple-bg: oklch(0.32 0.08 295);
   --purple-fg: oklch(0.87 0.08 295);
+
+  --board-bg: oklch(0.19 0.02 250);
+  --board-grid: oklch(0.32 0.02 250);
+  --board-ink: oklch(0.93 0.01 250);
+  --board-selection: oklch(0.78 0.11 210);
 
   --terminal-bg: oklch(0.14 0.02 250);
 }
