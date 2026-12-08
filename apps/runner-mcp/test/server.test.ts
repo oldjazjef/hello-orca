@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { type AgentSocketCall, type AgentSocketOutcome, type ChatMessage, detectImageType, IMAGE_MAX_BYTES, type ProjectFile } from "@orca/protocol";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -53,13 +53,40 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
   it("stellt die Orca-Werkzeuge mit Eingabeschemas bereit (inkl. request_job und propose_plan)", async () => {
     const { client, close } = await connectClient(new RecordingCaller());
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "list_files", "read_file", "write_file"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "board_read", "board_view", "board_edit", "list_files", "read_file", "write_file"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
     expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention"]);
     expect(byName.get("ask_human")?.inputSchema.required).toEqual(["question"]);
     expect(Object.keys(byName.get("read_messages")?.inputSchema.properties ?? {})).toEqual(["scope", "limit", "before", "mentionsMe"]);
     expect(byName.get("read_messages")?.inputSchema.required).toEqual(["scope"]);
+    await close();
+  });
+
+  it("prüft board_edit und reicht gültige Operationen weiter", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    const bad = await client.callTool({ name: "board_edit", arguments: { ops: [{ op: "create", element: { kind: "note", x: 0 } }] } });
+    expect(bad.isError).toBe(true);
+    expect(caller.calls).toEqual([]);
+    await client.callTool({ name: "board_edit", arguments: { ops: [{ op: "add_image", path: "board/skizze.png", x: 10, y: 20 }, { op: "update", id: MESSAGE_ID, patch: { x: 5 } }] } });
+    expect(caller.calls).toEqual([{ tool: "board_edit", input: { ops: [{ op: "add_image", path: "board/skizze.png", x: 10, y: 20 }, { op: "update", id: MESSAGE_ID, patch: { x: 5 } }] } }]);
+    await close();
+  });
+
+  it("gibt das Bild von board_view als Bild zurück und räumt die bereitgelegte Datei weg", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "orca-board-"));
+    const staged = "11111111-2222-4333-8444-555555555555";
+    writeFileSync(join(dir, staged), Buffer.from("PNG-BYTES"));
+    const caller = new RecordingCaller();
+    caller.outcome = { ok: true, result: { tool: "board_view", staged, region: { x: 0, y: 0, w: 100, h: 50 }, width: 200, height: 100 } };
+    const { client, close } = await connectClient(caller, { filesDir: dir });
+    const result = await client.callTool({ name: "board_view", arguments: { saveTo: join(dir, "kopie.png") } });
+    const parsed = CallToolResultSchema.parse(result);
+    expect(parsed.content[0]).toEqual({ type: "image", data: Buffer.from("PNG-BYTES").toString("base64"), mimeType: "image/png" });
+    expect(textOf(result)).toContain("w=100");
+    expect(existsSync(join(dir, staged))).toBe(false);
+    expect(readFileSync(join(dir, "kopie.png"), "utf8")).toBe("PNG-BYTES");
     await close();
   });
 

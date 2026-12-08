@@ -1,4 +1,4 @@
-import { type AgentPermissions, type AssignJobMessage, AgentToolName, FileToolName, jobBranchName, type RepositorySpec } from "@orca/protocol";
+import { type AgentPermissions, type AssignJobMessage, AgentToolName, BoardToolName, FileToolName, jobBranchName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
@@ -24,7 +24,7 @@ export const BROWSER_MCP_COMMAND = "playwright-mcp";
 /** Feste Verknüpfung auf die Chromium Headless Shell im Runner-Image (unabhängig von Playwright-Revision und Architektur). */
 export const BROWSER_EXECUTABLE = "/usr/local/bin/orca-headless-shell";
 /** Werkzeuge des Runner-MCP, die Claude ohne Rückfrage nutzen darf (FR-MCP-02/03/05). */
-export const ORCA_TOOLS = [...AgentToolName.options, ...FileToolName.options] as const;
+export const ORCA_TOOLS = [...AgentToolName.options, ...FileToolName.options, ...BoardToolName.options] as const;
 /**
  * Obergrenze für einen Werkzeugaufruf, bevor Claude ihn abbricht. Eine Frage an einen Menschen kann lange offen sein;
  * deshalb eine Stunde. Das Zeitlimit des Jobs gilt weiter (es zählt auch während einer Frage).
@@ -219,6 +219,7 @@ export function orcaNote(job: AssignJobMessage): string {
   );
   lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @, title: kurzer Titel für Menschen). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
   lines.push(`- Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts, unabhängig vom Repository (z. B. Entwürfe, Bilder, Notizen, Zwischenergebnisse für andere Teams). ${mcpToolName("write_file")} legt eine Datei aus dem Container unter einem Pfad ab (ersetzt eine bestehende), ${mcpToolName("list_files")} zeigt den Inhalt, ${mcpToolName("read_file")} holt eine Datei in den Container. Lege dort nur ab, was andere sehen sollen; Code gehört ins Repository.`);
+  lines.push(`- Board des Projekts: eine gemeinsame Zeichenfläche (Kreativboard) der Menschen und Agents mit Zeichnungen, Formen, Texten, Notizen, Bildern und Kommentaren. ${mcpToolName("board_read")} liefert alle Elemente als JSON (Weltkoordinaten in Pixeln, y nach unten) und wer sie zuletzt geändert hat, ${mcpToolName("board_view")} zeigt das Board oder einen Ausschnitt als Bild, ${mcpToolName("board_edit")} legt Elemente an, verschiebt, ändert, löscht und beantwortet Kommentare. Bilder legst du mit ${mcpToolName("write_file")} in der Ablage ab und platzierst sie mit der Operation add_image. Nutze das Board, wenn Menschen dich darauf hinweisen oder du Ideen, Skizzen oder Entwürfe sichtbar machen willst.`);
   lines.push(`- Eingebauter Browser: Die Werkzeuge mcp__${BROWSER_MCP_SERVER}__* steuern einen Chromium ohne Bildschirm in deinem Container (Seiten öffnen, klicken, Formulare ausfüllen, Screenshots). Ein Server, den du im Container startest, ist unter http://localhost:<port> erreichbar. Screenshots und Snapshots legt er in ${browserOutputDir(job.jobNumber)} ab, aber nur, wenn du beim Screenshot keinen Dateinamen angibst oder einen absoluten Pfad in diesem Ordner: Ein relativer Dateiname landet im Repository und damit im Commit. Einen Screenshot zeigst du im Thread mit ${mcpToolName("post_image")} und seinem Pfad.`);
   if (job.permissions.mode === "read_only") {
     lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");

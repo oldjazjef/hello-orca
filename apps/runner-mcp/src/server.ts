@@ -8,6 +8,11 @@ import {
   type AgentSocketOutcome,
   type AgentSocketResult,
   AskHumanInput,
+  BOARD_OPS_MAX,
+  boardAuthorLabel,
+  BoardEditInput,
+  BoardReadInput,
+  BoardViewToolInput,
   type ChatMessage,
   detectImageType,
   IMAGE_MAX_BYTES,
@@ -24,6 +29,7 @@ import {
   RetryJobInput,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
+import { z } from "zod";
 
 /** Name des Servers, wie Claude ihn in `mcp__<name>__<tool>` sieht (siehe `ORCA_MCP_SERVER` im Host). */
 export const RUNNER_MCP_NAME = "orca";
@@ -163,6 +169,44 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
   );
 
   server.registerTool(
+    "board_read",
+    {
+      title: "Board lesen",
+      description:
+        "Liest das Board (Kreativboard) des Projekts: alle Elemente als JSON mit id, kind, Position (Weltkoordinaten in Pixeln, y nach unten), Inhalt und wer sie erstellt bzw. zuletzt geändert hat (Mensch oder Agent), dazu die letzten Änderungen. Elementarten: stroke (Freihand, points relativ zu x/y), shape (rect/ellipse/line/arrow, w/h), text, note (Haftnotiz), image (Bild aus der Ablage), comment (Kommentar mit Antworten).",
+      inputSchema: BoardReadInput.shape,
+    },
+    async () => toToolResult(await caller.call({ tool: "board_read", input: {} })),
+  );
+
+  server.registerTool(
+    "board_view",
+    {
+      title: "Board ansehen",
+      description:
+        "Zeigt das Board des Projekts als Bild (PNG). Ohne Angabe das ganze Board; mit region {x, y, w, h} einen Ausschnitt in Weltkoordinaten, mit elementIds die Umgebung dieser Elemente. Kommentare erscheinen als Nadeln K1, K2 … Mit saveTo wird das PNG zusätzlich unter diesem Pfad im Container gespeichert.",
+      inputSchema: BoardViewToolInput.shape,
+    },
+    async (input) => viewBoard(caller, options.filesDir, cwd, input),
+  );
+
+  server.registerTool(
+    "board_edit",
+    {
+      title: "Board bearbeiten",
+      description: BOARD_EDIT_DESCRIPTION,
+      inputSchema: { ops: z.array(z.record(z.string(), z.unknown())).min(1).max(BOARD_OPS_MAX).describe("Operationen, siehe Beschreibung") },
+    },
+    async (input) => {
+      const parsed = BoardEditInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" ").slice(0, 1900) });
+      }
+      return toToolResult(await caller.call({ tool: "board_edit", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
     "list_files",
     {
       title: "Ablage anzeigen",
@@ -195,6 +239,62 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
   );
 
   return server;
+}
+
+/** Beschreibung von `board_edit` mit den Formen der Operationen (das Eingabeschema bleibt bewusst einfach). */
+const BOARD_EDIT_DESCRIPTION = [
+  "Ändert das Board (Kreativboard) des Projekts. ops ist eine Liste von Operationen, die zusammen oder gar nicht gelten. Koordinaten sind Weltkoordinaten in Pixeln (y nach unten), Farben #rrggbb.",
+  "- {op:\"create\", element:{kind:\"note\", x, y, w, h, text, color}} Haftnotiz (Farben z. B. #fff3bf, #d3f9d8, #d0ebff)",
+  "- {op:\"create\", element:{kind:\"text\", x, y, text, fontSize, color, w?}} Text (w = Umbruchbreite oder null)",
+  "- {op:\"create\", element:{kind:\"shape\", shape:\"rect\"|\"ellipse\"|\"line\"|\"arrow\", x, y, w, h, color, size, fill?}} Form; Linie/Pfeil von (x,y) nach (x+w,y+h)",
+  "- {op:\"create\", element:{kind:\"stroke\", x, y, points:[[dx,dy],...], color, size}} Freihand-Strich",
+  "- {op:\"create\", element:{kind:\"comment\", x, y, text}} Kommentar an eine Stelle",
+  "- {op:\"add_image\", path, x, y, w?} Bild aus der Ablage (vorher mit write_file ablegen); Höhe nach Seitenverhältnis",
+  "- {op:\"update\", id, patch:{x?, y?, w?, h?, text?, color?, fill?, size?, fontSize?, resolved?, z?:\"front\"|\"back\"}} verschieben, ändern, nach vorne/hinten",
+  "- {op:\"delete\", id} löschen",
+  "- {op:\"reply\", id, text} auf einen Kommentar antworten",
+  "Lies das Board vorher mit board_read und prüfe das Ergebnis mit board_view. Lösche oder überschreibe Arbeit von Menschen nur, wenn sie darum gebeten haben.",
+].join("\n");
+
+/** Holt das Bild des Boards, gibt es Claude als Bild zurück und speichert es auf Wunsch im Container. */
+async function viewBoard(caller: AgentCaller, filesDir: string | undefined, cwd: string, input: BoardViewToolInput): Promise<CallToolResult> {
+  const parsed = BoardViewToolInput.safeParse(input);
+  if (!parsed.success) {
+    return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+  }
+  if (filesDir === undefined) {
+    return toToolResult({ ok: false, error: FILES_UNAVAILABLE });
+  }
+  const { saveTo, ...view } = parsed.data;
+  const outcome = await caller.call({ tool: "board_view", input: view });
+  if (!outcome.ok || outcome.result.tool !== "board_view") {
+    return toToolResult(outcome);
+  }
+  const stagedPath = join(filesDir, outcome.result.staged);
+  try {
+    const bytes = await readFile(stagedPath);
+    let saved = "";
+    if (saveTo !== undefined) {
+      const target = isAbsolute(saveTo) ? saveTo : resolve(cwd, saveTo);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(stagedPath, target);
+      saved = ` Gespeichert unter ${target}.`;
+    }
+    const region = outcome.result.region;
+    return {
+      content: [
+        { type: "image", data: bytes.toString("base64"), mimeType: "image/png" },
+        {
+          type: "text",
+          text: `Ausschnitt x=${String(Math.round(region.x))}, y=${String(Math.round(region.y))}, w=${String(Math.round(region.w))}, h=${String(Math.round(region.h))} (Weltkoordinaten), Bild ${String(outcome.result.width)}×${String(outcome.result.height)} Pixel.${saved}`,
+        },
+      ],
+    };
+  } catch (error: unknown) {
+    return toToolResult({ ok: false, error: `Das Bild des Boards konnte nicht gelesen werden: ${errorText(error)}` });
+  } finally {
+    await rm(stagedPath, { force: true });
+  }
 }
 
 const FILES_UNAVAILABLE = "Die Ablage ist in diesem Runner nicht verfügbar. Der Runner muss mit einer aktuellen Version von orca-host neu gestartet werden.";
@@ -337,6 +437,20 @@ export function describeResult(result: AgentSocketResult): string {
       return `Datei «${result.file.path}» bereitgelegt (${describeFile(result.file)}).`;
     case "write_file":
       return `Datei «${result.file.path}» in der Ablage gespeichert (${describeFile(result.file)}).`;
+    case "board_read":
+      return JSON.stringify(
+        {
+          version: result.board.version,
+          elements: result.board.elements.map((element) => ({ id: element.id, ...element.data, createdBy: boardAuthorLabel(element.createdBy), updatedBy: boardAuthorLabel(element.updatedBy) })),
+          recentChanges: result.board.events.slice(0, 20).map((event) => ({ action: event.action, kind: event.kind, elementId: event.elementId, by: boardAuthorLabel(event.actor), at: event.createdAt })),
+        },
+        null,
+        1,
+      );
+    case "board_view":
+      return "Bild des Boards bereitgelegt.";
+    case "board_edit":
+      return `Board geändert (Version ${String(result.result.version)}). ${result.result.elements.length > 0 ? `Elemente: ${result.result.elements.map((element) => `${element.data.kind} ${element.id}`).join(", ")}.` : ""}${result.result.deleted.length > 0 ? ` Gelöscht: ${result.result.deleted.join(", ")}.` : ""}`;
   }
 }
 
