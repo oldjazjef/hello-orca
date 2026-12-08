@@ -15,7 +15,7 @@ import { Pill } from "../ui/pill";
     @if (rows().length === 0) {
       <orca-empty-state
         heading="Noch keine Aufträge"
-        description="Ein Auftrag entsteht, wenn Sie im Chat mit @ einen Agenten oder ein Team ansprechen."
+        description="Ein Auftrag entsteht mit jeder Nachricht im Chat: mit @ an einen Agenten oder ein Team, ohne @ an den Koordinator."
         data-testid="jobs-empty"
       />
     } @else {

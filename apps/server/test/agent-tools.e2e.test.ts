@@ -295,14 +295,15 @@ describe.skipIf(databaseUrl === undefined)("Werkzeuge des Runner-MCP (mit Postgr
     it("liest nur das eigene Projekt: Hauptkanal und Thread getrennt, nie fremde Projekte", async () => {
       const other = await createProject(server, owner, workspaceId, "Anderes Spiel");
       await postMessage(server, owner, workspaceId, other, "Geheim im anderen Projekt");
-      await postMessage(server, owner, workspaceId, projectId, "Hauptkanal-Nachricht");
+      // Erwähnt nur einen Menschen, damit kein Koordinator-Job entsteht, der den Runner zuerst belegt.
+      await postMessage(server, owner, workspaceId, projectId, "Hauptkanal-Nachricht an @ada-admin");
       const { jobId, threadId } = await startJob();
       await postMessage(server, owner, workspaceId, projectId, "Antwort im Thread", threadId);
 
       const mainRequest = callTool(jobId, { tool: "read_messages", input: { scope: "main", limit: 100, mentionsMe: false } });
       const main = await awaitOutcome(mainRequest);
       const mainBodies = main.ok && main.result.tool === "read_messages" ? main.result.messages.map((message) => message.body) : [];
-      expect(mainBodies).toContain("Hauptkanal-Nachricht");
+      expect(mainBodies).toContain("Hauptkanal-Nachricht an @ada-admin");
       expect(mainBodies.some((body) => body.includes("Geheim"))).toBe(false);
       expect(mainBodies).not.toContain("Antwort im Thread");
 
@@ -311,7 +312,7 @@ describe.skipIf(databaseUrl === undefined)("Werkzeuge des Runner-MCP (mit Postgr
       const threadBodies = thread.ok && thread.result.tool === "read_messages" ? thread.result.messages.map((message) => message.body) : [];
       expect(threadBodies).toContain("@code-reviewer prüfe das Modul");
       expect(threadBodies).toContain("Antwort im Thread");
-      expect(threadBodies).not.toContain("Hauptkanal-Nachricht");
+      expect(threadBodies).not.toContain("Hauptkanal-Nachricht an @ada-admin");
     });
 
     it("filtert auf Erwähnungen des Agents mit mentionsMe", async () => {

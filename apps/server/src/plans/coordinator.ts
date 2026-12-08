@@ -52,6 +52,8 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
     `Teilaufgaben ohne dependsOn laufen parallel, bis zu ${String(maxParallelJobs)} Jobs gleichzeitig pro Runner im Projekt. Setze dependsOn nur, wenn eine Teilaufgabe das Ergebnis einer anderen braucht; sonst bremst du die Ausführung unnötig.`,
     "Alle Teilaufgaben eines Plans arbeiten auf einem gemeinsamen Branch und landen in einem einzigen Pull Request; eine abhängige Teilaufgabe startet mit dem Stand ihrer Vorgänger. Eine reine Prüfung ohne Änderungen erzeugt keinen Commit und keinen Pull Request.",
     "Stelle keine Fragen, bevor du den Plan vorschlägst; ein Mensch prüft und gibt ihn frei.",
+    "",
+    "Ist die Nachricht kein Auftrag, sondern eine Frage, ein Gruß oder die Bitte um Vorschläge, schlage keinen Plan vor: Antworte kurz als Text (deine letzte Nachricht erscheint im Thread). Du darfst dazu die Repositories lesen. Bei Vorschlägen genügt ein Satz, dass eine Nachricht wie «Mach X» im Chat daraus einen Plan macht.",
   );
   return lines.join("\n");
 }

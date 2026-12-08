@@ -206,7 +206,7 @@ export class ProjectChat {
   });
   protected readonly placeholder = computed(() => {
     const name = this.projectName();
-    return `Nachricht an ${name === "" ? "den Chat" : `#${name}`} … mit @ einen Agenten oder ein Team ansprechen`;
+    return `Nachricht an ${name === "" ? "den Chat" : `#${name}`} … ohne @ antwortet der Koordinator`;
   });
   /** Ob der Chat mitläuft (Benutzer ist unten). */
   private readonly following = signal(true);

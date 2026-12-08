@@ -9,12 +9,14 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { type ChatMessageRow, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
+import { coordinatorAgentOf } from "../plans/coordinator.js";
 import { PlansService } from "../plans/plans.service.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
 /**
  * Chat-Nachrichten von Menschen (FR-CHAT-01..03). Eine Nachricht im Hauptkanal, die einen Agent oder ein Team
- * erwähnt, legt einen Job an (FR-CHAT-03); die Nachricht wird Wurzel des Job-Threads (FR-CHAT-04).
+ * erwähnt, legt einen Job an (FR-CHAT-03); ohne jede Erwähnung beantwortet sie der Koordinator. Die Nachricht wird
+ * Wurzel des Job-Threads (FR-CHAT-04).
  */
 @Injectable()
 export class MessagesService {
@@ -87,12 +89,15 @@ export class MessagesService {
         notes.push(...followUp.notes);
       }
       // Eine Erwähnung des Koordinators legt einen Koordinator-Job an (FR-KOOR-02); sonst ein gewöhnlicher Auftrag.
+      // Eine Nachricht im Hauptkanal ganz ohne Erwähnung geht ebenfalls an den Koordinator: sonst bliebe sie ohne jede
+      // Antwort. Wer nur Menschen erwähnt, spricht mit ihnen; dann entsteht kein Job.
       const coordinatorTarget = primary?.kind === "agent" && primary.agent.coordinator ? primary : undefined;
+      const toCoordinatorByDefault = request.threadId === null && resolved.mentions.length === 0 && (await coordinatorAgentOf(tx, projectId)) !== undefined;
       const job =
-        primary === undefined
-          ? undefined
-          : coordinatorTarget !== undefined
-            ? await this.plans.createCoordinatorJob(tx, { projectId, message, createdByUserId: membership.userId })
+        coordinatorTarget !== undefined || toCoordinatorByDefault
+          ? await this.plans.createCoordinatorJob(tx, { projectId, message, createdByUserId: membership.userId })
+          : primary === undefined
+            ? undefined
             : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId });
       if (primary !== undefined && job === undefined) {
         notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team ohne Agents: kein Auftrag für die Erwähnung ${primary.team.handle} angelegt.` }));
