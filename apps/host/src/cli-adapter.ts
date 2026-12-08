@@ -6,10 +6,10 @@ import { buildPrompt, claudeArgv, claudeEnv } from "./job-plan.js";
 import { withClaudeToken } from "./login-sync.js";
 import { errorOutput, type FinalResult, type ParsedLine, parseStreamLine } from "./stream-json.js";
 
-// Eine Schnittstelle für die CLIs, die Orca im Runner startet (FR-JOB-05). Der Executor kennt nur diesen Adapter: Start,
+// Eine Schnittstelle für die CLIs, die hello-orca im Runner startet (FR-JOB-05). Der Executor kennt nur diesen Adapter: Start,
 // Auswertung der Ausgabe, Fehlertext. Die CLI wählt die benötigte Capability des Agents (`claude` oder `codex`).
 
-/** Die CLIs, die Orca als Ausführung kennt. */
+/** Die CLIs, die hello-orca als Ausführung kennt. */
 export type CliName = "claude" | "codex";
 
 /** Was der Executor zum Start braucht: Argumentliste (ohne Shell) und zusätzliche Umgebung. */
@@ -32,7 +32,7 @@ export interface LineParser {
 
 export interface CliAdapter {
   readonly name: CliName;
-  /** Setzt die CLI das Rundenlimit selbst durch (Claude: `--max-turns`)? Sonst zählt Orca die Runden mit. */
+  /** Setzt die CLI das Rundenlimit selbst durch (Claude: `--max-turns`)? Sonst zählt hello-orca die Runden mit. */
   readonly enforcesTurnLimit: boolean;
   /** Argumente für den Start im Container; wirft, wenn der Modus des Agents mit dieser CLI nicht geht. */
   launch(job: AssignJobMessage, paths: AgentPaths): CliLaunch;
@@ -65,7 +65,7 @@ function codexFailure(run: CliRunFacts): string {
 export const CLAUDE_ADAPTER: CliAdapter = {
   name: "claude",
   enforcesTurnLimit: true,
-  // Mit Orca-Login bekommt Claude sein Token beim Start aus dem Container (CLAUDE_CODE_OAUTH_TOKEN), sonst gilt der übernommene Login.
+  // Mit hello-orca-Login bekommt Claude sein Token beim Start aus dem Container (CLAUDE_CODE_OAUTH_TOKEN), sonst gilt der übernommene Login.
   launch: (job, paths) => ({ argv: withClaudeToken(claudeArgv(job, paths.mcpConfigPath)), env: claudeEnv() }),
   createParser: () => ({ parseLine: parseStreamLine }),
   classifyStderr: (line) => errorOutput(line),

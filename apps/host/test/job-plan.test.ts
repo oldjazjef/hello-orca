@@ -117,7 +117,7 @@ describe("Claude-Aufruf", () => {
     ]);
   });
 
-  it("erlaubt nur die Orca-Werkzeuge und den Browser und lädt ausschliesslich diese beiden MCP-Server", () => {
+  it("erlaubt nur die hello-orca-Werkzeuge und den Browser und lädt ausschliesslich diese beiden MCP-Server", () => {
     const argv = claudeArgv(assignment(), CONFIG_PATH);
     expect(argv.filter((arg) => arg.startsWith("mcp__"))).toEqual([
       "mcp__orca__post_message",
@@ -163,7 +163,7 @@ describe("Claude-Aufruf", () => {
     expect(buildPrompt(assignment())).toContain("mcp__browser__*");
   });
 
-  it("nennt die Werkzeuge im Orca-Hinweis des Prompts, aber keinen Chatverlauf", () => {
+  it("nennt die Werkzeuge im hello-orca-Hinweis des Prompts, aber keinen Chatverlauf", () => {
     const prompt = buildPrompt(assignment());
     expect(prompt).toContain("mcp__orca__post_message");
     expect(prompt).toContain("mcp__orca__post_image");
@@ -192,10 +192,10 @@ describe("Claude-Aufruf", () => {
 });
 
 describe("Prompt", () => {
-  it("setzt Team, Agent, Auftrag und den Orca-Hinweis zusammen; leere Teile entfallen", () => {
+  it("setzt Team, Agent, Auftrag und den hello-orca-Hinweis zusammen; leere Teile entfallen", () => {
     const job = assignment({ prompt: { team: "  ", agent: "Agent", instruction: "Auftrag" } });
     const prompt = buildPrompt(job);
-    expect(prompt.startsWith("Agent\n\nAuftrag\n\nHinweise von Orca:")).toBe(true);
+    expect(prompt.startsWith("Agent\n\nAuftrag\n\nHinweise von hello-orca:")).toBe(true);
     expect(prompt).toContain("Orca-Job: #142");
     expect(prompt).toContain("Push nicht");
   });

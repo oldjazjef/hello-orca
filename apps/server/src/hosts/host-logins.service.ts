@@ -65,7 +65,7 @@ export class HostLoginsService {
   async start(membership: WorkspaceMembership, hostId: string, provider: LoginProvider): Promise<LoginFlow> {
     const host = await this.findOwned(membership, hostId);
     if (host.agentLogins === null) {
-      throw new ConflictException("Dieser Host kennt die Anmeldung aus Orca noch nicht. Bitte orca-host aktualisieren und neu starten.");
+      throw new ConflictException("Dieser Host kennt die Anmeldung aus hello-orca noch nicht. Bitte orca-host aktualisieren und neu starten.");
     }
     if (!this.isFresh(host)) {
       throw new ConflictException("Der Host ist nicht verbunden. Bitte orca-host auf dem Rechner starten.");

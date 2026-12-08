@@ -1,6 +1,6 @@
-# Orca-Server aus dem Release
+# hello-orca-Server aus dem Release
 
-Dieses Bundle startet einen Orca-Server (Server, PostgreSQL 17, Caddy) aus einem Docker-Image, das als Datei am Release hängt, ohne Repository-Checkout und ohne Registry-Anmeldung. Zu jedem Release gehören unter _Assets_ des GitHub-Releases die Image-Datei `orca-server-image-<version>.tar.gz`, zwei Installer (empfohlen, siehe unten) und das Bundle als `orca-server-<version>.zip` bzw. `.tar.gz` für die manuelle Installation. Für Host-Maschinen gibt es zusätzlich `orca-host-images-<version>.tar.gz`. Die Datei `VERSION` nennt die Version des Bundles.
+Dieses Bundle startet einen hello-orca-Server (Server, PostgreSQL 17, Caddy) aus einem Docker-Image, das als Datei am Release hängt, ohne Repository-Checkout und ohne Registry-Anmeldung. Zu jedem Release gehören unter _Assets_ des GitHub-Releases die Image-Datei `orca-server-image-<version>.tar.gz`, zwei Installer (empfohlen, siehe unten) und das Bundle als `orca-server-<version>.zip` bzw. `.tar.gz` für die manuelle Installation. Für Host-Maschinen gibt es zusätzlich `orca-host-images-<version>.tar.gz`. Die Datei `VERSION` nennt die Version des Bundles.
 
 ## Installer (empfohlen)
 
@@ -24,7 +24,7 @@ Wo was liegt:
 
 `.env` und Bundle liegen bewusst zusammen in `ProgramData`: Die Skripte und Compose erwarten sie im selben Ordner, und die Einträge im Startmenü laufen ohne Administratorrechte. Normale Benutzer dürfen den Ordner lesen (und damit auch das Datenbank-Passwort in `.env`), aber nicht ändern; `update` und `install` brauchen darum eine PowerShell als Administrator. Wer die Docker-Engine bedienen darf (bei Docker Desktop die Gruppe `docker-users`), hat ohnehin Zugriff auf alle Container.
 
-Startmenü, Ordner **Orca Server**: _Orca öffnen_ (die Adresse des Servers), _Server-Status_ (`<URL>/admin`), _Server starten_, _Server stoppen_, _Logs anzeigen_ und _Deinstallieren_.
+Startmenü, Ordner **Orca Server**: _hello-orca öffnen_ (die Adresse des Servers), _Server-Status_ (`<URL>/admin`), _Server starten_, _Server stoppen_, _Logs anzeigen_ und _Deinstallieren_.
 
 **Autostart:** Die Container haben `restart: unless-stopped` und starten daher mit der Docker-Engine. Dafür muss die Engine bei der Anmeldung starten (Docker Desktop: **Settings → General → Start Docker Desktop when you sign in**; Rancher Desktop: **Preferences → Application → Behavior → Automatically start at login**); das Setup ändert diese Einstellung nicht.
 
@@ -112,7 +112,7 @@ Nach dem Start führt ein Setup-Assistent im Browser durch die Ersteinrichtung (
 
 ## Aus der Desktop-App
 
-Die Desktop-App (`apps/desktop`) kann denselben Stack selbst einrichten und verwalten: **Orca → Lokaler Server…**. Das Server-Image lädt man dort mit **Image-Datei wählen** und **Image laden** aus `orca-server-image-<version>.tar.gz`. Sie legt die Dateien (`docker-compose.yml`, `.env.example`, `Caddyfile`) in ihren Datenordner (unter Windows `%APPDATA%\Orca Desktop\server`), erzeugt `.env` im selben Format wie `orca-server.ps1` und startet, stoppt und aktualisiert den Stack mit `docker compose`. Das Skript `orca-server.ps1`/`.sh` lässt sich auf diesen Ordner anwenden (Skript dorthin kopieren), und umgekehrt. Dabei gilt der Projektname `hello-orca`: zwei Installationen auf einer Maschine teilen sich Container und Volumes. Siehe `apps/desktop/README.md`.
+Die Desktop-App (`apps/desktop`) kann denselben Stack selbst einrichten und verwalten: **hello-orca → Lokaler Server…**. Das Server-Image lädt man dort mit **Image-Datei wählen** und **Image laden** aus `orca-server-image-<version>.tar.gz`. Sie legt die Dateien (`docker-compose.yml`, `.env.example`, `Caddyfile`) in ihren Datenordner (unter Windows `%APPDATA%\Orca Desktop\server`), erzeugt `.env` im selben Format wie `orca-server.ps1` und startet, stoppt und aktualisiert den Stack mit `docker compose`. Das Skript `orca-server.ps1`/`.sh` lässt sich auf diesen Ordner anwenden (Skript dorthin kopieren), und umgekehrt. Dabei gilt der Projektname `hello-orca`: zwei Installationen auf einer Maschine teilen sich Container und Volumes. Siehe `apps/desktop/README.md`.
 
 ## Befehle
 

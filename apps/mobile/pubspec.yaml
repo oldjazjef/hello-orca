@@ -1,5 +1,5 @@
 name: orca_mobile
-description: "Orca-App für Android und iOS: Chat, Aufträge und Freigaben unterwegs."
+description: "hello-orca-App für Android und iOS: Chat, Aufträge und Freigaben unterwegs."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

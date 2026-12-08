@@ -1,6 +1,6 @@
-# Orca-Server mit Coolify ins Internet bringen
+# hello-orca-Server mit Coolify ins Internet bringen
 
-Auf dem VPS läuft nur der **Orca-Server mit Postgres** (Weboberfläche, API, Datenbank, Ablage). Host und Runner, also
+Auf dem VPS läuft nur der **hello-orca-Server mit Postgres** (Weboberfläche, API, Datenbank, Ablage). Host und Runner, also
 die Maschine, auf der Claude und Codex arbeiten, bleiben auf deinem PC und verbinden sich ausgehend per HTTPS/WSS mit
 dem Server. Am PC muss dafür kein Port offen sein.
 

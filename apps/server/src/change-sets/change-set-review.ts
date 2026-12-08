@@ -12,7 +12,7 @@ import { type AutoMergeMember, autoMergeDecision } from "./change-set-rules.js";
 export type ReviewTrigger =
   /** Ohne Auto-Merge: alle PRs sind offen und mergebar, ein Mensch müsste freigeben. */
   | { readonly kind: "ready" }
-  /** Mit Auto-Merge: Orca mergt nach den Regeln nicht selbst; `reason` ist der Grund als Satzende. */
+  /** Mit Auto-Merge: hello-orca mergt nach den Regeln nicht selbst; `reason` ist der Grund als Satzende. */
   | { readonly kind: "blocked"; readonly reason: string };
 
 /** Ein Repository des Change Sets, wie der Koordinator es sieht. */
@@ -137,7 +137,7 @@ export interface AutoMergeNoteFacts {
 }
 
 /**
- * Ein Satz im Change Set, worauf es wartet bzw. wer entscheidet: «Orca mergt automatisch, sobald der Plan von #35 fertig
+ * Ein Satz im Change Set, worauf es wartet bzw. wer entscheidet: «hello-orca mergt automatisch, sobald der Plan von #35 fertig
  * ist», «Der Koordinator prüft die Freigabe (#52)». `null`, wenn es nichts zu sagen gibt (nicht offen, kein Auto-Merge
  * und keine Prüfung).
  */
@@ -163,11 +163,11 @@ export function autoMergeNote(facts: AutoMergeNoteFacts): string | null {
   const decision = autoMergeDecision(facts.members, facts.plan?.status ?? null);
   switch (decision.kind) {
     case "merge":
-      return "Orca mergt automatisch.";
+      return "hello-orca mergt automatisch.";
     case "wait":
       return decision.until === "plan" && facts.plan !== undefined
-        ? `Orca mergt automatisch, sobald der Plan von #${String(facts.plan.coordinatorNumber)} fertig ist.`
-        : `Orca mergt automatisch, sobald es weitergeht: ${decision.reason}.`;
+        ? `hello-orca mergt automatisch, sobald der Plan von #${String(facts.plan.coordinatorNumber)} fertig ist.`
+        : `hello-orca mergt automatisch, sobald es weitergeht: ${decision.reason}.`;
     case "blocked":
       return `Nicht automatisch gemergt: ${decision.reason}.`;
   }

@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { type AgentLoginStatus, LOGIN_EXPIRING_DAYS, type LoginProvider, LoginProvider as LoginProviderSchema, type LoginSource } from "@orca/protocol";
 import { z } from "zod";
 
-// Eigene Anmeldungen von Orca auf diesem Host («Orca-Login»): unabhängig vom Login der CLIs im Terminal, damit sich
+// Eigene Anmeldungen von hello-orca auf diesem Host («hello-orca-Login»): unabhängig vom Login der CLIs im Terminal, damit sich
 // Host und Runner nicht gegenseitig die Sitzung entwerten. Liegt im Konfigurationsordner von `orca-host`
-// (`agent-logins/`, Ordner 0700, Dateien 0600) und verlässt den Host nie. Wer nicht in Orca angemeldet ist, arbeitet wie
+// (`agent-logins/`, Ordner 0700, Dateien 0600) und verlässt den Host nie. Wer nicht in hello-orca angemeldet ist, arbeitet wie
 // bisher mit dem Login der CLI auf dem Rechner; den übernimmt der Runner vor jedem Job frisch.
 
 /** Gültigkeit eines Tokens aus `claude setup-token` (laut CLI ein Jahr). */
@@ -76,7 +76,7 @@ export interface StatusInput {
 
 const PROVIDERS: readonly LoginProvider[] = ["claude", "codex", "github"];
 
-/** Welche Quelle der Runner für den Anbieter nimmt: der Orca-Login hat Vorrang vor dem Login auf dem Rechner. */
+/** Welche Quelle der Runner für den Anbieter nimmt: der hello-orca-Login hat Vorrang vor dem Login auf dem Rechner. */
 export function sourceOf(input: Pick<StatusInput, "orca" | "host">, provider: LoginProvider): LoginSource {
   if (input.orca[provider] !== undefined) {
     return "orca";
@@ -117,7 +117,7 @@ export function computeStatuses(input: StatusInput): AgentLoginStatus[] {
 }
 
 /**
- * Abweisungen, die nicht mehr gelten: Die Quelle hat gewechselt (z. B. neu in Orca angemeldet) oder der Login auf dem
+ * Abweisungen, die nicht mehr gelten: Die Quelle hat gewechselt (z. B. neu in hello-orca angemeldet) oder der Login auf dem
  * Rechner wurde nach der Abweisung erneuert (Datei jünger).
  */
 export function staleRejections(input: Pick<StatusInput, "orca" | "host" | "rejections">): LoginProvider[] {
@@ -173,7 +173,7 @@ function safeJson(text: string): unknown {
   }
 }
 
-/** Liest und schreibt die Orca-Logins dieses Hosts. Meldet jede Änderung des Status über `onChange`. */
+/** Liest und schreibt die hello-orca-Logins dieses Hosts. Meldet jede Änderung des Status über `onChange`. */
 export class LoginStore {
   private readonly listeners = new Set<() => void>();
 
@@ -206,7 +206,7 @@ export class LoginStore {
     return sourceOf(this.input(this.load()), provider);
   }
 
-  /** Zugangsdaten des Orca-Logins (nur für die Übergabe in den Runner); `undefined` ohne Orca-Login. */
+  /** Zugangsdaten des hello-orca-Logins (nur für die Übergabe in den Runner); `undefined` ohne hello-orca-Login. */
   secret(provider: LoginProvider): string | undefined {
     const path = join(this.dir, SECRET_FILES[provider]);
     if (this.load().meta[provider] === undefined || !existsSync(path)) {
@@ -215,7 +215,7 @@ export class LoginStore {
     return readFileSync(path, "utf8");
   }
 
-  /** Speichert einen neuen Orca-Login; eine frühere Abweisung dieses Anbieters ist damit erledigt. */
+  /** Speichert einen neuen hello-orca-Login; eine frühere Abweisung dieses Anbieters ist damit erledigt. */
   saveLogin(provider: LoginProvider, secret: string, meta: { readonly account?: string; readonly expiresAt?: string }): void {
     this.writeSecret(provider, secret);
     const state = this.load();

@@ -33,7 +33,7 @@ interface PrView {
 /**
  * Führt die Befehle eines Change Sets im Runner-Container aus (FR-MERGE-03/04, FR-CHAT-06): `gh pr view` für den Stand,
  * `gh pr merge` für den Merge. Der Merge läuft mit den Zugangsdaten des Runner-Besitzers, die im Container gemountet
- * sind (FR-REPO-03). Orca prüft zuerst alle PRs; nur wenn alle mergebar sind, wird gemergt, und zwar in Reihenfolge.
+ * sind (FR-REPO-03). hello-orca prüft zuerst alle PRs; nur wenn alle mergebar sind, wird gemergt, und zwar in Reihenfolge.
  * GitHub kann Merges über mehrere Repositories nicht atomar ausführen: Schlägt ein Merge später fehl, meldet der Host
  * `partially_merged` mit dem Stand je Repository.
  */

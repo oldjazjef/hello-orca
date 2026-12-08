@@ -6,7 +6,7 @@ import { ChangeDetectionStrategy, Component, input } from "@angular/core";
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="auth">
-      <div class="brand"><img src="favicon.svg" alt="" width="40" height="40" /><span>Orca</span></div>
+      <div class="brand"><img src="favicon.svg" alt="" width="40" height="40" /><span>hello-orca</span></div>
       <section class="card panel" [style.max-inline-size]="width()">
         <h1>{{ heading() }}</h1>
         @if (description(); as text) {

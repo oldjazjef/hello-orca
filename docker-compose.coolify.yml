@@ -1,4 +1,4 @@
-# Orca-Server für Coolify (Build Pack «Docker Compose» aus diesem Git-Repository).
+# hello-orca-Server für Coolify (Build Pack «Docker Compose» aus diesem Git-Repository).
 # Anleitung: deploy/coolify/README.md
 #
 # Unterschiede zu docker-compose.yml:

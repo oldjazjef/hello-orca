@@ -62,7 +62,7 @@ describe("StartPage", () => {
     fixture.detectChanges();
     const host = hostElement(fixture);
     expect(navigate).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("Willkommen bei Orca, Ada");
+    expect(host.textContent).toContain("Willkommen bei hello-orca, Ada");
     host.querySelector<HTMLButtonElement>("[data-testid=empty-create-workspace]")?.click();
     fixture.detectChanges();
     expect(host.querySelector("[role=dialog]")).not.toBeNull();

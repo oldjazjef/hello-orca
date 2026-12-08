@@ -103,7 +103,7 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
           <p class="auto-merge-note" role="status" data-testid="auto-merge-note">{{ note }}</p>
         }
         @if (!current.mergeableByOrca) {
-          <p class="hint" data-testid="change-set-manual">Orca kann dieses Change Set nicht mergen: Mindestens ein Repository hat keinen Pull Request. Bitte manuell mergen.</p>
+          <p class="hint" data-testid="change-set-manual">hello-orca kann dieses Change Set nicht mergen: Mindestens ein Repository hat keinen Pull Request. Bitte manuell mergen.</p>
         }
         @if (current.error; as message) {
           <p class="field-error" role="status" data-testid="change-set-final">{{ message }}</p>

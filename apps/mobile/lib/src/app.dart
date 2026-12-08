@@ -14,7 +14,7 @@ class OrcaApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Orca',
+      title: 'hello-orca',
       debugShowCheckedModeBanner: false,
       // Hell und dunkel wie die Weboberfläche; die App folgt der Einstellung des Geräts.
       theme: orcaTheme(Brightness.light),

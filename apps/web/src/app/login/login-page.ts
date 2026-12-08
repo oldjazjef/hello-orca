@@ -15,7 +15,7 @@ import { FormField } from "../ui/form-field";
   imports: [ReactiveFormsModule, AuthCard, FormField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <orca-auth-card heading="Anmelden" description="Willkommen zurück bei Orca.">
+    <orca-auth-card heading="Anmelden" description="Willkommen zurück bei hello-orca.">
       <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <orca-form-field label="E-Mail" inputId="email" [error]="emailError()">
           <input id="email" type="email" autocomplete="username" formControlName="email" />

@@ -70,7 +70,7 @@ export interface HostClientOptions {
   readonly agents?: AgentRelay;
   /** Change Sets (FR-MERGE-03, FR-CHAT-06): PR-Stand abfragen und mergen; ohne ihn melden Merges einen Fehler. */
   readonly changeSets?: ChangeSetExecutor;
-  /** Anmeldungen der CLIs (Status und Anmelden aus Orca); ohne sie meldet der Host keinen Anmeldestatus. */
+  /** Anmeldungen der CLIs (Status und Anmelden aus hello-orca); ohne sie meldet der Host keinen Anmeldestatus. */
   readonly logins?: { readonly store: LoginStore; readonly flows: LoginFlowManager };
   /** Wie oft der Anmeldestatus neu bestimmt wird (Login auf dem Rechner erneuert, Ablauf naht). */
   readonly loginPollMs?: number;

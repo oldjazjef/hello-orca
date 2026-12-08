@@ -1,10 +1,10 @@
-# Orca Desktop
+# hello-orca Desktop
 
-Orca Desktop ist eine Windows-App (Electron, Installer per NSIS), mit der man sich an einen Orca-Server anmeldet, ohne den Browser zu öffnen. Die App ist eine dünne, sichere Hülle: Sie lädt die Adresse des Servers in einem eigenen Fenster. Die Oberfläche selbst liefert der Server aus (`apps/web`).
+hello-orca Desktop ist eine Windows-App (Electron, Installer per NSIS), mit der man sich an einen hello-orca-Server anmeldet, ohne den Browser zu öffnen. Die App ist eine dünne, sichere Hülle: Sie lädt die Adresse des Servers in einem eigenen Fenster. Die Oberfläche selbst liefert der Server aus (`apps/web`).
 
 ## Warum eine dünne Hülle
 
-Der Orca-Server, PostgreSQL und die Runner-Container bleiben im Docker-Compose-Stack (siehe [Schnellstart](../../README.md#schnellstart-sobald-lauffähig)). Die Datenbank in die App einzubauen wäre schwer, und die Runner brauchen ohnehin Docker. Die App enthält deshalb nur das Fenster, die Einstellungen und die Offline-Ansicht. Wer keinen Server hat, kann ihn aus der App heraus mit Docker einrichten und starten (nächster Abschnitt).
+Der hello-orca-Server, PostgreSQL und die Runner-Container bleiben im Docker-Compose-Stack (siehe [Schnellstart](../../README.md#schnellstart-sobald-lauffähig)). Die Datenbank in die App einzubauen wäre schwer, und die Runner brauchen ohnehin Docker. Die App enthält deshalb nur das Fenster, die Einstellungen und die Offline-Ansicht. Wer keinen Server hat, kann ihn aus der App heraus mit Docker einrichten und starten (nächster Abschnitt).
 
 ## Installieren
 
@@ -25,7 +25,7 @@ Die App übernimmt nur die Origin der Adresse (Schema, Host und Port). Pfad, Que
 
 Mit **Verbindung testen** prüft die App `GET /api/health` des Servers. Mit **Speichern und verbinden** wird die Adresse in `config.json` im Benutzerprofil gespeichert (unter Windows `%APPDATA%\Orca Desktop\config.json`, beim Entwickeln `Orca Desktop (Entwicklung)`) und der Server geladen.
 
-Die Adresse lässt sich später im Menü unter **Orca → Server ändern…** anpassen.
+Die Adresse lässt sich später im Menü unter **hello-orca → Server ändern…** anpassen.
 
 Die Umgebungsvariable `ORCA_SERVER_URL` hat Vorrang vor der gespeicherten Adresse, sofern sie gültig ist. Das ist praktisch für Tests oder für eine feste Installation.
 
@@ -33,14 +33,14 @@ Ist der Server nicht erreichbar, zeigt die App die Offline-Ansicht mit der Adres
 
 ## Lokaler Server
 
-Unter **Orca → Lokaler Server…** (oder in der Offline-Ansicht über **Keinen Server? Lokalen Server starten**) richtet die App denselben Docker-Compose-Stack ein wie das Server-Bundle (`deploy/server`, siehe dort): Server, PostgreSQL 17 und Caddy, Projektname `hello-orca`. Voraussetzung ist eine Docker-kompatible Engine mit Compose v2 und laufendem Daemon (Docker Desktop, Rancher Desktop im dockerd-Modus, Docker Engine unter Linux); die Seite prüft das und nennt Fehler auf Deutsch, bei nicht antwortendem Daemon mit dem Fehlertext von `docker info` und dem Hinweis, bei Rancher Desktop die Container Engine dockerd (moby) zu wählen (im containerd-Modus gibt es keinen Docker-Daemon).
+Unter **hello-orca → Lokaler Server…** (oder in der Offline-Ansicht über **Keinen Server? Lokalen Server starten**) richtet die App denselben Docker-Compose-Stack ein wie das Server-Bundle (`deploy/server`, siehe dort): Server, PostgreSQL 17 und Caddy, Projektname `hello-orca`. Voraussetzung ist eine Docker-kompatible Engine mit Compose v2 und laufendem Daemon (Docker Desktop, Rancher Desktop im dockerd-Modus, Docker Engine unter Linux); die Seite prüft das und nennt Fehler auf Deutsch, bei nicht antwortendem Daemon mit dem Fehlertext von `docker info` und dem Hinweis, bei Rancher Desktop die Container Engine dockerd (moby) zu wählen (im containerd-Modus gibt es keinen Docker-Daemon).
 
 - **Installieren:** Die App kopiert `docker-compose.yml`, `.env.example` und `Caddyfile` (als Ressourcen im Paket, in der Entwicklung aus `dist/server-bundle`) in den Ordner `server` im Benutzerprofil (unter Windows `%APPDATA%\Orca Desktop\server`) und schreibt `.env` im selben Format wie `orca-server.ps1`: zufälliges Datenbank-Passwort mit passender `DATABASE_URL`, `ORCA_PUBLIC_URL`, `ORCA_TLS_MODE`, `ORCA_VERSION`, `ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`. Die Skripte des Bundles können denselben Ordner verwalten. Eine vorhandene `.env` wird nie neu erzeugt (das Passwort bliebe sonst nicht zur Datenbank passend), nur die Einstellungen werden angepasst.
 - **Einstellungen:** Hostname (Standard `localhost`), TLS (`off`, `internal`, `auto`; Standard `off` für lokal), Version des Server-Images (wird beim Laden einer Image-Datei übernommen; Standard: Version der App, bei Entwicklungsversionen wie `0.0.0` gilt `latest`) und die Ports (Standard 80 und 443; bei einem anderen HTTP-Port lautet die Adresse z. B. `http://localhost:8080`). Änderungen wirken bei laufendem Stack sofort (`docker compose up -d`), sonst beim nächsten Start.
 - **Image laden:** Das Server-Image kommt als Datei aus dem Release (`orca-server-image-<version>.tar.gz`), eine Registry-Anmeldung gibt es nicht. **Image-Datei wählen …** öffnet einen Dateidialog (`*.tar.gz`, `*.tar`), **Image laden** führt `docker load -i <datei>` aus. Die Datei von Hand herunterladen; die App lädt nichts selbst.
 - **Starten / Stoppen / Aktualisieren:** `docker compose up -d` (fehlende öffentliche Images wie PostgreSQL und Caddy zieht die App vorher mit `docker pull`; das Server-Image nie: Fehlt es, meldet die Seite, dass die Image-Datei zu laden ist), `stop`, bzw. **Aktualisieren** = neue Image-Datei wählen: Die App lädt sie, setzt die Version aus dem Image und startet mit `up -d` neu. Der Status der drei Dienste (`docker compose ps --format json`) wird alle paar Sekunden aktualisiert, die Logs (letzte 200 Zeilen) lassen sich live mitlesen.
 - **Entfernen:** **Container entfernen** (`docker compose down`) lässt die Daten (Volumes) bestehen. **Container und Daten löschen…** entfernt auch die Volumes und fragt vorher in einem Dialog nach.
-- **Mit diesem Server verbinden:** Ist der Stack gesund, setzt die App ihre Server-Adresse auf den lokalen Server und lädt ihn. Die Statusseite des laufenden Servers öffnet **Orca → Server-Status öffnen** (`<Adresse>/admin`).
+- **Mit diesem Server verbinden:** Ist der Stack gesund, setzt die App ihre Server-Adresse auf den lokalen Server und lädt ihn. Die Statusseite des laufenden Servers öffnet **hello-orca → Server-Status öffnen** (`<Adresse>/admin`).
 - **Mit der App mitstarten:** Die Option (Standard aus) startet den eingerichteten Stack beim Start der App. Sie steht in `local-server.json` im Benutzerprofil.
 
 Docker wird ohne Shell mit Argumentlisten gestartet (Arbeitsordner = Serverordner). Die Seite spricht mit dem Hauptprozess nur über den Kanal `orca:local-server`; Anfragen werden dort mit Zod geprüft (`src/ipc.ts`), ebenso die Antworten vor dem Senden.

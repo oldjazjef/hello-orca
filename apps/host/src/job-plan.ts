@@ -10,7 +10,7 @@ export const PROJECT_ROOT = "/project";
 /** Ordner im Container für die Worktrees der Jobs (vom Runner-Image angelegt, beschreibbar). */
 export const WORK_ROOT = "/work";
 
-/** Name des Orca-MCP-Servers in der MCP-Konfiguration; Claude nennt seine Werkzeuge `mcp__<name>__<tool>`. */
+/** Name des hello-orca-MCP-Servers in der MCP-Konfiguration; Claude nennt seine Werkzeuge `mcp__<name>__<tool>`. */
 export const ORCA_MCP_SERVER = "orca";
 /** Ort des Runner-MCP-Servers im Runner-Image (siehe `images/runner/Dockerfile`). */
 export const ORCA_MCP_ENTRY = "/opt/orca/runner-mcp/dist/index.js";
@@ -116,7 +116,7 @@ export function mcpToolName(tool: (typeof ORCA_TOOLS)[number]): string {
 /**
  * Werkzeuge, die Claude im Modus `read_only` überhaupt zur Verfügung stehen (`--tools`). Schreibende Werkzeuge (Edit,
  * Write, MultiEdit, NotebookEdit) und Bash fehlen dann ganz; die CLI kann sie also nicht aufrufen, auch wenn das Modell es
- * versuchte. Die Orca-Werkzeuge kommen über `--allowedTools` dazu.
+ * versuchte. Die hello-orca-Werkzeuge kommen über `--allowedTools` dazu.
  */
 export const CLAUDE_READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep"];
 
@@ -146,7 +146,7 @@ export function claudePermissionArgs(permissions: AgentPermissions): string[] {
 }
 
 /**
- * Werkzeuge, die Claude ohne Rückfrage nutzen darf: die Orca-Werkzeuge, alle Werkzeuge des Browsers (eine Regel ohne
+ * Werkzeuge, die Claude ohne Rückfrage nutzen darf: die hello-orca-Werkzeuge, alle Werkzeuge des Browsers (eine Regel ohne
  * Werkzeugnamen gilt für den ganzen MCP-Server) und, im Modus `edit_and_run`, die Befehle. Der Browser ist in jedem Modus
  * erlaubt, auch in `read_only`: Er ändert keine Dateien im Repository und läuft isoliert im Runner-Container.
  */
@@ -191,9 +191,9 @@ export function claudeEnv(): Record<string, string> {
   return { MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS) };
 }
 
-/** Hinweis an die CLI: Ordnerstruktur, Commit-Trailer, Werkzeuge von Orca und dass nicht gepusht wird. */
+/** Hinweis an die CLI: Ordnerstruktur, Commit-Trailer, Werkzeuge von hello-orca und dass nicht gepusht wird. */
 export function orcaNote(job: AssignJobMessage): string {
-  const lines = ["Hinweise von Orca:"];
+  const lines = ["Hinweise von hello-orca:"];
   if (job.repositories.length === 0) {
     lines.push(`- Du arbeitest in ${jobWorkDir(job.jobNumber)}. Es ist kein Repository mit dem Job verknüpft.`);
   } else if (job.repositories.length === 1) {
@@ -213,7 +213,7 @@ export function orcaNote(job: AssignJobMessage): string {
         : "- Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs.",
     );
   }
-  lines.push(`- Werkzeuge von Orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("post_image")} zeigt ein Bild (PNG, JPEG, GIF oder WebP, höchstens 4 MB) aus einer Datei, z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
+  lines.push(`- Werkzeuge von hello-orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("post_image")} zeigt ein Bild (PNG, JPEG, GIF oder WebP, höchstens 4 MB) aus einer Datei, z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
   lines.push(
     "- Menschen lesen deine Nachrichten und deine letzte Antwort im Chat. Schreib kurz und gegliedert: zuerst das Ergebnis in einem Satz (z. B. «PR 116 ist konfliktfrei, Tests grün.»), danach höchstens ein paar Punkte als Liste. Keine langen Absätze, keine Wiederholung des Auftrags. Befehle, Pfade, Branches und Dateinamen in `Backticks`, längeren Code oder Ausgaben in ```-Blöcken mit Sprache (z. B. ```ts). Markdown wird dargestellt.",
   );
@@ -222,16 +222,16 @@ export function orcaNote(job: AssignJobMessage): string {
   lines.push(`- Board des Projekts: eine gemeinsame Zeichenfläche (Kreativboard) der Menschen und Agents mit Zeichnungen, Formen, Texten, Notizen, Bildern und Kommentaren. ${mcpToolName("board_read")} liefert alle Elemente als JSON (Weltkoordinaten in Pixeln, y nach unten) und wer sie zuletzt geändert hat, ${mcpToolName("board_view")} zeigt das Board oder einen Ausschnitt als Bild, ${mcpToolName("board_edit")} legt Elemente an, verschiebt, ändert, löscht und beantwortet Kommentare. Bilder legst du mit ${mcpToolName("write_file")} in der Ablage ab und platzierst sie mit der Operation add_image. Nutze das Board, wenn Menschen dich darauf hinweisen oder du Ideen, Skizzen oder Entwürfe sichtbar machen willst.`);
   lines.push(`- Eingebauter Browser: Die Werkzeuge mcp__${BROWSER_MCP_SERVER}__* steuern einen Chromium ohne Bildschirm in deinem Container (Seiten öffnen, klicken, Formulare ausfüllen, Screenshots). Ein Server, den du im Container startest, ist unter http://localhost:<port> erreichbar. Screenshots und Snapshots legt er in ${browserOutputDir(job.jobNumber)} ab, aber nur, wenn du beim Screenshot keinen Dateinamen angibst oder einen absoluten Pfad in diesem Ordner: Ein relativer Dateiname landet im Repository und damit im Commit. Einen Screenshot zeigst du im Thread mit ${mcpToolName("post_image")} und seinem Pfad.`);
   if (job.permissions.mode === "read_only") {
-    lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. Orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
+    lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. hello-orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
   } else {
     lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
-    lines.push(`- Bleib auf diesem Branch: Leg keinen eigenen Branch an und wechsle nicht. Push nicht und öffne keinen Pull Request. Orca veröffentlicht deine Commits nach deinem Lauf als «${job.branch}» und erstellt oder aktualisiert den Pull Request dazu; andere Aufträge desselben Plans landen im selben Pull Request.`);
+    lines.push(`- Bleib auf diesem Branch: Leg keinen eigenen Branch an und wechsle nicht. Push nicht und öffne keinen Pull Request. hello-orca veröffentlicht deine Commits nach deinem Lauf als «${job.branch}» und erstellt oder aktualisiert den Pull Request dazu; andere Aufträge desselben Plans landen im selben Pull Request.`);
     lines.push("- Hast du nichts geändert (z. B. bei einer reinen Prüfung), committe nichts; dann entsteht auch kein Pull Request.");
   }
   return lines.join("\n");
 }
 
-/** Prompt der CLI: Team-Prompt, Agent-Prompt, Auftrag und der Orca-Hinweis (FR-JOB-05). */
+/** Prompt der CLI: Team-Prompt, Agent-Prompt, Auftrag und der hello-orca-Hinweis (FR-JOB-05). */
 export function buildPrompt(job: AssignJobMessage): string {
   const sections = [job.prompt.team, job.prompt.agent, job.prompt.instruction].map((section) => section.trim()).filter((section) => section !== "");
   sections.push(orcaNote(job));
@@ -239,7 +239,7 @@ export function buildPrompt(job: AssignJobMessage): string {
 }
 
 /**
- * Argumente für `claude` im Headless-Modus. Nur der Orca-MCP-Server (Datei `mcpConfigPath`) und der Browser (JSON-Zeichenkette)
+ * Argumente für `claude` im Headless-Modus. Nur der hello-orca-MCP-Server (Datei `mcpConfigPath`) und der Browser (JSON-Zeichenkette)
  * sind geladen (`--strict-mcp-config`); ihre Werkzeuge sind ohne Rückfrage erlaubt, dazu je nach Modus die freigegebenen Befehle (`claudePermissionArgs`). Der Prompt steht
  * nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als Option gelesen wird. Es gibt keinen Shell-String: jedes
  * Element ist ein eigenes Argument.
@@ -480,7 +480,7 @@ export function compareUrlFor(remoteUrl: string, defaultBranch: string, branch: 
   return host === "github.com" ? `${base}/compare/${range}?expand=1` : `${base}/compare/${range}`;
 }
 
-/** Ist das Repository auf GitHub (dort erstellt Orca einen PR mit `gh`)? */
+/** Ist das Repository auf GitHub (dort erstellt hello-orca einen PR mit `gh`)? */
 export function isGithubRemote(repository: RepositorySpec): boolean {
   const base = webBaseOf(repository.url);
   return base !== undefined && new URL(base).hostname === "github.com";

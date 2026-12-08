@@ -19,7 +19,7 @@ import { WorkspaceState } from "../workspace/workspace-state";
     <section class="stack" aria-labelledby="delete-project-heading" data-testid="delete-project">
       <div>
         <h2 id="delete-project-heading">Projekt löschen</h2>
-        <p class="hint">Entfernt das Projekt «{{ projectName() }}» endgültig aus Orca.</p>
+        <p class="hint">Entfernt das Projekt «{{ projectName() }}» endgültig aus hello-orca.</p>
       </div>
       <div class="card danger">
         <div class="danger-text">

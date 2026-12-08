@@ -11,7 +11,7 @@ import { Dialog } from "../ui/dialog";
 export const LOGIN_POLL_MS = 1500;
 
 /**
- * Anmeldung einer CLI auf einem Host direkt aus Orca: Der Host startet die Anmeldung, hier stehen Link und Gerätecode
+ * Anmeldung einer CLI auf einem Host direkt aus hello-orca: Der Host startet die Anmeldung, hier stehen Link und Gerätecode
  * des Anbieters; bei Claude fügt die Person danach den Code ein, den claude.ai anzeigt. Die Zugangsdaten bleiben auf dem
  * Host. Schliessen bricht eine laufende Anmeldung ab.
  */
@@ -71,7 +71,7 @@ export const LOGIN_POLL_MS = 1500;
               }
             </ol>
             <p role="status" class="muted">
-              {{ current.state === "verifying" ? "Wird geprüft …" : current.needsCode ? "Wartet auf den Code …" : "Orca wartet auf die Bestätigung im Browser …" }}
+              {{ current.state === "verifying" ? "Wird geprüft …" : current.needsCode ? "Wartet auf den Code …" : "hello-orca wartet auf die Bestätigung im Browser …" }}
             </p>
             <p class="hint">{{ hint() }}</p>
           }
@@ -154,7 +154,7 @@ export class LoginDialog implements OnInit {
   protected hint(): string {
     switch (this.provider()) {
       case "claude":
-        return "Orca erzeugt dabei ein eigenes Token für ein Jahr. Es bleibt auf dem Host; der Login im Terminal bleibt davon unberührt.";
+        return "hello-orca erzeugt dabei ein eigenes Token für ein Jahr. Es bleibt auf dem Host; der Login im Terminal bleibt davon unberührt.";
       case "codex":
         return "Melde dich mit deinem ChatGPT-Konto an. In den ChatGPT-Einstellungen muss die Anmeldung per Gerätecode für Codex erlaubt sein.";
       case "github":

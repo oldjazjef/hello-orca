@@ -25,7 +25,7 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
   imports: [ReactiveFormsModule, AuthCard, FormField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <orca-auth-card heading="Orca einrichten" description="In vier kurzen Schritten ist Ihre Instanz bereit." width="32rem">
+    <orca-auth-card heading="hello-orca einrichten" description="In vier kurzen Schritten ist Ihre Instanz bereit." width="32rem">
       <ol class="steps" aria-label="Fortschritt">
         @for (name of steps; track name; let i = $index) {
           <li [class.current]="i === step()" [class.done]="i < step()" [attr.aria-current]="i === step() ? 'step' : null">

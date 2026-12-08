@@ -59,7 +59,7 @@ export const LOGIN_STATE_VARIANTS: Record<LoginState, "success" | "warning" | "d
 export function loginSourceText(login: Pick<AgentLoginStatus, "source" | "account" | "expiresAt">): string {
   switch (login.source) {
     case "orca": {
-      const parts = ["In Orca angemeldet"];
+      const parts = ["In hello-orca angemeldet"];
       if (login.account !== undefined) {
         parts.push(login.account);
       }
@@ -75,7 +75,7 @@ export function loginSourceText(login: Pick<AgentLoginStatus, "source" | "accoun
   }
 }
 
-/** Beschriftung der Aktion: «Erneuern», wenn schon ein gültiger Orca-Login besteht, sonst «Anmelden». */
+/** Beschriftung der Aktion: «Erneuern», wenn schon ein gültiger hello-orca-Login besteht, sonst «Anmelden». */
 export function loginActionLabel(login: Pick<AgentLoginStatus, "source" | "state">): string {
   return login.source === "orca" && login.state !== "expired" ? "Erneuern" : "Anmelden";
 }

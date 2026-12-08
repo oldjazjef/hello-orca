@@ -50,9 +50,9 @@ function tomlString(value: string): string {
 }
 
 /**
- * Überschreibungen (`-c`), mit denen Codex den Orca-MCP-Server startet: derselbe Server wie bei Claude, mit dem Socket des
+ * Überschreibungen (`-c`), mit denen Codex den hello-orca-MCP-Server startet: derselbe Server wie bei Claude, mit dem Socket des
  * Jobs in `ORCA_MCP_SOCKET` und dem Bereitstellungsordner der Ablage in `ORCA_MCP_FILES_DIR`. `tool_timeout_sec` gibt einer Frage an einen Menschen dieselbe Zeit wie bei Claude.
- * `default_tools_approval_mode="approve"` gibt die Orca-Werkzeuge frei: Mit `approval_policy="never"` lehnt Codex sonst
+ * `default_tools_approval_mode="approve"` gibt die hello-orca-Werkzeuge frei: Mit `approval_policy="never"` lehnt Codex sonst
  * jeden Aufruf ab, weil er eine Freigabe bräuchte (geprüft mit Codex CLI 0.174.0; Werte auto, prompt, writes, approve).
  */
 export function codexMcpOverrides(socketPath: string): string[] {
@@ -72,7 +72,7 @@ export function codexMcpOverrides(socketPath: string): string[] {
 }
 
 /**
- * Überschreibungen (`-c`) für den eingebauten Browser (Playwright MCP, siehe `browserMcpArgs`). Wie beim Orca-Server sind
+ * Überschreibungen (`-c`) für den eingebauten Browser (Playwright MCP, siehe `browserMcpArgs`). Wie beim hello-orca-Server sind
  * seine Werkzeuge ohne Rückfrage freigegeben.
  */
 export function codexBrowserOverrides(jobNumber: number): string[] {

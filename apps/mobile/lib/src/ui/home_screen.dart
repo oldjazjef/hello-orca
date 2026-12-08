@@ -105,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const BrandTitle(title: 'Orca'),
+        title: const BrandTitle(title: 'hello-orca'),
         actions: [
           PopupMenuButton<String>(
             tooltip: 'Menü',

@@ -112,8 +112,8 @@ jobs:
           Die App ist **noch nicht signiert**. Windows SmartScreen warnt beim ersten Start:
           **Weitere Informationen** → **Trotzdem ausführen**.
 
-          Die App verbindet sich mit einem Orca-Server. Für den lokalen Docker-Stack ist die
-          Adresse `http://localhost`; sie lässt sich in der App unter **Orca → Server ändern…**
+          Die App verbindet sich mit einem hello-orca-Server. Für den lokalen Docker-Stack ist die
+          Adresse `http://localhost`; sie lässt sich in der App unter **hello-orca → Server ändern…**
           anpassen.
           EOF
           } > "$notes"
@@ -140,8 +140,8 @@ jobs:
 
           `Orca-@VERSION@.apk` unter _Assets_ (erscheint wenige Minuten nach der Veröffentlichung) auf dem
           Handy öffnen und installieren; Android fragt beim ersten Mal, ob der Browser Apps installieren darf.
-          Beim ersten Start die Adresse des Orca-Servers eingeben (z. B. `https://orca.example.com` oder im
-          Heimnetz `http://192.168.1.20`) und mit dem Orca-Konto anmelden.
+          Beim ersten Start die Adresse des hello-orca-Servers eingeben (z. B. `https://orca.example.com` oder im
+          Heimnetz `http://192.168.1.20`) und mit dem hello-orca-Konto anmelden.
           EOF
           } | sed "s/@VERSION@/$version/g" > "$notes"
           gh release edit "$TAG" --notes-file "$notes"

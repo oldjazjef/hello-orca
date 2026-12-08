@@ -379,7 +379,7 @@ export class AgentToolsService {
       return this.reply(job.id, request.requestId, await action());
     } catch (error: unknown) {
       this.logger.error(`Werkzeug ${request.call.tool} fehlgeschlagen: ${errorText(error)}`);
-      return this.reply(job.id, request.requestId, failure("Der Orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen."));
+      return this.reply(job.id, request.requestId, failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen."));
     }
   }
 

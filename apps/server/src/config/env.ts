@@ -48,7 +48,7 @@ const envSchema = z
     ORCA_JOB_WATCHDOG_INTERVAL_MS: intervalMs(5_000),
     /** Wartezeit, wenn eine CLI ihr Nutzungslimit meldet, ohne zu sagen, wann es zurückgesetzt wird. */
     ORCA_USAGE_LIMIT_FALLBACK_MS: z.coerce.number().int().min(1_000).default(30 * 60_000),
-    /** Intervall, in dem Orca Change Sets mit Auto-Merge, die auf Checks warten, beim Runner neu abfragen lässt. */
+    /** Intervall, in dem hello-orca Change Sets mit Auto-Merge, die auf Checks warten, beim Runner neu abfragen lässt. */
     ORCA_AUTO_MERGE_INTERVAL_MS: intervalMs(30_000),
     /** Ordner für Dateien des Servers (Ablage der Projekte unter `files/`). */
     ORCA_DATA_DIR: z.string().min(1).default(defaultDataDir),

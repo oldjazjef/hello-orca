@@ -14,7 +14,7 @@ class Dummy {}
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
 const user = { id: "6f1d1c1e-6a52-4a49-9a31-0a9d3f2b7c11", email: "nora@example.com", displayName: "Nora", isInstanceAdmin: false };
-const accepted = { user, workspaceId: WORKSPACE_ID, workspaceName: "Team Orca" };
+const accepted = { user, workspaceId: WORKSPACE_ID, workspaceName: "Team hello-orca" };
 
 describe("InvitePage", () => {
   let http: HttpTestingController;
@@ -57,15 +57,15 @@ describe("InvitePage", () => {
   }
 
   it("zeigt Workspace und Registrierungsformular, wenn niemand angemeldet ist", async () => {
-    await open("abc", { body: { instanceName: "Meine Instanz", workspaceName: "Team Orca", requiresRegistration: true } });
-    expect(text()).toContain("Team Orca");
+    await open("abc", { body: { instanceName: "Meine Instanz", workspaceName: "Team hello-orca", requiresRegistration: true } });
+    expect(text()).toContain("Team hello-orca");
     expect(text()).toContain("Meine Instanz");
     expect(query("[data-testid=register-form]")).not.toBeNull();
     expect(query("a[href^='/login']")?.getAttribute("href")).toBe("/login?returnUrl=%2Finvite%2Fabc");
   });
 
   it("zeigt «Beitreten» statt Formular für angemeldete Benutzer und tritt bei", async () => {
-    const page = await open("abc", { body: { instanceName: "I", workspaceName: "Team Orca", requiresRegistration: false } });
+    const page = await open("abc", { body: { instanceName: "I", workspaceName: "Team hello-orca", requiresRegistration: false } });
     expect(query("[data-testid=register-form]")).toBeNull();
     expect(query("button")?.textContent).toContain("Beitreten");
     page.join();

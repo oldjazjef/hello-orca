@@ -1,4 +1,4 @@
-# Orca-Server aus dem Image des Releases, ohne Repository-Checkout und ohne Registry-Anmeldung: Die Image-Datei
+# hello-orca-Server aus dem Image des Releases, ohne Repository-Checkout und ohne Registry-Anmeldung: Die Image-Datei
 # `orca-server-image-<version>.tar.gz` wird mit `orca-server load <pfad>` (docker load) geladen.
 # Verwaltung über orca-server.ps1 (Windows) bzw. orca-server.sh (Linux/macOS); Einstellungen stehen in .env.
 # Der Projektname bleibt «hello-orca», damit das Compose-Netz «hello-orca_default» heisst (orca-host.ps1 nutzt es).

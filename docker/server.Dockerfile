@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Orca-Server: Multi-Stage-Build (Build-Kontext ist das Repo-Root, siehe docker-compose.yml).
+# hello-orca-Server: Multi-Stage-Build (Build-Kontext ist das Repo-Root, siehe docker-compose.yml).
 
 # ---- Build ----
 FROM node:22-bookworm-slim AS build

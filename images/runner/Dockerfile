@@ -1,8 +1,8 @@
 # Runner-Image: Hier laufen die Agenten (Claude Code CLI) mit den geklonten Repositories des Projekts.
-# Bauen (Build-Kontext ist das Repository-Wurzelverzeichnis, weil der Orca-MCP-Server aus dem Workspace gebaut wird):
+# Bauen (Build-Kontext ist das Repository-Wurzelverzeichnis, weil der hello-orca-MCP-Server aus dem Workspace gebaut wird):
 #   docker build -f images/runner/Dockerfile -t orca-runner .
 
-# Build-Stufe: den Orca-MCP-Server (apps/runner-mcp) bauen und mit seinen Produktionsabhängigkeiten nach
+# Build-Stufe: den hello-orca-MCP-Server (apps/runner-mcp) bauen und mit seinen Produktionsabhängigkeiten nach
 # /opt/orca/runner-mcp kopieren. Nur diese Pfade gehen in die Stufe; der Rest des Repositories bleibt draussen.
 FROM node:22-bookworm-slim AS runner-mcp-build
 RUN npm install -g pnpm@9.15.0 && npm cache clean --force
@@ -62,7 +62,7 @@ RUN usermod --login runner --home /home/runner --move-home node \
 # Jobs laufen nicht über den Entrypoint, sondern per `docker exec` (orca-host): Worktrees liegen unter /work.
 # Claude (`claude -p`) und Codex (`codex exec`) sind installiert; der Host wählt je Agent die CLI über seine Capability.
 
-# Orca-MCP-Server für Claude und Codex (Start: node /opt/orca/runner-mcp/dist/index.js, siehe apps/host job-plan).
+# hello-orca-MCP-Server für Claude und Codex (Start: node /opt/orca/runner-mcp/dist/index.js, siehe apps/host job-plan).
 COPY --from=runner-mcp-build /opt/orca/runner-mcp /opt/orca/runner-mcp
 
 COPY images/runner/entrypoint.sh /usr/local/bin/orca-runner-entrypoint

@@ -1,6 +1,6 @@
 # @orca/web
 
-Angular-Frontend von Orca (Angular 22, Standalone-Komponenten, zoneless mit Signals, Builder `@angular/build:application`). Der Build wird vom Server (`apps/server`) ausgeliefert.
+Angular-Frontend von hello-orca (Angular 22, Standalone-Komponenten, zoneless mit Signals, Builder `@angular/build:application`). Der Build wird vom Server (`apps/server`) ausgeliefert.
 
 ## Stand
 

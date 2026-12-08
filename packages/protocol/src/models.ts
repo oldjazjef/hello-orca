@@ -34,7 +34,7 @@ export type OptionalAgentModel = z.output<typeof OptionalAgentModel>;
 
 /**
  * Vorschläge für das Modellfeld je Capability. Es sind nur Vorschläge: Das Feld nimmt jeden gültigen Namen, damit neue
- * Modelle ohne Orca-Update nutzbar sind.
+ * Modelle ohne hello-orca-Update nutzbar sind.
  * - `claude`: die Aliase aus `claude --help` (Claude Code 2.1.339); sie zeigen immer auf das neueste Modell der Familie.
  * - `codex`: die mitgelieferten Modelle der Codex CLI 0.174.0 (Version im Runner-Image), neueste zuerst.
  */

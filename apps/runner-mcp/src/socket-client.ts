@@ -3,9 +3,9 @@ import { connect, type Socket } from "node:net";
 import { type AgentSocketCall, type AgentSocketOutcome, AgentSocketResponse, type AgentSocketRequest, parseWireMessage } from "@orca/protocol";
 
 /** Meldung, wenn der Socket des Hosts nicht erreichbar ist (der Host läuft nicht oder der Job ist beendet). */
-export const HOST_UNREACHABLE = "Der Orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.";
+export const HOST_UNREACHABLE = "Der hello-orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.";
 /** Meldung, wenn die Verbindung abbricht, während auf die Antwort gewartet wird. */
-export const CONNECTION_LOST = "Die Verbindung zum Orca-Host wurde unterbrochen, bevor eine Antwort kam.";
+export const CONNECTION_LOST = "Die Verbindung zum hello-orca-Host wurde unterbrochen, bevor eine Antwort kam.";
 
 /** Was der MCP-Server braucht: einen Werkzeugaufruf ausführen und das Ergebnis erhalten. Tests setzen eine Fälschung ein. */
 export interface AgentCaller {

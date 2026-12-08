@@ -11,7 +11,7 @@ process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 const MIGRATION_FILE = new URL("../drizzle/0009_coordinator_plans.sql", import.meta.url);
 const MIGRATION_FILE_0010 = new URL("../drizzle/0010_coordinator_team_handles.sql", import.meta.url);
 /**
- * Ein Fehlschlag, für den Orca keine Fehleranalyse startet (der Fehler nennt ein Kontolimit, das kein neuer Versuch
+ * Ein Fehlschlag, für den hello-orca keine Fehleranalyse startet (der Fehler nennt ein Kontolimit, das kein neuer Versuch
  * behebt). Kein «Nutzungslimit erreicht» vom Host: Das wäre kein Fehlschlag, der Job würde auf neues Volumen warten.
  */
 const ACCOUNT_LIMIT_ERROR = "Konto gesperrt: Nutzungslimit des Kontos überschritten";
@@ -493,7 +493,7 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(plan.tasks.find((row) => row.key === "sprite")?.jobId).toBe(retry);
     });
 
-    it("nach zwei erfolglosen neuen Versuchen fragt Orca im Hauptchat einen Menschen statt weiter zu reparieren", async () => {
+    it("nach zwei erfolglosen neuen Versuchen fragt hello-orca im Hauptchat einen Menschen statt weiter zu reparieren", async () => {
       const { planId, sprite } = await failedPlan();
       let failed = sprite;
       for (let attempt = 0; attempt < 2; attempt += 1) {

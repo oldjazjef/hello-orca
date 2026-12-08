@@ -26,7 +26,7 @@ function codexAuth(lastRefresh: string, email = "eme@example.com"): string {
 }
 
 describe("Anmeldestatus", () => {
-  it("ohne Login fehlt er, mit Login auf dem Rechner gilt der Rechner, ein Orca-Login hat Vorrang", () => {
+  it("ohne Login fehlt er, mit Login auf dem Rechner gilt der Rechner, ein hello-orca-Login hat Vorrang", () => {
     const statuses = computeStatuses(
       input({
         host: { claude: PRESENT, codex: PRESENT, github: NONE },
@@ -48,7 +48,7 @@ describe("Anmeldestatus", () => {
     expect(past[0]?.state).toBe("expired");
   });
 
-  it("eine Abweisung macht den Login «abgelaufen», bis der Rechner neu anmeldet oder in Orca angemeldet wird", () => {
+  it("eine Abweisung macht den Login «abgelaufen», bis der Rechner neu anmeldet oder in hello-orca angemeldet wird", () => {
     const rejection = { at: "2026-12-08T11:00:00.000Z", source: "host" as const, detail: "OAuth session expired" };
     const rejected = input({ host: { claude: PRESENT, codex: NONE, github: NONE }, rejections: { claude: rejection } });
     expect(computeStatuses(rejected)[0]).toMatchObject({ state: "expired", detail: "OAuth session expired" });
@@ -242,14 +242,14 @@ describe("Logins vor jedem Job", () => {
     return { store, exec, sync: new RunnerLoginSync(store, exec, silent) };
   }
 
-  it("ohne Orca-Login übernimmt der Container die Logins des Rechners, sobald sie neuer sind", async () => {
+  it("ohne hello-orca-Login übernimmt der Container die Logins des Rechners, sobald sie neuer sind", async () => {
     const { exec, sync } = syncSetup();
     await sync.prepare("orca-runner-1");
     expect(exec.calls).toHaveLength(1);
     expect(exec.calls[0]?.argv.slice(-3)).toEqual(["1", "1", "1"]);
   });
 
-  it("mit Orca-Login geht das Claude-Token per Standardeingabe in den Container, nie als Argument", async () => {
+  it("mit hello-orca-Login geht das Claude-Token per Standardeingabe in den Container, nie als Argument", async () => {
     const { store, exec, sync } = syncSetup();
     store.saveLogin("claude", "sk-ant-oat01-geheim\n", {});
     const seen: { argv: readonly string[]; stdin: string | undefined }[] = [];

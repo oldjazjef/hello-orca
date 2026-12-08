@@ -72,7 +72,7 @@ import {
 import { map, type Observable } from "rxjs";
 
 /**
- * Typisierter Zugriff auf die Orca-API. Antworten werden zur Laufzeit mit den
+ * Typisierter Zugriff auf die hello-orca-API. Antworten werden zur Laufzeit mit den
  * Zod-Schemas aus `@orca/protocol` validiert; ungültige Antworten führen zu einem Fehler.
  * Verändernde Anfragen senden immer einen JSON-Body (der Server verlangt `application/json`).
  */

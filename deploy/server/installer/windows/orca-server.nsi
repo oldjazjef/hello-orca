@@ -1,4 +1,4 @@
-﻿; Orca-Server-Setup: NSIS-Installer für den Orca-Server unter Windows (Docker Desktop, Rancher Desktop mit dockerd oder andere Docker-Engine).
+﻿; Orca-Server-Setup: NSIS-Installer für den hello-orca-Server unter Windows (Docker Desktop, Rancher Desktop mit dockerd oder andere Docker-Engine).
 ;
 ; Bauen (Linux oder Windows, NSIS 3):
 ;   makensis -WX -DVERSION=1.2.3 -DBUNDLE_DIR=<bundle-ordner> [-DOUT_FILE=Orca-Server-Setup-1.2.3.exe] orca-server.nsi
@@ -41,15 +41,15 @@ InstallDir "$PROGRAMFILES64\${APP_NAME}"
 InstallDirRegKey HKLM "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-BrandingText "Orca Server ${VERSION}"
+BrandingText "hello-orca Server ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=1031 "ProductName" "${APP_NAME}"
-VIAddVersionKey /LANG=1031 "CompanyName" "Orca"
-VIAddVersionKey /LANG=1031 "FileDescription" "Orca-Server Setup"
+VIAddVersionKey /LANG=1031 "CompanyName" "hello-orca"
+VIAddVersionKey /LANG=1031 "FileDescription" "hello-orca-Server Setup"
 VIAddVersionKey /LANG=1031 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1031 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=1031 "LegalCopyright" "Orca"
+VIAddVersionKey /LANG=1031 "LegalCopyright" "hello-orca"
 
 !include MUI2.nsh
 !include nsDialogs.nsh
@@ -65,10 +65,10 @@ Var DockerOut
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Orca Server ${VERSION} einrichten"
-!define MUI_WELCOMEPAGE_TEXT "Dieser Assistent richtet den Orca-Server (Server, PostgreSQL und Caddy) mit einer Docker-Engine ein (Docker Desktop oder Rancher Desktop mit dockerd).$\r$\n$\r$\nEr prüft Docker, fragt Adresse und die Image-Datei des Servers ab (orca-server-image-<version>.tar.gz aus dem Release, kein Registry-Login nötig), legt die Dateien an und startet den Server.$\r$\n$\r$\nBei einer bestehenden Installation bleiben Konfiguration (.env) und Daten erhalten; für ein Upgrade die neue Image-Datei wählen.$\r$\n$\r$\nWindows SmartScreen kann vor dem unsignierten Setup warnen: Weitere Informationen, dann Trotzdem ausführen."
+!define MUI_WELCOMEPAGE_TITLE "hello-orca Server ${VERSION} einrichten"
+!define MUI_WELCOMEPAGE_TEXT "Dieser Assistent richtet den hello-orca-Server (Server, PostgreSQL und Caddy) mit einer Docker-Engine ein (Docker Desktop oder Rancher Desktop mit dockerd).$\r$\n$\r$\nEr prüft Docker, fragt Adresse und die Image-Datei des Servers ab (orca-server-image-<version>.tar.gz aus dem Release, kein Registry-Login nötig), legt die Dateien an und startet den Server.$\r$\n$\r$\nBei einer bestehenden Installation bleiben Konfiguration (.env) und Daten erhalten; für ein Upgrade die neue Image-Datei wählen.$\r$\n$\r$\nWindows SmartScreen kann vor dem unsignierten Setup warnen: Weitere Informationen, dann Trotzdem ausführen."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "Orca im Browser öffnen"
+!define MUI_FINISHPAGE_RUN_TEXT "hello-orca im Browser öffnen"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenOrca
 !define MUI_FINISHPAGE_TEXT "Die Dateien liegen in %ProgramData%\Orca Server. Die Container starten mit der Docker-Engine neu (restart: unless-stopped); die Engine (Docker Desktop bzw. Rancher Desktop) sollte dazu bei der Anmeldung automatisch starten.$\r$\n$\r$\nStartmenü: Orca Server."
 
@@ -183,7 +183,7 @@ Function .onInit
   ${If} ${RunningX64}
     SetRegView 64
   ${Else}
-    MessageBox MB_OK|MB_ICONSTOP "Orca Server braucht ein 64-Bit-Windows (Docker-Engines laufen nur dort)." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "hello-orca Server braucht ein 64-Bit-Windows (Docker-Engines laufen nur dort)." /SD IDOK
     Abort
   ${EndIf}
   StrCpy $DataDir "$APPDATA\${APP_NAME}"
@@ -569,7 +569,7 @@ Section "Orca Server" SecMain
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "Orca"
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "hello-orca"
   WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -581,7 +581,7 @@ Section "Orca Server" SecMain
 
   ; 3. Einrichten (und starten). «install -ImageFile» lädt zuerst die Image-Datei (docker load) und setzt ORCA_VERSION
   ; auf die Version des Images; bei einer bestehenden .env bleiben Konfiguration und Daten erhalten (Upgrade).
-  DetailPrint "Orca-Server einrichten ..."
+  DetailPrint "hello-orca-Server einrichten ..."
   StrCpy $R5 "install -Url $Url -Tls $Tls -HttpPort $HttpPort -HttpsPort $HttpsPort"
   ${If} $ImageFile != ""
     StrCpy $R5 '$R5 -ImageFile "$ImageFile"'
@@ -619,7 +619,8 @@ Section "Orca Server" SecMain
 
   ; 5. Startmenü
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  WriteINIStr "$SMPROGRAMS\${APP_NAME}\Orca öffnen.url" "InternetShortcut" "URL" "$OrcaUrl"
+  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url" ; Verknüpfung älterer Versionen (vor der Umbenennung in hello-orca)
+  WriteINIStr "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url" "InternetShortcut" "URL" "$OrcaUrl"
   WriteINIStr "$SMPROGRAMS\${APP_NAME}\Server-Status.url" "InternetShortcut" "URL" "$OrcaUrl/admin"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\Server starten.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" start' "$INSTDIR\icon.ico"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\Server stoppen.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" stop' "$INSTDIR\icon.ico"
@@ -669,7 +670,8 @@ Section "Uninstall"
   ${EndIf}
 
   DetailPrint "Dateien und Verknüpfungen entfernen ..."
-  Delete "$SMPROGRAMS\${APP_NAME}\Orca öffnen.url"
+  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url"
+  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url"
   Delete "$SMPROGRAMS\${APP_NAME}\Server-Status.url"
   Delete "$SMPROGRAMS\${APP_NAME}\Server starten.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Server stoppen.lnk"

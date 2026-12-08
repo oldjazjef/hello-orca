@@ -258,7 +258,7 @@ export class DockerJobExecutor implements JobExecutor {
         this.options.logins?.reject(adapter.name, loginFailure);
         return {
           status: "failed",
-          error: `${LOGIN_LABELS[adapter.name]} ist auf diesem Host nicht mehr angemeldet (${loginFailure}). Der Job wartet, bis sich der Besitzer des Hosts in Orca unter «Hosts» neu anmeldet.`,
+          error: `${LOGIN_LABELS[adapter.name]} ist auf diesem Host nicht mehr angemeldet (${loginFailure}). Der Job wartet, bis sich der Besitzer des Hosts in hello-orca unter «Hosts» neu anmeldet.`,
           summary: undefined,
           loginRequired: adapter.name,
         };
@@ -371,7 +371,7 @@ export class DockerJobExecutor implements JobExecutor {
       seen.usageLimitResetsAt = parsed.usageLimitResetsAt ?? seen.usageLimitResetsAt;
       if (parsed.turnStarted === true) {
         seen.turns += 1;
-        // Die CLI setzt das Rundenlimit nicht selbst durch (Codex): Orca bricht ab, sobald es überschritten wird.
+        // Die CLI setzt das Rundenlimit nicht selbst durch (Codex): hello-orca bricht ab, sobald es überschritten wird.
         if (!adapter.enforcesTurnLimit && seen.turns > job.limits.maxTurns) {
           this.abort(job.jobId, "turns");
         }
