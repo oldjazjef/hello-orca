@@ -47,6 +47,9 @@ export const Plan = z.object({
   requestedByName: z.string().nullable(),
   approvedByName: z.string().nullable(),
   approvedAt: IsoTimestamp.nullable(),
+  /** Geschlossen vom Koordinator (`close_plan`), weil die Arbeit anders erledigt oder überholt ist. */
+  closedAt: IsoTimestamp.nullable(),
+  closeReason: z.string().nullable(),
   createdAt: IsoTimestamp,
   tasks: z.array(PlanTaskView),
   canEdit: z.boolean(),

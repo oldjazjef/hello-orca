@@ -1,5 +1,5 @@
 import type { ChangeSetStatus, ChecksState, JobStatus, PlanStatus, PullRequestState } from "@orca/protocol";
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { HandleExecutor } from "../common/project-handles.js";
 import { changeSets, jobRepositories, jobs, plans, planTasks } from "../db/schema.js";
 
@@ -44,6 +44,8 @@ export interface StatusJob {
   readonly finishedAt: Date | null;
   /** Nummer des neuen Versuchs, wenn dieser Job erneut gestartet wurde; dann ist er erledigt. */
   readonly retriedBy: number | null;
+  /** Vom Koordinator geschlossen (erledigt, ersetzt, überholt) mit Begründung; `null`, wenn offen. */
+  readonly closed: { readonly reason: string | null } | null;
   readonly changeSet: { readonly status: ChangeSetStatus; readonly error: string | null } | null;
   readonly pullRequests: readonly StatusPullRequest[];
 }
@@ -60,6 +62,8 @@ export interface StatusPlan {
   readonly status: PlanStatus;
   readonly coordinatorJobNumber: number;
   readonly createdAt: Date;
+  /** Vom Koordinator geschlossen (`close_plan`) mit Begründung; `null`, wenn nicht. */
+  readonly closed: { readonly reason: string | null } | null;
   readonly tasks: readonly StatusPlanTask[];
 }
 
@@ -97,7 +101,7 @@ export async function loadProjectStatus(db: HandleExecutor, projectId: string, o
     inArray(jobs.status, ACTIVE_STATUSES),
     gte(jobs.createdAt, since),
     and(isNotNull(jobs.finishedAt), gte(jobs.finishedAt, since)),
-    inArray(changeSets.status, UNRESOLVED_CHANGE_SETS),
+    and(inArray(changeSets.status, UNRESOLVED_CHANGE_SETS), isNull(jobs.closedAt)),
   );
   const jobRows = await db
     .select({ job: jobs, changeSetStatus: changeSets.status, changeSetError: changeSets.error })
@@ -136,6 +140,7 @@ export async function loadProjectStatus(db: HandleExecutor, projectId: string, o
     createdAt: job.createdAt,
     finishedAt: job.finishedAt,
     retriedBy: retries.filter((retry) => retry.retryOf === job.id).at(-1)?.number ?? null,
+    closed: job.closedAt === null ? null : { reason: job.closeReason },
     changeSet: changeSetStatus === null ? null : { status: changeSetStatus, error: changeSetError },
     pullRequests: repoRows
       .filter((repo) => repo.jobId === job.id)
@@ -172,6 +177,7 @@ export async function loadProjectStatus(db: HandleExecutor, projectId: string, o
     status: plan.status,
     coordinatorJobNumber,
     createdAt: plan.createdAt,
+    closed: plan.closedAt === null ? null : { reason: plan.closeReason },
     tasks: taskRows
       .filter((task) => task.planId === plan.id)
       .map((task) => ({
@@ -239,7 +245,11 @@ const PLAN_STATUS_LABEL: Readonly<Record<PlanStatus, string>> = {
  * Der Status, den die Oberfläche zeigt: Ein erfolgreicher Job, dessen Change Set im Konflikt steckt oder nicht gemergt
  * werden konnte, ist nicht «erfolgreich» im Sinne von erledigt.
  */
-export function effectiveJobLabel(job: Pick<StatusJob, "status" | "changeSet" | "retriedBy">): string {
+export function effectiveJobLabel(job: Pick<StatusJob, "status" | "changeSet" | "retriedBy" | "closed">): string {
+  if (job.closed !== null) {
+    const reason = job.closed.reason === null ? "" : `: ${snippet(job.closed.reason, MAX_SNIPPET)}`;
+    return `geschlossen (war ${JOB_STATUS_LABEL[job.status]})${reason}`;
+  }
   if (job.retriedBy !== null && (job.status === "failed" || job.status === "cancelled")) {
     return `${JOB_STATUS_LABEL[job.status]}, erneut versucht als #${String(job.retriedBy)}`;
   }
@@ -256,6 +266,9 @@ export function effectiveJobLabel(job: Pick<StatusJob, "status" | "changeSet" | 
 
 /** Ob ein Job noch Aufmerksamkeit braucht (läuft, wartet, fehlgeschlagen oder Change Set offen/im Konflikt). */
 function needsAttention(job: StatusJob): boolean {
+  if (job.closed !== null) {
+    return false;
+  }
   if (ACTIVE_STATUSES.includes(job.status) || (job.status === "failed" && job.retriedBy === null)) {
     return true;
   }
@@ -273,9 +286,10 @@ export function projectStatusText(status: ProjectStatus): string {
 
   const workJobs = status.jobs.filter((job) => !job.coordinator);
   const active = workJobs.filter((job) => ACTIVE_STATUSES.includes(job.status));
-  const failed = workJobs.filter((job) => job.status === "failed" && job.retriedBy === null);
-  const conflicts = workJobs.filter((job) => job.changeSet?.status === "conflict");
-  const awaitingApproval = workJobs.filter((job) => job.changeSet?.status === "open");
+  const openWork = workJobs.filter((job) => job.closed === null);
+  const failed = openWork.filter((job) => job.status === "failed" && job.retriedBy === null);
+  const conflicts = openWork.filter((job) => job.changeSet?.status === "conflict");
+  const awaitingApproval = openWork.filter((job) => job.changeSet?.status === "open");
   lines.push(
     `Davon in der Liste unten: ${String(active.length)} aktiv, ${String(failed.length)} fehlgeschlagen ohne neuen Versuch, ${String(conflicts.length)} mit Merge-Konflikt, ${String(awaitingApproval.length)} Change Sets warten auf Freigabe.`,
   );
@@ -362,7 +376,8 @@ function planLine(plan: StatusPlan, now: Date): string {
   const tasks = plan.tasks
     .map((task) => (task.job === null ? `${task.key} → @${task.target}` : `${task.key} #${String(task.job.number)} ${JOB_STATUS_LABEL[task.job.status]}`))
     .join(", ");
-  return `- Plan «${snippet(plan.summary, MAX_SNIPPET)}» (Koordinator-Job #${String(plan.coordinatorJobNumber)}, ${ago(plan.createdAt, now)}): ${PLAN_STATUS_LABEL[plan.status]}, ${progress}${tasks === "" ? "" : ` (${tasks})`}`;
+  const status = plan.closed === null ? PLAN_STATUS_LABEL[plan.status] : `geschlossen${plan.closed.reason === null ? "" : ` (${snippet(plan.closed.reason, MAX_SNIPPET)})`}`;
+  return `- Plan «${snippet(plan.summary, MAX_SNIPPET)}» (Koordinator-Job #${String(plan.coordinatorJobNumber)}, ${ago(plan.createdAt, now)}): ${status}, ${progress}${tasks === "" ? "" : ` (${tasks})`}`;
 }
 
 /** «vor 5 Min.», «vor 3 Std.», «vor 2 Tagen». */

@@ -24,7 +24,7 @@ import {
   type LoginProvider,
   type RepositorySpec,
 } from "@orca/protocol";
-import { and, asc, desc, eq, gt, inArray, isNotNull, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
@@ -476,6 +476,57 @@ export class JobsService {
     await this.planProgress.jobFinished(jobId);
     await this.scheduler.schedule(projectId);
     return this.requireView(jobId);
+  }
+
+  /**
+   * Schliesst einen Job im Auftrag des Koordinators (`close_job`, `close_plan`), in dessen Transaktion: Die Arbeit ist
+   * erledigt, ersetzt oder nicht mehr nötig. Läuft oder wartet der Job noch, wird er abgebrochen; was danach ausserhalb
+   * der Datenbank zu tun ist (Host, offene Fragen, Plan, Scheduler), erledigt `afterCoordinatorClose`. Im Thread des Jobs
+   * steht der Grund.
+   */
+  async closeForCoordinator(tx: Transaction, row: JobRow, input: { readonly reason: string; readonly coordinatorNumber: number; readonly now: Date }): Promise<{ readonly cancelled: boolean; readonly note: ChatMessageRow }> {
+    const cancelled = ACTIVE_JOB_STATUSES.includes(row.status);
+    const updated = await tx
+      .update(jobs)
+      .set(
+        cancelled
+          ? { status: "cancelled", finishedAt: input.now, queueReason: null, closedAt: input.now, closeReason: input.reason }
+          : { closedAt: input.now, closeReason: input.reason },
+      )
+      .where(and(eq(jobs.id, row.id), eq(jobs.status, row.status), isNull(jobs.closedAt)))
+      .returning({ id: jobs.id });
+    if (updated.length === 0) {
+      throw new ConflictException(`Job #${String(row.number)} hat sich inzwischen geändert.`);
+    }
+    const what = cancelled ? "abgebrochen und geschlossen" : "geschlossen";
+    const note = await this.chat.insert(tx, {
+      projectId: row.projectId,
+      threadId: row.threadRootMessageId,
+      kind: "system",
+      body: `Job #${String(row.number)} wurde vom Koordinator (#${String(input.coordinatorNumber)}) ${what}: ${input.reason}`,
+      jobId: row.id,
+    });
+    return { cancelled, note };
+  }
+
+  /** Folgen von `closeForCoordinator` nach der Transaktion für die abgebrochenen Jobs: Host, offene Fragen, Plan, Scheduler. */
+  async afterCoordinatorClose(projectId: string, cancelledJobIds: readonly string[]): Promise<void> {
+    if (cancelledJobIds.length === 0) {
+      return;
+    }
+    const rows = await this.db
+      .select({ id: jobs.id, runnerId: jobs.runnerId, hostId: runners.hostId })
+      .from(jobs)
+      .leftJoin(runners, eq(runners.id, jobs.runnerId))
+      .where(inArray(jobs.id, [...cancelledJobIds]));
+    for (const row of rows) {
+      await this.agents.closeOpenQuestions(row.id, "Der Job wurde vom Koordinator geschlossen.");
+      if (row.hostId !== null && row.runnerId !== null) {
+        await this.pubsub.publish({ type: "hostCancelJob", hostId: row.hostId, jobId: row.id });
+      }
+      await this.planProgress.jobFinished(row.id);
+    }
+    await this.scheduler.schedule(projectId);
   }
 
   /**
@@ -1635,6 +1686,8 @@ export function toJob(row: {
     dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
     plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
     reviewsJobId: job.reviewsJobId,
+    closedAt: job.closedAt === null ? null : toIso(job.closedAt),
+    closeReason: job.closeReason,
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

@@ -374,6 +374,33 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(summary?.body).toContain("nicht gestartet");
     });
 
+    it("close_plan schliesst einen fehlgeschlagenen Plan samt wartender Teilaufgabe, ohne etwas neu zu starten", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      const code = String(approved.tasks.find((row) => row.key === "code")?.jobId);
+      await runJob(sprite);
+      await finishJob(sprite, "failed", "Grafik-Tool kaputt");
+      const recovery = await recoveryOf(sprite);
+      await runJob(recovery);
+      await finishJob(recovery, "succeeded");
+      await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
+
+      const planNumber = (await jobOf(jobId)).number;
+      const coordinator = String((await postMessage(server, owner, workspaceId, projectId, "@koordinator räum auf")).jobId);
+      await runJob(coordinator);
+      const outcome = await outcomeOf(callTool(coordinator, { tool: "close_plan", input: { plan: planNumber, reason: "Sprites kamen mit einem anderen Job." } }));
+      expect(outcome).toEqual({ ok: true, result: { tool: "close_plan", plan: planNumber, closedJobs: [(await jobOf(sprite)).number, (await jobOf(code)).number].sort((a, b) => a - b) } });
+      expect(await planOf(planId)).toMatchObject({ status: "done", closeReason: "Sprites kamen mit einem anderen Job." });
+      expect(await jobOf(sprite)).toMatchObject({ status: "failed", closeReason: "Plan geschlossen: Sprites kamen mit einem anderen Job." });
+      await expect.poll(async () => (await jobOf(code)).status, { timeout: 2000 }).toBe("cancelled");
+      expect(socket.messages.some((message) => message.type === "assignJob" && message.jobId === code)).toBe(false);
+      expect(await outcomeOf(callTool(coordinator, { tool: "close_plan", input: { plan: planNumber, reason: "Nochmal." } }))).toMatchObject({ ok: false });
+      expect(await outcomeOf(callTool(coordinator, { tool: "close_plan", input: { plan: 999, reason: "Gibt es nicht." } }))).toMatchObject({ ok: false });
+      await finishJob(coordinator, "succeeded");
+    });
+
     it("startet ohne Freigabepflicht sofort und legt die Jobs direkt an", async () => {
       await setApprovalRequired(false);
       const { planId, jobId } = await proposeViaCoordinator([task("sprite", "grafik"), task("code", "code", ["sprite"])]);
@@ -587,6 +614,39 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       await runJob(coordinator);
       expect(await outcomeOf(callTool(coordinator, { tool: "release_job", input: { job: failed.number } }))).toMatchObject({ ok: false });
       expect(await outcomeOf(callTool(coordinator, { tool: "release_job", input: { job: waiting.number } }))).toMatchObject({ ok: true, result: { waitingFor: [] } });
+      await finishJob(coordinator, "succeeded");
+    });
+
+    it("close_job schliesst einen überholten Fehlschlag ohne Neustart und bricht den wartenden Job ab", async () => {
+      const { failed, waiting } = await stuckChain();
+      const agentJob = String((await postMessage(server, owner, workspaceId, projectId, "@code-reviewer noch was")).jobId);
+      await runJob(agentJob);
+      expect(await outcomeOf(callTool(agentJob, { tool: "close_job", input: { job: failed.number, reason: "Erledigt." } }))).toMatchObject({ ok: false });
+      await finishJob(agentJob, "succeeded");
+
+      const coordinator = String((await postMessage(server, owner, workspaceId, projectId, "@koordinator schliess die alten Jobs")).jobId);
+      const assign = await assignedTo(coordinator);
+      expect(assign.prompt.team).toContain("mcp__orca__close_job");
+      expect(assign.prompt.team).toContain("mcp__orca__close_plan");
+      socket.send({ type: "jobStatus", jobId: coordinator, status: "running" });
+      await expect.poll(async () => (await jobOf(coordinator)).status, { timeout: 2000 }).toBe("running");
+      const before = (await jobsList()).length;
+
+      const closedFailed = await outcomeOf(callTool(coordinator, { tool: "close_job", input: { job: failed.number, reason: "Durch den zweiten Anlauf ersetzt." } }));
+      expect(closedFailed).toEqual({ ok: true, result: { tool: "close_job", jobNumber: failed.number, cancelled: false, blockedJobs: [waiting.number] } });
+      expect(await jobOf(failed.id)).toMatchObject({ status: "failed", closeReason: "Durch den zweiten Anlauf ersetzt." });
+      expect((await jobOf(failed.id)).closedAt).not.toBeNull();
+      expect(await outcomeOf(callTool(coordinator, { tool: "close_job", input: { job: failed.number, reason: "Nochmal." } }))).toMatchObject({ ok: false, error: `Job #${String(failed.number)} ist schon geschlossen.` });
+      expect(await outcomeOf(callTool(coordinator, { tool: "close_job", input: { job: (await jobOf(coordinator)).number, reason: "Ich." } }))).toMatchObject({ ok: false });
+
+      const closedWaiting = await outcomeOf(callTool(coordinator, { tool: "close_job", input: { job: waiting.number, reason: "Bilder kamen anders." } }));
+      expect(closedWaiting).toEqual({ ok: true, result: { tool: "close_job", jobNumber: waiting.number, cancelled: true, blockedJobs: [] } });
+      await expect.poll(async () => (await jobOf(waiting.id)).status, { timeout: 2000 }).toBe("cancelled");
+      expect((await jobOf(waiting.id)).closedAt).not.toBeNull();
+      // Nichts wurde neu gestartet.
+      expect((await jobsList()).length).toBe(before);
+      const thread = await threadOf(waiting.threadRootMessageId);
+      expect(thread.some((message) => message.body.includes(`Job #${String(waiting.number)} wurde vom Koordinator`) && message.body.includes("abgebrochen und geschlossen: Bilder kamen anders."))).toBe(true);
       await finishJob(coordinator, "succeeded");
     });
   });

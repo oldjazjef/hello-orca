@@ -4,6 +4,8 @@ import {
   type AgentRequestMessage,
   type AgentResponseMessage,
   type JobStatus,
+  type ClosePlanInput,
+  type CloseJobInput,
   instructionWithTitle,
   type MergeChangeSetInput,
   REQUEST_JOB_MAX_DEPTH,
@@ -15,10 +17,11 @@ import {
 import { and, asc, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { agentRequests, type AgentRequestRow, jobDependencies, type JobRow, jobs, projectRepositories, runners } from "../db/schema.js";
+import { agentRequests, type AgentRequestRow, changeSets, type ChatMessageRow, jobDependencies, type JobRow, jobs, planTasks, plans, projectRepositories, runners } from "../db/schema.js";
 import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { resolveTarget } from "./coordinator.js";
+import { planMessageIds } from "./plan-progress.service.js";
 import { type ActionEffects, PlansService } from "./plans.service.js";
 
 /** Status, in denen ein Job Werkzeuge aufrufen darf (wie in `AgentToolsService`). */
@@ -42,7 +45,8 @@ interface OwnedJob {
 }
 
 /**
- * Die Werkzeuge `request_job` (FR-MCP-04), `propose_plan` (FR-KOOR-03), `retry_job` und `release_job` (Fehlerbehandlung). Der Host leitet sie wie die übrigen
+ * Die Werkzeuge `request_job` (FR-MCP-04), `propose_plan` (FR-KOOR-03), `retry_job`, `release_job`, `close_job` und
+ * `close_plan` (Fehlerbehandlung und Aufräumen). Der Host leitet sie wie die übrigen
  * Werkzeuge weiter, der Server führt sie hier aus. Dedupliziert wird über (Job, Anfrage) wie bei `AgentToolsService`.
  */
 @Injectable()
@@ -87,6 +91,7 @@ export class CoordinatorToolsService {
         return reply(job.id, request.requestId, await this.storedOutcome(job.id, request.requestId));
       }
       await this.plans.announce(outcome);
+      await this.jobs.afterCoordinatorClose(outcome.projectId, outcome.cancelledJobIds ?? []);
       return reply(job.id, request.requestId, outcome.outcome);
     } catch (error: unknown) {
       this.logger.error(`Werkzeug ${call.tool} fehlgeschlagen: ${errorText(error)}`);
@@ -128,6 +133,10 @@ export class CoordinatorToolsService {
         return this.retryJob(tx, job, call.input);
       case "release_job":
         return this.releaseJob(tx, job, call.input);
+      case "close_job":
+        return this.closeJob(tx, job, call.input);
+      case "close_plan":
+        return this.closePlan(tx, job, call.input);
       default:
         return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("Dieses Werkzeug ist hier nicht verfügbar.") };
     }
@@ -322,6 +331,145 @@ export class CoordinatorToolsService {
       updatedMessageIds: [],
       jobIds: [waiting.id],
       outcome: { ok: true, result: { tool: "release_job", jobNumber: waiting.number, waitingFor: remaining.map((row) => row.number) } },
+    };
+  }
+
+  /**
+   * `close_job`: Der Koordinator schliesst einen Job, dessen Arbeit erledigt, ersetzt oder nicht mehr nötig ist, ohne ihn
+   * neu zu starten. Laufende und wartende Jobs werden abgebrochen. Ein erfolgreicher Job lässt sich nur schliessen, wenn
+   * sein Change Set noch offen ist (z. B. Konflikt); während eines Merges nicht. Wer auf den Job wartet, bleibt blockiert
+   * und steht im Ergebnis, damit der Koordinator ihn freigibt oder ebenfalls schliesst.
+   */
+  private async closeJob(tx: Transaction, job: OwnedJob, input: CloseJobInput): Promise<ActionEffects> {
+    const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
+    if (!job.coordinator) {
+      return { ...base, outcome: failure("Nur der Koordinator kann Jobs schliessen.") };
+    }
+    const target = await this.latestByNumber(tx, job.projectId, input.job);
+    if (target === undefined) {
+      return { ...base, outcome: failure(`Job #${String(input.job)} gibt es in diesem Projekt nicht.`) };
+    }
+    const problem = await this.closeProblem(tx, job, target);
+    if (problem !== undefined) {
+      return { ...base, outcome: failure(problem) };
+    }
+    const closed = await this.jobs.closeForCoordinator(tx, target, { reason: input.reason, coordinatorNumber: job.number, now: new Date() });
+    const blocked = await tx
+      .select({ number: jobs.number })
+      .from(jobDependencies)
+      .innerJoin(jobs, eq(jobs.id, jobDependencies.jobId))
+      .where(and(eq(jobDependencies.dependsOnJobId, target.id), eq(jobs.status, "queued")))
+      .orderBy(asc(jobs.number));
+    return {
+      projectId: job.projectId,
+      notes: [closed.note],
+      updatedMessageIds: [],
+      jobIds: [target.id],
+      cancelledJobIds: closed.cancelled ? [target.id] : [],
+      outcome: { ok: true, result: { tool: "close_job", jobNumber: target.number, cancelled: closed.cancelled, blockedJobs: blocked.map((row) => row.number) } },
+    };
+  }
+
+  /** Warum `close_job` diesen Job nicht schliesst; `undefined`, wenn nichts dagegen spricht. */
+  private async closeProblem(tx: Transaction, job: OwnedJob, target: JobRow): Promise<string | undefined> {
+    const label = `Job #${String(target.number)}`;
+    if (target.id === job.id) {
+      return "Deinen eigenen Lauf schliesst du nicht; er endet mit deiner Antwort.";
+    }
+    if (target.coordinator) {
+      return `${label} ist ein Koordinator-Lauf; den schliesst du nicht.`;
+    }
+    if (target.closedAt !== null) {
+      return `${label} ist schon geschlossen.`;
+    }
+    if (target.status !== "succeeded") {
+      return undefined;
+    }
+    const [changeSet] = await tx.select({ status: changeSets.status }).from(changeSets).where(eq(changeSets.jobId, target.id)).limit(1);
+    if (changeSet === undefined || changeSet.status === "merged") {
+      return `${label} ist erfolgreich und hat nichts Offenes; da gibt es nichts zu schliessen.`;
+    }
+    if (changeSet.status === "approved" || changeSet.status === "merging") {
+      return `Das Change Set von ${label} wird gerade gemergt.`;
+    }
+    return undefined;
+  }
+
+  /**
+   * `close_plan`: Der Koordinator schliesst einen Plan, dessen Arbeit anders erledigt oder überholt ist. Teilaufgaben,
+   * die noch laufen oder warten, sowie fehlgeschlagene und abgebrochene werden geschlossen (laufende dabei abgebrochen);
+   * erfolgreiche bleiben, wie sie sind. Ein noch nicht freigegebener Plan gilt danach als abgelehnt, sonst als fertig.
+   */
+  private async closePlan(tx: Transaction, job: OwnedJob, input: ClosePlanInput): Promise<ActionEffects> {
+    const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
+    if (!job.coordinator) {
+      return { ...base, outcome: failure("Nur der Koordinator kann Pläne schliessen.") };
+    }
+    const proposer = await this.latestByNumber(tx, job.projectId, input.plan);
+    const [plan] =
+      proposer === undefined
+        ? []
+        : await tx
+            .select()
+            .from(plans)
+            .where(and(eq(plans.projectId, job.projectId), eq(plans.coordinatorJobId, proposer.id)))
+            .for("update")
+            .limit(1);
+    if (plan === undefined) {
+      return { ...base, outcome: failure(`Zu #${String(input.plan)} gibt es keinen Plan. Gib die Nummer des Koordinator-Jobs an, der den Plan vorgeschlagen hat.`) };
+    }
+    if (plan.closedAt !== null) {
+      return { ...base, outcome: failure(`Der Plan von #${String(input.plan)} ist schon geschlossen.`) };
+    }
+    if (plan.status === "done" || plan.status === "rejected") {
+      return { ...base, outcome: failure(`Der Plan von #${String(input.plan)} ist schon abgeschlossen (${plan.status === "done" ? "fertig" : "abgelehnt"}).`) };
+    }
+    const now = new Date();
+    // Zuerst der Plan: Abgebrochene Teilaufgaben sollen ihn danach nicht mehr als fehlgeschlagen melden.
+    await tx
+      .update(plans)
+      .set({ status: plan.status === "proposed" ? "rejected" : "done", closedAt: now, closeReason: input.reason })
+      .where(eq(plans.id, plan.id));
+    const taskJobs = await tx
+      .select({ job: jobs })
+      .from(planTasks)
+      .innerJoin(jobs, eq(jobs.id, planTasks.jobId))
+      .where(eq(planTasks.planId, plan.id))
+      .orderBy(asc(jobs.number));
+    const notes: ChatMessageRow[] = [];
+    const closedIds: string[] = [];
+    const cancelledIds: string[] = [];
+    const closedNumbers: number[] = [];
+    for (const { job: task } of taskJobs) {
+      if (task.closedAt !== null || task.status === "succeeded") {
+        continue;
+      }
+      const closed = await this.jobs.closeForCoordinator(tx, task, { reason: `Plan geschlossen: ${input.reason}`, coordinatorNumber: job.number, now });
+      notes.push(closed.note);
+      closedIds.push(task.id);
+      closedNumbers.push(task.number);
+      if (closed.cancelled) {
+        cancelledIds.push(task.id);
+      }
+    }
+    const closedText = closedNumbers.length === 0 ? "" : ` Geschlossen: ${closedNumbers.map((number) => `#${String(number)}`).join(", ")}.`;
+    if (proposer !== undefined) {
+      notes.push(
+        await this.chat.insert(tx, {
+          projectId: job.projectId,
+          threadId: proposer.threadRootMessageId,
+          kind: "system",
+          body: `Plan vom Koordinator (#${String(job.number)}) geschlossen: ${input.reason}${closedText}`,
+        }),
+      );
+    }
+    return {
+      projectId: job.projectId,
+      notes,
+      updatedMessageIds: planMessageIds(plan),
+      jobIds: closedIds,
+      cancelledJobIds: cancelledIds,
+      outcome: { ok: true, result: { tool: "close_plan", plan: input.plan, closedJobs: closedNumbers } },
     };
   }
 

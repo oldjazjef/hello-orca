@@ -25,6 +25,8 @@ import {
   ProposePlanInput,
   ReadMessagesInput,
   RequestJobInput,
+  ClosePlanInput,
+  CloseJobInput,
   MergeChangeSetInput,
   ReleaseJobInput,
   RetryJobInput,
@@ -166,6 +168,40 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
       }
       return toToolResult(await caller.call({ tool: "release_job", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "close_job",
+    {
+      title: "Job schliessen",
+      description:
+        "Nur für den Koordinator: schliesst einen Job, dessen Arbeit erledigt, durch einen anderen Job ersetzt oder nicht mehr nötig ist, ohne ihn neu zu starten (job: Nummer ohne #, reason: ein Satz für Menschen, z. B. «Durch #27 ersetzt, PR #112 ist gemergt.»). Läuft oder wartet der Job noch, wird er abgebrochen. Fehlgeschlagene und abgebrochene Jobs sowie erfolgreiche mit offenem Change Set (z. B. Konflikt) gelten danach als erledigt und werden nicht mehr automatisch gemergt. Das Ergebnis nennt Jobs, die auf ihn warten: Die gibst du mit release_job frei oder schliesst sie ebenfalls.",
+      inputSchema: CloseJobInput.shape,
+    },
+    async (input) => {
+      const parsed = CloseJobInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "close_job", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "close_plan",
+    {
+      title: "Plan schliessen",
+      description:
+        "Nur für den Koordinator: schliesst einen Plan, dessen Arbeit auf anderem Weg erledigt oder überholt ist, z. B. einen Plan auf «fehlgeschlagen», obwohl alle Teile anders erledigt sind (plan: Nummer des Koordinator-Jobs, der den Plan vorgeschlagen hat, ohne #; reason: ein Satz für Menschen). Offene, wartende und fehlgeschlagene Teilaufgaben werden mit geschlossen (laufende abgebrochen), erfolgreiche bleiben. Nichts wird neu gestartet.",
+      inputSchema: ClosePlanInput.shape,
+    },
+    async (input) => {
+      const parsed = ClosePlanInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "close_plan", input: parsed.data }));
     },
   );
 
@@ -447,6 +483,16 @@ export function describeResult(result: AgentSocketResult): string {
       return result.waitingFor.length === 0
         ? `Job #${String(result.jobNumber)} wartet auf nichts mehr und wird eingeplant.`
         : `Job #${String(result.jobNumber)} wartet jetzt noch auf ${result.waitingFor.map((number) => `#${String(number)}`).join(", ")}.`;
+    case "close_job": {
+      const done = result.cancelled ? `Job #${String(result.jobNumber)} abgebrochen und geschlossen.` : `Job #${String(result.jobNumber)} geschlossen.`;
+      return result.blockedJobs.length === 0
+        ? done
+        : `${done} Auf ihn warten noch ${result.blockedJobs.map((number) => `#${String(number)}`).join(", ")}: mit release_job freigeben oder ebenfalls schliessen.`;
+    }
+    case "close_plan":
+      return result.closedJobs.length === 0
+        ? `Plan von #${String(result.plan)} geschlossen.`
+        : `Plan von #${String(result.plan)} geschlossen, mit ${result.closedJobs.map((number) => `#${String(number)}`).join(", ")}.`;
     case "merge_change_set":
       return `Merge von Change Set #${String(result.jobNumber)} gestartet. Das Ergebnis meldet hello-orca im Thread des Jobs.`;
     case "list_files":

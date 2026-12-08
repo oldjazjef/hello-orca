@@ -201,6 +201,54 @@ export const ReleaseJobResult = z.object({
 });
 export type ReleaseJobResult = z.infer<typeof ReleaseJobResult>;
 
+/** Begründung beim Schliessen: ein Satz für Menschen, z. B. «Durch #27 ersetzt (PR #112 gemergt).» */
+const CloseReason = z.string().trim().min(1, { error: "Die Begründung ist leer." }).max(500, { error: "Höchstens 500 Zeichen erlaubt." });
+
+/**
+ * Eingabe von `close_job`: Der Koordinator schliesst einen Job, dessen Arbeit erledigt, ersetzt oder nicht mehr nötig
+ * ist, ohne ihn neu zu starten. Ein laufender oder wartender Job wird abgebrochen; ein fehlgeschlagener, abgebrochener
+ * oder erfolgreicher Job mit offenem Change Set (z. B. Konflikt) gilt danach als erledigt. Wer auf ihn wartet, wartet
+ * weiter: dafür `release_job` oder ebenfalls `close_job`.
+ */
+export const CloseJobInput = z.object({
+  /** Nummer des Jobs (ohne #). */
+  job: z.number().int().min(1),
+  reason: CloseReason,
+});
+export type CloseJobInput = z.output<typeof CloseJobInput>;
+
+/** Ergebnis von `close_job`. */
+export const CloseJobResult = z.object({
+  tool: z.literal("close_job"),
+  jobNumber: z.number().int().min(1),
+  /** Der Job lief noch oder wartete und wurde dafür abgebrochen. */
+  cancelled: z.boolean(),
+  /** Wartende Jobs, die auf diesen Job warten und darum weiter blockiert sind. */
+  blockedJobs: z.array(z.number().int().min(1)),
+});
+export type CloseJobResult = z.infer<typeof CloseJobResult>;
+
+/**
+ * Eingabe von `close_plan`: Der Koordinator schliesst einen Plan, dessen Arbeit auf anderem Weg erledigt oder überholt
+ * ist (z. B. ein Plan auf «fehlgeschlagen», obwohl alle Teile anders erledigt sind). Teilaufgaben, die noch laufen oder
+ * warten, werden abgebrochen; fehlgeschlagene Teilaufgaben gelten als erledigt. Ein noch nicht freigegebener Plan gilt
+ * als abgelehnt.
+ */
+export const ClosePlanInput = z.object({
+  /** Nummer des Koordinator-Jobs, der den Plan vorgeschlagen hat (ohne #), wie im Projektstand. */
+  plan: z.number().int().min(1),
+  reason: CloseReason,
+});
+export type ClosePlanInput = z.output<typeof ClosePlanInput>;
+
+/** Ergebnis von `close_plan`: die Teilaufgaben-Jobs, die dabei geschlossen wurden. */
+export const ClosePlanResult = z.object({
+  tool: z.literal("close_plan"),
+  plan: z.number().int().min(1),
+  closedJobs: z.array(z.number().int().min(1)),
+});
+export type ClosePlanResult = z.infer<typeof ClosePlanResult>;
+
 /**
  * Eingabe von `merge_change_set`: Der Koordinator gibt das offene Change Set eines Jobs frei und lässt es mergen. Nur
  * erlaubt, wenn die Projekt-Einstellungen das decken («Automatisch mergen» an) oder ein Mensch, der freigeben darf, den

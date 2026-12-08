@@ -619,7 +619,7 @@ Section "Orca Server" SecMain
 
   ; 5. Startmenü
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  Delete "$SMPROGRAMS\${APP_NAME}\Orca öffnen.url" ; Verknüpfung älterer Versionen (vor der Umbenennung in hello-orca)
+  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url" ; Verknüpfung älterer Versionen (vor der Umbenennung in hello-orca)
   WriteINIStr "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url" "InternetShortcut" "URL" "$OrcaUrl"
   WriteINIStr "$SMPROGRAMS\${APP_NAME}\Server-Status.url" "InternetShortcut" "URL" "$OrcaUrl/admin"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}\Server starten.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" start' "$INSTDIR\icon.ico"
@@ -671,7 +671,7 @@ Section "Uninstall"
 
   DetailPrint "Dateien und Verknüpfungen entfernen ..."
   Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url"
-  Delete "$SMPROGRAMS\${APP_NAME}\Orca öffnen.url"
+  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url"
   Delete "$SMPROGRAMS\${APP_NAME}\Server-Status.url"
   Delete "$SMPROGRAMS\${APP_NAME}\Server starten.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Server stoppen.lnk"

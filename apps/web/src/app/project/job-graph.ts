@@ -10,7 +10,11 @@ import { DEFAULT_METRICS, type JobEdgeKind, type JobFlow, layoutJobFlows } from 
 export type JobNodeTone = "active" | "input" | "waiting" | "done" | "conflict" | "failed" | "cancelled";
 
 /** Ton eines Jobs im Ablauf. Ein erfolgreicher Lauf mit Konflikt im Change Set zählt als Konflikt (wie die Statusanzeige). */
-export function jobNodeTone(job: Pick<Job, "status" | "changeSetStatus">): JobNodeTone {
+export function jobNodeTone(job: Pick<Job, "status" | "changeSetStatus"> & Partial<Pick<Job, "closedAt">>): JobNodeTone {
+  // Vom Koordinator geschlossen: erledigt oder überholt, kein Problem mehr.
+  if (job.closedAt !== undefined && job.closedAt !== null) {
+    return job.status === "succeeded" ? "done" : "cancelled";
+  }
   switch (job.status) {
     case "assigned":
     case "running":
@@ -40,6 +44,9 @@ export function jobNodeDetail(job: Job, now: number): string {
   const progress = jobProgressText(job, now);
   if (progress !== undefined) {
     return progress;
+  }
+  if (job.closedAt !== null) {
+    return job.closeReason === null ? "Vom Koordinator geschlossen" : `Geschlossen: ${job.closeReason}`;
   }
   if (job.status === "failed" && job.error !== null) {
     return job.error;

@@ -50,6 +50,8 @@ export interface ActionEffects {
   readonly updatedMessageIds: readonly string[];
   /** Jobs, die neu angelegt oder geändert wurden. */
   readonly jobIds: readonly string[];
+  /** Jobs, die der Koordinator dabei abgebrochen hat (`close_job`, `close_plan`); Host und Plan erfahren es danach. */
+  readonly cancelledJobIds?: readonly string[];
 }
 
 /** Ein Job, der einen Plan vorschlägt oder ein Werkzeug aufruft; nur die Felder, die die Aktion braucht. */
@@ -518,6 +520,8 @@ export class PlansService {
       requestedByName,
       approvedByName,
       approvedAt: plan.approvedAt === null ? null : toIso(plan.approvedAt),
+      closedAt: plan.closedAt === null ? null : toIso(plan.closedAt),
+      closeReason: plan.closeReason,
       createdAt: toIso(plan.createdAt),
       tasks,
       canEdit: membership !== undefined && open && mayChangePlan(membership, coordinator.createdByUserId),

@@ -101,7 +101,7 @@ function eventValue(event: Event): string {
       <section class="plan" data-testid="plan-card" [attr.data-status]="current.status" aria-label="Plan des Koordinators">
         <header class="plan-header">
           <strong>Plan</strong>
-          <orca-pill [variant]="statusVariant(current.status)" data-testid="plan-status">{{ statusLabel(current.status) }}</orca-pill>
+          <orca-pill [variant]="statusVariant(current)" data-testid="plan-status">{{ statusLabel(current) }}</orca-pill>
         </header>
         <orca-rich-text class="summary" [text]="current.summary" [maxLines]="12" data-testid="plan-summary" />
         <p class="hint">
@@ -110,6 +110,9 @@ function eventValue(event: Event): string {
             · freigegeben von {{ current.approvedByName }}
           }
         </p>
+        @if (current.closedAt !== null) {
+          <p class="hint" data-testid="plan-closed">Vom Koordinator geschlossen{{ current.closeReason === null ? "." : ": " + current.closeReason }}</p>
+        }
 
         @if (editing()) {
           <ol class="tasks" data-testid="plan-draft">
@@ -294,12 +297,12 @@ export class PlanCard {
     });
   }
 
-  protected statusLabel(status: PlanStatus): string {
-    return planStatusLabel(status);
+  protected statusLabel(plan: Pick<Plan, "status" | "closedAt">): string {
+    return plan.closedAt === null ? planStatusLabel(plan.status) : "Geschlossen";
   }
 
-  protected statusVariant(status: PlanStatus): PillVariant {
-    return planStatusVariant(status);
+  protected statusVariant(plan: Pick<Plan, "status" | "closedAt">): PillVariant {
+    return plan.closedAt === null ? planStatusVariant(plan.status) : "neutral";
   }
 
   protected taskStatus(task: PlanTaskView): string {
