@@ -147,6 +147,25 @@ export const BOARD_KIND_LABELS: Readonly<Record<BoardElementKind, string>> = {
   comment: "Kommentar",
 };
 
+/** Mehrzahl der Elementarten («2 Notizen»). */
+export const BOARD_KIND_PLURALS: Readonly<Record<BoardElementKind, string>> = {
+  stroke: "Zeichnungen",
+  shape: "Formen",
+  text: "Texte",
+  note: "Notizen",
+  image: "Bilder",
+  comment: "Kommentare",
+};
+
+/** Kurze Zusammenfassung einer Auswahl für Menschen, z. B. «2 Notizen, 1 Bild». */
+export function boardSelectionSummary(kinds: readonly BoardElementKind[]): string {
+  const counts = new Map<BoardElementKind, number>();
+  for (const kind of kinds) {
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([kind, n]) => `${String(n)} ${n === 1 ? BOARD_KIND_LABELS[kind] : BOARD_KIND_PLURALS[kind]}`).join(", ");
+}
+
 /** Ein Element des Boards mit Reihenfolge (`z`, grösser = weiter oben) und Urhebern. */
 export const BoardElement = z.object({
   id: z.uuid(),
@@ -249,6 +268,7 @@ export function boardImagePath(fileName: string, now: Date, shortId: string): Fi
   const date = now.toISOString().slice(0, 10);
   const cleaned = fileName
     .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
     .replace(/[^\w.-]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "")

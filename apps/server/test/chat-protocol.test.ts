@@ -23,15 +23,16 @@ import { describe, expect, it } from "vitest";
 
 describe("PostMessageRequest", () => {
   it("trimmt den Text und setzt threadId auf null", () => {
-    expect(PostMessageRequest.parse({ body: "  Hallo  " })).toEqual({ body: "Hallo", threadId: null, fileIds: [] });
+    expect(PostMessageRequest.parse({ body: "  Hallo  " })).toEqual({ body: "Hallo", threadId: null, fileIds: [], boardElementIds: [] });
   });
 
   it("erlaubt leeren Text mit Dateien, aber keine doppelten oder zu vielen Dateien", () => {
     const id = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff";
-    expect(PostMessageRequest.parse({ fileIds: [id] })).toEqual({ body: "", threadId: null, fileIds: [id] });
+    expect(PostMessageRequest.parse({ fileIds: [id] })).toEqual({ body: "", threadId: null, fileIds: [id], boardElementIds: [] });
     expect(PostMessageRequest.safeParse({ body: "", fileIds: [] }).success).toBe(false);
     expect(PostMessageRequest.safeParse({ body: "a", fileIds: [id, id] }).success).toBe(false);
     expect(PostMessageRequest.safeParse({ body: "a", fileIds: ["nicht-uuid"] }).success).toBe(false);
+    expect(PostMessageRequest.safeParse({ body: "a", boardElementIds: [id, id] }).success).toBe(false);
     const many = Array.from({ length: MESSAGE_FILES_MAX + 1 }, (_, index) => `6f9619ff-8b86-4d01-b42d-${index.toString().padStart(12, "0")}`);
     expect(PostMessageRequest.safeParse({ body: "a", fileIds: many }).success).toBe(false);
   });

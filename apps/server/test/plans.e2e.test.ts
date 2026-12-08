@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, type ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, ProjectTeamListResponse } from "@orca/protocol";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, BoardOpsResponse, ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, ProjectTeamListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type EnrolledHost, TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -206,6 +206,33 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(assigned.permissions.mode).toBe("read_only");
       const job = (await jobsList()).find((row) => row.id === jobId);
       expect(job).toMatchObject({ agentHandle: "koordinator", createdByName: "Ada Admin" });
+    });
+
+    it("startet einen Auftrag vom Board aus: der Koordinator bekommt die Auswahl als Kontext, der Chat einen Hinweis", async () => {
+      const boardUrl = `/api/workspaces/${workspaceId}/projects/${projectId}/board/ops`;
+      const created = await server.request("POST", boardUrl, {
+        cookie: owner,
+        body: {
+          ops: [
+            { op: "create", element: { kind: "note", x: 0, y: 0, w: 200, h: 160, text: "Dunkles Menü\nmit Icons", color: "#fde68a" } },
+            { op: "create", element: { kind: "comment", x: 10, y: 10, text: "Auch fürs Handy?" } },
+          ],
+        },
+      });
+      expect(created.status).toBe(200);
+      const ids = BoardOpsResponse.parse(created.body).elements.map((element) => element.id);
+      const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { cookie: owner, body: { body: "Mach daraus einen Plan", boardElementIds: ids } });
+      expect(res.status).toBe(201);
+      const message = ChatMessage.parse(res.body);
+      expect(message.body).toBe("Mach daraus einen Plan\n\nKontext vom Board: 1 Notiz, 1 Kommentar");
+      const assigned = await assignedTo(String(message.jobId));
+      expect(assigned.prompt.instruction).toContain("Mach daraus einen Plan\n\nKontext vom Board (2 ausgewählte Elemente):");
+      expect(assigned.prompt.instruction).toContain(`- Notiz \`${String(ids[0])}\`: «Dunkles Menü mit Icons»`);
+      expect(assigned.prompt.instruction).toContain(`- Kommentar \`${String(ids[1])}\`: «Auch fürs Handy?»`);
+      expect(assigned.prompt.instruction).toContain("mcp__orca__board_view");
+
+      const unknown = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { cookie: owner, body: { body: "Los", boardElementIds: [randomUUID()] } });
+      expect(unknown.status).toBe(400);
     });
 
     it("gibt eine Nachricht im Hauptkanal ohne Erwähnung dem Koordinator, der auch ohne Plan antworten darf", async () => {

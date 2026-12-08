@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type ChatMessage, Job, JobListResponse, ThreadImageListResponse } from "@orca/protocol";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type ChatMessage, Job, BoardResponse, JobListResponse, ThreadImageListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, type EnrolledHost, TestHostSocket } from "./host-client.js";
 import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -184,6 +184,22 @@ describe.skipIf(databaseUrl === undefined)("Werkzeuge des Runner-MCP (mit Postgr
       const withImages = (await threadOf(threadId)).filter((message) => message.attachments.length > 0);
       expect(withImages).toHaveLength(1);
       expect(withImages[0]?.body).toBe("");
+    });
+
+    it("legt das Bild auch aufs Board (Ablage unter board/…, mit Bildunterschrift), auch bei Wiederholung nur einmal", async () => {
+      const { jobId } = await startJob();
+      const requestId = callTool(jobId, imageCall(PNG, "Entwurf Startseite"));
+      await awaitOutcome(requestId);
+      callTool(jobId, imageCall(PNG, "Entwurf Startseite"), socket, requestId);
+      await expect.poll(() => socket.messages.filter((message) => message.type === "agentResponse" && message.requestId === requestId).length, { timeout: 2000 }).toBe(2);
+      const res = await fetch(`${server.baseUrl}/api/workspaces/${workspaceId}/projects/${projectId}/board`, { headers: { cookie: owner } });
+      const board = BoardResponse.parse(await res.json());
+      const images = board.elements.filter((element) => element.data.kind === "image");
+      expect(images).toHaveLength(1);
+      expect(images[0]?.data).toMatchObject({ kind: "image", w: 480 });
+      expect(images[0]?.data.kind === "image" ? images[0].data.path : null).toMatch(/^board\/\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-Ubersicht-1-\.png$/);
+      expect(images[0]?.createdBy).toMatchObject({ kind: "agent", jobId });
+      expect(board.elements.find((element) => element.data.kind === "text")?.data).toMatchObject({ kind: "text", text: "Entwurf Startseite" });
     });
 
     it("lehnt Daten ab, die nicht zum angegebenen Bildtyp passen", async () => {

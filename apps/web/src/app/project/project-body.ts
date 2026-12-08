@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, OnInit, output, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, effect, inject, input, OnInit, output, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import type { ProjectDetail } from "@orca/protocol";
@@ -36,7 +36,13 @@ import { ProjectSettings } from "./project-settings";
 
       @if (location().tab === "board") {
         <section id="panel-board" class="panel" role="tabpanel" aria-labelledby="tab-board">
-          <orca-board-view [workspaceId]="workspaceId()" [projectId]="project().id" />
+          <orca-board-view
+            [workspaceId]="workspaceId()"
+            [projectId]="project().id"
+            [chatOpen]="boardChatOpen()"
+            (toggleChat)="boardChatOpen.set(!boardChatOpen())"
+            (taskStarted)="boardChatOpen.set(true)"
+          />
         </section>
       }
 
@@ -63,6 +69,16 @@ import { ProjectSettings } from "./project-settings";
     @if (boardSide() && location().tab === "chat") {
       <div class="side board-side" data-testid="board-side">
         <orca-board-view [workspaceId]="workspaceId()" [projectId]="project().id" [compact]="true" [closeBoard]="closeBoard" />
+      </div>
+    }
+
+    @if (location().tab === "board" && boardChatOpen()) {
+      <div class="side board-chat" data-testid="board-chat-side">
+        @if (store.openThreadId() !== null) {
+          <orca-thread-panel />
+        } @else {
+          <orca-project-chat [projectName]="project().name" />
+        }
       </div>
     }
 
@@ -103,6 +119,10 @@ import { ProjectSettings } from "./project-settings";
       border-inline-start: var(--border-width) solid var(--border);
       background: var(--card);
     }
+    .board-chat {
+      display: flex;
+      flex-direction: column;
+    }
     .board-side {
       display: flex;
       inline-size: min(48vw, 56rem);
@@ -137,6 +157,9 @@ export class ProjectBody implements OnInit {
   protected readonly closeBoard = (): void => {
     this.closeBoardSide.emit();
   };
+
+  /** Chat (oder geöffneter Auftrag) neben dem Board-Reiter; auf breiten Bildschirmen anfangs offen. */
+  protected readonly boardChatOpen = signal(typeof matchMedia === "function" && matchMedia("(min-width: 80rem)").matches);
 
   private readonly jobParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("job"))), { initialValue: null });
   /** Die Job-ID, die zuletzt zwischen URL und Zustand abgeglichen wurde. */
