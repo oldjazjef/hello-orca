@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, input, type OnInit, signal, viewChild } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, type OnInit, signal, viewChild } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideHistory, lucideMaximize, lucideMinus, lucidePlus, lucideScan, lucideX } from "@ng-icons/lucide";
@@ -180,7 +180,6 @@ export class BoardView implements OnInit {
   readonly closeBoard = input<(() => void) | undefined>(undefined);
 
   protected readonly canvas = viewChild.required(BoardCanvas);
-  private readonly fileInputRef = viewChild<ElementRef<HTMLInputElement>>("fileInput");
   protected readonly uploading = signal(0);
   protected readonly uploadError = signal<string | null>(null);
   protected readonly hintDismissed = signal(false);
@@ -261,7 +260,6 @@ export class BoardView implements OnInit {
           });
       });
     }
-    void this.fileInputRef;
   }
 }
 

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, input, output, signal, viewChild } from "@angular/core";
 import {
   BOARD_PIN_SIZE,
   type BoardBounds,
@@ -64,8 +64,8 @@ const NOTE_FONT_SIZE = 18;
       [attr.data-tool]="activeTool()"
       (pointerdown)="onPointerDown($event)"
       (pointermove)="onPointerMove($event)"
-      (pointerup)="onPointerUp($event)"
-      (pointercancel)="onPointerUp($event)"
+      (pointerup)="onPointerUp()"
+      (pointercancel)="onPointerUp()"
       (wheel)="onWheel($event)"
       (dblclick)="onDoubleClick($event)"
       (keydown)="onKeyDown($event)"
@@ -118,7 +118,7 @@ const NOTE_FONT_SIZE = 18;
                 </foreignObject>
               }
               @case ("image") {
-                <image [attr.href]="imageUrl(data.fileId)" [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" preserveAspectRatio="none" />
+                <image [attr.href]="imageUrl()(data.fileId)" [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" preserveAspectRatio="none" />
               }
             }
           }
@@ -208,6 +208,7 @@ export class BoardCanvas {
   protected readonly ui = inject(BoardUi);
   protected readonly store = inject(BoardStore);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   protected readonly Math = Math;
   protected readonly pathOf = pathOf;
   protected readonly shapeRect = shapeRect;
@@ -346,8 +347,7 @@ export class BoardCanvas {
       return;
     }
     this.focus();
-    const target = event.currentTarget as HTMLElement;
-    target.setPointerCapture(event.pointerId);
+    this.surface().nativeElement.setPointerCapture(event.pointerId);
     const world = this.worldPoint(event);
     const tool = this.activeTool();
     if (tool === "hand" || event.button === 1) {
@@ -358,7 +358,7 @@ export class BoardCanvas {
     this.ui.openComment.set(null);
     switch (tool) {
       case "pen":
-        this.gesture = { kind: "draw", origin: world, points: [[0, 0, ...(event.pointerType === "pen" ? [event.pressure] : [])] as BoardPoint] };
+        this.gesture = { kind: "draw", origin: world, points: [pointOf(0, 0, event)] };
         this.updateDraft();
         return;
       case "eraser":
@@ -461,7 +461,7 @@ export class BoardCanvas {
           return;
         }
         if (gesture.points.length < 4000) {
-          gesture.points.push((event.pointerType === "pen" ? [round(dx), round(dy), event.pressure] : [round(dx), round(dy)]) as BoardPoint);
+          gesture.points.push(pointOf(round(dx), round(dy), event));
           this.updateDraft();
         }
         return;
@@ -498,7 +498,7 @@ export class BoardCanvas {
     }
   }
 
-  protected onPointerUp(event: PointerEvent): void {
+  protected onPointerUp(): void {
     const gesture = this.gesture;
     this.gesture = undefined;
     if (gesture === undefined) {
@@ -560,7 +560,6 @@ export class BoardCanvas {
           .filter((element) => intersects(box, elementBounds(element.data)))
           .map((element) => element.id);
         this.ui.select(gesture.additive ? [...this.ui.selection(), ...inside] : inside);
-        void event;
         return;
       }
     }
@@ -638,11 +637,14 @@ export class BoardCanvas {
   }
 
   private focusEditorSoon(): void {
-    setTimeout(() => {
-      const editor = this.editor()?.nativeElement;
-      editor?.focus();
-      editor?.setSelectionRange(editor.value.length, editor.value.length);
-    });
+    afterNextRender(
+      () => {
+        const editor = this.editor()?.nativeElement;
+        editor?.focus();
+        editor?.setSelectionRange(editor.value.length, editor.value.length);
+      },
+      { injector: this.injector },
+    );
   }
 
   protected onEditorKey(event: KeyboardEvent, editor: HTMLTextAreaElement): void {
@@ -767,7 +769,7 @@ export class BoardCanvas {
     if (!this.surface().nativeElement.isConnected || this.surface().nativeElement.offsetParent === null) {
       return;
     }
-    const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    const files = imageFiles(event.clipboardData?.files);
     if (files.length > 0) {
       event.preventDefault();
       this.imagesDropped.emit({ files, at: this.center() });
@@ -784,7 +786,7 @@ export class BoardCanvas {
 
   protected onDrop(event: DragEvent): void {
     event.preventDefault();
-    const files = [...(event.dataTransfer?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    const files = imageFiles(event.dataTransfer?.files);
     if (files.length > 0) {
       this.imagesDropped.emit({ files, at: this.worldPoint(event) });
     }
@@ -820,6 +822,22 @@ const ARROWS: Readonly<Record<string, Point>> = {
   ArrowUp: { x: 0, y: -1 },
   ArrowDown: { x: 0, y: 1 },
 };
+
+/** Punkt eines Strichs; mit Stift samt Druck. */
+function pointOf(x: number, y: number, event: PointerEvent): BoardPoint {
+  return event.pointerType === "pen" ? [x, y, Math.min(1, Math.max(0, event.pressure))] : [x, y];
+}
+
+/** Die Bilder einer Dateiliste (Einfügen, Ablegen). */
+function imageFiles(list: FileList | undefined): File[] {
+  const files: File[] = [];
+  for (const file of Array.from(list ?? [])) {
+    if (file.type.startsWith("image/")) {
+      files.push(file);
+    }
+  }
+  return files;
+}
 
 function round(value: number): number {
   return Math.round(value * 10) / 10;

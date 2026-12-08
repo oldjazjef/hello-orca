@@ -29,10 +29,10 @@ export const BOARD_EVENTS_RECENT = 50;
 /** Präfix der Board-Bilder in der Ablage. */
 export const BOARD_FILES_PREFIX = "board/";
 
-const Coord = z.number().finite().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
+const Coord = z.number().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
 /** Breite/Höhe eines Elements (Linien und Pfeile dürfen negativ sein, siehe `shape`). */
-const Extent = z.number().finite().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
-const PositiveExtent = z.number().finite().min(1).max(BOARD_COORD_MAX);
+const Extent = z.number().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
+const PositiveExtent = z.number().min(1).max(BOARD_COORD_MAX);
 
 /** Farbe als `#rrggbb`. */
 export const BoardColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, { error: "Farbe als #rrggbb angeben." }).transform((value) => value.toLowerCase());
@@ -343,7 +343,8 @@ export function unionBounds(items: readonly BoardElementData[]): BoardBounds | u
  * nicht passt oder das Ergebnis ungültig ist. `z` ist nicht Teil des Inhalts und wird hier ignoriert.
  */
 export function applyBoardPatch(data: BoardElementData, patch: BoardPatch): { ok: true; data: BoardElementData } | { ok: false; error: string } {
-  const { z: _order, ...fields } = patch;
+  const fields: Record<string, unknown> = { ...patch };
+  delete fields["z"];
   const allowed = PATCH_FIELDS[data.kind];
   for (const key of Object.keys(fields)) {
     if (!allowed.has(key)) {
