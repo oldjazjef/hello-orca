@@ -159,6 +159,8 @@ export class ProjectStream {
       case "jobUpdated":
       case "runnerUpdated":
       case "jobOutput":
+      case "boardChanged":
+      case "projectDeleted":
         this.eventsSubject.next(message);
         break;
       case "subscribed":

@@ -176,3 +176,24 @@ describe("Adapter-Auswahl nach Capability", () => {
     expect(codex.env).toEqual({});
   });
 });
+
+describe("Modell pro Agent", () => {
+  const edit: AgentPermissions = { mode: "edit", allowedCommands: [] };
+
+  it("ohne Modell gibt es kein --model: die CLI nimmt ihren Standard", () => {
+    expect(claudeArgv(job(edit), MCP_CONFIG)).not.toContain("--model");
+    expect(codexArgv(job(edit), "Prompt", SOCKET)).not.toContain("--model");
+  });
+
+  it("übergibt das Modell des Agents an Claude vor dem Prompt", () => {
+    const argv = claudeArgv(job(edit, { model: "sonnet" }), MCP_CONFIG);
+    expect(valueAfter(argv, "--model")).toBe("sonnet");
+    expect(argv.indexOf("--model")).toBeLessThan(argv.indexOf("--"));
+  });
+
+  it("übergibt das Modell des Agents an Codex vor dem Prompt", () => {
+    const argv = codexArgv(job(edit, { model: "gpt-6.2-sol" }), "Prompt", SOCKET);
+    expect(valueAfter(argv, "--model")).toBe("gpt-6.2-sol");
+    expect(argv.indexOf("--model")).toBeLessThan(argv.indexOf("--"));
+  });
+});

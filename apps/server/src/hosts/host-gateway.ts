@@ -139,6 +139,12 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         }
         return;
       }
+      case "hostStopRunner": {
+        if (this.connections.has(event.hostId)) {
+          this.connections.send(event.hostId, { type: "stopRunner", runnerId: event.runnerId });
+        }
+        return;
+      }
       case "hostCancelJob": {
         if (!this.connections.has(event.hostId)) {
           return;

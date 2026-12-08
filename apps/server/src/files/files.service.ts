@@ -56,6 +56,14 @@ export class FilesService {
     this.storage = new FileStorage(join(config.dataDir, "files"));
   }
 
+  /**
+   * Entfernt die Bytes der Ablage eines gelöschten Projekts (Ablage, Chat-Uploads unter `chat/…`, Bilder des Boards).
+   * Die Zeilen in `project_files` sind dann schon per Kaskade weg.
+   */
+  async removeProjectStorage(projectId: string): Promise<void> {
+    await this.storage.removeProject(projectId);
+  }
+
   // ---------------------------------------------------------------- Menschen (Workspace-Mitglieder)
 
   async listForMember(workspaceId: string, projectId: string, prefix: string): Promise<ProjectFileListResponse> {

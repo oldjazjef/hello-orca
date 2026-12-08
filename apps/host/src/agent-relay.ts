@@ -111,6 +111,12 @@ export class AgentRelay implements AgentChannel {
     ];
   }
 
+  /** Entfernt die Ordner eines gestoppten Runners (Job-Sockets, MCP-Konfigurationen, Datei-Staging). */
+  removeRunner(runnerId: string): void {
+    rmSync(join(this.options.runsDir, runnerId), { recursive: true, force: true });
+    rmSync(this.stagingDirOf(runnerId), { recursive: true, force: true });
+  }
+
   private stagingDirOf(runnerId: string): string {
     return join(this.options.runsDir, `${runnerId}.files`);
   }

@@ -1,6 +1,7 @@
 import { TestBed, type ComponentFixture } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
 import { provideHttpClientTesting } from "@angular/common/http/testing";
+import { modelSuggestionsFor } from "@orca/protocol";
 import { TeamEditor } from "./team-editor";
 import { buildTeamInput, firstInvalidAlias, firstInvalidCommand, parseAliasList, parseCommandLines, PERMISSION_MODE_OPTIONS, type AgentFormSource, type TeamFormRaw, type TeamFormSource } from "./team-form";
 import { hostElement } from "../test-dom";
@@ -14,6 +15,7 @@ const AGENT_ROW = {
   repositoryAliases: "game-client, docs",
   permissionMode: "edit",
   allowedCommands: "",
+  model: "",
 };
 
 function raw(overrides: Partial<TeamFormRaw> = {}): TeamFormRaw {
@@ -28,6 +30,7 @@ const CODER: AgentFormSource = {
   capability: "claude",
   repositoryAliases: ["game-client"],
   permissions: { mode: "edit", allowedCommands: [] },
+  model: null,
 };
 
 const VALID_SOURCE: TeamFormSource = {
@@ -132,6 +135,32 @@ describe("Berechtigungen je Agent (Schritt 7a)", () => {
   });
 });
 
+describe("Modell je Agent", () => {
+  it("leer heisst Standard der CLI (null)", () => {
+    const result = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, model: "  " }] }));
+    expect(result.ok && result.value.agents[0]?.model).toBeNull();
+  });
+
+  it("übernimmt einen Alias oder vollen Modellnamen", () => {
+    const alias = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, model: " sonnet " }] }));
+    expect(alias.ok && alias.value.agents[0]?.model).toBe("sonnet");
+    const full = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, capability: "codex", model: "gpt-6.2-sol" }] }));
+    expect(full.ok && full.value.agents[0]?.model).toBe("gpt-6.2-sol");
+  });
+
+  it("lehnt Leerzeichen, Shell-Zeichen und einen Bindestrich am Anfang ab", () => {
+    for (const model of ["claude sonnet", "sonnet;rm", "--dangerously-skip-permissions"]) {
+      expect(buildTeamInput(raw({ agents: [{ ...AGENT_ROW, model }] })).ok).toBe(false);
+    }
+  });
+
+  it("schlägt je Capability passende Modelle vor", () => {
+    expect(modelSuggestionsFor("claude")).toContain("sonnet");
+    expect(modelSuggestionsFor("codex").length).toBeGreaterThan(0);
+    expect(modelSuggestionsFor("gpu")).toEqual([]);
+  });
+});
+
 describe("TeamEditor (Agents-Editor und Validierung)", () => {
   let fixture: ComponentFixture<TeamEditor>;
 
@@ -205,7 +234,7 @@ describe("TeamEditor (Agents-Editor und Validierung)", () => {
         goal: "",
         description: "",
         workingMode: "",
-        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"], permissions: { mode: "edit", allowedCommands: [] } }],
+        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"], permissions: { mode: "edit", allowedCommands: [] }, model: null }],
       },
     ]);
   });

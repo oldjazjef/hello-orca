@@ -10,6 +10,7 @@ function start(runnerId: string, repositories: StartRunnerMessage["repositories"
 function setup(maxRunners = 2) {
   const docker = new FakeDocker();
   const sink = collectReports();
+  const removed: string[] = [];
   const manager = new RunnerManager({
     docker,
     image: "orca-runner",
@@ -17,9 +18,12 @@ function setup(maxRunners = 2) {
     user: "1000:1000",
     logger: silentLogger(),
     onReport: sink.onReport,
+    onRemoved: (runnerId) => {
+      removed.push(runnerId);
+    },
     maxRunners,
   });
-  return { docker, manager, reports: sink.reports };
+  return { docker, manager, reports: sink.reports, removed };
 }
 
 describe("RunnerManager", () => {
@@ -119,11 +123,12 @@ describe("RunnerManager", () => {
     expect(docker.started).toHaveLength(0);
   });
 
-  it("stoppt und entfernt den Container und meldet stopped", async () => {
-    const { docker, manager, reports } = setup();
+  it("stoppt und entfernt den Container, räumt die Host-Ordner auf und meldet stopped", async () => {
+    const { docker, manager, reports, removed } = setup();
     await manager.handleStart(start(RUNNER_A));
     await manager.handleStop(RUNNER_A);
     expect(docker.removed).toEqual([`orca-runner-${RUNNER_A}`]);
+    expect(removed).toEqual([RUNNER_A]);
     expect(reports.at(-1)).toEqual({ runnerId: RUNNER_A, state: "stopped" });
     expect(manager.activeCount()).toBe(0);
     manager.pruneTerminal();

@@ -88,6 +88,11 @@ export function codexBrowserOverrides(jobNumber: number): string[] {
   ];
 }
 
+/** `--model <name>` für Codex, wenn der Agent ein Modell vorgibt; sonst nichts (Standardmodell der CLI). */
+export function codexModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
+  return job.model === undefined ? [] : ["--model", job.model];
+}
+
 /**
  * Argumente für `codex exec`. `--json` liefert die Ereignisse als JSONL, `--cd` setzt das Arbeitsverzeichnis, die
  * Freigaben sind nie interaktiv (`approval_policy="never"`). Der Prompt steht nach `--`.
@@ -99,6 +104,7 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     "--json",
     "--cd",
     workingDirectory(job),
+    ...codexModelArgs(job),
     ...codexPermissionArgs(job),
     "-c",
     `approval_policy=${tomlString("never")}`,

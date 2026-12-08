@@ -32,6 +32,7 @@ const job: Job = {
   agentName: "Coder",
   teamId: null,
   teamName: "Entwicklung",
+  model: null,
   instruction: "@coder Baue den Startbildschirm",
   repositoryAliases: ["game-client"],
   createdById: null,
@@ -280,6 +281,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
         "Runner",
         "Merge",
         "Koordinator",
+        "Projekt löschen",
       ]);
       expect(element("orca-project-teams")).not.toBeNull();
       expect(element("orca-runner-section")).toBeNull();

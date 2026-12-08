@@ -71,6 +71,11 @@ export class FileStorage {
     await rm(this.pathOf(projectId, storageKey), { force: true });
   }
 
+  /** Entfernt alle Bytes eines Projekts (beim Löschen des Projekts). */
+  async removeProject(projectId: string): Promise<void> {
+    await rm(join(this.root, projectId), { recursive: true, force: true });
+  }
+
   private pathOf(projectId: string, storageKey: string): string {
     return join(this.root, projectId, storageKey);
   }

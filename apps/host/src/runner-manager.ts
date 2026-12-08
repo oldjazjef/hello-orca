@@ -24,6 +24,8 @@ export interface RunnerManagerOptions {
   readonly logger: Logger;
   /** Wird bei jeder Zustandsänderung eines Runners aufgerufen (z. B. um `runnerStatus` zu senden). */
   readonly onReport: (report: RunnerReport) => void;
+  /** Wird aufgerufen, nachdem der Container eines Runners per `stopRunner` entfernt wurde (Aufräumen von Host-Ordnern). */
+  readonly onRemoved?: (runnerId: string) => void;
   /** Anfangswert für das Limit, bis der Server per `welcome` das echte Limit mitteilt. */
   readonly maxRunners?: number;
 }
@@ -138,6 +140,11 @@ export class RunnerManager {
       return;
     }
     this.set(runnerId, { state: "stopped", error: undefined });
+    try {
+      this.options.onRemoved?.(runnerId);
+    } catch (error) {
+      this.options.logger.warn(`Runner ${runnerId}: Ordner nicht aufgeräumt (${errorText(error)}).`);
+    }
     this.options.logger.info(`Runner ${runnerId} gestoppt.`);
   }
 
