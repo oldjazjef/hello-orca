@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { imageSize } from "image-size";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   applyBoardPatch,
@@ -13,6 +14,8 @@ import {
   type BoardEvent,
   type BoardOp,
   type BoardOpsResponse,
+  type AgentBoardOp,
+  type BoardRegion,
   type BoardResponse,
   type FileAuthor,
 } from "@orca/protocol";
@@ -20,7 +23,8 @@ import { and, asc, count, desc, eq, gt, inArray, max, min } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { type BoardElementRow, boardElements, type BoardEventRow, boardEvents, projectFiles, projects, users } from "../db/schema.js";
-import type { FileJob } from "../files/files.service.js";
+import { type FileJob, FilesService } from "../files/files.service.js";
+import { boardSvg, renderPng, viewRegion } from "./board-image.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 /** Wer das Board ändert: ein Mensch (Weboberfläche) oder der Agent eines Jobs (über den Host). */
@@ -36,7 +40,70 @@ export class BoardService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
+    private readonly files: FilesService,
   ) {}
+
+  // ---------------------------------------------------------------- Agents (über den Host)
+
+  /** Operationen eines Agents; `add_image` legt ein Bild aus der Ablage (Pfad) mit seinem Seitenverhältnis ab. */
+  async applyByJob(job: FileJob, ops: readonly AgentBoardOp[]): Promise<BoardOpsResponse> {
+    const resolved: BoardOp[] = [];
+    for (const [index, op] of ops.entries()) {
+      if (op.op !== "add_image") {
+        resolved.push(op);
+        continue;
+      }
+      const file = await this.files.findByPath(job.projectId, op.path);
+      if (file === undefined) {
+        throw new NotFoundException(`In der Ablage gibt es keine Datei «${op.path}» (Operation ${String(index + 1)}).`);
+      }
+      if (!file.mimeType.startsWith("image/")) {
+        throw new BadRequestException(`«${op.path}» ist kein Bild (Operation ${String(index + 1)}).`);
+      }
+      const natural = await this.naturalSize(job.projectId, file.id);
+      const w = op.w ?? Math.min(640, natural.width);
+      const h = Math.max(1, Math.round((w * natural.height) / Math.max(1, natural.width)));
+      resolved.push({ op: "create", element: { kind: "image", x: op.x, y: op.y, w, h, fileId: file.id, path: file.path } });
+    }
+    return this.apply(job.projectId, { kind: "agent", job }, resolved);
+  }
+
+  /** Das Board (oder ein Ausschnitt) als PNG, z. B. damit ein Agent es ansehen kann. */
+  async view(projectId: string, region: BoardRegion | undefined, elementIds: readonly string[] | undefined): Promise<{ png: Buffer; region: BoardRegion; width: number; height: number }> {
+    const { elements } = await this.board(projectId);
+    const shown = viewRegion(elements, region, elementIds);
+    const images = new Map<string, string>();
+    let budget = 40 * 1024 * 1024;
+    for (const element of elements) {
+      if (element.data.kind !== "image" || images.has(element.data.fileId)) {
+        continue;
+      }
+      const file = await this.files.find(projectId, element.data.fileId);
+      if (file === undefined || file.sizeBytes > budget) {
+        continue;
+      }
+      const bytes = await this.files.readBytes(projectId, file.id);
+      if (bytes !== undefined) {
+        budget -= bytes.byteLength;
+        images.set(file.id, `data:${file.mimeType};base64,${bytes.toString("base64")}`);
+      }
+    }
+    const rendered = renderPng(boardSvg(elements, shown, images), shown);
+    return { ...rendered, region: shown };
+  }
+
+  private async naturalSize(projectId: string, fileId: string): Promise<{ width: number; height: number }> {
+    const bytes = await this.files.readBytes(projectId, fileId);
+    try {
+      const size = bytes === undefined ? undefined : imageSize(bytes);
+      if (size !== undefined) {
+        return { width: size.width, height: size.height };
+      }
+    } catch {
+      // unbekanntes Format: Vorgabe
+    }
+    return { width: 480, height: 320 };
+  }
 
   // ---------------------------------------------------------------- Menschen
 
