@@ -30,7 +30,9 @@ describe.skipIf(databaseUrl === undefined)("Projekt-Chat (mit Postgres)", () => 
   it("speichert Nachrichten als Mensch und liest sie aufsteigend mit Cursor-Paginierung", async () => {
     for (let i = 1; i <= 5; i += 1) {
       const message = await postMessage(server, owner, workspaceId, projectId, `Nachricht ${String(i)}`);
-      expect(message).toMatchObject({ kind: "human", authorName: "Ada Admin", threadId: null, jobId: null, mentions: [] });
+      expect(message).toMatchObject({ kind: "human", authorName: "Ada Admin", threadId: null, mentions: [] });
+      // Ohne Erwähnung geht die Nachricht an den Koordinator (ein Job), sie bleibt aber eine Nachricht im Hauptkanal.
+      expect(message.jobId).toEqual(expect.any(String));
     }
 
     const newest = await listMessages(server, owner, workspaceId, projectId, "?limit=2");

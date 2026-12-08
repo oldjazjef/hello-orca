@@ -193,6 +193,21 @@ describe.skipIf(databaseUrl === undefined)("Koordinator, Pläne, Abhängigkeiten
       expect(job).toMatchObject({ agentHandle: "koordinator", createdByName: "Ada Admin" });
     });
 
+    it("gibt eine Nachricht im Hauptkanal ohne Erwähnung dem Koordinator, der auch ohne Plan antworten darf", async () => {
+      const message = await postMessage(server, owner, workspaceId, projectId, "Was könnten wir als nächstes angehen?");
+      expect(message.jobId).not.toBeNull();
+      const assigned = await assignedTo(String(message.jobId));
+      expect(assigned.prompt.instruction).toBe("Was könnten wir als nächstes angehen?");
+      expect(assigned.prompt.team).toContain("schlage keinen Plan vor");
+      const job = (await jobsList()).find((row) => row.id === message.jobId);
+      expect(job).toMatchObject({ agentHandle: "koordinator" });
+    });
+
+    it("legt keinen Job an, wenn eine Nachricht im Hauptkanal nur Menschen erwähnt", async () => {
+      const message = await postMessage(server, owner, workspaceId, projectId, "@ada-admin schau mal");
+      expect(message.jobId).toBeNull();
+    });
+
     it("lehnt propose_plan von einem gewöhnlichen Agent ab", async () => {
       const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
       const jobId = String(message.jobId);
