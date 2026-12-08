@@ -215,7 +215,7 @@ export const ChangeSetRepositoryReport = z.object({
     .optional(),
   error: z.string().max(2000).optional(),
   /**
-   * Zusammenfassung der Checks des PRs (`statusCheckRollup`). Fehlt das Feld (älterer Host), kennt Orca den Stand nicht:
+   * Zusammenfassung der Checks des PRs (`statusCheckRollup`). Fehlt das Feld (älterer Host), kennt hello-orca den Stand nicht:
    * der Server speichert dann nichts Neues und der Auto-Merge wartet nicht auf Checks, sondern behandelt es wie `none`.
    */
   checks: ChecksState.optional(),
@@ -232,7 +232,7 @@ export const PrStatusMessage = z.object({
 export type PrStatusMessage = z.infer<typeof PrStatusMessage>;
 
 /**
- * Ergebnis eines Merge-Laufs (Antwort auf `mergeChangeSet`). Orca mergt nur, wenn alle PRs vorab mergebar sind; ein
+ * Ergebnis eines Merge-Laufs (Antwort auf `mergeChangeSet`). hello-orca mergt nur, wenn alle PRs vorab mergebar sind; ein
  * Fehler beim Merge selbst ergibt `partially_merged`, weil GitHub Merges über mehrere Repositories nicht atomar kann.
  */
 export const MergeResultMessage = z.object({

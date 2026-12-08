@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Orca-Server verwalten (Linux/macOS). Gleiche Befehle wie orca-server.ps1. Details: README.md.
+# hello-orca-Server verwalten (Linux/macOS). Gleiche Befehle wie orca-server.ps1. Details: README.md.
 #
 #   ./orca-server.sh install [--image-file <pfad>] [--url <hostname>] [--tls off|auto|internal] [--http-port <n>]
 #                            [--https-port <n>] [--version <x.y.z>] [--start] [--force]
@@ -243,7 +243,7 @@ cmd_install() {
     require_image
     compose up -d --wait
     echo
-    echo "Orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
+    echo "hello-orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
   else
     if [ -z "$image_file" ]; then
       echo
@@ -261,7 +261,7 @@ cmd_start() {
   require_image
   compose up -d --wait
   echo
-  echo "Orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
+  echo "hello-orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
 }
 
 cmd_stop() {

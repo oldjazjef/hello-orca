@@ -502,7 +502,7 @@ describe.skipIf(databaseUrl === undefined)("Change Sets: Freigabe, Merge und PR-
       sendStatus(jobId, changeSetId, conflict);
       const notice = async (): Promise<string[]> => (await mainChatTexts()).filter((text) => text.startsWith("Change Set #1 wird nicht automatisch gemergt"));
       await expect.poll(notice, { timeout: 3000 }).toHaveLength(1);
-      expect((await notice())[0]).toMatch(/^Change Set #1 wird nicht automatisch gemergt: «hello» hat einen Merge-Konflikt\. Orca lässt den Konflikt von @[a-z0-9-]+ lösen \(Job #2\) und mergt danach automatisch\.$/);
+      expect((await notice())[0]).toMatch(/^Change Set #1 wird nicht automatisch gemergt: «hello» hat einen Merge-Konflikt\. hello-orca lässt den Konflikt von @[a-z0-9-]+ lösen \(Job #2\) und mergt danach automatisch\.$/);
       expect(messagesOf("mergeChangeSet")).toHaveLength(0);
       const detail = await detailOf(jobId);
       expect(detail.changeSet?.status).toBe("conflict");

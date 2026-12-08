@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { type CommandContext, joinCommand, runCommand, statusCommand } from "./commands.js";
 import { CliError } from "./errors.js";
 
-export const USAGE = `orca-host – verbindet diese Maschine mit einer Orca-Instanz
+export const USAGE = `orca-host – verbindet diese Maschine mit einer hello-orca-Instanz
 
 Aufruf:
   orca-host join <link> [--name <name>] [--capability <name[=version]>]... [--image <image>] [--security-opt <opt>]...

@@ -33,7 +33,7 @@ export type MergeOutcomeStatus = z.infer<typeof MergeOutcomeStatus>;
 /** Höchstzahl der Repositories je Projekt, die eine Merge-Reihenfolge festlegen. */
 export const MERGE_ORDER_MAX = 100;
 
-/** Merge-Einstellungen eines Projekts (FR-MERGE-04, FR-MERGE-03): Reihenfolge, Methode, ob Mitglieder mergen dürfen und ob Orca selbst mergt. */
+/** Merge-Einstellungen eines Projekts (FR-MERGE-04, FR-MERGE-03): Reihenfolge, Methode, ob Mitglieder mergen dürfen und ob hello-orca selbst mergt. */
 export const MergeSettings = z.object({
   /** Aliasse in der Reihenfolge, in der gemergt wird; nicht genannte Repositories folgen alphabetisch. */
   mergeOrder: z.array(RepositoryAlias).max(MERGE_ORDER_MAX),
@@ -41,8 +41,8 @@ export const MergeSettings = z.object({
   /** Erlaubt Mitgliedern, Change Sets ihrer eigenen Jobs freizugeben und zu mergen (Standard: nein). */
   membersMayMerge: z.boolean(),
   /**
-   * Orca mergt fertige Change Sets selbst, sobald alle PRs mergebar und die Checks grün sind (oder es keine gibt);
-   * bei Plänen erst, wenn der Plan abgeschlossen ist. Konflikte und rote Checks meldet Orca im Chat (Standard: aus).
+   * hello-orca mergt fertige Change Sets selbst, sobald alle PRs mergebar und die Checks grün sind (oder es keine gibt);
+   * bei Plänen erst, wenn der Plan abgeschlossen ist. Konflikte und rote Checks meldet hello-orca im Chat (Standard: aus).
    */
   autoMerge: z.boolean(),
 });
@@ -70,14 +70,14 @@ export const ChangeSet = z.object({
   mergedAt: IsoTimestamp.nullable(),
   /** Fehler oder Hinweis zum letzten Merge-Lauf (deutsch). */
   error: z.string().nullable(),
-  /** Ob Orca das Change Set mergen kann: jedes geänderte Repository hat einen Pull Request (sonst „manuell mergen“). */
+  /** Ob hello-orca das Change Set mergen kann: jedes geänderte Repository hat einen Pull Request (sonst „manuell mergen“). */
   mergeableByOrca: z.boolean(),
   /** Ob der anfragende Benutzer freigeben und mergen darf (FR-MERGE-03); Agents nie. */
   canApprove: z.boolean(),
   /** Ob der anfragende Benutzer einen Konfliktjob starten darf (wie erneut starten, FR-JOB-10). */
   canResolveConflicts: z.boolean(),
   /**
-   * Worauf das Change Set wartet bzw. wer entscheidet, als Satz für Menschen: «Orca mergt automatisch, sobald der Plan
+   * Worauf das Change Set wartet bzw. wer entscheidet, als Satz für Menschen: «hello-orca mergt automatisch, sobald der Plan
    * von #35 fertig ist», «Der Koordinator prüft die Freigabe (#52).». `null`, wenn es nichts zu sagen gibt.
    */
   autoMergeNote: z.string().nullable(),

@@ -5,7 +5,7 @@ import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "
 import { ClosePlanInput, ClosePlanResult, CloseJobInput, CloseJobResult, MergeChangeSetInput, MergeChangeSetResult, ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
-// Runner-MCP (FR-MCP-01..05): Die Orca-Werkzeuge, die Claude im Runner aufruft. Der MCP-Server im Container spricht
+// Runner-MCP (FR-MCP-01..05): Die hello-orca-Werkzeuge, die Claude im Runner aufruft. Der MCP-Server im Container spricht
 // über einen Unix-Socket mit dem Host (`AgentSocketRequest`/`AgentSocketResponse`); der Host leitet die Aufrufe als
 // `agentRequest` an den Server weiter und liefert dessen `agentResponse` zurück. Der Host ordnet jede Anfrage dem Job zu,
 // dessen Socket sie kam: Der Container kann nie für einen anderen Job sprechen.

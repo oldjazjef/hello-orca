@@ -174,7 +174,7 @@ export const projects = pgTable(
     planApprovalRequired: boolean("plan_approval_required").notNull().default(true),
     /** Wie viele Jobs des Projekts pro Runner gleichzeitig laufen dürfen (1 bis 8); die Instanz-Obergrenze begrenzt zusätzlich. */
     maxParallelJobs: integer("max_parallel_jobs").notNull().default(3),
-    /** Orca mergt fertige Change Sets selbst, sobald sie mergebar und die Checks grün sind (Standard: aus). */
+    /** hello-orca mergt fertige Change Sets selbst, sobald sie mergebar und die Checks grün sind (Standard: aus). */
     autoMerge: boolean("auto_merge").notNull().default(false),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],

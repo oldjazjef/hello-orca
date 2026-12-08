@@ -33,7 +33,7 @@ const REFRESH_MS = 5000;
   host: { class: "page" },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <orca-page-header heading="Server-Status" eyebrow="Instanz" description="Zustand, Jobs und Hosts dieser Orca-Instanz." />
+    <orca-page-header heading="Server-Status" eyebrow="Instanz" description="Zustand, Jobs und Hosts dieser hello-orca-Instanz." />
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {

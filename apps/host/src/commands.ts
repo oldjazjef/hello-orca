@@ -38,7 +38,7 @@ export interface CommandContext {
 export function dockerProblemMessage(check: Extract<DockerCheck, { ok: false }>): string {
   switch (check.problem) {
     case "not_installed":
-      return "Docker wurde nicht gefunden. Orca startet Runner als Docker-Container, daher ist Docker auf jedem Host Voraussetzung. Bitte Docker installieren (https://docs.docker.com/get-docker/) und erneut versuchen.";
+      return "Docker wurde nicht gefunden. hello-orca startet Runner als Docker-Container, daher ist Docker auf jedem Host Voraussetzung. Bitte Docker installieren (https://docs.docker.com/get-docker/) und erneut versuchen.";
     case "permission_denied":
       return "Der Zugriff auf Docker wurde verweigert. Bitte den Benutzer zur Gruppe «docker» hinzufügen (sudo usermod -aG docker $USER, danach neu anmelden) oder Docker Desktop verwenden.";
     case "daemon_unreachable":
@@ -154,7 +154,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
     writeFileSync(stateFile, `${JSON.stringify(state)}\n`, { mode: 0o600 });
   };
 
-  // Eigene Anmeldungen von Orca (Claude, Codex, GitHub): Status, Anmelden aus dem Web-UI und frisch in jeden Job.
+  // Eigene Anmeldungen von hello-orca (Claude, Codex, GitHub): Status, Anmelden aus dem Web-UI und frisch in jeden Job.
   const runnerUser = typeof process.getuid === "function" && typeof process.getgid === "function" ? `${String(process.getuid())}:${String(process.getgid())}` : undefined;
   const loginStore = new LoginStore(join(context.store.dir, "agent-logins"));
   const loginFlows = new LoginFlowManager({ store: loginStore, processes: dockerLoginProcess({ image: instance.runnerImage, user: runnerUser }), logger });

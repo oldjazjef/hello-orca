@@ -20,7 +20,7 @@ function describeFailure(error: unknown): string {
   return cause instanceof Error ? cause.message : error.message;
 }
 
-/** Prüft `GET <origin>/api/health` des Orca-Servers. */
+/** Prüft `GET <origin>/api/health` des hello-orca-Servers. */
 export async function checkServer(
   url: string,
   fetchFn: FetchFn = fetch,
@@ -45,7 +45,7 @@ export async function checkServer(
     const json: unknown = await response.json();
     const body = HealthBody.safeParse(json);
     if (!body.success) {
-      return { ok: false, error: "Server nicht erreichbar: die Antwort ist keine Orca-Health-Antwort." };
+      return { ok: false, error: "Server nicht erreichbar: die Antwort ist keine hello-orca-Health-Antwort." };
     }
     if (body.data.status !== "ok") {
       return { ok: false, error: `Server meldet den Status „${body.data.status}“.` };

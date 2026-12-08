@@ -1,4 +1,4 @@
-// electron-builder-Konfiguration für Orca Desktop. Gebaut wird per `pnpm package:win` bzw. im
+// electron-builder-Konfiguration für hello-orca Desktop. Gebaut wird per `pnpm package:win` bzw. im
 // Workflow `_desktop.yml` (Windows, NSIS, x64). Die Version kommt beim Aufruf per
 // `-c.extraMetadata.version=X.Y.Z` (Tag ohne „v“), sonst gilt die Version aus package.json.
 //
@@ -8,8 +8,8 @@
 /** @type {import("electron-builder").Configuration} */
 module.exports = {
   appId: "ch.orca.desktop",
-  productName: "Orca",
-  copyright: "Orca",
+  productName: "hello-orca",
+  copyright: "hello-orca",
   directories: {
     output: "release",
     buildResources: "build",
@@ -29,6 +29,7 @@ module.exports = {
     perMachine: false,
     allowToChangeInstallationDirectory: true,
     createDesktopShortcut: true,
-    artifactName: "${productName}-Setup-${version}.${ext}",
+    // Dateiname bleibt «Orca-Setup-…» (Workflows und Release-Notizen verweisen darauf).
+    artifactName: "Orca-Setup-${version}.${ext}",
   },
 };

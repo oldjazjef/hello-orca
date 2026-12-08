@@ -146,7 +146,7 @@ export class InvitationsService {
     }
     assertActive(row.invitation);
     const settings = await this.settings();
-    return { instanceName: settings?.instanceName ?? "Orca", workspaceName: row.workspaceName, requiresRegistration: user === undefined };
+    return { instanceName: settings?.instanceName ?? "hello-orca", workspaceName: row.workspaceName, requiresRegistration: user === undefined };
   }
 
   /** Angemeldeter Benutzer tritt bei. 409, wenn er schon Mitglied ist (die Einladung wird dann nicht verbraucht). */

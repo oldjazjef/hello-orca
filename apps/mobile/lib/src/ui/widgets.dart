@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
-/// Das Orca-Logo (abgerundetes Quadrat, Variante C).
+/// Das hello-orca-Logo (abgerundetes Quadrat, Variante C).
 class OrcaLogo extends StatelessWidget {
   const OrcaLogo({this.size = 32, super.key});
 
@@ -13,13 +13,13 @@ class OrcaLogo extends StatelessWidget {
       'assets/orca-icon.png',
       width: size,
       height: size,
-      semanticLabel: 'Orca',
+      semanticLabel: 'hello-orca',
       filterQuality: FilterQuality.medium,
     );
   }
 }
 
-/// Titelzeile mit Logo und Text, z. B. «Orca» oder ein Projektname.
+/// Titelzeile mit Logo und Text, z. B. «hello-orca» oder ein Projektname.
 class BrandTitle extends StatelessWidget {
   const BrandTitle({required this.title, super.key});
 

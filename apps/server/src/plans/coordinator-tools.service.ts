@@ -95,7 +95,7 @@ export class CoordinatorToolsService {
       return reply(job.id, request.requestId, outcome.outcome);
     } catch (error: unknown) {
       this.logger.error(`Werkzeug ${call.tool} fehlgeschlagen: ${errorText(error)}`);
-      return reply(job.id, request.requestId, failure("Der Orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen."));
+      return reply(job.id, request.requestId, failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen."));
     }
   }
 
@@ -115,7 +115,7 @@ export class CoordinatorToolsService {
       return outcome;
     } catch (error: unknown) {
       this.logger.error(`Werkzeug merge_change_set fehlgeschlagen: ${errorText(error)}`);
-      return failure("Der Orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen.");
+      return failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen.");
     }
   }
 

@@ -187,7 +187,7 @@ function showOffline(win: BrowserWindow, url: string, error: string): void {
   quietly(win.loadFile(join(RENDERER_DIR, "offline.html"), { query: { url, error } }));
 }
 
-/** Lädt den Orca-Server, oder die Einstellungen, falls noch keine Adresse gesetzt ist. */
+/** Lädt den hello-orca-Server, oder die Einstellungen, falls noch keine Adresse gesetzt ist. */
 function connect(win: BrowserWindow): void {
   const target = activeServerUrl();
   if (target === null) {
@@ -203,7 +203,7 @@ function createWindow(): BrowserWindow {
     height: 800,
     minWidth: 800,
     minHeight: 600,
-    title: "Orca Desktop",
+    title: "hello-orca Desktop",
     show: false,
     webPreferences: {
       preload: PRELOAD_FILE,
@@ -354,7 +354,7 @@ function buildMenuTemplate(): MenuItemConstructorOptions[] {
   };
   const template: MenuItemConstructorOptions[] = [
     {
-      label: "Orca",
+      label: "hello-orca",
       submenu: [
         { label: "Server ändern…", click: openSettings },
         { label: "Lokaler Server…", click: openLocalServer },
@@ -432,7 +432,7 @@ function registerAppHandlers(): void {
     connect(mainWindow);
     autostartLocalServer();
   }).catch((error: unknown) => {
-    console.error("Orca Desktop konnte nicht starten:", error);
+    console.error("hello-orca Desktop konnte nicht starten:", error);
     app.quit();
   });
 }

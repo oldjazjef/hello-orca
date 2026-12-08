@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Orca-Server-Installer für Linux (eine einzige Datei, das Bundle ist als Archiv eingebettet).
+# hello-orca-Server-Installer für Linux (eine einzige Datei, das Bundle ist als Archiv eingebettet).
 #
 #   sudo bash orca-server-install.sh [Optionen]
 #
@@ -139,7 +139,7 @@ write_unit() {
   docker_bin="$(command -v docker)"
   cat > "$systemd_dir/$unit_name" << EOF
 [Unit]
-Description=Orca-Server (Docker Compose)
+Description=hello-orca-Server (Docker Compose)
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
@@ -161,7 +161,7 @@ EOF
 # ---------------------------------------------------------------- Deinstallation
 do_uninstall() {
   [ -d "$install_dir" ] || die "Keine Installation in $install_dir gefunden."
-  info "Orca-Server wird entfernt"
+  info "hello-orca-Server wird entfernt"
   if command -v systemctl > /dev/null 2>&1; then
     systemctl disable "$unit_name" > /dev/null 2>&1 || true
     systemctl stop "$unit_name" > /dev/null 2>&1 || true
@@ -204,7 +204,7 @@ fresh=1
 if [ -f "$install_dir/.env" ]; then fresh=0; fi
 
 if [ "$fresh" -eq 1 ] && interactive; then
-  echo "Orca-Server $ORCA_INSTALLER_VERSION einrichten (Enter übernimmt die Vorgabe)."
+  echo "hello-orca-Server $ORCA_INSTALLER_VERSION einrichten (Enter übernimmt die Vorgabe)."
   [ -n "$url" ] || url="$(ask "Öffentliche Adresse (Hostname)" localhost)"
   [ -n "$tls" ] || tls="$(ask "TLS-Modus (off, internal, auto)" off)"
   [ -n "$http_port" ] || http_port="$(ask "HTTP-Port" 80)"
@@ -246,7 +246,7 @@ info "Bundle nach $install_dir auspacken"
 mkdir -p "$bin_dir" "$systemd_dir"
 extract_bundle
 
-info "Orca-Server einrichten"
+info "hello-orca-Server einrichten"
 install_args=(install --url "$url" --tls "$tls" --http-port "$http_port" --https-port "$https_port")
 if [ -n "$image_file" ]; then install_args+=(--image-file "$image_file"); fi
 if [ -n "$version" ]; then install_args+=(--version "$version"); fi

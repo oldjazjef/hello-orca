@@ -28,7 +28,7 @@ Map<String, Object?> workspaceJson() => {
 Map<String, Object?> projectJson({String? archivedAt}) => {
   'id': projectId,
   'workspaceId': workspaceId,
-  'name': 'Orca Core',
+  'name': 'hello-orca Core',
   'description': 'Kern',
   'createdAt': timestamp,
   'archivedAt': archivedAt,

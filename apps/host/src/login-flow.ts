@@ -5,7 +5,7 @@ import { errorText } from "./errors.js";
 import { CLAUDE_TOKEN_LIFETIME_MS, codexAccount, githubAccount, type LoginStore } from "./login-store.js";
 import type { Logger } from "./runner-manager.js";
 
-// Anmelden direkt aus Orca (ohne Terminal): Der Host startet die Anmeldung der CLI in einem kurzlebigen Container aus dem
+// Anmelden direkt aus hello-orca (ohne Terminal): Der Host startet die Anmeldung der CLI in einem kurzlebigen Container aus dem
 // Runner-Image und meldet Link und Gerätecode an den Server; die Person meldet sich im eigenen Browser an.
 //
 // Geprüft an den gepinnten Versionen (Claude Code 2.1.337, Codex 0.174.0, gh 2.89):
@@ -286,7 +286,7 @@ export class LoginFlowManager {
       return;
     }
     if (flow.provider === "claude" && parsed.error !== undefined && flow.fields.state === "verifying") {
-      // Falscher oder abgelaufener Code: Claude bietet einen neuen Versuch an; Orca startet den Ablauf sauber neu.
+      // Falscher oder abgelaufener Code: Claude bietet einen neuen Versuch an; hello-orca startet den Ablauf sauber neu.
       void this.finish(flowId, { state: "failed", needsCode: false, error: `Claude hat den Code nicht angenommen: ${parsed.error}` }, report);
       return;
     }

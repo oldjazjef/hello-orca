@@ -1,4 +1,4 @@
-# Orca-Server verwalten (Windows, jede Docker-kompatible Engine: Docker Desktop, Rancher Desktop im dockerd-Modus, Podman Desktop mit Docker-Kompatibilität). Gleiche Befehle wie orca-server.sh. Details: README.md.
+# hello-orca-Server verwalten (Windows, jede Docker-kompatible Engine: Docker Desktop, Rancher Desktop im dockerd-Modus, Podman Desktop mit Docker-Kompatibilität). Gleiche Befehle wie orca-server.sh. Details: README.md.
 #
 #   .\orca-server.ps1 install [-ImageFile <pfad>] [-Url <hostname>] [-Tls off|auto|internal] [-HttpPort <n>]
 #                             [-HttpsPort <n>] [-Version <x.y.z>] [-Start] [-Force]
@@ -249,7 +249,7 @@ function Get-DockerState {
       $script:DockerReport += "Compose v2: $standalone"
     } else {
       $script:DockerReport += "«docker compose» (Compose v2) fehlt."
-      if ($standalone) { $script:DockerReport += "Nur ein altes «docker-compose» (v1, $standalone) ist vorhanden; Orca braucht Compose v2. Engine aktualisieren." }
+      if ($standalone) { $script:DockerReport += "Nur ein altes «docker-compose» (v1, $standalone) ist vorhanden; hello-orca braucht Compose v2. Engine aktualisieren." }
       return 11
     }
   }
@@ -544,7 +544,7 @@ switch ($Command) {
       Assert-Image
       Invoke-Compose up -d --wait
       Write-Host ""
-      Write-Host "Orca läuft: $(Get-PublicUrl)  (Status für den Instanz-Admin: $(Get-PublicUrl)/admin)"
+      Write-Host "hello-orca läuft: $(Get-PublicUrl)  (Status für den Instanz-Admin: $(Get-PublicUrl)/admin)"
     } else {
       if (-not $ImageFile) {
         Write-Host ""
@@ -560,7 +560,7 @@ switch ($Command) {
     Assert-Image
     Invoke-Compose up -d --wait
     Write-Host ""
-    Write-Host "Orca läuft: $(Get-PublicUrl)  (Status für den Instanz-Admin: $(Get-PublicUrl)/admin)"
+    Write-Host "hello-orca läuft: $(Get-PublicUrl)  (Status für den Instanz-Admin: $(Get-PublicUrl)/admin)"
   }
   "stop" {
     Test-Docker; Assert-Env

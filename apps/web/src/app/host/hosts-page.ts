@@ -48,7 +48,7 @@ const REFRESH_MS = 5000;
       @case ("loaded") {
         <orca-page-header
           heading="Hosts"
-          description="Ein Host ist Ihre Maschine, auf der die Agenten laufen. Ihre CLI-Logins bleiben auf dieser Maschine und werden nie an Orca übertragen."
+          description="Ein Host ist Ihre Maschine, auf der die Agenten laufen. Ihre CLI-Logins bleiben auf dieser Maschine und werden nie an hello-orca übertragen."
         />
 
         <section class="section" aria-labelledby="hosts-list-heading">

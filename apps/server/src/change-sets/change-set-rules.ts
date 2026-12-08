@@ -19,7 +19,7 @@ export function changeSetMembers(repositories: readonly JobRepositoryRow[]): Job
   return repositories.filter((repository) => repository.pushed);
 }
 
-/** Orca kann nur mergen, wenn jedes gepushte Repository einen Pull Request hat (sonst „manuell mergen“). */
+/** hello-orca kann nur mergen, wenn jedes gepushte Repository einen Pull Request hat (sonst „manuell mergen“). */
 export function mergeableByOrca(members: readonly JobRepositoryRow[]): boolean {
   return members.length > 0 && members.every((member) => member.prNumber !== null);
 }
@@ -120,7 +120,7 @@ export type AutoMergeWait = "plan" | "github";
 
 /**
  * Entscheidung des Auto-Merges: `merge` (jetzt mergen), `wait` (später erneut prüfen, `reason` für das Protokoll) oder
- * `blocked` (Orca mergt nicht; `reason` ist der Grund als Satzende für den Chat, z. B. «hello» hat einen Merge-Konflikt).
+ * `blocked` (hello-orca mergt nicht; `reason` ist der Grund als Satzende für den Chat, z. B. «hello» hat einen Merge-Konflikt).
  */
 export type AutoMergeDecision =
   | { readonly kind: "merge" }
@@ -128,7 +128,7 @@ export type AutoMergeDecision =
   | { readonly kind: "blocked"; readonly reason: string };
 
 /**
- * Soll Orca ein offenes Change Set selbst mergen? Reine Funktion über den PR-Stand der Repositories und den Stand des
+ * Soll hello-orca ein offenes Change Set selbst mergen? Reine Funktion über den PR-Stand der Repositories und den Stand des
  * Plans (`null`: der Job gehört zu keinem Plan).
  *
  * - Plan: erst bei `done`; `failed` und `rejected` blockieren, ein laufender Plan wartet (bevor der PR-Stand zählt,
@@ -136,7 +136,7 @@ export type AutoMergeDecision =
  * - Blockiert: kein PR, PR geschlossen oder bereits gemergt, Konflikt, rote Checks. Das hat Vorrang vor Warten, damit
  *   ein Konflikt in einem Repository nicht hinter laufenden Checks eines anderen verschwindet.
  * - Warten: Mergeability noch unbekannt oder Checks laufen.
- * - Unbekannte Checks (`null`, Host ohne Check-Abfrage) zählen wie `none`: Orca wartet nicht darauf; die Prüfung
+ * - Unbekannte Checks (`null`, Host ohne Check-Abfrage) zählen wie `none`: hello-orca wartet nicht darauf; die Prüfung
  *   beim Merge selbst (`gh pr merge`, Pflichtprüfungen von GitHub) bleibt als Schutz bestehen.
  */
 export function autoMergeDecision(members: readonly AutoMergeMember[], planStatus: PlanStatus | null): AutoMergeDecision {
@@ -177,7 +177,7 @@ export function autoMergeDecision(members: readonly AutoMergeMember[], planStatu
   return { kind: "merge" };
 }
 
-/** Grund im Chat, wenn ein Repository einen Merge-Konflikt hat (gleich formuliert, damit Orca ihn nur einmal meldet). */
+/** Grund im Chat, wenn ein Repository einen Merge-Konflikt hat (gleich formuliert, damit hello-orca ihn nur einmal meldet). */
 export function conflictReason(alias: string): string {
   return `«${alias}» hat einen Merge-Konflikt`;
 }

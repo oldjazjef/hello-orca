@@ -1,4 +1,4 @@
-# Orca-Logo
+# hello-orca-Logo
 
 Ein Orca, zum «O» gebogen: Rückenflosse oben, Augenfleck und heller Bauch beim Kopf, Schwanzflosse unten.
 

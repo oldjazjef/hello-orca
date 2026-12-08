@@ -8,20 +8,20 @@ import type { Logger } from "./runner-manager.js";
 // Containers; erneuerte die CLI auf dem Rechner danach ihre Sitzung (Claude rotiert dabei das Refresh-Token), war die
 // Kopie im Runner tot («OAuth session expired and could not be refreshed»).
 //
-// - Orca-Login (in Orca angemeldet): Der Host schreibt die Zugangsdaten per Standardeingabe in den Container (nie in eine
+// - hello-orca-Login (in hello-orca angemeldet): Der Host schreibt die Zugangsdaten per Standardeingabe in den Container (nie in eine
 //   Argumentliste). Claude bekommt sein Token beim Start als CLAUDE_CODE_OAUTH_TOKEN (aus einer Datei im Container).
 //   Codex erneuert sein Token selbst; ein neuerer Stand im Container wird nach dem Job zurück auf den Host übernommen.
 // - Login auf dem Rechner: Der Container kopiert ihn aus dem read-only Mount `/orca/host-login`, sobald er dort neuer ist
 //   als die letzte Übernahme. Erneuert der Runner selbst, bleibt sein Stand, bis der Rechner wieder erneuert.
 
-/** Ordner im Container (unter `$HOME`) für Orca-Logins und Zeitstempel der Übernahmen. */
+/** Ordner im Container (unter `$HOME`) für hello-orca-Logins und Zeitstempel der Übernahmen. */
 export const CONTAINER_LOGIN_DIR = ".orca-login";
-/** Datei im Container mit dem Claude-Token des Orca-Logins. */
+/** Datei im Container mit dem Claude-Token des hello-orca-Logins. */
 export const CLAUDE_TOKEN_FILE = `${CONTAINER_LOGIN_DIR}/claude-token`;
 
 /**
  * Übernimmt Logins vom Rechner, die neuer sind als die letzte Übernahme. Argumente: je Anbieter `1` (übernehmen) oder
- * `0` (Orca-Login hat Vorrang). `touch -r` gibt dem Zeitstempel die Zeit der Quelle, `-nt` vergleicht damit.
+ * `0` (hello-orca-Login hat Vorrang). `touch -r` gibt dem Zeitstempel die Zeit der Quelle, `-nt` vergleicht damit.
  */
 export const HOST_LOGIN_SYNC_SCRIPT = [
   'set -u; L=/orca/host-login; O="$HOME/.orca-login"; mkdir -p "$O"; chmod 700 "$O"',
@@ -37,10 +37,10 @@ export const WRITE_FILE_SCRIPT = 'umask 077; f="$HOME/$1"; mkdir -p "$(dirname "
 /** Gibt `$HOME/<pfad>` aus, falls vorhanden (sonst nichts, Exit-Code 0). */
 export const READ_FILE_SCRIPT = 'f="$HOME/$1"; if [ -f "$f" ]; then cat "$f"; fi';
 
-/** Setzt CLAUDE_CODE_OAUTH_TOKEN aus der Datei des Orca-Logins (falls vorhanden) und startet dann den Befehl. */
+/** Setzt CLAUDE_CODE_OAUTH_TOKEN aus der Datei des hello-orca-Logins (falls vorhanden) und startet dann den Befehl. */
 export const CLAUDE_TOKEN_WRAPPER = `t="$HOME/${CLAUDE_TOKEN_FILE}"; if [ -s "$t" ]; then CLAUDE_CODE_OAUTH_TOKEN="$(cat "$t")"; export CLAUDE_CODE_OAUTH_TOKEN; fi; exec "$@"`;
 
-/** Startbefehl von Claude mit dem Token des Orca-Logins. */
+/** Startbefehl von Claude mit dem Token des hello-orca-Logins. */
 export function withClaudeToken(argv: readonly string[]): string[] {
   return ["sh", "-c", CLAUDE_TOKEN_WRAPPER, "orca-claude", ...argv];
 }

@@ -1,4 +1,4 @@
-/// Adresse einer Orca-Instanz, wie der Benutzer sie eingibt (FR-MOB-02).
+/// Adresse einer hello-orca-Instanz, wie der Benutzer sie eingibt (FR-MOB-02).
 ///
 /// Akzeptiert `orca.example.com`, `https://orca.example.com/` oder einen Einladungslink wie
 /// `https://orca.example.com/invite/<token>`. Ein Einladungslink liefert die Instanz und das Token; die App nimmt die

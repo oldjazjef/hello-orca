@@ -1,11 +1,11 @@
 {
-    "name": "Orca",
-    "short_name": "Orca",
+    "name": "hello-orca",
+    "short_name": "hello-orca",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0b3d5c",
     "theme_color": "#0b3d5c",
-    "description": "Orca: KI-Agents in Projekt-Chats.",
+    "description": "hello-orca: KI-Agents in Projekt-Chats.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Liegt `url` auf derselben Origin wie der Orca-Server? */
+/** Liegt `url` auf derselben Origin wie der hello-orca-Server? */
 export function isAppUrl(url: string, serverOrigin: string): boolean {
   try {
     const origin = new URL(serverOrigin).origin;

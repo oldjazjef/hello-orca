@@ -39,7 +39,7 @@ export const PERMISSION_MODE_OPTIONS: readonly { readonly value: PermissionMode;
   {
     value: "edit",
     label: "Dateien ändern",
-    help: "Der Agent darf Dateien ändern und im Runner Befehle ausführen (z. B. Abhängigkeiten installieren, Tests, Server starten). Orca committet und pusht danach.",
+    help: "Der Agent darf Dateien ändern und im Runner Befehle ausführen (z. B. Abhängigkeiten installieren, Tests, Server starten). hello-orca committet und pusht danach.",
   },
   {
     value: "edit_and_run",

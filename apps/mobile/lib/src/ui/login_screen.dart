@@ -85,7 +85,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const Center(child: OrcaLogo(size: 64)),
                   const SizedBox(height: 16),
                   Text(
-                    'Bei Orca anmelden',
+                    'Bei hello-orca anmelden',
                     textAlign: TextAlign.center,
                     style: textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w700,
@@ -93,7 +93,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Adresse deines Orca-Servers und dein Konto',
+                    'Adresse deines hello-orca-Servers und dein Konto',
                     textAlign: TextAlign.center,
                     style: textTheme.bodyMedium?.copyWith(
                       color: colors.mutedForeground,

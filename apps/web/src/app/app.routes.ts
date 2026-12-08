@@ -17,23 +17,23 @@ export const routes: Routes = [
     component: AppShell,
     canActivate: [authenticatedGuard],
     children: [
-      { path: "", pathMatch: "full", component: StartPage, title: "Orca" },
-      { path: "admin", component: AdminPage, title: "Server-Status – Orca" },
-      { path: "w/:workspaceId", component: WorkspacePage, title: "Übersicht – Orca" },
-      { path: "w/:workspaceId/members", component: MembersPage, title: "Mitglieder – Orca" },
-      { path: "w/:workspaceId/hosts", component: HostsPage, title: "Hosts – Orca" },
+      { path: "", pathMatch: "full", component: StartPage, title: "hello-orca" },
+      { path: "admin", component: AdminPage, title: "Server-Status – hello-orca" },
+      { path: "w/:workspaceId", component: WorkspacePage, title: "Übersicht – hello-orca" },
+      { path: "w/:workspaceId/members", component: MembersPage, title: "Mitglieder – hello-orca" },
+      { path: "w/:workspaceId/hosts", component: HostsPage, title: "Hosts – hello-orca" },
       // Projektseite mit Chat und Teams wird erst bei Bedarf geladen (Budget des Initial-Bundles).
       {
         path: "w/:workspaceId/p/:projectId",
         loadComponent: () => import("./project/project-page").then((module) => module.ProjectPage),
-        title: "Projekt – Orca",
+        title: "Projekt – hello-orca",
       },
     ],
   },
   // Ohne Rahmen: zentrierte Karten.
-  { path: "setup", component: SetupPage, title: "Orca einrichten", canActivate: [setupGuard] },
-  { path: "login", component: LoginPage, title: "Anmelden – Orca", canActivate: [loginGuard] },
+  { path: "setup", component: SetupPage, title: "hello-orca einrichten", canActivate: [setupGuard] },
+  { path: "login", component: LoginPage, title: "Anmelden – hello-orca", canActivate: [loginGuard] },
   // Bewusst ohne Guard: Eingeladene sind noch nicht angemeldet. Die Seite fragt die Session selbst über den Server ab.
-  { path: "invite/:token", component: InvitePage, title: "Einladung – Orca" },
+  { path: "invite/:token", component: InvitePage, title: "Einladung – hello-orca" },
   { path: "**", redirectTo: "" },
 ];

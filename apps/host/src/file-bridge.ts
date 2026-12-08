@@ -167,7 +167,7 @@ export class FileBridge {
         ...(body === undefined ? {} : { body }),
       });
     } catch (error: unknown) {
-      throw new FileToolError(`Der Orca-Server ist nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`);
+      throw new FileToolError(`Der hello-orca-Server ist nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (!response.ok) {
       throw new FileToolError(await errorText(response));
