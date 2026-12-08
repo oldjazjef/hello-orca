@@ -356,6 +356,8 @@ export const teamTemplateAgents = pgTable(
     /** Berechtigungsmodus (Standard `edit`) und freigegebene Befehle für `edit_and_run` (Schritt 7a). */
     permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
+    /** Modell der CLI (z. B. `sonnet`); `null` = Standard der CLI. */
+    model: text("model"),
     position: integer("position").notNull().default(0),
   },
   (table) => [
@@ -409,6 +411,8 @@ export const projectAgents = pgTable(
     /** Berechtigungsmodus (Standard `edit`) und freigegebene Befehle für `edit_and_run` (Schritt 7a). */
     permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
+    /** Modell der CLI (z. B. `sonnet`); `null` = Standard der CLI. */
+    model: text("model"),
     position: integer("position").notNull().default(0),
     /** Der Koordinator des Projekts (FR-KOOR-01): genau einer je Projekt, nicht löschbar, Rechte fest. */
     coordinator: boolean("coordinator").notNull().default(false),
@@ -492,6 +496,8 @@ export const jobs = pgTable(
     /** Berechtigungen des Agents zum Zeitpunkt der Erstellung (Schritt 7a); spätere Änderungen wirken nicht auf den Job. */
     permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
+    /** Modell des Agents zum Zeitpunkt der Erstellung; `null` = Standard der CLI. */
+    model: text("model"),
     /** Prompt-Teile zum Zeitpunkt der Erstellung; spätere Änderungen am Team wirken nicht auf bestehende Jobs. */
     teamPrompt: text("team_prompt").notNull().default(""),
     agentPrompt: text("agent_prompt").notNull().default(""),

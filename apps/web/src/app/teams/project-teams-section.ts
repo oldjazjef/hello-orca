@@ -54,7 +54,7 @@ const optionalHandle = zodValidator(Handle);
               <ul class="chips" aria-label="Agents des Teams">
                 @for (agent of team.agents; track agent.id) {
                   <li class="chip" [attr.title]="agent.name + ' · ' + repositoriesText(agent.repositoryAliases)">
-                    <orca-avatar [name]="agent.name" size="sm" />&#64;{{ agent.handle }} · {{ agent.capability }}
+                    <orca-avatar [name]="agent.name" size="sm" />&#64;{{ agent.handle }} · {{ agent.capability }}@if (agent.model !== null) { · {{ agent.model }} }
                   </li>
                 }
               </ul>

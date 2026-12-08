@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CapabilityName } from "./host.js";
+import { OptionalAgentModel } from "./models.js";
 import { AgentPermissions, DEFAULT_AGENT_PERMISSIONS } from "./permissions.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 import { IsoTimestamp, RepositoryAlias } from "./workspaces.js";
@@ -35,6 +36,8 @@ export const AgentInput = z.object({
   repositoryAliases: z.array(RepositoryAlias).max(100).default([]),
   /** Berechtigungsmodus und freigegebene Befehle (FR-TEAM-02); ohne Angabe `edit`. */
   permissions: AgentPermissions.default(DEFAULT_AGENT_PERMISSIONS),
+  /** Modell der CLI (z. B. `sonnet`); leer oder `null` = Standard der CLI. */
+  model: OptionalAgentModel,
 });
 export type AgentInput = z.output<typeof AgentInput>;
 export type AgentInputInput = z.input<typeof AgentInput>;
@@ -77,6 +80,8 @@ export const Agent = z.object({
   capability: z.string(),
   repositoryAliases: z.array(z.string()),
   permissions: AgentPermissions,
+  /** Modell der CLI; `null` = Standard der CLI. */
+  model: z.string().nullable(),
 });
 export type Agent = z.infer<typeof Agent>;
 
