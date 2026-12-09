@@ -52,6 +52,8 @@ const envSchema = z
     ORCA_AUTO_MERGE_INTERVAL_MS: intervalMs(30_000),
     /** Ordner für Dateien des Servers (Ablage der Projekte unter `files/`). */
     ORCA_DATA_DIR: z.string().min(1).default(defaultDataDir),
+    /** Schlüssel für Geheimnisse in der Datenbank (32 Byte, base64). Ohne Angabe legt der Server `secret.key` im Datenordner an. */
+    ORCA_SECRET_KEY: z.string().optional(),
     /** Grösste Datei in der Ablage eines Projekts, in Byte. */
     ORCA_FILE_MAX_BYTES: z.coerce.number().int().min(1).max(2 ** 40).default(DEFAULT_FILE_MAX_BYTES),
     /** Obergrenze aller Dateien der Ablage eines Projekts, in Byte. */
@@ -82,6 +84,7 @@ const envSchema = z
     usageLimitFallbackMs: env.ORCA_USAGE_LIMIT_FALLBACK_MS,
     autoMergeIntervalMs: env.ORCA_AUTO_MERGE_INTERVAL_MS,
     dataDir: resolve(env.ORCA_DATA_DIR),
+    secretKey: env.ORCA_SECRET_KEY,
     /** Grenzen der Ablage (FR-Ablage). */
     files: { fileMaxBytes: env.ORCA_FILE_MAX_BYTES, projectMaxBytes: env.ORCA_PROJECT_FILES_MAX_BYTES },
   }));

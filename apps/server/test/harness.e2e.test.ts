@@ -93,7 +93,7 @@ describe.skipIf(databaseUrl === undefined)("Harness als Plugin-System (mit Postg
       // Leerer Wert behält das gespeicherte Geheimnis.
       expect((await update("environment", { config: { variables: [{ name: "STRIPE_KEY", value: "", secret: true }] } })).status).toBe(200);
       const [row] = await server.sql<{ config: { variables: { value: string }[] } }[]>`SELECT config FROM project_harness_plugins WHERE plugin_id = 'environment'`;
-      expect(row?.config.variables[0]?.value).toBe("sk_test_geheim");
+      expect(row?.config.variables[0]?.value).toMatch(/^enc:v1:/);
       // Ein neues Geheimnis ohne Wert ist ein Fehler.
       expect((await update("environment", { config: { variables: [{ name: "NEU", value: "", secret: true }] } })).status).toBe(400);
     });
@@ -130,6 +130,17 @@ describe.skipIf(databaseUrl === undefined)("Harness als Plugin-System (mit Postg
       }
       return last;
     }
+
+    it("speichert Geheimnisse verschlüsselt in der Datenbank und liest sie für den Job zurück", async () => {
+      await update("environment", { enabled: true, config: { variables: [{ name: "TOKEN", value: "abcd1234-klartext", secret: true }, { name: "REGION", value: "CH", secret: false }] } });
+      const rows = await server.sql`select config::text as text from project_harness_plugins where plugin_id = 'environment'`;
+      const text = String(rows[0]?.["text"]);
+      expect(text).not.toContain("abcd1234-klartext");
+      expect(text).toContain("enc:v1:");
+      expect(text).toContain("CH");
+      const assign = await startJob();
+      expect(assign.harness?.env).toContainEqual({ name: "TOKEN", value: "abcd1234-klartext", secret: true });
+    });
 
     it("löst die Plugins beim Zuweisen zum Harness des Jobs auf", async () => {
       await update("environment", { enabled: true, config: { variables: [{ name: "TOKEN", value: "abcd1234", secret: true }] } });
