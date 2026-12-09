@@ -2,7 +2,49 @@
 
 hello-orca ist eine selbst gehostete Web-App, in der Menschen und KI-Agenten (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten, einzeln oder in Teams.
 
-> **Status:** Der Server (`apps/server`) läuft als NestJS-Grundgerüst mit typisierter Konfiguration, PostgreSQL-Anbindung (Drizzle, automatische Migrationen), Health-Endpoint, lokalen Konten (Argon2id, Cookie-Sessions) und dem Setup-Assistenten für die Ersteinrichtung. Dazu kommen Workspaces mit Rollen (Owner, Admin, Member), Einladungslinks als einziger Registrierungsweg, Projekte mit Git-Repositories und ein Audit-Log für administrative Aktionen. Das Web-Frontend (`apps/web`, Angular) bietet Setup, Anmeldung, Workspace-Wechsler, Mitglieder- und Einladungsverwaltung, Projekte mit Repositories und die Einladungsseite und wird vom Server ausgeliefert. Der Host-Daemon (`apps/host`) tritt per `orca-host join <link>` bei, verbindet sich ausgehend per WebSocket und startet pro Projekt Runner als Docker-Container (Capabilities `claude` und `codex`, Repositories werden geklont, CLI-Logins read-only gemountet); das Web zeigt Hosts und Runner mit Policy. Dazu kommen Teams und Team-Vorlagen mit Agents, ein Projekt-Chat mit @mentions, Threads und Live-Updates, die Jobs mit Warteschlange und Queue-Grund, die der Host als Docker-Runner ausführt: Live-Ausgabe im Job-Thread, Change Set mit PR- bzw. Vergleichslinks je Repository, Zeit- und Rundenlimit (Watchdog), Abbrechen und erneuter Versuch. Jeder Agent hat einen Berechtigungsmodus (`Nur lesen`, `Dateien ändern` als Standard, `Dateien ändern und freigegebene Befehle ausführen`, `Alles erlaubt`), den der Host in Flags der CLI übersetzt. Agents mit Capability `codex` laufen über `codex exec` mit demselben hello-orca-MCP-Server; `Alles erlaubt` gilt nur in isolierten Runnern. Noch ungeprüft: ein Lauf mit echter Anmeldung und das `docker build` des Runner-Images (siehe [images/runner](images/runner/README.md)). Dazu kommt der Runner-MCP-Server (`apps/runner-mcp`): Er läuft als stdio-Server im Runner-Container und stellt Claude die Werkzeuge `post_message` (Nachricht in den Job-Thread), `ask_human` (Frage an einen Menschen; der Job wartet im Status `waiting_for_input`, bis im Thread geantwortet wird) und `read_messages` (Chatverlauf lesen) bereit. Die Werkzeuge laufen über den Host und den Server; die Fragen erscheinen im Thread hervorgehoben. Dazu kommt die Ablage: ein gemeinsamer Dateispeicher je Projekt auf dem Server, in den alle Runner (auch auf verschiedenen Hosts) per `write_file` Dateien legen und aus dem sie per `list_files`/`read_file` Dateien anderer Agents holen; Menschen sehen, laden hoch und laden herunter im Reiter «Ablage» (siehe [apps/server](apps/server/README.md#ablage-gemeinsame-dateien-eines-projekts)). Dazu kommen Change Sets und Merge (Schritt 7b): Freigabe und Merge durch einen berechtigten Menschen (Owner, Admin, oder der Ersteller bei `members_may_merge`), Merge-Reihenfolge je Projekt, PR-Stand im Thread, Konfliktjob auf dem bestehenden Branch und die Benachrichtigung «Change Set #n ist bereit zur Freigabe»; die Befehle `gh` laufen im Runner des Job-Besitzers. Dazu kommen Koordinator und Pläne (Schritt 7c): Jedes Projekt hat einen Koordinator `@koordinator`, der per `request_job` Aufträge an Teams und Agents stellt und per `propose_plan` einen Plan mit Teilaufgaben und Abhängigkeiten vorlegt. Pläne brauchen standardmässig eine Freigabe durch einen Menschen (Freigabe, Ablehnung, Bearbeitung vor der Freigabe, Live-Stand je Teilaufgabe). Jobs können auf andere Jobs warten (Queue-Grund «Wartet auf #n»), wartende Jobs lassen sich einem anderen Agent zuweisen, und der Koordinator-Prompt ist je Projekt einstellbar. Das Drahtprotokoll steht bei Version 7, die Migration `0009_coordinator_plans.sql` ist die einzige in diesem Schritt. Die Mobile-App (`apps/mobile`, Flutter, letzte Phase) ist als erster Stand umgesetzt: Instanzadresse (oder Einladungslink) und Anmeldung, mehrere gespeicherte Instanzen, Workspaces und Projekte, Projekt-Chat mit Job-Threads, @mention-Vervollständigung und Live-Updates über `/api/projects/stream` (mit Wiederverbinden), Job- und Runner-Status nur lesend sowie Freigaben von Plänen und Change Sets ("Freigeben und mergen") und Antworten auf Agent-Fragen im Thread. Noch offen: Push-Benachrichtigungen (FR-MOB-07), QR-Scan, Annahme einer Einladung in der App, und ein Build für iOS und Android (siehe [apps/mobile/README.md](apps/mobile/README.md)). Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
+## Funktionen
+
+- **Chat als Steuerzentrale:** Pro Projekt ein Echtzeit-Chat mit @mentions an Teams und Agents, Threads, Datei- und Bild-Uploads und Live-Updates. Ohne @ antwortet der Koordinator.
+- **Teams und Agents:** Team-Vorlagen im Workspace, Teams mit Agents im Projekt. Jeder Agent hat eine Capability (`claude`, `codex`), ein eigenes Modell, einen Berechtigungsmodus (`Nur lesen` bis `Alles erlaubt`) und eine Rolle.
+- **Koordinator und Pläne:** Der Koordinator zerlegt grössere Aufgaben in einen Plan mit Teilaufgaben und Abhängigkeiten. Pläne brauchen standardmässig die Freigabe eines Menschen und lassen sich vorher bearbeiten.
+- **Jobs:** Warteschlange mit Queue-Grund, parallele Jobs je Projekt, Live-Ausgabe im Job-Thread, Zeit- und Rundenlimit, Abbrechen und erneuter Versuch. Erreicht ein Agent sein Nutzungslimit, wartet der Job und läuft danach weiter.
+- **Change Sets und Merge:** Je Job ein Pull Request pro geändertem Repository. Freigabe und Merge durch berechtigte Menschen, Merge-Reihenfolge, Konfliktjobs und auf Wunsch «Automatisch mergen» nach grünen Checks.
+- **Ablage und Board:** Gemeinsamer Dateispeicher je Projekt und ein Kreativboard (zeichnen, Notizen, Bilder, Kommentare), das Menschen und Agents gemeinsam nutzen.
+- **Runner-Browser:** Agents können im Runner einen Browser bedienen und Bilder in den Chat stellen.
+- **Hosts und Anmeldungen:** Eigene Maschinen verbinden sich ausgehend. Die Logins von Claude, Codex und GitHub lassen sich direkt in hello-orca erneuern; die Zugangsdaten bleiben auf dem Host.
+- **Konten und Rollen:** Lokale Konten, Workspaces mit Owner, Admin und Member, Einladungslinks als einziger Registrierungsweg, Audit-Log, Server-Status für Admins. Projekte lassen sich endgültig löschen.
+- **Clients:** Angular-Web (wird vom Server ausgeliefert), Desktop-App für Windows (Electron) und Mobile-App (Flutter, Android-APK im Release).
+
+Noch offen: Push-Benachrichtigungen und QR-Scan in der Mobile-App, ein iOS-Build und ein ausführlicher Lauf mit allen echten Anmeldungen (siehe [apps/mobile](apps/mobile/README.md) und [images/runner](images/runner/README.md)). Die Architektur unten beschreibt das Zielbild aus [docs/functional-requirements.md](docs/functional-requirements.md).
+
+## Screenshots
+
+Die Bilder zeigen eine Demo-Instanz mit erfundenen Daten (Workspace «Nordlicht Studio», Projekt «Wetter-App»).
+
+**Übersicht:** Projekte, Hosts mit Auslastung und Team-Vorlagen.
+
+![Übersicht des Workspaces](docs/screenshots/uebersicht.png)
+
+**Projekt-Chat mit Plan:** Der Koordinator legt einen Plan vor, die Teilaufgaben laufen als Jobs mit Abhängigkeiten.
+
+![Projekt-Chat mit Plan des Koordinators](docs/screenshots/chat-plan.png)
+
+**Job-Thread:** Live-Ausgabe, Branch, Modell und Host eines laufenden Jobs.
+
+![Job-Thread mit Live-Ausgabe](docs/screenshots/job-thread.png)
+
+**Change Set:** Pull Request mit Prüfstand, Freigabe und Merge durch einen Menschen.
+
+![Change Set zur Freigabe](docs/screenshots/change-set.png)
+
+**Board:** Gemeinsames Whiteboard neben dem Chat.
+
+![Board mit Notiz, Form und Kommentar](docs/screenshots/board.png)
+
+**Hosts:** Eigene Maschinen und die Anmeldungen der Agents.
+
+![Hosts und Anmeldungen der Agents](docs/screenshots/hosts.png)
+
 
 ## Konzept
 
@@ -28,7 +70,7 @@ hello-orca ist eine selbst gehostete Web-App, in der Menschen und KI-Agenten (Cl
 flowchart LR
     subgraph Clients["Clients"]
         Browser["Browser<br/>apps/web (Angular)"]
-        Mobile["Mobile-App<br/>apps/mobile (Flutter, letzte Phase)"]
+        Mobile["Mobile-App<br/>apps/mobile (Flutter)"]
     end
 
     subgraph Instanz["hello-orca-Instanz (docker-compose.yml)"]
@@ -115,7 +157,7 @@ hello-orca/
 └── .env.example     Vorlage für die Umgebungsvariablen
 ```
 
-## Schnellstart (sobald lauffähig)
+## Schnellstart
 
 ```bash
 cp .env.example .env     # Werte anpassen (öffentliche URL, Postgres-Zugang, Admin-E-Mail)
