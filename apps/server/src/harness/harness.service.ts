@@ -3,10 +3,12 @@ import {
   DEFAULT_JOB_HARNESS,
   type EnvVariable,
   HARNESS_PLUGINS,
-  type HarnessPluginId,
+  HarnessPluginId,
   HarnessPluginState,
   type HarnessResponse,
+  isEnvReference,
   type JobHarness,
+  type CustomMcpServer,
   parseHarnessState,
   type RunnerLimits,
   type UpdateHarnessPluginRequest,
@@ -41,8 +43,19 @@ function defaultState(id: HarnessPluginId): HarnessPluginState {
   return parsed.state;
 }
 
-/** Ersetzt die Werte geheimer Variablen durch einen leeren Text: Geheimnisse verlassen den Server nie. */
+/** Wendet `apply` auf die festen (nicht als `${NAME}` verwiesenen) Werte der `env`-Einträge eigener MCP-Server an; sie gelten als Geheimnisse. */
+function mapMcpEnv(servers: readonly CustomMcpServer[], apply: (value: string, server: CustomMcpServer, name: string) => string): CustomMcpServer[] {
+  return servers.map((server) => ({
+    ...server,
+    env: Object.fromEntries(Object.entries(server.env).map(([name, value]) => [name, value === "" || isEnvReference(value) ? value : apply(value, server, name)])),
+  }));
+}
+
+/** Ersetzt die Werte geheimer Variablen und fester MCP-Umgebungswerte durch einen leeren Text: Geheimnisse verlassen den Server nie. */
 function maskSecrets(state: HarnessPluginState): HarnessPluginState {
+  if (state.id === "mcp-servers") {
+    return { ...state, config: { servers: mapMcpEnv(state.config.servers, () => "") } };
+  }
   if (state.id !== "environment") {
     return state;
   }
@@ -68,22 +81,27 @@ export class HarnessService implements OnModuleInit {
 
   /** Verschlüsselt Geheimnisse, die ein früherer Stand im Klartext gespeichert hat. */
   async onModuleInit(): Promise<void> {
-    const rows = await this.db.select().from(projectHarnessPlugins).where(eq(projectHarnessPlugins.pluginId, "environment"));
+    const rows = await this.db.select().from(projectHarnessPlugins).where(inArray(projectHarnessPlugins.pluginId, ["environment", "mcp-servers"]));
     for (const row of rows) {
-      const parsed = parseHarnessState("environment", row.enabled, row.config);
-      if (!parsed.ok || parsed.state.id !== "environment") {
+      const id = HarnessPluginId.safeParse(row.pluginId);
+      const parsed = id.success ? parseHarnessState(id.data, row.enabled, row.config) : undefined;
+      if (parsed?.ok !== true) {
         continue;
       }
-      if (parsed.state.config.variables.some((variable) => variable.secret && !this.secrets.isEncrypted(variable.value))) {
+      const sealed = this.sealed(parsed.state);
+      if (JSON.stringify(sealed.config) !== JSON.stringify(parsed.state.config)) {
         await this.db
           .update(projectHarnessPlugins)
-          .set({ config: this.sealed(parsed.state).config })
-          .where(and(eq(projectHarnessPlugins.projectId, row.projectId), eq(projectHarnessPlugins.pluginId, "environment")));
+          .set({ config: sealed.config })
+          .where(and(eq(projectHarnessPlugins.projectId, row.projectId), eq(projectHarnessPlugins.pluginId, row.pluginId)));
       }
     }
   }
 
   private mapSecrets(state: HarnessPluginState, apply: (value: string) => string): HarnessPluginState {
+    if (state.id === "mcp-servers") {
+      return { ...state, config: { servers: mapMcpEnv(state.config.servers, apply) } };
+    }
     if (state.id !== "environment") {
       return state;
     }
@@ -170,6 +188,15 @@ export class HarnessService implements OnModuleInit {
 
   /** Ein geheimer Wert, der leer ankommt, behält den gespeicherten (die API gibt Geheimnisse nie zurück). */
   private withKeptSecrets(next: HarnessPluginState, current: HarnessPluginState): HarnessPluginState {
+    if (next.id === "mcp-servers") {
+      // Feste MCP-Umgebungswerte kommen leer zurück (maskiert): den gespeicherten Wert desselben Servers und Namens behalten.
+      const stored = current.id === "mcp-servers" ? current.config.servers : [];
+      const servers = next.config.servers.map((server): CustomMcpServer => {
+        const before = stored.find((candidate) => candidate.name === server.name);
+        return { ...server, env: Object.fromEntries(Object.entries(server.env).map(([name, value]) => [name, value === "" ? (before?.env[name] ?? "") : value])) };
+      });
+      return { ...next, config: { servers } };
+    }
     if (next.id !== "environment") {
       return next;
     }
