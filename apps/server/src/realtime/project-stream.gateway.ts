@@ -43,6 +43,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
   /** Zustand je Socket (u. a. die abonnierten Projekte). */
   private readonly subscriptions = new Map<WebSocket, StreamState>();
+  /** Kette der laufenden Neuprüfungen (siehe `revalidateDue`). */
+  private revalidation: Promise<void> = Promise.resolve();
   private unsubscribe: (() => void) | undefined;
 
   constructor(
@@ -232,8 +234,18 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
     }
   }
 
-  /** Prüft Sockets, deren letzte Prüfung älter als `streamRevalidateMs` ist: Session beendet, dann schliessen; sonst Abos ohne Mitgliedschaft löschen. */
-  private async revalidateDue(): Promise<void> {
+  /**
+   * Prüft Sockets, deren letzte Prüfung älter als `streamRevalidateMs` ist. Zustellungen laufen parallel; die Prüfungen
+   * werden deshalb hintereinander ausgeführt, damit keine Zustellung an einer noch laufenden Prüfung vorbei geht.
+   */
+  private revalidateDue(): Promise<void> {
+    const next = this.revalidation.then(() => this.revalidateNow());
+    this.revalidation = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Session beendet: Socket schliessen; sonst Abos ohne Mitgliedschaft löschen. */
+  private async revalidateNow(): Promise<void> {
     const now = Date.now();
     for (const [ws, state] of this.subscriptions) {
       if (now - state.checkedAt < this.config.streamRevalidateMs) {
