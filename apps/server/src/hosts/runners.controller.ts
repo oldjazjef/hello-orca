@@ -5,7 +5,7 @@ import { ZodBody } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { RunnersService } from "./runners.service.js";
 
-/** Runner eines Projekts: für alle Mitglieder sichtbar, starten/ändern/stoppen nur der Besitzer. */
+/** Runner eines Projekts: für alle Mitglieder sichtbar, starten/ändern nur der Besitzer, stoppen auch Owner und Admins. */
 @Controller("workspaces/:workspaceId/projects/:projectId/runners")
 @UseGuards(WorkspaceAccessGuard)
 export class RunnersController {

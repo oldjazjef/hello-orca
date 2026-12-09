@@ -18,7 +18,7 @@ import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../w
 import { HostLoginsService } from "./host-logins.service.js";
 import { HostsService } from "./hosts.service.js";
 
-/** Hosts eines Workspaces; jedes Mitglied darf einen Token erzeugen und die Liste sehen, ändern nur der Besitzer. */
+/** Hosts eines Workspaces; jedes Mitglied darf einen Token erzeugen und die Liste sehen, ändern nur der Besitzer; widerrufen dürfen ihn auch Owner und Admins. */
 @Controller("workspaces/:workspaceId/hosts")
 @UseGuards(WorkspaceAccessGuard)
 export class HostsController {

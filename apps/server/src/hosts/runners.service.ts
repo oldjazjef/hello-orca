@@ -6,7 +6,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { hosts, projectRepositories, projects, type Runner as RunnerRow, runners, users } from "../db/schema.js";
-import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { HarnessService } from "../harness/harness.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
@@ -98,9 +98,9 @@ export class RunnersService {
     return this.get(runnerId);
   }
 
-  /** Stoppt den Runner (nur Besitzer). Der Host bekommt `stopRunner`, der Zustand wird sofort `stopped`. */
+  /** Stoppt den Runner (Besitzer, Owner und Admins). Der Host bekommt `stopRunner`, der Zustand wird sofort `stopped`. */
   async stop(membership: WorkspaceMembership, projectId: string, runnerId: string): Promise<Runner> {
-    const current = await this.findOwned(membership, projectId, runnerId);
+    const current = await this.findOwned(membership, projectId, runnerId, MANAGER_ROLES.includes(membership.role));
     if (current.state === "starting" || current.state === "running") {
       await this.db.update(runners).set({ state: "stopped", stoppedAt: new Date() }).where(eq(runners.id, runnerId));
       this.connections.send(current.hostId, { type: "stopRunner", runnerId });
@@ -157,8 +157,8 @@ export class RunnersService {
     }
   }
 
-  /** Runner im Projekt (404 sonst); gehört er einem anderen Mitglied, 403. */
-  private async findOwned(membership: WorkspaceMembership, projectId: string, runnerId: string): Promise<RunnerRow> {
+  /** Runner im Projekt (404 sonst); gehört er einem anderen Mitglied, 403 (ausser `manager`: Owner und Admins). */
+  private async findOwned(membership: WorkspaceMembership, projectId: string, runnerId: string, manager = false): Promise<RunnerRow> {
     await this.findProject(membership.workspaceId, projectId);
     const [row] = await this.db
       .select()
@@ -168,7 +168,7 @@ export class RunnersService {
     if (row === undefined) {
       throw new NotFoundException("Runner nicht gefunden.");
     }
-    if (row.ownerUserId !== membership.userId) {
+    if (!manager && row.ownerUserId !== membership.userId) {
       throw new ForbiddenException("Das ist nicht Ihr Runner. Nur der Besitzer kann ihn ändern.");
     }
     return row;

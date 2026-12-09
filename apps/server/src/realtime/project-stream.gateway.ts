@@ -2,12 +2,14 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { type BeforeApplicationShutdown, Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import { type ProjectEvent, PROJECT_STREAM_PATH, type ProjectServerMessage, ProjectClientMessage, parseWireMessage, type PubSubEvent } from "@orca/protocol";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { readCookie, SESSION_COOKIE_NAME } from "../auth/session-cookie.service.js";
 import { SessionService } from "../auth/session.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { instanceSettings, projects, workspaceMembers } from "../db/schema.js";
+import { instanceSettings, projects, sessions, workspaceMembers } from "../db/schema.js";
+import { CONFIG } from "../config/config.module.js";
+import type { AppConfig } from "../config/env.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { RunnersService } from "../hosts/runners.service.js";
 import { isAllowedOrigin, originsOf } from "./origin.js";
@@ -17,6 +19,16 @@ import { WebSocket, WebSocketServer } from "ws";
 
 /** Grösste Client-Nachricht (Abo-Listen sind klein). */
 const MAX_PAYLOAD_BYTES = 64 * 1024;
+/** Close-Code, wenn die Session des Streams nicht mehr gilt (Abmeldung, Ablauf). */
+export const STREAM_SESSION_ENDED_CODE = 4401;
+
+/** Zustand eines Browser-Streams: wem er gehört, mit welcher Session, was er abonniert hat und wann zuletzt geprüft wurde. */
+interface StreamState {
+  readonly userId: string;
+  readonly sessionId: string;
+  readonly projectIds: Set<string>;
+  checkedAt: number;
+}
 
 /**
  * Browser-Stream `/api/projects/stream` (FR-CHAT-01, FR-SRV-04b). Die Verbindung braucht eine gültige Session
@@ -29,13 +41,14 @@ const MAX_PAYLOAD_BYTES = 64 * 1024;
 export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger("ProjectStream");
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
-  /** Abonnierte Projekte je Socket. */
-  private readonly subscriptions = new Map<WebSocket, Set<string>>();
+  /** Zustand je Socket (u. a. die abonnierten Projekte). */
+  private readonly subscriptions = new Map<WebSocket, StreamState>();
   private unsubscribe: (() => void) | undefined;
 
   constructor(
     private readonly upgrades: UpgradeRouter,
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly sessions: SessionService,
     private readonly chat: ChatService,
@@ -75,14 +88,14 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       rejectUpgrade(socket, 401, "Unauthorized");
       return;
     }
-    const userId = session.user.id;
+    const { id: userId, sessionId } = session.user;
     this.wss.handleUpgrade(request, socket, head, (ws) => {
-      this.accept(ws, userId);
+      this.accept(ws, userId, sessionId);
     });
   }
 
-  private accept(ws: WebSocket, userId: string): void {
-    this.subscriptions.set(ws, new Set());
+  private accept(ws: WebSocket, userId: string, sessionId: string): void {
+    this.subscriptions.set(ws, { userId, sessionId, projectIds: new Set(), checkedAt: Date.now() });
     // Nachrichten eines Sockets nacheinander verarbeiten, damit Abo und Abmeldung in Reihenfolge wirken.
     let queue: Promise<void> = Promise.resolve();
     ws.on("error", (error) => {
@@ -102,10 +115,11 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
   }
 
   private async onClientMessage(ws: WebSocket, userId: string, data: unknown, isBinary: boolean): Promise<void> {
-    const subscribed = this.subscriptions.get(ws);
-    if (subscribed === undefined || ws.readyState !== WebSocket.OPEN) {
+    const state = this.subscriptions.get(ws);
+    if (state === undefined || ws.readyState !== WebSocket.OPEN) {
       return;
     }
+    const subscribed = state.projectIds;
     const message = isBinary || !Buffer.isBuffer(data) ? undefined : parseWireMessage(ProjectClientMessage, data.toString("utf8"));
     if (message === undefined) {
       this.send(ws, { type: "error", code: "invalid_message", message: "Ungültige Nachricht." });
@@ -140,22 +154,36 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
 
   /** Zustellung eines Pub/Sub-Ereignisses an die lokal abonnierten Sockets (Daten frisch aus der Datenbank). */
   private async deliver(event: PubSubEvent): Promise<void> {
-    if (
-      event.type === "hostAssignJob" ||
-      event.type === "hostCancelJob" ||
-      event.type === "hostAgentResponse" ||
-      event.type === "hostMergeChangeSet" ||
-      event.type === "hostRefreshChangeSet" ||
-      event.type === "hostStartLogin" ||
-      event.type === "hostLoginCode" ||
-      event.type === "hostCancelLogin" ||
-      event.type === "hostRecheckLogins" ||
-      event.type === "hostStopRunner" ||
-      event.type === "hostRunnerLimits"
-    ) {
-      return;
+    switch (event.type) {
+      case "sessionRevoked":
+        this.closeWhere((state) => state.sessionId === event.sessionId);
+        return;
+      case "userSessionsRevoked":
+        this.closeWhere((state) => state.userId === event.userId && state.sessionId !== event.exceptSessionId);
+        return;
+      case "workspaceMemberRemoved":
+        await this.dropWorkspaceSubscriptions(event.workspaceId, event.userId);
+        return;
+      case "hostAssignJob":
+      case "hostCancelJob":
+      case "hostAgentResponse":
+      case "hostMergeChangeSet":
+      case "hostRefreshChangeSet":
+      case "hostStartLogin":
+      case "hostLoginCode":
+      case "hostCancelLogin":
+      case "hostRecheckLogins":
+      case "hostStopRunner":
+      case "hostRunnerLimits":
+      case "hostDisconnect":
+        return;
+      default:
+        break;
     }
-    const targets = [...this.subscriptions].filter(([, projectIds]) => projectIds.has(event.projectId)).map(([ws]) => ws);
+    // Vor der Zustellung Session und Mitgliedschaft der Sockets prüfen, deren letzte Prüfung zu lange her ist
+    // (deckt Ablauf der Session und Entfernen aus dem Workspace ab, auch wenn ein Ereignis verloren ging).
+    await this.revalidateDue();
+    const targets = [...this.subscriptions].filter(([, state]) => state.projectIds.has(event.projectId)).map(([ws]) => ws);
     if (targets.length === 0) {
       return;
     }
@@ -170,7 +198,67 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       }
       if (event.type === "projectDeleted") {
         // Das Projekt gibt es nicht mehr: Abo beenden, damit nichts Verwaistes mehr zugestellt wird.
-        this.subscriptions.get(ws)?.delete(event.projectId);
+        this.subscriptions.get(ws)?.projectIds.delete(event.projectId);
+      }
+    }
+  }
+
+  /** Schliesst alle Sockets, auf die der Filter zutrifft (Session beendet). */
+  private closeWhere(matches: (state: StreamState) => boolean): void {
+    for (const [ws, state] of this.subscriptions) {
+      if (matches(state)) {
+        this.subscriptions.delete(ws);
+        ws.close(STREAM_SESSION_ENDED_CODE, "Die Sitzung ist beendet.");
+      }
+    }
+  }
+
+  /** Beendet die Abos des Benutzers auf Projekte des Workspace, aus dem er entfernt wurde. */
+  private async dropWorkspaceSubscriptions(workspaceId: string, userId: string): Promise<void> {
+    for (const [ws, state] of this.subscriptions) {
+      if (state.userId !== userId || state.projectIds.size === 0) {
+        continue;
+      }
+      const rows = await this.db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.workspaceId, workspaceId), inArray(projects.id, [...state.projectIds])));
+      if (rows.length > 0) {
+        for (const row of rows) {
+          state.projectIds.delete(row.id);
+        }
+        this.send(ws, { type: "subscribed", projectIds: [...state.projectIds] });
+      }
+    }
+  }
+
+  /** Prüft Sockets, deren letzte Prüfung älter als `streamRevalidateMs` ist: Session beendet, dann schliessen; sonst Abos ohne Mitgliedschaft löschen. */
+  private async revalidateDue(): Promise<void> {
+    const now = Date.now();
+    for (const [ws, state] of this.subscriptions) {
+      if (now - state.checkedAt < this.config.streamRevalidateMs) {
+        continue;
+      }
+      state.checkedAt = now;
+      const [session] = await this.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.id, state.sessionId), gt(sessions.expiresAt, new Date())))
+        .limit(1);
+      if (session === undefined) {
+        this.subscriptions.delete(ws);
+        ws.close(STREAM_SESSION_ENDED_CODE, "Die Sitzung ist beendet.");
+        continue;
+      }
+      if (state.projectIds.size > 0) {
+        const allowed = await this.memberProjects(state.userId, [...state.projectIds]);
+        const revoked = [...state.projectIds].filter((projectId) => !allowed.has(projectId));
+        if (revoked.length > 0) {
+          for (const projectId of revoked) {
+            state.projectIds.delete(projectId);
+          }
+          this.send(ws, { type: "subscribed", projectIds: [...state.projectIds] });
+        }
       }
     }
   }

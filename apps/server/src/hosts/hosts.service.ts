@@ -7,14 +7,29 @@ import { hashToken } from "../auth/session.service.js";
 import { toIso } from "../common/time.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
-import { DATABASE, type Database } from "../db/database.module.js";
+import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { hostRegistrationTokens, type Host as HostRow, hosts, instanceSettings, runners, users, workspaceMembers } from "../db/schema.js";
-import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { JobsService } from "../jobs/jobs.service.js";
+import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
+import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { HostConnections } from "./host-connections.js";
 
 const HOUR_MS = 60 * 60 * 1000;
 export const REGISTRATION_TOKEN_LIFETIME_MS = HOUR_MS;
 const ACTIVE_RUNNER_STATES = ["starting", "running"] as const;
+
+/** Ein beim Widerruf gestoppter Runner. */
+export interface StoppedRunner {
+  readonly id: string;
+  readonly projectId: string;
+  readonly hostId: string;
+}
+
+/** Ergebnis von `HostsService.revokeAllOfUser`, nach dem Commit an `finishRevocation` zu übergeben. */
+export interface RevokedHosts {
+  readonly hostIds: readonly string[];
+  readonly runners: readonly StoppedRunner[];
+}
 
 @Injectable()
 export class HostsService {
@@ -23,6 +38,8 @@ export class HostsService {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly audit: AuditService,
     private readonly connections: HostConnections,
+    private readonly jobs: JobsService,
+    @Inject(PUBSUB) private readonly pubsub: PubSub,
   ) {}
 
   /** FR-HOST-01: Der Klartext-Token steckt nur im zurückgegebenen Befehl, gespeichert wird sein SHA-256. */
@@ -115,25 +132,63 @@ export class HostsService {
     return toHost(updated, owner?.name ?? "", active.get(hostId) ?? 0);
   }
 
-  /** FR-HOST-06: widerruft das Token, stoppt die Runner und trennt die Verbindung. */
+  /** FR-HOST-06: widerruft das Token, stoppt die Runner und trennt die Verbindung. Besitzer, Owner und Admins dürfen das. */
   async revoke(membership: WorkspaceMembership, hostId: string): Promise<OkResponse> {
-    const current = await this.findOwned(membership, hostId);
-    await this.db.transaction(async (tx) => {
+    const current = await this.findManageable(membership, hostId);
+    const stopped = await this.db.transaction((tx) => this.revokeHosts(tx, [current], membership));
+    await this.finishRevocation({ hostIds: [hostId], runners: stopped.flat() });
+    return { ok: true };
+  }
+
+  /**
+   * Widerruft in der Transaktion alle Hosts eines Benutzers im Workspace (der Benutzer wird gerade entfernt). Das
+   * Ergebnis geht nach dem Commit an `finishRevocation`.
+   */
+  async revokeAllOfUser(tx: Transaction, workspaceId: string, userId: string, actorUserId: string): Promise<RevokedHosts> {
+    const owned = await tx
+      .select()
+      .from(hosts)
+      .where(and(eq(hosts.workspaceId, workspaceId), eq(hosts.ownerUserId, userId), isNull(hosts.revokedAt)));
+    const stopped = await this.revokeHosts(tx, owned, { workspaceId, userId: actorUserId });
+    return { hostIds: owned.map((host) => host.id), runners: stopped.flat() };
+  }
+
+  /** Nach dem Commit: Verbindung trennen (auch auf anderen Replikas), Runner stoppen, Jobs neu einplanen. */
+  async finishRevocation({ hostIds, runners: stopped }: RevokedHosts): Promise<void> {
+    for (const hostId of hostIds) {
+      this.connections.disconnect(hostId, HostCloseCode.revoked, "Der Host wurde entfernt, das Token ist ungültig.");
+      await this.pubsub.publish({ type: "hostDisconnect", hostId });
+    }
+    for (const runner of stopped) {
+      await this.pubsub.publish({ type: "hostStopRunner", hostId: runner.hostId, runnerId: runner.id });
+      await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
+    }
+    await this.jobs.releaseRunners(
+      stopped.map((runner) => runner.id),
+      "Host entfernt",
+    );
+  }
+
+  /** Setzt `revokedAt`, stoppt die aktiven Runner und schreibt das Audit-Log; liefert je Host die gestoppten Runner. */
+  private async revokeHosts(tx: Transaction, targets: readonly HostRow[], actor: Pick<WorkspaceMembership, "workspaceId" | "userId">): Promise<StoppedRunner[][]> {
+    const result: StoppedRunner[][] = [];
+    for (const host of targets) {
       const now = new Date();
-      await tx.update(hosts).set({ revokedAt: now, status: "offline" }).where(eq(hosts.id, hostId));
-      await tx
+      await tx.update(hosts).set({ revokedAt: now, status: "offline" }).where(eq(hosts.id, host.id));
+      const stopped = await tx
         .update(runners)
         .set({ state: "stopped", stoppedAt: now })
-        .where(and(eq(runners.hostId, hostId), inArray(runners.state, ACTIVE_RUNNER_STATES)));
+        .where(and(eq(runners.hostId, host.id), inArray(runners.state, ACTIVE_RUNNER_STATES)))
+        .returning({ id: runners.id, projectId: runners.projectId, hostId: runners.hostId });
       await this.audit.record(tx, {
-        workspaceId: membership.workspaceId,
-        actorUserId: membership.userId,
+        workspaceId: actor.workspaceId,
+        actorUserId: actor.userId,
         action: "host.revoked",
-        target: { hostId, name: current.name },
+        target: { hostId: host.id, name: host.name },
       });
-    });
-    this.connections.disconnect(hostId, HostCloseCode.revoked, "Der Host wurde entfernt, das Token ist ungültig.");
-    return { ok: true };
+      result.push(stopped);
+    }
+    return result;
   }
 
   /** `true`, wenn der letzte Heartbeat innerhalb des Offline-Timeouts liegt. */
@@ -153,6 +208,22 @@ export class HostsService {
     }
     if (row.ownerUserId !== membership.userId) {
       throw new ForbiddenException("Das ist nicht Ihr Host. Nur der Besitzer kann ihn ändern.");
+    }
+    return row;
+  }
+
+  /** Wie `findOwned`, aber auch Owner und Admins des Workspace dürfen den Host eines anderen Mitglieds verwalten. */
+  private async findManageable(membership: WorkspaceMembership, hostId: string): Promise<HostRow> {
+    if (!MANAGER_ROLES.includes(membership.role)) {
+      return this.findOwned(membership, hostId);
+    }
+    const [row] = await this.db
+      .select()
+      .from(hosts)
+      .where(and(eq(hosts.id, hostId), eq(hosts.workspaceId, membership.workspaceId), isNull(hosts.revokedAt)))
+      .limit(1);
+    if (row === undefined) {
+      throw new NotFoundException("Host nicht gefunden.");
     }
     return row;
   }

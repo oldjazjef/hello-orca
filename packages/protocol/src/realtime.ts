@@ -126,5 +126,13 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hostLoginCode"), hostId: z.uuid(), flowId: z.uuid(), code: LoginCode }),
   z.object({ type: z.literal("hostCancelLogin"), hostId: z.uuid(), flowId: z.uuid() }),
   z.object({ type: z.literal("hostRecheckLogins"), hostId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: die Verbindung trennen (Host widerrufen oder Besitzer aus dem Workspace entfernt). */
+  z.object({ type: z.literal("hostDisconnect"), hostId: z.uuid() }),
+  /** An alle Replikas: die Session ist beendet (Abmeldung); Browser-Streams dieser Session werden geschlossen. */
+  z.object({ type: z.literal("sessionRevoked"), sessionId: z.string().min(1).max(128) }),
+  /** An alle Replikas: alle Sessions des Benutzers (ausser `exceptSessionId`) sind beendet; deren Browser-Streams werden geschlossen. */
+  z.object({ type: z.literal("userSessionsRevoked"), userId: z.uuid(), exceptSessionId: z.string().min(1).max(128).optional() }),
+  /** An alle Replikas: der Benutzer ist nicht mehr Mitglied des Workspace; seine Abos auf dessen Projekte enden. */
+  z.object({ type: z.literal("workspaceMemberRemoved"), workspaceId: z.uuid(), userId: z.uuid() }),
 ]);
 export type PubSubEvent = z.infer<typeof PubSubEvent>;

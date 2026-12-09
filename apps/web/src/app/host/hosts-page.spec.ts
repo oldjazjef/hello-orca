@@ -4,6 +4,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { AuthState } from "../auth/auth-state";
+import { WorkspaceState } from "../workspace/workspace-state";
 import { HostsPage } from "./hosts-page";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -96,6 +97,14 @@ describe("HostsPage", () => {
     const rows = queryAll("[data-testid=host-list] tbody tr");
     expect(rows[0]?.querySelectorAll("button")).toHaveLength(2); // Pausieren, Entfernen
     expect(rows[1]?.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("zeigt Admins zusätzlich den Entfernen-Knopf für Hosts anderer", () => {
+    TestBed.inject(WorkspaceState).add({ id: WORKSPACE_ID, name: "Workspace", role: "admin" });
+    harness.detectChanges();
+    const rows = queryAll("[data-testid=host-list] tbody tr");
+    expect(rows[1]?.querySelectorAll("button")).toHaveLength(1);
+    expect(rows[1]?.querySelector("button")?.textContent).toContain("Entfernen");
   });
 
   it("erklärt die Voraussetzungen und erzeugt den Join-Befehl, der nur nach dem Klick erscheint", () => {

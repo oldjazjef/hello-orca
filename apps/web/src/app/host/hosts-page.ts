@@ -11,6 +11,7 @@ import { EmptyState } from "../ui/empty-state";
 import { PageHeader } from "../ui/page-header";
 import { Pill, type PillVariant } from "../ui/pill";
 import { capabilityText, hostStatusLabel, LOGIN_STATE_LABELS, LOGIN_STATE_VARIANTS, loginActionLabel, loginSourceText } from "./host-labels";
+import { WorkspaceState } from "../workspace/workspace-state";
 import { LoginDialog } from "./login-dialog";
 
 /** Anmeldung, deren Dialog gerade offen ist. */
@@ -91,6 +92,10 @@ const REFRESH_MS = 5000;
                               (change)="setMax(current.workspaceId, host, max.value)"
                               class="number"
                             />
+                            <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspaceId, host)">Entfernen</button>
+                          </div>
+                        } @else if (canManage(current.workspaceId)) {
+                          <div class="inline-actions end">
                             <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspaceId, host)">Entfernen</button>
                           </div>
                         }
@@ -278,6 +283,7 @@ export class HostsPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
   private readonly authState = inject(AuthState);
+  private readonly workspaceState = inject(WorkspaceState);
 
   protected readonly maxLimit = MAX_RUNNERS_LIMIT;
   protected readonly state = signal<PageState>({ kind: "loading" });
@@ -406,6 +412,12 @@ export class HostsPage {
 
   protected isOwn(host: Host): boolean {
     return host.ownerId === this.authState.user()?.id;
+  }
+
+  /** Owner und Admins dürfen auch die Hosts anderer Mitglieder entfernen. */
+  protected canManage(workspaceId: string): boolean {
+    const role = this.workspaceState.workspaces().find((workspace) => workspace.id === workspaceId)?.role;
+    return role === "owner" || role === "admin";
   }
 
   protected formatTime(iso: string): string {
