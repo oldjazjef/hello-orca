@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   type AgentSocketOutcome,
   type AgentSocketResult,
@@ -17,6 +18,7 @@ import {
   detectImageType,
   IMAGE_MAX_BYTES,
   ListFilesInput,
+  MemoryWriteInput,
   PostImageToolInput,
   PostMessageInput,
   type ProjectFile,
@@ -41,7 +43,33 @@ export const RUNNER_MCP_VERSION = "0.1.0";
 /** Ordner unter /tmp, in den `read_file` ohne Zielangabe schreibt. */
 export const DEFAULT_READ_DIR = join(tmpdir(), "orca-ablage");
 
+/** Gruppen von Werkzeugen, die Plugins des Harness ein- oder ausschalten. */
+export type ToolGroup = "scratchpad" | "board" | "memory";
+
+const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
+  list_files: "scratchpad",
+  read_file: "scratchpad",
+  write_file: "scratchpad",
+  board_read: "board",
+  board_view: "board",
+  board_edit: "board",
+  memory_write: "memory",
+};
+
+/** Liest `ORCA_MCP_GROUPS` (kommagetrennt); ohne Angabe (alte Konfigurationen) gelten Ablage und Board als an, das Gedächtnis als aus. */
+export function parseToolGroups(value: string | undefined): readonly ToolGroup[] {
+  if (value === undefined) {
+    return ["scratchpad", "board"];
+  }
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry): entry is ToolGroup => entry === "scratchpad" || entry === "board" || entry === "memory");
+}
+
 export interface RunnerMcpOptions {
+  /** Welche Werkzeug-Gruppen angeboten werden (`ORCA_MCP_GROUPS`); ohne Angabe Ablage und Board. */
+  readonly groups?: readonly ToolGroup[] | undefined;
   /** Bereitstellungsordner der Ablage im Container (`ORCA_MCP_FILES_DIR`); ohne Angabe ist die Ablage nicht verfügbar. */
   readonly filesDir?: string | undefined;
   /** Basis für relative Pfade (Arbeitsverzeichnis des Agents). */
@@ -59,6 +87,8 @@ export interface RunnerMcpOptions {
 export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOptions = {}): McpServer {
   const cwd = options.cwd ?? process.cwd();
   const server = new McpServer({ name: RUNNER_MCP_NAME, version: RUNNER_MCP_VERSION });
+  /** Werkzeuge, die zu einer Gruppe gehören; nach dem Registrieren werden die Gruppen ausgeschaltet, die das Plugin nicht anbietet. */
+  const tools = new Map<string, RegisteredTool>();
 
   server.registerTool(
     "post_message",
@@ -222,76 +252,115 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     },
   );
 
-  server.registerTool(
+  tools.set(
     "board_read",
-    {
-      title: "Board lesen",
-      description:
-        "Liest das Board (Kreativboard) des Projekts: alle Elemente als JSON mit id, kind, Position (Weltkoordinaten in Pixeln, y nach unten), Inhalt und wer sie erstellt bzw. zuletzt geändert hat (Mensch oder Agent), dazu die letzten Änderungen. Elementarten: stroke (Freihand, points relativ zu x/y), shape (rect/ellipse/line/arrow, w/h), text, note (Haftnotiz), image (Bild aus der Ablage), comment (Kommentar mit Antworten).",
-      inputSchema: BoardReadInput.shape,
-    },
-    async () => toToolResult(await caller.call({ tool: "board_read", input: {} })),
+    server.registerTool(
+    "board_read",
+      {
+        title: "Board lesen",
+        description:
+          "Liest das Board (Kreativboard) des Projekts: alle Elemente als JSON mit id, kind, Position (Weltkoordinaten in Pixeln, y nach unten), Inhalt und wer sie erstellt bzw. zuletzt geändert hat (Mensch oder Agent), dazu die letzten Änderungen. Elementarten: stroke (Freihand, points relativ zu x/y), shape (rect/ellipse/line/arrow, w/h), text, note (Haftnotiz), image (Bild aus der Ablage), comment (Kommentar mit Antworten).",
+        inputSchema: BoardReadInput.shape,
+      },
+      async () => toToolResult(await caller.call({ tool: "board_read", input: {} })),
+  ),
   );
 
-  server.registerTool(
+  tools.set(
     "board_view",
-    {
-      title: "Board ansehen",
-      description:
-        "Zeigt das Board des Projekts als Bild (PNG). Ohne Angabe das ganze Board; mit region {x, y, w, h} einen Ausschnitt in Weltkoordinaten, mit elementIds die Umgebung dieser Elemente. Kommentare erscheinen als Nadeln K1, K2 … Mit saveTo wird das PNG zusätzlich unter diesem Pfad im Container gespeichert.",
-      inputSchema: BoardViewToolInput.shape,
-    },
-    async (input) => viewBoard(caller, options.filesDir, cwd, input),
+    server.registerTool(
+    "board_view",
+      {
+        title: "Board ansehen",
+        description:
+          "Zeigt das Board des Projekts als Bild (PNG). Ohne Angabe das ganze Board; mit region {x, y, w, h} einen Ausschnitt in Weltkoordinaten, mit elementIds die Umgebung dieser Elemente. Kommentare erscheinen als Nadeln K1, K2 … Mit saveTo wird das PNG zusätzlich unter diesem Pfad im Container gespeichert.",
+        inputSchema: BoardViewToolInput.shape,
+      },
+      async (input) => viewBoard(caller, options.filesDir, cwd, input),
+  ),
   );
 
-  server.registerTool(
+  tools.set(
     "board_edit",
-    {
-      title: "Board bearbeiten",
-      description: BOARD_EDIT_DESCRIPTION,
-      inputSchema: { ops: z.array(z.record(z.string(), z.unknown())).min(1).max(BOARD_OPS_MAX).describe("Operationen, siehe Beschreibung") },
-    },
-    async (input) => {
-      const parsed = BoardEditInput.safeParse(input);
-      if (!parsed.success) {
-        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" ").slice(0, 1900) });
-      }
-      return toToolResult(await caller.call({ tool: "board_edit", input: parsed.data }));
-    },
+    server.registerTool(
+    "board_edit",
+      {
+        title: "Board bearbeiten",
+        description: BOARD_EDIT_DESCRIPTION,
+        inputSchema: { ops: z.array(z.record(z.string(), z.unknown())).min(1).max(BOARD_OPS_MAX).describe("Operationen, siehe Beschreibung") },
+      },
+      async (input) => {
+        const parsed = BoardEditInput.safeParse(input);
+        if (!parsed.success) {
+          return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" ").slice(0, 1900) });
+        }
+        return toToolResult(await caller.call({ tool: "board_edit", input: parsed.data }));
+      },
+  ),
   );
 
-  server.registerTool(
+  tools.set(
+    "memory_write",
+    server.registerTool(
+      "memory_write",
+      {
+        title: "Projektgedächtnis schreiben",
+        description:
+          "Ersetzt das Projektgedächtnis: Notizen, die jeder Job dieses Projekts im Prompt bekommt (Entscheidungen, Konventionen, Stolpersteine, Befehle). Schreib den ganzen Text neu; lies den aktuellen Stand im Abschnitt «Projektgedächtnis» des Prompts, übernimm, was gilt, und lösche Überholtes. Nur der Koordinator.",
+        inputSchema: MemoryWriteInput.shape,
+      },
+      async (input) => toToolResult(await caller.call({ tool: "memory_write", input })),
+    ),
+  );
+
+  tools.set(
     "list_files",
-    {
-      title: "Ablage anzeigen",
-      description:
-        "Listet die Dateien der Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts (z. B. Entwürfe, Bilder, Notizen, Ergebnisse für andere Teams). Mit prefix nur einen Ordner, z. B. \"entwuerfe/\".",
-      inputSchema: ListFilesInput.shape,
-    },
-    async (input) => toToolResult(await caller.call({ tool: "list_files", input })),
+    server.registerTool(
+    "list_files",
+      {
+        title: "Ablage anzeigen",
+        description:
+          "Listet die Dateien der Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts (z. B. Entwürfe, Bilder, Notizen, Ergebnisse für andere Teams). Mit prefix nur einen Ordner, z. B. \"entwuerfe/\".",
+        inputSchema: ListFilesInput.shape,
+      },
+      async (input) => toToolResult(await caller.call({ tool: "list_files", input })),
+  ),
   );
 
-  server.registerTool(
+  tools.set(
     "read_file",
-    {
-      title: "Datei aus der Ablage holen",
-      description: `Holt eine Datei der Ablage des Projekts in den Container. path ist der Pfad in der Ablage; target optional der Zielpfad im Container (ohne Angabe unter ${DEFAULT_READ_DIR}/<path>). Danach kannst du die Datei mit deinen normalen Werkzeugen lesen.`,
-      inputSchema: ReadFileToolInput.shape,
-    },
-    async (input) => readFromStore(caller, options.filesDir, cwd, input),
+    server.registerTool(
+    "read_file",
+      {
+        title: "Datei aus der Ablage holen",
+        description: `Holt eine Datei der Ablage des Projekts in den Container. path ist der Pfad in der Ablage; target optional der Zielpfad im Container (ohne Angabe unter ${DEFAULT_READ_DIR}/<path>). Danach kannst du die Datei mit deinen normalen Werkzeugen lesen.`,
+        inputSchema: ReadFileToolInput.shape,
+      },
+      async (input) => readFromStore(caller, options.filesDir, cwd, input),
+  ),
   );
 
-  server.registerTool(
+  tools.set(
     "write_file",
-    {
-      title: "Datei in der Ablage ablegen",
-      description:
-        "Legt eine Datei aus dem Container in der Ablage des Projekts ab, damit andere Agents und Menschen sie sehen. source ist die Datei im Container (absolut oder relativ zum Arbeitsverzeichnis), path der Pfad in der Ablage (z. B. \"entwuerfe/logo-v2.png\"); eine bestehende Datei mit diesem Pfad wird ersetzt. Ordner entstehen automatisch.",
-      inputSchema: WriteFileToolInput.shape,
-    },
-    async (input) => toToolResult(await writeToStore(caller, options.filesDir, cwd, input)),
+    server.registerTool(
+    "write_file",
+      {
+        title: "Datei in der Ablage ablegen",
+        description:
+          "Legt eine Datei aus dem Container in der Ablage des Projekts ab, damit andere Agents und Menschen sie sehen. source ist die Datei im Container (absolut oder relativ zum Arbeitsverzeichnis), path der Pfad in der Ablage (z. B. \"entwuerfe/logo-v2.png\"); eine bestehende Datei mit diesem Pfad wird ersetzt. Ordner entstehen automatisch.",
+        inputSchema: WriteFileToolInput.shape,
+      },
+      async (input) => toToolResult(await writeToStore(caller, options.filesDir, cwd, input)),
+  ),
   );
 
+  const enabled = new Set<ToolGroup>(options.groups ?? ["scratchpad", "board"]);
+  for (const [name, tool] of tools) {
+    const group = TOOL_GROUPS[name];
+    if (group !== undefined && !enabled.has(group)) {
+      tool.disable();
+    }
+  }
   return server;
 }
 
@@ -495,6 +564,8 @@ export function describeResult(result: AgentSocketResult): string {
         : `Plan von #${String(result.plan)} geschlossen, mit ${result.closedJobs.map((number) => `#${String(number)}`).join(", ")}.`;
     case "merge_change_set":
       return `Merge von Change Set #${String(result.jobNumber)} gestartet. Das Ergebnis meldet hello-orca im Thread des Jobs.`;
+    case "memory_write":
+      return `Projektgedächtnis gespeichert (${String(result.chars)} Zeichen).`;
     case "list_files":
       return result.files.length === 0
         ? "Die Ablage ist leer (oder enthält unter diesem Präfix nichts)."

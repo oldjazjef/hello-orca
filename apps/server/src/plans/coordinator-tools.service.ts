@@ -7,6 +7,7 @@ import {
   type ClosePlanInput,
   type CloseJobInput,
   instructionWithTitle,
+  type MemoryWriteInput,
   type MergeChangeSetInput,
   REQUEST_JOB_MAX_DEPTH,
   REQUEST_JOB_MAX_PER_JOB,
@@ -19,6 +20,7 @@ import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { agentRequests, type AgentRequestRow, changeSets, type ChatMessageRow, jobDependencies, type JobRow, jobs, planTasks, plans, projectRepositories, runners } from "../db/schema.js";
 import { ChangeSetsService } from "../change-sets/change-sets.service.js";
+import { HarnessService } from "../harness/harness.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { resolveTarget } from "./coordinator.js";
 import { planMessageIds } from "./plan-progress.service.js";
@@ -59,6 +61,7 @@ export class CoordinatorToolsService {
     private readonly jobs: JobsService,
     private readonly plans: PlansService,
     private readonly changeSets: ChangeSetsService,
+    private readonly harness: HarnessService,
   ) {}
 
   /** Verarbeitet einen der beiden Werkzeugaufrufe; die Antwort geht sofort an den Host. */
@@ -77,6 +80,9 @@ export class CoordinatorToolsService {
     const call = request.call;
     if (call.tool === "merge_change_set") {
       return reply(job.id, request.requestId, await this.mergeChangeSet(job, request.requestId, call.input));
+    }
+    if (call.tool === "memory_write") {
+      return reply(job.id, request.requestId, await this.memoryWrite(job, call.input));
     }
     try {
       const outcome = await this.db.transaction(async (tx): Promise<ActionEffects | undefined> => {
@@ -115,6 +121,26 @@ export class CoordinatorToolsService {
       return outcome;
     } catch (error: unknown) {
       this.logger.error(`Werkzeug merge_change_set fehlgeschlagen: ${errorText(error)}`);
+      return failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen.");
+    }
+  }
+
+  /**
+   * `memory_write`: Der Koordinator ersetzt das Projektgedächtnis (Plugin «Projektgedächtnis»). Ein Überschreiben mit
+   * demselben Text ist harmlos, darum braucht es keine Deduplizierung.
+   */
+  private async memoryWrite(job: OwnedJob, input: MemoryWriteInput): Promise<AgentOutcome> {
+    if (!job.coordinator) {
+      return failure("Nur der Koordinator pflegt das Projektgedächtnis.");
+    }
+    try {
+      if (!(await this.harness.memoryEnabled(job.projectId))) {
+        return failure("Das Plugin «Projektgedächtnis» ist in diesem Projekt ausgeschaltet.");
+      }
+      await this.harness.writeMemory(job.projectId, input.text.trim(), job.createdByUserId);
+      return { ok: true, result: { tool: "memory_write", chars: input.text.trim().length } };
+    } catch (error: unknown) {
+      this.logger.error(`Werkzeug memory_write fehlgeschlagen: ${errorText(error)}`);
       return failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen.");
     }
   }

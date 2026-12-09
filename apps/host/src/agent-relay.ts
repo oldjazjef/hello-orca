@@ -17,7 +17,7 @@ import {
 } from "@orca/protocol";
 import type { BindMount } from "./docker.js";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
-import { mcpConfigText } from "./job-plan.js";
+import { mcpConfigText, type ToolGroup } from "./job-plan.js";
 import type { AgentChannel, AgentPaths } from "./job-executor.js";
 import type { Logger } from "./runner-manager.js";
 
@@ -125,7 +125,7 @@ export class AgentRelay implements AgentChannel {
    * Richtet den Socket eines Jobs ein und schreibt seine MCP-Konfiguration. Liefert den Pfad der Konfiguration im Container.
    * Ein zweiter Aufruf für denselben Job liefert den bestehenden Pfad.
    */
-  async open(jobId: string, runnerId: string): Promise<AgentPaths> {
+  async open(jobId: string, runnerId: string, groups?: readonly ToolGroup[]): Promise<AgentPaths> {
     const existing = this.jobs.get(jobId);
     if (existing !== undefined) {
       return { mcpConfigPath: existing.containerConfig, socketPath: existing.containerSocket };
@@ -140,7 +140,7 @@ export class AgentRelay implements AgentChannel {
     mkdirSync(hostDir, { recursive: true, mode: 0o700 });
     const containerSocket = `${CONTAINER_JOBS_DIR}/${token}/${AGENT_SOCKET_NAME}`;
     const containerConfig = `${CONTAINER_JOBS_DIR}/${token}/${MCP_CONFIG_NAME}`;
-    writeFileSync(join(hostDir, MCP_CONFIG_NAME), mcpConfigText(containerSocket), { mode: 0o600 });
+    writeFileSync(join(hostDir, MCP_CONFIG_NAME), mcpConfigText(containerSocket, groups), { mode: 0o600 });
 
     const job: JobSocket = {
       jobId,

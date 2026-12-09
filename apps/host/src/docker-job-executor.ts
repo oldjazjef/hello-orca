@@ -1,4 +1,4 @@
-import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository, LoginProvider } from "@orca/protocol";
+import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository, JobUsage, LoginProvider } from "@orca/protocol";
 import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
 import type { JobExecutorConfig } from "./job-config.js";
@@ -6,6 +6,7 @@ import { type AgentChannel, type AgentPaths, type JobExecutor, type JobSender } 
 import { type CliAdapter, type CliRunFacts, adapterFor } from "./cli-adapter.js";
 import {
   addAllArgv,
+  buildPrompt,
   CommitHash,
   commitArgv,
   commitSubject,
@@ -42,13 +43,19 @@ import {
   worktreePath,
   worktreeRemoveArgv,
   workingDirectory,
+  harnessOf,
+  type LaunchOptions,
+  projectEnv,
+  secretValues,
+  toolGroupsOf,
 } from "./job-plan.js";
+import { claudeSessionCopyArgv, maskSecrets, repairPrompt, UsageTally, verifyArgv } from "./harness-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
 import { detectLoginFailure, type JobLogins } from "./login-sync.js";
 import { JobOutputBatcher } from "./output-batcher.js";
-import { type FinalResult, LineSplitter } from "./stream-json.js";
+import { type FinalResult, LineSplitter, type UsageDelta } from "./stream-json.js";
 
 type AbortKind = "cancel" | "timeout" | "turns";
 
@@ -81,12 +88,20 @@ interface Outcome {
   readonly loginRequired?: LoginProvider;
   /** Die CLI hat ihr Nutzungslimit erreicht; der Server stellt den Job dann wieder in die Queue. */
   readonly usageLimit?: { readonly resetsAt: string | null };
+  /** Verbrauch und Sitzung der CLI, damit der Server sie speichert (auch bei einem Fehlschlag). */
+  readonly usage?: JobUsage;
+  readonly sessionId?: string;
+  readonly verify?: NonNullable<JobResultMessage["verify"]>;
 }
 
 /** Ergebnis des Laufs der CLI (Claude oder Codex) im Container. */
 interface CliRun extends CliRunFacts {
   readonly usageLimit: boolean;
   readonly usageLimitResetsAt: Date | undefined;
+  /** Sitzung der CLI in diesem Lauf, soweit sie sie nannte. */
+  readonly sessionId: string | undefined;
+  /** Verbrauch dieses Laufs. */
+  readonly usage: UsageDelta | undefined;
 }
 
 export interface DockerJobExecutorOptions {
@@ -174,11 +189,13 @@ export class DockerJobExecutor implements JobExecutor {
 
   private async execute(job: AssignJobMessage, send: JobSender, running: RunningJob): Promise<void> {
     const { config } = this.options;
+    const secrets = secretValues(job);
     const batcher = new JobOutputBatcher({
       jobId: job.jobId,
       send,
       intervalMs: config.outputBatchIntervalMs,
       maxBytes: config.outputMaxBatchBytes,
+      mask: (text) => maskSecrets(text, secrets),
     });
     const ctx: JobContext = {
       job,
@@ -210,8 +227,11 @@ export class DockerJobExecutor implements JobExecutor {
       jobId: job.jobId,
       status: outcome.status,
       repositories: ctx.repositories,
-      ...(outcome.error === undefined ? {} : { error: clip(outcome.error, MAX_ERROR) }),
-      ...(outcome.summary === undefined ? {} : { summary: clip(outcome.summary, MAX_SUMMARY) }),
+      ...(outcome.error === undefined ? {} : { error: clip(maskSecrets(outcome.error, secrets), MAX_ERROR) }),
+      ...(outcome.summary === undefined ? {} : { summary: clip(maskSecrets(outcome.summary, secrets), MAX_SUMMARY) }),
+      ...(outcome.usage === undefined ? {} : { usage: outcome.usage }),
+      ...(outcome.sessionId === undefined ? {} : { sessionId: outcome.sessionId }),
+      ...(outcome.verify === undefined ? {} : { verify: outcome.verify }),
       ...(outcome.loginRequired === undefined ? {} : { loginRequired: { provider: outcome.loginRequired } }),
       ...(outcome.usageLimit === undefined ? {} : { usageLimit: outcome.usageLimit }),
     });
@@ -232,10 +252,54 @@ export class DockerJobExecutor implements JobExecutor {
     if (adapter === undefined) {
       return failed(`Auf diesem Runner gibt es keine CLI für die Capability «${ctx.job.capability}».`);
     }
-    const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId);
+    const harness = harnessOf(ctx.job);
+    const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId, toolGroupsOf(ctx.job));
     await this.options.logins?.prepare(ctx.container);
     await this.prepare(ctx);
-    const cli = await this.runCli(ctx, adapter, paths);
+    const resumeSessionId = adapter.resumesSessions && harness.resumeSessionId !== undefined ? await this.restoreSession(ctx, harness.resumeSessionId) : undefined;
+    const tally = new UsageTally();
+    let cli = await this.runCli(ctx, adapter, paths, resumeSessionId === undefined ? {} : { resumeSessionId });
+    tally.add(cli);
+    const withFacts = (outcome: Outcome): Outcome => ({ ...outcome, ...tally.facts() });
+    const broken = this.interpret(ctx, adapter, cli);
+    if (broken !== undefined) {
+      return withFacts(broken);
+    }
+    // Ein Agent mit Modus `read_only` committet und pusht nie (FR-JOB-05): Sein Worktree wird nur aufgeräumt.
+    if (ctx.job.permissions.mode === "read_only") {
+      return withFacts({ status: "succeeded", error: undefined, summary: summaryOf(cli) });
+    }
+    let verify: Outcome["verify"];
+    if (harness.verify !== undefined && ctx.job.coordinator !== true) {
+      const verified = await this.verify(ctx, adapter, paths, harness.verify, cli, tally);
+      if (verified.outcome !== undefined) {
+        return withFacts(verified.outcome);
+      }
+      cli = verified.cli;
+      verify = verified.report;
+    }
+    const summary = withVerifyNote(summaryOf(cli), verify, harness.verify?.command);
+    if (verify !== undefined && !verify.ok && harness.verify?.failIfRed === true) {
+      return withFacts({ status: "failed", error: `Der Prüfbefehl «${harness.verify.command}» ist rot geblieben${verify.repairRounds > 0 ? ` (nach ${String(verify.repairRounds)} Reparaturrunde${verify.repairRounds === 1 ? "" : "n"})` : ""}.\n${verify.output}`, summary, verify });
+    }
+    await this.publish(ctx);
+    const afterPublish = stoppedOutcome(ctx.running);
+    if (afterPublish !== undefined) {
+      return withFacts(afterPublish);
+    }
+    // Ein Fehler vor dem Push (Commit, Push) macht den Job fehlgeschlagen; ein fehlender PR nach erfolgreichem Push nicht.
+    const brokenRepositories = ctx.repositories.filter((repository) => repository.error !== undefined && !repository.pushed);
+    if (brokenRepositories.length > 0) {
+      return withFacts(failed(`Veröffentlichen fehlgeschlagen für: ${brokenRepositories.map((repository) => repository.alias).join(", ")}.`));
+    }
+    return withFacts({ status: "succeeded", error: undefined, summary, ...(verify === undefined ? {} : { verify }) });
+  }
+
+  /**
+   * Wertet den Lauf der CLI aus: Abbruch, Nutzungslimit, abgelaufener Login oder Fehler ergeben ein Ergebnis;
+   * `undefined`, wenn der Lauf erfolgreich war.
+   */
+  private interpret(ctx: JobContext, adapter: CliAdapter, cli: CliRun): Outcome | undefined {
     const stopped = stoppedOutcome(ctx.running);
     if (stopped !== undefined) {
       return stopped;
@@ -265,22 +329,99 @@ export class DockerJobExecutor implements JobExecutor {
       }
       return failed(adapter.failure(cli, ctx.job.limits.maxTurns));
     }
-    const summary = cli.final?.isError === false ? cli.final.text : undefined;
-    // Ein Agent mit Modus `read_only` committet und pusht nie (FR-JOB-05): Sein Worktree wird nur aufgeräumt.
-    if (ctx.job.permissions.mode === "read_only") {
-      return { status: "succeeded", error: undefined, summary };
+    return undefined;
+  }
+
+  /**
+   * Plugin «Sitzung fortsetzen»: Die Sitzung des Vorgängers liegt im Runner unter `~/.claude/projects/<Arbeitsordner>/`.
+   * Ein Folgeauftrag hat einen anderen Arbeitsordner; die Sitzungsdatei wird dorthin kopiert. Liefert die Sitzung, wenn
+   * sie noch da ist, sonst `undefined` (der Job startet dann frisch).
+   */
+  private async restoreSession(ctx: JobContext, sessionId: string): Promise<string | undefined> {
+    const result = await this.start(ctx.container, claudeSessionCopyArgv(sessionId, workingDirectory(ctx.job)), {}, ctx.running.controller.signal).catch(() => undefined);
+    if (result?.exitCode === 0 && result.stdout.includes("ok")) {
+      ctx.batcher.add("status", "Setzt die Sitzung des Vorgängers fort.");
+      return sessionId;
     }
-    await this.publish(ctx);
-    const afterPublish = stoppedOutcome(ctx.running);
-    if (afterPublish !== undefined) {
-      return afterPublish;
+    ctx.batcher.add("status", "Die Sitzung des Vorgängers gibt es im Runner nicht mehr; der Job startet frisch.");
+    return undefined;
+  }
+
+  /**
+   * Plugin «Prüfbefehl»: Läuft in jedem Worktree mit Änderungen. Ist er rot, bekommt der Agent bis zu `maxRepairRounds`
+   * Reparaturrunden (mit der Sitzung des vorigen Laufs, wenn die CLI das kann). Liefert den Stand und den letzten Lauf der CLI,
+   * oder ein Ergebnis, wenn eine Reparaturrunde scheiterte oder der Job abgebrochen wurde.
+   */
+  private async verify(
+    ctx: JobContext,
+    adapter: CliAdapter,
+    paths: AgentPaths,
+    config: NonNullable<ReturnType<typeof harnessOf>["verify"]>,
+    first: CliRun,
+    tally: UsageTally,
+  ): Promise<{ readonly cli: CliRun; readonly report: NonNullable<Outcome["verify"]>; readonly outcome?: Outcome }> {
+    let cli = first;
+    let rounds = 0;
+    for (;;) {
+      const failure = await this.runVerify(ctx, config);
+      const stopped = stoppedOutcome(ctx.running);
+      if (stopped !== undefined) {
+        return { cli, report: { ok: false, repairRounds: rounds, output: failure ?? "" }, outcome: stopped };
+      }
+      if (failure === undefined) {
+        ctx.batcher.add("status", rounds === 0 ? `Prüfbefehl «${config.command}» ist grün.` : `Prüfbefehl «${config.command}» ist nach ${String(rounds)} Reparaturrunde${rounds === 1 ? "" : "n"} grün.`);
+        return { cli, report: { ok: true, repairRounds: rounds, output: "" } };
+      }
+      if (rounds >= config.maxRepairRounds) {
+        ctx.batcher.add("error", `Prüfbefehl «${config.command}» ist rot.`);
+        return { cli, report: { ok: false, repairRounds: rounds, output: failure.slice(-4000) } };
+      }
+      rounds += 1;
+      ctx.batcher.add("status", `Prüfbefehl «${config.command}» ist rot. Reparaturrunde ${String(rounds)} von ${String(config.maxRepairRounds)}.`);
+      const options: LaunchOptions =
+        adapter.resumesSessions && cli.sessionId !== undefined
+          ? { resumeSessionId: cli.sessionId, prompt: repairPrompt(config.command, failure, rounds, config.maxRepairRounds) }
+          : { prompt: `${buildPrompt(ctx.job)}\n\n${repairPrompt(config.command, failure, rounds, config.maxRepairRounds)}` };
+      cli = await this.runCli(ctx, adapter, paths, options);
+      tally.add(cli);
+      const broken = this.interpret(ctx, adapter, cli);
+      if (broken !== undefined) {
+        return { cli, report: { ok: false, repairRounds: rounds, output: failure.slice(-4000) }, outcome: broken };
+      }
     }
-    // Ein Fehler vor dem Push (Commit, Push) macht den Job fehlgeschlagen; ein fehlender PR nach erfolgreichem Push nicht.
-    const broken = ctx.repositories.filter((repository) => repository.error !== undefined && !repository.pushed);
-    if (broken.length > 0) {
-      return failed(`Veröffentlichen fehlgeschlagen für: ${broken.map((repository) => repository.alias).join(", ")}.`);
+  }
+
+  /** Führt den Prüfbefehl in jedem Worktree mit Änderungen aus; die Ausgabe der roten Läufe oder `undefined`, wenn alle grün sind. */
+  private async runVerify(ctx: JobContext, config: { readonly command: string; readonly timeoutSec: number }): Promise<string | undefined> {
+    const failures: string[] = [];
+    for (const repository of ctx.job.repositories) {
+      const worktree = worktreePath(ctx.job.jobNumber, repository.alias);
+      const changed = await this.hasChanges(ctx, repository.alias, worktree);
+      if (!changed) {
+        continue;
+      }
+      const result = await this.start(ctx.container, verifyArgv(config.command, config.timeoutSec), { cwd: worktree, env: projectEnv(ctx.job) }, ctx.running.controller.signal);
+      if (result.exitCode !== 0) {
+        const output = `${result.stdout}\n${result.stderr}`.trim();
+        const timeout = result.exitCode === 124 ? `Zeitlimit von ${String(config.timeoutSec)} Sekunden überschritten.\n` : "";
+        failures.push(`${ctx.job.repositories.length > 1 ? `[${repository.alias}] ` : ""}Code ${String(result.exitCode)}. ${timeout}${output.slice(-3000)}`);
+      }
     }
-    return { status: "succeeded", error: undefined, summary };
+    return failures.length === 0 ? undefined : failures.join("\n\n");
+  }
+
+  /** Hat der Job in diesem Repository etwas geändert (uncommittet oder eigene Commits)? */
+  private async hasChanges(ctx: JobContext, alias: string, worktree: string): Promise<boolean> {
+    const status = await this.start(ctx.container, statusArgv(worktree), {}, ctx.running.controller.signal);
+    if (status.stdout.trim() !== "") {
+      return true;
+    }
+    const start = ctx.startCommits.get(alias);
+    if (start === undefined) {
+      return false;
+    }
+    const counted = CountOutput.safeParse((await this.start(ctx.container, ownCommitCountArgv(worktree, start), {}, ctx.running.controller.signal)).stdout);
+    return counted.success && counted.data > 0;
   }
 
   /**
@@ -344,19 +485,21 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /** Startet die CLI headless und streamt ihre Ausgabe; bei Abbruch, Zeit- oder Rundenlimit wird der Prozess im Container beendet. */
-  private async runCli(ctx: JobContext, adapter: CliAdapter, paths: AgentPaths): Promise<CliRun> {
+  private async runCli(ctx: JobContext, adapter: CliAdapter, paths: AgentPaths, launchOptions: LaunchOptions = {}): Promise<CliRun> {
     const { job, container, batcher, running } = ctx;
     const pidFile = pidFilePath(job.jobNumber);
-    const launch = adapter.launch(job, paths);
+    const launch = adapter.launch(job, paths, launchOptions);
     const parser = adapter.createParser();
     const splitter = new LineSplitter();
     const stderrSplitter = new LineSplitter();
     const stderr: string[] = [];
-    const seen: { final: FinalResult | undefined; usageLimit: boolean; usageLimitResetsAt: Date | undefined; turns: number } = {
+    const seen: { final: FinalResult | undefined; usageLimit: boolean; usageLimitResetsAt: Date | undefined; turns: number; sessionId: string | undefined; usage: UsageDelta | undefined } = {
       final: undefined,
       usageLimit: false,
       usageLimitResetsAt: undefined,
       turns: 0,
+      sessionId: undefined,
+      usage: undefined,
     };
 
     const handleLine = (line: string): void => {
@@ -366,6 +509,16 @@ export class DockerJobExecutor implements JobExecutor {
       }
       if (parsed.final !== undefined) {
         seen.final = parsed.final;
+      }
+      seen.sessionId = parsed.sessionId ?? seen.sessionId;
+      if (parsed.usage !== undefined) {
+        const before = seen.usage;
+        seen.usage = {
+          inputTokens: (before?.inputTokens ?? 0) + parsed.usage.inputTokens,
+          outputTokens: (before?.outputTokens ?? 0) + parsed.usage.outputTokens,
+          cacheTokens: (before?.cacheTokens ?? 0) + parsed.usage.cacheTokens,
+          ...(before?.costUsd === undefined && parsed.usage.costUsd === undefined ? {} : { costUsd: (before?.costUsd ?? 0) + (parsed.usage.costUsd ?? 0) }),
+        };
       }
       seen.usageLimit ||= parsed.usageLimit;
       seen.usageLimitResetsAt = parsed.usageLimitResetsAt ?? seen.usageLimitResetsAt;
@@ -423,7 +576,15 @@ export class DockerJobExecutor implements JobExecutor {
     for (const line of stderrSplitter.flush()) {
       handleStderr(line);
     }
-    return { exitCode: result.exitCode, final: seen.final, usageLimit: seen.usageLimit, usageLimitResetsAt: seen.usageLimitResetsAt, stderrTail: stderr.slice(-STDERR_TAIL_LINES).join("\n") };
+    return {
+      exitCode: result.exitCode,
+      final: seen.final,
+      usageLimit: seen.usageLimit,
+      usageLimitResetsAt: seen.usageLimitResetsAt,
+      stderrTail: stderr.slice(-STDERR_TAIL_LINES).join("\n"),
+      sessionId: seen.sessionId,
+      usage: seen.usage,
+    };
   }
 
   /** SIGTERM an den Prozess im Container, nach `killGraceMs` SIGKILL; der Client-Prozess wird dabei ebenfalls beendet. */
@@ -628,6 +789,21 @@ function toEntry(
     ...(compareUrl === undefined ? {} : { compareUrl }),
     ...(error === undefined ? {} : { error: clip(error, MAX_ERROR) }),
   };
+}
+
+/** Abschlussbericht der CLI, wenn der Lauf erfolgreich war. */
+function summaryOf(cli: CliRun): string | undefined {
+  return cli.final?.isError === false ? cli.final.text : undefined;
+}
+
+/** Hängt das Ergebnis des Prüfbefehls an den Bericht, damit es im Thread steht. */
+function withVerifyNote(summary: string | undefined, verify: Outcome["verify"], command: string | undefined): string | undefined {
+  if (verify === undefined || command === undefined) {
+    return summary;
+  }
+  const rounds = verify.repairRounds === 0 ? "" : ` nach ${String(verify.repairRounds)} Reparaturrunde${verify.repairRounds === 1 ? "" : "n"}`;
+  const note = verify.ok ? `✓ Prüfbefehl «${command}» ist grün${rounds}.` : `⚠ Prüfbefehl «${command}» ist rot geblieben${rounds}. Bitte vor dem Merge prüfen.\n\n\`\`\`\n${verify.output.slice(-1500)}\n\`\`\``;
+  return summary === undefined || summary.trim() === "" ? note : `${summary}\n\n${note}`;
 }
 
 function failed(error: string): Outcome {

@@ -22,13 +22,13 @@ export class HostFilesController {
   @Get()
   async list(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown): Promise<ProjectFileListResponse> {
     const { prefix } = parseOrBadRequest(ListFilesQuery, query);
-    return this.files.listForJob(await this.files.liveJobOfHost(hostId, jobId), prefix);
+    return this.files.listForJob(await this.files.liveJobOfHost(hostId, jobId, "scratchpad"), prefix);
   }
 
   @Get("content")
   async download(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown, @Res() response: Response): Promise<void> {
     const { path } = parseOrBadRequest(FileByPathQuery, query);
-    const job = await this.files.liveJobOfHost(hostId, jobId);
+    const job = await this.files.liveJobOfHost(hostId, jobId, "scratchpad");
     sendFile(response, await this.files.downloadForJob(job, path), true);
   }
 
@@ -36,6 +36,6 @@ export class HostFilesController {
   @BinaryUpload()
   async upload(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown, @Req() request: Request): Promise<ProjectFile> {
     const { path } = parseOrBadRequest(UploadFileQuery, query);
-    return this.files.writeByJob(await this.files.liveJobOfHost(hostId, jobId), path, request);
+    return this.files.writeByJob(await this.files.liveJobOfHost(hostId, jobId, "scratchpad"), path, request);
   }
 }

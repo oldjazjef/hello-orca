@@ -150,7 +150,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       event.type === "hostLoginCode" ||
       event.type === "hostCancelLogin" ||
       event.type === "hostRecheckLogins" ||
-      event.type === "hostStopRunner"
+      event.type === "hostStopRunner" ||
+      event.type === "hostRunnerLimits"
     ) {
       return;
     }

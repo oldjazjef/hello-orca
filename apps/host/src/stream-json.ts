@@ -33,7 +33,15 @@ const RateLimitEvent = z.looseObject({
   }),
 });
 
-const SystemEvent = z.looseObject({ type: z.literal("system"), subtype: z.string().optional() });
+const SystemEvent = z.looseObject({ type: z.literal("system"), subtype: z.string().optional(), session_id: z.string().optional() });
+
+/** Token-Zähler im `result`-Ereignis von Claude. */
+const ClaudeUsage = z.looseObject({
+  input_tokens: z.number().optional(),
+  output_tokens: z.number().optional(),
+  cache_creation_input_tokens: z.number().optional(),
+  cache_read_input_tokens: z.number().optional(),
+});
 
 const ResultEvent = z.looseObject({
   type: z.literal("result"),
@@ -41,6 +49,9 @@ const ResultEvent = z.looseObject({
   is_error: z.boolean().optional(),
   result: z.string().optional(),
   num_turns: z.number().optional(),
+  session_id: z.string().optional(),
+  total_cost_usd: z.number().optional(),
+  usage: ClaudeUsage.optional(),
 });
 
 const KnownEvent = z.union([AssistantEvent, SystemEvent, ResultEvent, RateLimitEvent]);
@@ -54,7 +65,19 @@ export interface FinalResult {
   readonly numTurns: number | undefined;
 }
 
+/** Verbrauch eines Laufs, den eine Zeile meldet (Claude: einmal im `result`; Codex: je Runde); der Executor summiert. */
+export interface UsageDelta {
+  readonly costUsd?: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheTokens: number;
+}
+
 export interface ParsedLine {
+  /** Sitzung der CLI, falls die Zeile sie nennt (zum Fortsetzen). */
+  readonly sessionId?: string;
+  /** Kosten und Tokens, falls die Zeile sie nennt. */
+  readonly usage?: UsageDelta;
   readonly chunks: readonly JobOutputChunk[];
   readonly final: FinalResult | undefined;
   /** Die Zeile meldet ein erreichtes Nutzungslimit der CLI (FR-RUN-09). */
@@ -131,6 +154,7 @@ export function parseStreamLine(line: string): ParsedLine {
           chunks: event.subtype === "init" ? [chunk("status", "Sitzung gestartet.")] : [],
           final: undefined,
           usageLimit: false,
+          ...(event.subtype === "init" && event.session_id !== undefined ? { sessionId: event.session_id } : {}),
         };
       case "result":
         return resultLine(event);
@@ -199,12 +223,26 @@ function resultLine(event: z.infer<typeof ResultEvent>): ParsedLine {
   const subtype = event.subtype ?? "";
   const isError = event.is_error === true || subtype.startsWith("error");
   const final: FinalResult = { isError, subtype, text: event.result, numTurns: event.num_turns };
+  const usage = event.usage;
+  const reported = {
+    ...(event.session_id === undefined ? {} : { sessionId: event.session_id }),
+    ...(usage === undefined && event.total_cost_usd === undefined
+      ? {}
+      : {
+          usage: {
+            ...(event.total_cost_usd === undefined ? {} : { costUsd: event.total_cost_usd }),
+            inputTokens: usage?.input_tokens ?? 0,
+            outputTokens: usage?.output_tokens ?? 0,
+            cacheTokens: (usage?.cache_creation_input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0),
+          },
+        }),
+  };
   if (!isError) {
-    return { chunks: [chunk("status", "Lauf beendet.")], final, usageLimit: false };
+    return { chunks: [chunk("status", "Lauf beendet.")], final, usageLimit: false, ...reported };
   }
   const text = event.result ?? (subtype === "" ? "Unbekannter Fehler" : subtype);
   const { chunk: errorOut, usageLimit } = errorOutput(text);
-  return { chunks: [errorOut], final, usageLimit };
+  return { chunks: [errorOut], final, usageLimit, ...reported };
 }
 
 /** Zerlegt eingehende Textstücke in vollständige Zeilen; der Rest wartet auf das nächste Stück. */

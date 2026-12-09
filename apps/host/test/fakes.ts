@@ -1,4 +1,4 @@
-import type { RunnerReport } from "@orca/protocol";
+import type { RunnerLimits, RunnerReport } from "@orca/protocol";
 import type { ContainerInfo, ContainerSpec, DockerAdapter, DockerCheck } from "../src/docker.js";
 import type { Logger } from "../src/runner-manager.js";
 
@@ -6,6 +6,7 @@ import type { Logger } from "../src/runner-manager.js";
 export class FakeDocker implements DockerAdapter {
   readonly started: ContainerSpec[] = [];
   readonly removed: string[] = [];
+  readonly limitUpdates: { name: string; limits: RunnerLimits }[] = [];
   readonly containers = new Map<string, ContainerInfo>();
   checkResult: DockerCheck = { ok: true, version: "99.0.0" };
   imagePresent = true;
@@ -37,6 +38,11 @@ export class FakeDocker implements DockerAdapter {
       health: "starting",
       exitCode: 0,
     });
+  }
+
+  updateLimits(name: string, limits: RunnerLimits): Promise<void> {
+    this.limitUpdates.push({ name, limits });
+    return Promise.resolve();
   }
 
   inspect(name: string): Promise<ContainerInfo | undefined> {

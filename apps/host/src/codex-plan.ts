@@ -3,6 +3,10 @@ import {
   BROWSER_MCP_COMMAND,
   BROWSER_MCP_SERVER,
   browserMcpArgs,
+  customMcpServers,
+  harnessOf,
+  toolGroupsOf,
+  type ToolGroup,
   MCP_TOOL_TIMEOUT_MS,
   ORCA_MCP_ENTRY,
   ORCA_MCP_SERVER,
@@ -67,7 +71,7 @@ function tomlString(value: string): string {
  * `default_tools_approval_mode="approve"` gibt die hello-orca-Werkzeuge frei: Mit `approval_policy="never"` lehnt Codex sonst
  * jeden Aufruf ab, weil er eine Freigabe bräuchte (geprüft mit Codex CLI 0.174.0; Werte auto, prompt, writes, approve).
  */
-export function codexMcpOverrides(socketPath: string): string[] {
+export function codexMcpOverrides(socketPath: string, groups?: readonly ToolGroup[]): string[] {
   const server = `mcp_servers.${ORCA_MCP_SERVER}`;
   return [
     "-c",
@@ -75,7 +79,7 @@ export function codexMcpOverrides(socketPath: string): string[] {
     "-c",
     `${server}.args=[${tomlString(ORCA_MCP_ENTRY)}]`,
     "-c",
-    `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)},ORCA_MCP_FILES_DIR=${tomlString(CONTAINER_FILES_DIR)}}`,
+    `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)},ORCA_MCP_FILES_DIR=${tomlString(CONTAINER_FILES_DIR)}${groups === undefined ? "" : `,ORCA_MCP_GROUPS=${tomlString(groups.join(","))}`}}`,
     "-c",
     `${server}.tool_timeout_sec=${String(Math.ceil(MCP_TOOL_TIMEOUT_MS / 1000))}`,
     "-c",
@@ -100,6 +104,25 @@ export function codexBrowserOverrides(jobNumber: number): string[] {
   ];
 }
 
+/** Überschreibungen (`-c`) für die eigenen MCP-Server des Projekts (Plugin «Eigene MCP-Server»); ihre Werkzeuge sind freigegeben. */
+export function codexCustomServerOverrides(job: Pick<AssignJobMessage, "harness">): string[] {
+  return customMcpServers(job).flatMap((entry) => {
+    const server = `mcp_servers.${entry.name}`;
+    const env = Object.entries(entry.env)
+      .map(([key, value]) => `${key}=${tomlString(value)}`)
+      .join(",");
+    return [
+      "-c",
+      `${server}.command=${tomlString(entry.command)}`,
+      "-c",
+      `${server}.args=[${entry.args.map(tomlString).join(", ")}]`,
+      ...(env === "" ? [] : ["-c", `${server}.env={${env}}`]),
+      "-c",
+      `${server}.default_tools_approval_mode="approve"`,
+    ];
+  });
+}
+
 /** `--model <name>` für Codex, wenn der Agent ein Modell vorgibt; sonst nichts (Standardmodell der CLI). */
 export function codexModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
   return job.model === undefined ? [] : ["--model", job.model];
@@ -121,8 +144,9 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     ...CODEX_WEB_SEARCH_ARGS,
     "-c",
     `approval_policy=${tomlString("never")}`,
-    ...codexMcpOverrides(socketPath),
-    ...codexBrowserOverrides(job.jobNumber),
+    ...codexMcpOverrides(socketPath, toolGroupsOf(job)),
+    ...(harnessOf(job).browser ? codexBrowserOverrides(job.jobNumber) : []),
+    ...codexCustomServerOverrides(job),
     "--",
     prompt,
   ];

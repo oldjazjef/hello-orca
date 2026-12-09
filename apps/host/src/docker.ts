@@ -1,3 +1,4 @@
+import type { RunnerLimits } from "@orca/protocol";
 import { z } from "zod";
 import { CommandNotFoundError, type CommandRunner, runCommand } from "./exec.js";
 
@@ -24,6 +25,20 @@ export interface ContainerSpec {
   readonly securityOpts: readonly string[];
   /** Shell-Befehl, der erfolgreich endet, sobald der Runner bereit ist (Repositories geklont). */
   readonly healthCommand: string;
+  /** Grenzen des Containers (Plugin «Sandbox»); leer = unbegrenzt. */
+  readonly limits?: RunnerLimits | undefined;
+}
+
+/** Docker-Optionen für die Grenzen eines Containers (`docker run` und `docker update`). Arbeitsspeicher und Swap gleich, damit die Grenze hart ist. */
+export function limitArgs(limits: RunnerLimits | undefined): string[] {
+  if (limits === undefined) {
+    return [];
+  }
+  return [
+    ...(limits.cpus === undefined ? [] : ["--cpus", String(limits.cpus)]),
+    ...(limits.memoryMb === undefined ? [] : ["--memory", `${String(limits.memoryMb)}m`, "--memory-swap", `${String(limits.memoryMb)}m`]),
+    ...(limits.pidsLimit === undefined ? [] : ["--pids-limit", String(limits.pidsLimit)]),
+  ];
 }
 
 export type DockerCheck =
@@ -45,6 +60,8 @@ export interface DockerAdapter {
   check(): Promise<DockerCheck>;
   imageExists(image: string): Promise<boolean>;
   start(spec: ContainerSpec): Promise<void>;
+  /** Ändert die Grenzen eines laufenden Containers; fehlende Grenzen werden aufgehoben. */
+  updateLimits(name: string, limits: RunnerLimits): Promise<void>;
   /** `undefined`, wenn es den Container nicht gibt; andere Fehler von Docker werden geworfen. */
   inspect(name: string): Promise<ContainerInfo | undefined>;
   /** Alle von `orca-host` angelegten Container (auch beendete). */
@@ -112,6 +129,7 @@ export class CliDocker implements DockerAdapter {
     for (const mount of spec.mounts) {
       args.push("--volume", `${mount.hostPath}:${mount.containerPath}${mount.readOnly ? ":ro" : ""}`);
     }
+    args.push(...limitArgs(spec.limits));
     args.push("--health-cmd", spec.healthCommand, "--health-interval", "2s", "--health-retries", "3", spec.image);
     const result = await this.run("docker", args);
     if (result.exitCode !== 0) {
@@ -145,6 +163,24 @@ export class CliDocker implements DockerAdapter {
       }
     }
     return infos;
+  }
+
+  async updateLimits(name: string, limits: RunnerLimits): Promise<void> {
+    // Eine aufgehobene Grenze heisst bei Docker «0» bzw. «-1» (Prozesse).
+    const args = [
+      "--cpus",
+      String(limits.cpus ?? 0),
+      "--memory",
+      limits.memoryMb === undefined ? "0" : `${String(limits.memoryMb)}m`,
+      "--memory-swap",
+      limits.memoryMb === undefined ? "-1" : `${String(limits.memoryMb)}m`,
+      "--pids-limit",
+      String(limits.pidsLimit ?? -1),
+    ];
+    const result = await this.run("docker", ["update", ...args, name]);
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || `docker update endete mit Code ${String(result.exitCode)}`);
+    }
   }
 
   async stopAndRemove(name: string): Promise<void> {

@@ -86,6 +86,7 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       reviewsJobId: null,
       closedAt: null,
       closeReason: null,
+      usage: null,
       createdAt: "2026-12-06T10:00:00.000Z",
       startedAt: null,
       finishedAt: "2026-12-06T10:05:00.000Z",

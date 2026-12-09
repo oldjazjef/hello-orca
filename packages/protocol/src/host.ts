@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
 import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets.js";
 import { AgentLoginStatus, LoginCode, LoginFlowFields, LoginProvider } from "./logins.js";
+import { JobHarness, JobUsage, RunnerLimits } from "./harness.js";
 import { AgentModel } from "./models.js";
 import { AgentPermissions } from "./permissions.js";
 
@@ -44,10 +45,16 @@ import { AgentPermissions } from "./permissions.js";
  * Version 10 (Werkzeuge des Koordinators): `assignJob` trägt optional `coordinator`; der Host gibt einem Koordinator-Lauf
  * Shell, Web, Unteragents und Dateiwerkzeuge im Runner, ohne seine Änderungen zu committen. Ein älterer Host würde das
  * Feld still übergehen und den Koordinator wie bisher nur lesen lassen; deshalb werden ältere Hosts abgewiesen.
+ *
+ * Version 11 (Harness als Plugin-System): `assignJob` trägt `harness` (aufgelöste Plugins: Ablage/Board/Browser an oder aus, eigene
+ * MCP-Server, Umgebungsvariablen, Prüfbefehl, fortzusetzende Sitzung, Kostenobergrenze, Projektgedächtnis); `jobResult` trägt
+ * `usage` (Kosten und Tokens), `sessionId` und `verify` (Ergebnis des Prüfbefehls); `startRunner` trägt `limits`, und `runnerLimits`
+ * ändert sie an einem laufenden Runner. Ein älterer Host würde Plugins still übergehen (z. B. eine ausgeschaltete Ablage trotzdem
+ * anbieten); deshalb werden ältere Hosts abgewiesen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 10;
+export const HOST_PROTOCOL_VERSION = 11;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -280,6 +287,12 @@ export const JobResultMessage = z.object({
    * fehlgeschlagen, sondern stellt ihn zurück in die Queue, bis der Host wieder angemeldet ist.
    */
   loginRequired: z.object({ provider: LoginProvider }).optional(),
+  /** Kosten und Tokens der CLI in diesem Lauf, soweit sie sie meldet. */
+  usage: JobUsage.optional(),
+  /** Sitzung der CLI, mit der ein Folgeauftrag oder neuer Versuch fortsetzen kann (Claude). */
+  sessionId: z.string().min(1).max(200).optional(),
+  /** Ergebnis des Prüfbefehls (Plugin «Prüfbefehl»): ob er grün ist und wie viele Reparaturrunden es gab. */
+  verify: z.object({ ok: z.boolean(), repairRounds: z.number().int().min(0).max(3), output: z.string().max(4000) }).optional(),
 });
 export type JobResultMessage = z.infer<typeof JobResultMessage>;
 
@@ -358,8 +371,14 @@ export const StartRunnerMessage = z.object({
   runnerId: z.uuid(),
   projectId: z.uuid(),
   repositories: z.array(RepositorySpec).max(100),
+  /** Grenzen des Containers (Plugin «Sandbox»). */
+  limits: RunnerLimits.optional(),
 });
 export type StartRunnerMessage = z.infer<typeof StartRunnerMessage>;
+
+/** Ändert die Grenzen eines laufenden Runners (`docker update`), ohne ihn neu zu starten. Leere Grenzen heben sie auf. */
+export const RunnerLimitsMessage = z.object({ type: z.literal("runnerLimits"), runnerId: z.uuid(), limits: RunnerLimits });
+export type RunnerLimitsMessage = z.infer<typeof RunnerLimitsMessage>;
 
 export const StopRunnerMessage = z.object({ type: z.literal("stopRunner"), runnerId: z.uuid() });
 export type StopRunnerMessage = z.infer<typeof StopRunnerMessage>;
@@ -408,6 +427,8 @@ export const AssignJobMessage = z.object({
    * pusht aber nie; Codeänderungen gehen als Plan an die Teams. Fehlt das Feld, ist es ein gewöhnlicher Job.
    */
   coordinator: z.boolean().optional(),
+  /** Aufgelöste Harness-Plugins des Projekts; fehlt das Feld, gelten die eingebauten Funktionen als eingeschaltet. */
+  harness: JobHarness.optional(),
 });
 export type AssignJobMessage = z.infer<typeof AssignJobMessage>;
 
@@ -471,6 +492,7 @@ export const ServerToHostMessage = z.discriminatedUnion("type", [
   SettingsMessage,
   StartRunnerMessage,
   StopRunnerMessage,
+  RunnerLimitsMessage,
   AssignJobMessage,
   CancelJobMessage,
   MergeChangeSetMessage,

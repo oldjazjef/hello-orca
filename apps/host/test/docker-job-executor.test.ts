@@ -128,6 +128,7 @@ describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
       jobId: JOB_ID,
       status: "succeeded",
       summary: "Die Funktion ist da.",
+      sessionId: "s",
       repositories: [
         {
           alias: "app",

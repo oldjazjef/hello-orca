@@ -61,9 +61,12 @@ const CodexItem = z.looseObject({
 });
 
 const ItemEvent = z.looseObject({ type: z.enum(["item.started", "item.completed"]), item: CodexItem });
-const ThreadStartedEvent = z.looseObject({ type: z.literal("thread.started") });
+const ThreadStartedEvent = z.looseObject({ type: z.literal("thread.started"), thread_id: z.string().optional() });
 const TurnStartedEvent = z.looseObject({ type: z.literal("turn.started") });
-const TurnCompletedEvent = z.looseObject({ type: z.literal("turn.completed") });
+const TurnCompletedEvent = z.looseObject({
+  type: z.literal("turn.completed"),
+  usage: z.looseObject({ input_tokens: z.number().optional(), cached_input_tokens: z.number().optional(), output_tokens: z.number().optional() }).optional(),
+});
 const TurnFailedEvent = z.looseObject({
   type: z.literal("turn.failed"),
   error: z.looseObject({ message: z.string().optional() }).optional(),
@@ -147,12 +150,16 @@ export function createCodexParser(): CodexLineParser {
       case "item.completed":
         return item(event);
       case "thread.started":
-        return { chunks: [text("status", "Sitzung gestartet.")], final: undefined, usageLimit: false };
+        return { chunks: [text("status", "Sitzung gestartet.")], final: undefined, usageLimit: false, ...(event.thread_id === undefined ? {} : { sessionId: event.thread_id }) };
       case "turn.started":
         return { chunks: [], final: undefined, usageLimit: false, turnStarted: true };
       case "turn.completed": {
         const final: FinalResult = { isError: false, subtype: "", text: lastMessage, numTurns: undefined };
-        return { chunks: [text("status", "Lauf beendet.")], final, usageLimit: false };
+        const usage = event.usage;
+        // Codex nennt keine Kosten, nur Tokens; zwischengespeicherte Eingabe zählt zu den Cache-Tokens.
+        const reported =
+          usage === undefined ? {} : { usage: { inputTokens: (usage.input_tokens ?? 0) - (usage.cached_input_tokens ?? 0), outputTokens: usage.output_tokens ?? 0, cacheTokens: usage.cached_input_tokens ?? 0 } };
+        return { chunks: [text("status", "Lauf beendet.")], final, usageLimit: false, ...reported };
       }
       case "turn.failed": {
         const message = event.error?.message ?? "Unbekannter Fehler";

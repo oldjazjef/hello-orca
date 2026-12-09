@@ -3,6 +3,7 @@ import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH } from 
 import { BoardEditResult, BoardReadResult, BoardToolCall, BoardViewResult } from "./board-tools.js";
 import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
 import { ClosePlanInput, ClosePlanResult, CloseJobInput, CloseJobResult, MergeChangeSetInput, MergeChangeSetResult, ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
+import { MemoryWriteInput, MemoryWriteResult } from "./harness.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
 // Runner-MCP (FR-MCP-01..05): Die hello-orca-Werkzeuge, die Claude im Runner aufruft. Der MCP-Server im Container spricht
@@ -11,10 +12,10 @@ import { HANDLE_PATTERN } from "./workspaces.js";
 // dessen Socket sie kam: Der Container kann nie für einen anderen Job sprechen.
 
 /**
- * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan`, `retry_job`, `release_job`, `close_job`, `close_plan` und `merge_change_set` sind dem Koordinator vorbehalten (FR-KOOR-03); andere
+ * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan`, `retry_job`, `release_job`, `close_job`, `close_plan`, `merge_change_set` und `memory_write` sind dem Koordinator vorbehalten (FR-KOOR-03); andere
  * Agents bekommen dafür einen Fehler. Die Werkzeuge der Ablage stehen in `files.ts` (`FileToolName`).
  */
-export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set"]);
+export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "memory_write"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
 
 /** Höchstzahl Nachrichten je `read_messages`-Aufruf. */
@@ -97,6 +98,7 @@ export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("close_job"), input: CloseJobInput }),
   z.object({ tool: z.literal("close_plan"), input: ClosePlanInput }),
   z.object({ tool: z.literal("merge_change_set"), input: MergeChangeSetInput }),
+  z.object({ tool: z.literal("memory_write"), input: MemoryWriteInput }),
 ]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 
@@ -127,7 +129,7 @@ export const ReadMessagesResult = z.object({
 });
 export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 
-export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, CloseJobResult, ClosePlanResult, MergeChangeSetResult]);
+export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, CloseJobResult, ClosePlanResult, MergeChangeSetResult, MemoryWriteResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 /** Antwort auf einen Werkzeugaufruf: Erfolg mit Ergebnis oder Fehler mit deutscher Meldung für Claude. */

@@ -1,0 +1,25 @@
+# Harness und Plugins
+
+Das Harness ist alles, was hello-orca um den Agent legt: Werkzeuge im Runner, Umgebung, Prüfungen, Grenzen. Es besteht aus Plugins. Sie werden je Projekt unter **Einstellungen → Harness** (nur Owner und Admins) ein- und ausgeschaltet und eingestellt. Ohne gespeicherte Einstellung gilt der Standard des Plugins. Der Server löst die Plugins beim Start eines Jobs zu einem `JobHarness` auf; der Host kennt nur dieses, nicht die Plugins.
+
+| Plugin | Standard | Wirkung |
+| --- | --- | --- |
+| Ablage (`scratchpad`) | an | Reiter «Ablage», MCP-Werkzeuge `file_*`. Aus: Reiter weg, Werkzeuge weg, Zugriff über den Host wird mit 403 abgewiesen. Die Daten bleiben erhalten. |
+| Board (`board`) | an | Reiter «Board», Werkzeuge `board_*`. Verhalten wie bei der Ablage. |
+| Runner-Browser (`browser`) | an | Playwright-MCP im Runner. |
+| Eigene MCP-Server (`mcp-servers`) | aus | Zusätzliche MCP-Server je Projekt; `${NAME}` wird durch Projektvariablen ersetzt. |
+| Variablen und Geheimnisse (`environment`) | aus | Umgebungsvariablen für alle Jobs. Geheimnisse sind in der Oberfläche nur schreibbar, der Host maskiert sie in der Ausgabe. |
+| Prüfbefehl (`verify`) | aus | Läuft vor dem PR in jedem geänderten Repository. Bei Rot bis zu N Reparaturrunden; danach scheitert der Job oder der PR trägt eine Warnung. |
+| Sitzung fortsetzen (`session`) | an | Nachfragen und erneute Versuche setzen die Claude-Sitzung fort. |
+| Geplante Jobs (`schedule`) | aus | Stündlich, täglich oder wöchentlich, in der gewählten Zeitzone. Ein neuer Eintrag startet nicht sofort. |
+| Projektgedächtnis (`memory`) | aus | Notizen, die in jeden Prompt kommen; der Koordinator pflegt sie mit `memory_write`. |
+| Verbrauch und Kosten (`usage`) | an | Tokens und Kosten je Job im Thread; optional eine Obergrenze je Job (Claude). |
+| Sandbox-Grenzen (`sandbox`) | aus | CPU, Arbeitsspeicher, Prozesse je Runner; wirken auch auf laufende Runner. |
+
+## Grenzen und offene Punkte
+
+- **Geheimnisse liegen im Klartext in der Datenbank.** Sie werden nie über die API zurückgegeben, aber nicht verschlüsselt gespeichert. Wer die Datenbank liest, sieht sie.
+- **Sitzung fortsetzen gilt nur für Claude.** Codex startet immer neu. Fehlt die Sitzungsdatei auf dem Host, startet der Job ebenfalls neu.
+- **Die Sandbox begrenzt keine Netzwerkzugriffe.** Die CLIs brauchen das Netz; eine Domainliste gibt es nicht.
+- **Kosten meldet nur Claude.** Codex liefert nur Tokens.
+- **Hosts müssen aktualisiert werden.** Das Host-Protokoll steht jetzt auf Version 11.

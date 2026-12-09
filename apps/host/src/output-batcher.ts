@@ -8,6 +8,8 @@ export interface OutputBatcherOptions {
   readonly send: (message: JobOutputMessage) => void;
   readonly intervalMs: number;
   readonly maxBytes: number;
+  /** Schwärzt Geheimnisse im Text, bevor er den Host verlässt (Plugin «Umgebung und Geheimnisse»). */
+  readonly mask?: ((text: string) => string) | undefined;
 }
 
 /** UTF-8-Länge eines Textes in Bytes. */
@@ -56,7 +58,8 @@ export class JobOutputBatcher {
   }
 
   add(kind: JobOutputKind, text: string): void {
-    for (const piece of splitText(text, this.maxBytes)) {
+    const masked = this.options.mask === undefined ? text : this.options.mask(text);
+    for (const piece of splitText(masked, this.maxBytes)) {
       const bytes = byteLength(piece);
       if ((this.pendingBytes + bytes > this.maxBytes || this.pending.length >= MAX_CHUNKS_PER_MESSAGE) && this.pending.length > 0) {
         this.flush();

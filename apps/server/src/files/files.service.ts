@@ -1,3 +1,4 @@
+import { HarnessService } from "../harness/harness.service.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ReadStream } from "node:fs";
@@ -52,6 +53,7 @@ export class FilesService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly harness: HarnessService,
   ) {
     this.storage = new FileStorage(join(config.dataDir, "files"));
   }
@@ -127,7 +129,8 @@ export class FilesService {
   // ---------------------------------------------------------------- Hosts (für die Agents ihrer Jobs)
 
   /** Der Job, wenn er auf einem Runner dieses Hosts läuft; sonst 404 (auch für fremde Jobs, damit nichts verraten wird). */
-  async liveJobOfHost(hostId: string, jobId: string): Promise<FileJob> {
+  /** Der laufende Job eines Hosts; verlangt, dass das Plugin («Ablage» bzw. «Board») im Projekt des Jobs eingeschaltet ist. */
+  async liveJobOfHost(hostId: string, jobId: string, plugin: "scratchpad" | "board"): Promise<FileJob> {
     const [row] = await this.db
       .select({ id: jobs.id, number: jobs.number, projectId: jobs.projectId, agentName: jobs.agentName, status: jobs.status })
       .from(jobs)
@@ -140,6 +143,7 @@ export class FilesService {
     if (!LIVE_STATUSES.includes(row.status)) {
       throw new NotFoundException("Der Job läuft nicht mehr.");
     }
+    await this.harness.requireEnabled(row.projectId, plugin);
     return { id: row.id, number: row.number, projectId: row.projectId, agentName: row.agentName };
   }
 

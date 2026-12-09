@@ -1,4 +1,4 @@
-import { isValidGitUrl, type RunnerReport, type StartRunnerMessage } from "@orca/protocol";
+import { isValidGitUrl, type RunnerLimitsMessage, type RunnerReport, type StartRunnerMessage } from "@orca/protocol";
 import { type BindMount, type ContainerInfo, type ContainerSpec, type DockerAdapter, LABEL_MANAGED, LABEL_PROJECT_ID, LABEL_RUNNER_ID } from "./docker.js";
 import { errorText } from "./errors.js";
 
@@ -130,6 +130,16 @@ export class RunnerManager {
     }
   }
 
+  /** Plugin «Sandbox»: Neue Grenzen für einen laufenden Runner (`docker update`). Fehler werden protokolliert; der Runner läuft weiter. */
+  async handleLimits(message: RunnerLimitsMessage): Promise<void> {
+    try {
+      await this.options.docker.updateLimits(containerName(message.runnerId), message.limits);
+      this.options.logger.info(`Runner ${message.runnerId}: Grenzen aktualisiert.`);
+    } catch (error) {
+      this.options.logger.warn(`Runner ${message.runnerId}: Grenzen nicht aktualisiert (${errorText(error)}).`);
+    }
+  }
+
   /** Stoppt und entfernt den Container; meldet `stopped`, auch wenn er nicht (mehr) existierte. */
   async handleStop(runnerId: string): Promise<void> {
     try {
@@ -215,6 +225,7 @@ export class RunnerManager {
       user: this.options.user,
       securityOpts: this.options.securityOpts ?? [],
       healthCommand: `test -f ${READY_FILE}`,
+      limits: message.limits,
     };
   }
 

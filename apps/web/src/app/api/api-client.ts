@@ -68,6 +68,9 @@ import {
   WorkspaceMember,
   type WorkspaceRole,
   WorkspaceSummary,
+  HarnessResponse,
+  type HarnessPluginId,
+  type UpdateHarnessPluginRequest,
 } from "@orca/protocol";
 import { map, type Observable } from "rxjs";
 
@@ -528,6 +531,15 @@ export class ApiClient {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/merge-settings`)
       .pipe(map((body) => MergeSettings.parse(body)));
+  }
+
+  getHarness(workspaceId: string, projectId: string): Observable<HarnessResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/harness`).pipe(map((body) => HarnessResponse.parse(body)));
+  }
+
+  /** Ändert ein Plugin des Harness (Schalter und/oder Konfiguration). */
+  updateHarnessPlugin(workspaceId: string, projectId: string, id: HarnessPluginId, request: UpdateHarnessPluginRequest): Observable<HarnessResponse> {
+    return this.http.put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/harness/${id}`, request).pipe(map((body) => HarnessResponse.parse(body)));
   }
 
   updateMergeSettings(workspaceId: string, projectId: string, settings: UpdateMergeSettingsRequestInput): Observable<MergeSettings> {

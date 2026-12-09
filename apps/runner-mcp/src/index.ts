@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createRunnerMcpServer } from "./server.js";
+import { createRunnerMcpServer, parseToolGroups } from "./server.js";
 import { AgentSocketClient } from "./socket-client.js";
 
 // Einstiegspunkt: Claude startet diesen Prozess über `--mcp-config` (siehe orca-host). Der Socket des Jobs kommt aus
@@ -13,5 +13,5 @@ if (socketPath === undefined || socketPath.trim() === "") {
 
 const client = new AgentSocketClient(socketPath);
 const filesDir = process.env["ORCA_MCP_FILES_DIR"];
-const server = createRunnerMcpServer(client, { filesDir: filesDir === undefined || filesDir.trim() === "" ? undefined : filesDir });
+const server = createRunnerMcpServer(client, { groups: parseToolGroups(process.env["ORCA_MCP_GROUPS"]), filesDir: filesDir === undefined || filesDir.trim() === "" ? undefined : filesDir });
 await server.connect(new StdioServerTransport());
