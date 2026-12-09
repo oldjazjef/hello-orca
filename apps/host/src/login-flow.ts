@@ -1,6 +1,7 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { type LoginFlowFields, type LoginFlowMessage, type LoginProvider, LoginUrl } from "@orca/protocol";
+import { securityOptArgs } from "./docker.js";
 import { errorText } from "./errors.js";
 import { CLAUDE_TOKEN_LIFETIME_MS, codexAccount, githubAccount, type LoginStore } from "./login-store.js";
 import type { Logger } from "./runner-manager.js";
@@ -126,7 +127,7 @@ export interface LoginContainerOptions {
 export function dockerLoginProcess(options: LoginContainerOptions): LoginProcessFactory {
   return (provider, flowId) => {
     const name = `orca-login-${flowId}`;
-    const args = ["run", "--rm", "-i", "--name", name, "--label", "orca.login=true", "--env", "HOME=/tmp/orca-login", "--entrypoint", "sh"];
+    const args = ["run", "--rm", "-i", "--name", name, "--label", "orca.login=true", "--env", "HOME=/tmp/orca-login", "--entrypoint", "sh", ...securityOptArgs([])];
     if (options.user !== undefined) {
       args.push("--user", options.user);
     }

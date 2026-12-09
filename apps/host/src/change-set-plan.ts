@@ -48,24 +48,39 @@ export interface PrCheck {
   readonly checks: ChecksState;
 }
 
-/** Argumente für `gh pr view <n>` im Repository; Zustand und Mergeability (FR-CHAT-06). */
-export function prViewArgv(prNumber: number): string[] {
-  return ["gh", "pr", "view", String(prNumber), "--json", "state,mergeable,mergeStateStatus,statusCheckRollup"];
+// Alle `gh`-Befehle laufen im Git-Sidecar ohne Checkout; `repo` ist `[HOST/]OWNER/REPO` (`ghRepoOf` in `job-plan.ts`).
+
+/**
+ * `[HOST/]OWNER/REPO` für `gh --repo` aus der Adresse eines Pull Requests (`https://github.com/o/r/pull/7`); für github.com
+ * ohne Host. `undefined`, wenn die Adresse nicht diese Form hat.
+ */
+export function ghRepoOfPullRequest(pullRequestUrl: string): string | undefined {
+  const match = /^https:\/\/(?<host>[A-Za-z0-9.-]+)\/(?<owner>[A-Za-z0-9._][A-Za-z0-9._-]*)\/(?<repo>[A-Za-z0-9._][A-Za-z0-9._-]*)\/pull\/\d+$/.exec(pullRequestUrl);
+  const { host, owner, repo } = match?.groups ?? {};
+  if (host === undefined || owner === undefined || repo === undefined) {
+    return undefined;
+  }
+  return host === "github.com" ? `${owner}/${repo}` : `${host}/${owner}/${repo}`;
+}
+
+/** Argumente für `gh pr view <n>`; Zustand und Mergeability (FR-CHAT-06). */
+export function prViewArgv(repo: string, prNumber: number): string[] {
+  return ["gh", "pr", "view", String(prNumber), "--repo", repo, "--json", "state,mergeable,mergeStateStatus,statusCheckRollup"];
 }
 
 /** Argumente für `gh pr view <n>` nach dem Merge: Zustand und Merge-Commit. */
-export function prMergedViewArgv(prNumber: number): string[] {
-  return ["gh", "pr", "view", String(prNumber), "--json", "state,mergeCommit"];
+export function prMergedViewArgv(repo: string, prNumber: number): string[] {
+  return ["gh", "pr", "view", String(prNumber), "--repo", repo, "--json", "state,mergeCommit"];
 }
 
 /** Argumente für `gh pr merge <n> --<methode>`; der Branch bleibt erhalten (FR-JOB-05). */
-export function prMergeArgv(prNumber: number, method: MergeMethod): string[] {
-  return ["gh", "pr", "merge", String(prNumber), `--${method}`, "--delete-branch=false"];
+export function prMergeArgv(repo: string, prNumber: number, method: MergeMethod): string[] {
+  return ["gh", "pr", "merge", String(prNumber), "--repo", repo, `--${method}`, "--delete-branch=false"];
 }
 
 /** Argumente für `gh pr view <branch>`: die URL des PRs zu einem bestehenden Branch (Konfliktjob). */
-export function prUrlOfBranchArgv(branch: string): string[] {
-  return ["gh", "pr", "view", branch, "--json", "url"];
+export function prUrlOfBranchArgv(repo: string, branch: string): string[] {
+  return ["gh", "pr", "view", branch, "--repo", repo, "--json", "url"];
 }
 
 /** `conclusion` eines `CheckRun`, die als fehlgeschlagen zählen; `neutral`, `skipped` und `success` zählen als in Ordnung. */

@@ -28,6 +28,16 @@ jobs:
       - name: Image-Grösse
         run: docker image ls orca-runner:check --format '{{.Size}}'
 
+      - name: Härtung prüfen (keine setuid-Dateien, /etc/passwd nicht beschreibbar, orca-git vorhanden)
+        run: |
+          set -eu
+          test -z "$(docker run --rm --entrypoint sh orca-runner:check -c 'find / -xdev -perm /6000 -type f')"
+          if docker run --rm --entrypoint sh orca-runner:check -c 'echo "evil::0:0::/:/bin/sh" >> /etc/passwd' 2>/dev/null; then
+            echo "/etc/passwd ist beschreibbar" >&2
+            exit 1
+          fi
+          docker run --rm --entrypoint sh orca-runner:check -c 'command -v orca-git && command -v gh && command -v ssh && command -v git'
+
       - name: Browser per MCP steuern
         run: |
           set -eu

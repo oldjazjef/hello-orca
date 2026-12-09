@@ -110,7 +110,7 @@ Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, 
 |---|---|---|
 | FR-REPO-01 | Einem Projekt können ein oder mehrere Git-Repositories zugeordnet werden (URL, Default-Branch). | M |
 | FR-REPO-02 | Jedes Repository erhält eine Rolle bzw. einen Alias (z. B. `game-client`, `assets`), der als Ordnername im Runner verwendet wird. | M |
-| FR-REPO-03 | Der Repo-Zugriff erfolgt standardmässig über die Git-Credentials des Runner-Besitzers auf seinem Host. Commits sind so dem Besitzer zugeordnet und die Instanz speichert keine Repo-Secrets. | M |
+| FR-REPO-03 | Der Repo-Zugriff erfolgt standardmässig über die Git-Credentials des Runner-Besitzers auf seinem Host. Commits sind so dem Besitzer zugeordnet und die Instanz speichert keine Repo-Secrets. Die Zugangsdaten (SSH-Schlüssel, `.git-credentials`, gh-Login) sieht nur ein kurzlebiger Git-Sidecar-Container des Hosts, nie der Container des Agents; Klonen, Fetch, Push und `gh` laufen dort (siehe `apps/host/README.md`). Repositories hinzufügen oder entfernen dürfen nur Owner und Admins. | M |
 | FR-REPO-03b | Optional kann ein Workspace eine GitHub App hinterlegen. Die Instanz gibt Runnern dann nur kurzlebige, auf das Repo beschränkte Tokens. | S |
 | FR-REPO-04 | Pro Repository kann festgelegt werden, welche Teams schreiben dürfen (Datei- bzw. Repo-Ownership). | S |
 | FR-REPO-05 | Pro Repository und Pfad kann Git LFS als erforderlich markiert werden (z. B. für Grafiken). | S |

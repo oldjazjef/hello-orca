@@ -51,13 +51,15 @@ RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
     && npm cache clean --force
 
 # Nicht-root-Benutzer. Der Host startet den Container zusätzlich mit seiner eigenen uid:gid (docker run --user), damit die
-# read-only gemounteten Logins lesbar sind. Deshalb sind /project und das Home-Verzeichnis für beliebige uids beschreibbar
-# und /etc/passwd darf der Entrypoint um einen Eintrag für diese uid ergänzen (ssh verlangt einen passwd-Eintrag).
+# read-only gemounteten CLI-Logins lesbar sind. Deshalb sind /project, /work, /orca/mirror (Volumes bzw. Mount-Punkte; Docker
+# übernimmt beim Anlegen eines Volumes die Rechte dieser Ordner) und das Home-Verzeichnis für beliebige uids beschreibbar.
+# /etc/passwd bleibt dagegen root-eigen und unveränderbar (kein `chmod 0666`: Sonst könnte der Agent einen uid-0-Benutzer
+# eintragen und per `su` root werden). Eine uid ohne passwd-Eintrag (ssh im Git-Sidecar verlangt einen) bekommt ihren Eintrag
+# vom Host: Er legt eine passwd-Datei mit dieser uid an und mountet sie read-only über /etc/passwd (apps/host/src/passwd.ts).
 RUN usermod --login runner --home /home/runner --move-home node \
     && groupmod --new-name runner node \
-    && mkdir -p /project /orca /work \
-    && chmod 0777 /project /work /home/runner \
-    && chmod 0666 /etc/passwd
+    && mkdir -p /project /orca/mirror /work \
+    && chmod 0777 /project /orca/mirror /work /home/runner
 
 # Jobs laufen nicht über den Entrypoint, sondern per `docker exec` (orca-host): Worktrees liegen unter /work.
 # Claude (`claude -p`) und Codex (`codex exec`) sind installiert; der Host wählt je Agent die CLI über seine Capability.
@@ -66,7 +68,11 @@ RUN usermod --login runner --home /home/runner --move-home node \
 COPY --from=runner-mcp-build /opt/orca/runner-mcp /opt/orca/runner-mcp
 
 COPY images/runner/entrypoint.sh /usr/local/bin/orca-runner-entrypoint
-RUN chmod 0755 /usr/local/bin/orca-runner-entrypoint
+# Git-Sidecar: gleiches Image, anderer Entrypoint (`docker run --entrypoint /usr/local/bin/orca-git`), siehe README.
+COPY images/runner/orca-git.sh /usr/local/bin/orca-git
+RUN chmod 0755 /usr/local/bin/orca-runner-entrypoint /usr/local/bin/orca-git \
+    # Keine setuid/setgid-Programme (su, mount, passwd, …): Der Agent soll sich im Container nicht erhöhen können.
+    && find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 
 USER runner
 ENV HOME=/home/runner

@@ -1,5 +1,6 @@
 import type { AssignJobMessage, JobReportMessage } from "@orca/protocol";
 import type { ContainerExec, ExecOptions, ExecProcess, ExecResult } from "../src/container-exec.js";
+import type { GitSidecar } from "../src/git-sidecar.js";
 import type { AgentChannel, AgentPaths } from "../src/job-executor.js";
 import { PROJECT, RUNNER_A } from "./fakes.js";
 
@@ -110,4 +111,33 @@ function isTermSignal(argv: readonly string[]): boolean {
 /** Alle Ausgabe-Chunks als Texte, in Reihenfolge. */
 export function outputTexts(messages: readonly JobReportMessage[]): string[] {
   return messages.flatMap((message) => (message.type === "jobOutput" ? message.chunks.map((chunk) => chunk.text) : []));
+}
+
+export interface RecordedGitCall {
+  /** Runner, dessen Volumes der Sidecar bekommt; `undefined` bei `gh`. */
+  readonly runnerId: string | undefined;
+  readonly argv: readonly string[];
+}
+
+/** `GitSidecar` im Speicher: die Antwort kommt aus `script(argv)`, alle Aufrufe werden protokolliert. */
+export class FakeGit implements GitSidecar {
+  readonly calls: RecordedGitCall[] = [];
+
+  constructor(private readonly script: (argv: readonly string[]) => Script = () => ({})) {}
+
+  start(runnerId: string | undefined, argv: readonly string[]): ExecProcess {
+    this.calls.push({ runnerId, argv });
+    const script = this.script(argv);
+    const finished = new Promise<ExecResult>((resolve) => {
+      setImmediate(() => {
+        resolve({ exitCode: script.exitCode ?? 0, stdout: script.stdout ?? "", stderr: script.stderr ?? "" });
+      });
+    });
+    return { finished, kill: () => undefined };
+  }
+
+  /** Alle Aufrufe des Sidecar-Befehls `command` (erstes Argument: `mirror-sync`, `push`, `gh`). */
+  callsOf(command: string): RecordedGitCall[] {
+    return this.calls.filter((call) => call.argv[0] === command);
+  }
 }
