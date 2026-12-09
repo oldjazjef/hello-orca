@@ -74,6 +74,8 @@ $vmHome = ConvertTo-VmPath $env:USERPROFILE
 $ghConfig = if ($env:GH_CONFIG_DIR) { $env:GH_CONFIG_DIR } else { Join-Path $env:APPDATA "GitHub CLI" }
 $vmGhConfig = ConvertTo-VmPath $ghConfig
 
+# Hinweis: orca-host reicht davon nur Claude/Codex (gefiltert) an die Runner und .ssh, .git-credentials und das gh-Login nur an den
+# Git-Sidecar weiter, nie an den Container des Agents. .gitconfig liest orca-host nur für user.name und user.email.
 $logins = @{
   ".claude"      = Join-Path $env:USERPROFILE ".claude"
   ".claude.json" = Join-Path $env:USERPROFILE ".claude.json"
