@@ -55,12 +55,14 @@ beforeEach(() => {
   writeFileSync(join(bundleDir, "Caddyfile"), readFileSync(join(repo, "docker", "Caddyfile")));
   runner = new StubRunner();
   lines = [];
+  // Erster Aufruf: Datenbank-Passwort, zweiter: Setup-Code (mindestens 16 Zeichen).
+  const randoms = ["deadbeef", "0123456789abcdef0123456789abcdef"];
   manager = new LocalServerManager({
     runner,
     bundleDir,
     serverDir,
     appVersion: "1.2.3",
-    randomPassword: () => "deadbeef",
+    randomPassword: () => randoms.shift() ?? "fedcba9876543210fedcba9876543210",
     onOutput: (line) => lines.push(line),
   });
 });
@@ -121,6 +123,8 @@ describe("install", () => {
     expect(getEnvValue(env, "DATABASE_URL")).toBe("postgres://orca:deadbeef@postgres:5432/orca");
     expect(getEnvValue(env, "ORCA_HTTP_PORT")).toBe("8080");
     expect(getEnvValue(env, "ORCA_VERSION")).toBe("1.2.3");
+    expect(getEnvValue(env, "ORCA_SETUP_TOKEN")).toBe("0123456789abcdef0123456789abcdef");
+    expect(manager.setupToken()).toBe("0123456789abcdef0123456789abcdef");
     if (process.platform !== "win32") {
       expect(statSync(join(serverDir, ".env")).mode & 0o077).toBe(0);
     }
@@ -134,6 +138,7 @@ describe("install", () => {
     expect(result.ok).toBe(true);
     const env = readFileSync(join(serverDir, ".env"), "utf8");
     expect(getEnvValue(env, "POSTGRES_PASSWORD")).toBe("deadbeef");
+    expect(getEnvValue(env, "ORCA_SETUP_TOKEN")).toBe("0123456789abcdef0123456789abcdef");
     expect(getEnvValue(env, "ORCA_PUBLIC_URL")).toBe("orca.example.ch");
     expect(getEnvValue(env, "ORCA_TLS_MODE")).toBe("auto");
   });
@@ -228,7 +233,7 @@ describe("stop, status, logs", () => {
     const entry = (service: string, health: string): string => JSON.stringify({ Service: service, State: "running", Health: health });
     runner.setHandler(() => ({ stdout: [entry("server", "healthy"), entry("postgres", "healthy"), entry("caddy", "")].join("\n") }));
     const result = await manager.status();
-    expect(result).toMatchObject({ ok: true, status: { installed: true, phase: "running", url: "http://localhost:8080" } });
+    expect(result).toMatchObject({ ok: true, status: { installed: true, phase: "running", url: "http://localhost:8080", setupToken: "0123456789abcdef0123456789abcdef" } });
     expect(runner.commands()).toEqual([`${COMPOSE} ps --all --format json`]);
   });
 
@@ -241,7 +246,7 @@ describe("stop, status, logs", () => {
   it("liefert ohne Einrichtung den Zustand «nicht installiert» ohne docker aufzurufen", async () => {
     const fresh = new LocalServerManager({ runner, bundleDir, serverDir: join(dir, "leer"), appVersion: "1.2.3" });
     runner.calls.length = 0;
-    expect(await fresh.status()).toMatchObject({ ok: true, status: { installed: false, phase: "stopped", url: null } });
+    expect(await fresh.status()).toMatchObject({ ok: true, status: { installed: false, phase: "stopped", url: null, setupToken: null } });
     expect(runner.calls).toHaveLength(0);
   });
 

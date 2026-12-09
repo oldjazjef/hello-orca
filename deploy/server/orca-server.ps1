@@ -4,6 +4,7 @@
 #                             [-HttpsPort <n>] [-Version <x.y.z>] [-Start] [-Force]
 #   .\orca-server.ps1 load <pfad>           (Image-Datei orca-server-image-<version>.tar.gz laden: docker load)
 #   .\orca-server.ps1 check | engine-start | url
+#   .\orca-server.ps1 setup-code            (Setup-Code für die Ersteinrichtung im Browser anzeigen)
 #   .\orca-server.ps1 start | stop | status | logs [dienst]
 #   .\orca-server.ps1 update [<pfad>]       (neue Image-Datei laden, ORCA_VERSION daraus setzen, neu starten)
 #   .\orca-server.ps1 uninstall [-Purge] [-Yes]
@@ -11,7 +12,7 @@
 # Das Server-Image kommt als Datei aus dem Release (kein Registry-Login nötig). Ohne -ImageFile bzw. <pfad> sucht
 # das Skript orca-server-image-*.tar.gz neben sich und im aktuellen Ordner.
 param(
-  [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "load", "check", "engine-start", "url", "start", "stop", "status", "logs", "update", "uninstall")][string]$Command,
+  [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "load", "check", "engine-start", "url", "setup-code", "start", "stop", "status", "logs", "update", "uninstall")][string]$Command,
   # load/update: Pfad der Image-Datei; logs: Name eines Dienstes (server, postgres, caddy).
   [Parameter(Position = 1)][string]$Arg,
   # install: öffentlicher Hostname und TLS-Modus.
@@ -349,6 +350,15 @@ function New-RandomPassword {
   return (($bytes | ForEach-Object { $_.ToString("x2") }) -join "")
 }
 
+# Zeigt den Setup-Code für die Ersteinrichtung im Browser (nur wenn .env einen enthält).
+function Show-SetupCode {
+  $code = Get-EnvValue "ORCA_SETUP_TOKEN"
+  if (-not $code) { return }
+  Write-Host ""
+  Write-Host "Setup-Code für die Ersteinrichtung im Browser (wird im Setup-Formular verlangt; steht in .env als ORCA_SETUP_TOKEN):"
+  Write-Host "  $code"
+}
+
 function Get-PublicUrl {
   $scheme = if ((Get-EnvValue "ORCA_TLS_MODE") -eq "off") { "http" } else { "https" }
   $hostName = Get-EnvValue "ORCA_PUBLIC_URL"
@@ -490,6 +500,11 @@ switch ($Command) {
     Assert-Env
     Write-Host (Get-PublicUrl)
   }
+  "setup-code" {
+    Assert-Env
+    # Nur der Code, ohne Text: das Setup liest die Ausgabe.
+    Write-Host (Get-EnvValue "ORCA_SETUP_TOKEN")
+  }
   "load" {
     if (-not $Arg) { throw "Aufruf: .\orca-server.ps1 load <pfad zur Datei orca-server-image-<version>.tar.gz>" }
     Test-Docker
@@ -534,6 +549,8 @@ switch ($Command) {
       Set-EnvValue "ORCA_HTTP_PORT" "$HttpPort"
       Set-EnvValue "ORCA_HTTPS_PORT" "$HttpsPort"
       Set-EnvValue "POSTGRES_PASSWORD" $pw
+      # Setup-Code: schützt die Ersteinrichtung, bis der erste Admin angelegt ist (der Server verlangt ihn im Setup-Formular).
+      Set-EnvValue "ORCA_SETUP_TOKEN" (New-RandomPassword)
       Set-EnvValue "DATABASE_URL" ("postgres://{0}:{1}@postgres:5432/{2}" -f (Get-EnvValue "POSTGRES_USER"), $pw, (Get-EnvValue "POSTGRES_DB"))
       Write-Host ".env erstellt (Version $bundleVersion, Adresse $hostName, TLS $Tls)."
     }
@@ -545,6 +562,7 @@ switch ($Command) {
       Invoke-Compose up -d --wait
       Write-Host ""
       Write-Host "hello-orca läuft: $(Get-PublicUrl)  (Status für den Instanz-Admin: $(Get-PublicUrl)/admin)"
+      Show-SetupCode
     } else {
       if (-not $ImageFile) {
         Write-Host ""
@@ -553,6 +571,7 @@ switch ($Command) {
       }
       Write-Host ""
       Write-Host "Starten: .\orca-server.ps1 start"
+      Show-SetupCode
     }
   }
   "start" {
@@ -561,6 +580,7 @@ switch ($Command) {
     Invoke-Compose up -d --wait
     Write-Host ""
     Write-Host "hello-orca läuft: $(Get-PublicUrl)  (Status für den Instanz-Admin: $(Get-PublicUrl)/admin)"
+    Show-SetupCode
   }
   "stop" {
     Test-Docker; Assert-Env

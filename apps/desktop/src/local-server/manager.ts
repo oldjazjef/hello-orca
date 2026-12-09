@@ -38,6 +38,8 @@ export interface ServerStatus extends StackSummary {
   installed: boolean;
   /** Fehlt `installed`, gibt es keine Adresse. */
   url: string | null;
+  /** Setup-Code für die Ersteinrichtung im Browser (`ORCA_SETUP_TOKEN` aus `.env`), oder `null`. */
+  setupToken: string | null;
 }
 
 export type StatusResult = { ok: true; status: ServerStatus } | { ok: false; error: string };
@@ -206,8 +208,17 @@ export class LocalServerManager {
     return this.deps.randomPassword?.() ?? randomBytes(24).toString("hex");
   }
 
+  /** Der Setup-Code aus `.env`, falls eingerichtet und gesetzt. */
+  setupToken(): string | null {
+    if (!this.isInstalled()) {
+      return null;
+    }
+    const value = getEnvValue(readFileSync(this.envPath, "utf8"), "ORCA_SETUP_TOKEN");
+    return value === null || value === "" ? null : value;
+  }
+
   /**
-   * Richtet den Server ein: kopiert die Dateien und erzeugt `.env` (mit zufälligem Passwort). Eine
+   * Richtet den Server ein: kopiert die Dateien und erzeugt `.env` (mit zufälligem Passwort und Setup-Code). Eine
    * vorhandene `.env` bleibt erhalten (Passwort!); nur die Einstellungen werden aktualisiert.
    */
   install(config: LocalServerConfig): Promise<ActionResult> {
@@ -225,7 +236,7 @@ export class LocalServerManager {
         return { ok: true, message: "Einstellungen aktualisiert. Die vorhandene Datenbank-Konfiguration bleibt unverändert." };
       }
       const template = readFileSync(join(this.deps.serverDir, ".env.example"), "utf8");
-      writeFileSync(this.envPath, buildEnv(template, config, this.newPassword()), { encoding: "utf8", mode: 0o600 });
+      writeFileSync(this.envPath, buildEnv(template, config, this.newPassword(), this.newPassword()), { encoding: "utf8", mode: 0o600 });
       return { ok: true, message: `Eingerichtet (Version ${config.version}, Adresse ${buildPublicUrl(config)}).` };
     });
   }
@@ -406,7 +417,7 @@ export class LocalServerManager {
     if (!this.isInstalled()) {
       return {
         ok: true,
-        status: { ...summarizeStack([]), installed: false, url: null },
+        status: { ...summarizeStack([]), installed: false, url: null, setupToken: null },
       };
     }
     const ps = await this.compose(["ps", "--all", "--format", "json"], STATUS_TIMEOUT_MS);
@@ -418,7 +429,7 @@ export class LocalServerManager {
     if (!parsed.ok) {
       return { ok: false, error: parsed.error };
     }
-    return { ok: true, status: { ...summarizeStack(parsed.services), installed: true, url: this.publicUrl() } };
+    return { ok: true, status: { ...summarizeStack(parsed.services), installed: true, url: this.publicUrl(), setupToken: this.setupToken() } };
   }
 
   async logs(lines: number): Promise<LogsResult> {

@@ -6,6 +6,8 @@ Dieses Bundle startet einen hello-orca-Server (Server, PostgreSQL 17, Caddy) aus
 
 Die Installer richten alles ein: Docker prüfen, Dateien ablegen, `.env` erzeugen, die Image-Datei laden (`docker load`) und den Server starten. Es braucht weder ein GitHub-Konto noch ein Token: **Vorher die Datei `orca-server-image-<version>.tar.gz` aus dem Release herunterladen** (am besten neben den Installer legen) und im Installer darauf verweisen (siehe «Image-Datei»). PostgreSQL (`postgres:17`) und Caddy (`caddy:2`) sind öffentliche Docker-Hub-Images, die Docker beim ersten Start selbst lädt.
 
+**Setup-Code (alle Installationswege):** `install` erzeugt zufällig `ORCA_SETUP_TOKEN` in `.env` und zeigt den Code am Ende an (auch `orca-server setup-code`). Das Setup-Formular im Browser verlangt ihn, damit nicht der erste Besucher einer frisch erreichbaren Instanz zum Admin wird.
+
 ### Windows: `Orca-Server-Setup-<version>.exe`
 
 Das Setup ist noch nicht signiert: Windows SmartScreen warnt beim Start, **Weitere Informationen** → **Trotzdem ausführen**. Es braucht Administratorrechte (UAC-Abfrage).
@@ -13,7 +15,7 @@ Das Setup ist noch nicht signiert: Windows SmartScreen warnt beim Start, **Weite
 1. **Docker:** Das Setup prüft, ob eine Docker-kompatible Engine mit Compose v2 antwortet (Docker Desktop, Rancher Desktop im dockerd-Modus; die Docker-CLI wird im PATH und an den bekannten Orten gesucht, z. B. `%USERPROFILE%\.rd\bin`). Nur wenn gar keine Engine (auch kein Rancher Desktop oder Podman) gefunden wird, bietet es an, Docker Desktop mit `winget install -e --id Docker.DockerDesktop` zu installieren (oder die Download-Seite zu öffnen). Antwortet der Daemon nicht, startet das Setup die installierte Engine (Rancher Desktop hat Vorrang; Docker Desktop wird nie gestartet, wenn nur Rancher Desktop installiert ist) und wartet bis zu fünf Minuten. Klappt das nicht oder läuft Rancher Desktop im containerd-Modus, erscheint ein Dialog mit Grund, Fehlertext von `docker info` und Hinweisen; **Wiederholen** prüft erneut, **Abbrechen** beendet das Setup (bei `/S` ohne Dialog, mit Meldung im Protokoll).
 2. **Konfiguration:** Öffentliche Adresse (Standard `localhost`), TLS-Modus (`off`, `internal`, `auto`), HTTP- und HTTPS-Port (80 / 443).
 3. **Image-Datei und Start:** Dateiauswahl für `orca-server-image-<version>.tar.gz` (vorausgefüllt, wenn die Datei neben `Setup.exe` liegt) und die Wahl «Server nach der Installation starten». Ohne Datei lässt sich der Server nicht starten.
-4. Das Setup führt `orca-server.ps1 install -ImageFile <pfad> -Start` aus: Es lädt das Image (`docker load`), richtet ein und startet (die Ausgabe steht im Protokoll des Setups). Danach legt es die Startmenü-Einträge an.
+4. Das Setup führt `orca-server.ps1 install -ImageFile <pfad> -Start` aus: Es lädt das Image (`docker load`), richtet ein und startet (die Ausgabe steht im Protokoll des Setups). Danach legt es die Startmenü-Einträge an und zeigt den **Setup-Code** für die Ersteinrichtung im Browser an (Protokoll und Meldung; später erneut mit `orca-server.ps1 setup-code`).
 
 Wo was liegt:
 

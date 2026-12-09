@@ -85,12 +85,16 @@ grep -q "^Requires=docker.service$" "$tmp/sd/orca-server.service" || fail "Unit 
 [ "$(readlink "$tmp/bin/orca-server")" = "$tmp/opt/orca-server.sh" ] || fail "Symlink"
 "$tmp/bin/orca-server" status | grep -q "Version: $version" || fail "orca-server über den Symlink"
 pw_before="$(grep '^POSTGRES_PASSWORD=' "$tmp/opt/.env")"
+grep -Eq "^ORCA_SETUP_TOKEN=[0-9a-f]{32,}$" "$tmp/opt/.env" || fail "Setup-Code fehlt oder ist zu kurz"
+token_before="$(grep '^ORCA_SETUP_TOKEN=' "$tmp/opt/.env")"
+"$tmp/bin/orca-server" setup-code | grep -q "${token_before#ORCA_SETUP_TOKEN=}" || fail "setup-code zeigt den Code nicht"
 
 echo "--- Upgrade mit neuer Image-Datei (Version aus der Datei)"
 bash "$installer" --yes --image-file "$img2" < /dev/null
 grep -q "^ORCA_VERSION=1.9.9$" "$tmp/opt/.env" || fail "Upgrade: ORCA_VERSION"
 grep -q "^ORCA_PUBLIC_URL=orca.example.ch$" "$tmp/opt/.env" || fail "Upgrade: .env geändert"
 [ "$pw_before" = "$(grep '^POSTGRES_PASSWORD=' "$tmp/opt/.env")" ] || fail "Upgrade: Passwort geändert"
+[ "$token_before" = "$(grep '^ORCA_SETUP_TOKEN=' "$tmp/opt/.env")" ] || fail "Upgrade: Setup-Code geändert"
 
 echo "--- Skript: update <pfad>, load und start"
 "$tmp/bin/orca-server" update "$img" > /dev/null

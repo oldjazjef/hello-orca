@@ -265,4 +265,6 @@ fi
 echo
 info "Fertig. Verwaltung mit «orca-server» (start, stop, status, logs, update, uninstall)."
 if [ "$start" -eq 0 ]; then echo "Der Server ist noch nicht gestartet: sudo orca-server start"; fi
+# Setup-Code für die Ersteinrichtung im Browser (nur, wenn .env einen enthält).
+orca setup-code
 exit 0

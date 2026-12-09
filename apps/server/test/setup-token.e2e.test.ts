@@ -1,6 +1,7 @@
 import { SetupStatus } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { databaseUrl, startServer, type TestServer, validSetup } from "./helpers.js";
+import { setupWarning } from "../src/setup/setup.service.js";
 
 const setupToken = "geheimer-setup-code-1234";
 // Die Konfiguration wird pro Prozess (hier: pro Testdatei) einmal gelesen, daher vor dem Serverstart setzen.
@@ -55,5 +56,15 @@ describe.skipIf(databaseUrl === undefined)("Setup-Code (mit Postgres)", () => {
     expect(res.cookie).toBeDefined();
     const status = await server.request("GET", "/api/setup/status");
     expect(SetupStatus.parse(status.body)).toEqual({ setupRequired: false, setupTokenRequired: true });
+  });
+});
+
+describe("setupWarning", () => {
+  it("warnt nur im Produktionsbetrieb ohne Setup-Code, solange die Einrichtung offen ist", () => {
+    expect(setupWarning({ nodeEnv: "production", setupToken: undefined }, true)).toContain("ORCA_SETUP_TOKEN");
+    expect(setupWarning({ nodeEnv: "production", setupToken: undefined }, false)).toBeUndefined();
+    expect(setupWarning({ nodeEnv: "production", setupToken: "0123456789abcdef" }, true)).toBeUndefined();
+    expect(setupWarning({ nodeEnv: "development", setupToken: undefined }, true)).toBeUndefined();
+    expect(setupWarning({ nodeEnv: "test", setupToken: undefined }, true)).toBeUndefined();
   });
 });

@@ -52,6 +52,15 @@ describe("buildEnv", () => {
     expect(env).not.toContain("change-me");
   });
 
+  it("schreibt den Setup-Code in ORCA_SETUP_TOKEN (ersetzt die auskommentierte Zeile) und lehnt kurze oder ungültige Codes ab", () => {
+    const env = buildEnv(template, config, "abc123", "0123456789abcdef0123456789abcdef");
+    expect(getEnvValue(env, "ORCA_SETUP_TOKEN")).toBe("0123456789abcdef0123456789abcdef");
+    expect(env).not.toContain("# ORCA_SETUP_TOKEN=");
+    expect(getEnvValue(buildEnv(template, config, "abc123"), "ORCA_SETUP_TOKEN")).toBeNull();
+    expect(() => buildEnv(template, config, "abc123", "kurz")).toThrow();
+    expect(() => buildEnv(template, config, "abc123", "0123456789abcdef-0123456789")).toThrow();
+  });
+
   it("behält Kommentare der Vorlage", () => {
     expect(buildEnv(template, config, "abc123")).toContain("# Optional: E-Mail des Instanz-Admins");
   });

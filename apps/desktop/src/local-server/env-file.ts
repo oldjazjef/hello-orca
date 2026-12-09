@@ -66,13 +66,25 @@ export function applyConfig(content: string, config: LocalServerConfig): string 
   return result;
 }
 
-/** Erzeugt eine neue `.env` aus der Vorlage `.env.example`, mit Passwort und passender `DATABASE_URL`. */
-export function buildEnv(template: string, config: LocalServerConfig, password: string): string {
+/** Mindestlänge des Setup-Codes (wie `ORCA_SETUP_TOKEN` im Server). */
+const SETUP_TOKEN_MIN_LENGTH = 16;
+
+/**
+ * Erzeugt eine neue `.env` aus der Vorlage `.env.example`, mit Passwort und passender `DATABASE_URL`. Mit `setupToken`
+ * steht der Setup-Code in `ORCA_SETUP_TOKEN` (er schützt die Ersteinrichtung im Browser).
+ */
+export function buildEnv(template: string, config: LocalServerConfig, password: string, setupToken?: string): string {
   if (!/^[A-Za-z0-9]+$/.test(password)) {
     throw new Error("Das Datenbank-Passwort darf nur Buchstaben und Ziffern enthalten (sonst müsste es in der URL kodiert werden).");
   }
+  if (setupToken !== undefined && (!/^[A-Za-z0-9]+$/.test(setupToken) || setupToken.length < SETUP_TOKEN_MIN_LENGTH)) {
+    throw new Error(`Der Setup-Code muss aus mindestens ${String(SETUP_TOKEN_MIN_LENGTH)} Buchstaben und Ziffern bestehen.`);
+  }
   let result = applyConfig(template, config);
   result = setEnvValue(result, "POSTGRES_PASSWORD", password);
+  if (setupToken !== undefined) {
+    result = setEnvValue(result, "ORCA_SETUP_TOKEN", setupToken);
+  }
   const user = getEnvValue(result, "POSTGRES_USER") ?? "orca";
   const db = getEnvValue(result, "POSTGRES_DB") ?? "orca";
   return setEnvValue(result, "DATABASE_URL", `postgres://${user}:${password}@postgres:5432/${db}`);
