@@ -234,13 +234,14 @@ export type NetworkConfig = z.infer<typeof NetworkConfig>;
  * lesender Zugriff auf GitHub). Die Websuche läuft serverseitig bei Anthropic und braucht keinen eigenen Eintrag.
  */
 export const NETWORK_DEFAULT_ALLOW: readonly string[] = [
-  // Anthropic (Claude Code)
+  // Anthropic (Claude Code), laut https://code.claude.com/docs/en/network-config (Stand 2026-12)
   "api.anthropic.com",
   "claude.ai",
-  "console.anthropic.com",
+  "claude.com",
   "platform.claude.com",
-  "statsig.anthropic.com",
   "mcp-proxy.anthropic.com",
+  "downloads.claude.ai",
+  "code.claude.com",
   // OpenAI (Codex)
   "api.openai.com",
   "chatgpt.com",
