@@ -11,8 +11,10 @@ import type { Logger } from "./runner-manager.js";
 // - hello-orca-Login (in hello-orca angemeldet): Der Host schreibt die Zugangsdaten per Standardeingabe in den Container (nie in eine
 //   Argumentliste). Claude bekommt sein Token beim Start als CLAUDE_CODE_OAUTH_TOKEN (aus einer Datei im Container).
 //   Codex erneuert sein Token selbst; ein neuerer Stand im Container wird nach dem Job zurück auf den Host übernommen.
-// - Login auf dem Rechner: Der Container kopiert ihn aus dem read-only Mount `/orca/host-login`, sobald er dort neuer ist
+// - Login auf dem Rechner: Der Host kopiert nur die erlaubten Dateien in den Staging-Ordner (`LoginStaging`, `mounts.ts`),
+//   der read-only als `/orca/host-login` im Container liegt. Der Container übernimmt sie, sobald sie dort neuer sind
 //   als die letzte Übernahme. Erneuert der Runner selbst, bleibt sein Stand, bis der Rechner wieder erneuert.
+// - GitHub-Login: gehört nicht in den Container des Agents. Er liegt nur im Git-Sidecar (`git-sidecar.ts`).
 
 /** Ordner im Container (unter `$HOME`) für hello-orca-Logins und Zeitstempel der Übernahmen. */
 export const CONTAINER_LOGIN_DIR = ".orca-login";
@@ -20,15 +22,14 @@ export const CONTAINER_LOGIN_DIR = ".orca-login";
 export const CLAUDE_TOKEN_FILE = `${CONTAINER_LOGIN_DIR}/claude-token`;
 
 /**
- * Übernimmt Logins vom Rechner, die neuer sind als die letzte Übernahme. Argumente: je Anbieter `1` (übernehmen) oder
- * `0` (hello-orca-Login hat Vorrang). `touch -r` gibt dem Zeitstempel die Zeit der Quelle, `-nt` vergleicht damit.
+ * Übernimmt Logins vom Rechner, die neuer sind als die letzte Übernahme. Argumente: je Anbieter (Claude, Codex) `1`
+ * (übernehmen) oder `0` (hello-orca-Login hat Vorrang). `touch -r` gibt dem Zeitstempel die Zeit der Quelle, `-nt` vergleicht damit.
  */
 export const HOST_LOGIN_SYNC_SCRIPT = [
   'set -u; L=/orca/host-login; O="$HOME/.orca-login"; mkdir -p "$O"; chmod 700 "$O"',
   'take() { src="$1"; dst="$2"; stamp="$O/$3.stamp"; [ -f "$src" ] || return 0; if [ ! -f "$stamp" ] || [ "$src" -nt "$stamp" ]; then mkdir -p "$(dirname "$dst")"; cp "$src" "$dst.orca-tmp" && chmod 600 "$dst.orca-tmp" && mv -f "$dst.orca-tmp" "$dst" && touch -r "$src" "$stamp"; fi; }',
   'if [ "$1" = 1 ]; then take "$L/claude/.credentials.json" "$HOME/.claude/.credentials.json" claude; rm -f "$O/claude-token"; fi',
   'if [ "$2" = 1 ]; then take "$L/codex/auth.json" "$HOME/.codex/auth.json" codex; fi',
-  'if [ "$3" = 1 ]; then take "$L/gh/hosts.yml" "$HOME/.config/gh/hosts.yml" gh; fi',
 ].join("\n");
 
 /** Schreibt die Standardeingabe atomar nach `$HOME/<pfad>` (Modus 0600). */
@@ -60,26 +61,22 @@ export class RunnerLoginSync implements JobLogins {
     private readonly store: LoginStore,
     private readonly exec: ContainerExec,
     private readonly logger: Logger,
+    /** Gleicht vor jedem Job den Staging-Ordner der CLI-Logins mit dem Home des Hosts ab (`LoginStaging.refresh`). */
+    private readonly refreshStaging: () => readonly string[] = () => [],
   ) {}
 
   async prepare(container: string): Promise<void> {
     try {
+      for (const problem of this.refreshStaging()) {
+        this.logger.warn(`CLI-Login nicht übernommen (${problem}).`);
+      }
       const fromHost = (provider: LoginProvider): string => (this.store.source(provider) === "orca" ? "0" : "1");
-      await this.must(container, ["sh", "-c", HOST_LOGIN_SYNC_SCRIPT, "orca-login", fromHost("claude"), fromHost("codex"), fromHost("github")]);
+      await this.must(container, ["sh", "-c", HOST_LOGIN_SYNC_SCRIPT, "orca-login", fromHost("claude"), fromHost("codex")]);
       const claude = this.store.secret("claude");
       if (claude !== undefined) {
         await this.write(container, CLAUDE_TOKEN_FILE, claude.trim());
       }
       await this.syncCodex(container);
-      const github = this.store.secret("github");
-      if (github !== undefined) {
-        const current = await this.read(container, ".config/gh/hosts.yml");
-        if (current !== github) {
-          await this.write(container, ".config/gh/hosts.yml", github);
-          // gh als Git-Credential-Helper für github.com (Push per HTTPS), auch wenn beim Start kein gh-Login da war.
-          await this.must(container, ["gh", "auth", "setup-git", "--hostname", "github.com"]);
-        }
-      }
     } catch (error) {
       this.logger.warn(`Logins konnten nicht in den Runner übernommen werden: ${errorText(error)}`);
     }

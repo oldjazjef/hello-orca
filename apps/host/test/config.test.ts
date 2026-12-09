@@ -6,7 +6,7 @@ import { parseCapabilityOption } from "../src/capabilities.js";
 import { ConfigStore, defaultConfigDir, type InstanceConfig, normalizeServerUrl } from "../src/config.js";
 import { CliError } from "../src/errors.js";
 import { parseJoinLink } from "../src/link.js";
-import { loginMounts } from "../src/mounts.js";
+import { credentialMounts } from "../src/mounts.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -84,11 +84,11 @@ describe("Capabilities und Mounts", () => {
     expect(parseCapabilityOption("")).toBeUndefined();
   });
 
-  it("mountet nur vorhandene Logins, alle read-only", () => {
-    const present = new Set(["/home/ada/.claude", "/home/ada/.ssh"]);
-    const mounts = loginMounts("/home/ada", (path) => present.has(path), undefined);
+  it("mountet für den Git-Sidecar nur vorhandene Zugangsdaten, alle read-only, und nie .gitconfig oder CLI-Logins", () => {
+    const present = new Set(["/home/ada/.claude", "/home/ada/.ssh", "/home/ada/.gitconfig", "/home/ada/.codex", "/home/ada/.git-credentials"]);
+    const mounts = credentialMounts("/home/ada", (path: string) => present.has(path), undefined);
     expect(mounts).toEqual([
-      { hostPath: "/home/ada/.claude", containerPath: "/orca/host-login/claude", readOnly: true },
+      { hostPath: "/home/ada/.git-credentials", containerPath: "/orca/host-login/git-credentials", readOnly: true },
       { hostPath: "/home/ada/.ssh", containerPath: "/orca/host-login/ssh", readOnly: true },
     ]);
   });
@@ -96,7 +96,7 @@ describe("Capabilities und Mounts", () => {
   it("nimmt den gh-Login aus GH_CONFIG_DIR (Windows: %APPDATA%\\GitHub CLI)", () => {
     const appData = "/mnt/c/Users/ada/AppData/Roaming/GitHub CLI";
     const present = new Set([appData, "/mnt/c/Users/ada/.config/gh"]);
-    const mounts = loginMounts("/mnt/c/Users/ada", (path) => present.has(path), appData);
+    const mounts = credentialMounts("/mnt/c/Users/ada", (path: string) => present.has(path), appData);
     expect(mounts).toEqual([{ hostPath: appData, containerPath: "/orca/host-login/gh", readOnly: true }]);
   });
 });

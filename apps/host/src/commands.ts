@@ -19,7 +19,11 @@ import { parseJoinLink } from "./link.js";
 import { dockerLoginProcess, LoginFlowManager } from "./login-flow.js";
 import { LoginStore } from "./login-store.js";
 import { RunnerLoginSync } from "./login-sync.js";
-import { loginMounts } from "./mounts.js";
+import { credentialMounts, LoginStaging } from "./mounts.js";
+import { DockerGitSidecar } from "./git-sidecar.js";
+import { readHostIdentity } from "./git-identity.js";
+import { PasswdMounts } from "./passwd.js";
+import { runCommand as runProcess } from "./exec.js";
 import { imageBuildCommand, type Logger, RunnerManager } from "./runner-manager.js";
 import { readHostVersion } from "./version.js";
 
@@ -159,12 +163,36 @@ export async function runCommand(context: CommandContext, options: { readonly se
   const loginStore = new LoginStore(join(context.store.dir, "agent-logins"));
   const loginFlows = new LoginFlowManager({ store: loginStore, processes: dockerLoginProcess({ image: instance.runnerImage, user: runnerUser }), logger });
   const jobExec = new DockerExec();
+  // CLI-Logins (Claude, Codex) für den Agent: nur die erlaubten Dateien, kopiert in einen eigenen Ordner (siehe mounts.ts).
+  const loginStaging = new LoginStaging(join(context.store.dir, "host-login"));
+  // Git-, SSH- und GitHub-Zugangsdaten: nur im Git-Sidecar, nie im Container des Agents (siehe git-sidecar.ts).
+  const passwd = new PasswdMounts({ dir: join(context.store.dir, "passwd"), image: instance.runnerImage, user: runnerUser, run: runProcess });
+  const gitSidecar = new DockerGitSidecar({
+    image: instance.runnerImage,
+    user: runnerUser,
+    securityOpts: instance.runnerSecurityOpts,
+    credentials: () => credentialMounts(),
+    extraMounts: async () => {
+      const mount = await passwd.mount();
+      return mount === undefined ? [] : [mount];
+    },
+    // Der in hello-orca angemeldete GitHub-Login hat Vorrang vor dem Login auf dem Rechner (gh-Konfiguration).
+    ghHosts: () => (loginStore.source("github") === "orca" ? loginStore.secret("github") : undefined),
+  });
 
   const clientRef: { current: HostClient | undefined } = { current: undefined };
   const manager = new RunnerManager({
     docker: context.docker,
     image: instance.runnerImage,
-    mounts: (runnerId) => [...loginMounts(), ...agents.mountsFor(runnerId)],
+    mounts: (runnerId) => {
+      for (const problem of loginStaging.refresh()) {
+        logger.warn(`CLI-Login nicht übernommen (${problem}).`);
+      }
+      return [loginStaging.mount(), ...agents.mountsFor(runnerId)];
+    },
+    git: gitSidecar,
+    identity: () => readHostIdentity(runProcess),
+    passwd: () => passwd.mount(),
     user: runnerUser,
     securityOpts: instance.runnerSecurityOpts,
     logger,
@@ -182,8 +210,15 @@ export async function runCommand(context: CommandContext, options: { readonly se
     hostToken: instance.hostToken,
     version: readHostVersion(),
     manager,
-    jobs: new DockerJobExecutor({ exec: jobExec, config: DEFAULT_JOB_EXECUTOR_CONFIG, logger, agents, logins: new RunnerLoginSync(loginStore, jobExec, logger) }),
-    changeSets: new ChangeSetExecutor({ exec: new DockerExec(), logger }),
+    jobs: new DockerJobExecutor({
+      exec: jobExec,
+      git: gitSidecar,
+      config: DEFAULT_JOB_EXECUTOR_CONFIG,
+      logger,
+      agents,
+      logins: new RunnerLoginSync(loginStore, jobExec, logger, () => loginStaging.refresh()),
+    }),
+    changeSets: new ChangeSetExecutor({ git: gitSidecar, logger }),
     agents,
     logins: { store: loginStore, flows: loginFlows },
     collectCapabilities: () => collectCapabilities(instance.capabilities),

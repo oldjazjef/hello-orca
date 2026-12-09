@@ -41,7 +41,7 @@ import { RepositoriesSection } from "./repositories-section";
           <orca-project-teams [workspaceId]="workspaceId()" [projectId]="projectId()" />
         }
         @case ("repositories") {
-          <orca-repositories-section [workspaceId]="workspaceId()" [projectId]="projectId()" [initial]="repositories()" />
+          <orca-repositories-section [workspaceId]="workspaceId()" [projectId]="projectId()" [initial]="repositories()" [canManage]="canAdmin()" />
         }
         @case ("runner") {
           <orca-runner-section [workspaceId]="workspaceId()" [projectId]="projectId()" />

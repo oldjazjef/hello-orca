@@ -246,7 +246,7 @@ describe("Logins vor jedem Job", () => {
     const { exec, sync } = syncSetup();
     await sync.prepare("orca-runner-1");
     expect(exec.calls).toHaveLength(1);
-    expect(exec.calls[0]?.argv.slice(-3)).toEqual(["1", "1", "1"]);
+    expect(exec.calls[0]?.argv.slice(-2)).toEqual(["1", "1"]);
   });
 
   it("mit hello-orca-Login geht das Claude-Token per Standardeingabe in den Container, nie als Argument", async () => {
@@ -259,10 +259,38 @@ describe("Logins vor jedem Job", () => {
       return original(container, argv, options);
     };
     await sync.prepare("orca-runner-1");
-    expect(seen[0]?.argv.slice(-3)).toEqual(["0", "1", "1"]);
+    expect(seen[0]?.argv.slice(-2)).toEqual(["0", "1"]);
     const write = seen.find((call) => call.argv.includes(CLAUDE_TOKEN_FILE));
     expect(write?.stdin).toBe("sk-ant-oat01-geheim");
     expect(seen.some((call) => call.argv.join(" ").includes("geheim"))).toBe(false);
+  });
+
+  it("der GitHub-Login des hello-orca-Logins gelangt nie in den Container des Agents", async () => {
+    const { store, exec, sync } = syncSetup();
+    store.saveLogin("github", "github.com:\n    oauth_token: gho_geheim\n", {});
+    const stdins: (string | undefined)[] = [];
+    const original = exec.start.bind(exec);
+    exec.start = (container, argv, options) => {
+      stdins.push(options?.stdin);
+      return original(container, argv, options);
+    };
+    await sync.prepare("orca-runner-1");
+    expect(exec.calls.some((call) => call.argv.includes("gh") || call.argv.includes(".config/gh/hosts.yml"))).toBe(false);
+    expect(stdins.some((stdin) => stdin?.includes("gho_geheim") === true)).toBe(false);
+  });
+
+  it("gleicht vor jedem Job den Staging-Ordner der CLI-Logins ab und meldet Probleme", async () => {
+    const home = mkdtempSync(join(tmpdir(), "orca-home-"));
+    const store = new LoginStore(mkdtempSync(join(tmpdir(), "orca-logins-")), { claude: join(home, "x"), codex: join(home, "c"), github: join(home, "g") }, () => NOW);
+    const warnings: string[] = [];
+    let refreshed = 0;
+    const sync = new RunnerLoginSync(store, new FakeExec(() => ({})), { ...silent, warn: (message: string) => warnings.push(message) }, () => {
+      refreshed += 1;
+      return [".claude/settings.json: EACCES"];
+    });
+    await sync.prepare("orca-runner-1");
+    expect(refreshed).toBe(1);
+    expect(warnings.join("\n")).toContain("settings.json");
   });
 
   it("Codex: der neuere Stand gewinnt; ein im Runner erneuerter Login wird auf den Host übernommen", async () => {

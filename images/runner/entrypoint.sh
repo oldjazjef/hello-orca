@@ -1,21 +1,22 @@
 #!/bin/sh
-# Entrypoint des Runner-Containers. Bewusst minimales POSIX-sh: Er macht nur drei Dinge und ist deshalb kein Anlass
-# für eine eigene Build-Kette.
-#   1. Die read-only gemounteten Logins des Hosts (/orca/host-login, u. a. gh) in ein beschreibbares $HOME kopieren.
-#      Von Codex nur auth.json und config.toml, nicht den übrigen Zustand von ~/.codex.
-#   2. Alle Repositories aus $ORCA_REPOSITORIES (JSON-Liste aus {alias, url, defaultBranch}) nach /project/<alias> klonen.
+# Entrypoint des Runner-Containers (Container des Agents). Bewusst minimales POSIX-sh: Er macht nur drei Dinge und ist
+# deshalb kein Anlass für eine eigene Build-Kette.
+#   1. Die read-only gemounteten CLI-Logins des Hosts (/orca/host-login: nur Claude und Codex) in ein beschreibbares $HOME
+#      kopieren. Von Codex nur auth.json und config.toml, nicht den übrigen Zustand von ~/.codex.
+#   2. Alle Repositories aus $ORCA_REPOSITORIES (JSON-Liste aus {alias, defaultBranch}) aus dem Mirror /orca/mirror/<alias>.git
+#      (read-only, vom Git-Sidecar `orca-git` mit den Zugangsdaten des Hosts angelegt) nach /project/<alias> klonen.
 #   3. /tmp/orca-ready anlegen (der Host wertet das per Healthcheck als «running») und auf Jobs warten.
-# Jobs laufen per `docker exec` vom Host (Worktrees unter /work).
+# Dieser Container hat keine Git-, SSH- oder GitHub-Zugangsdaten und braucht keine: Alles, was ein Netzwerk-Login braucht
+# (Klonen, Fetch, Push, gh), läuft im Sidecar. Jobs laufen per `docker exec` vom Host (Worktrees unter /work).
 set -eu
 
 LOGIN_DIR=/orca/host-login
+MIRROR_DIR=/orca/mirror
 HOME="${HOME:-/home/runner}"
 export HOME
 
-# docker run --user <uid>:<gid> kann eine uid ohne passwd-Eintrag erzeugen; ssh bricht dann ab.
-if ! getent passwd "$(id -u)" >/dev/null 2>&1; then
-  echo "runner:x:$(id -u):$(id -g):runner:$HOME:/bin/sh" >>/etc/passwd
-fi
+# docker run --user <uid>:<gid> kann eine uid ohne passwd-Eintrag erzeugen. /etc/passwd ist nicht beschreibbar; der Host
+# mountet in diesem Fall eine ergänzte passwd-Datei read-only darüber. Der Agent braucht hier ohnehin kein ssh.
 mkdir -p "$HOME"
 
 # --- 1. Logins übernehmen (nur Kopien im Container; das Original bleibt unverändert und read-only) ---------------------
@@ -39,35 +40,8 @@ if [ -d "$LOGIN_DIR/codex" ]; then
     fi
   done
 fi
-[ -f "$LOGIN_DIR/gitconfig" ] && cp "$LOGIN_DIR/gitconfig" "$HOME/.gitconfig"
-if [ -f "$LOGIN_DIR/git-credentials" ]; then
-  cp "$LOGIN_DIR/git-credentials" "$HOME/.git-credentials"
-  chmod 600 "$HOME/.git-credentials"
-fi
-# GitHub CLI: Login für Pull Requests (gh pr create); das Original bleibt unverändert.
-if [ -d "$LOGIN_DIR/gh" ]; then
-  mkdir -p "$HOME/.config/gh"
-  cp -R "$LOGIN_DIR/gh/." "$HOME/.config/gh/"
-  chmod 700 "$HOME/.config/gh"
-  find "$HOME/.config/gh" -type f -exec chmod 600 {} +
-fi
-if [ -d "$LOGIN_DIR/ssh" ]; then
-  mkdir -p "$HOME/.ssh"
-  cp -R "$LOGIN_DIR/ssh/." "$HOME/.ssh/"
-  chmod 700 "$HOME/.ssh"
-  find "$HOME/.ssh" -type f -exec chmod 600 {} +
-fi
-# Unbekannte Host-Schlüssel beim ersten Kontakt übernehmen, da im Container kein interaktives Nachfragen möglich ist.
-GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-new -o BatchMode=yes}"
-export GIT_SSH_COMMAND
-# Ist gh angemeldet, dient es auch als Git-Credential-Helper für github.com (Klonen privater Repositories und Push per
-# HTTPS), z. B. unter Windows, wo ~/.git-credentials meist fehlt und der Credential Manager nicht mitkommt.
-if [ -f "$HOME/.config/gh/hosts.yml" ] && gh auth status >/dev/null 2>&1; then
-  gh auth setup-git >/dev/null 2>&1 || echo "orca-runner: Hinweis, gh auth setup-git ist fehlgeschlagen."
-fi
-git lfs install --skip-repo >/dev/null 2>&1 || echo "orca-runner: Hinweis, git-lfs ist nicht verfügbar (LFS-Dateien werden nicht geladen)."
 
-# --- 2. Repositories klonen --------------------------------------------------------------------------------------------
+# --- 2. Repositories aus dem Mirror klonen ----------------------------------------------------------------------------
 # JSON wird mit node (im Image vorhanden) geprüft und in Tab-getrennte Zeilen umgewandelt; sh sieht nur validierte Werte.
 node -e '
 const repos = JSON.parse(process.env.ORCA_REPOSITORIES || "[]");
@@ -75,19 +49,19 @@ if (!Array.isArray(repos)) { console.error("ORCA_REPOSITORIES muss eine Liste se
 for (const r of repos) {
   const ok = r !== null && typeof r === "object"
     && typeof r.alias === "string" && /^[a-z0-9][a-z0-9-]{0,62}$/.test(r.alias)
-    && typeof r.url === "string" && r.url !== "" && !r.url.startsWith("-") && !/\s/.test(r.url)
     && typeof r.defaultBranch === "string" && r.defaultBranch !== "" && !r.defaultBranch.startsWith("-");
   if (!ok) { console.error("Ungültiger Repository-Eintrag: " + JSON.stringify(r)); process.exit(2); }
-  console.log([r.alias, r.url, r.defaultBranch].join("\t"));
+  console.log([r.alias, r.defaultBranch].join("\t"));
 }' >/tmp/orca-repositories.tsv
 
 TAB="$(printf '\t')"
-while IFS="$TAB" read -r alias url branch; do
+while IFS="$TAB" read -r alias branch; do
   if [ -d "/project/$alias/.git" ]; then
     echo "orca-runner: /project/$alias existiert bereits, wird übersprungen."
   else
-    echo "orca-runner: klone $url ($branch) nach /project/$alias"
-    git clone --branch "$branch" -- "$url" "/project/$alias"
+    echo "orca-runner: klone «$alias» ($branch) aus dem Mirror nach /project/$alias"
+    # Kein Hardlink (anderes Volume, Mirror read-only); die Zugangsdaten des Hosts sind hier nicht nötig.
+    git clone --no-hardlinks --branch "$branch" -- "$MIRROR_DIR/$alias.git" "/project/$alias"
   fi
 done </tmp/orca-repositories.tsv
 

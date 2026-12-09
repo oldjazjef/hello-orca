@@ -98,11 +98,23 @@ describe.skipIf(databaseUrl === undefined)("Projekte und Repositories (mit Postg
       expect(RepositoryListResponse.parse((await server.request("GET", repos(), { cookie: owner })).body).repositories).toHaveLength(1);
     });
 
-    it("lässt Members Repositories verwalten", async () => {
+    it("lässt Members keine Repositories hinzufügen oder entfernen (der Host klont mit den Zugangsdaten seines Besitzers)", async () => {
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
-      const res = await server.request("POST", repos(), { body: { url: "ssh://git@host.example/team/repo.git", alias: "r1" }, cookie: mia.cookie });
+      const body = { url: "ssh://git@host.example/team/repo.git", alias: "r1" };
+      expect((await server.request("POST", repos(), { body, cookie: mia.cookie })).status).toBe(403);
+      expect(await server.sql`SELECT 1 FROM project_repositories`).toHaveLength(0);
+      // Lesen bleibt erlaubt; ein vom Owner angelegtes Repository kann ein Member nicht entfernen.
+      const added = Repository.parse((await server.request("POST", repos(), { body, cookie: owner })).body);
+      expect((await server.request("GET", repos(), { cookie: mia.cookie })).status).toBe(200);
+      expect((await server.request("DELETE", `${repos()}/${added.id}`, { body: {}, cookie: mia.cookie })).status).toBe(403);
+      expect(await server.sql`SELECT 1 FROM project_repositories`).toHaveLength(1);
+    });
+
+    it("lässt Admins Repositories verwalten", async () => {
+      const ada = await registerMember(server, owner, workspaceId, "admin", "ada@example.com");
+      const res = await server.request("POST", repos(), { body: { url: "ssh://git@host.example/team/repo.git", alias: "r1" }, cookie: ada.cookie });
       expect(res.status).toBe(201);
-      expect((await server.request("DELETE", `${repos()}/${Repository.parse(res.body).id}`, { body: {}, cookie: mia.cookie })).status).toBe(200);
+      expect((await server.request("DELETE", `${repos()}/${Repository.parse(res.body).id}`, { body: {}, cookie: ada.cookie })).status).toBe(200);
     });
 
     it("macht den Alias pro Projekt eindeutig (409), in einem anderen Projekt ist er frei", async () => {

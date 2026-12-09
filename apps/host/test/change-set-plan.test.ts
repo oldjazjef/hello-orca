@@ -1,13 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { classifyPr, summarizeChecks, GhPrUrl, GhPrView, GhMergedPrView, parseGhJson, prMergeArgv, prMergedViewArgv, prUrlOfBranchArgv, prViewArgv } from "../src/change-set-plan.js";
+import { classifyPr, ghRepoOfPullRequest, summarizeChecks, GhPrUrl, GhPrView, GhMergedPrView, parseGhJson, prMergeArgv, prMergedViewArgv, prUrlOfBranchArgv, prViewArgv } from "../src/change-set-plan.js";
 
 describe("Change-Set-Befehle für gh (FR-MERGE-03, FR-CHAT-06)", () => {
   it("baut Argumentlisten ohne Shell und mit dem Merge-Verfahren der Projekteinstellung", () => {
-    expect(prViewArgv(7)).toEqual(["gh", "pr", "view", "7", "--json", "state,mergeable,mergeStateStatus,statusCheckRollup"]);
-    expect(prMergedViewArgv(7)).toEqual(["gh", "pr", "view", "7", "--json", "state,mergeCommit"]);
-    expect(prMergeArgv(7, "rebase")).toEqual(["gh", "pr", "merge", "7", "--rebase", "--delete-branch=false"]);
-    expect(prMergeArgv(7, "merge")).toContain("--merge");
-    expect(prUrlOfBranchArgv("orca/job-3")).toEqual(["gh", "pr", "view", "orca/job-3", "--json", "url"]);
+    expect(prViewArgv("o/r", 7)).toEqual(["gh", "pr", "view", "7", "--repo", "o/r", "--json", "state,mergeable,mergeStateStatus,statusCheckRollup"]);
+    expect(prMergedViewArgv("o/r", 7)).toEqual(["gh", "pr", "view", "7", "--repo", "o/r", "--json", "state,mergeCommit"]);
+    expect(prMergeArgv("o/r", 7, "rebase")).toEqual(["gh", "pr", "merge", "7", "--repo", "o/r", "--rebase", "--delete-branch=false"]);
+    expect(prMergeArgv("o/r", 7, "merge")).toContain("--merge");
+    expect(prUrlOfBranchArgv("o/r", "orca/job-3")).toEqual(["gh", "pr", "view", "orca/job-3", "--repo", "o/r", "--json", "url"]);
+  });
+
+  it("leitet --repo aus der Adresse eines Pull Requests ab", () => {
+    expect(ghRepoOfPullRequest("https://github.com/o/r/pull/7")).toBe("o/r");
+    expect(ghRepoOfPullRequest("https://ghe.example.com/team/app.v2/pull/12")).toBe("ghe.example.com/team/app.v2");
+    expect(ghRepoOfPullRequest("https://github.com/o/r")).toBeUndefined();
+    expect(ghRepoOfPullRequest("https://github.com/o/r/pull/7/files")).toBeUndefined();
+    expect(ghRepoOfPullRequest("https://github.com/-o/r/pull/7")).toBeUndefined();
+    expect(ghRepoOfPullRequest("http://github.com/o/r/pull/7")).toBeUndefined();
   });
 
   it("stuft einen offenen, mergebaren PR als bereit ein", () => {

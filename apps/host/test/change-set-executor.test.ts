@@ -1,10 +1,9 @@
 import type { JobReportMessage, MergeChangeSetMessage, MergeResultMessage, PrStatusMessage, RefreshChangeSetMessage } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
 import { ChangeSetExecutor } from "../src/change-set-executor.js";
-import { type Script, FakeExec } from "./fakes-job.js";
+import { type Script, FakeGit } from "./fakes-job.js";
 import { RUNNER_A, silentLogger } from "./fakes.js";
 
-const CONTAINER = `orca-runner-${RUNNER_A}`;
 const JOB_ID = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
 const CHANGE_SET_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b02";
 const SHA = "c".repeat(40);
@@ -40,10 +39,10 @@ function scriptFor(fixture: Fixture): (argv: readonly string[]) => Script {
 }
 
 function setup(fixture: Fixture = {}) {
-  const exec = new FakeExec(scriptFor(fixture));
-  const executor = new ChangeSetExecutor({ exec, logger: silentLogger() });
+  const git = new FakeGit(scriptFor(fixture));
+  const executor = new ChangeSetExecutor({ git, logger: silentLogger() });
   const sent: JobReportMessage[] = [];
-  return { exec, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
+  return { git, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
 }
 
 const SPECS = [
@@ -64,24 +63,24 @@ function resultOf(sent: readonly JobReportMessage[]): MergeResultMessage {
 }
 
 /** Die `gh pr merge`-Aufrufe in der Reihenfolge, in der sie ausgeführt wurden (PR-Nummern). */
-function mergedPrs(exec: FakeExec): number[] {
-  return exec.calls.filter((call) => call.argv[0] === "gh" && call.argv[2] === "merge").map((call) => Number(call.argv[3]));
+function mergedPrs(git: FakeGit): number[] {
+  return git.calls.filter((call) => call.argv[0] === "gh" && call.argv[2] === "merge").map((call) => Number(call.argv[3]));
 }
 
 describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
   it("prüft alle PRs vor dem ersten Merge und mergt dann in Reihenfolge", async () => {
-    const { exec, executor, sent, send } = setup({ mergedView: { 7: JSON.stringify({ state: "MERGED", mergeCommit: { oid: SHA } }), 8: JSON.stringify({ state: "MERGED", mergeCommit: null }) } });
+    const { git, executor, sent, send } = setup({ mergedView: { 7: JSON.stringify({ state: "MERGED", mergeCommit: { oid: SHA } }), 8: JSON.stringify({ state: "MERGED", mergeCommit: null }) } });
     await executor.merge(mergeMessage(), send);
 
-    const firstMerge = exec.calls.findIndex((call) => call.argv[2] === "merge");
-    const views = exec.calls.filter((call) => call.argv[2] === "view" && call.argv.includes("state,mergeable,mergeStateStatus,statusCheckRollup"));
+    const firstMerge = git.calls.findIndex((call) => call.argv[2] === "merge");
+    const views = git.calls.filter((call) => call.argv[2] === "view" && call.argv.includes("state,mergeable,mergeStateStatus,statusCheckRollup"));
     expect(views.map((call) => Number(call.argv[3]))).toEqual([8, 7]);
-    expect(exec.calls.slice(0, firstMerge).every((call) => call.argv[2] !== "merge")).toBe(true);
-    expect(mergedPrs(exec)).toEqual([8, 7]);
-    const mergeCall = exec.calls.find((call) => call.argv[2] === "merge");
-    expect(mergeCall?.argv).toEqual(["gh", "pr", "merge", "8", "--squash", "--delete-branch=false"]);
-    expect(mergeCall?.cwd).toBe("/project/assets");
-    expect(exec.calls.every((call) => call.container === CONTAINER)).toBe(true);
+    expect(git.calls.slice(0, firstMerge).every((call) => call.argv[2] !== "merge")).toBe(true);
+    expect(mergedPrs(git)).toEqual([8, 7]);
+    const mergeCall = git.calls.find((call) => call.argv[2] === "merge");
+    expect(mergeCall?.argv).toEqual(["gh", "pr", "merge", "8", "--repo", "o/assets", "--squash", "--delete-branch=false"]);
+    // Kein Checkout, kein Volume des Runners und nie der Container des Agents: `gh` läuft allein im Sidecar.
+    expect(git.calls.every((call) => call.runnerId === undefined && call.argv[0] === "gh")).toBe(true);
 
     const result = resultOf(sent);
     expect(result.status).toBe("merged");
@@ -93,10 +92,10 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
   });
 
   it("stoppt bei einem Konflikt, bevor etwas gemergt wird", async () => {
-    const { exec, executor, sent, send } = setup({ views: { 7: ghView("OPEN", "CONFLICTING", "DIRTY") } });
+    const { git, executor, sent, send } = setup({ views: { 7: ghView("OPEN", "CONFLICTING", "DIRTY") } });
     await executor.merge(mergeMessage(), send);
 
-    expect(mergedPrs(exec)).toEqual([]);
+    expect(mergedPrs(git)).toEqual([]);
     const result = resultOf(sent);
     expect(result.status).toBe("conflict");
     expect(result.error).toContain("«hello»");
@@ -106,20 +105,20 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
   });
 
   it("mergt nichts, wenn GitHub einen PR blockiert (z. B. fehlende Pflichtprüfung)", async () => {
-    const { exec, executor, sent, send } = setup({ views: { 8: ghView("OPEN", "MERGEABLE", "BLOCKED") } });
+    const { git, executor, sent, send } = setup({ views: { 8: ghView("OPEN", "MERGEABLE", "BLOCKED") } });
     await executor.merge(mergeMessage(), send);
 
-    expect(mergedPrs(exec)).toEqual([]);
+    expect(mergedPrs(git)).toEqual([]);
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
     expect(result.error).toContain("«assets» ist durch GitHub blockiert (BLOCKED)");
   });
 
   it("meldet partially_merged, wenn ein Merge nach dem ersten fehlschlägt, und stoppt dort", async () => {
-    const { exec, executor, sent, send } = setup({ mergeExit: { 7: { exitCode: 1, stderr: "Required status check is expected." } } });
+    const { git, executor, sent, send } = setup({ mergeExit: { 7: { exitCode: 1, stderr: "Required status check is expected." } } });
     await executor.merge(mergeMessage(), send);
 
-    expect(mergedPrs(exec)).toEqual([8, 7]);
+    expect(mergedPrs(git)).toEqual([8, 7]);
     const result = resultOf(sent);
     expect(result.status).toBe("partially_merged");
     expect(result.error).toContain("Merge von «hello» fehlgeschlagen");
@@ -141,18 +140,18 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
   });
 
   it("wertet unerwartete gh-Antworten als Fehler, bevor gemergt wird", async () => {
-    const { exec, executor, sent, send } = setup({ views: { 8: "Ich bin keine JSON-Antwort" } });
+    const { git, executor, sent, send } = setup({ views: { 8: "Ich bin keine JSON-Antwort" } });
     await executor.merge(mergeMessage(), send);
-    expect(mergedPrs(exec)).toEqual([]);
+    expect(mergedPrs(git)).toEqual([]);
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
     expect(result.error).toContain("gh hat eine unerwartete Antwort geliefert.");
   });
 
   it("wertet eine Antwort mit fremdem Zustand (z. B. fehlendes Feld) als unerwartet", async () => {
-    const { exec, executor, sent, send } = setup({ views: { 7: JSON.stringify({ state: "OPEN" }), 8: ghView("OPEN", "MERGEABLE") } });
+    const { git, executor, sent, send } = setup({ views: { 7: JSON.stringify({ state: "OPEN" }), 8: ghView("OPEN", "MERGEABLE") } });
     await executor.merge(mergeMessage(), send);
-    expect(mergedPrs(exec)).toEqual([]);
+    expect(mergedPrs(git)).toEqual([]);
     expect(resultOf(sent).repositories.find((row) => row.alias === "hello")?.error).toBe("gh hat eine unerwartete Antwort geliefert.");
   });
 
@@ -173,13 +172,31 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
   });
 });
 
+describe("ChangeSetExecutor: Adresse des Repositories", () => {
+  it("lehnt eine Adresse ab, die kein Pull Request ist, ohne gh zu starten", async () => {
+    const { git, executor, sent, send } = setup();
+    await executor.merge(mergeMessage({ repositories: [{ alias: "x", prNumber: 1, url: "https://example.com/nur/repo", mergeOrder: 0 }] }), send);
+    expect(git.calls).toHaveLength(0);
+    expect(resultOf(sent).status).toBe("failed");
+  });
+
+  it("leitet --repo auch für GitHub Enterprise mit Host ab", async () => {
+    const { git, executor, send } = setup();
+    await executor.refresh(
+      { type: "refreshChangeSet", jobId: JOB_ID, changeSetId: CHANGE_SET_ID, runnerId: RUNNER_A, repositories: [{ alias: "x", prNumber: 4, url: "https://ghe.example.com/team/app/pull/4", mergeOrder: 0 }] },
+      send,
+    );
+    expect(git.calls[0]?.argv).toContain("ghe.example.com/team/app");
+  });
+});
+
 describe("ChangeSetExecutor: PR-Stand (FR-CHAT-06)", () => {
   it("meldet je Repository den Zustand und die Mergeability", async () => {
-    const { exec, executor, sent, send } = setup({ views: { 7: ghView("OPEN", "UNKNOWN"), 8: ghView("CLOSED", "UNKNOWN") } });
+    const { git, executor, sent, send } = setup({ views: { 7: ghView("OPEN", "UNKNOWN"), 8: ghView("CLOSED", "UNKNOWN") } });
     const message: RefreshChangeSetMessage = { type: "refreshChangeSet", jobId: JOB_ID, changeSetId: CHANGE_SET_ID, runnerId: RUNNER_A, repositories: SPECS };
     await executor.refresh(message, send);
 
-    expect(exec.calls.some((call) => call.argv[2] === "merge")).toBe(false);
+    expect(git.calls.some((call) => call.argv[2] === "merge")).toBe(false);
     const status = sent.find((item): item is PrStatusMessage => item.type === "prStatus");
     expect(status?.repositories).toEqual([
       { alias: "hello", prState: "open", mergeable: null, checks: "none" },

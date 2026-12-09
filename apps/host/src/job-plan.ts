@@ -466,7 +466,7 @@ export function removeTreeArgv(path: string): string[] {
   return ["rm", "-rf", "--", path];
 }
 
-/** Git ohne interaktive Nachfragen (Zugangsdaten kommen aus den gemounteten Logins). */
+/** Git im Container des Agents ohne interaktive Nachfragen. Dort gibt es keine Zugangsdaten; `origin` ist der Mirror unter /orca/mirror. */
 function gitArgv(repo: string, args: readonly string[]): string[] {
   return ["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", repo, ...args];
 }
@@ -475,11 +475,12 @@ export function pruneArgv(repo: string): string[] {
   return ["git", "-C", repo, "worktree", "prune"];
 }
 
+/** Holt `origin` des Klons im Agent-Container. `origin` ist der Mirror; ihn aktualisiert vorher der Git-Sidecar (`mirrorSyncArgv`). */
 export function fetchArgv(repo: string): string[] {
   return gitArgv(repo, ["fetch", "origin"]);
 }
 
-/** Holt einen einzelnen Branch von `origin` (aktualisiert `origin/<branch>`), z. B. vor dem Zusammenführen paralleler Jobs. */
+/** Holt einen einzelnen Branch vom Mirror (aktualisiert `origin/<branch>`), z. B. vor dem Zusammenführen paralleler Jobs. */
 export function fetchBranchArgv(repo: string, branch: string): string[] {
   return gitArgv(repo, ["fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`]);
 }
@@ -551,12 +552,22 @@ export function ownCommitCountArgv(worktree: string, start: string): string[] {
   return ["git", "-C", worktree, "rev-list", "--count", `${start}..HEAD`];
 }
 
+// --- Befehle des Git-Sidecars (`orca-git`, siehe images/runner/orca-git.sh) ---------------------------------------------------
+// Alles mit Zugangsdaten läuft dort, nie im Container des Agents. Die Listen sind die Argumente von `orca-git`.
+
+/** Mirror eines Repositories im Sidecar anlegen bzw. aktualisieren (clone/fetch von der echten URL, mit Zugangsdaten). */
+export function mirrorSyncArgv(alias: string, url: string, defaultBranch: string): string[] {
+  return ["mirror-sync", alias, url, defaultBranch];
+}
+
 /**
- * Veröffentlicht `HEAD` als `<branch>` auf `origin`. `HEAD` statt des lokalen Branch-Namens: Hat der Agent trotz Hinweis
- * auf einem eigenen Branch gearbeitet, landen seine Commits trotzdem im Branch des Jobs.
+ * Veröffentlicht `HEAD` des Worktrees von Job `jobNumber` als `<branch>` auf der URL des Repositories. Der Sidecar holt den
+ * Commit zuerst in seinen eigenen Mirror und pusht von dort gehärtet an die ausdrückliche URL; ein Git-Befehl mit Zugangsdaten
+ * läuft nie in einem Repository, das der Agent verändern kann. `HEAD` statt des lokalen Branch-Namens: Hat der Agent trotz
+ * Hinweis auf einem eigenen Branch gearbeitet, landen seine Commits trotzdem im Branch des Jobs.
  */
-export function pushArgv(worktree: string, branch: string): string[] {
-  return gitArgv(worktree, ["push", "origin", `HEAD:refs/heads/${branch}`]);
+export function pushArgv(jobNumber: number, alias: string, url: string, branch: string): string[] {
+  return ["push", String(jobNumber), alias, url, branch];
 }
 
 /** Abgewiesener Push, weil `origin/<branch>` inzwischen weiter ist (paralleler Job desselben Plans). */
@@ -564,21 +575,39 @@ export function isPushRejected(stderr: string): boolean {
   return /\[rejected\]|non-fast-forward|fetch first|failed to push some refs/i.test(stderr);
 }
 
-/** Prüft, ob `gh` installiert und angemeldet ist (Exit-Code 0). */
+/**
+ * `[HOST/]OWNER/REPO` für `gh --repo`, abgeleitet aus der Git-URL (`https://github.com/o/r(.git)`, `git@github.com:o/r(.git)`,
+ * `ssh://git@github.com/o/r(.git)`). Für github.com ohne Host. `undefined`, wenn die URL nicht genau `owner/repo` hat.
+ */
+export function ghRepoOf(remoteUrl: string): string | undefined {
+  const base = webBaseOf(remoteUrl);
+  if (base === undefined) {
+    return undefined;
+  }
+  const url = new URL(base);
+  const segments = url.pathname.split("/").filter((segment) => segment !== "");
+  if (segments.length !== 2 || !segments.every((segment) => /^[A-Za-z0-9._][A-Za-z0-9._-]*$/.test(segment))) {
+    return undefined;
+  }
+  const slug = segments.join("/");
+  return url.hostname === "github.com" ? slug : `${url.host}/${slug}`;
+}
+
+/** Prüft, ob `gh` im Sidecar angemeldet ist (Exit-Code 0). */
 export function ghAuthArgv(): string[] {
   return ["gh", "auth", "status"];
 }
 
-/** Offene PRs mit `<branch>` als Kopf (`gh pr list --head`); höchstens einer, als JSON. */
-export function openPrOfBranchArgv(branch: string): string[] {
-  return ["gh", "pr", "list", "--head", branch, "--state", "open", "--json", "url", "--limit", "1"];
+/** Offene PRs des Repositories `repo` (`OWNER/REPO`) mit `<branch>` als Kopf (`gh pr list --head`); höchstens einer, als JSON. */
+export function openPrOfBranchArgv(repo: string, branch: string): string[] {
+  return ["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "open", "--json", "url", "--limit", "1"];
 }
 
 /** Antwort von `openPrOfBranchArgv`. */
 export const GhOpenPrList = z.array(z.object({ url: z.string().regex(/^https:\/\/github\.com\/[^\s]+\/pull\/\d+$/).max(500) })).max(1);
 
-export function prCreateArgv(branch: string, base: string, title: string, body: string): string[] {
-  return ["gh", "pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body];
+export function prCreateArgv(repo: string, branch: string, base: string, title: string, body: string): string[] {
+  return ["gh", "pr", "create", "--repo", repo, "--head", branch, "--base", base, "--title", title, "--body", body];
 }
 
 /** Die URL eines Pull Requests auf GitHub, wie `gh pr create` sie ausgibt. */

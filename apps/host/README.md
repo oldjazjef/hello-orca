@@ -32,7 +32,7 @@ docker build -f docker/host.Dockerfile -t orca-host .
 ```
 
 - Läuft die Instanz per `docker compose` auf derselben Maschine, hängt das Skript den Container ins Compose-Netz `hello-orca_default`. Der Link muss dann auf `http://server:3000/hosts/join/<token>` zeigen (Host-Teil des Links ersetzen), weil `localhost` im Container der Container selbst ist.
-- Die Logins werden aus dem Windows-Home read-only gemountet, unter dem Pfad, den der Docker-Daemon dafür kennt (`/run/desktop/mnt/host/c/Users/<name>`); `orca-host` bekommt diesen Pfad als `HOME`. Die GitHub-CLI speichert unter Windows in `%APPDATA%\GitHub CLI`; das Skript mountet den Ordner unter seinem Daemon-Pfad und setzt `GH_CONFIG_DIR` für `orca-host`, der ihn von dort in die Runner mountet (dort `~/.config/gh`). Ihr Token muss in der Datei stehen, nicht im Windows-Anmeldeinformationsspeicher: `gh auth login --insecure-storage`. Ist `gh` angemeldet, richtet der Runner es auch als Git-Credential-Helper für github.com ein.
+- Die Logins werden aus dem Windows-Home read-only gemountet, unter dem Pfad, den der Docker-Daemon dafür kennt (`/run/desktop/mnt/host/c/Users/<name>`); `orca-host` bekommt diesen Pfad als `HOME`. Die GitHub-CLI speichert unter Windows in `%APPDATA%\GitHub CLI`; das Skript mountet den Ordner unter seinem Daemon-Pfad und setzt `GH_CONFIG_DIR` für `orca-host`, der ihn von dort in den **Git-Sidecar** mountet (nie in den Runner des Agents; dort `~/.config/gh`). Ihr Token muss in der Datei stehen, nicht im Windows-Anmeldeinformationsspeicher: `gh auth login --insecure-storage`. Ist `gh` angemeldet, dient es im Sidecar auch als Git-Credential-Helper für github.com. Runner und Sidecar nutzen benannte Docker-Volumes (kein zusätzlicher Bind-Mount), das funktioniert auch mit Rancher Desktop.
 - Das Claude-Login liegt in `%USERPROFILE%\.claude\.credentials.json`. Ist es abgelaufen, im Web-UI unter **Hosts › Anmeldungen der Agents** «Anmelden» wählen (siehe unten). Ein neuer Login im Terminal (`claude`, `/login`) wird ebenfalls übernommen, vor dem nächsten Job, ohne Neustart des Runners.
 - Der Daemon läuft als uid 1000 mit der Gruppe `root` (Zugriff auf `/var/run/docker.sock` der VM); die Runner erben uid 1000.
 
@@ -105,7 +105,9 @@ Die Mounts sind je Runner, nicht je Job, weil sich Mounts an einem laufenden Con
 
 **Einstellungen** (`src/job-config.ts`, fest im Code): Batch-Intervall 500 ms, höchstens 16 KB je `jobOutput`, Wartezeit vor SIGKILL 10 s, Puffer 2000 Nachrichten, 200 abgeschlossene Jobs im Gedächtnis.
 
-**Praxistest:** Der Ablauf wurde gegen einen echten Container (`node:22-bookworm` mit Git, lokales Bare-Repository als `origin`, eine Fake-CLI an Stelle von `claude`) geprüft: Erfolg mit Commit und Push, keine Änderungen, Zeitlimit, Nutzungslimit und Abbruch. Die echte Claude-CLI und `gh` waren dabei nicht verfügbar.
+**Praxistest Git-Trennung (Docker 29, Testimage aus Entrypoint, `orca-git` und `gh` auf `node:22-bookworm`; die echten CLIs und der apt-Schritt des Dockerfiles waren in der Sandbox nicht erreichbar):** Mit den Klassen des Hosts (`RunnerManager`, `DockerGitSidecar`, `DockerJobExecutor`) gegen einen https-Git-Server mit Basic-Auth (`git http-backend`) und einen sshd (Schlüssel aus einem gemounteten `~/.ssh`) geprüft: Mirror-Clone im Sidecar, Klon im Agent vom Mirror, zwei parallele Jobs auf demselben Branch (Push-Rejected, Fetch, Merge, zweiter Push), Push per https und ssh, Commit-Identität des Hosts, ein simulierter böswilliger Agent (setzt `credential.helper`, `core.sshCommand`, `pushurl`, `insteadOf`, `core.hooksPath` und Hooks in seinem Repository: keine Anfrage ausserhalb des Repositories, keine mit Zugangsdaten auf fremde Pfade), im Agent keine Zugangsdaten (`~/.ssh`, `~/.git-credentials`, gh-Konfiguration, Umgebung, Dateisystemsuche), `/orca/host-login` nur mit den erlaubten Claude-/Codex-Dateien, `/etc/passwd` nicht beschreibbar, `su` ohne setuid, `NoNewPrivs: 1`, Aufräumen der Volumes bei `stopRunner`; mit uid 1000 und mit fremder uid (4242).
+
+**Praxistest (Jobs):** Der Ablauf wurde gegen einen echten Container (`node:22-bookworm` mit Git, lokales Bare-Repository als `origin`, eine Fake-CLI an Stelle von `claude`) geprüft: Erfolg mit Commit und Push, keine Änderungen, Zeitlimit, Nutzungslimit und Abbruch. Die echte Claude-CLI und `gh` waren dabei nicht verfügbar.
 
 ## Koordinator und Abhängigkeiten (Schritt 7c)
 
@@ -115,31 +117,55 @@ Die Mounts sind je Runner, nicht je Job, weil sich Mounts an einem laufenden Con
 
 ## Change Sets und Merge (Schritt 7b)
 
-- **Merge (`mergeChangeSet`):** `ChangeSetExecutor` (`src/change-set-executor.ts`) führt die Befehle im Runner-Container aus, im Ordner `/project/<alias>` als Argumentliste ohne Shell (`docker exec`). Zuerst prüft er **alle** PRs mit `gh pr view <n> --json state,mergeable,mergeStateStatus`. Ist einer in Konflikt (`CONFLICTING` oder `DIRTY`), endet der Lauf mit `conflict`; ist einer blockiert (z. B. `BLOCKED`, `DRAFT`, `UNKNOWN`) oder nicht offen, endet er mit `failed`. In beiden Fällen wird nichts gemergt. Nur wenn alle mergebar sind, mergt er in der Reihenfolge `mergeOrder` mit `gh pr merge <n> --<methode> --delete-branch=false`.
+- **Merge (`mergeChangeSet`):** `ChangeSetExecutor` (`src/change-set-executor.ts`) führt die `gh`-Befehle im **Git-Sidecar** aus (kurzlebiger Container mit den Zugangsdaten des Host-Besitzers, ohne Checkout und nie im Container des Agents), als Argumentliste ohne Shell mit `--repo [HOST/]OWNER/REPO`, abgeleitet aus der Adresse des Pull Requests (`ghRepoOfPullRequest`). Zuerst prüft er **alle** PRs mit `gh pr view <n> --json state,mergeable,mergeStateStatus`. Ist einer in Konflikt (`CONFLICTING` oder `DIRTY`), endet der Lauf mit `conflict`; ist einer blockiert (z. B. `BLOCKED`, `DRAFT`, `UNKNOWN`) oder nicht offen, endet er mit `failed`. In beiden Fällen wird nichts gemergt. Nur wenn alle mergebar sind, mergt er in der Reihenfolge `mergeOrder` mit `gh pr merge <n> --<methode> --delete-branch=false`.
 - **Teilerfolg:** Schlägt ein Merge nach dem ersten fehl, endet der Lauf mit `partially_merged` (sonst `failed`, wenn noch nichts gemergt war). GitHub kann Merges über mehrere Repositories nicht atomar ausführen; das ist die bekannte Grenze. Der Bericht nennt je Repository den Zustand und den Merge-Commit (aus `gh pr view <n> --json state,mergeCommit`, fehlt er, bleibt er weg).
 - **PR-Stand (`refreshChangeSet`):** Dieselbe Einstufung ohne Merge; der Bericht geht als `prStatus` an den Server. Ein Fehler oder eine unerwartete Antwort betrifft nur das Repository (Zustand `unknown` mit Grund).
 - **Gh-Antworten:** Jede Antwort von `gh` wird mit Zod geprüft (`GhPrView`, `GhMergedPrView`, `GhPrUrl`), auch die Ausgabe `--json`. Eine nicht passende Antwort ist ein Fehler, kein Stillstand.
 - **Konfliktjob:** Bei `assignJob` mit `existingBranch` muss `origin/<branch>` existieren; der Job setzt ihn fort und aktualisiert den bestehenden PR (wie jeder Job, dessen Branch es schon gibt: Plan, Folgeauftrag, erneuter Versuch).
-- **Ablage:** `DockerJobExecutor` und `ChangeSetExecutor` teilen sich den Container-Namen des Runners (`containerOf`). Ohne Change-Set-Ausführung im Client meldet der Host `failed` mit «Dieser Host kann Change Sets nicht mergen.».
+- **Ablage:** `DockerJobExecutor` und `ChangeSetExecutor` teilen sich den `DockerGitSidecar` (`src/git-sidecar.ts`); `DockerJobExecutor` und `RunnerManager` nutzen ihn auch für Mirror und Push. Ohne Change-Set-Ausführung im Client meldet der Host `failed` mit «Dieser Host kann Change Sets nicht mergen.».
 - **Tests:** `test/change-set-executor.test.ts` (Vorab-Prüfung, Reihenfolge, Konflikt, Blockade, Teilerfolg, unerwartete Ausgabe), `test/change-set-plan.test.ts` (Einstufung, Argumentlisten, Zod-Parsing), `test/docker-job-executor.test.ts` (Konfliktjob auf bestehendem Branch).
 
 ## Was der Runner bekommt
 
-Pro `startRunner` startet der Host `docker run --init --name orca-runner-<runnerId>` mit den Labels `orca.managed`, `orca.runner-id` und `orca.project-id`, den Umgebungsvariablen `ORCA_RUNNER_ID`, `ORCA_PROJECT_ID` und `ORCA_REPOSITORIES` (JSON-Liste aus Alias, URL und Default-Branch), einem Healthcheck (`/tmp/orca-ready`, vom Entrypoint nach dem Klonen angelegt; erst dann meldet der Host `running`) und `--user <uid>:<gid>` des Host-Benutzers (nicht unter Windows). Der Entrypoint klont jedes Repository nach `/project/<alias>`.
+Der Host trennt zwei Container: den **Runner** (hier laufen die Agents mit voller Shell und offenem Netz) und den kurzlebigen **Git-Sidecar** (nur dort liegen die Git-, SSH- und GitHub-Zugangsdaten des Host-Besitzers). Der Agent kann sie nicht lesen, weder per Dateisystem noch über `/proc` (eigener PID-Namensraum, nichts geteilt ausser drei Docker-Volumes).
+
+Pro `startRunner` legt der Host zuerst die Volumes `orca-mirror-<runnerId>`, `orca-project-<runnerId>` und `orca-work-<runnerId>` an und lässt den Sidecar (`docker run --rm --entrypoint /usr/local/bin/orca-git …`) je Repository einen **Mirror** `/orca/mirror/<alias>.git` von der echten URL anlegen (mit den Zugangsdaten). Dann startet er `docker run --init --name orca-runner-<runnerId>` mit den Labels `orca.managed`, `orca.runner-id`, `orca.project-id` und `orca.layout=2`, den Umgebungsvariablen `ORCA_RUNNER_ID`, `ORCA_PROJECT_ID`, `ORCA_REPOSITORIES` (JSON-Liste aus Alias und Default-Branch, **ohne URL**), `GIT_AUTHOR_NAME`/`GIT_AUTHOR_EMAIL`/`GIT_COMMITTER_NAME`/`GIT_COMMITTER_EMAIL` (aus `git config --global user.name/user.email` des Hosts, sonst «hello-orca»), einem Healthcheck (`/tmp/orca-ready`, vom Entrypoint nach dem Klonen angelegt; erst dann meldet der Host `running`), `--security-opt no-new-privileges` (zusätzlich zu `runnerSecurityOpts`) und `--user <uid>:<gid>` des Host-Benutzers (nicht unter Windows). Der Entrypoint klont jedes Repository vom Mirror (lokaler Pfad, ohne Zugangsdaten) nach `/project/<alias>`; `origin` ist der Mirror.
+
+| Volume | Runner (Agent) | Git-Sidecar |
+|---|---|---|
+| `orca-mirror-<runnerId>` → `/orca/mirror` | read-only | schreibend (nur er schreibt den Mirror und dessen Konfiguration) |
+| `orca-project-<runnerId>` → `/project` (Klone) | schreibend | read-only (Worktrees verweisen per `.git`-Datei auf `/project/<alias>/.git`) |
+| `orca-work-<runnerId>` → `/work` (Worktrees der Jobs) | schreibend | read-only |
+
+Der Ablauf eines Jobs:
+
+1. **Fetch:** Der Sidecar aktualisiert den Mirror (`orca-git mirror-sync`), der Agent-Container holt daraus (`git fetch origin`) und legt den Worktree an.
+2. **Push:** Der Agent committet im Worktree (Identität aus der Umgebung). Danach holt der Sidecar `HEAD` des Worktrees in seinen **eigenen** Mirror und pusht von dort gehärtet an die ausdrückliche Repository-URL (`orca-git push`). Repo-lokale Konfiguration des Agents (`credential.<url>.helper`, `core.sshCommand`, `core.hooksPath`, `url.*.insteadOf`, `remote.*.pushurl`, Hooks) kann den Push nicht umleiten oder Zugangsdaten abgreifen, weil mit Zugangsdaten nie ein Git-Befehl in einem Repository des Agents läuft. Weist das Remote ab (paralleler Job auf demselben Branch), aktualisiert der Host den Mirror, der Agent holt den Stand, führt ihn zusammen, und der Push wird wiederholt (bis zu dreimal).
+3. **Pull Requests:** `gh auth status`, `pr list`, `pr create` laufen im Sidecar mit `--repo <owner>/<name>` und `--head <branch>`.
 
 Zusätzlich wird der Ordner `run/<runnerId>` des Konfigurationsordners als `/orca/jobs` (beschreibbar) eingebunden; er enthält die Job-Sockets (siehe Abschnitt Jobs).
 
-Read-only gemountet werden, falls vorhanden (nach `/orca/host-login/…`, der Entrypoint kopiert sie in ein beschreibbares Home im Container):
+**CLI-Logins im Runner:** Read-only nach `/orca/host-login/…` gemountet wird ein Staging-Ordner (`host-login/` im Konfigurationsordner, `src/mounts.ts`), in den der Host vor jedem Runner-Start und jedem Job nur diese Einträge kopiert (Änderungszeiten bleiben erhalten, damit der Abgleich im Container neuere Dateien erkennt). Der Entrypoint kopiert sie in ein beschreibbares Home im Container:
 
 | Auf dem Host | Zweck |
 |---|---|
-| `~/.claude/` | Claude-Login (FR-RUN-03); kopiert werden nur `.credentials.json`, `settings*.json`, `CLAUDE.md`, `commands/`, `agents/`, nicht der Verlauf |
+| `~/.claude/.credentials.json`, `settings.json`, `settings.local.json`, `CLAUDE.md`, `commands/`, `agents/` | Claude-Login und -Einstellungen (FR-RUN-03); **nicht** der Rest von `~/.claude` (`projects/` mit Sitzungsverläufen, `history`, …) |
 | `~/.claude.json` | Kontoeinstellungen der CLI |
-| `~/.codex/` | Codex-Login (FR-HOST-08). Kopiert werden nur `auth.json` und `config.toml`, nicht der übrige Zustand (Sitzungen, Logs) |
-| `~/.gitconfig` | Git-Konfiguration (Name, E-Mail) |
-| `~/.ssh/` | SSH-Schlüssel zum Klonen privater Repositories (`known_hosts` wird mitgenommen, unbekannte Hosts werden beim ersten Kontakt übernommen) |
+| `~/.codex/auth.json`, `config.toml` | Codex-Login (FR-HOST-08); nicht Sitzungen oder Logs |
+
+**Zugangsdaten nur im Sidecar** (read-only, jeweils nur wenn vorhanden; der Sidecar kopiert sie in ein flüchtiges Home):
+
+| Auf dem Host | Zweck |
+|---|---|
+| `~/.ssh/` | SSH-Schlüssel zum Klonen und Push (`known_hosts` wird mitgenommen, unbekannte Hosts werden beim ersten Kontakt übernommen) |
 | `~/.git-credentials` | HTTPS-Zugangsdaten des `store`-Helpers |
-| `~/.config/gh/` | Login der GitHub-CLI für Pull Requests (FR-MERGE-01); der Entrypoint kopiert sie nach `~/.config/gh` im Container |
+| `~/.config/gh/` bzw. `GH_CONFIG_DIR` | Login der GitHub-CLI für Pull Requests (FR-MERGE-01) und als Credential-Helper für github.com; ein in hello-orca angemeldeter GitHub-Login (Hosts › Anmeldungen) hat Vorrang und kommt per Standardeingabe |
+
+`~/.gitconfig` wird nicht mehr gemountet: nur `user.name` und `user.email` werden gelesen (siehe oben). Für fremde uids (alles ausser 1000) mountet der Host eine ergänzte `/etc/passwd` read-only über `/etc/passwd` (`src/passwd.ts`), weil `ssh` im Sidecar einen passwd-Eintrag verlangt und `/etc/passwd` im Image nicht mehr beschreibbar ist.
+
+**Aufräumen und Übernahme:** `stopRunner` entfernt den Container und alle drei Volumes (ebenso ein von Docker beendeter Runner, dessen Container verschwunden ist). Beim Start übernimmt `orca-host` nur Container mit dem Label `orca.layout=2`; Container aus einer älteren Version (Zugangsdaten im Container des Agents, keine Volumes) werden **nicht** übernommen, sondern entfernt, damit diese Zugangsdaten nicht weiterleben. Laufende Jobs darauf gehen verloren; der Server startet den Runner bei Bedarf neu.
+
+**Bekannte Grenzen der Trennung:** Submodule privater Repositories können im Agent nicht geklont werden, Git-LFS-Objekte werden nicht geladen (Zeiger-Dateien statt Inhalt), `git fetch` im Agent kennt nur den Stand des Mirrors (aktualisiert der Host vor jedem Job und vor jedem Push-Retry). Ein Agent kann den Mirror nicht manipulieren (read-only).
 
 ## Sicherheit und Grenzen
 
@@ -154,8 +180,9 @@ Unter **Hosts › Anmeldungen der Agents** sieht jedes Mitglied den Status je Ho
 Die Zugangsdaten liegen in `agent-logins/` im Konfigurationsordner (Ordner 0700, Dateien 0600), gehen per Standardeingabe in den Container (nie als Argument) und nie an den Server. Über den Server laufen nur Status, Link, Gerätecode und der Bestätigungscode von Claude (nur durchgereicht, nicht gespeichert). Ohne hello-orca-Login gilt der Login der CLI auf dem Rechner; er wird vor jedem Job frisch aus dem Mount übernommen, sobald er neuer ist. Weist ein Anbieter die CLI ab, meldet der Host den Login als abgelaufen und der Job wartet auf die neue Anmeldung. «Erneut prüfen» vergisst die Abweisung, z. B. nach einer Anmeldung im Terminal.
 
 - **Logins verlassen den Host nie (FR-HOST-08).** Die Dateien werden nur lokal in den Container gemountet; zum Server gehen ausschliesslich Capabilities, Ressourcen, Versionen und Runner-Zustände. Die Datei `config.json` enthält das Host-Token (Modus `0600`); wer sie liest, kann sich als dieser Host verbinden. Im Web lässt sich das Token jederzeit durch Entfernen des Hosts widerrufen.
-- Im Container liegt eine **Kopie** der Zugangsdaten (im beschreibbaren Container-Dateisystem, mit dem Entfernen des Containers weg). Die Mounts selbst sind read-only. Ein Agent im Container kann diese Zugangsdaten also lesen und nutzen; das ist der Preis dafür, dass er in Ihrem Namen arbeitet. Runner anderer Benutzer (Policy `alle im Projekt`, später) laufen mit **Ihren** Zugangsdaten: vorher die Nutzungsbedingungen von Anthropic und OpenAI prüfen.
+- Im Container des Agents liegt eine **Kopie** des Claude- und Codex-Logins (im beschreibbaren Container-Dateisystem, mit dem Entfernen des Containers weg). Die Mounts selbst sind read-only. **Restrisiko:** Ein Agent im Container kann diese beiden CLI-Logins lesen und nutzen (die CLIs brauchen sie zum Arbeiten), und sein Netz ist nicht eingeschränkt; Mitglieder oder eine Prompt-Injection (Webseite, Issue, Repository) können sie also nach aussen schicken. Git-, SSH- und GitHub-Zugangsdaten sind dagegen **nicht** im Container des Agents (siehe «Was der Runner bekommt»). Runner anderer Benutzer (Policy `alle im Projekt`, später) laufen mit **Ihren** Zugangsdaten: vorher die Nutzungsbedingungen von Anthropic und OpenAI prüfen.
 - Aktualisierte OAuth-Tokens der CLI schreibt der Container nicht auf den Host zurück. Läuft das Token ab, hilft ein erneutes `claude /login` auf dem Host und ein neuer Runner.
+- **Repositories hinzufügen:** Nur Owner und Admins (`POST/DELETE …/repositories`), weil der Host jede eingetragene URL mit den Zugangsdaten des Host-Besitzers klont. Die URLs werden vor dem Start mit derselben Regel wie im Server geprüft.
 - **Nicht unterstützt:** Logins im Betriebssystem-Schlüsselbund (macOS-Keychain, `gh auth` mit Schlüsselbund-Speicher), ssh-agent-Weiterleitung, Credential-Helper wie `osxkeychain` (nur Dateien werden gemountet), SSH-Schlüssel mit Passphrase (kein interaktives Entsperren). Für `gh` muss das Token in `~/.config/gh/hosts.yml` stehen (`gh auth login --insecure-storage`). Für private HTTPS-Repositories `~/.git-credentials` oder einen SSH-Schlüssel ohne Passphrase verwenden.
 - Der Docker-Zugriff des Daemons entspricht dem Benutzer, der ihn startet; wer Docker bedienen darf, hat auf der Maschine weitreichende Rechte. Die Repository-URLs vom Server werden vor dem Start mit derselben Regel wie im Server geprüft (nur `https`, `ssh`, `git@host:pfad`).
 - Docker wird über das `docker`-CLI angesteuert (`child_process.execFile`, keine Shell). Das hält die Typsicherheit (Ausgaben werden mit Zod geparst, keine Abhängigkeit mit lückenhaften Typen) und respektiert `DOCKER_HOST` und Kontexte.
@@ -178,9 +205,12 @@ src/
 ├── cli.ts             Argumente mit node:util parseArgs
 ├── commands.ts        join, run, status
 ├── client.ts          WebSocket-Client: hello, Heartbeat, Reconnect mit Backoff
-├── runner-manager.ts  Runner-Container starten, überwachen, stoppen, Limit
+├── runner-manager.ts  Runner-Container starten, überwachen, stoppen, Limit; Mirror anlegen, Volumes aufräumen
+├── git-sidecar.ts     Git-Sidecar (`docker run --rm`, `orca-git`): Mirror, Push, gh
+├── mounts.ts          CLI-Login-Staging (Agent) und Zugangsdaten-Mounts (nur Sidecar)
+├── git-identity.ts    Commit-Identität aus der Git-Konfiguration des Hosts
+├── passwd.ts          ergänzte /etc/passwd für fremde uids
 ├── docker.ts          DockerAdapter (Schnittstelle) und CliDocker
-├── mounts.ts          Login-Mounts
 ├── capabilities.ts    claude/codex erkennen, eigene Capabilities
 ├── job-executor.ts    JobExecutor (Schnittstelle) und JobExecutorStub (Platzhalter für Tests)
 ├── docker-job-executor.ts  Jobs im Container: Worktrees, CLI, Commit, Push, PR, Aufräumen

@@ -51,7 +51,7 @@ Die Bilder zeigen eine Demo-Instanz mit erfundenen Daten (Workspace «Nordlicht 
 
 **Jeder bringt seine eigene Maschine mit.** Die Agenten laufen nicht auf dem Server, sondern auf den Maschinen der Benutzer. Dort läuft der Daemon `orca-host`, der sich **ausgehend** mit der Instanz verbindet (keine offenen Ports nötig). Die CLI-Logins für Claude und Codex bleiben auf dem Host und werden nie an hello-orca übertragen.
 
-**Runner pro Projekt.** Für ein Projekt startet der Host einen *Runner*, zwingend als eigenen Docker-Container. Der Runner klont alle Repositories des Projekts, bekommt die CLI-Logins read-only gemountet und führt Jobs aus. Der Besitzer legt per Policy fest, wer seinen Runner nutzen darf (`nur eigene Jobs`, `mit Freigabe`, `alle im Projekt`).
+**Runner pro Projekt.** Für ein Projekt startet der Host einen *Runner*, zwingend als eigenen Docker-Container. Der Runner klont alle Repositories des Projekts (aus einem Mirror, den ein kurzlebiger Git-Sidecar-Container mit den Git-Zugangsdaten des Hosts anlegt), bekommt nur die CLI-Logins read-only gemountet und führt Jobs aus. Git-, SSH- und GitHub-Zugangsdaten sieht der Agent nie; Push und `gh` laufen im Sidecar. Der Besitzer legt per Policy fest, wer seinen Runner nutzen darf (`nur eigene Jobs`, `mit Freigabe`, `alle im Projekt`).
 
 **Chat als Steuerzentrale.** Jedes Projekt hat einen Echtzeit-Chat. Per @mention an ein Team oder einen Agenten entsteht ein *Job*. Ein optionaler *Koordinator*-Agent zerlegt grössere Aufgaben und verteilt sie an Teams. Jeder Job hat seinen eigenen Thread mit Live-Output.
 
@@ -83,6 +83,7 @@ flowchart LR
         Daemon["orca-host Daemon<br/>apps/host"]
         Logins[["CLI-Logins<br/>Claude / Codex"]]
         GitCreds[["Git-Credentials"]]
+        Sidecar["Git-Sidecar<br/>kurzlebig, orca-git"]
         subgraph Runner["Runner-Container pro Projekt<br/>images/runner"]
             CLI["Claude Code CLI<br/>Codex CLI"]
             MCP["hello-orca MCP-Server<br/>post_message · ask_human<br/>read_messages · request_job<br/>list_files · read_file · write_file"]
@@ -102,7 +103,8 @@ flowchart LR
     Daemon -- "ausgehende, dauerhafte Verbindung<br/>Capabilities, Heartbeats, Jobs, Output" --> Caddy
     Daemon -- "startet / stoppt" --> Runner
     Logins -. "read-only gemountet" .-> CLI
-    GitCreds -.-> WT
+    GitCreds -.-> Sidecar
+    Sidecar -. "Mirror (Volume)" .-> WT
     CLI <--> MCP
     CLI --> WT
     MCP -- "Chat-Tools via Host" --> Daemon

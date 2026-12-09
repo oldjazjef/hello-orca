@@ -1,6 +1,7 @@
-import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository, JobUsage, LoginProvider } from "@orca/protocol";
+import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository, JobUsage, LoginProvider, RepositorySpec } from "@orca/protocol";
 import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
+import type { GitSidecar } from "./git-sidecar.js";
 import type { JobExecutorConfig } from "./job-config.js";
 import { type AgentChannel, type AgentPaths, type JobExecutor, type JobSender } from "./job-executor.js";
 import { type CliAdapter, type CliRunFacts, adapterFor } from "./cli-adapter.js";
@@ -16,6 +17,7 @@ import {
   fetchBranchArgv,
   GhOpenPrList,
   ghAuthArgv,
+  ghRepoOf,
   headArgv,
   isPushRejected,
   isGithubRemote,
@@ -24,6 +26,7 @@ import {
   localBranchOf,
   mergeAbortArgv,
   mergeBaseBranchArgv,
+  mirrorSyncArgv,
   mkdirArgv,
   openPrOfBranchArgv,
   otherBaseBranches,
@@ -106,6 +109,8 @@ interface CliRun extends CliRunFacts {
 
 export interface DockerJobExecutorOptions {
   readonly exec: ContainerExec;
+  /** Git-Sidecar: Mirror aktualisieren, pushen und `gh` mit den Zugangsdaten des Hosts; nie im Container des Agents. */
+  readonly git: GitSidecar;
   readonly config: JobExecutorConfig;
   readonly logger: Logger;
   /** Werkzeugkanal der Jobs zum Runner-MCP-Server (FR-MCP-01); pro Job geöffnet und nach dem Job geschlossen. */
@@ -441,6 +446,7 @@ export class DockerJobExecutor implements JobExecutor {
       const repo = repoPath(repository.alias);
       const worktree = worktreePath(job.jobNumber, repository.alias);
       const existing = await this.withRepoLock(ctx, repository.alias, async () => {
+        await this.syncMirror(ctx, repository);
         await this.mustRun(ctx, fetchArgv(repo), `Fetch von «${repository.alias}»`);
         const published = await this.remoteBranchExists(ctx, repo, job.branch);
         if (job.existingBranch === true && !published) {
@@ -477,6 +483,14 @@ export class DockerJobExecutor implements JobExecutor {
   private async remoteBranchExists(ctx: JobContext, repo: string, branch: string): Promise<boolean> {
     const check = await this.start(ctx.container, remoteBranchExistsArgv(repo, branch), {}, ctx.running.controller.signal);
     return check.exitCode === 0;
+  }
+
+  /**
+   * Aktualisiert den Mirror des Repositories im Git-Sidecar (mit den Zugangsdaten des Hosts). Der Agent holt danach per
+   * `git fetch origin` aus dem Mirror; er selbst kommt nie ans Netzwerk-Login.
+   */
+  private async syncMirror(ctx: JobContext, repository: RepositorySpec): Promise<void> {
+    await this.mustGit(ctx, mirrorSyncArgv(repository.alias, repository.url, repository.defaultBranch), `Mirror-Update von «${repository.alias}»`);
   }
 
   /** Führt `task` aus, solange kein anderer Job im selben Container am selben Repository Git-Befehle ausführt. */
@@ -631,7 +645,7 @@ export class DockerJobExecutor implements JobExecutor {
           repositories[index] = toEntry(repository.alias, job.branch, false, 0, undefined, undefined, undefined);
           continue;
         }
-        const pushError = await this.pushWithRetry(ctx, repository.alias, worktree);
+        const pushError = await this.pushWithRetry(ctx, repository, worktree);
         if (pushError !== undefined) {
           repositories[index] = toEntry(repository.alias, job.branch, false, commitCount, undefined, undefined, pushError);
           continue;
@@ -642,7 +656,7 @@ export class DockerJobExecutor implements JobExecutor {
         if (isGithubRemote(repository)) {
           githubReady ??= await this.ghReady(ctx);
           if (githubReady) {
-            const pr = await this.pullRequestFor(ctx, worktree, repository.defaultBranch);
+            const pr = await this.pullRequestFor(ctx, repository);
             pullRequestUrl = pr.url;
             prError = pr.error;
           }
@@ -659,17 +673,21 @@ export class DockerJobExecutor implements JobExecutor {
    * Pusht `HEAD` als Branch des Jobs. Hat ein paralleler Job desselben Plans inzwischen auf denselben Branch gepusht, wird
    * dessen Stand zusammengeführt und erneut gepusht. Liefert die Fehlermeldung oder `undefined` bei Erfolg.
    */
-  private async pushWithRetry(ctx: JobContext, alias: string, worktree: string): Promise<string | undefined> {
+  private async pushWithRetry(ctx: JobContext, repository: RepositorySpec, worktree: string): Promise<string | undefined> {
     const { job } = ctx;
+    const { alias } = repository;
     for (let attempt = 1; ; attempt += 1) {
-      const push = await this.start(ctx.container, pushArgv(worktree, job.branch), {}, ctx.running.controller.signal);
+      const push = await this.startGit(ctx, pushArgv(job.jobNumber, alias, repository.url, job.branch));
       if (push.exitCode === 0) {
         return undefined;
       }
       if (attempt >= PUSH_ATTEMPTS || !isPushRejected(push.stderr)) {
         return `Push fehlgeschlagen${detail(push)}`;
       }
-      await this.withRepoLock(ctx, alias, () => this.mustRun(ctx, fetchBranchArgv(repoPath(alias), job.branch), `Fetch von «${job.branch}»`));
+      await this.withRepoLock(ctx, alias, async () => {
+        await this.syncMirror(ctx, repository);
+        await this.mustRun(ctx, fetchBranchArgv(repoPath(alias), job.branch), `Fetch von «${job.branch}»`);
+      });
       const merge = await this.start(ctx.container, mergeBaseBranchArgv(worktree, job.branch), {}, ctx.running.controller.signal);
       if (merge.exitCode !== 0) {
         await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
@@ -679,7 +697,7 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   private async ghReady(ctx: JobContext): Promise<boolean> {
-    const result = await this.start(ctx.container, ghAuthArgv(), {}, ctx.running.controller.signal).catch(() => undefined);
+    const result = await this.startGit(ctx, ghAuthArgv()).catch(() => undefined);
     return result?.exitCode === 0;
   }
 
@@ -687,21 +705,20 @@ export class DockerJobExecutor implements JobExecutor {
    * Der PR zum Branch des Jobs: Gibt es schon einen offenen (früherer Job desselben Plans, Folgeauftrag, Konfliktjob),
    * aktualisiert der Push ihn, und hier wird nur seine Adresse gelesen. Sonst wird er erstellt.
    */
-  private async pullRequestFor(ctx: JobContext, worktree: string, defaultBranch: string): Promise<{ url: string | undefined; error: string | undefined }> {
+  private async pullRequestFor(ctx: JobContext, repository: RepositorySpec): Promise<{ url: string | undefined; error: string | undefined }> {
     const { job } = ctx;
-    const listed = await this.start(ctx.container, openPrOfBranchArgv(job.branch), { cwd: worktree }, ctx.running.controller.signal);
+    const repo = ghRepoOf(repository.url);
+    if (repo === undefined) {
+      return { url: undefined, error: "Pull Request konnte nicht erstellt werden: Die Repository-URL hat nicht die Form Besitzer/Repository." };
+    }
+    const listed = await this.startGit(ctx, openPrOfBranchArgv(repo, job.branch));
     const open = listed.exitCode === 0 ? parseGhJson(GhOpenPrList, listed.stdout) : undefined;
     const existing = open?.[0];
     if (existing !== undefined) {
       return { url: existing.url, error: undefined };
     }
     const body = `Orca-Job #${String(job.jobNumber)}\n\nAuftrag:\n${job.prompt.instruction}`;
-    const result = await this.start(
-      ctx.container,
-      prCreateArgv(job.branch, defaultBranch, commitSubject(job), body),
-      { cwd: worktree },
-      ctx.running.controller.signal,
-    );
+    const result = await this.startGit(ctx, prCreateArgv(repo, job.branch, repository.defaultBranch, commitSubject(job), body));
     if (result.exitCode !== 0) {
       return { url: undefined, error: `Pull Request konnte nicht erstellt werden${detail(result)}` };
     }
@@ -736,9 +753,26 @@ export class DockerJobExecutor implements JobExecutor {
     return result;
   }
 
+  /** Wie `mustRun`, aber im Git-Sidecar (`orca-git`) statt im Container des Agents. */
+  private async mustGit(ctx: JobContext, argv: readonly string[], label: string): Promise<ExecResult> {
+    const result = await this.startGit(ctx, argv);
+    if (result.exitCode !== 0) {
+      throw new Error(`${label} fehlgeschlagen${detail(result)}`);
+    }
+    return result;
+  }
+
+  /** Startet `orca-git` in einem kurzlebigen Sidecar mit den Volumes des Runners; Abbruch des Jobs beendet den Sidecar. */
+  private startGit(ctx: JobContext, argv: readonly string[]): Promise<ExecResult> {
+    return this.attach(this.options.git.start(argv[0] === "gh" ? undefined : ctx.job.runnerId, argv), ctx.running.controller.signal);
+  }
+
   /** Startet einen Befehl; bei Abbruchsignal wird der lokale Client beendet (der Aufrufer beendet den Prozess im Container). */
   private start(container: string, argv: readonly string[], options: ExecOptions, signal: AbortSignal | undefined): Promise<ExecResult> {
-    const proc = this.options.exec.start(container, argv, options);
+    return this.attach(this.options.exec.start(container, argv, options), signal);
+  }
+
+  private attach(proc: ExecProcess, signal: AbortSignal | undefined): Promise<ExecResult> {
     if (signal === undefined) {
       return proc.finished;
     }

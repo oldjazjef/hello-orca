@@ -50,7 +50,40 @@ describe("CliDocker", () => {
     expect(args).toContain("orca.managed=true");
     expect(args).toContain("A=b");
     expect(args.join(" ")).toContain("--security-opt seccomp=unconfined");
+    // Immer: keine zusätzlichen Rechte über setuid-Programme.
+    expect(args.join(" ")).toContain("--security-opt no-new-privileges");
     expect(args.at(-1)).toBe("orca-runner");
+  });
+
+  it("setzt no-new-privileges auch ohne konfigurierte securityOpts, aber nur einmal", async () => {
+    const { calls, docker } = runnerWith({});
+    await docker.start({ name: "n", image: "i", labels: {}, env: {}, mounts: [], user: undefined, securityOpts: [], healthCommand: "true" });
+    expect((calls[0] ?? []).filter((arg) => arg === "no-new-privileges")).toHaveLength(1);
+    await docker.start({ name: "n", image: "i", labels: {}, env: {}, mounts: [], user: undefined, securityOpts: ["no-new-privileges"], healthCommand: "true" });
+    expect((calls[1] ?? []).filter((arg) => arg === "no-new-privileges")).toHaveLength(1);
+  });
+
+  it("mountet benannte Volumes wie Bind-Mounts", async () => {
+    const { calls, docker } = runnerWith({});
+    await docker.start({
+      name: "n",
+      image: "i",
+      labels: {},
+      env: {},
+      mounts: [{ hostPath: "orca-mirror-x", containerPath: "/orca/mirror", readOnly: true }],
+      user: undefined,
+      securityOpts: [],
+      healthCommand: "true",
+    });
+    expect(calls[0]).toContain("orca-mirror-x:/orca/mirror:ro");
+  });
+
+  it("entfernt Volumes mit docker volume rm --force und ignoriert eine leere Liste", async () => {
+    const { calls, docker } = runnerWith({});
+    await docker.removeVolumes([]);
+    expect(calls).toHaveLength(0);
+    await docker.removeVolumes(["orca-mirror-x", "orca-work-x"]);
+    expect(calls[0]).toEqual(["docker", "volume", "rm", "--force", "orca-mirror-x", "orca-work-x"]);
   });
 
   it("wirft bei fehlgeschlagenem docker run den Fehlertext von Docker", async () => {
@@ -69,8 +102,10 @@ describe("parseInspect", () => {
       status: "running",
       health: "healthy",
       exitCode: 0,
+      layout: undefined,
     });
     expect(parseInspect(base({ "orca.runner-id": "abc" }, { Status: "exited", ExitCode: 3 }))?.health).toBe("none");
+    expect(parseInspect(base({ "orca.runner-id": "abc", "orca.layout": "2" }, { Status: "running", ExitCode: 0 }))?.layout).toBe("2");
   });
 
   it("ignoriert Container ohne Runner-Label und ungültige Ausgaben", () => {
