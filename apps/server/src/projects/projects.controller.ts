@@ -51,7 +51,12 @@ export class ProjectsController {
     return this.projects.delete(membership, projectId, body);
   }
 
+  /**
+   * Fügt ein Repository hinzu. Nur Owner und Admins: Der Host klont es mit den Git-Zugangsdaten seines Besitzers, ein Member
+   * könnte sonst jede beliebige URL mit diesen Zugangsdaten ansprechen lassen.
+   */
   @Post(":projectId/repositories")
+  @RequireRole(...MANAGER_ROLES)
   addRepository(
     @Membership() membership: WorkspaceMembership,
     @Param("projectId", UuidPipe) projectId: string,
@@ -67,6 +72,7 @@ export class ProjectsController {
 
   @Delete(":projectId/repositories/:repositoryId")
   @HttpCode(200)
+  @RequireRole(...MANAGER_ROLES)
   removeRepository(
     @Membership() membership: WorkspaceMembership,
     @Param("projectId", UuidPipe) projectId: string,

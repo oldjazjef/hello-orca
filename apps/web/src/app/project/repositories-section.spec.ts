@@ -120,4 +120,24 @@ describe("RepositoriesSection (Repository-Formular)", () => {
     fixture.detectChanges();
     expect(query("[data-testid=repo-list]")).toBeNull();
   });
+
+  it("zeigt Members nur die Liste, ohne Formular und ohne «Entfernen»", () => {
+    fixture.componentRef.setInput("initial", [repository]);
+    fixture.componentRef.setInput("canManage", false);
+    section.ngOnInit();
+    fixture.detectChanges();
+    expect(query("[data-testid=repo-list]")?.textContent).toContain("game-client");
+    expect(query("[data-testid=repo-list] button")).toBeNull();
+    expect(query("form")).toBeNull();
+    expect(query("[data-testid=repo-readonly-hint]")?.textContent).toContain("Owner und Admins");
+  });
+
+  it("zeigt Owner und Admins Formular und «Entfernen»", () => {
+    fixture.componentRef.setInput("initial", [repository]);
+    section.ngOnInit();
+    fixture.detectChanges();
+    expect(query("form")).not.toBeNull();
+    expect(query("[data-testid=repo-list] button")).not.toBeNull();
+    expect(query("[data-testid=repo-readonly-hint]")).toBeNull();
+  });
 });

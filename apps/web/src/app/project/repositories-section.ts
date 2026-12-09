@@ -10,6 +10,7 @@ import { FormField } from "../ui/form-field";
 /**
  * Repositories eines Projekts (FR-REPO-01/02): Tabelle der zugeordneten Repositories und Formular zum Hinzufügen.
  * Der Alias wird im Runner als Ordnername verwendet. Die Prüfung nutzt dieselben Schemas wie der Server.
+ * Hinzufügen und Entfernen dürfen nur Owner und Admins: Der Host klont mit den Git-Zugangsdaten seines Besitzers.
  */
 @Component({
   selector: "orca-repositories-section",
@@ -38,7 +39,11 @@ import { FormField } from "../ui/form-field";
                   <td><code>{{ repository.alias }}</code></td>
                   <td class="url">{{ repository.url }}</td>
                   <td>{{ repository.defaultBranch }}</td>
-                  <td class="end"><button type="button" class="btn btn-sm" (click)="remove(repository)" [attr.aria-label]="repository.alias + ' entfernen'">Entfernen</button></td>
+                  <td class="end">
+                    @if (canManage()) {
+                      <button type="button" class="btn btn-sm" (click)="remove(repository)" [attr.aria-label]="repository.alias + ' entfernen'">Entfernen</button>
+                    }
+                  </td>
                 </tr>
               }
             </tbody>
@@ -46,6 +51,9 @@ import { FormField } from "../ui/form-field";
         </div>
       }
 
+      @if (!canManage()) {
+        <p class="hint" data-testid="repo-readonly-hint">Repositories können nur Owner und Admins hinzufügen oder entfernen.</p>
+      } @else {
       <form class="card form" [formGroup]="form" (ngSubmit)="add()" novalidate>
         <h3>Repository hinzufügen</h3>
         <div class="row">
@@ -66,6 +74,7 @@ import { FormField } from "../ui/form-field";
           <button type="submit" class="btn btn-primary" [disabled]="adding()">Repository hinzufügen</button>
         </div>
       </form>
+      }
     </section>
   `,
   styles: `
@@ -96,6 +105,8 @@ export class RepositoriesSection implements OnInit {
   readonly projectId = input.required<string>();
   /** Die Repositories beim Öffnen; danach pflegt der Abschnitt die Liste selbst. */
   readonly initial = input<readonly Repository[]>([]);
+  /** Owner und Admins dürfen Repositories hinzufügen und entfernen; für Members zeigt der Abschnitt nur die Liste. */
+  readonly canManage = input(true);
 
   protected readonly repositories = signal<readonly Repository[]>([]);
   protected readonly adding = signal(false);
