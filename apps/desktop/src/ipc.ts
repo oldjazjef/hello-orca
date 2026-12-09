@@ -81,6 +81,8 @@ export const LocalServerResponse = z.discriminatedUnion("kind", [
     installed: z.boolean(),
     phase: z.enum(["stopped", "starting", "running", "degraded"]),
     url: z.string().nullable(),
+    /** Setup-Code der Ersteinrichtung im Browser (`ORCA_SETUP_TOKEN`), oder `null`. */
+    setupToken: z.string().nullable(),
     services: z.array(ServiceInfoSchema),
   }),
   z.object({

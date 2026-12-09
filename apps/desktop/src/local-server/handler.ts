@@ -47,9 +47,9 @@ export async function handleLocalServerRequest(request: LocalServerRequest, ctx:
       if (!status.ok) {
         return { kind: "error", error: status.error };
       }
-      const { installed, phase, url, services } = status.status;
+      const { installed, phase, url, services, setupToken } = status.status;
       // «not installed» zeigt die Seite über `installed`; die Phase ist dann `stopped`.
-      return { kind: "status", installed, phase, url, services };
+      return { kind: "status", installed, phase, url, services, setupToken };
     }
     case "logs": {
       const logs = await manager.logs(request.lines);

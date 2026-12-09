@@ -175,4 +175,35 @@ describe("AppShell", () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     expect(root.querySelector("[data-testid=logout]")).toBeNull(); // Menü schloss sich nach der Auswahl
   });
+
+  it("ändert das Passwort über den Dialog im Benutzermenü", async () => {
+    const root = await open(`/w/${WORKSPACE_ID}`);
+    root.querySelector<HTMLButtonElement>("[data-testid=user-menu]")?.click();
+    harness.detectChanges();
+    root.querySelector<HTMLButtonElement>("[data-testid=change-password]")?.click();
+    harness.detectChanges();
+    const current = root.querySelector<HTMLInputElement>("#current-password");
+    const next = root.querySelector<HTMLInputElement>("#new-password");
+    expect(current).not.toBeNull();
+    // Zu kurzes neues Passwort: keine Anfrage, Fehler am Feld.
+    for (const [input, value] of [[current, "alt-passwort-123"], [next, "kurz"]] as const) {
+      if (input !== null) {
+        input.value = value;
+        input.dispatchEvent(new Event("input"));
+      }
+    }
+    root.querySelector<HTMLFormElement>("orca-change-password-dialog form")?.dispatchEvent(new Event("submit"));
+    harness.detectChanges();
+    http.expectNone("/api/auth/password");
+    if (next !== null) {
+      next.value = "ein-neues-passwort";
+      next.dispatchEvent(new Event("input"));
+    }
+    root.querySelector<HTMLFormElement>("orca-change-password-dialog form")?.dispatchEvent(new Event("submit"));
+    const request = http.expectOne("/api/auth/password");
+    expect(request.request.body).toEqual({ currentPassword: "alt-passwort-123", newPassword: "ein-neues-passwort" });
+    request.flush({ ok: true });
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=password-changed]")).not.toBeNull();
+  });
 });

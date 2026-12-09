@@ -347,7 +347,7 @@ interface McpRow {
       <div class="actions">
         <button type="button" class="btn btn-sm" (click)="add()" data-testid="mcp-add">MCP-Server hinzufügen</button>
       </div>
-      <p class="hint">Stdio-Server, die im Runner starten (z. B. per npx). Geheimnisse legst du unter «Umgebung und Geheimnisse» an und verweist hier mit &#36;&#123;NAME&#125; darauf.</p>
+      <p class="hint">Stdio-Server, die im Runner starten (z. B. per npx). Geheimnisse legst du unter «Umgebung und Geheimnisse» an und verweist hier mit &#36;&#123;NAME&#125; darauf. Feste Werte in der Umgebung gelten als Geheimnis: Nach dem Speichern zeigt die Liste sie nicht mehr an (leer lassen behält den gespeicherten Wert).</p>
       <div class="actions">
         <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
         @if (error(); as message) {

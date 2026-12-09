@@ -617,6 +617,19 @@ Section "Orca Server" SecMain
   ${EndIf}
   DetailPrint "Adresse: $OrcaUrl"
 
+  ; 4b. Setup-Code der Ersteinrichtung anzeigen (Protokoll und Meldung); leer bei einer älteren .env ohne Code.
+  Push "setup-code"
+  Call RunScriptCapture
+  Pop $R0
+  Pop $R1
+  ${If} $R0 == 0
+    ${TrimNewLines} "$R1" $R1
+    ${If} $R1 != ""
+      DetailPrint "Setup-Code für die Ersteinrichtung im Browser: $R1"
+      MessageBox MB_OK|MB_ICONINFORMATION "Setup-Code für die Ersteinrichtung im Browser:$\r$\n$\r$\n$R1$\r$\n$\r$\nDer Code wird im Setup-Formular verlangt. Er steht auch in %ProgramData%\Orca Server\.env (ORCA_SETUP_TOKEN); im Startmenü zeigt «orca-server.ps1 setup-code» ihn erneut an." /SD IDOK
+    ${EndIf}
+  ${EndIf}
+
   ; 5. Startmenü
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url" ; Verknüpfung älterer Versionen (vor der Umbenennung in hello-orca)

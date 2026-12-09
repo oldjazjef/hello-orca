@@ -5,6 +5,7 @@
 #                            [--https-port <n>] [--version <x.y.z>] [--start] [--force]
 #   ./orca-server.sh load <pfad>           (Image-Datei orca-server-image-<version>.tar.gz laden: docker load)
 #   ./orca-server.sh start | stop | status | logs [dienst]
+#   ./orca-server.sh setup-code            (Setup-Code für die Ersteinrichtung im Browser anzeigen)
 #   ./orca-server.sh update [<pfad>]       (neue Image-Datei laden, ORCA_VERSION daraus setzen, neu starten)
 #   ./orca-server.sh uninstall [--purge] [--yes]
 #
@@ -233,6 +234,8 @@ cmd_install() {
     set_env ORCA_HTTP_PORT "$http_port"
     set_env ORCA_HTTPS_PORT "$https_port"
     set_env POSTGRES_PASSWORD "$pw"
+    # Setup-Code: schützt die Ersteinrichtung, bis der erste Admin angelegt ist (der Server verlangt ihn im Setup-Formular).
+    set_env ORCA_SETUP_TOKEN "$(random_password)"
     set_env DATABASE_URL "postgres://$(get_env POSTGRES_USER):$pw@postgres:5432/$(get_env POSTGRES_DB)"
     echo ".env erstellt (Version $version, Adresse $url, TLS $tls)."
   fi
@@ -244,6 +247,7 @@ cmd_install() {
     compose up -d --wait
     echo
     echo "hello-orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
+    show_setup_code
   else
     if [ -z "$image_file" ]; then
       echo
@@ -252,6 +256,7 @@ cmd_install() {
     fi
     echo
     echo "Starten: ./orca-server.sh start"
+    show_setup_code
   fi
 }
 
@@ -262,6 +267,17 @@ cmd_start() {
   compose up -d --wait
   echo
   echo "hello-orca läuft: $(public_url)  (Status für den Instanz-Admin: $(public_url)/admin)"
+  show_setup_code
+}
+
+# Zeigt den Setup-Code für die Ersteinrichtung im Browser (nur wenn .env einen enthält).
+show_setup_code() {
+  local code
+  code="$(get_env ORCA_SETUP_TOKEN)"
+  [ -n "$code" ] || return 0
+  echo
+  echo "Setup-Code für die Ersteinrichtung im Browser (wird im Setup-Formular verlangt; steht in .env als ORCA_SETUP_TOKEN):"
+  echo "  $code"
 }
 
 cmd_stop() {
@@ -329,13 +345,14 @@ case "$command" in
   load) cmd_load "$@" ;;
   install) cmd_install "$@" ;;
   start) cmd_start ;;
+  setup-code) need_env; show_setup_code ;;
   stop) cmd_stop ;;
   status) cmd_status ;;
   logs) cmd_logs "$@" ;;
   update) cmd_update "$@" ;;
   uninstall) cmd_uninstall "$@" ;;
   *)
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
     [ -z "$command" ] || exit 1
     ;;
 esac

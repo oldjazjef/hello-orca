@@ -5,12 +5,18 @@ import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer }
 import { agentBody, createProject, createTemplate, idOf, instantiate, postMessage, teamBody } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
+// Kurze Gültigkeit der Stream-Prüfung, damit der Test die erneute Prüfung auslösen kann.
+process.env["ORCA_STREAM_REVALIDATE_MS"] = "100";
 
 /** Ein Browser-Stream im Test: sammelt die geparsten Server-Nachrichten. */
 class StreamClient {
   readonly messages: ProjectServerMessage[] = [];
+  closeCode: number | undefined;
 
   constructor(private readonly ws: WebSocket) {
+    ws.on("close", (code) => {
+      this.closeCode = code;
+    });
     ws.on("message", (data) => {
       const text = Buffer.isBuffer(data) ? data.toString("utf8") : "";
       const parsed = parseWireMessage(ProjectServerMessage, text);
@@ -34,6 +40,11 @@ class StreamClient {
       throw new Error("unerreichbar");
     }
     return found;
+  }
+
+  async waitForClose(): Promise<number> {
+    await expect.poll(() => this.closeCode, { timeout: 3000, interval: 25 }).toBeDefined();
+    return this.closeCode ?? 0;
   }
 
   close(): void {
@@ -98,6 +109,70 @@ describe.skipIf(databaseUrl === undefined)("Browser-Stream /api/projects/stream 
     streams.push(client);
     return client;
   }
+
+  describe("Zugriff nach Abmeldung und Entfernen", () => {
+    async function subscribed(cookie: string, target: TestServer = server): Promise<StreamClient> {
+      const client = await stream({ cookie }, target);
+      client.send({ type: "subscribe", projectIds: [projectId] });
+      await client.waitFor("subscribed", (message) => message.projectIds.includes(projectId));
+      return client;
+    }
+
+    it("schliesst den Stream nach POST /auth/logout (auch auf einer anderen Replika), andere Sessions bleiben offen", async () => {
+      const second = await server.request("POST", "/api/auth/login", { body: { email: "admin@example.com", password: "ein-langes-passwort" } });
+      const secondCookie = second.cookie ?? "";
+      const first = await subscribed(owner);
+      const onReplica = await subscribed(owner, replica);
+      const other = await subscribed(secondCookie);
+      expect((await server.request("POST", "/api/auth/logout", { cookie: owner })).status).toBe(200);
+      expect(await first.waitForClose()).toBe(4401);
+      expect(await onReplica.waitForClose()).toBe(4401);
+      await postMessage(server, secondCookie, workspaceId, projectId, "noch da");
+      await other.waitFor("messageCreated", (message) => message.message.body === "noch da");
+      expect(other.closeCode).toBeUndefined();
+    });
+
+    it("schliesst alle Streams des Benutzers nach POST /auth/logout-all", async () => {
+      const second = await server.request("POST", "/api/auth/login", { body: { email: "admin@example.com", password: "ein-langes-passwort" } });
+      const a = await subscribed(owner);
+      const b = await subscribed(second.cookie ?? "");
+      expect((await server.request("POST", "/api/auth/logout-all", { cookie: owner })).status).toBe(200);
+      expect(await a.waitForClose()).toBe(4401);
+      expect(await b.waitForClose()).toBe(4401);
+    });
+
+    it("beendet die Abos eines aus dem Workspace entfernten Mitglieds, liefert ihm nichts mehr und lässt andere Abos bestehen", async () => {
+      const member = await registerMember(server, owner, workspaceId, "member", "raus@example.com");
+      const client = await subscribed(member.cookie);
+      const onReplica = await subscribed(member.cookie, replica);
+      const ownerStream = await subscribed(owner);
+      expect((await server.request("DELETE", `/api/workspaces/${workspaceId}/members/${member.userId}`, { cookie: owner })).status).toBe(200);
+      await client.waitFor("subscribed", (message) => message.projectIds.length === 0);
+      await onReplica.waitFor("subscribed", (message) => message.projectIds.length === 0);
+      const posted = await postMessage(server, owner, workspaceId, projectId, "geheim nach dem Entfernen");
+      await ownerStream.waitFor("messageCreated", (message) => message.message.id === posted.id);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      for (const received of [client, onReplica]) {
+        expect(received.messages.some((message) => message.type === "messageCreated")).toBe(false);
+      }
+    });
+
+    it("prüft Session und Mitgliedschaft vor der Zustellung erneut, auch ohne Ereignis (Ablauf der Session, direkte Entfernung)", async () => {
+      const expiring = await registerMember(server, owner, workspaceId, "member", "ablauf@example.com");
+      const dropped = await registerMember(server, owner, workspaceId, "member", "entfernt@example.com");
+      const expiringStream = await subscribed(expiring.cookie);
+      const droppedStream = await subscribed(dropped.cookie);
+      await server.sql`UPDATE sessions SET expires_at = now() - interval '1 minute' WHERE user_id = ${expiring.userId}`;
+      // Direkt in der Datenbank: es gibt kein Ereignis, nur die Neuprüfung vor der Zustellung kann es bemerken.
+      await server.sql`DELETE FROM workspace_members WHERE user_id = ${dropped.userId}`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const posted = await postMessage(server, owner, workspaceId, projectId, "nach dem Ablauf");
+      expect(await expiringStream.waitForClose()).toBe(4401);
+      await droppedStream.waitFor("subscribed", (message) => message.projectIds.length === 0);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(droppedStream.messages.some((message) => message.type === "messageCreated" && message.message.id === posted.id)).toBe(false);
+    });
+  });
 
   it("lehnt den Upgrade ohne Session-Cookie mit 401 ab", async () => {
     await expect(openStream(server.baseUrl)).rejects.toMatchObject({ status: 401 });

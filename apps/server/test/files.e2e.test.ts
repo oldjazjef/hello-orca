@@ -70,6 +70,9 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       expect(await download.text()).toBe("PNG-Daten");
       expect(download.headers.get("content-disposition")).toMatch(/^inline;/);
       expect(download.headers.get("x-content-type-options")).toBe("nosniff");
+      // Die strengere Policy der Ablage bleibt trotz der allgemeinen Sicherheits-Header erhalten.
+      expect(download.headers.get("content-security-policy")).toBe("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+      expect(download.headers.get("x-frame-options")).toBe("DENY");
 
       const replaced = ProjectFile.parse(await (await upload("entwuerfe/logo.png", "neu")).json());
       expect(replaced.id).toBe(file.id);

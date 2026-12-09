@@ -11,3 +11,7 @@ apps/desktop/release
 
 # Server: lokale Dateien (Ablage)
 apps/server/data
+
+# Lokale Dateien (z. B. Zugangsdaten des Admins, Notizen), nie einchecken
+.orca-admin.local.txt
+*.local.txt

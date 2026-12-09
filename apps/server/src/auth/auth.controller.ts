@@ -1,6 +1,6 @@
 import { Controller, Get, HttpCode, Post, Res, UseGuards } from "@nestjs/common";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
-import { LoginRequest, type LogoutResponse, type UserProfile } from "@orca/protocol";
+import { ChangePasswordRequest, LoginRequest, type LogoutResponse, type OkResponse, type UserProfile } from "@orca/protocol";
 import type { Response } from "express";
 import { ZodBody } from "../common/zod-validation.pipe.js";
 import { loadConfig } from "../config/env.js";
@@ -32,6 +32,16 @@ export class AuthController {
     const { user, session } = await this.auth.login(body);
     this.cookies.set(response, session.token, session.expiresAt);
     return user;
+  }
+
+  /** Passwortwechsel; mit demselben Rate-Limit pro IP wie die Anmeldung, beendet alle anderen Sessions. */
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: () => loadConfig().loginRateLimit, ttl: 60_000 } })
+  @Post("password")
+  @HttpCode(200)
+  async changePassword(@CurrentUser() user: AuthenticatedUser, @ZodBody(ChangePasswordRequest) body: ChangePasswordRequest): Promise<OkResponse> {
+    await this.auth.changePassword(user.id, user.sessionId, body);
+    return { ok: true };
   }
 
   @Post("logout")

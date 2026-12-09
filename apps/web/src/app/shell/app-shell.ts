@@ -7,6 +7,7 @@ import {
   lucideChevronsUpDown,
   lucideHash,
   lucideHouse,
+  lucideKeyRound,
   lucideLogOut,
   lucideMenu,
   lucideMonitor,
@@ -21,6 +22,7 @@ import type { Host } from "@orca/protocol";
 import { EMPTY, filter, map, switchMap, timer } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
+import { ChangePasswordDialog } from "../auth/change-password-dialog";
 import { Avatar } from "../ui/avatar";
 import { Dropdown } from "../ui/dropdown";
 import { THEME_LABELS, type ThemeMode, ThemeService } from "../ui/theme";
@@ -40,13 +42,14 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
  */
 @Component({
   selector: "orca-app-shell",
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, Avatar, Dropdown, CreateProjectDialog, CreateWorkspaceDialog],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
   providers: [
     provideIcons({
       lucideCheck,
       lucideChevronsUpDown,
       lucideHash,
       lucideHouse,
+      lucideKeyRound,
       lucideLogOut,
       lucideMenu,
       lucideMonitor,
@@ -75,6 +78,7 @@ export class AppShell {
   protected readonly drawerOpen = signal(false);
   protected readonly createProjectOpen = signal(false);
   protected readonly createWorkspaceOpen = signal(false);
+  protected readonly changePasswordOpen = signal(false);
 
   /** Workspace aus der URL; ausserhalb eines Workspaces (z. B. Server-Status) der zuletzt verwendete. */
   private readonly urlWorkspaceId = toSignal(

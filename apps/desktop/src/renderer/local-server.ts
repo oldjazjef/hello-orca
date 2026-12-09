@@ -25,7 +25,7 @@
     | { kind: "file"; path: string | null }
     | { kind: "image-loaded"; message: string; version: string }
     | { kind: "logs"; text: string }
-    | { kind: "status"; installed: boolean; phase: Phase; url: string | null; services: ServiceInfo[] }
+    | { kind: "status"; installed: boolean; phase: Phase; url: string | null; setupToken: string | null; services: ServiceInfo[] }
     | {
         kind: "overview";
         installed: boolean;
@@ -109,7 +109,8 @@
           }
           infos.push(info);
         }
-        return { kind: "status", installed, phase, url: typeof url === "string" ? url : null, services: infos };
+        const { setupToken } = value;
+        return { kind: "status", installed, phase, url: typeof url === "string" ? url : null, setupToken: typeof setupToken === "string" ? setupToken : null, services: infos };
       }
       case "overview": {
         const { installed, autostart, serverDir, url } = value;
@@ -145,6 +146,8 @@
   const phaseText = requireElement("phase", HTMLParagraphElement);
   const servicesList = requireElement("services", HTMLUListElement);
   const serverDir = requireElement("server-dir", HTMLElement);
+  const setupCodeRow = requireElement("setup-code-row", HTMLElement);
+  const setupCode = requireElement("setup-code", HTMLElement);
   const message = requireElement("message", HTMLParagraphElement);
   const hint = requireElement("hint", HTMLParagraphElement);
   const output = requireElement("output", HTMLPreElement);
@@ -243,6 +246,8 @@
     running = response.phase === "running";
     phaseText.textContent = installed ? PHASE_TEXT[response.phase] : "Noch nicht eingerichtet";
     phaseText.className = response.phase === "running" ? "status ok" : response.phase === "degraded" ? "status error" : "status";
+    setupCodeRow.hidden = !installed || response.setupToken === null;
+    setupCode.textContent = response.setupToken ?? "";
     servicesList.replaceChildren();
     for (const info of response.services) {
       const item = document.createElement("li");

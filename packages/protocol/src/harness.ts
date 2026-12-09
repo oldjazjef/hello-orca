@@ -75,7 +75,12 @@ export type EnvironmentConfig = z.infer<typeof EnvironmentConfig>;
 /** Namen der eingebauten MCP-Server; eigene Server dürfen sie nicht verwenden. */
 export const RESERVED_MCP_NAMES: readonly string[] = ["orca", "browser"];
 
-/** Ein eigener MCP-Server (stdio): `args` und `env` dürfen `${NAME}` enthalten; der Host setzt dafür die Variablen des Projekts ein. */
+/** `true`, wenn der Wert nur aus `${NAME}`-Verweisen auf Variablen des Plugins «Umgebung» besteht (kein Geheimnis im Klartext). */
+export function isEnvReference(value: string): boolean {
+  return /^(\$\{[A-Za-z_][A-Za-z0-9_]{0,63}\})+$/.test(value);
+}
+
+/** Ein eigener MCP-Server (stdio): `args` und `env` dürfen `${NAME}` enthalten; der Host setzt dafür die Variablen des Projekts ein. Feste `env`-Werte (ohne reinen `${NAME}`-Verweis) gelten als Geheimnis: Die API gibt sie nie zurück. */
 export const CustomMcpServer = z.object({
   name: z
     .string()

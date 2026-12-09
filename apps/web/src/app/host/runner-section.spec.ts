@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import { AuthState } from "../auth/auth-state";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
+import { WorkspaceState } from "../workspace/workspace-state";
 import { RunnerSection } from "./runner-section";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -59,8 +60,9 @@ describe("RunnerSection", () => {
   let http: HttpTestingController;
   let fixture: ComponentFixture<RunnerSection>;
 
-  function setup(hosts: unknown[], runners: unknown[]): void {
+  function setup(hosts: unknown[], runners: unknown[], role: "owner" | "admin" | "member" = "member"): void {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), ...fakeStreamProviders().providers] });
+    TestBed.inject(WorkspaceState).add({ id: WORKSPACE_ID, name: "Workspace", role });
     TestBed.inject(AuthState).setUser({ id: ME, email: "ada@example.com", displayName: "Ada", isInstanceAdmin: false });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(RunnerSection);
@@ -98,6 +100,13 @@ describe("RunnerSection", () => {
     expect(rows[1]?.textContent).toContain("alle im Projekt");
     expect(rows[1]?.querySelector("select")).toBeNull();
     expect(rows[1]?.querySelector("button")).toBeNull();
+  });
+
+  it("zeigt Admins und Owners den Stoppen-Knopf auch für fremde aktive Runner, aber keine Policy-Auswahl", () => {
+    setup([], [runner(OTHER_RUNNER, OTHER, { policy: "everyone" })], "admin");
+    const row = queryAll("[data-testid=runner-list] tbody tr")[0];
+    expect(row?.querySelector("button")?.textContent).toContain("Stoppen");
+    expect(row?.querySelector("select")).toBeNull();
   });
 
   it("bietet nur eigene, online verbundene Hosts mit freiem Platz zum Hochfahren an", () => {

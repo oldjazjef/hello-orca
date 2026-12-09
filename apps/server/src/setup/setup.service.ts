@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { ConflictException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger, type OnApplicationBootstrap } from "@nestjs/common";
 import type { SetupRequest, SetupStatus, UserProfile } from "@orca/protocol";
 import { isNotNull, sql } from "drizzle-orm";
 import { CONFIG } from "../config/config.module.js";
@@ -16,6 +16,17 @@ function secretsMatch(expected: string, given: string): boolean {
   return timingSafeEqual(digest(expected), digest(given));
 }
 
+/**
+ * Warnung für den Start: Im Produktionsbetrieb ohne Setup-Code kann sich der erste Besucher einer frischen Instanz zum
+ * Admin machen. `undefined`, wenn nichts zu warnen ist.
+ */
+export function setupWarning(config: Pick<AppConfig, "nodeEnv" | "setupToken">, setupRequired: boolean): string | undefined {
+  if (config.nodeEnv !== "production" || config.setupToken !== undefined || !setupRequired) {
+    return undefined;
+  }
+  return "Die Ersteinrichtung ist noch offen und ORCA_SETUP_TOKEN ist nicht gesetzt: Wer die Instanz zuerst aufruft, kann sich zum Admin machen. Bitte ORCA_SETUP_TOKEN (mindestens 16 Zeichen) setzen oder die Einrichtung sofort abschliessen.";
+}
+
 /** Schlüssel des Advisory-Locks, der parallele Setup-Aufrufe serialisiert. */
 const SETUP_LOCK_KEY = 7_041_001;
 
@@ -25,7 +36,9 @@ export interface SetupResult {
 }
 
 @Injectable()
-export class SetupService {
+export class SetupService implements OnApplicationBootstrap {
+  private readonly logger = new Logger("Setup");
+
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(CONFIG) private readonly config: AppConfig,
@@ -33,6 +46,13 @@ export class SetupService {
     private readonly sessions: SessionService,
     private readonly handles: UserHandleService,
   ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    const warning = setupWarning(this.config, (await this.status()).setupRequired);
+    if (warning !== undefined) {
+      this.logger.warn(warning);
+    }
+  }
 
   async status(): Promise<SetupStatus> {
     const [completed] = await this.db

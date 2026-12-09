@@ -15,6 +15,6 @@ import { RunnersService } from "./runners.service.js";
   imports: [JobsModule, AgentToolsModule, ChangeSetsModule, PlansModule],
   controllers: [HostsController, HostEnrollmentController, RunnersController],
   providers: [HostsService, HostLoginsService, RunnersService, HostConnections, HostGateway],
-  exports: [RunnersService],
+  exports: [RunnersService, HostsService],
 })
 export class HostsModule {}

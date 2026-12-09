@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandVariableRefs, HARNESS_PLUGINS, isReservedEnvName, parseHarnessState, ScheduleEntry } from "@orca/protocol";
+import { expandVariableRefs, HARNESS_PLUGINS, isEnvReference, isReservedEnvName, parseHarnessState, ScheduleEntry } from "@orca/protocol";
 import { dueSlot, zonedParts } from "../src/harness/schedule-slots.js";
 
 const entry = (repeat: ScheduleEntry["repeat"], timezone = "Europe/Zurich"): ScheduleEntry =>
@@ -43,5 +43,16 @@ describe("Zeitfenster geplanter Jobs", () => {
     expect(dueSlot(entry({ every: "hour", minute: 45 }), winter)).toBeUndefined();
     expect(dueSlot(entry({ every: "week", weekday: 3, hour: 9, minute: 0 }), winter)).toBe("2026-12-09");
     expect(dueSlot(entry({ every: "week", weekday: 1, hour: 9, minute: 0 }), winter)).toBeUndefined();
+  });
+});
+
+describe("isEnvReference", () => {
+  it("erkennt reine ${NAME}-Verweise und hält feste Werte für Geheimnisse", () => {
+    expect(isEnvReference("${SENTRY_TOKEN}")).toBe(true);
+    expect(isEnvReference("${A}${B}")).toBe(true);
+    expect(isEnvReference("sntrys_abc")).toBe(false);
+    expect(isEnvReference("Bearer ${TOKEN}")).toBe(false);
+    expect(isEnvReference("${}")).toBe(false);
+    expect(isEnvReference("")).toBe(false);
   });
 });

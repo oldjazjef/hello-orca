@@ -4,6 +4,8 @@ import { and, asc, count, eq } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { users, workspaceMembers, workspaces } from "../db/schema.js";
+import { HostsService, type RevokedHosts } from "../hosts/hosts.service.js";
+import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "./workspace-access.guard.js";
 
 @Injectable()
@@ -11,6 +13,8 @@ export class WorkspacesService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly audit: AuditService,
+    private readonly hosts: HostsService,
+    @Inject(PUBSUB) private readonly pubsub: PubSub,
   ) {}
 
   async listFor(userId: string): Promise<WorkspaceSummary[]> {
@@ -80,7 +84,7 @@ export class WorkspacesService {
 
   /** FR-WS-04: Mitglied entfernen (auch sich selbst); der letzte Owner kann nicht entfernt werden. */
   async removeMember(actor: WorkspaceMembership, targetUserId: string): Promise<OkResponse> {
-    await this.db.transaction(async (tx) => {
+    const revoked = await this.db.transaction(async (tx): Promise<RevokedHosts> => {
       await this.lockWorkspace(tx, actor.workspaceId);
       const target = await this.findMember(tx, actor.workspaceId, targetUserId);
       if (target.role === "owner") {
@@ -98,7 +102,12 @@ export class WorkspacesService {
         action: "member.removed",
         target: { userId: targetUserId, role: target.role },
       });
+      // Die Hosts des Mitglieds verlieren mit der Mitgliedschaft ihren Zugriff (Token, Runner, Jobs).
+      return this.hosts.revokeAllOfUser(tx, actor.workspaceId, targetUserId, actor.userId);
     });
+    await this.hosts.finishRevocation(revoked);
+    // Live-Streams des Mitglieds auf Projekte dieses Workspace enden (auf allen Replikas).
+    await this.pubsub.publish({ type: "workspaceMemberRemoved", workspaceId: actor.workspaceId, userId: targetUserId });
     return { ok: true };
   }
 

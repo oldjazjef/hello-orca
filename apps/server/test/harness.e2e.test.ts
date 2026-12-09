@@ -142,6 +142,32 @@ describe.skipIf(databaseUrl === undefined)("Harness als Plugin-System (mit Postg
       expect(assign.harness?.env).toContainEqual({ name: "TOKEN", value: "abcd1234-klartext", secret: true });
     });
 
+    it("maskiert feste Umgebungswerte eigener MCP-Server für alle, behält sie beim Speichern und gibt sie dem Job", async () => {
+      const server1 = { name: "sentry", command: "npx", args: ["-y", "x"], env: { SENTRY_AUTH_TOKEN: "sntrys_klartext_123", REGION: "${REGION}" } };
+      await update("mcp-servers", { enabled: true, config: { servers: [server1] } });
+      const rows = await server.sql`select config::text as text from project_harness_plugins where plugin_id = 'mcp-servers'`;
+      expect(String(rows[0]?.["text"])).not.toContain("sntrys_klartext_123");
+      expect(String(rows[0]?.["text"])).toContain("${REGION}");
+
+      const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      for (const cookie of [owner, member.cookie]) {
+        const res = await server.request("GET", harnessPath(), { cookie });
+        expect(JSON.stringify(res.body)).not.toContain("sntrys_klartext_123");
+        const mcp = HarnessResponse.parse(res.body).plugins.find((plugin) => plugin.id === "mcp-servers");
+        expect(mcp?.config).toMatchObject({ servers: [{ name: "sentry", env: { SENTRY_AUTH_TOKEN: "", REGION: "${REGION}" } }] });
+      }
+
+      // Ein Speichern mit dem maskierten (leeren) Wert behält den gespeicherten.
+      await update("mcp-servers", { config: { servers: [{ ...server1, args: ["-y", "y"], env: { SENTRY_AUTH_TOKEN: "", REGION: "${REGION}" } }] } });
+      const assign = await startJob();
+      expect(assign.harness?.mcpServers).toEqual([{ name: "sentry", command: "npx", args: ["-y", "y"], env: { SENTRY_AUTH_TOKEN: "sntrys_klartext_123", REGION: "${REGION}" } }]);
+
+      // Ein neuer Wert ersetzt den gespeicherten.
+      await update("mcp-servers", { config: { servers: [{ ...server1, env: { SENTRY_AUTH_TOKEN: "neu_456", REGION: "${REGION}" } }] } });
+      const again = await startJob();
+      expect(again.harness?.mcpServers[0]?.env["SENTRY_AUTH_TOKEN"]).toBe("neu_456");
+    });
+
     it("löst die Plugins beim Zuweisen zum Harness des Jobs auf", async () => {
       await update("environment", { enabled: true, config: { variables: [{ name: "TOKEN", value: "abcd1234", secret: true }] } });
       await update("mcp-servers", { enabled: true, config: { servers: [{ name: "sentry", command: "npx", args: ["-y", "x"], env: { A: "${TOKEN}" } }] } });

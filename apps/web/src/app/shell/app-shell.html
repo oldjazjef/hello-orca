@@ -126,6 +126,9 @@
             </button>
           }
           <hr class="menu-sep" />
+          <button type="button" class="menu-item" role="menuitem" data-testid="change-password" (click)="changePasswordOpen.set(true)">
+            <ng-icon name="lucideKeyRound" size="16" aria-hidden="true" /><span class="grow">Passwort ändern</span>
+          </button>
           <button type="button" class="menu-item" role="menuitem" data-testid="logout" (click)="logout()">
             <ng-icon name="lucideLogOut" size="16" aria-hidden="true" /><span class="grow">Abmelden</span>
           </button>
@@ -160,4 +163,7 @@
 }
 @if (createWorkspaceOpen()) {
   <orca-create-workspace-dialog (closed)="createWorkspaceOpen.set(false)" />
+}
+@if (changePasswordOpen()) {
+  <orca-change-password-dialog (closed)="changePasswordOpen.set(false)" />
 }

@@ -8,6 +8,7 @@ import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
 import { ProjectStream } from "../realtime/project-stream";
 import { FormField } from "../ui/form-field";
+import { WorkspaceState } from "../workspace/workspace-state";
 import { Pill, type PillVariant } from "../ui/pill";
 import { ALL_POLICIES, isActiveRunner, POLICY_LABELS, RUNNER_STATE_LABELS, startableHosts } from "./host-labels";
 
@@ -18,7 +19,7 @@ interface Loaded {
 
 const REFRESH_MS = 5000;
 
-/** Runner eines Projekts (FR-RUN-01/05): für alle sichtbar mit Policy, starten/ändern/stoppen nur auf eigenen Hosts und Runnern. */
+/** Runner eines Projekts (FR-RUN-01/05): für alle sichtbar mit Policy, starten/ändern nur auf eigenen Hosts und Runnern, stoppen auch Owner und Admins. */
 @Component({
   selector: "orca-runner-section",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,7 +28,7 @@ const REFRESH_MS = 5000;
     <section class="stack" aria-labelledby="runner-heading">
       <div>
         <h2 id="runner-heading">Runner</h2>
-        <p class="hint">Runner führen die Aufträge dieses Projekts auf einem Host aus. Starten, ändern und stoppen können Sie nur Ihre eigenen.</p>
+        <p class="hint">Runner führen die Aufträge dieses Projekts auf einem Host aus. Starten und ändern können Sie nur Ihre eigenen, stoppen als Owner oder Admin auch fremde.</p>
       </div>
       @if (actionError(); as message) {
         <p class="field-error" role="alert" data-testid="runner-error">{{ message }}</p>
@@ -67,7 +68,7 @@ const REFRESH_MS = 5000;
                       }
                     </td>
                     <td class="end">
-                      @if (isOwn(runner) && isActive(runner)) {
+                      @if ((isOwn(runner) || canManage()) && isActive(runner)) {
                         <button type="button" class="btn btn-sm" (click)="stop(runner)">Stoppen</button>
                       }
                     </td>
@@ -116,6 +117,7 @@ export class RunnerSection {
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly authState = inject(AuthState);
+  private readonly workspaceState = inject(WorkspaceState);
   private readonly stream = inject(ProjectStream);
 
   readonly workspaceId = input.required<string>();
@@ -182,6 +184,12 @@ export class RunnerSection {
 
   protected isOwn(runner: Runner): boolean {
     return runner.ownerId === this.authState.user()?.id;
+  }
+
+  /** Owner und Admins dürfen auch die Runner anderer Mitglieder stoppen. */
+  protected canManage(): boolean {
+    const role = this.workspaceState.workspaces().find((workspace) => workspace.id === this.workspaceId())?.role;
+    return role === "owner" || role === "admin";
   }
 
   protected isActive(runner: Runner): boolean {

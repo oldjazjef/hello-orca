@@ -1,12 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { type CanActivate, createParamDecorator, type ExecutionContext, Inject, Injectable, UnauthorizedException } from "@nestjs/common";
 import { HOST_ID_HEADER } from "@orca/protocol";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Request } from "express";
 import { z } from "zod";
 import { hashToken } from "../auth/session.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { hosts } from "../db/schema.js";
+import { hosts, workspaceMembers } from "../db/schema.js";
 
 const hostIds = new WeakMap<Request, string>();
 const BEARER = /^Bearer\s+(\S+)$/i;
@@ -26,9 +26,15 @@ export class HostAuthGuard implements CanActivate {
     if (!hostId.success || token === undefined) {
       throw new UnauthorizedException("Host nicht angemeldet.");
     }
-    const [host] = await this.db.select({ tokenHash: hosts.tokenHash, revokedAt: hosts.revokedAt }).from(hosts).where(eq(hosts.id, hostId.data)).limit(1);
+    const [host] = await this.db
+      .select({ tokenHash: hosts.tokenHash, revokedAt: hosts.revokedAt, ownerIsMember: workspaceMembers.userId })
+      .from(hosts)
+      .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, hosts.workspaceId), eq(workspaceMembers.userId, hosts.ownerUserId)))
+      .where(eq(hosts.id, hostId.data))
+      .limit(1);
     const valid = host !== undefined && matches(host.tokenHash, token);
-    if (!valid || host.revokedAt !== null) {
+    // Ein Host, dessen Besitzer nicht mehr Mitglied des Workspace ist, gilt als widerrufen.
+    if (!valid || host.revokedAt !== null || host.ownerIsMember === null) {
       throw new UnauthorizedException("Unbekannter Host oder ungültiges Token.");
     }
     hostIds.set(request, hostId.data);

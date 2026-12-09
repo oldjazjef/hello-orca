@@ -21,7 +21,7 @@ import { hashToken } from "../auth/session.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { type Host, hosts, runners } from "../db/schema.js";
+import { type Host, hosts, runners, workspaceMembers } from "../db/schema.js";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
@@ -205,6 +205,9 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         }
         return;
       }
+      case "hostDisconnect":
+        this.connections.disconnect(event.hostId, HostCloseCode.revoked, "Der Host wurde entfernt, das Token ist ungültig.");
+        return;
       case "hostLoginCode":
         this.connections.send(event.hostId, { type: "loginCode", flowId: event.flowId, code: event.code });
         return;
@@ -333,12 +336,19 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       this.reject(ws, "protocol_violation", "Ungültiges hello.", HostCloseCode.protocolViolation);
       return undefined;
     }
-    const [host] = await this.db.select().from(hosts).where(eq(hosts.id, hello.hostId)).limit(1);
+    const [row] = await this.db
+      .select({ host: hosts, ownerIsMember: workspaceMembers.userId })
+      .from(hosts)
+      .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, hosts.workspaceId), eq(workspaceMembers.userId, hosts.ownerUserId)))
+      .where(eq(hosts.id, hello.hostId))
+      .limit(1);
+    const host = row?.host;
     if (host === undefined || !tokenMatches(host, hello.token)) {
       this.reject(ws, "unauthorized", "Unbekannter Host oder ungültiges Token. Bitte erneut mit `orca-host join` beitreten.", HostCloseCode.unauthorized);
       return undefined;
     }
-    if (host.revokedAt !== null) {
+    // Ein Host, dessen Besitzer nicht mehr Mitglied des Workspace ist, gilt als widerrufen.
+    if (host.revokedAt !== null || row?.ownerIsMember === null) {
       this.reject(ws, "revoked", "Dieser Host wurde entfernt. Bitte erneut mit `orca-host join` beitreten.", HostCloseCode.revoked);
       return undefined;
     }
