@@ -12,7 +12,7 @@ import {
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { checkedOf } from "./form-helpers";
-import { McpServersPluginForm, MemoryPluginForm, EnvironmentPluginForm, SandboxPluginForm, SchedulePluginForm, SessionPluginForm, UsagePluginForm, VerifyPluginForm } from "./plugin-forms";
+import { McpServersPluginForm, MemoryPluginForm, EnvironmentPluginForm, NetworkPluginForm, SandboxPluginForm, SchedulePluginForm, SessionPluginForm, UsagePluginForm, VerifyPluginForm } from "./plugin-forms";
 
 /** Die Konfiguration eines Plugins aus dem Zustand, wenn es dieses Plugin ist (für die Typen in der Vorlage). */
 interface Group {
@@ -28,7 +28,7 @@ interface Group {
 @Component({
   selector: "orca-harness-editor",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [UsagePluginForm, SessionPluginForm, VerifyPluginForm, SandboxPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm, SchedulePluginForm],
+  imports: [UsagePluginForm, SessionPluginForm, VerifyPluginForm, SandboxPluginForm, NetworkPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm, SchedulePluginForm],
   template: `
     <section class="stack" aria-labelledby="harness-heading" data-testid="harness-editor">
       <div>
@@ -76,6 +76,9 @@ interface Group {
                 }
                 @if (entry.state.id === "sandbox") {
                   <orca-sandbox-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
+                }
+                @if (entry.state.id === "network") {
+                  <orca-network-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
                 }
                 @if (entry.state.id === "memory") {
                   <orca-memory-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />

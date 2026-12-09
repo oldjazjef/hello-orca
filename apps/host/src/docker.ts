@@ -12,7 +12,99 @@ export const LABEL_PROJECT_ID = "orca.project-id";
  * übernommen, sondern entfernt.
  */
 export const LABEL_LAYOUT = "orca.layout";
-export const RUNNER_LAYOUT = "2";
+export const RUNNER_LAYOUT = "3";
+/**
+ * Label am Runner-Container: Netzwerkmodus (`allowlist` = nur über den Egress-Proxy, `open`). Layout 3 trennt Runner mit
+ * erzwungener Netzwerk-Allowlist (internes Docker-Netzwerk plus Proxy) von Runnern aus Layout 2 mit offenem Netzwerk,
+ * die nicht übernommen werden.
+ */
+export const LABEL_EGRESS = "orca.egress";
+/** Label an Egress-Proxy-Container und -Netzwerken; die Runner-ID steht in `orca.runner-id`. Diese Container tragen nie `orca.managed`. */
+export const LABEL_EGRESS_PROXY = "orca.egress-proxy";
+export const LABEL_EGRESS_NETWORK = "orca.egress-network";
+
+/** Port, auf dem der Egress-Proxy im internen Netzwerk lauscht. */
+export const EGRESS_PROXY_PORT = 3128;
+/** Start des Proxys im Runner-Image (apps/egress-proxy, siehe images/runner/Dockerfile). */
+export const EGRESS_PROXY_ENTRYPOINT = "node";
+export const EGRESS_PROXY_SCRIPT = "/opt/orca/egress-proxy/dist/index.js";
+
+export function egressNetworkName(runnerId: string): string {
+  return `orca-net-${runnerId}`;
+}
+
+export function egressProxyName(runnerId: string): string {
+  return `orca-proxy-${runnerId}`;
+}
+
+/** Adresse des Proxys für den Runner: der Containername, den Docker im benutzerdefinierten Netzwerk auflöst. */
+export function egressProxyUrl(runnerId: string): string {
+  return `http://${egressProxyName(runnerId)}:${String(EGRESS_PROXY_PORT)}`;
+}
+
+/** Umgebung des Runners für den Proxy: alle gängigen Schreibweisen, `localhost` bleibt direkt. */
+export function proxyEnv(proxyUrl: string): Record<string, string> {
+  return {
+    HTTP_PROXY: proxyUrl,
+    HTTPS_PROXY: proxyUrl,
+    http_proxy: proxyUrl,
+    https_proxy: proxyUrl,
+    NO_PROXY: "localhost,127.0.0.1",
+    no_proxy: "localhost,127.0.0.1",
+  };
+}
+
+/** Egress-Proxy eines Runners: eigener Container im internen Netzwerk des Runners und im Standardnetzwerk (nur er hat einen Weg nach draussen). */
+export interface EgressSpec {
+  readonly runnerId: string;
+  readonly image: string;
+  /** Erlaubte Hosts (Namen und `*.suffix`). */
+  readonly allow: readonly string[];
+}
+
+/** Argumente für `docker network create` des internen Netzwerks eines Runners (ohne Weg nach draussen). */
+export function egressNetworkArgs(runnerId: string): string[] {
+  return ["network", "create", "--internal", "--label", `${LABEL_EGRESS_NETWORK}=true`, "--label", `${LABEL_RUNNER_ID}=${runnerId}`, egressNetworkName(runnerId)];
+}
+
+/** Argumente für `docker run` des Egress-Proxys: gehärtet und klein; die Verbindung zum Standardnetzwerk folgt per `docker network connect`. */
+export function egressProxyArgs(spec: EgressSpec): string[] {
+  return [
+    "run",
+    "--detach",
+    "--init",
+    "--name",
+    egressProxyName(spec.runnerId),
+    "--network",
+    egressNetworkName(spec.runnerId),
+    "--label",
+    `${LABEL_EGRESS_PROXY}=true`,
+    "--label",
+    `${LABEL_RUNNER_ID}=${spec.runnerId}`,
+    "--entrypoint",
+    EGRESS_PROXY_ENTRYPOINT,
+    "--no-healthcheck",
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    NO_NEW_PRIVILEGES,
+    "--read-only",
+    "--tmpfs",
+    "/tmp:rw,noexec,nosuid,size=16m",
+    "--memory",
+    "128m",
+    "--memory-swap",
+    "128m",
+    "--pids-limit",
+    "128",
+    "--env",
+    `ORCA_EGRESS_ALLOW=${JSON.stringify(spec.allow)}`,
+    "--env",
+    `ORCA_EGRESS_PORT=${String(EGRESS_PROXY_PORT)}`,
+    spec.image,
+    EGRESS_PROXY_SCRIPT,
+  ];
+}
 
 /** Docker-Volumes eines Runners: Mirror der Repositories, Klone des Agents (`/project`) und Worktrees (`/work`). */
 export interface RunnerVolumes {
@@ -55,6 +147,8 @@ export interface ContainerSpec {
   readonly healthCommand: string;
   /** Grenzen des Containers (Plugin «Sandbox»); leer = unbegrenzt. */
   readonly limits?: RunnerLimits | undefined;
+  /** Docker-Netzwerk, an das der Container angeschlossen wird (`--network`); ohne Angabe das Standardnetzwerk. */
+  readonly network?: string | undefined;
 }
 
 /** Docker-Optionen für die Grenzen eines Containers (`docker run` und `docker update`). Arbeitsspeicher und Swap gleich, damit die Grenze hart ist. */
@@ -83,6 +177,8 @@ export interface ContainerInfo {
   readonly exitCode: number;
   /** Wert des Labels `orca.layout`; `undefined` bei Containern aus älteren Versionen (mit Zugangsdaten im Container). */
   readonly layout: string | undefined;
+  /** Wert des Labels `orca.egress` (`allowlist` oder `open`); `undefined` bei Containern aus älteren Versionen. */
+  readonly egress: string | undefined;
 }
 
 /** Schmale Schnittstelle zu Docker; die Produktivimplementierung ruft das `docker`-CLI auf, Tests nutzen ein Fake. */
@@ -101,6 +197,16 @@ export interface DockerAdapter {
   /** Entfernt Docker-Volumes; nicht vorhandene sind kein Fehler. */
   removeVolumes(names: readonly string[]): Promise<void>;
   logsTail(name: string, lines: number): Promise<string>;
+  /** Ausgabe eines Containers seit `since` (Standardausgabe und Fehlerausgabe). */
+  logsSince(name: string, since: Date): Promise<string>;
+  /** Uhrzeit des Docker-Daemons (kann von der des Hosts abweichen, z. B. in der VM von Docker Desktop); `undefined`, wenn nicht abfragbar. */
+  daemonTime(): Promise<Date | undefined>;
+  /** Legt Netzwerk und Proxy-Container eines Runners an (siehe `EgressSpec`); räumt bei einem Fehler selbst auf. */
+  startEgress(spec: EgressSpec): Promise<void>;
+  /** Entfernt Proxy-Container und Netzwerk eines Runners; Nicht-Vorhandenes ist kein Fehler. */
+  removeEgress(runnerId: string): Promise<void>;
+  /** Runner-IDs, zu denen es noch einen Proxy-Container oder ein Egress-Netzwerk gibt. */
+  listEgressRunnerIds(): Promise<readonly string[]>;
 }
 
 const InspectOutput = z.object({
@@ -158,6 +264,9 @@ export class CliDocker implements DockerAdapter {
     }
     for (const mount of spec.mounts) {
       args.push("--volume", `${mount.hostPath}:${mount.containerPath}${mount.readOnly ? ":ro" : ""}`);
+    }
+    if (spec.network !== undefined) {
+      args.push("--network", spec.network);
     }
     args.push(...limitArgs(spec.limits));
     args.push("--health-cmd", spec.healthCommand, "--health-interval", "2s", "--health-retries", "3", spec.image);
@@ -232,6 +341,63 @@ export class CliDocker implements DockerAdapter {
     const result = await this.run("docker", ["logs", "--tail", String(lines), name]);
     return `${result.stdout}${result.stderr}`.trim();
   }
+
+  async logsSince(name: string, since: Date): Promise<string> {
+    const result = await this.run("docker", ["logs", "--since", since.toISOString(), name]);
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || `docker logs endete mit Code ${String(result.exitCode)}`);
+    }
+    return result.stdout;
+  }
+
+  async daemonTime(): Promise<Date | undefined> {
+    const result = await this.run("docker", ["info", "--format", "{{.SystemTime}}"], { timeoutMs: 15_000 });
+    const time = new Date(result.stdout.trim());
+    return result.exitCode === 0 && !Number.isNaN(time.getTime()) ? time : undefined;
+  }
+
+  async startEgress(spec: EgressSpec): Promise<void> {
+    // Reste eines früheren Versuchs (z. B. nach einem Absturz des Hosts) zuerst entfernen.
+    await this.removeEgress(spec.runnerId);
+    try {
+      await this.runChecked(egressNetworkArgs(spec.runnerId));
+      await this.runChecked(egressProxyArgs(spec));
+      // Nur der Proxy hängt zusätzlich am Standardnetzwerk und hat damit einen Weg nach draussen.
+      await this.runChecked(["network", "connect", "bridge", egressProxyName(spec.runnerId)]);
+    } catch (error) {
+      await this.removeEgress(spec.runnerId);
+      throw error;
+    }
+  }
+
+  async removeEgress(runnerId: string): Promise<void> {
+    await this.run("docker", ["rm", "--force", egressProxyName(runnerId)]);
+    await this.run("docker", ["network", "rm", egressNetworkName(runnerId)]);
+  }
+
+  async listEgressRunnerIds(): Promise<readonly string[]> {
+    const ids = new Set<string>();
+    const containers = await this.run("docker", ["ps", "--all", "--filter", `label=${LABEL_EGRESS_PROXY}=true`, "--format", `{{.Label "${LABEL_RUNNER_ID}"}}`]);
+    const networks = await this.run("docker", ["network", "ls", "--filter", `label=${LABEL_EGRESS_NETWORK}=true`, "--format", `{{.Label "${LABEL_RUNNER_ID}"}}`]);
+    for (const result of [containers, networks]) {
+      if (result.exitCode !== 0) {
+        throw new Error(result.stderr.trim() || "docker ps/network ls fehlgeschlagen");
+      }
+      for (const line of result.stdout.split("\n").map((entry) => entry.trim())) {
+        if (line !== "") {
+          ids.add(line);
+        }
+      }
+    }
+    return [...ids];
+  }
+
+  private async runChecked(args: readonly string[]): Promise<void> {
+    const result = await this.run("docker", args);
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || `docker ${args.slice(0, 2).join(" ")} endete mit Code ${String(result.exitCode)}`);
+    }
+  }
 }
 
 /** Parst die Ausgabe von `docker inspect --format '{{json .}}'`; `undefined`, wenn es kein Runner-Container ist. */
@@ -251,6 +417,7 @@ export function parseInspect(stdout: string): ContainerInfo | undefined {
     health: parsed.data.State.Health?.Status ?? "none",
     exitCode: parsed.data.State.ExitCode,
     layout: parsed.data.Config.Labels?.[LABEL_LAYOUT],
+    egress: parsed.data.Config.Labels?.[LABEL_EGRESS],
   };
 }
 

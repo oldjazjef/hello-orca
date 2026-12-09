@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Directive, effect, input, output, signal, untracked } from "@angular/core";
-import { type CustomMcpServer, type EnvVariable, MEMORY_MAX_CHARS, type ScheduleEntry } from "@orca/protocol";
+import { type CustomMcpServer, type EnvVariable, MEMORY_MAX_CHARS, NETWORK_ALLOW_MAX, NETWORK_DEFAULT_ALLOW, type ScheduleEntry } from "@orca/protocol";
 import type { HarnessConfigInputs, HarnessConfigs } from "@orca/protocol";
 import { checkedOf, linesOf, numberOrNull, textOf } from "./form-helpers";
 
@@ -224,7 +224,7 @@ export class VerifyPluginForm extends PluginForm {
           <input type="text" inputmode="numeric" [value]="pids()" (input)="pids.set(text($event))" placeholder="z. B. 512" data-testid="sandbox-pids" />
         </label>
       </div>
-      <p class="hint">Gilt für den Runner-Container dieses Projekts; laufende Runner übernehmen neue Grenzen sofort (docker update). Das Netz bleibt offen, denn die CLIs brauchen es.</p>
+      <p class="hint">Gilt für den Runner-Container dieses Projekts; laufende Runner übernehmen neue Grenzen sofort (docker update). Das Netzwerk regelt das Plugin «Netzwerk».</p>
       <div class="actions">
         <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
         @if (error(); as message) {
@@ -258,6 +258,77 @@ export class SandboxPluginForm extends PluginForm {
   protected submit(event: Event): void {
     event.preventDefault();
     this.saved.emit({ cpus: numberOrNull(this.cpus()), memoryMb: numberOrNull(this.memory()), pidsLimit: numberOrNull(this.pids()) });
+  }
+}
+
+@Component({
+  selector: "orca-network-form",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <form class="stack" (submit)="submit($event)">
+      <label>
+        Zusätzlich erlaubte Hosts (einer pro Zeile)
+        <textarea rows="5" [value]="hosts()" (input)="hosts.set(text($event))" placeholder="api.example.com&#10;*.cdn.example.org" data-testid="network-allow"></textarea>
+      </label>
+      <p class="hint">
+        Hostname oder *.domain (jede Subdomain, nicht die Domain selbst), klein geschrieben, ohne https://, Port und Pfad; IP-Adressen sind nicht erlaubt. Höchstens {{ max }} Einträge.
+      </p>
+      <details>
+        <summary>Eingebaute Liste ({{ defaults.length }} Hosts, immer erlaubt)</summary>
+        <ul class="defaults" data-testid="network-defaults">
+          @for (host of defaults; track host) {
+            <li>
+              <code>{{ host }}</code>
+            </li>
+          }
+        </ul>
+      </details>
+      <p class="hint">
+        Der Runner erreicht das Netz nur über einen Proxy des Hosts, und der lässt nur diese Hosts durch (und nur Port 80 und 443, nie IP-Adressen oder interne Adressen).
+        WebFetch, der eingebaute Browser, npm, pip und curl erreichen deshalb nur erlaubte Hosts; die Websuche läuft serverseitig bei Anthropic und funktioniert weiter. Wird etwas blockiert, steht es am Ende der Jobausgabe.
+        Git und gh laufen ausserhalb des Runners und sind nicht betroffen. Änderungen gelten ab dem nächsten Start des Runners. Ausgeschaltet ist das Netzwerk offen.
+      </p>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        @if (error(); as message) {
+          <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
+        }
+      </div>
+    </form>
+  `,
+  styles: [
+    FORM_STYLES,
+    `
+      .defaults {
+        columns: 2 14rem;
+        margin: calc(var(--spacing) * 2) 0 0;
+        padding-inline-start: calc(var(--spacing) * 5);
+        font-size: var(--text-sm);
+      }
+    `,
+  ],
+})
+export class NetworkPluginForm extends PluginForm {
+  readonly config = input.required<HarnessConfigs["network"]>();
+  readonly saved = output<HarnessConfigInputs["network"]>();
+  protected readonly hosts = signal("");
+  protected readonly text = textOf;
+  protected readonly defaults = NETWORK_DEFAULT_ALLOW;
+  protected readonly max = NETWORK_ALLOW_MAX;
+
+  constructor() {
+    super();
+    effect(() => {
+      const value = this.config();
+      untracked(() => {
+        this.hosts.set(value.allow.join("\n"));
+      });
+    });
+  }
+
+  protected submit(event: Event): void {
+    event.preventDefault();
+    this.saved.emit({ allow: linesOf(this.hosts()) });
   }
 }
 
@@ -676,4 +747,4 @@ function toRow(entry: ScheduleEntry): ScheduleRow {
 }
 
 /** Alle Formulare, die der Editor einbindet. */
-export const PLUGIN_FORMS = [UsagePluginForm, SessionPluginForm, VerifyPluginForm, SandboxPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm, SchedulePluginForm] as const;
+export const PLUGIN_FORMS = [UsagePluginForm, SessionPluginForm, VerifyPluginForm, SandboxPluginForm, NetworkPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm, SchedulePluginForm] as const;

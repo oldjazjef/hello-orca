@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { expandVariableRefs, HARNESS_PLUGINS, isEnvReference, isReservedEnvName, parseHarnessState, ScheduleEntry } from "@orca/protocol";
+import { expandVariableRefs, HARNESS_PLUGINS, isEnvReference, isReservedEnvName, NETWORK_DEFAULT_ALLOW, NetworkConfig, networkHostProblem, networkPolicyOf, parseHarnessState, ScheduleEntry } from "@orca/protocol";
 import { dueSlot, zonedParts } from "../src/harness/schedule-slots.js";
 
 const entry = (repeat: ScheduleEntry["repeat"], timezone = "Europe/Zurich"): ScheduleEntry =>
   ScheduleEntry.parse({ id: "x", title: "T", instruction: "Tu was", target: "coder", repeat, timezone });
 
 describe("Harness-Protokoll", () => {
-  it("kennt alle elf Plugins mit Standard", () => {
+  it("kennt alle zwölf Plugins mit Standard", () => {
     expect(HARNESS_PLUGINS.map((plugin) => plugin.id).sort()).toEqual(
-      ["board", "browser", "environment", "mcp-servers", "memory", "sandbox", "schedule", "scratchpad", "session", "usage", "verify"],
+      ["board", "browser", "environment", "mcp-servers", "memory", "network", "sandbox", "schedule", "scratchpad", "session", "usage", "verify"],
     );
-    expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "scratchpad", "session", "usage"]);
+    expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
   });
 
   it("prüft Konfigurationen und sperrt reservierte Variablen", () => {
@@ -22,6 +22,58 @@ describe("Harness-Protokoll", () => {
 
   it("ersetzt Variablenverweise, unbekannte bleiben leer", () => {
     expect(expandVariableRefs("a=${A} b=${B}", new Map([["A", "1"]]))).toBe("a=1 b=");
+  });
+});
+
+describe("Plugin «Netzwerk»", () => {
+  it.each(["api.example.com", "*.example.com", "a-b.example.co.uk", "xn--mnchen-3ya.de", "example.test"])("erlaubt %s", (host) => {
+    expect(networkHostProblem(host)).toBeUndefined();
+  });
+
+  it.each([
+    "Example.com",
+    "https://example.com",
+    "example.com/pfad",
+    "example.com:443",
+    "user@example.com",
+    "127.0.0.1",
+    "10.0.0.1",
+    "169.254.169.254",
+    "::1",
+    "[::1]",
+    "localhost",
+    "*.com",
+    "*",
+    "*example.com",
+    "a.*.example.com",
+    "exa mple.com",
+    "-a.example.com",
+    "a..example.com",
+    "example.com.",
+    "",
+    `${"a".repeat(64)}.example.com`,
+  ])("lehnt %j ab", (host) => {
+    expect(networkHostProblem(host)).toBeDefined();
+  });
+
+  it("prüft die Konfiguration: höchstens 100 Einträge, keine Doppelten, keine fremden Felder", () => {
+    expect(NetworkConfig.parse({})).toEqual({ allow: [] });
+    expect(NetworkConfig.safeParse({ allow: Array.from({ length: 100 }, (_, index) => `h${String(index)}.example.com`) }).success).toBe(true);
+    expect(NetworkConfig.safeParse({ allow: Array.from({ length: 101 }, (_, index) => `h${String(index)}.example.com`) }).success).toBe(false);
+    expect(NetworkConfig.safeParse({ allow: ["a.example.com", "a.example.com"] }).success).toBe(false);
+    expect(NetworkConfig.safeParse({ allow: [], extra: 1 }).success).toBe(false);
+    expect(parseHarnessState("network", true, { allow: ["http://x.com"] }).ok).toBe(false);
+  });
+
+  it("bildet die Richtlinie: an = eingebaute Liste plus Projekt ohne Doppelte, aus = offen", () => {
+    expect(networkPolicyOf(false, { allow: ["a.example.com"] })).toEqual({ mode: "open" });
+    const policy = networkPolicyOf(true, { allow: ["a.example.com", "api.anthropic.com"] });
+    expect(policy).toEqual({ mode: "allowlist", allow: [...NETWORK_DEFAULT_ALLOW, "a.example.com"] });
+  });
+
+  it("hat nur gültige Einträge in der eingebauten Liste", () => {
+    expect(NETWORK_DEFAULT_ALLOW.filter((host) => networkHostProblem(host) !== undefined)).toEqual([]);
+    expect(new Set(NETWORK_DEFAULT_ALLOW).size).toBe(NETWORK_DEFAULT_ALLOW.length);
   });
 });
 

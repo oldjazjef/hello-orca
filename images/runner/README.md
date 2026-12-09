@@ -14,6 +14,10 @@ Der Build-Kontext ist das Repository-Wurzelverzeichnis, weil der MCP-Server aus 
 
 Den Container startet nicht man selbst, sondern `orca-host` (siehe [apps/host](../../apps/host/README.md)), als `orca-runner-<runnerId>`.
 
+## Egress-Proxy
+
+Dasselbe Image enthält unter `/opt/orca/egress-proxy` den Egress-Proxy (Quelltext `apps/egress-proxy`, ohne Laufzeitabhängigkeiten, in der Build-Stufe `egress-proxy-build` gebaut). Der Host startet ihn bei Runnern mit Netzwerk-Allowlist als eigenen Container: `docker run --entrypoint node … orca-runner /opt/orca/egress-proxy/dist/index.js`, mit der Allowlist als JSON in `ORCA_EGRESS_ALLOW` (Port 3128, `ORCA_EGRESS_PORT`). Regeln und Aufbau: [apps/host](../../apps/host/README.md), Abschnitt «Netzwerk-Allowlist». Die CI (`runner-image-check.yml`) prüft, dass der Proxy im gebauten Image startet und nicht erlaubte Hosts sowie IP-Adressen mit 403 abweist.
+
 ## Zwei Container, zwei Rollen
 
 Dasselbe Image dient für zwei Aufgaben. Der Host startet beide; die Git-, SSH- und GitHub-Zugangsdaten des Host-Besitzers gibt es nur in der zweiten.
@@ -22,7 +26,7 @@ Dasselbe Image dient für zwei Aufgaben. Der Host startet beide; die Git-, SSH- 
 |---|---|---|
 | Start | `docker run --detach … orca-runner-<runnerId>`, läuft, solange der Runner lebt | `docker run --rm --entrypoint /usr/local/bin/orca-git …`, pro Befehl kurzlebig |
 | Entrypoint | `orca-runner-entrypoint` | `orca-git` |
-| Darin läuft | Claude/Codex mit voller Shell und offenem Netz | nur `git` und `gh` mit festen, vom Host gebauten Argumenten |
+| Darin läuft | Claude/Codex mit voller Shell; Netz nur über den Egress-Proxy (Allowlist) | nur `git` und `gh` mit festen, vom Host gebauten Argumenten |
 | CLI-Logins (Claude, Codex) | ja, nur die erlaubten Dateien | nein |
 | `~/.ssh`, `~/.git-credentials`, gh-Login | **nein** | ja, read-only gemountet und flüchtig nach `$HOME` kopiert |
 | Mirror `/orca/mirror` | read-only | schreibend |
@@ -66,7 +70,9 @@ Der Sidecar läuft mit der `uid:gid` des Hosts, `$HOME` ist `/home/runner`; die 
 ## Restrisiko
 
 - **Der Agent kann seinen eigenen Claude-/Codex-Login lesen.** Die CLIs brauchen ihn, um zu arbeiten (`~/.claude/.credentials.json`, `~/.claude.json`, `~/.codex/auth.json`, ein in hello-orca gespeichertes Claude-Token als `CLAUDE_CODE_OAUTH_TOKEN`). Wer einen Agent steuern kann (Mitglied oder Prompt-Injection über eine Webseite, ein Issue oder ein Repository), kann diesen Login auslesen und nutzen. Verkleinert: Er sieht nur die für die CLI nötigen Dateien, nicht deren Verläufe.
-- **Das Netz des Agents ist nicht eingeschränkt.** Ausgehende Verbindungen sind offen (Web, Pakete, Browser). Was der Agent lesen darf (Quellcode des Projekts, die genannten Logins, Projektvariablen), kann er auch nach aussen schicken.
+- **Das Netz des Agents ist standardmässig auf eine Allowlist beschränkt** (Plugin «Netzwerk», erzwungen: Der Runner hängt nur an einem internen Docker-Netzwerk und erreicht das Netz allein über den Egress-Proxy; siehe [apps/host](../../apps/host/README.md)). Restrisiko: Was der Agent lesen darf (Quellcode des Projekts, die genannten Logins, Projektvariablen), kann er an **erlaubte Hosts** schicken (Anthropic, OpenAI, Paketquellen, GitHub lesend und die Hosts, die das Projekt freigibt); der Tunnel wird nicht entschlüsselt (kein Schutz vor Domain Fronting über gemeinsame CDNs). Ist das Plugin «Netzwerk» ausgeschaltet, ist das Netz offen wie zuvor.
+- Der Agent kann seinen Claude-/Codex-Login weiterhin lesen, ihn mit der Allowlist aber nur noch an erlaubte Hosts senden oder dort nutzen. Achtung: Hosts, auf denen jeder mit eigenem Konto schreiben kann (github.com, npm, PyPI), taugen mit fremden Zugangsdaten eines Angreifers trotzdem als Abfluss; wer das ausschliessen will, nimmt solche Hosts nicht in die Projektliste und deaktiviert den Bedarf an Paketquellen.
+- Den Login ganz aus dem Container zu nehmen (Token-Injektion durch den Proxy) ist für Abo-Logins (Claude Pro/Max, ChatGPT) nicht sauber möglich: Die CLIs brauchen das OAuth-Token selbst und erneuern es; ein Proxy, der das übernimmt, müsste einen undokumentierten Ablauf nachbauen. Mit API-Schlüsseln wäre es möglich (`ANTHROPIC_BASE_URL` auf einen Proxy, der den Schlüssel einsetzt), ist aber noch nicht gebaut.
 - Git-, SSH- und GitHub-Zugangsdaten sind dagegen im Container des Agents nicht vorhanden. Eine Prompt-Injection kann aber weiterhin Commits im Job-Branch schreiben, die der Host mit den Zugangsdaten **pusht**; der Branch (`orca/job-<n>` bzw. Plan-Branch) bleibt ein Branch im Repository, der erst per Pull Request in den Standard-Branch kommt. Der Push läuft über den Sidecar und nur an die Repository-URL des Projekts; wer Repository-URLs ändern darf, bestimmt, wohin die Zugangsdaten gehen (Owner und Admins).
 - Submodule privater Repositories lassen sich im Agent nicht klonen (keine Zugangsdaten), und LFS-Objekte werden nicht geladen.
 

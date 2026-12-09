@@ -9,6 +9,8 @@ import {
   isEnvReference,
   type JobHarness,
   type CustomMcpServer,
+  type NetworkPolicy,
+  networkPolicyOf,
   parseHarnessState,
   type RunnerLimits,
   type UpdateHarnessPluginRequest,
@@ -234,6 +236,15 @@ export class HarnessService implements OnModuleInit {
     }
     const { cpus, memoryMb, pidsLimit } = sandbox.config;
     return { ...(cpus === null ? {} : { cpus }), ...(memoryMb === null ? {} : { memoryMb }), ...(pidsLimit === null ? {} : { pidsLimit }) };
+  }
+
+  /**
+   * Netzwerkrichtlinie eines Runners aus dem Plugin «Netzwerk»: eingeschaltet die Allowlist (eingebaute Liste plus Hosts des
+   * Projekts), ausgeschaltet offen. Sie gilt ab dem nächsten Start des Runners.
+   */
+  async networkPolicy(projectId: string): Promise<NetworkPolicy> {
+    const network = stateOf(await this.load(projectId), "network");
+    return networkPolicyOf(network.enabled, network.config);
   }
 
   /** Schickt die neuen Grenzen an die Hosts der laufenden Runner des Projekts (`docker update`). */

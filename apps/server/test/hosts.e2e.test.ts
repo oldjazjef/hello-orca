@@ -1,4 +1,4 @@
-import { CreateRegistrationTokenResponse, HOST_PROTOCOL_VERSION, Host, HostListResponse, Project, Runner, RunnerListResponse } from "@orca/protocol";
+import { CreateRegistrationTokenResponse, HOST_PROTOCOL_VERSION, Host, HostListResponse, NETWORK_DEFAULT_ALLOW, Project, Runner, RunnerListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, registrationTokenOf, TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -254,6 +254,8 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
         runnerId: runner.id,
         projectId,
         repositories: [{ alias: "hello", url: "https://github.com/octocat/Hello-World.git", defaultBranch: "master" }],
+        // Plugin «Netzwerk» ist standardmässig an: Allowlist mit der eingebauten Liste.
+        network: { mode: "allowlist", allow: [...NETWORK_DEFAULT_ALLOW] },
       });
 
       // Der Host meldet den Fortschritt.

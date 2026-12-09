@@ -118,7 +118,8 @@ export class RunnersService {
       .where(eq(projectRepositories.projectId, runner.projectId))
       .orderBy(asc(projectRepositories.alias));
     const limits = await this.harness.runnerLimits(runner.projectId);
-    return { type: "startRunner", runnerId: runner.id, projectId: runner.projectId, repositories, ...(Object.keys(limits).length === 0 ? {} : { limits }) };
+    const network = await this.harness.networkPolicy(runner.projectId);
+    return { type: "startRunner", runnerId: runner.id, projectId: runner.projectId, repositories, ...(Object.keys(limits).length === 0 ? {} : { limits }), network };
   }
 
   /** Meldet die Änderung allen Replikas (Stream-Abonnenten laden den Runner neu). */

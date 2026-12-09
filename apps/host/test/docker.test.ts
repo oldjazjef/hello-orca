@@ -92,6 +92,42 @@ describe("CliDocker", () => {
   });
 });
 
+describe("CliDocker: Egress", () => {
+  it("legt Netzwerk, Proxy und die Verbindung zum Standardnetzwerk in dieser Reihenfolge an", async () => {
+    const { calls, docker } = runnerWith({});
+    await docker.startEgress({ runnerId: "r1", image: "orca-runner", allow: ["a.example.com"] });
+    const steps = calls.map((call) => call.slice(1, 3).join(" "));
+    // Zuerst Reste entfernen, dann Netzwerk, Proxy, Verbindung.
+    expect(steps).toEqual(["rm --force", "network rm", "network create", "run --detach", "network connect"]);
+    expect(calls.at(-1)).toEqual(["docker", "network", "connect", "bridge", "orca-proxy-r1"]);
+  });
+
+  it("räumt auf und wirft, wenn ein Schritt fehlschlägt", async () => {
+    const { calls, docker } = runnerWith({ run: { stdout: "", stderr: "boom", exitCode: 125 } });
+    await expect(docker.startEgress({ runnerId: "r1", image: "orca-runner", allow: [] })).rejects.toThrow("boom");
+    expect(calls.slice(-2).map((call) => call.slice(1, 3).join(" "))).toEqual(["rm --force", "network rm"]);
+  });
+
+  it("hängt den Runner mit --network an das interne Netzwerk", async () => {
+    const { calls, docker } = runnerWith({});
+    await docker.start({ name: "orca-runner-x", image: "orca-runner", labels: {}, env: {}, mounts: [], user: undefined, securityOpts: [], healthCommand: "true", network: "orca-net-x" });
+    const args = calls[0] ?? [];
+    expect(args.slice(args.indexOf("--network"), args.indexOf("--network") + 2)).toEqual(["--network", "orca-net-x"]);
+  });
+
+  it("listet Runner-IDs aus Proxy-Containern und Netzwerken ohne Doppelte", async () => {
+    const { docker } = runnerWith({ ps: { stdout: "r1\nr2\n", stderr: "", exitCode: 0 }, network: { stdout: "r2\nr3\n", stderr: "", exitCode: 0 } });
+    expect([...(await docker.listEgressRunnerIds())].sort()).toEqual(["r1", "r2", "r3"]);
+  });
+
+  it("liest die Uhrzeit des Daemons und ignoriert Unsinn", async () => {
+    const ok = runnerWith({ info: { stdout: "2026-03-01T10:00:00.5+01:00\n", stderr: "", exitCode: 0 } });
+    expect(await ok.docker.daemonTime()).toEqual(new Date("2026-03-01T09:00:00.500Z"));
+    const bad = runnerWith({ info: { stdout: "?", stderr: "", exitCode: 0 } });
+    expect(await bad.docker.daemonTime()).toBeUndefined();
+  });
+});
+
 describe("parseInspect", () => {
   const base = (labels: Record<string, string>, state: object) => JSON.stringify({ Name: "/orca-runner-abc", Config: { Labels: labels }, State: state });
 

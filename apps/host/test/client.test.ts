@@ -209,7 +209,7 @@ describe("HostClient", () => {
         if (message?.type === "hello") {
           send(ws, welcome);
           if (index === 0) {
-            send(ws, { type: "startRunner", runnerId: RUNNER_A, projectId: PROJECT, repositories: [] });
+            send(ws, { type: "startRunner", runnerId: RUNNER_A, projectId: PROJECT, repositories: [], network: { mode: "open" } });
             setTimeout(() => {
               ws.terminate();
             }, 150);
@@ -231,7 +231,7 @@ describe("HostClient", () => {
       ws.on("message", (data: RawData) => {
         if (parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "")?.type === "hello") {
           send(ws, welcome);
-          send(ws, { type: "startRunner", runnerId: RUNNER_A, projectId: PROJECT, repositories: [] });
+          send(ws, { type: "startRunner", runnerId: RUNNER_A, projectId: PROJECT, repositories: [], network: { mode: "open" } });
         }
       });
     });

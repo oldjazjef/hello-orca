@@ -6,7 +6,7 @@ import { z } from "zod";
 // einem `JobHarness` auf; der Host kennt nur dieses aufgelöste Ergebnis, keine Plugins.
 
 /** Die Plugins des Harness. */
-export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "schedule", "memory", "sandbox"]);
+export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "schedule", "memory", "sandbox", "network"]);
 export type HarnessPluginId = z.infer<typeof HarnessPluginId>;
 
 // ---------------------------------------------------------------- Konfigurationen
@@ -176,6 +176,109 @@ export const SandboxLimits = z.strictObject({
 });
 export type SandboxLimits = z.infer<typeof SandboxLimits>;
 
+/**
+ * Netzwerk: Allowlist für den Netzwerkzugang der Runner. Eingeschaltet (Vorgabe) erreicht der Runner nur die Hosts der
+ * eingebauten Liste (`NETWORK_DEFAULT_ALLOW`) und die zusätzlichen Hosts des Projekts, und zwar über einen Egress-Proxy
+ * des Hosts. Ausgeschaltet ist das Netzwerk offen.
+ */
+
+/** Ein erlaubter Host: Hostname oder `*.suffix` (jede Subdomain, nicht der Suffix selbst), klein geschrieben, ohne Schema, Port, Pfad und IP-Adressen. */
+const NETWORK_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+const NETWORK_HOST_PATTERN = new RegExp(`^(?:${NETWORK_LABEL}\\.)+[a-z][a-z0-9-]{0,62}$`);
+
+/** Prüft einen Host-Eintrag der Allowlist; liefert die Fehlermeldung oder `undefined`, wenn er gültig ist. */
+export function networkHostProblem(entry: string): string | undefined {
+  if (entry.length > 253) {
+    return "Höchstens 253 Zeichen.";
+  }
+  if (entry !== entry.toLowerCase()) {
+    return "Nur Kleinbuchstaben.";
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//.test(entry) || entry.includes("/")) {
+    return "Nur den Hostnamen angeben, ohne Schema und Pfad.";
+  }
+  if (entry.includes(":") || entry.includes("@")) {
+    return "Ohne Port, Benutzer und IP-Adressen.";
+  }
+  const name = entry.startsWith("*.") ? entry.slice(2) : entry;
+  if (!NETWORK_HOST_PATTERN.test(name)) {
+    return "Kein gültiger Hostname (z. B. api.example.com oder *.example.com; IP-Adressen sind nicht erlaubt).";
+  }
+  if (entry.startsWith("*.") && !name.includes(".")) {
+    return "Ein Platzhalter braucht mindestens eine Domain und ihre Endung (z. B. *.example.com).";
+  }
+  return undefined;
+}
+
+export const NetworkHost = z.string().superRefine((entry, context) => {
+  const problem = networkHostProblem(entry);
+  if (problem !== undefined) {
+    context.addIssue({ code: "custom", message: problem });
+  }
+});
+
+export const NETWORK_ALLOW_MAX = 100;
+
+export const NetworkConfig = z.strictObject({
+  /** Zusätzlich erlaubte Hosts; zur eingebauten Liste hinzu. */
+  allow: z
+    .array(NetworkHost)
+    .max(NETWORK_ALLOW_MAX)
+    .default([])
+    .refine((hosts) => new Set(hosts).size === hosts.length, { error: "Ein Host kommt doppelt vor." }),
+});
+export type NetworkConfig = z.infer<typeof NetworkConfig>;
+
+/**
+ * Eingebaute Allowlist: Was die CLIs und die übliche Entwicklungsarbeit brauchen (Anthropic, OpenAI/Codex, Paketquellen,
+ * lesender Zugriff auf GitHub). Die Websuche läuft serverseitig bei Anthropic und braucht keinen eigenen Eintrag.
+ */
+export const NETWORK_DEFAULT_ALLOW: readonly string[] = [
+  // Anthropic (Claude Code), laut https://code.claude.com/docs/en/network-config (Stand 2026-12)
+  "api.anthropic.com",
+  "claude.ai",
+  "claude.com",
+  "platform.claude.com",
+  "mcp-proxy.anthropic.com",
+  "downloads.claude.ai",
+  "code.claude.com",
+  // OpenAI (Codex)
+  "api.openai.com",
+  "chatgpt.com",
+  "auth.openai.com",
+  // Paketquellen
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "crates.io",
+  "static.crates.io",
+  "index.crates.io",
+  "proxy.golang.org",
+  "sum.golang.org",
+  "repo.maven.apache.org",
+  "rubygems.org",
+  // GitHub (lesend; Push und `gh` laufen im Git-Sidecar)
+  "github.com",
+  "api.github.com",
+  "codeload.github.com",
+  "raw.githubusercontent.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+];
+
+/** Netzwerkrichtlinie eines Runners, wie der Host sie durchsetzt: offen oder Allowlist über den Egress-Proxy. */
+export const NetworkPolicy = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("open") }),
+  z.object({ mode: z.literal("allowlist"), allow: z.array(NetworkHost).max(NETWORK_ALLOW_MAX + 100) }),
+]);
+export type NetworkPolicy = z.infer<typeof NetworkPolicy>;
+
+/** Die wirksame Richtlinie: eingebaute Liste plus Hosts des Projekts (ohne Doppelte); ausgeschaltet = offen. */
+export function networkPolicyOf(enabled: boolean, config: NetworkConfig): NetworkPolicy {
+  return enabled ? { mode: "allowlist", allow: [...new Set([...NETWORK_DEFAULT_ALLOW, ...config.allow])] } : { mode: "open" };
+}
+
 /** Konfigurationsschema je Plugin; `z.input` ist die Eingabe der API, `z.output` das Gespeicherte. */
 export const HARNESS_CONFIG_SCHEMAS = {
   scratchpad: ScratchpadConfig,
@@ -189,6 +292,7 @@ export const HARNESS_CONFIG_SCHEMAS = {
   schedule: ScheduleConfig,
   memory: MemoryConfig,
   sandbox: SandboxLimits,
+  network: NetworkConfig,
 } as const satisfies Record<HarnessPluginId, z.ZodType>;
 
 export type HarnessConfigs = { [K in HarnessPluginId]: z.output<(typeof HARNESS_CONFIG_SCHEMAS)[K]> };
@@ -228,6 +332,7 @@ export const HARNESS_PLUGINS: readonly HarnessPluginInfo[] = [
   { id: "schedule", title: "Geplante Jobs", summary: "Aufträge, die hello-orca regelmässig startet, z. B. ein nächtlicher Testlauf.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "memory", title: "Projektgedächtnis", summary: "Notizen zum Projekt, die jeder Job im Prompt bekommt. Der Koordinator pflegt sie.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "usage", title: "Kosten und Tokens", summary: "Zeigt Kosten und Tokens je Job und Projekt. Optional mit Obergrenze je Job.", category: "safety", defaultEnabled: true, clis: "all" },
+  { id: "network", title: "Netzwerk", summary: "Der Runner erreicht nur erlaubte Hosts (Anthropic, OpenAI, Paketquellen, GitHub lesend und die Hosts des Projekts). Ausgeschaltet ist das Netzwerk offen.", category: "safety", defaultEnabled: true, clis: "all" },
   { id: "sandbox", title: "Sandbox", summary: "Grenzen für den Runner-Container: CPU, Arbeitsspeicher und Prozesse.", category: "safety", defaultEnabled: false, clis: "all" },
 ];
 
@@ -254,6 +359,7 @@ export const HarnessPluginState = z.discriminatedUnion("id", [
   z.object({ id: z.literal("schedule"), enabled: z.boolean(), config: ScheduleConfig }),
   z.object({ id: z.literal("memory"), enabled: z.boolean(), config: MemoryConfig }),
   z.object({ id: z.literal("sandbox"), enabled: z.boolean(), config: SandboxLimits }),
+  z.object({ id: z.literal("network"), enabled: z.boolean(), config: NetworkConfig }),
 ]);
 export type HarnessPluginState = z.infer<typeof HarnessPluginState>;
 

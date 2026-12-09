@@ -54,9 +54,13 @@ describe("Host-Protokoll (Server -> Host)", () => {
     const repositories = [{ alias: "game-client", url: "https://github.com/octocat/Hello-World.git", defaultBranch: "master" }];
     expect(ServerToHostMessage.parse({ type: "welcome", protocolVersion: 1, heartbeatIntervalMs: 15000, settings: { maxRunners: 2, paused: false } }).type).toBe("welcome");
     expect(ServerToHostMessage.parse({ type: "reject", code: "incompatible_version", reason: "zu alt", serverProtocolVersion: 2 }).type).toBe("reject");
-    expect(ServerToHostMessage.parse({ type: "startRunner", runnerId, projectId: hostId, repositories }).type).toBe("startRunner");
+    expect(ServerToHostMessage.parse({ type: "startRunner", runnerId, projectId: hostId, repositories, network: { mode: "open" } }).type).toBe("startRunner");
+    expect(ServerToHostMessage.parse({ type: "startRunner", runnerId, projectId: hostId, repositories, network: { mode: "allowlist", allow: ["api.example.com"] } }).type).toBe("startRunner");
+    // Ohne Netzwerkrichtlinie (älterer Server) oder mit ungültigem Host nimmt der Host den Start nicht an.
+    expect(ServerToHostMessage.safeParse({ type: "startRunner", runnerId, projectId: hostId, repositories }).success).toBe(false);
+    expect(ServerToHostMessage.safeParse({ type: "startRunner", runnerId, projectId: hostId, repositories, network: { mode: "allowlist", allow: ["10.0.0.1"] } }).success).toBe(false);
     expect(ServerToHostMessage.parse({ type: "stopRunner", runnerId }).type).toBe("stopRunner");
-    expect(ServerToHostMessage.safeParse({ type: "startRunner", runnerId, projectId: hostId, repositories: [{ ...repositories[0], alias: "../x" }] }).success).toBe(false);
+    expect(ServerToHostMessage.safeParse({ type: "startRunner", runnerId, projectId: hostId, repositories: [{ ...repositories[0], alias: "../x" }], network: { mode: "open" } }).success).toBe(false);
   });
 });
 

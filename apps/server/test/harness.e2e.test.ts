@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AssignJobMessage, HarnessResponse, HOST_ID_HEADER, Job, ProjectDetail } from "@orca/protocol";
+import { AssignJobMessage, HarnessResponse, HOST_ID_HEADER, Job, NETWORK_DEFAULT_ALLOW, ProjectDetail } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type EnrolledHost, type TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -51,10 +51,10 @@ describe.skipIf(databaseUrl === undefined)("Harness als Plugin-System (mit Postg
   describe("Einstellungen", () => {
     it("liefert alle Plugins mit den Vorgaben: Ablage, Board, Browser, Kosten und Sitzung an, der Rest aus", async () => {
       const response = await harness();
-      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "schedule", "memory", "usage", "sandbox"]);
-      expect(response.enabled.sort()).toEqual(["board", "browser", "scratchpad", "session", "usage"]);
+      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "schedule", "memory", "usage", "network", "sandbox"]);
+      expect(response.enabled.sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
       const detail = ProjectDetail.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}`, { cookie: owner })).body);
-      expect(detail.plugins.sort()).toEqual(["board", "browser", "scratchpad", "session", "usage"]);
+      expect(detail.plugins.sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
     });
 
     it("schaltet ein Plugin aus und wieder ein; die Ablage-Daten bleiben", async () => {
@@ -72,6 +72,9 @@ describe.skipIf(databaseUrl === undefined)("Harness als Plugin-System (mit Postg
       expect((await update("environment", { enabled: true, config: { variables: [{ name: "PATH", value: "x" }] } })).status).toBe(400);
       expect((await update("mcp-servers", { enabled: true, config: { servers: [{ name: "orca", command: "x" }] } })).status).toBe(400);
       expect((await update("gibt-es-nicht", { enabled: true })).status).toBe(400);
+      expect((await update("network", { config: { allow: ["http://example.com"] } })).status).toBe(400);
+      expect((await update("network", { config: { allow: ["169.254.169.254"] } })).status).toBe(400);
+      expect((await update("network", { config: { allow: ["Example.com"] } })).status).toBe(400);
     });
 
     it("lässt nur Owner und Admins ändern, Mitglieder lesen", async () => {
@@ -239,6 +242,30 @@ describe.skipIf(databaseUrl === undefined)("Harness als Plugin-System (mit Postg
       await expect.poll(() => socket.messages.filter((entry) => entry.type === "assignJob").length, { timeout: 3000 }).toBe(2);
       const second = socket.messages.filter((entry): entry is AssignJobMessage => entry.type === "assignJob")[1];
       expect(second?.harness?.resumeSessionId).toBeUndefined();
+    });
+
+    it("sendet beim Start des Runners die Netzwerk-Allowlist: Vorgabe, eigene Hosts, ausgeschaltet = offen", async () => {
+      // Je Start ein eigener Host: Ein Host hält je Projekt nur einen aktiven Runner.
+      const startRunner = async (name: string) => {
+        const host = await enrollHost(server, owner, workspaceId, name);
+        const socket = await connectHost(server, host);
+        sockets.push(socket);
+        await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/runners`, { body: { hostId: host.hostId }, cookie: owner });
+        return socket.waitFor("startRunner");
+      };
+      // Vorgabe: Plugin an, nur die eingebaute Liste.
+      const byDefault = await startRunner("Host A");
+      expect(byDefault.network).toEqual({ mode: "allowlist", allow: [...NETWORK_DEFAULT_ALLOW] });
+      // Eigene Hosts kommen zur eingebauten Liste hinzu; die API gibt sie zurück.
+      const changed = await update("network", { enabled: true, config: { allow: ["api.example.com", "*.cdn.example.org"] } });
+      expect(changed.status).toBe(200);
+      expect(HarnessResponse.parse(changed.body).plugins.find((plugin) => plugin.id === "network")).toMatchObject({ enabled: true, config: { allow: ["api.example.com", "*.cdn.example.org"] } });
+      const withHosts = await startRunner("Host B");
+      expect(withHosts.network).toEqual({ mode: "allowlist", allow: [...NETWORK_DEFAULT_ALLOW, "api.example.com", "*.cdn.example.org"] });
+      // Ausgeschaltet: offenes Netzwerk (die Hosts bleiben gespeichert).
+      await update("network", { enabled: false });
+      const open = await startRunner("Host C");
+      expect(open.network).toEqual({ mode: "open" });
     });
 
     it("schickt Grenzen des Sandbox-Plugins an laufende Runner und beim Start", async () => {

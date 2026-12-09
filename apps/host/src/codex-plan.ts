@@ -91,9 +91,9 @@ export function codexMcpOverrides(socketPath: string, groups?: readonly ToolGrou
  * Überschreibungen (`-c`) für den eingebauten Browser (Playwright MCP, siehe `browserMcpArgs`). Wie beim hello-orca-Server sind
  * seine Werkzeuge ohne Rückfrage freigegeben.
  */
-export function codexBrowserOverrides(jobNumber: number): string[] {
+export function codexBrowserOverrides(jobNumber: number, proxyUrl?: string): string[] {
   const server = `mcp_servers.${BROWSER_MCP_SERVER}`;
-  const args = browserMcpArgs(jobNumber).map(tomlString).join(", ");
+  const args = browserMcpArgs(jobNumber, proxyUrl).map(tomlString).join(", ");
   return [
     "-c",
     `${server}.command=${tomlString(BROWSER_MCP_COMMAND)}`,
@@ -132,7 +132,7 @@ export function codexModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
  * Argumente für `codex exec`. `--json` liefert die Ereignisse als JSONL, `--cd` setzt das Arbeitsverzeichnis, die
  * Freigaben sind nie interaktiv (`approval_policy="never"`). Der Prompt steht nach `--`.
  */
-export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: string): string[] {
+export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: string, proxyUrl?: string): string[] {
   return [
     "codex",
     "exec",
@@ -145,7 +145,7 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     "-c",
     `approval_policy=${tomlString("never")}`,
     ...codexMcpOverrides(socketPath, toolGroupsOf(job)),
-    ...(harnessOf(job).browser ? codexBrowserOverrides(job.jobNumber) : []),
+    ...(harnessOf(job).browser ? codexBrowserOverrides(job.jobNumber, proxyUrl) : []),
     ...codexCustomServerOverrides(job),
     "--",
     prompt,

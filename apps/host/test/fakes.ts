@@ -17,6 +17,16 @@ export class FakeDocker implements DockerAdapter {
   /** `inspect` schlägt mit dieser Meldung fehl (Docker antwortet nicht). */
   inspectError: string | undefined;
   logs = "";
+  /** Egress-Proxys je Runner-ID (laufend), in Reihenfolge der Aufrufe protokolliert. */
+  readonly egress = new Map<string, { allow: readonly string[]; image: string }>();
+  readonly egressRemoved: string[] = [];
+  /** Zusätzliche Reste (Proxy oder Netzwerk), die `listEgressRunnerIds` meldet. */
+  readonly egressLeftovers = new Set<string>();
+  /** Inhalt der Proxy-Logs und die `since`-Werte der Abfragen. */
+  proxyLogs = "";
+  readonly logQueries: { name: string; since: Date }[] = [];
+  egressError: string | undefined;
+  clock: Date | undefined = new Date("2026-01-01T00:00:00Z");
 
   check(): Promise<DockerCheck> {
     return Promise.resolve(this.checkResult);
@@ -39,7 +49,38 @@ export class FakeDocker implements DockerAdapter {
       health: "starting",
       exitCode: 0,
       layout: spec.labels["orca.layout"],
+      egress: spec.labels["orca.egress"],
     });
+  }
+
+  startEgress(spec: { runnerId: string; image: string; allow: readonly string[] }): Promise<void> {
+    if (this.egressError !== undefined) {
+      return Promise.reject(new Error(this.egressError));
+    }
+    this.egress.set(spec.runnerId, { allow: spec.allow, image: spec.image });
+    this.containers.set(`orca-proxy-${spec.runnerId}`, { name: `orca-proxy-${spec.runnerId}`, runnerId: spec.runnerId, status: "running", health: "none", exitCode: 0, layout: undefined, egress: undefined });
+    return Promise.resolve();
+  }
+
+  removeEgress(runnerId: string): Promise<void> {
+    this.egressRemoved.push(runnerId);
+    this.egress.delete(runnerId);
+    this.egressLeftovers.delete(runnerId);
+    this.containers.delete(`orca-proxy-${runnerId}`);
+    return Promise.resolve();
+  }
+
+  listEgressRunnerIds(): Promise<readonly string[]> {
+    return Promise.resolve([...new Set([...this.egress.keys(), ...this.egressLeftovers])]);
+  }
+
+  logsSince(name: string, since: Date): Promise<string> {
+    this.logQueries.push({ name, since });
+    return Promise.resolve(this.proxyLogs);
+  }
+
+  daemonTime(): Promise<Date | undefined> {
+    return Promise.resolve(this.clock);
   }
 
   updateLimits(name: string, limits: RunnerLimits): Promise<void> {
@@ -55,7 +96,7 @@ export class FakeDocker implements DockerAdapter {
   }
 
   listManaged(): Promise<readonly ContainerInfo[]> {
-    return Promise.resolve([...this.containers.values()]);
+    return Promise.resolve([...this.containers.values()].filter((container) => !container.name.startsWith("orca-proxy-")));
   }
 
   stopAndRemove(name: string): Promise<void> {

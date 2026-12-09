@@ -4,13 +4,19 @@ import {
   type ContainerInfo,
   type ContainerSpec,
   type DockerAdapter,
+  egressNetworkName,
+  egressProxyName,
+  egressProxyUrl,
+  LABEL_EGRESS,
   LABEL_LAYOUT,
   LABEL_MANAGED,
   LABEL_PROJECT_ID,
   LABEL_RUNNER_ID,
+  proxyEnv,
   RUNNER_LAYOUT,
   runnerVolumes,
 } from "./docker.js";
+import { type DeniedHost, type EgressView, parseDeniedHosts } from "./egress.js";
 import { errorText } from "./errors.js";
 import { FALLBACK_IDENTITY, type GitIdentity, identityEnv } from "./git-identity.js";
 import type { GitSidecar } from "./git-sidecar.js";
@@ -68,10 +74,12 @@ export function imageBuildCommand(image: string): string {
  * Startet und überwacht die Runner-Container dieses Hosts (FR-RUN-02/03). Hält den Zustand pro Runner und meldet
  * nur Änderungen. Das Limit gleichzeitiger Runner (FR-HOST-05) wird hier lokal durchgesetzt, unabhängig vom Server.
  */
-export class RunnerManager {
+export class RunnerManager implements EgressView {
   private readonly runners = new Map<string, Tracked>();
   /** Runner, deren `docker run` noch läuft: Der Abgleich fasst sie nicht an, sonst gelten sie als gestoppt, bevor der Container existiert. */
   private readonly launching = new Set<string>();
+  /** Runner mit Netzwerk-Allowlist: Adresse des Egress-Proxys. Runner mit offenem Netzwerk stehen nicht darin. */
+  private readonly proxies = new Map<string, string>();
   /** Läuft gerade ein Abgleich? Ein langsames Docker (z. B. Rancher Desktop) darf Abgleiche nicht überlappen lassen. */
   private polling = false;
   private maxRunners: number;
@@ -110,17 +118,67 @@ export class RunnerManager {
    * übernommen, sondern samt Volumes entfernt; der Server startet den Runner bei Bedarf neu. Laufende Jobs darauf gehen verloren.
    */
   async adoptExisting(): Promise<void> {
+    const adopted = new Set<string>();
     for (const container of await this.options.docker.listManaged()) {
       const current = container.layout === RUNNER_LAYOUT;
-      if (current && (container.status === "running" || container.status === "created" || container.status === "restarting")) {
+      const usable = container.status === "running" || container.status === "created" || container.status === "restarting";
+      // Mit Allowlist muss der Proxy noch laufen; sonst hätte der Runner keinen Weg nach draussen und wird neu gestartet.
+      const proxyOk = container.egress !== "allowlist" || (await this.proxyRunning(container.runnerId));
+      if (current && usable && proxyOk) {
         this.runners.set(container.runnerId, { state: stateOf(container), error: undefined });
+        if (container.egress === "allowlist") {
+          this.proxies.set(container.runnerId, egressProxyUrl(container.runnerId));
+        }
+        adopted.add(container.runnerId);
       } else {
         if (!current) {
-          this.options.logger.warn(`Runner ${container.runnerId}: Container aus einer älteren Version (mit Zugangsdaten im Container) wird entfernt.`);
+          this.options.logger.warn(`Runner ${container.runnerId}: Container aus einer älteren Version (mit Zugangsdaten im Container oder offenem Netzwerk) wird entfernt.`);
         }
         await this.options.docker.stopAndRemove(container.name);
+        await this.removeEgress(container.runnerId);
         await this.removeVolumes(container.runnerId);
       }
+    }
+    // Proxy-Container und Netzwerke ohne übernommenen Runner (z. B. nach einem Absturz mitten im Start) aufräumen.
+    try {
+      for (const runnerId of await this.options.docker.listEgressRunnerIds()) {
+        if (!adopted.has(runnerId)) {
+          await this.removeEgress(runnerId);
+        }
+      }
+    } catch (error) {
+      this.options.logger.warn(`Egress-Reste nicht aufgeräumt (${errorText(error)}).`);
+    }
+  }
+
+  private async proxyRunning(runnerId: string): Promise<boolean> {
+    try {
+      return (await this.options.docker.inspect(egressProxyName(runnerId)))?.status === "running";
+    } catch {
+      return false;
+    }
+  }
+
+  proxyUrlOf(runnerId: string): string | undefined {
+    return this.proxies.get(runnerId);
+  }
+
+  async mark(runnerId: string): Promise<Date | undefined> {
+    if (!this.proxies.has(runnerId)) {
+      return undefined;
+    }
+    return (await this.options.docker.daemonTime().catch(() => undefined)) ?? new Date();
+  }
+
+  async deniedSince(runnerId: string, since: Date): Promise<readonly DeniedHost[]> {
+    if (!this.proxies.has(runnerId)) {
+      return [];
+    }
+    try {
+      return parseDeniedHosts(await this.options.docker.logsSince(egressProxyName(runnerId), since));
+    } catch (error) {
+      this.options.logger.warn(`Runner ${runnerId}: Blockierte Hosts nicht lesbar (${errorText(error)}).`);
+      return [];
     }
   }
 
@@ -152,9 +210,15 @@ export class RunnerManager {
       }
       // Zuerst der Mirror: Der Sidecar klont mit den Zugangsdaten des Hosts; der Container des Agents klont danach vom Mirror.
       await this.syncMirrors(message);
+      // Netzwerk-Allowlist: erst Proxy und internes Netzwerk, dann der Runner, der nur in diesem Netzwerk hängt.
+      if (message.network.mode === "allowlist") {
+        await this.options.docker.startEgress({ runnerId: message.runnerId, image: this.options.image, allow: message.network.allow });
+        this.proxies.set(message.runnerId, egressProxyUrl(message.runnerId));
+      }
       await this.options.docker.start(await this.specFor(message));
       this.options.logger.info(`Runner ${message.runnerId} gestartet (${containerName(message.runnerId)}).`);
     } catch (error) {
+      await this.removeEgress(message.runnerId);
       await this.removeVolumes(message.runnerId);
       this.fail(message.runnerId, errorText(error));
     } finally {
@@ -181,6 +245,7 @@ export class RunnerManager {
       this.fail(runnerId, errorText(error));
       return;
     }
+    await this.removeEgress(runnerId);
     await this.removeVolumes(runnerId);
     this.set(runnerId, { state: "stopped", error: undefined });
     try {
@@ -224,6 +289,7 @@ export class RunnerManager {
     }
     if (container === undefined) {
       this.set(runnerId, { state: "stopped", error: undefined });
+      await this.removeEgress(runnerId);
       await this.removeVolumes(runnerId);
     } else if (container.status === "running") {
       const next = stateOf(container);
@@ -236,6 +302,8 @@ export class RunnerManager {
   }
 
   private async finish(runnerId: string, container: ContainerInfo): Promise<void> {
+    // Der Runner läuft nicht mehr: Der Proxy wird nicht mehr gebraucht.
+    await this.removeEgress(runnerId);
     if (container.exitCode === 0) {
       this.set(runnerId, { state: "stopped", error: undefined });
       return;
@@ -252,6 +320,16 @@ export class RunnerManager {
         const output = (result.stderr.trim() || result.stdout.trim()).slice(-1000);
         throw new Error(`Das Repository «${repository.alias}» konnte nicht geladen werden${output === "" ? ` (Code ${String(result.exitCode)})` : `: ${output}`}`);
       }
+    }
+  }
+
+  /** Entfernt Proxy-Container und internes Netzwerk eines Runners (nach dem Runner-Container, der am Netzwerk hängt); Fehler werden nur protokolliert. */
+  private async removeEgress(runnerId: string): Promise<void> {
+    this.proxies.delete(runnerId);
+    try {
+      await this.options.docker.removeEgress(runnerId);
+    } catch (error) {
+      this.options.logger.warn(`Runner ${runnerId}: Netzwerk-Proxy nicht entfernt (${errorText(error)}).`);
     }
   }
 
@@ -272,7 +350,7 @@ export class RunnerManager {
     return {
       name: containerName(message.runnerId),
       image: this.options.image,
-      labels: { [LABEL_MANAGED]: "true", [LABEL_RUNNER_ID]: message.runnerId, [LABEL_PROJECT_ID]: message.projectId, [LABEL_LAYOUT]: RUNNER_LAYOUT },
+      labels: { [LABEL_MANAGED]: "true", [LABEL_RUNNER_ID]: message.runnerId, [LABEL_PROJECT_ID]: message.projectId, [LABEL_LAYOUT]: RUNNER_LAYOUT, [LABEL_EGRESS]: message.network.mode },
       env: {
         ORCA_RUNNER_ID: message.runnerId,
         ORCA_PROJECT_ID: message.projectId,
@@ -281,6 +359,8 @@ export class RunnerManager {
         HOME: "/home/runner",
         GIT_TERMINAL_PROMPT: "0",
         ...identityEnv(identity),
+        // Nur über den Proxy gibt es einen Weg nach draussen; was ihn ignoriert, hat keine Route.
+        ...(message.network.mode === "allowlist" ? proxyEnv(egressProxyUrl(message.runnerId)) : {}),
       },
       mounts: [
         ...this.options.mounts(message.runnerId),
@@ -294,6 +374,7 @@ export class RunnerManager {
       securityOpts: this.options.securityOpts ?? [],
       healthCommand: `test -f ${READY_FILE}`,
       limits: message.limits,
+      network: message.network.mode === "allowlist" ? egressNetworkName(message.runnerId) : undefined,
     };
   }
 
