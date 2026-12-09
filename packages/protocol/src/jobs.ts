@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ChangeSet, ChangeSetStatus, PullRequestState } from "./change-sets.js";
+import { JobUsage } from "./harness.js";
 import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
 import { LoginProvider } from "./logins.js";
 import { IsoTimestamp } from "./workspaces.js";
@@ -68,6 +69,8 @@ export const Job = z.object({
   coordinator: z.boolean(),
   /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor der ersten Ausgabe. */
   activity: z.string().nullable(),
+  /** Kosten und Tokens des Jobs (Plugin «Kosten und Tokens»); `null`, solange die CLI nichts gemeldet hat. */
+  usage: JobUsage.nullable(),
   /** Neueste Agent-Nachricht im Thread (ohne Plan-Nachrichten); `null`, solange der Agent nichts geschrieben hat. */
   latestReply: JobReply.nullable(),
   /**

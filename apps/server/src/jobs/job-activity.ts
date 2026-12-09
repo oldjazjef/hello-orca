@@ -71,6 +71,8 @@ export function toolActivity(text: string): string {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
         return job === undefined ? "Mergt ein Change Set" : `Mergt Change Set #${job}`;
       }
+      case "memory_write":
+        return "Pflegt das Projektgedächtnis";
       case "list_files":
         return "Schaut in die Ablage";
       case "read_file":

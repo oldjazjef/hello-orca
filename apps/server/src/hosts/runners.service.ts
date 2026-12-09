@@ -8,6 +8,7 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { hosts, projectRepositories, projects, type Runner as RunnerRow, runners, users } from "../db/schema.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
+import { HarnessService } from "../harness/harness.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { HostConnections } from "./host-connections.js";
@@ -24,6 +25,7 @@ export class RunnersService {
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
+    private readonly harness: HarnessService,
   ) {}
 
   /** FR-RUN-01: Runner auf einem eigenen, online verbundenen Host starten; der Host bekommt `startRunner`. */
@@ -115,7 +117,8 @@ export class RunnersService {
       .from(projectRepositories)
       .where(eq(projectRepositories.projectId, runner.projectId))
       .orderBy(asc(projectRepositories.alias));
-    return { type: "startRunner", runnerId: runner.id, projectId: runner.projectId, repositories };
+    const limits = await this.harness.runnerLimits(runner.projectId);
+    return { type: "startRunner", runnerId: runner.id, projectId: runner.projectId, repositories, ...(Object.keys(limits).length === 0 ? {} : { limits }) };
   }
 
   /** Meldet die Änderung allen Replikas (Stream-Abonnenten laden den Runner neu). */

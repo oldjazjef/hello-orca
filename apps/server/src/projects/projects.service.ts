@@ -6,6 +6,7 @@ import { isUniqueViolation } from "../common/db-errors.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { FilesService } from "../files/files.service.js";
+import { HarnessService } from "../harness/harness.service.js";
 import { createCoordinator } from "../plans/coordinator.js";
 import { projectRepositories, type Project as ProjectRow, type ProjectRepository, projects, runners } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -20,6 +21,7 @@ export class ProjectsService {
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly audit: AuditService,
     private readonly files: FilesService,
+    private readonly harness: HarnessService,
   ) {}
 
   /** Legt das Projekt mit seinem Koordinator an (FR-KOOR-01) in einer Transaktion. */
@@ -49,7 +51,7 @@ export class ProjectsService {
 
   async get(workspaceId: string, projectId: string): Promise<ProjectDetail> {
     const project = await this.find(workspaceId, projectId);
-    return { ...toProject(project), repositories: await this.listRepositories(workspaceId, projectId) };
+    return { ...toProject(project), repositories: await this.listRepositories(workspaceId, projectId), plugins: await this.harness.enabledIds(projectId) };
   }
 
   async listRepositories(workspaceId: string, projectId: string): Promise<Repository[]> {

@@ -47,7 +47,7 @@ export class HostBoardController {
 
   @Get()
   async read(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string): Promise<BoardResponse> {
-    const job = await this.files.liveJobOfHost(hostId, jobId);
+    const job = await this.files.liveJobOfHost(hostId, jobId, "board");
     return this.board.board(job.projectId);
   }
 
@@ -55,13 +55,13 @@ export class HostBoardController {
   @HttpCode(200)
   async edit(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Body() body: unknown): Promise<BoardOpsResponse> {
     const { ops } = parseOrBadRequest(BoardEditInput, body);
-    return this.board.applyByJob(await this.files.liveJobOfHost(hostId, jobId), ops);
+    return this.board.applyByJob(await this.files.liveJobOfHost(hostId, jobId, "board"), ops);
   }
 
   @Get("view")
   async view(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown, @Res() response: Response): Promise<void> {
     const { region, ids } = parseOrBadRequest(ViewQuery, query);
-    const job = await this.files.liveJobOfHost(hostId, jobId);
+    const job = await this.files.liveJobOfHost(hostId, jobId, "board");
     const image = await this.board.view(job.projectId, region, ids);
     response.setHeader("content-type", "image/png");
     response.setHeader("cache-control", "no-store");

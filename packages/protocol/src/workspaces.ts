@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DisplayName, Email, Password, UserProfile, WorkspaceRole } from "./auth.js";
+import { HarnessPluginId } from "./harness.js";
 
 /** Allgemeine Bestätigung ohne Nutzdaten (z. B. nach dem Löschen). */
 export const OkResponse = z.object({ ok: z.literal(true) });
@@ -225,7 +226,11 @@ export const RepositoryListResponse = z.object({ repositories: z.array(Repositor
 export type RepositoryListResponse = z.infer<typeof RepositoryListResponse>;
 
 /** Antwort von `GET /api/workspaces/:id/projects/:projectId`. */
-export const ProjectDetail = Project.extend({ repositories: z.array(Repository) });
+export const ProjectDetail = Project.extend({
+  repositories: z.array(Repository),
+  /** Die eingeschalteten Harness-Plugins des Projekts (z. B. `scratchpad` für den Reiter «Ablage»). */
+  plugins: z.array(HarnessPluginId),
+});
 export type ProjectDetail = z.infer<typeof ProjectDetail>;
 
 // ---------------------------------------------------------------- Audit-Log (FR-AUD-03)
@@ -252,6 +257,7 @@ export const AuditAction = z.enum([
   "plan.edited",
   "coordinator.settings_changed",
   "project.deleted",
+  "harness.changed",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

@@ -30,6 +30,7 @@ import { CoordinatorToolsService } from "../plans/coordinator-tools.service.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { UpgradeRouter } from "../realtime/upgrade-router.js";
 import { HostConnections } from "./host-connections.js";
+import { HarnessService } from "../harness/harness.service.js";
 import { HostLoginsService } from "./host-logins.service.js";
 import { RunnersService } from "./runners.service.js";
 
@@ -71,6 +72,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     private readonly coordinatorTools: CoordinatorToolsService,
     private readonly changeSets: ChangeSetsService,
     private readonly logins: HostLoginsService,
+    private readonly harness: HarnessService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -138,6 +140,12 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         const message = await this.jobs.assignMessage(event.hostId, event.jobId);
         if (message !== undefined) {
           this.connections.send(event.hostId, message);
+        }
+        return;
+      }
+      case "hostRunnerLimits": {
+        if (this.connections.has(event.hostId)) {
+          this.connections.send(event.hostId, { type: "runnerLimits", runnerId: event.runnerId, limits: await this.harness.runnerLimits(event.projectId) });
         }
         return;
       }
@@ -293,7 +301,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         // Koordinator-Werkzeuge (FR-MCP-04, FR-KOOR-03) laufen über ihren eigenen Dienst; die übrigen über `AgentToolsService`.
         const response =
           message.call.tool === "request_job" || message.call.tool === "propose_plan" || message.call.tool === "retry_job" || message.call.tool === "release_job" ||
-          message.call.tool === "close_job" || message.call.tool === "close_plan" || message.call.tool === "merge_change_set"
+          message.call.tool === "close_job" || message.call.tool === "close_plan" || message.call.tool === "merge_change_set" || message.call.tool === "memory_write"
             ? await this.coordinatorTools.handle(state.hostId, message)
             : await this.agents.handle(state.hostId, message);
         if (response !== undefined) {

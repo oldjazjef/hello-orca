@@ -113,6 +113,8 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hostRefreshChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `stopRunner` senden (z. B. beim Löschen des Projekts, die Zeile ist dann schon weg). */
   z.object({ type: z.literal("hostStopRunner"), hostId: z.uuid(), runnerId: z.uuid() }),
+  /** An die Replika, die den Socket des Hosts hält: `runnerLimits` mit den aktuellen Grenzen des Projekts senden (Plugin «Sandbox»). */
+  z.object({ type: z.literal("hostRunnerLimits"), hostId: z.uuid(), runnerId: z.uuid(), projectId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: das gespeicherte `agentResponse` zu dieser Anfrage senden. */
   z.object({ type: z.literal("hostAgentResponse"), hostId: z.uuid(), jobId: z.uuid(), requestId: z.uuid() }),
   /** An die Replika, die den Socket des Hosts hält: `startLogin` senden (Anbieter steht im Ablauf in der Datenbank). */

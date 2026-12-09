@@ -1,4 +1,4 @@
-import { type AnyPgColumn, bigint, boolean, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
@@ -607,6 +607,15 @@ export const jobs = pgTable(
      * Menschen fragen).
      */
     reviewsJobId: uuid("reviews_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /** Sitzung der CLI (Claude), mit der ein neuer Versuch oder Folgeauftrag fortsetzen kann; vom Host gemeldet. */
+    sessionId: text("session_id"),
+    /** Der Job, an dessen Sitzung dieser Job anknüpft (Folgeauftrag oder neuer Versuch); Plugin «Sitzung fortsetzen». */
+    continuesJobId: uuid("continues_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /** Kosten und Tokens des Laufs (Plugin «Kosten und Tokens»); `null`, solange die CLI nichts gemeldet hat. */
+    costUsd: doublePrecision("cost_usd"),
+    inputTokens: bigint("input_tokens", { mode: "number" }),
+    outputTokens: bigint("output_tokens", { mode: "number" }),
+    cacheTokens: bigint("cache_tokens", { mode: "number" }),
   },
   (table) => [
     uniqueIndex("jobs_project_number_attempt_unique").on(table.projectId, table.number, table.attempt),
@@ -922,3 +931,36 @@ export const boardEvents = pgTable(
 );
 
 export type BoardEventRow = typeof boardEvents.$inferSelect;
+
+/** Zustand eines Harness-Plugins je Projekt (Plugin-System); ohne Zeile gelten die Vorgaben des Katalogs. */
+export const projectHarnessPlugins = pgTable(
+  "project_harness_plugins",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    pluginId: text("plugin_id").notNull(),
+    enabled: boolean("enabled").notNull(),
+    /** Konfiguration, vom Schema des Plugins geprüft (siehe `HARNESS_CONFIG_SCHEMAS`); Geheimnisse stehen hier im Klartext und verlassen den Server nie über die API. */
+    config: jsonb("config").$type<unknown>().notNull().default({}),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  },
+  (table) => [primaryKey({ name: "project_harness_plugins_pk", columns: [table.projectId, table.pluginId] })],
+);
+
+export type ProjectHarnessPluginRow = typeof projectHarnessPlugins.$inferSelect;
+
+/** Wann ein geplanter Job (Plugin «Geplante Jobs») zuletzt gestartet wurde; `lastSlot` verhindert doppelte Starts. */
+export const harnessScheduleState = pgTable(
+  "harness_schedule_state",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    entryId: text("entry_id").notNull(),
+    lastSlot: text("last_slot").notNull(),
+    lastRunAt: timestamptz("last_run_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ name: "harness_schedule_state_pk", columns: [table.projectId, table.entryId] })],
+);

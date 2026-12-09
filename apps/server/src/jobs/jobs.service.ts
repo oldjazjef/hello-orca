@@ -27,6 +27,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { HarnessService } from "../harness/harness.service.js";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import { changeSetViewOf, loadChangeSetContext } from "../change-sets/change-set-loader.js";
@@ -134,6 +135,8 @@ export interface NewJobSpec {
   readonly recoversJobId?: string | undefined;
   /** Freigabe durch den Koordinator: der Job, dessen Change Set der Lauf beurteilt. */
   readonly reviewsJobId?: string | undefined;
+  /** Folgeauftrag: der Job, an dessen Sitzung dieser anknüpft (Plugin «Sitzung fortsetzen»). */
+  readonly continuesJobId?: string | undefined;
 }
 
 /** Ein Freigabe-Lauf des Koordinators für das Change Set eines Jobs (`startChangeSetReview`). */
@@ -182,6 +185,7 @@ export class JobsService {
     private readonly audit: AuditService,
     private readonly agents: AgentToolsService,
     private readonly planProgress: PlanProgressService,
+    private readonly harness: HarnessService,
   ) {}
 
   /**
@@ -242,6 +246,7 @@ export class JobsService {
       createdByUserId: input.createdByUserId,
       threadRoot: root,
       branch: origin.branch,
+      continuesJobId: origin.id,
     });
     const note = await this.chat.insert(tx, {
       projectId: input.projectId,
@@ -295,6 +300,7 @@ export class JobsService {
         requestDepth: spec.requestDepth ?? 0,
         recoversJobId: spec.recoversJobId ?? null,
         reviewsJobId: spec.reviewsJobId ?? null,
+        continuesJobId: spec.continuesJobId ?? null,
       })
       .returning();
     if (job === undefined) {
@@ -615,6 +621,7 @@ export class JobsService {
         timeoutMs: origin.timeoutMs,
         maxTurns: origin.maxTurns,
         retryOfJobId: origin.id,
+        continuesJobId: origin.id,
         requestedByJobId: options.requestedByJobId ?? origin.requestedByJobId,
         requestDepth: origin.requestDepth,
       })
@@ -1026,6 +1033,7 @@ export class JobsService {
       ...(row.job.model === null ? {} : { model: row.job.model }),
       commitTrailer: jobCommitTrailer(row.job.number),
       ...(row.job.coordinator ? { coordinator: true } : {}),
+      harness: await this.harness.resolveForJob(row.job),
     };
   }
 
@@ -1165,7 +1173,16 @@ export class JobsService {
     const applied = await this.db.transaction(async (tx) => {
       const updated = await tx
         .update(jobs)
-        .set({ status: message.status, finishedAt: new Date(), error, summary: message.summary ?? null })
+        .set({
+          status: message.status,
+          finishedAt: new Date(),
+          error,
+          summary: message.summary ?? null,
+          ...(message.sessionId === undefined ? {} : { sessionId: message.sessionId }),
+          ...(message.usage === undefined
+            ? {}
+            : { costUsd: message.usage.costUsd, inputTokens: message.usage.inputTokens, outputTokens: message.usage.outputTokens, cacheTokens: message.usage.cacheTokens }),
+        })
         .where(and(eq(jobs.id, job.id), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
         .returning({ id: jobs.id });
       if (updated.length === 0) {
@@ -1687,6 +1704,10 @@ export function toJob(row: {
     dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
     plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
     reviewsJobId: job.reviewsJobId,
+    usage:
+      job.inputTokens === null || job.outputTokens === null
+        ? null
+        : { costUsd: job.costUsd, inputTokens: job.inputTokens, outputTokens: job.outputTokens, cacheTokens: job.cacheTokens ?? 0 },
     closedAt: job.closedAt === null ? null : toIso(job.closedAt),
     closeReason: job.closeReason,
     createdAt: toIso(job.createdAt),
