@@ -16,7 +16,7 @@ import { type TabItem, TabBar } from "../ui/tab-bar";
       <p class="description" [attr.title]="description()">{{ description() }}</p>
     }
     <orca-tab-bar variant="pills" label="Projektbereiche" [tabs]="tabs()" [active]="active()" (selected)="selected.emit($event)" />
-    @if (active() === "chat") {
+    @if (active() === "chat" && boardAvailable()) {
       <button
         type="button"
         class="btn btn-sm board-toggle"
@@ -92,5 +92,7 @@ export class ProjectHeader {
   readonly selected = output<string>();
   /** Board als Seitenbereich neben dem Chat geöffnet. */
   readonly boardOpen = input(false);
+  /** Das Plugin «Board» ist im Projekt an. */
+  readonly boardAvailable = input(true);
   readonly toggleBoard = output();
 }

@@ -22,6 +22,7 @@ const project = {
   createdAt: "2026-12-05T10:00:00.000Z",
   archivedAt: null,
   repositories: [],
+  plugins: ["scratchpad", "board"],
 };
 const job: Job = {
   id: JOB_ID,
@@ -60,6 +61,7 @@ const job: Job = {
   reviewsJobId: null,
   closedAt: null,
   closeReason: null,
+  usage: null,
   createdAt: "2026-12-06T10:00:00.000Z",
   startedAt: "2026-12-06T10:01:00.000Z",
   finishedAt: null,
@@ -286,6 +288,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
         "Runner",
         "Merge",
         "Koordinator",
+        "Harness",
         "Projekt löschen",
       ]);
       expect(element("orca-project-teams")).not.toBeNull();

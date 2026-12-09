@@ -150,6 +150,7 @@ describe("Job und Branch", () => {
       reviewsJobId: null,
       closedAt: null,
       closeReason: null,
+      usage: null,
       createdAt: "2026-12-06T12:00:00.000Z",
       startedAt: null,
       finishedAt: null,
@@ -163,7 +164,7 @@ describe("Host-Drahtprotokoll für Jobs", () => {
   const runnerId = "11111111-2222-4333-8444-555555555555";
 
   it("ist in Version 7", () => {
-    expect(HOST_PROTOCOL_VERSION).toBe(10);
+    expect(HOST_PROTOCOL_VERSION).toBe(11);
   });
 
   it("akzeptiert assignJob und cancelJob vom Server", () => {

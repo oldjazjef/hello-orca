@@ -1,8 +1,9 @@
+import { formatUsage } from "../harness/usage-format";
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideX } from "@ng-icons/lucide";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { type ChangeSet, type Job, type JobRepository, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
+import { type ChangeSet, type Job, type JobRepository, type JobUsage, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
 import { ChangeSetView } from "./change-set";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatStore } from "./chat-store";
@@ -69,6 +70,10 @@ import { LoginRequired } from "./login-required";
             <dd data-testid="job-model">{{ job.model ?? "Standard der CLI" }}</dd>
             <dt>Host</dt>
             <dd data-testid="job-host">{{ job.hostName ?? "Noch kein Host zugewiesen" }}</dd>
+            @if (job.usage !== null) {
+              <dt>Verbrauch</dt>
+              <dd data-testid="job-usage">{{ usageText(job.usage) }}</dd>
+            }
             <dt>Runner-Besitzer</dt>
             <dd data-testid="job-owner">{{ job.runnerOwnerName ?? "–" }}</dd>
             @if (job.error !== null) {
@@ -307,6 +312,10 @@ export class ThreadPanel {
 
   protected progress(job: Job): string | undefined {
     return jobProgressText(job, this.clock.now());
+  }
+
+  protected usageText(usage: JobUsage): string {
+    return formatUsage(usage);
   }
 
   protected usageLimit(job: Job): string | undefined {

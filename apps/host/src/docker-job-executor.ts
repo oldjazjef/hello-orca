@@ -280,7 +280,7 @@ export class DockerJobExecutor implements JobExecutor {
     }
     const summary = withVerifyNote(summaryOf(cli), verify, harness.verify?.command);
     if (verify !== undefined && !verify.ok && harness.verify?.failIfRed === true) {
-      return withFacts({ status: "failed", error: `Der Prüfbefehl «${harness.verify.command}» ist rot geblieben${verify.repairRounds > 0 ? ` (nach ${String(verify.repairRounds)} Reparaturrunde${verify.repairRounds === 1 ? "" : "n"})` : ""}.\n${verify.output}`, summary, ...(verify === undefined ? {} : { verify }) });
+      return withFacts({ status: "failed", error: `Der Prüfbefehl «${harness.verify.command}» ist rot geblieben${verify.repairRounds > 0 ? ` (nach ${String(verify.repairRounds)} Reparaturrunde${verify.repairRounds === 1 ? "" : "n"})` : ""}.\n${verify.output}`, summary, verify });
     }
     await this.publish(ctx);
     const afterPublish = stoppedOutcome(ctx.running);

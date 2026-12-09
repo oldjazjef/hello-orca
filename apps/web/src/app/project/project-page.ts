@@ -6,7 +6,7 @@ import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { ProjectStream } from "../realtime/project-stream";
 import { WorkspaceState } from "../workspace/workspace-state";
-import { PROJECT_TABS, resolveLocation } from "./project-location";
+import { PROJECT_TABS, resolveLocation, visibleTabs } from "./project-location";
 import { ProjectBody } from "./project-body";
 import { ProjectHeader } from "./project-header";
 
@@ -63,7 +63,8 @@ type PageState =
           [description]="current.project.description"
           [workspaceId]="current.workspaceId"
           [projectId]="current.project.id"
-          [tabs]="tabs"
+          [tabs]="tabs()"
+          [boardAvailable]="boardAvailable()"
           [active]="location().tab"
           [boardOpen]="boardSide()"
           (selected)="selectTab($event)"
@@ -90,7 +91,13 @@ export class ProjectPage {
   private readonly stream = inject(ProjectStream);
 
   protected readonly state = signal<PageState>({ kind: "loading" });
-  protected readonly tabs = PROJECT_TABS;
+  /** Die eingeschalteten Plugins des Projekts (Harness); bestimmen die Reiter «Ablage» und «Board». */
+  private readonly plugins = computed(() => {
+    const current = this.state();
+    return current.kind === "loaded" ? current.project.plugins : undefined;
+  });
+  protected readonly tabs = computed(() => visibleTabs(this.plugins() ?? ["scratchpad", "board"]));
+  protected readonly boardAvailable = computed(() => this.plugins()?.includes("board") ?? true);
   private readonly params = toSignal(
     this.route.queryParamMap.pipe(map((query) => ({ tab: query.get("tab"), section: query.get("section"), board: query.get("board") }))),
     { initialValue: { tab: null, section: null, board: null } },
@@ -107,10 +114,10 @@ export class ProjectPage {
   });
 
   /** Reiter und Abschnitt aus der URL (alte Werte abgebildet, Unbekanntes auf den Standard). */
-  protected readonly location = computed(() => resolveLocation(this.params().tab, this.params().section, this.canAdmin()));
+  protected readonly location = computed(() => resolveLocation(this.params().tab, this.params().section, this.canAdmin(), this.plugins()));
 
   /** Board als Seitenbereich neben dem Chat (`?board=side`). */
-  protected readonly boardSide = computed(() => this.params().board === "side" && this.location().tab === "chat");
+  protected readonly boardSide = computed(() => this.params().board === "side" && this.location().tab === "chat" && this.boardAvailable());
 
   constructor() {
     this.route.paramMap

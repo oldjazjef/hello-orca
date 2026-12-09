@@ -1,3 +1,4 @@
+import type { HarnessPluginId } from "@orca/protocol";
 import type { TabItem } from "../ui/tab-bar";
 
 /** Die Reiter der Projektseite; `id` steht in der URL als `?tab=…`. */
@@ -22,6 +23,7 @@ export const SETTINGS_SECTIONS = [
   { id: "runner", label: "Runner", adminOnly: false },
   { id: "merge", label: "Merge", adminOnly: true },
   { id: "coordinator", label: "Koordinator", adminOnly: true },
+  { id: "harness", label: "Harness", adminOnly: true },
   { id: "delete", label: "Projekt löschen", adminOnly: true },
 ] as const;
 
@@ -38,6 +40,11 @@ function isSection(value: string | null): value is SettingsSection {
   return SETTINGS_SECTIONS.some((section) => section.id === value);
 }
 
+/** Die Reiter, die der Benutzer sieht: «Ablage» und «Board» nur, wenn ihr Plugin eingeschaltet ist. */
+export function visibleTabs(plugins: readonly HarnessPluginId[]): readonly ProjectTabItem[] {
+  return PROJECT_TABS.filter((tab) => (tab.id !== "files" || plugins.includes("scratchpad")) && (tab.id !== "board" || plugins.includes("board")));
+}
+
 /** Die Abschnitte, die der Benutzer sieht: Merge und Koordinator nur Owner und Admins. */
 export function visibleSections(canAdmin: boolean): readonly (typeof SETTINGS_SECTIONS)[number][] {
   return SETTINGS_SECTIONS.filter((section) => canAdmin || !section.adminOnly);
@@ -48,7 +55,11 @@ export function visibleSections(canAdmin: boolean): readonly (typeof SETTINGS_SE
  * `repositories` waren eigene Reiter und führen in den passenden Abschnitt der Einstellungen; das alte `settings`
  * (Merge und Koordinator) ohne Abschnitt führt zu Merge. Unbekanntes fällt auf den Chat bzw. die Teams zurück.
  */
-export function resolveLocation(tab: string | null, section: string | null, canAdmin: boolean): ProjectLocation {
+export function resolveLocation(tab: string | null, section: string | null, canAdmin: boolean, plugins?: readonly HarnessPluginId[]): ProjectLocation {
+  // Reiter, die ein ausgeschaltetes Plugin liefert, gibt es nicht: der Link führt in den Chat.
+  if (plugins !== undefined && ((tab === "files" && !plugins.includes("scratchpad")) || (tab === "board" && !plugins.includes("board")))) {
+    return { tab: "chat", section: DEFAULT_SECTION };
+  }
   let resolvedTab: ProjectTab;
   let requested: string | null = section;
   switch (tab) {

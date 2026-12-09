@@ -59,6 +59,7 @@ function jobWith(overrides: Partial<Job>): Job {
     reviewsJobId: null,
     closedAt: null,
     closeReason: null,
+    usage: null,
     branch: "orca/job-142",
     createdAt: "2026-12-06T10:00:00.000Z",
     startedAt: null,

@@ -33,6 +33,6 @@ describe("resolveLocation (Reiter und Abschnitt aus der URL)", () => {
     expect(resolveLocation("settings", "delete", false).section).toBe("teams");
     expect(resolveLocation("settings", "delete", true).section).toBe("delete");
     expect(visibleSections(false).map((section) => section.id)).toEqual(["teams", "repositories", "runner"]);
-    expect(visibleSections(true).length).toBe(6);
+    expect(visibleSections(true).length).toBe(7);
   });
 });

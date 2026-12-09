@@ -4,6 +4,7 @@ import type { Repository } from "@orca/protocol";
 import { RunnerSection } from "../host/runner-section";
 import { ProjectTeamsSection } from "../teams/project-teams-section";
 import { CoordinatorSettingsSection } from "./coordinator-settings-section";
+import { HarnessEditor } from "../harness/harness-editor";
 import { DeleteProjectSection } from "./delete-project-section";
 import { MergeSettingsSection } from "./merge-settings-section";
 import { type SettingsSection, visibleSections } from "./project-location";
@@ -15,7 +16,7 @@ import { RepositoriesSection } from "./repositories-section";
  */
 @Component({
   selector: "orca-project-settings",
-  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, DeleteProjectSection],
+  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, DeleteProjectSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="snav" aria-label="Einstellungen">
@@ -50,6 +51,9 @@ import { RepositoriesSection } from "./repositories-section";
         }
         @case ("coordinator") {
           <orca-coordinator-settings [workspaceId]="workspaceId()" [projectId]="projectId()" />
+        }
+        @case ("harness") {
+          <orca-harness-editor [workspaceId]="workspaceId()" [projectId]="projectId()" />
         }
         @case ("delete") {
           <orca-delete-project [workspaceId]="workspaceId()" [projectId]="projectId()" [projectName]="projectName()" />
