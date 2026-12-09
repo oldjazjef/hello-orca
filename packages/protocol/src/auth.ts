@@ -30,6 +30,13 @@ export const LoginRequest = z.object({
 });
 export type LoginRequest = z.infer<typeof LoginRequest>;
 
+/** Body von `POST /api/auth/password`: das neue Passwort folgt denselben Regeln wie bei der Einrichtung. */
+export const ChangePasswordRequest = z.object({
+  currentPassword: z.string().min(1, { error: "Bitte das aktuelle Passwort eingeben." }).max(PASSWORD_MAX_LENGTH),
+  newPassword: Password,
+});
+export type ChangePasswordRequest = z.infer<typeof ChangePasswordRequest>;
+
 /** Angemeldeter Benutzer (Antwort von `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/setup`). */
 export const UserProfile = z.object({
   id: z.uuid(),

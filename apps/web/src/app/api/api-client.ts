@@ -42,6 +42,7 @@ import {
   LogoutResponse,
   MentionCandidateListResponse,
   ThreadImageListResponse,
+  type ChangePasswordRequest,
   OkResponse,
   type PostMessageRequestInput,
   Project,
@@ -112,6 +113,10 @@ export class ApiClient {
 
   logoutAll(): Observable<LogoutResponse> {
     return this.http.post<unknown>("/api/auth/logout-all", {}).pipe(map((body) => LogoutResponse.parse(body)));
+  }
+
+  changePassword(request: ChangePasswordRequest): Observable<OkResponse> {
+    return this.http.post<unknown>("/api/auth/password", request).pipe(map((body) => OkResponse.parse(body)));
   }
 
   getMe(): Observable<UserProfile> {

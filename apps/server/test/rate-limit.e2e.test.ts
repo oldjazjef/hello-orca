@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { databaseUrl, startServer, type TestServer, validSetup } from "./helpers.js";
+import { databaseUrl, setupAdmin, startServer, type TestServer, validSetup } from "./helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "3";
 
@@ -24,5 +24,15 @@ describe.skipIf(databaseUrl === undefined)("Login-Rate-Limit (mit Postgres)", ()
     expect(statuses).toEqual([401, 401, 401]);
     const blocked = await server.request("POST", "/api/auth/login", { body: { email: "admin@example.com", password: validSetup.password } });
     expect(blocked.status).toBe(429);
+  });
+
+  it("begrenzt auch den Passwortwechsel pro IP (eigener Zähler)", async () => {
+    await server.truncate();
+    const { cookie } = await setupAdmin(server);
+    const statuses: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      statuses.push((await server.request("POST", "/api/auth/password", { body: { currentPassword: "falsch-falsch", newPassword: "ein-neues-passwort" }, cookie })).status);
+    }
+    expect(statuses).toEqual([400, 400, 400, 429]);
   });
 });

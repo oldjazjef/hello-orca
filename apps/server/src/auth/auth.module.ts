@@ -5,6 +5,7 @@ import { JsonOnlyGuard } from "../common/json-only.guard.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthGuard } from "./auth.guard.js";
 import { AuthService } from "./auth.service.js";
+import { LoginAttempts } from "./login-attempts.js";
 import { PasswordService } from "./password.service.js";
 import { SessionCookieService } from "./session-cookie.service.js";
 import { SessionService } from "./session.service.js";
@@ -16,6 +17,7 @@ import { UserHandleService } from "./user-handles.js";
   controllers: [AuthController],
   providers: [
     AuthService,
+    LoginAttempts,
     PasswordService,
     SessionService,
     SessionCookieService,
