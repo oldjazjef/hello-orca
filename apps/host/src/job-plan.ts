@@ -1,4 +1,4 @@
-import { type AssignJobMessage, AgentToolName, BoardToolName, FileToolName, jobBranchName, type RepositorySpec } from "@orca/protocol";
+import { type AssignJobMessage, AgentToolName, BoardToolName, DEFAULT_JOB_HARNESS, expandVariableRefs, FileToolName, type JobHarness, jobBranchName, MEMORY_MAX_CHARS, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
@@ -25,6 +25,73 @@ export const BROWSER_MCP_COMMAND = "playwright-mcp";
 export const BROWSER_EXECUTABLE = "/usr/local/bin/orca-headless-shell";
 /** Werkzeuge des Runner-MCP, die Claude ohne Rückfrage nutzen darf (FR-MCP-02/03/05). */
 export const ORCA_TOOLS = [...AgentToolName.options, ...FileToolName.options, ...BoardToolName.options] as const;
+
+/** Der aufgelöste Harness des Jobs; ältere Server schicken keinen, dann gelten die eingebauten Funktionen als an. */
+export function harnessOf(job: Pick<AssignJobMessage, "harness">): JobHarness {
+  return job.harness ?? DEFAULT_JOB_HARNESS;
+}
+
+/** Gruppen der hello-orca-Werkzeuge, die ein Plugin ein- oder ausschaltet. */
+export type ToolGroup = "scratchpad" | "board" | "memory";
+
+function groupOfTool(tool: (typeof ORCA_TOOLS)[number]): ToolGroup | undefined {
+  if (FileToolName.safeParse(tool).success) {
+    return "scratchpad";
+  }
+  if (BoardToolName.safeParse(tool).success) {
+    return "board";
+  }
+  return tool === "memory_write" ? "memory" : undefined;
+}
+
+/** Die Werkzeug-Gruppen, die im Job angeboten werden: Ablage und Board nach Plugin, das Gedächtnis nur dem Koordinator. */
+export function toolGroupsOf(job: Pick<AssignJobMessage, "harness" | "coordinator">): ToolGroup[] {
+  const harness = harnessOf(job);
+  const groups: ToolGroup[] = [];
+  if (harness.scratchpad) {
+    groups.push("scratchpad");
+  }
+  if (harness.board) {
+    groups.push("board");
+  }
+  if (job.coordinator === true && harness.memoryEnabled === true) {
+    groups.push("memory");
+  }
+  return groups;
+}
+
+/** Die hello-orca-Werkzeuge, die dieser Job nutzen darf. */
+export function orcaToolsOf(job: Pick<AssignJobMessage, "harness" | "coordinator">): (typeof ORCA_TOOLS)[number][] {
+  const groups = toolGroupsOf(job);
+  return ORCA_TOOLS.filter((tool) => {
+    const group = groupOfTool(tool);
+    return group === undefined || groups.includes(group);
+  });
+}
+
+/** Umgebungsvariablen des Projekts als Tabelle (Name → Wert). */
+export function projectEnv(job: Pick<AssignJobMessage, "harness">): Record<string, string> {
+  return Object.fromEntries(harnessOf(job).env.map((variable) => [variable.name, variable.value]));
+}
+
+/** Die geheimen Werte des Projekts; der Host schwärzt sie in der Ausgabe. */
+export function secretValues(job: Pick<AssignJobMessage, "harness">): string[] {
+  return harnessOf(job)
+    .env.filter((variable) => variable.secret && variable.value.length >= 4)
+    .map((variable) => variable.value);
+}
+
+/** Eigene MCP-Server des Projekts mit eingesetzten `${NAME}`-Verweisen (Variablen des Projekts). */
+export function customMcpServers(job: Pick<AssignJobMessage, "harness">): { name: string; command: string; args: string[]; env: Record<string, string> }[] {
+  const variables = new Map(harnessOf(job).env.map((variable) => [variable.name, variable.value]));
+  return harnessOf(job).mcpServers.map((server) => ({
+    name: server.name,
+    command: server.command,
+    args: server.args.map((arg) => expandVariableRefs(arg, variables)),
+    env: Object.fromEntries(Object.entries(server.env).map(([key, value]) => [key, expandVariableRefs(value, variables)])),
+  }));
+}
+
 /**
  * Obergrenze für einen Werkzeugaufruf, bevor Claude ihn abbricht. Eine Frage an einen Menschen kann lange offen sein;
  * deshalb eine Stunde. Das Zeitlimit des Jobs gilt weiter (es zählt auch während einer Frage).
@@ -139,7 +206,7 @@ export function bashRuleFor(prefix: string): string {
 }
 
 /** Was Claude über die Berechtigungen eines Jobs wissen muss: der Modus des Agents und ob es ein Koordinator-Lauf ist. */
-export type PermissionContext = Pick<AssignJobMessage, "permissions" | "coordinator">;
+export type PermissionContext = Pick<AssignJobMessage, "permissions" | "coordinator" | "harness">;
 
 /**
  * Flags, mit denen Claude den Berechtigungsmodus des Agents durchsetzt (FR-TEAM-02). Keine Shell, jedes Element ist ein
@@ -177,7 +244,14 @@ export function claudePermissionArgs(job: PermissionContext): string[] {
 export function claudeAllowedTools(job: PermissionContext): string[] {
   const { permissions } = job;
   const commands = job.coordinator === true ? [] : permissions.mode === "edit" ? ["Bash"] : permissions.mode === "edit_and_run" ? permissions.allowedCommands.map(bashRuleFor) : [];
-  return [...ORCA_TOOLS.map(mcpToolName), `mcp__${BROWSER_MCP_SERVER}`, ...CLAUDE_HELPER_TOOLS, ...commands];
+  const harness = harnessOf(job);
+  return [
+    ...orcaToolsOf(job).map(mcpToolName),
+    ...(harness.browser ? [`mcp__${BROWSER_MCP_SERVER}`] : []),
+    ...harness.mcpServers.map((server) => `mcp__${server.name}`),
+    ...CLAUDE_HELPER_TOOLS,
+    ...commands,
+  ];
 }
 
 /** Verbotene Befehle (`--disallowedTools`); Verbote gelten auch mit `--dangerously-skip-permissions`. Nur beim Koordinator. */
@@ -207,13 +281,33 @@ export function browserMcpConfigText(jobNumber: number): string {
  * Jobs und den Bereitstellungsordner der Ablage. Der Server bekommt keine Zugangsdaten; er spricht nur mit dem Host über
  * den Socket.
  */
-export function mcpConfigText(socketPath: string): string {
+export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[]): string {
   const config = {
     mcpServers: {
-      [ORCA_MCP_SERVER]: { command: "node", args: [ORCA_MCP_ENTRY], env: { ORCA_MCP_SOCKET: socketPath, ORCA_MCP_FILES_DIR: CONTAINER_FILES_DIR } },
+      [ORCA_MCP_SERVER]: {
+        command: "node",
+        args: [ORCA_MCP_ENTRY],
+        // Ohne Angabe bietet der MCP-Server alle Werkzeuge an (alte Konfigurationen); mit Angabe nur die genannten Gruppen.
+        env: { ORCA_MCP_SOCKET: socketPath, ORCA_MCP_FILES_DIR: CONTAINER_FILES_DIR, ...(groups === undefined ? {} : { ORCA_MCP_GROUPS: groups.join(",") }) },
+      },
     },
   };
   return `${JSON.stringify(config, null, 2)}\n`;
+}
+
+/**
+ * Zweite MCP-Konfiguration (JSON-Zeichenkette): der Browser, wenn das Plugin an ist, und die eigenen MCP-Server des
+ * Projekts. `undefined`, wenn beides fehlt.
+ */
+export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobNumber">): string | undefined {
+  const servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> = {};
+  if (harnessOf(job).browser) {
+    servers[BROWSER_MCP_SERVER] = { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(job.jobNumber) };
+  }
+  for (const server of customMcpServers(job)) {
+    servers[server.name] = { command: server.command, args: server.args, ...(Object.keys(server.env).length === 0 ? {} : { env: server.env }) };
+  }
+  return Object.keys(servers).length === 0 ? undefined : JSON.stringify({ mcpServers: servers });
 }
 
 /** Umgebung für `claude` im Container: das Zeitlimit für Werkzeugaufrufe (Frage an einen Menschen). */
@@ -248,9 +342,25 @@ export function orcaNote(job: AssignJobMessage): string {
     "- Menschen lesen deine Nachrichten und deine letzte Antwort im Chat. Schreib kurz und gegliedert: zuerst das Ergebnis in einem Satz (z. B. «PR 116 ist konfliktfrei, Tests grün.»), danach höchstens ein paar Punkte als Liste. Keine langen Absätze, keine Wiederholung des Auftrags. Befehle, Pfade, Branches und Dateinamen in `Backticks`, längeren Code oder Ausgaben in ```-Blöcken mit Sprache (z. B. ```ts). Markdown wird dargestellt.",
   );
   lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @, title: kurzer Titel für Menschen). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
-  lines.push(`- Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts, unabhängig vom Repository (z. B. Entwürfe, Bilder, Notizen, Zwischenergebnisse für andere Teams). ${mcpToolName("write_file")} legt eine Datei aus dem Container unter einem Pfad ab (ersetzt eine bestehende), ${mcpToolName("list_files")} zeigt den Inhalt, ${mcpToolName("read_file")} holt eine Datei in den Container. Lege dort nur ab, was andere sehen sollen; Code gehört ins Repository.`);
-  lines.push(`- Board des Projekts: eine gemeinsame Zeichenfläche (Kreativboard) der Menschen und Agents mit Zeichnungen, Formen, Texten, Notizen, Bildern und Kommentaren. ${mcpToolName("board_read")} liefert alle Elemente als JSON (Weltkoordinaten in Pixeln, y nach unten) und wer sie zuletzt geändert hat, ${mcpToolName("board_view")} zeigt das Board oder einen Ausschnitt als Bild, ${mcpToolName("board_edit")} legt Elemente an, verschiebt, ändert, löscht und beantwortet Kommentare. Bilder legst du mit ${mcpToolName("write_file")} in der Ablage ab und platzierst sie mit der Operation add_image. Nutze das Board, wenn Menschen dich darauf hinweisen oder du Ideen, Skizzen oder Entwürfe sichtbar machen willst.`);
-  lines.push(`- Eingebauter Browser: Die Werkzeuge mcp__${BROWSER_MCP_SERVER}__* steuern einen Chromium ohne Bildschirm in deinem Container (Seiten öffnen, klicken, Formulare ausfüllen, Screenshots). Ein Server, den du im Container startest, ist unter http://localhost:<port> erreichbar. Screenshots und Snapshots legt er in ${browserOutputDir(job.jobNumber)} ab, aber nur, wenn du beim Screenshot keinen Dateinamen angibst oder einen absoluten Pfad in diesem Ordner: Ein relativer Dateiname landet im Repository und damit im Commit. Einen Screenshot zeigst du im Thread mit ${mcpToolName("post_image")} und seinem Pfad.`);
+  const harness = harnessOf(job);
+  if (harness.scratchpad) {
+    lines.push(`- Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts, unabhängig vom Repository (z. B. Entwürfe, Bilder, Notizen, Zwischenergebnisse für andere Teams). ${mcpToolName("write_file")} legt eine Datei aus dem Container unter einem Pfad ab (ersetzt eine bestehende), ${mcpToolName("list_files")} zeigt den Inhalt, ${mcpToolName("read_file")} holt eine Datei in den Container. Lege dort nur ab, was andere sehen sollen; Code gehört ins Repository.`);
+  }
+  if (harness.board) {
+    lines.push(`- Board des Projekts: eine gemeinsame Zeichenfläche (Kreativboard) der Menschen und Agents mit Zeichnungen, Formen, Texten, Notizen, Bildern und Kommentaren. ${mcpToolName("board_read")} liefert alle Elemente als JSON (Weltkoordinaten in Pixeln, y nach unten) und wer sie zuletzt geändert hat, ${mcpToolName("board_view")} zeigt das Board oder einen Ausschnitt als Bild, ${mcpToolName("board_edit")} legt Elemente an, verschiebt, ändert, löscht und beantwortet Kommentare. ${harness.scratchpad ? `Bilder legst du mit ${mcpToolName("write_file")} in der Ablage ab und platzierst sie mit der Operation add_image. ` : ""}Nutze das Board, wenn Menschen dich darauf hinweisen oder du Ideen, Skizzen oder Entwürfe sichtbar machen willst.`);
+  }
+  if (harness.browser) {
+    lines.push(`- Eingebauter Browser: Die Werkzeuge mcp__${BROWSER_MCP_SERVER}__* steuern einen Chromium ohne Bildschirm in deinem Container (Seiten öffnen, klicken, Formulare ausfüllen, Screenshots). Ein Server, den du im Container startest, ist unter http://localhost:<port> erreichbar. Screenshots und Snapshots legt er in ${browserOutputDir(job.jobNumber)} ab, aber nur, wenn du beim Screenshot keinen Dateinamen angibst oder einen absoluten Pfad in diesem Ordner: Ein relativer Dateiname landet im Repository und damit im Commit. Einen Screenshot zeigst du im Thread mit ${mcpToolName("post_image")} und seinem Pfad.`);
+  }
+  if (harness.mcpServers.length > 0) {
+    lines.push(`- Weitere MCP-Server dieses Projekts: ${harness.mcpServers.map((server) => `mcp__${server.name}__*`).join(", ")}. Nutze sie, wenn der Auftrag es verlangt.`);
+  }
+  if (harness.env.length > 0) {
+    lines.push(`- Umgebungsvariablen des Projekts sind gesetzt: ${harness.env.map((variable) => variable.name).join(", ")}. Ihre Werte sind vertraulich: schreib sie nie in den Chat, in Dateien oder in Commits.`);
+  }
+  if (job.coordinator === true && harness.memoryEnabled === true) {
+    lines.push(`- Projektgedächtnis: ${mcpToolName("memory_write")} ersetzt den ganzen Text (höchstens ${String(MEMORY_MAX_CHARS)} Zeichen). Halte darin kurz fest, was jeder Job über das Projekt wissen sollte (Entscheidungen, Konventionen, Stolpersteine, Befehle); lies den aktuellen Stand im Abschnitt «Projektgedächtnis» oben, und lösche Überholtes.`);
+  }
   lines.push(
     job.capability === "codex"
       ? "- Du hast Websuche: Schau im Web nach, wenn du aktuelle Informationen oder Dokumentation brauchst."
@@ -276,6 +386,10 @@ export function orcaNote(job: AssignJobMessage): string {
 /** Prompt der CLI: Team-Prompt, Agent-Prompt, Auftrag und der hello-orca-Hinweis (FR-JOB-05). */
 export function buildPrompt(job: AssignJobMessage): string {
   const sections = [job.prompt.team, job.prompt.agent, job.prompt.instruction].map((section) => section.trim()).filter((section) => section !== "");
+  const memory = harnessOf(job).memory;
+  if (memory !== undefined && memory.trim() !== "") {
+    sections.push(`Projektgedächtnis (Notizen zu diesem Projekt, gepflegt von Menschen und dem Koordinator):\n${memory.trim()}`);
+  }
   sections.push(orcaNote(job));
   return sections.join("\n\n");
 }
@@ -296,7 +410,17 @@ function disallowedToolsArgs(job: PermissionContext): string[] {
   return denied.length === 0 ? [] : ["--disallowedTools", ...denied];
 }
 
-export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string[] {
+/** Weitere Angaben für einen Lauf der CLI: Sitzung fortsetzen und anderer Prompt (Reparaturrunde). */
+export interface LaunchOptions {
+  /** Sitzung der CLI, die der Lauf fortsetzt; der Server nennt die des Vorgänger-Jobs, der Host die eigene für Reparaturrunden. */
+  readonly resumeSessionId?: string | undefined;
+  /** Prompt statt des gewöhnlichen (Reparaturrunde nach rotem Prüfbefehl). */
+  readonly prompt?: string | undefined;
+}
+
+export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string, options: LaunchOptions = {}): string[] {
+  const extra = extraMcpConfigText(job);
+  const harness = harnessOf(job);
   return [
     "claude",
     "-p",
@@ -307,15 +431,17 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string): string
     String(job.limits.maxTurns),
     ...claudeModelArgs(job),
     ...claudePermissionArgs(job),
+    ...(options.resumeSessionId === undefined ? [] : ["--resume", options.resumeSessionId]),
+    ...(harness.maxCostUsd === undefined ? [] : ["--max-budget-usd", String(harness.maxCostUsd)]),
     "--mcp-config",
     mcpConfigPath,
-    browserMcpConfigText(job.jobNumber),
+    ...(extra === undefined ? [] : [extra]),
     "--strict-mcp-config",
     ...disallowedToolsArgs(job),
     "--allowedTools",
     ...claudeAllowedTools(job),
     "--",
-    buildPrompt(job),
+    options.prompt ?? buildPrompt(job),
   ];
 }
 

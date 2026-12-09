@@ -311,6 +311,9 @@ export class HostClient {
           case "startRunner":
             queue = queue.then(() => this.options.manager.handleStart(message)).catch(this.logFailure("startRunner"));
             break;
+          case "runnerLimits":
+            queue = queue.then(() => this.options.manager.handleLimits(message)).catch(this.logFailure("runnerLimits"));
+            break;
           case "stopRunner":
             queue = queue.then(() => this.options.manager.handleStop(message.runnerId)).catch(this.logFailure("stopRunner"));
             break;

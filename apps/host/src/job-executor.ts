@@ -1,4 +1,5 @@
 import type { AssignJobMessage, CancelJobMessage, JobReportMessage } from "@orca/protocol";
+import type { ToolGroup } from "./job-plan.js";
 
 /** Nimmt Nachrichten zu einem Job entgegen (Status, Ausgabe, Ergebnis); der Client sendet oder puffert sie. */
 export type JobSender = (message: JobReportMessage) => void;
@@ -14,7 +15,7 @@ export interface AgentPaths {
  * und liefert die Pfade im Container; `close` entfernt Socket und Ordner, wenn der Job endet.
  */
 export interface AgentChannel {
-  open(jobId: string, runnerId: string): Promise<AgentPaths>;
+  open(jobId: string, runnerId: string, groups?: readonly ToolGroup[]): Promise<AgentPaths>;
   close(jobId: string): Promise<void>;
 }
 

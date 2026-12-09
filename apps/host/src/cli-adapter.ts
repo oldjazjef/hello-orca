@@ -2,7 +2,7 @@ import type { AssignJobMessage, JobOutputChunk } from "@orca/protocol";
 import { codexArgv } from "./codex-plan.js";
 import { codexStderrOutput, createCodexParser, type CodexLineParser } from "./codex-stream.js";
 import type { AgentPaths } from "./job-executor.js";
-import { buildPrompt, claudeArgv, claudeEnv } from "./job-plan.js";
+import { buildPrompt, claudeArgv, claudeEnv, type LaunchOptions, projectEnv } from "./job-plan.js";
 import { withClaudeToken } from "./login-sync.js";
 import { errorOutput, type FinalResult, type ParsedLine, parseStreamLine } from "./stream-json.js";
 
@@ -34,8 +34,10 @@ export interface CliAdapter {
   readonly name: CliName;
   /** Setzt die CLI das Rundenlimit selbst durch (Claude: `--max-turns`)? Sonst zählt hello-orca die Runden mit. */
   readonly enforcesTurnLimit: boolean;
+  /** Kann die CLI eine frühere Sitzung fortsetzen (Plugin «Sitzung fortsetzen»)? Nur Claude. */
+  readonly resumesSessions: boolean;
   /** Argumente für den Start im Container; wirft, wenn der Modus des Agents mit dieser CLI nicht geht. */
-  launch(job: AssignJobMessage, paths: AgentPaths): CliLaunch;
+  launch(job: AssignJobMessage, paths: AgentPaths, options?: LaunchOptions): CliLaunch;
   createParser(): LineParser;
   /** Eine Zeile der Standardfehlerausgabe: Ausgabe-Eintrag und ob ein Nutzungslimit gemeldet wurde. */
   classifyStderr(line: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean; readonly usageLimitResetsAt?: Date };
@@ -47,6 +49,9 @@ export interface CliAdapter {
 function claudeFailure(run: CliRunFacts, maxTurns: number): string {
   if (run.final?.subtype === "error_max_turns") {
     return `Das Rundenlimit von ${String(maxTurns)} Runden wurde erreicht.`;
+  }
+  if (run.final?.subtype === "error_max_budget_usd") {
+    return "Die Kostengrenze je Job (Plugin «Kosten und Tokens») wurde erreicht.";
   }
   if (run.final?.isError === true) {
     return `Claude meldete einen Fehler: ${run.final.text ?? (run.final.subtype === "" ? "unbekannt" : run.final.subtype)}`;
@@ -65,8 +70,9 @@ function codexFailure(run: CliRunFacts): string {
 export const CLAUDE_ADAPTER: CliAdapter = {
   name: "claude",
   enforcesTurnLimit: true,
+  resumesSessions: true,
   // Mit hello-orca-Login bekommt Claude sein Token beim Start aus dem Container (CLAUDE_CODE_OAUTH_TOKEN), sonst gilt der übernommene Login.
-  launch: (job, paths) => ({ argv: withClaudeToken(claudeArgv(job, paths.mcpConfigPath)), env: claudeEnv() }),
+  launch: (job, paths, options) => ({ argv: withClaudeToken(claudeArgv(job, paths.mcpConfigPath, options)), env: { ...claudeEnv(), ...projectEnv(job) } }),
   createParser: () => ({ parseLine: parseStreamLine }),
   classifyStderr: (line) => errorOutput(line),
   failure: claudeFailure,
@@ -75,7 +81,8 @@ export const CLAUDE_ADAPTER: CliAdapter = {
 export const CODEX_ADAPTER: CliAdapter = {
   name: "codex",
   enforcesTurnLimit: false,
-  launch: (job, paths) => ({ argv: codexArgv(job, buildPrompt(job), paths.socketPath), env: { TZ: "UTC" } }),
+  resumesSessions: false,
+  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath), env: { TZ: "UTC", ...projectEnv(job) } }),
   createParser: (): CodexLineParser => createCodexParser(),
   classifyStderr: codexStderrOutput,
   failure: (run) => codexFailure(run),

@@ -178,7 +178,7 @@ describe("Codex: Flags je Berechtigungsmodus", () => {
       'mcp_servers.orca.default_tools_approval_mode="approve"',
     ]);
     const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
-    expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock",ORCA_MCP_FILES_DIR="/orca/files"}');
+    expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock",ORCA_MCP_FILES_DIR="/orca/files",ORCA_MCP_GROUPS="scratchpad,board"}');
   });
 });
 
