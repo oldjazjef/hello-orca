@@ -6,6 +6,7 @@ import type { Logger } from "../src/runner-manager.js";
 export class FakeDocker implements DockerAdapter {
   readonly started: ContainerSpec[] = [];
   readonly removed: string[] = [];
+  readonly removedVolumes: string[] = [];
   readonly limitUpdates: { name: string; limits: RunnerLimits }[] = [];
   readonly containers = new Map<string, ContainerInfo>();
   checkResult: DockerCheck = { ok: true, version: "99.0.0" };
@@ -37,6 +38,7 @@ export class FakeDocker implements DockerAdapter {
       status: "running",
       health: "starting",
       exitCode: 0,
+      layout: spec.labels["orca.layout"],
     });
   }
 
@@ -59,6 +61,11 @@ export class FakeDocker implements DockerAdapter {
   stopAndRemove(name: string): Promise<void> {
     this.removed.push(name);
     this.containers.delete(name);
+    return Promise.resolve();
+  }
+
+  removeVolumes(names: readonly string[]): Promise<void> {
+    this.removedVolumes.push(...names);
     return Promise.resolve();
   }
 

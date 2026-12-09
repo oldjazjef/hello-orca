@@ -6,7 +6,35 @@ import { CommandNotFoundError, type CommandRunner, runCommand } from "./exec.js"
 export const LABEL_MANAGED = "orca.managed";
 export const LABEL_RUNNER_ID = "orca.runner-id";
 export const LABEL_PROJECT_ID = "orca.project-id";
+/**
+ * Label mit der Version des Aufbaus eines Runners. Ab `RUNNER_LAYOUT` hat der Container des Agents keine Git-, SSH- oder
+ * GitHub-Zugangsdaten (die liegen nur im Git-Sidecar). Ältere Container tragen das Label nicht und werden beim Start nicht
+ * übernommen, sondern entfernt.
+ */
+export const LABEL_LAYOUT = "orca.layout";
+export const RUNNER_LAYOUT = "2";
 
+/** Docker-Volumes eines Runners: Mirror der Repositories, Klone des Agents (`/project`) und Worktrees (`/work`). */
+export interface RunnerVolumes {
+  readonly mirror: string;
+  readonly project: string;
+  readonly work: string;
+}
+
+export function runnerVolumes(runnerId: string): RunnerVolumes {
+  return { mirror: `orca-mirror-${runnerId}`, project: `orca-project-${runnerId}`, work: `orca-work-${runnerId}` };
+}
+
+/** Immer gesetzt: Ein Prozess im Container kann über setuid-Programme keine Rechte dazugewinnen (zusätzlich zu `securityOpts`). */
+export const NO_NEW_PRIVILEGES = "no-new-privileges";
+
+/** Alle `--security-opt` eines Containers: `no-new-privileges` plus die konfigurierten Werte (ohne Doppelung). */
+export function securityOptArgs(securityOpts: readonly string[]): string[] {
+  const all = securityOpts.includes(NO_NEW_PRIVILEGES) ? securityOpts : [NO_NEW_PRIVILEGES, ...securityOpts];
+  return all.flatMap((option) => ["--security-opt", option]);
+}
+
+/** Bind-Mount eines Host-Pfads oder Mount eines benannten Docker-Volumes (dann steht der Volume-Name in `hostPath`). */
 export interface BindMount {
   readonly hostPath: string;
   readonly containerPath: string;
@@ -53,6 +81,8 @@ export interface ContainerInfo {
   /** Ergebnis des Healthchecks (`healthy`, `starting`, `unhealthy`) oder `none`. */
   readonly health: string;
   readonly exitCode: number;
+  /** Wert des Labels `orca.layout`; `undefined` bei Containern aus älteren Versionen (mit Zugangsdaten im Container). */
+  readonly layout: string | undefined;
 }
 
 /** Schmale Schnittstelle zu Docker; die Produktivimplementierung ruft das `docker`-CLI auf, Tests nutzen ein Fake. */
@@ -68,6 +98,8 @@ export interface DockerAdapter {
   listManaged(): Promise<readonly ContainerInfo[]>;
   /** Stoppt und entfernt den Container; ein nicht vorhandener Container ist kein Fehler. */
   stopAndRemove(name: string): Promise<void>;
+  /** Entfernt Docker-Volumes; nicht vorhandene sind kein Fehler. */
+  removeVolumes(names: readonly string[]): Promise<void>;
   logsTail(name: string, lines: number): Promise<string>;
 }
 
@@ -117,9 +149,7 @@ export class CliDocker implements DockerAdapter {
     if (spec.user !== undefined) {
       args.push("--user", spec.user);
     }
-    for (const option of spec.securityOpts) {
-      args.push("--security-opt", option);
-    }
+    args.push(...securityOptArgs(spec.securityOpts));
     for (const [key, value] of Object.entries(spec.labels)) {
       args.push("--label", `${key}=${value}`);
     }
@@ -188,6 +218,16 @@ export class CliDocker implements DockerAdapter {
     await this.run("docker", ["rm", "--force", name]);
   }
 
+  async removeVolumes(names: readonly string[]): Promise<void> {
+    if (names.length === 0) {
+      return;
+    }
+    const result = await this.run("docker", ["volume", "rm", "--force", ...names]);
+    if (result.exitCode !== 0) {
+      throw new Error(result.stderr.trim() || `docker volume rm endete mit Code ${String(result.exitCode)}`);
+    }
+  }
+
   async logsTail(name: string, lines: number): Promise<string> {
     const result = await this.run("docker", ["logs", "--tail", String(lines), name]);
     return `${result.stdout}${result.stderr}`.trim();
@@ -210,6 +250,7 @@ export function parseInspect(stdout: string): ContainerInfo | undefined {
     status: parsed.data.State.Status,
     health: parsed.data.State.Health?.Status ?? "none",
     exitCode: parsed.data.State.ExitCode,
+    layout: parsed.data.Config.Labels?.[LABEL_LAYOUT],
   };
 }
 

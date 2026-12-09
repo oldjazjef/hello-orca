@@ -14,7 +14,11 @@ import {
   compareUrlFor,
   CountOutput,
   fetchArgv,
+  ghAuthArgv,
+  ghRepoOf,
   instructionHeadline,
+  mirrorSyncArgv,
+  openPrOfBranchArgv,
   mcpConfigText,
   isGithubRemote,
   isSafeRef,
@@ -237,12 +241,17 @@ describe("Commit und Pull Request", () => {
   it("zählt Commits vor dem Standard-Branch und pusht den Branch mit Upstream", () => {
     expect(ownCommitCountArgv("/w", "a".repeat(40))).toEqual(["git", "-C", "/w", "rev-list", "--count", `${"a".repeat(40)}..HEAD`]);
     // HEAD statt des lokalen Branches: auch Commits auf einem eigenen Branch des Agents landen im Branch des Jobs.
-    expect(pushArgv("/w", "orca/plan-3")).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/w", "push", "origin", "HEAD:refs/heads/orca/plan-3"]);
+    // Der Push läuft im Git-Sidecar (nicht im Container des Agents) und bekommt nur Jobnummer, Alias, URL und Branch.
+    expect(pushArgv(7, "app", "https://github.com/o/app.git", "orca/plan-3")).toEqual(["push", "7", "app", "https://github.com/o/app.git", "orca/plan-3"]);
+    expect(mirrorSyncArgv("app", "git@github.com:o/app.git", "main")).toEqual(["mirror-sync", "app", "git@github.com:o/app.git", "main"]);
+    expect(fetchArgv("/project/app")).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/project/app", "fetch", "origin"]);
     expect(isPushRejected(" ! [rejected]        HEAD -> orca/plan-3 (fetch first)")).toBe(true);
     expect(isPushRejected("fatal: Authentication failed")).toBe(false);
     expect(localBranchOf({ jobNumber: 7 })).toBe("orca/job-7");
     expect(otherBaseBranches({ branch: "orca/plan-3", baseBranches: ["orca/plan-3", "orca/job-2"] })).toEqual(["orca/job-2"]);
-    expect(prCreateArgv("orca/job-1", "main", "T", "B")).toEqual(["gh", "pr", "create", "--head", "orca/job-1", "--base", "main", "--title", "T", "--body", "B"]);
+    expect(prCreateArgv("o/app", "orca/job-1", "main", "T", "B")).toEqual(["gh", "pr", "create", "--repo", "o/app", "--head", "orca/job-1", "--base", "main", "--title", "T", "--body", "B"]);
+    expect(openPrOfBranchArgv("o/app", "orca/job-1")).toEqual(["gh", "pr", "list", "--repo", "o/app", "--head", "orca/job-1", "--state", "open", "--json", "url", "--limit", "1"]);
+    expect(ghAuthArgv()).toEqual(["gh", "auth", "status"]);
   });
 
   it("liest Zahlen und PR-URLs strikt aus der Ausgabe", () => {
@@ -251,6 +260,25 @@ describe("Commit und Pull Request", () => {
     expect(parsePullRequestUrl("Creating pull request…\nhttps://github.com/o/app/pull/7\n")).toBe("https://github.com/o/app/pull/7");
     expect(parsePullRequestUrl("https://evil.example.com/pull/1")).toBeUndefined();
     expect(parsePullRequestUrl("kein Link")).toBeUndefined();
+  });
+});
+
+describe("gh --repo aus der Repository-URL", () => {
+  it("unterstützt https-, scp- und ssh-URLs mit und ohne .git", () => {
+    expect(ghRepoOf("https://github.com/o/r")).toBe("o/r");
+    expect(ghRepoOf("https://github.com/o/r.git")).toBe("o/r");
+    expect(ghRepoOf("git@github.com:o/r.git")).toBe("o/r");
+    expect(ghRepoOf("git@github.com:o/r")).toBe("o/r");
+    expect(ghRepoOf("ssh://git@github.com/o/r.git")).toBe("o/r");
+    expect(ghRepoOf("ssh://git@github.com:22/o/r")).toBe("o/r");
+  });
+
+  it("nimmt bei anderen Hosts den Host mit und lehnt unpassende Pfade ab", () => {
+    expect(ghRepoOf("https://ghe.example.com/team/app.git")).toBe("ghe.example.com/team/app");
+    expect(ghRepoOf("https://github.com/o")).toBeUndefined();
+    expect(ghRepoOf("https://gitlab.com/g/sub/r.git")).toBeUndefined();
+    expect(ghRepoOf("https://github.com/-x/r")).toBeUndefined();
+    expect(ghRepoOf("kein url")).toBeUndefined();
   });
 });
 

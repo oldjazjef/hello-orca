@@ -17,7 +17,7 @@ import { backoffDelay, connectUrl, DEFAULT_BACKOFF, FatalHostError, HostClient, 
 import type { JobExecutor, JobSender } from "../src/job-executor.js";
 import { RunnerManager } from "../src/runner-manager.js";
 import { collectReports, FakeDocker, PROJECT, RUNNER_A, silentLogger } from "./fakes.js";
-import { JOB_ID } from "./fakes-job.js";
+import { FakeGit, JOB_ID } from "./fakes-job.js";
 
 const HOST_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
 
@@ -104,6 +104,7 @@ function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor:
     docker,
     image: "orca-runner",
     mounts: () => [],
+    git: new FakeGit(),
     user: undefined,
     logger: silentLogger(),
     onReport: (report) => {

@@ -7,20 +7,19 @@ import type {
   PrStatusMessage,
   RefreshChangeSetMessage,
 } from "@orca/protocol";
-import { type ContainerExec, type ExecOptions, type ExecResult } from "./container-exec.js";
+import type { ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
+import type { GitSidecar } from "./git-sidecar.js";
 import { type JobSender } from "./job-executor.js";
-import { type PrCheck, classifyPr, GhMergedPrView, GhPrView, parseGhJson, prMergeArgv, prMergedViewArgv, prViewArgv } from "./change-set-plan.js";
-import { containerName, type Logger } from "./runner-manager.js";
-import { PROJECT_ROOT } from "./job-plan.js";
+import { type PrCheck, classifyPr, ghRepoOfPullRequest, GhMergedPrView, GhPrView, parseGhJson, prMergeArgv, prMergedViewArgv, prViewArgv } from "./change-set-plan.js";
+import type { Logger } from "./runner-manager.js";
 
 const MAX_ERROR = 2000;
 
 export interface ChangeSetExecutorOptions {
-  readonly exec: ContainerExec;
+  /** Git-Sidecar: `gh` läuft dort mit dem Login des Host-Besitzers, ohne Checkout und nie im Container des Agents. */
+  readonly git: GitSidecar;
   readonly logger: Logger;
-  /** Name des Runner-Containers zu einer Runner-ID; Standard ist die Namenskonvention von `orca-host`. */
-  readonly containerOf?: (runnerId: string) => string;
 }
 
 /** Ergebnis der Abfrage eines PRs: die Einstufung oder der Fehler von `gh`. */
@@ -31,9 +30,9 @@ interface PrView {
 }
 
 /**
- * Führt die Befehle eines Change Sets im Runner-Container aus (FR-MERGE-03/04, FR-CHAT-06): `gh pr view` für den Stand,
- * `gh pr merge` für den Merge. Der Merge läuft mit den Zugangsdaten des Runner-Besitzers, die im Container gemountet
- * sind (FR-REPO-03). hello-orca prüft zuerst alle PRs; nur wenn alle mergebar sind, wird gemergt, und zwar in Reihenfolge.
+ * Führt die Befehle eines Change Sets im Git-Sidecar aus (FR-MERGE-03/04, FR-CHAT-06): `gh pr view` für den Stand,
+ * `gh pr merge` für den Merge, jeweils mit `--repo` aus der Repository-URL und ohne Checkout. Der Merge läuft mit den
+ * Zugangsdaten des Host-Besitzers (FR-REPO-03), die nur der Sidecar sieht, nie der Container des Agents. hello-orca prüft zuerst alle PRs; nur wenn alle mergebar sind, wird gemergt, und zwar in Reihenfolge.
  * GitHub kann Merges über mehrere Repositories nicht atomar ausführen: Schlägt ein Merge später fehl, meldet der Host
  * `partially_merged` mit dem Stand je Repository.
  */
@@ -42,8 +41,7 @@ export class ChangeSetExecutor {
 
   /** Stand aller PRs eines Change Sets (`prStatus`); ein Fehler betrifft nur das jeweilige Repository. */
   async refresh(message: RefreshChangeSetMessage, send: JobSender): Promise<void> {
-    const container = this.containerOf(message.runnerId);
-    const views = await this.viewAll(container, message.repositories);
+    const views = await this.viewAll(message.repositories);
     const report: PrStatusMessage = {
       type: "prStatus",
       jobId: message.jobId,
@@ -58,9 +56,8 @@ export class ChangeSetExecutor {
    * mergebar, wird nichts gemergt. Schlägt ein Merge danach fehl, endet der Lauf dort.
    */
   async merge(message: MergeChangeSetMessage, send: JobSender): Promise<void> {
-    const container = this.containerOf(message.runnerId);
     const ordered = [...message.repositories].sort((a, b) => a.mergeOrder - b.mergeOrder);
-    const views = await this.viewAll(container, ordered);
+    const views = await this.viewAll(ordered);
 
     const conflicts = views.filter((view) => view.check?.conflict === true);
     if (conflicts.length > 0) {
@@ -80,13 +77,13 @@ export class ChangeSetExecutor {
     let merged = 0;
     let failure: string | undefined;
     for (const [index, spec] of ordered.entries()) {
-      const result = await this.run(container, prMergeArgv(spec.prNumber, message.method), spec.alias).catch((error: unknown) => errorText(error));
+      const result = await this.run(spec, (repo) => prMergeArgv(repo, spec.prNumber, message.method)).catch((error: unknown) => errorText(error));
       if (typeof result === "string" || result.exitCode !== 0) {
         failure = `Merge von «${spec.alias}» fehlgeschlagen${typeof result === "string" ? `: ${result}` : detail(result)}`;
         break;
       }
       merged += 1;
-      const sha = await this.mergeCommitOf(container, spec);
+      const sha = await this.mergeCommitOf(spec);
       reports[index] = {
         alias: spec.alias,
         prState: "merged",
@@ -100,17 +97,17 @@ export class ChangeSetExecutor {
   }
 
   /** Alle PRs in Reihenfolge abfragen; ein Fehler bei einem PR stoppt die Abfrage der übrigen nicht. */
-  private async viewAll(container: string, repositories: readonly MergeRepositorySpec[]): Promise<PrView[]> {
+  private async viewAll(repositories: readonly MergeRepositorySpec[]): Promise<PrView[]> {
     const views: PrView[] = [];
     for (const spec of repositories) {
-      views.push(await this.viewOf(container, spec));
+      views.push(await this.viewOf(spec));
     }
     return views;
   }
 
-  private async viewOf(container: string, spec: MergeRepositorySpec): Promise<PrView> {
+  private async viewOf(spec: MergeRepositorySpec): Promise<PrView> {
     try {
-      const result = await this.run(container, prViewArgv(spec.prNumber), spec.alias);
+      const result = await this.run(spec, (repo) => prViewArgv(repo, spec.prNumber));
       if (result.exitCode !== 0) {
         return { spec, check: undefined, error: clip(`gh pr view fehlgeschlagen${detail(result)}`) };
       }
@@ -125,9 +122,9 @@ export class ChangeSetExecutor {
   }
 
   /** Der Merge-Commit eines gemergten PRs; `undefined`, wenn GitHub ihn nicht oder in unerwarteter Form liefert. */
-  private async mergeCommitOf(container: string, spec: MergeRepositorySpec): Promise<string | undefined> {
+  private async mergeCommitOf(spec: MergeRepositorySpec): Promise<string | undefined> {
     try {
-      const result = await this.run(container, prMergedViewArgv(spec.prNumber), spec.alias);
+      const result = await this.run(spec, (repo) => prMergedViewArgv(repo, spec.prNumber));
       const view = result.exitCode === 0 ? parseGhJson(GhMergedPrView, result.stdout) : undefined;
       if (view === undefined) {
         this.options.logger.warn(`Merge-Commit von «${spec.alias}» nicht ermittelt.`);
@@ -140,14 +137,13 @@ export class ChangeSetExecutor {
     }
   }
 
-  /** Startet einen `gh`-Befehl im Repository des Aliasses im Container, als Argumentliste ohne Shell. */
-  private run(container: string, argv: readonly string[], alias: string): Promise<ExecResult> {
-    const options: ExecOptions = { cwd: `${PROJECT_ROOT}/${alias}` };
-    return this.options.exec.start(container, argv, options).finished;
-  }
-
-  private containerOf(runnerId: string): string {
-    return (this.options.containerOf ?? containerName)(runnerId);
+  /** Startet einen `gh`-Befehl für das Repository der Spezifikation im Git-Sidecar, als Argumentliste ohne Shell. */
+  private run(spec: MergeRepositorySpec, argv: (repo: string) => readonly string[]): Promise<ExecResult> {
+    const repo = ghRepoOfPullRequest(spec.url);
+    if (repo === undefined) {
+      return Promise.reject(new Error(`Die Adresse des Pull Requests von «${spec.alias}» hat nicht die Form https://host/besitzer/repository/pull/<nummer>.`));
+    }
+    return this.options.git.start(undefined, argv(repo)).finished;
   }
 }
 

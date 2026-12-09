@@ -1,6 +1,20 @@
 import { isValidGitUrl, type RunnerLimitsMessage, type RunnerReport, type StartRunnerMessage } from "@orca/protocol";
-import { type BindMount, type ContainerInfo, type ContainerSpec, type DockerAdapter, LABEL_MANAGED, LABEL_PROJECT_ID, LABEL_RUNNER_ID } from "./docker.js";
+import {
+  type BindMount,
+  type ContainerInfo,
+  type ContainerSpec,
+  type DockerAdapter,
+  LABEL_LAYOUT,
+  LABEL_MANAGED,
+  LABEL_PROJECT_ID,
+  LABEL_RUNNER_ID,
+  RUNNER_LAYOUT,
+  runnerVolumes,
+} from "./docker.js";
 import { errorText } from "./errors.js";
+import { FALLBACK_IDENTITY, type GitIdentity, identityEnv } from "./git-identity.js";
+import type { GitSidecar } from "./git-sidecar.js";
+import { mirrorSyncArgv } from "./job-plan.js";
 
 export const CONTAINER_PREFIX = "orca-runner-";
 /** Datei, die der Entrypoint des Runner-Images anlegt, sobald alle Repositories geklont sind. */
@@ -15,8 +29,14 @@ export interface Logger {
 export interface RunnerManagerOptions {
   readonly docker: DockerAdapter;
   readonly image: string;
-  /** Zusätzliche Bind-Mounts je Runner (Logins, Job-Sockets); wird beim Start des Containers ausgewertet. */
+  /** Zusätzliche Bind-Mounts je Runner (CLI-Logins, Job-Sockets); wird beim Start des Containers ausgewertet. Nie Git-, SSH- oder GitHub-Zugangsdaten. */
   readonly mounts: (runnerId: string) => readonly BindMount[];
+  /** Git-Sidecar: legt vor dem Start des Containers den Mirror der Repositories an (mit den Zugangsdaten des Hosts). */
+  readonly git: GitSidecar;
+  /** Commit-Identität (`user.name`/`user.email` des Hosts); ohne Angabe die neutrale Identität. */
+  readonly identity?: () => Promise<GitIdentity>;
+  /** Mount für `/etc/passwd`, wenn die uid des Host-Benutzers dem Image unbekannt ist (siehe `passwd.ts`). */
+  readonly passwd?: () => Promise<BindMount | undefined>;
   /** `uid:gid` des Host-Benutzers (nicht unter Windows). */
   readonly user: string | undefined;
   /** `--security-opt` je Runner aus der Konfiguration (`runnerSecurityOpts`). */
@@ -84,13 +104,22 @@ export class RunnerManager {
     return [...this.runners.values()].filter((tracked) => isActive(tracked.state)).length;
   }
 
-  /** Übernimmt Container, die schon laufen (Neustart des Daemons), damit sie weiter überwacht werden. */
+  /**
+   * Übernimmt Container, die schon laufen (Neustart des Daemons), damit sie weiter überwacht werden. Container aus einer
+   * älteren Version (ohne Label `orca.layout`) haben die Zugangsdaten des Hosts im Container des Agents und werden nicht
+   * übernommen, sondern samt Volumes entfernt; der Server startet den Runner bei Bedarf neu. Laufende Jobs darauf gehen verloren.
+   */
   async adoptExisting(): Promise<void> {
     for (const container of await this.options.docker.listManaged()) {
-      if (container.status === "running" || container.status === "created" || container.status === "restarting") {
+      const current = container.layout === RUNNER_LAYOUT;
+      if (current && (container.status === "running" || container.status === "created" || container.status === "restarting")) {
         this.runners.set(container.runnerId, { state: stateOf(container), error: undefined });
       } else {
+        if (!current) {
+          this.options.logger.warn(`Runner ${container.runnerId}: Container aus einer älteren Version (mit Zugangsdaten im Container) wird entfernt.`);
+        }
         await this.options.docker.stopAndRemove(container.name);
+        await this.removeVolumes(container.runnerId);
       }
     }
   }
@@ -121,9 +150,12 @@ export class RunnerManager {
       if (!(await this.options.docker.imageExists(this.options.image))) {
         throw new Error(`Das Docker-Image «${this.options.image}» existiert nicht. Bitte bauen: ${imageBuildCommand(this.options.image)}`);
       }
-      await this.options.docker.start(this.specFor(message));
+      // Zuerst der Mirror: Der Sidecar klont mit den Zugangsdaten des Hosts; der Container des Agents klont danach vom Mirror.
+      await this.syncMirrors(message);
+      await this.options.docker.start(await this.specFor(message));
       this.options.logger.info(`Runner ${message.runnerId} gestartet (${containerName(message.runnerId)}).`);
     } catch (error) {
+      await this.removeVolumes(message.runnerId);
       this.fail(message.runnerId, errorText(error));
     } finally {
       this.launching.delete(message.runnerId);
@@ -149,6 +181,7 @@ export class RunnerManager {
       this.fail(runnerId, errorText(error));
       return;
     }
+    await this.removeVolumes(runnerId);
     this.set(runnerId, { state: "stopped", error: undefined });
     try {
       this.options.onRemoved?.(runnerId);
@@ -191,6 +224,7 @@ export class RunnerManager {
     }
     if (container === undefined) {
       this.set(runnerId, { state: "stopped", error: undefined });
+      await this.removeVolumes(runnerId);
     } else if (container.status === "running") {
       const next = stateOf(container);
       if (next !== tracked.state) {
@@ -210,18 +244,52 @@ export class RunnerManager {
     this.fail(runnerId, `Der Container ist mit Code ${String(container.exitCode)} beendet.${logs === "" ? "" : `\n${logs}`}`);
   }
 
-  private specFor(message: StartRunnerMessage): ContainerSpec {
+  /** Legt den Mirror jedes Repositories im Git-Sidecar an; ein Fehler (z. B. fehlende Berechtigung) bricht den Start ab. */
+  private async syncMirrors(message: StartRunnerMessage): Promise<void> {
+    for (const repository of message.repositories) {
+      const result = await this.options.git.start(message.runnerId, mirrorSyncArgv(repository.alias, repository.url, repository.defaultBranch)).finished;
+      if (result.exitCode !== 0) {
+        const output = (result.stderr.trim() || result.stdout.trim()).slice(-1000);
+        throw new Error(`Das Repository «${repository.alias}» konnte nicht geladen werden${output === "" ? ` (Code ${String(result.exitCode)})` : `: ${output}`}`);
+      }
+    }
+  }
+
+  /** Entfernt die Docker-Volumes eines Runners (Mirror, Klone, Worktrees); Fehler werden nur protokolliert. */
+  private async removeVolumes(runnerId: string): Promise<void> {
+    const volumes = runnerVolumes(runnerId);
+    try {
+      await this.options.docker.removeVolumes([volumes.mirror, volumes.project, volumes.work]);
+    } catch (error) {
+      this.options.logger.warn(`Runner ${runnerId}: Volumes nicht entfernt (${errorText(error)}).`);
+    }
+  }
+
+  private async specFor(message: StartRunnerMessage): Promise<ContainerSpec> {
+    const identity = (await this.options.identity?.().catch(() => undefined)) ?? FALLBACK_IDENTITY;
+    const passwd = await this.options.passwd?.();
+    const volumes = runnerVolumes(message.runnerId);
     return {
       name: containerName(message.runnerId),
       image: this.options.image,
-      labels: { [LABEL_MANAGED]: "true", [LABEL_RUNNER_ID]: message.runnerId, [LABEL_PROJECT_ID]: message.projectId },
+      labels: { [LABEL_MANAGED]: "true", [LABEL_RUNNER_ID]: message.runnerId, [LABEL_PROJECT_ID]: message.projectId, [LABEL_LAYOUT]: RUNNER_LAYOUT },
       env: {
         ORCA_RUNNER_ID: message.runnerId,
         ORCA_PROJECT_ID: message.projectId,
-        ORCA_REPOSITORIES: JSON.stringify(message.repositories),
+        // Ohne URLs: Der Agent klont vom Mirror und braucht die Adresse des Remotes nicht.
+        ORCA_REPOSITORIES: JSON.stringify(message.repositories.map((repository) => ({ alias: repository.alias, defaultBranch: repository.defaultBranch }))),
         HOME: "/home/runner",
+        GIT_TERMINAL_PROMPT: "0",
+        ...identityEnv(identity),
       },
-      mounts: this.options.mounts(message.runnerId),
+      mounts: [
+        ...this.options.mounts(message.runnerId),
+        ...(passwd === undefined ? [] : [passwd]),
+        // Der Agent sieht den Mirror nur lesend; schreiben kann ihn nur der Git-Sidecar.
+        { hostPath: volumes.mirror, containerPath: "/orca/mirror", readOnly: true },
+        { hostPath: volumes.project, containerPath: "/project", readOnly: false },
+        { hostPath: volumes.work, containerPath: "/work", readOnly: false },
+      ],
       user: this.options.user,
       securityOpts: this.options.securityOpts ?? [],
       healthCommand: `test -f ${READY_FILE}`,

@@ -3,7 +3,7 @@ import type { AgentPermissions, JobReportMessage, JobResultMessage } from "@orca
 import { dockerExecArgs } from "../src/container-exec.js";
 import { DockerJobExecutor } from "../src/docker-job-executor.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG, type JobExecutorConfig } from "../src/job-config.js";
-import { type Script, FakeAgents, FakeExec, JOB_ID, assignment, outputTexts } from "./fakes-job.js";
+import { type Script, FakeAgents, FakeExec, FakeGit, JOB_ID, assignment, outputTexts } from "./fakes-job.js";
 import { RUNNER_A, silentLogger } from "./fakes.js";
 
 const CONTAINER = `orca-runner-${RUNNER_A}`;
@@ -57,7 +57,7 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
     if (argv.includes("codex")) {
       return scenario.codex ?? { lines: CODEX_LINES };
     }
-    if (argv.includes("fetch") && scenario.failFetch === true) {
+    if ((argv.includes("fetch") || argv[0] === "mirror-sync") && scenario.failFetch === true) {
       return { exitCode: 128, stderr: "fatal: could not read from remote repository" };
     }
     if (argv.includes("rev-parse") && argv.includes("--verify")) {
@@ -98,10 +98,11 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
 
 function setup(scenario: Scenario = {}, config: JobExecutorConfig = CONFIG) {
   const exec = new FakeExec(scriptFor(scenario));
+  const git = new FakeGit(scriptFor(scenario));
   const agents = new FakeAgents();
-  const executor = new DockerJobExecutor({ exec, config, logger: silentLogger(), agents });
+  const executor = new DockerJobExecutor({ exec, git, config, logger: silentLogger(), agents });
   const sent: JobReportMessage[] = [];
-  return { exec, agents, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
+  return { exec, git, agents, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
 }
 
 function resultOf(sent: readonly JobReportMessage[]): JobResultMessage {
@@ -121,7 +122,7 @@ async function runJob(scenario: Scenario, overrides: Parameters<typeof assignmen
 
 describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
   it("legt Worktree an, startet Claude, committet, pusht und liefert den Vergleichslink ohne PR", async () => {
-    const { exec, sent } = await runJob({});
+    const { exec, git, sent } = await runJob({});
     const result = resultOf(sent);
     expect(result).toEqual({
       type: "jobResult",
@@ -147,7 +148,11 @@ describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
     expect(add?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/main"]);
     const commit = exec.callsWith("commit")[0];
     expect(commit?.argv.slice(-4)).toEqual(["-m", "Orca-Job #142: Füge eine Funktion hinzu", "-m", "Orca-Job: #142"]);
-    expect(exec.callsWith("push")[0]?.argv).toContain("HEAD:refs/heads/orca/job-142");
+    // Netzwerk und Zugangsdaten nur im Git-Sidecar: Mirror-Update vor dem Fetch des Agents, Push mit URL und Jobnummer.
+    expect(git.callsOf("mirror-sync")[0]).toEqual({ runnerId: RUNNER_A, argv: ["mirror-sync", "app", "https://github.com/owner/app.git", "main"] });
+    expect(git.callsOf("push")).toEqual([{ runnerId: RUNNER_A, argv: ["push", "142", "app", "https://github.com/owner/app.git", "orca/job-142"] }]);
+    expect(exec.callsWith("push")).toHaveLength(0);
+    expect(exec.callsWith("fetch")[0]?.argv).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/project/app", "fetch", "origin"]);
     // Aufräumen: Worktree entfernt, Branch bleibt (kein branch -D).
     expect(exec.callsWith("remove").length).toBe(1);
     expect(exec.calls.some((call) => call.argv.includes("-D"))).toBe(false);
@@ -188,13 +193,16 @@ describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
   });
 
   it("erstellt bei verfügbarem und angemeldetem gh einen PR und lässt den Vergleichslink weg", async () => {
-    const { exec, sent } = await runJob({ ghAuthExit: 0 });
+    const { exec, git, sent } = await runJob({ ghAuthExit: 0 });
     const [entry] = resultOf(sent).repositories;
     expect(entry).toEqual({ alias: "app", branch: "orca/job-142", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/owner/app/pull/7" });
-    expect(exec.callsWith("list")[0]?.argv).toEqual(["gh", "pr", "list", "--head", "orca/job-142", "--state", "open", "--json", "url", "--limit", "1"]);
-    const pr = exec.callsWith("create")[0];
-    expect(pr?.argv.slice(0, 6)).toEqual(["gh", "pr", "create", "--head", "orca/job-142", "--base"]);
-    expect(pr?.cwd).toBe("/work/job-142/app");
+    // gh läuft im Sidecar ohne Volumes und ohne Checkout, mit --repo aus der URL.
+    const list = git.calls.find((call) => call.argv[1] === "pr" && call.argv[2] === "list");
+    expect(list).toEqual({ runnerId: undefined, argv: ["gh", "pr", "list", "--repo", "owner/app", "--head", "orca/job-142", "--state", "open", "--json", "url", "--limit", "1"] });
+    const pr = git.calls.find((call) => call.argv[2] === "create");
+    expect(pr?.runnerId).toBeUndefined();
+    expect(pr?.argv.slice(0, 8)).toEqual(["gh", "pr", "create", "--repo", "owner/app", "--head", "orca/job-142", "--base"]);
+    expect(exec.calls.some((call) => call.argv[0] === "gh")).toBe(false);
   });
 
   it("meldet einen fehlgeschlagenen PR-Aufruf mit Vergleichslink als Ausweichlösung", async () => {
@@ -250,7 +258,7 @@ describe("DockerJobExecutor: abgelaufener Login", () => {
   it("bringt die Logins vor dem Job in den Runner und holt danach Erneuerungen zurück", async () => {
     const { calls, logins } = withLogins();
     const exec = new FakeExec(scriptFor({}));
-    const executor = new DockerJobExecutor({ exec, config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
+    const executor = new DockerJobExecutor({ exec, git: new FakeGit(scriptFor({})), config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
     await executor.assign(assignment(), () => undefined);
     await executor.drain();
     expect(calls).toEqual([`prepare ${CONTAINER}`, `collect ${CONTAINER}`]);
@@ -259,7 +267,7 @@ describe("DockerJobExecutor: abgelaufener Login", () => {
   it("meldet einen abgewiesenen Login als «wartet auf Anmeldung» und führt den Job bei erneuter Zuweisung wirklich neu aus", async () => {
     const { calls, logins } = withLogins();
     const exec = new FakeExec(scriptFor({ claude: { lines: EXPIRED } }));
-    const executor = new DockerJobExecutor({ exec, config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
+    const executor = new DockerJobExecutor({ exec, git: new FakeGit(scriptFor({})), config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
     const sent: JobReportMessage[] = [];
     await executor.assign(assignment(), (message) => sent.push(message));
     await executor.drain();
@@ -329,7 +337,7 @@ describe("DockerJobExecutor: Fehlerfälle", () => {
     const { exec, sent } = await runJob({ failFetch: true });
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("Fetch von «app» fehlgeschlagen");
+    expect(result.error).toContain("Mirror-Update von «app» fehlgeschlagen");
     expect(exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
     expect(exec.callsWith("remove").length).toBe(1);
   });
@@ -408,6 +416,7 @@ describe("Werkzeugkanal im Job", () => {
     const env = setup({});
     const broken = new DockerJobExecutor({
       exec: env.exec,
+      git: env.git,
       config: CONFIG,
       logger: silentLogger(),
       agents: {
@@ -576,11 +585,11 @@ describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, 
   });
 
   it("Plan: arbeitet lokal auf orca/job-<n>, startet vom gemeinsamen Branch und pusht dorthin, ohne ihn mit sich selbst zu mergen", async () => {
-    const { exec, sent } = await runJob({ ghAuthExit: 0, openPrs: JSON.stringify([{ url: PR }]) }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
+    const { exec, git, sent } = await runJob({ ghAuthExit: 0, openPrs: JSON.stringify([{ url: PR }]) }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
     const worktree = exec.calls.find((call) => call.argv.includes("worktree") && call.argv.includes("add"));
     expect(worktree?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/orca/plan-3"]);
     expect(exec.calls.filter((call) => call.argv.includes("merge"))).toHaveLength(0);
-    expect(exec.callsWith("push")[0]?.argv).toContain("HEAD:refs/heads/orca/plan-3");
+    expect(git.callsOf("push")[0]?.argv).toEqual(["push", "142", "app", "https://github.com/owner/app.git", "orca/plan-3"]);
     expect(resultOf(sent).repositories[0]).toEqual({ alias: "app", branch: "orca/plan-3", pushed: true, commitCount: 1, pullRequestUrl: PR });
     // Der Prompt nennt den lokalen Branch und den veröffentlichten.
     const launch = exec.calls.find((call) => call.argv.includes("claude"));
@@ -588,11 +597,11 @@ describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, 
   });
 
   it("zählt nur eigene Commits: ohne Änderungen wird nichts gepusht und kein PR geöffnet (reine Prüfung)", async () => {
-    const { exec, sent } = await runJob({ ghAuthExit: 0, dirty: false, ahead: "0" }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
+    const { exec, git, sent } = await runJob({ ghAuthExit: 0, dirty: false, ahead: "0" }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
     const ahead = exec.callsWith("rev-list")[0];
     expect(ahead?.argv.at(-1)).toBe(`${START}..HEAD`);
-    expect(exec.callsWith("push")).toHaveLength(0);
-    expect(exec.calls.some((call) => call.argv[0] === "gh" && call.argv[1] === "pr")).toBe(false);
+    expect(git.callsOf("push")).toHaveLength(0);
+    expect(git.calls.some((call) => call.argv[0] === "gh" && call.argv[1] === "pr")).toBe(false);
     const result = resultOf(sent);
     expect(result.status).toBe("succeeded");
     expect(result.repositories[0]).toEqual({ alias: "app", branch: "orca/plan-3", pushed: false, commitCount: 0 });
@@ -600,8 +609,10 @@ describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, 
 
   it("führt bei abgewiesenem Push den neueren Stand eines parallelen Jobs zusammen und pusht erneut", async () => {
     const rejected = { exitCode: 1, stderr: " ! [rejected]        HEAD -> orca/plan-3 (fetch first)\nerror: failed to push some refs" };
-    const { exec, sent } = await runJob({ pushSequence: [rejected] }, { branch: "orca/plan-3" });
-    expect(exec.callsWith("push")).toHaveLength(2);
+    const { exec, git, sent } = await runJob({ pushSequence: [rejected] }, { branch: "orca/plan-3" });
+    expect(git.callsOf("push")).toHaveLength(2);
+    // Vor dem zweiten Push wird der Mirror im Sidecar aktualisiert, dann holt der Agent daraus.
+    expect(git.callsOf("mirror-sync")).toHaveLength(2);
     expect(exec.calls.some((call) => call.argv.includes("refs/heads/orca/plan-3:refs/remotes/origin/orca/plan-3"))).toBe(true);
     expect(exec.calls.find((call) => call.argv.includes("merge"))?.argv).toEqual(["git", "-C", "/work/job-142/app", "merge", "--no-edit", "origin/orca/plan-3"]);
     expect(resultOf(sent).repositories[0]).toMatchObject({ pushed: true, branch: "orca/plan-3" });
@@ -609,8 +620,8 @@ describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, 
 
   it("meldet einen Konflikt mit dem parallelen Job als Push-Fehler", async () => {
     const rejected = { exitCode: 1, stderr: " ! [rejected]        HEAD -> orca/plan-3 (fetch first)" };
-    const { exec, sent } = await runJob({ pushSequence: [rejected], mergeConflict: true }, { branch: "orca/plan-3" });
-    expect(exec.callsWith("push")).toHaveLength(1);
+    const { exec, git, sent } = await runJob({ pushSequence: [rejected], mergeConflict: true }, { branch: "orca/plan-3" });
+    expect(git.callsOf("push")).toHaveLength(1);
     expect(exec.calls.some((call) => call.argv.includes("--abort"))).toBe(true);
     const result = resultOf(sent);
     expect(result.status).toBe("failed");

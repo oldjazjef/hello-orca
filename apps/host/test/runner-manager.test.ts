@@ -1,20 +1,23 @@
 import type { StartRunnerMessage } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
 import { RunnerManager } from "../src/runner-manager.js";
+import { FakeGit } from "./fakes-job.js";
 import { collectReports, FakeDocker, PROJECT, RUNNER_A, RUNNER_B, RUNNER_C, silentLogger } from "./fakes.js";
 
 function start(runnerId: string, repositories: StartRunnerMessage["repositories"] = [{ alias: "hello", url: "https://github.com/octocat/Hello-World.git", defaultBranch: "master" }]): StartRunnerMessage {
   return { type: "startRunner", runnerId, projectId: PROJECT, repositories };
 }
 
-function setup(maxRunners = 2) {
+function setup(maxRunners = 2, git = new FakeGit()) {
   const docker = new FakeDocker();
   const sink = collectReports();
   const removed: string[] = [];
   const manager = new RunnerManager({
     docker,
     image: "orca-runner",
-    mounts: () => [{ hostPath: "/home/ada/.claude", containerPath: "/orca/host-login/claude", readOnly: true }],
+    mounts: () => [{ hostPath: "/home/ada/.orca/host-login", containerPath: "/orca/host-login", readOnly: true }],
+    git,
+    identity: () => Promise.resolve({ name: "Ada Lovelace", email: "ada@example.com" }),
     user: "1000:1000",
     logger: silentLogger(),
     onReport: sink.onReport,
@@ -23,7 +26,7 @@ function setup(maxRunners = 2) {
     },
     maxRunners,
   });
-  return { docker, manager, reports: sink.reports, removed };
+  return { docker, git, manager, reports: sink.reports, removed };
 }
 
 describe("RunnerManager", () => {
@@ -35,13 +38,48 @@ describe("RunnerManager", () => {
       name: `orca-runner-${RUNNER_A}`,
       image: "orca-runner",
       user: "1000:1000",
-      labels: { "orca.managed": "true", "orca.runner-id": RUNNER_A, "orca.project-id": PROJECT },
-      mounts: [{ containerPath: "/orca/host-login/claude", readOnly: true }],
+      labels: { "orca.managed": "true", "orca.runner-id": RUNNER_A, "orca.project-id": PROJECT, "orca.layout": "2" },
+      mounts: [
+        { containerPath: "/orca/host-login", readOnly: true },
+        { hostPath: `orca-mirror-${RUNNER_A}`, containerPath: "/orca/mirror", readOnly: true },
+        { hostPath: `orca-project-${RUNNER_A}`, containerPath: "/project", readOnly: false },
+        { hostPath: `orca-work-${RUNNER_A}`, containerPath: "/work", readOnly: false },
+      ],
     });
-    expect(JSON.parse(spec?.env["ORCA_REPOSITORIES"] ?? "null")).toEqual([
-      { alias: "hello", url: "https://github.com/octocat/Hello-World.git", defaultBranch: "master" },
-    ]);
+    // Der Agent bekommt die Adresse des Remotes nicht (er klont vom Mirror).
+    expect(JSON.parse(spec?.env["ORCA_REPOSITORIES"] ?? "null")).toEqual([{ alias: "hello", defaultBranch: "master" }]);
+    // Commit-Identität als Umgebung statt .gitconfig.
+    expect(spec?.env).toMatchObject({
+      GIT_AUTHOR_NAME: "Ada Lovelace",
+      GIT_AUTHOR_EMAIL: "ada@example.com",
+      GIT_COMMITTER_NAME: "Ada Lovelace",
+      GIT_COMMITTER_EMAIL: "ada@example.com",
+    });
     expect(reports).toEqual([{ runnerId: RUNNER_A, state: "starting" }]);
+  });
+
+  it("legt den Mirror im Git-Sidecar an, bevor der Container des Agents startet", async () => {
+    const { docker, git, manager } = setup();
+    await manager.handleStart(start(RUNNER_A));
+    expect(git.calls).toEqual([{ runnerId: RUNNER_A, argv: ["mirror-sync", "hello", "https://github.com/octocat/Hello-World.git", "master"] }]);
+    expect(docker.started).toHaveLength(1);
+  });
+
+  it("startet keinen Container und räumt die Volumes auf, wenn der Mirror nicht entsteht", async () => {
+    const { docker, manager, reports } = setup(2, new FakeGit(() => ({ exitCode: 128, stderr: "fatal: Authentication failed" })));
+    await manager.handleStart(start(RUNNER_A));
+    expect(docker.started).toHaveLength(0);
+    expect(reports.at(-1)).toMatchObject({ runnerId: RUNNER_A, state: "failed" });
+    expect(reports.at(-1)?.error).toContain("Authentication failed");
+    expect(docker.removedVolumes).toEqual([`orca-mirror-${RUNNER_A}`, `orca-project-${RUNNER_A}`, `orca-work-${RUNNER_A}`]);
+  });
+
+  it("nimmt ohne Git-Konfiguration auf dem Host eine neutrale Identität", async () => {
+    const docker = new FakeDocker();
+    const manager = new RunnerManager({ docker, image: "orca-runner", mounts: () => [], git: new FakeGit(), user: undefined, logger: silentLogger(), onReport: () => undefined });
+    await manager.handleStart(start(RUNNER_A));
+    expect(docker.started[0]?.env["GIT_AUTHOR_NAME"]).toBe("hello-orca");
+    expect(docker.started[0]?.env["GIT_COMMITTER_EMAIL"]).toBe("noreply@hello-orca.invalid");
   });
 
   it("meldet running erst, wenn der Healthcheck (Repositories geklont) grün ist", async () => {
@@ -128,6 +166,8 @@ describe("RunnerManager", () => {
     await manager.handleStart(start(RUNNER_A));
     await manager.handleStop(RUNNER_A);
     expect(docker.removed).toEqual([`orca-runner-${RUNNER_A}`]);
+    // Mit dem Runner verschwinden seine Volumes (Mirror, Klone, Worktrees).
+    expect(docker.removedVolumes).toEqual([`orca-mirror-${RUNNER_A}`, `orca-project-${RUNNER_A}`, `orca-work-${RUNNER_A}`]);
     expect(removed).toEqual([RUNNER_A]);
     expect(reports.at(-1)).toEqual({ runnerId: RUNNER_A, state: "stopped" });
     expect(manager.activeCount()).toBe(0);
@@ -157,12 +197,21 @@ describe("RunnerManager", () => {
     expect(reports.at(-1)).toEqual({ runnerId: RUNNER_A, state: "stopped" });
   });
 
-  it("übernimmt vorhandene Container beim Start des Daemons und räumt beendete auf", async () => {
+  it("übernimmt vorhandene Container beim Start des Daemons und räumt beendete samt Volumes auf", async () => {
     const { docker, manager } = setup();
-    docker.containers.set(`orca-runner-${RUNNER_A}`, { name: `orca-runner-${RUNNER_A}`, runnerId: RUNNER_A, status: "running", health: "healthy", exitCode: 0 });
-    docker.containers.set(`orca-runner-${RUNNER_B}`, { name: `orca-runner-${RUNNER_B}`, runnerId: RUNNER_B, status: "exited", health: "none", exitCode: 1 });
+    docker.containers.set(`orca-runner-${RUNNER_A}`, { name: `orca-runner-${RUNNER_A}`, runnerId: RUNNER_A, status: "running", health: "healthy", exitCode: 0, layout: "2" });
+    docker.containers.set(`orca-runner-${RUNNER_B}`, { name: `orca-runner-${RUNNER_B}`, runnerId: RUNNER_B, status: "exited", health: "none", exitCode: 1, layout: "2" });
     await manager.adoptExisting();
     expect(manager.reports()).toEqual([{ runnerId: RUNNER_A, state: "running" }]);
     expect(docker.removed).toEqual([`orca-runner-${RUNNER_B}`]);
+    expect(docker.removedVolumes).toContain(`orca-mirror-${RUNNER_B}`);
+  });
+
+  it("übernimmt Container aus einer älteren Version (Zugangsdaten im Container) nicht, sondern entfernt sie", async () => {
+    const { docker, manager } = setup();
+    docker.containers.set(`orca-runner-${RUNNER_A}`, { name: `orca-runner-${RUNNER_A}`, runnerId: RUNNER_A, status: "running", health: "healthy", exitCode: 0, layout: undefined });
+    await manager.adoptExisting();
+    expect(manager.reports()).toEqual([]);
+    expect(docker.removed).toEqual([`orca-runner-${RUNNER_A}`]);
   });
 });
