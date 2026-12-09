@@ -1,4 +1,5 @@
 import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository, JobUsage, LoginProvider, RepositorySpec } from "@orca/protocol";
+import { deniedHostsNote, type EgressView } from "./egress.js";
 import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
 import type { GitSidecar } from "./git-sidecar.js";
@@ -119,6 +120,8 @@ export interface DockerJobExecutorOptions {
   readonly logins?: JobLogins;
   /** Name des Runner-Containers zu einer Runner-ID; Standard ist die Namenskonvention von `orca-host`. */
   readonly containerOf?: (runnerId: string) => string;
+  /** Netzwerk-Allowlist: Adresse des Egress-Proxys je Runner (für den Browser) und die blockierten Hosts je Job (Hinweis am Jobende). */
+  readonly egress?: EgressView;
 }
 
 const MAX_ERROR = 2000;
@@ -215,6 +218,7 @@ export class DockerJobExecutor implements JobExecutor {
     }, job.limits.timeoutMs);
     send({ type: "jobStatus", jobId: job.jobId, status: "running" });
 
+    const networkMark = await this.options.egress?.mark(job.runnerId).catch(() => undefined);
     const outcome = await this.runSafely(ctx);
     clearTimeout(timer);
     await this.options.logins?.collect(ctx.container);
@@ -222,6 +226,13 @@ export class DockerJobExecutor implements JobExecutor {
     await this.options.agents.close(job.jobId).catch((error: unknown) => {
       this.options.logger.warn(`Job #${String(job.jobNumber)}: Werkzeugkanal nicht vollständig geschlossen (${errorText(error)}).`);
     });
+    if (networkMark !== undefined) {
+      // Blockierte Hosts nennen, damit ein Mensch sie im Plugin «Netzwerk» freigeben kann (auch wenn der Job fehlschlug).
+      const note = deniedHostsNote((await this.options.egress?.deniedSince(job.runnerId, networkMark).catch(() => [])) ?? []);
+      if (note !== undefined) {
+        batcher.add("status", note);
+      }
+    }
     batcher.add(outcome.status === "failed" ? "error" : "status", outcomeText(outcome));
     batcher.flush();
 
@@ -502,7 +513,8 @@ export class DockerJobExecutor implements JobExecutor {
   private async runCli(ctx: JobContext, adapter: CliAdapter, paths: AgentPaths, launchOptions: LaunchOptions = {}): Promise<CliRun> {
     const { job, container, batcher, running } = ctx;
     const pidFile = pidFilePath(job.jobNumber);
-    const launch = adapter.launch(job, paths, launchOptions);
+    const proxyUrl = this.options.egress?.proxyUrlOf(job.runnerId);
+    const launch = adapter.launch(job, paths, proxyUrl === undefined ? launchOptions : { ...launchOptions, proxyUrl });
     const parser = adapter.createParser();
     const splitter = new LineSplitter();
     const stderrSplitter = new LineSplitter();

@@ -266,14 +266,25 @@ export function claudeDisallowedTools(job: PermissionContext): string[] {
  * - `--no-sandbox`: Chromiums eigene Sandbox braucht Benutzer-Namensräume, die das Standard-seccomp-Profil von Docker
  *   verbietet. Die Isolation übernimmt der Runner-Container.
  * - `--output-dir`: Screenshots und Snapshots landen in `browserOutputDir`.
+ * - `--proxy-server` (nur mit Netzwerk-Allowlist): Chromium geht über den Egress-Proxy des Runners, ohne Ausnahmen
+ *   (`--proxy-bypass` bleibt leer); der Browser erreicht nur erlaubte Hosts.
  */
-export function browserMcpArgs(jobNumber: number): string[] {
-  return ["--headless", "--isolated", "--no-sandbox", "--executable-path", BROWSER_EXECUTABLE, "--output-dir", browserOutputDir(jobNumber)];
+export function browserMcpArgs(jobNumber: number, proxyUrl?: string): string[] {
+  return [
+    "--headless",
+    "--isolated",
+    "--no-sandbox",
+    "--executable-path",
+    BROWSER_EXECUTABLE,
+    "--output-dir",
+    browserOutputDir(jobNumber),
+    ...(proxyUrl === undefined ? [] : ["--proxy-server", proxyUrl]),
+  ];
 }
 
 /** MCP-Konfiguration des Browsers als JSON-Zeichenkette; `claude --mcp-config` nimmt Dateien und JSON-Zeichenketten. */
-export function browserMcpConfigText(jobNumber: number): string {
-  return JSON.stringify({ mcpServers: { [BROWSER_MCP_SERVER]: { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(jobNumber) } } });
+export function browserMcpConfigText(jobNumber: number, proxyUrl?: string): string {
+  return JSON.stringify({ mcpServers: { [BROWSER_MCP_SERVER]: { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(jobNumber, proxyUrl) } } });
 }
 
 /**
@@ -299,10 +310,10 @@ export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[])
  * Zweite MCP-Konfiguration (JSON-Zeichenkette): der Browser, wenn das Plugin an ist, und die eigenen MCP-Server des
  * Projekts. `undefined`, wenn beides fehlt.
  */
-export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobNumber">): string | undefined {
+export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobNumber">, proxyUrl?: string): string | undefined {
   const servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> = {};
   if (harnessOf(job).browser) {
-    servers[BROWSER_MCP_SERVER] = { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(job.jobNumber) };
+    servers[BROWSER_MCP_SERVER] = { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(job.jobNumber, proxyUrl) };
   }
   for (const server of customMcpServers(job)) {
     servers[server.name] = { command: server.command, args: server.args, ...(Object.keys(server.env).length === 0 ? {} : { env: server.env }) };
@@ -416,10 +427,12 @@ export interface LaunchOptions {
   readonly resumeSessionId?: string | undefined;
   /** Prompt statt des gewöhnlichen (Reparaturrunde nach rotem Prüfbefehl). */
   readonly prompt?: string | undefined;
+  /** Egress-Proxy des Runners (Netzwerk-Allowlist); der eingebaute Browser geht dann darüber. */
+  readonly proxyUrl?: string | undefined;
 }
 
 export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string, options: LaunchOptions = {}): string[] {
-  const extra = extraMcpConfigText(job);
+  const extra = extraMcpConfigText(job, options.proxyUrl);
   const harness = harnessOf(job);
   return [
     "claude",

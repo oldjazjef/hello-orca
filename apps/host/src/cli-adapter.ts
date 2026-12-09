@@ -82,7 +82,7 @@ export const CODEX_ADAPTER: CliAdapter = {
   name: "codex",
   enforcesTurnLimit: false,
   resumesSessions: false,
-  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath), env: { TZ: "UTC", ...projectEnv(job) } }),
+  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath, options?.proxyUrl), env: { TZ: "UTC", ...projectEnv(job) } }),
   createParser: (): CodexLineParser => createCodexParser(),
   classifyStderr: codexStderrOutput,
   failure: (run) => codexFailure(run),

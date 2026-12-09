@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentPermissions, JobReportMessage, JobResultMessage } from "@orca/protocol";
 import { dockerExecArgs } from "../src/container-exec.js";
+import type { EgressView } from "../src/egress.js";
 import { DockerJobExecutor } from "../src/docker-job-executor.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG, type JobExecutorConfig } from "../src/job-config.js";
 import { type Script, FakeAgents, FakeExec, FakeGit, JOB_ID, assignment, outputTexts } from "./fakes-job.js";
@@ -626,5 +627,51 @@ describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, 
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
     expect(result.repositories[0]?.error).toContain("nicht ohne Konflikt");
+  });
+});
+
+describe("DockerJobExecutor: Netzwerk-Allowlist", () => {
+  function withEgress(denied: readonly { host: string; count: number; allowable: boolean }[], proxyUrl: string | null = "http://orca-proxy-x:3128") {
+    const queries: Date[] = [];
+    const egress: EgressView = {
+      proxyUrlOf: () => proxyUrl ?? undefined,
+      mark: () => Promise.resolve(proxyUrl === null ? undefined : new Date("2026-01-01T00:00:00Z")),
+      deniedSince: (_runnerId, since) => {
+        queries.push(since);
+        return Promise.resolve(denied);
+      },
+    };
+    const exec = new FakeExec(scriptFor({}));
+    const executor = new DockerJobExecutor({ exec, git: new FakeGit(scriptFor({})), config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), egress });
+    const sent: JobReportMessage[] = [];
+    return { exec, executor, sent, queries, send: (message: JobReportMessage) => sent.push(message) };
+  }
+
+  it("hängt am Jobende einen Hinweis auf blockierte Hosts an die Ausgabe", async () => {
+    const env = withEgress([{ host: "example.com", count: 3, allowable: true }]);
+    await env.executor.assign(assignment(), env.send);
+    await env.executor.drain();
+    expect(outputTexts(env.sent)).toContain("Netzwerk: blockiert wurden example.com (3×) — im Plugin «Netzwerk» freigeben");
+    expect(env.queries).toEqual([new Date("2026-01-01T00:00:00Z")]);
+  });
+
+  it("schreibt nichts, wenn nichts blockiert wurde, und fragt ohne Proxy nicht nach", async () => {
+    const quiet = withEgress([]);
+    await quiet.executor.assign(assignment(), quiet.send);
+    await quiet.executor.drain();
+    expect(outputTexts(quiet.sent)).not.toContain("Netzwerk:");
+    const open = withEgress([{ host: "x.example.com", count: 1, allowable: true }], null);
+    await open.executor.assign(assignment(), open.send);
+    await open.executor.drain();
+    expect(open.queries).toEqual([]);
+  });
+
+  it("startet Claude mit dem Proxy für den Browser", async () => {
+    const env = withEgress([]);
+    await env.executor.assign(assignment(), env.send);
+    await env.executor.drain();
+    const claude = env.exec.callsWith("claude")[0];
+    expect(claude?.argv.join("\n")).toContain("--proxy-server");
+    expect(claude?.argv.join("\n")).toContain("http://orca-proxy-x:3128");
   });
 });

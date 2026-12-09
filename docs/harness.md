@@ -14,12 +14,13 @@ Das Harness ist alles, was hello-orca um den Agent legt: Werkzeuge im Runner, Um
 | Geplante Jobs (`schedule`) | aus | Stündlich, täglich oder wöchentlich, in der gewählten Zeitzone. Ein neuer Eintrag startet nicht sofort. |
 | Projektgedächtnis (`memory`) | aus | Notizen, die in jeden Prompt kommen; der Koordinator pflegt sie mit `memory_write`. |
 | Verbrauch und Kosten (`usage`) | an | Tokens und Kosten je Job im Thread; optional eine Obergrenze je Job (Claude). |
+| Netzwerk (`network`) | an | Allowlist für den Netzwerkzugang der Runner: eingebaute Liste (Anthropic, OpenAI, Paketquellen, GitHub lesend) plus eigene Hosts (`api.example.com` oder `*.example.com`). Erzwungen vom Host über ein internes Docker-Netzwerk und einen Egress-Proxy; WebFetch und Browser erreichen nur erlaubte Hosts, die Websuche (serverseitig bei Anthropic) funktioniert weiter. Blockierte Hosts stehen am Ende der Jobausgabe. Gilt ab dem nächsten Start des Runners. Aus: offenes Netz. |
 | Sandbox-Grenzen (`sandbox`) | aus | CPU, Arbeitsspeicher, Prozesse je Runner; wirken auch auf laufende Runner. |
 
 ## Grenzen und offene Punkte
 
 - **Geheimnisse sind in der Datenbank mit AES-256-GCM verschlüsselt.** Den Schlüssel liefert `ORCA_SECRET_KEY` (32 Byte, base64, z. B. `openssl rand -base64 32`); ohne Angabe legt der Server `secret.key` im Datenordner an. Der Schlüssel gehört in dieselbe Sicherung wie die Datenbank: ohne ihn sind die Geheimnisse nicht lesbar. Alte Klartextwerte werden beim Start verschlüsselt. Auf dem Host und im Runner liegen die Werte weiterhin im Klartext (Umgebungsvariablen), in der Ausgabe werden sie maskiert.
 - **Sitzung fortsetzen gilt nur für Claude.** Codex startet immer neu. Fehlt die Sitzungsdatei auf dem Host, startet der Job ebenfalls neu.
-- **Die Sandbox begrenzt keine Netzwerkzugriffe.** Die CLIs brauchen das Netz; eine Domainliste gibt es nicht.
+- **Die Sandbox begrenzt keine Netzwerkzugriffe;** das übernimmt das Plugin «Netzwerk». Dessen Allowlist schützt nicht vor Abfluss an erlaubte Hosts (z. B. Anthropic, GitHub oder ein freigegebener Host), und der Tunnel wird nicht entschlüsselt.
 - **Kosten meldet nur Claude.** Codex liefert nur Tokens.
-- **Hosts müssen aktualisiert werden.** Das Host-Protokoll steht jetzt auf Version 11.
+- **Hosts müssen aktualisiert werden.** Das Host-Protokoll steht jetzt auf Version 12 (Netzwerkrichtlinie im `startRunner`).

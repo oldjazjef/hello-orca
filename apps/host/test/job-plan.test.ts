@@ -172,6 +172,11 @@ describe("Claude-Aufruf", () => {
     expect(buildPrompt(assignment())).toContain("mcp__browser__*");
   });
 
+  it("übergibt dem Browser den Egress-Proxy, wenn der Runner eine Netzwerk-Allowlist hat", () => {
+    const config: unknown = JSON.parse(browserMcpConfigText(142, "http://orca-proxy-r:3128"));
+    expect(JSON.stringify(config)).toContain('"--proxy-server","http://orca-proxy-r:3128"');
+  });
+
   it("nennt die Werkzeuge im hello-orca-Hinweis des Prompts, aber keinen Chatverlauf", () => {
     const prompt = buildPrompt(assignment());
     expect(prompt).toContain("mcp__orca__post_message");

@@ -8,6 +8,7 @@ on:
     paths:
       - "images/runner/**"
       - "apps/runner-mcp/**"
+      - "apps/egress-proxy/**"
       - "packages/protocol/**"
       - ".github/workflows/runner-image-check.yml"
   workflow_dispatch:
@@ -37,6 +38,21 @@ jobs:
             exit 1
           fi
           docker run --rm --entrypoint sh orca-runner:check -c 'command -v orca-git && command -v gh && command -v ssh && command -v git'
+
+      - name: Egress-Proxy prüfen (nicht erlaubte Hosts und IP-Adressen werden mit 403 abgewiesen)
+        run: |
+          set -eu
+          docker run -d --name egress-check --entrypoint node -e ORCA_EGRESS_ALLOW='["api.example.com"]' orca-runner:check /opt/orca/egress-proxy/dist/index.js
+          sleep 2
+          for url in http://evil.example.org/ http://169.254.169.254/ http://127.0.0.1/; do
+            code="$(docker exec egress-check node -e '
+              const http = require("node:http");
+              const req = http.request({ host: "127.0.0.1", port: 3128, path: process.argv[1], headers: { host: "x" } }, (res) => { console.log(res.statusCode); res.resume(); });
+              req.end();' "$url")"
+            test "$code" = 403 || { echo "$url: erwartet 403, erhalten $code" >&2; exit 1; }
+          done
+          docker logs egress-check
+          docker rm -f egress-check
 
       - name: Browser per MCP steuern
         run: |

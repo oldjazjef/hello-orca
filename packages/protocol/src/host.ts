@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
 import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets.js";
 import { AgentLoginStatus, LoginCode, LoginFlowFields, LoginProvider } from "./logins.js";
-import { JobHarness, JobUsage, RunnerLimits } from "./harness.js";
+import { JobHarness, JobUsage, NetworkPolicy, RunnerLimits } from "./harness.js";
 import { AgentModel } from "./models.js";
 import { AgentPermissions } from "./permissions.js";
 
@@ -51,10 +51,14 @@ import { AgentPermissions } from "./permissions.js";
  * `usage` (Kosten und Tokens), `sessionId` und `verify` (Ergebnis des Prüfbefehls); `startRunner` trägt `limits`, und `runnerLimits`
  * ändert sie an einem laufenden Runner. Ein älterer Host würde Plugins still übergehen (z. B. eine ausgeschaltete Ablage trotzdem
  * anbieten); deshalb werden ältere Hosts abgewiesen.
+ *
+ * Version 12 (Netzwerk-Allowlist): `startRunner` trägt `network` (offen oder Allowlist). Der Host setzt die Allowlist mit einem
+ * Egress-Proxy und einem internen Docker-Netzwerk durch. Ein älterer Host würde das Feld still übergehen und dem Runner das
+ * offene Netzwerk geben, obwohl das Projekt eine Allowlist verlangt; deshalb werden ältere Hosts abgewiesen.
  */
 
 /** Version des Drahtprotokolls. Der Server weist Hosts mit anderer Version mit klarem Hinweis ab (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 11;
+export const HOST_PROTOCOL_VERSION = 12;
 
 /** Pfad des WebSocket-Endpunkts (derselbe Origin und Port wie die API, damit der Reverse-Proxy genügt). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -373,6 +377,8 @@ export const StartRunnerMessage = z.object({
   repositories: z.array(RepositorySpec).max(100),
   /** Grenzen des Containers (Plugin «Sandbox»). */
   limits: RunnerLimits.optional(),
+  /** Netzwerkrichtlinie des Runners (Plugin «Netzwerk»); gilt ab dem Start des Runners. */
+  network: NetworkPolicy,
 });
 export type StartRunnerMessage = z.infer<typeof StartRunnerMessage>;
 

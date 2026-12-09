@@ -217,6 +217,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
       logger,
       agents,
       logins: new RunnerLoginSync(loginStore, jobExec, logger, () => loginStaging.refresh()),
+      egress: manager,
     }),
     changeSets: new ChangeSetExecutor({ git: gitSidecar, logger }),
     agents,

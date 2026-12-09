@@ -14,6 +14,17 @@ RUN pnpm install --frozen-lockfile --filter @orca/runner-mcp... \
     && pnpm --filter @orca/runner-mcp build \
     && pnpm --filter @orca/runner-mcp deploy --prod /opt/orca/runner-mcp
 
+# Build-Stufe: den Egress-Proxy (apps/egress-proxy, ohne Laufzeitabhängigkeiten) bauen und nach /opt/orca/egress-proxy kopieren.
+FROM node:22-bookworm-slim AS egress-proxy-build
+RUN npm install -g pnpm@9.15.0 && npm cache clean --force
+WORKDIR /build
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
+COPY apps/egress-proxy apps/egress-proxy
+RUN pnpm install --frozen-lockfile --filter @orca/egress-proxy... \
+    && pnpm --filter @orca/egress-proxy build \
+    && mkdir -p /opt/orca/egress-proxy \
+    && cp -r apps/egress-proxy/dist apps/egress-proxy/package.json /opt/orca/egress-proxy/
+
 FROM node:22-bookworm-slim
 
 # Version der Claude Code CLI; bei Bedarf mit --build-arg CLAUDE_CODE_VERSION=<x.y.z> überschreiben.
@@ -66,6 +77,9 @@ RUN usermod --login runner --home /home/runner --move-home node \
 
 # hello-orca-MCP-Server für Claude und Codex (Start: node /opt/orca/runner-mcp/dist/index.js, siehe apps/host job-plan).
 COPY --from=runner-mcp-build /opt/orca/runner-mcp /opt/orca/runner-mcp
+
+# Egress-Proxy für Runner mit Netzwerk-Allowlist: gleiches Image, anderer Start (`docker run --entrypoint node … /opt/orca/egress-proxy/dist/index.js`), siehe README.
+COPY --from=egress-proxy-build /opt/orca/egress-proxy /opt/orca/egress-proxy
 
 COPY images/runner/entrypoint.sh /usr/local/bin/orca-runner-entrypoint
 # Git-Sidecar: gleiches Image, anderer Entrypoint (`docker run --entrypoint /usr/local/bin/orca-git`), siehe README.
