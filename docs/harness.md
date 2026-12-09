@@ -18,7 +18,7 @@ Das Harness ist alles, was hello-orca um den Agent legt: Werkzeuge im Runner, Um
 
 ## Grenzen und offene Punkte
 
-- **Geheimnisse liegen im Klartext in der Datenbank.** Sie werden nie über die API zurückgegeben, aber nicht verschlüsselt gespeichert. Wer die Datenbank liest, sieht sie.
+- **Geheimnisse sind in der Datenbank mit AES-256-GCM verschlüsselt.** Den Schlüssel liefert `ORCA_SECRET_KEY` (32 Byte, base64, z. B. `openssl rand -base64 32`); ohne Angabe legt der Server `secret.key` im Datenordner an. Der Schlüssel gehört in dieselbe Sicherung wie die Datenbank: ohne ihn sind die Geheimnisse nicht lesbar. Alte Klartextwerte werden beim Start verschlüsselt. Auf dem Host und im Runner liegen die Werte weiterhin im Klartext (Umgebungsvariablen), in der Ausgabe werden sie maskiert.
 - **Sitzung fortsetzen gilt nur für Claude.** Codex startet immer neu. Fehlt die Sitzungsdatei auf dem Host, startet der Job ebenfalls neu.
 - **Die Sandbox begrenzt keine Netzwerkzugriffe.** Die CLIs brauchen das Netz; eine Domainliste gibt es nicht.
 - **Kosten meldet nur Claude.** Codex liefert nur Tokens.

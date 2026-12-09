@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import {
   DEFAULT_JOB_HARNESS,
   type EnvVariable,
@@ -15,6 +15,9 @@ import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { harnessScheduleState, type JobRow, jobs, projectHarnessPlugins, runners } from "../db/schema.js";
+import { CONFIG } from "../config/config.module.js";
+import type { AppConfig } from "../config/env.js";
+import { loadSecretKey, SecretBox } from "./secret-box.js";
 import { resolveTarget } from "../plans/coordinator.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -51,12 +54,46 @@ function maskSecrets(state: HarnessPluginState): HarnessPluginState {
  * Plugins des Katalogs (`HARNESS_PLUGINS`) sind fest; je Projekt steht nur, ob sie an sind und wie sie eingestellt sind.
  */
 @Injectable()
-export class HarnessService {
+export class HarnessService implements OnModuleInit {
+  private readonly secrets: SecretBox;
+
   constructor(
+    @Inject(CONFIG) config: AppConfig,
     @Inject(DATABASE) private readonly db: Database,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly audit: AuditService,
-  ) {}
+  ) {
+    this.secrets = new SecretBox(loadSecretKey(config.dataDir, config.secretKey));
+  }
+
+  /** Verschlüsselt Geheimnisse, die ein früherer Stand im Klartext gespeichert hat. */
+  async onModuleInit(): Promise<void> {
+    const rows = await this.db.select().from(projectHarnessPlugins).where(eq(projectHarnessPlugins.pluginId, "environment"));
+    for (const row of rows) {
+      const parsed = parseHarnessState("environment", row.enabled, row.config);
+      if (!parsed.ok || parsed.state.id !== "environment") {
+        continue;
+      }
+      if (parsed.state.config.variables.some((variable) => variable.secret && !this.secrets.isEncrypted(variable.value))) {
+        await this.db
+          .update(projectHarnessPlugins)
+          .set({ config: this.sealed(parsed.state).config })
+          .where(and(eq(projectHarnessPlugins.projectId, row.projectId), eq(projectHarnessPlugins.pluginId, "environment")));
+      }
+    }
+  }
+
+  private mapSecrets(state: HarnessPluginState, apply: (value: string) => string): HarnessPluginState {
+    if (state.id !== "environment") {
+      return state;
+    }
+    return { ...state, config: { variables: state.config.variables.map((variable): EnvVariable => (variable.secret && variable.value !== "" ? { ...variable, value: apply(variable.value) } : variable)) } };
+  }
+
+  /** Für die Datenbank: geheime Werte verschlüsselt. */
+  private sealed(state: HarnessPluginState): HarnessPluginState {
+    return this.mapSecrets(state, (value) => this.secrets.encrypt(value));
+  }
 
   /** Alle Plugins eines Projekts: gespeicherte Einstellungen, sonst die Vorgaben. Ungültige gespeicherte Werte fallen auf die Vorgabe zurück. */
   async load(projectId: string): Promise<HarnessPluginState[]> {
@@ -67,7 +104,7 @@ export class HarnessService {
         return defaultState(info.id);
       }
       const parsed = parseHarnessState(info.id, row.enabled, row.config);
-      return parsed.ok ? parsed.state : defaultState(info.id);
+      return parsed.ok ? this.mapSecrets(parsed.state, (value) => this.secrets.decrypt(value)) : defaultState(info.id);
     });
   }
 
@@ -101,15 +138,16 @@ export class HarnessService {
     if (!parsed.ok) {
       throw new BadRequestException(parsed.error);
     }
-    const next = await this.withKeptSecrets(parsed.state, current);
+    const next = this.withKeptSecrets(parsed.state, current);
     await this.checkReferences(projectId, next);
+    const stored = this.sealed(next);
     await this.db.transaction(async (tx) => {
       await tx
         .insert(projectHarnessPlugins)
-        .values({ projectId, pluginId: id, enabled: next.enabled, config: next.config, updatedByUserId: membership.userId })
+        .values({ projectId, pluginId: id, enabled: next.enabled, config: stored.config, updatedByUserId: membership.userId })
         .onConflictDoUpdate({
           target: [projectHarnessPlugins.projectId, projectHarnessPlugins.pluginId],
-          set: { enabled: next.enabled, config: next.config, updatedAt: new Date(), updatedByUserId: membership.userId },
+          set: { enabled: next.enabled, config: stored.config, updatedAt: new Date(), updatedByUserId: membership.userId },
         });
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
@@ -131,7 +169,7 @@ export class HarnessService {
   }
 
   /** Ein geheimer Wert, der leer ankommt, behält den gespeicherten (die API gibt Geheimnisse nie zurück). */
-  private async withKeptSecrets(next: HarnessPluginState, current: HarnessPluginState): Promise<HarnessPluginState> {
+  private withKeptSecrets(next: HarnessPluginState, current: HarnessPluginState): HarnessPluginState {
     if (next.id !== "environment") {
       return next;
     }
@@ -242,6 +280,6 @@ export class HarnessService {
       return undefined;
     }
     const [origin] = await this.db.select({ sessionId: jobs.sessionId, capability: jobs.capability }).from(jobs).where(eq(jobs.id, job.continuesJobId)).limit(1);
-    return origin !== undefined && origin.capability === "claude" && origin.sessionId !== null ? origin.sessionId : undefined;
+    return origin?.capability === "claude" && origin.sessionId !== null ? origin.sessionId : undefined;
   }
 }
