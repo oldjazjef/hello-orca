@@ -206,4 +206,45 @@ void main() {
       throwsA(isA<OrcaException>()),
     );
   });
+
+  test('serves separate chats, files and the board', () async {
+    final ids = await firstProject();
+    final chats = await api.listChats(ids.workspace, ids.project);
+    expect(chats.map((chat) => chat.title), contains('Ideas for 2.1'));
+    final ideas = chats.firstWhere((chat) => chat.title == 'Ideas for 2.1');
+    final page = await api.listMessages(
+      ids.workspace,
+      ids.project,
+      chatId: ideas.id,
+    );
+    expect(page.messages, hasLength(2));
+    expect(
+      page.messages.every((message) => message.chatId == ideas.id),
+      isTrue,
+    );
+
+    final files = await api.listFiles(ids.workspace, ids.project);
+    expect(
+      files.files.map((file) => file.path),
+      contains('docs/release-2.0.md'),
+    );
+    final markdown = files.files.firstWhere(
+      (file) => file.path == 'docs/release-2.0.md',
+    );
+    expect(
+      String.fromCharCodes(
+        await api.fileBytes(ids.workspace, ids.project, markdown.id),
+      ),
+      startsWith('# Release 2.0'),
+    );
+
+    final board = await api.getBoard(ids.workspace, ids.project);
+    expect(board.elements.length, greaterThan(8));
+    final changes = await api.boardChanges(
+      ids.workspace,
+      ids.project,
+      board.version,
+    );
+    expect(changes.reset, isFalse);
+  });
 }
