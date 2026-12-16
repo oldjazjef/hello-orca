@@ -23,7 +23,7 @@ fun signingValue(property: String, env: String): String? =
 val releaseStoreFile = signingValue("storeFile", "ORCA_ANDROID_KEYSTORE")
 
 android {
-    namespace = "ch.helloeme.orca_mobile"
+    namespace = "com.helloeme.helloorca"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -33,7 +33,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ch.helloeme.orca_mobile"
+        applicationId = "com.helloeme.helloorca"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

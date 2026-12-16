@@ -263,17 +263,6 @@ jobs:
           deploy/server/installer/linux/test.sh "$DIR/$NAME" "$version"
           ls -l "$DIR"
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: orca-server-bundle
-          path: |
-            ${{ steps.bundle.outputs.dir }}/${{ steps.bundle.outputs.name }}.zip
-            ${{ steps.bundle.outputs.dir }}/${{ steps.bundle.outputs.name }}.tar.gz
-            ${{ steps.bundle.outputs.dir }}/Orca-Server-Setup-*.exe
-            ${{ steps.bundle.outputs.dir }}/orca-server-install.sh
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Attach the bundle and installers to the release
         env:
           GH_TOKEN: ${{ github.token }}

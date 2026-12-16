@@ -10,6 +10,12 @@
 # Signature: if the repository secrets ORCA_ANDROID_KEYSTORE_BASE64, ORCA_ANDROID_KEYSTORE_PASSWORD,
 # ORCA_ANDROID_KEY_ALIAS and ORCA_ANDROID_KEY_PASSWORD are set, the build is signed with them (updates without reinstalling).
 # Without them the build is signed with a debug key: installable, but an update requires uninstalling first.
+#
+# Google Play: if the secret ORCA_PLAY_SERVICE_ACCOUNT_JSON (service account key with Play Console access) and the signing
+# key above are stored, the job also builds an app bundle (.aab, signed with that key = Play upload key) and uploads it
+# to the Play Console, package com.helloeme.helloorca. Track and status come from the repository variables
+# ORCA_PLAY_TRACK (default `internal`) and ORCA_PLAY_STATUS (default `completed`; `draft` as long as the app has
+# never been published). One-time setup: apps/mobile/README.md, section "Google Play".
 # iOS needs a Mac runner and an Apple developer account and is therefore not (yet) part of the release.
 name: Mobile build
 
@@ -36,6 +42,8 @@ jobs:
     # Only the repository owner may run this workflow (also when re-run by someone else).
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
+    env:
+      PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.ORCA_PLAY_SERVICE_ACCOUNT_JSON }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,13 +106,6 @@ jobs:
           flutter build apk --debug --build-name "$NAME" --build-number "$NUMBER"
           cp build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/Orca-$NAME-debug.apk"
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: orca-android
-          path: ${{ runner.temp }}/Orca-*.apk
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Attach the APK to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,3 +113,36 @@ jobs:
           TAG: ${{ inputs.tag }}
           NAME: ${{ steps.version.outputs.name }}
         run: gh release upload "$TAG" "$RUNNER_TEMP/Orca-$NAME.apk" "$RUNNER_TEMP/Orca-$NAME-debug.apk" --clobber
+
+      # With a signing key the release also gets Orca-<version>.aab (for the first upload by hand in the Play Console).
+      - name: Build the app bundle for Google Play
+        if: env.ORCA_ANDROID_KEYSTORE != ''
+        working-directory: apps/mobile
+        env:
+          ORCA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ORCA_ANDROID_KEYSTORE_PASSWORD }}
+          ORCA_ANDROID_KEY_ALIAS: ${{ secrets.ORCA_ANDROID_KEY_ALIAS }}
+          ORCA_ANDROID_KEY_PASSWORD: ${{ secrets.ORCA_ANDROID_KEY_PASSWORD }}
+          NAME: ${{ steps.version.outputs.name }}
+          NUMBER: ${{ steps.version.outputs.number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          flutter build appbundle --release --build-name "$NAME" --build-number "$NUMBER"
+          cp build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/Orca-$NAME.aab"
+          gh release upload "$TAG" "$RUNNER_TEMP/Orca-$NAME.aab" --clobber
+
+      - name: Upload to Google Play
+        if: env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ORCA_ANDROID_KEYSTORE != ''
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.ORCA_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.helloeme.helloorca
+          releaseFiles: ${{ runner.temp }}/Orca-${{ steps.version.outputs.name }}.aab
+          releaseName: ${{ steps.version.outputs.name }}
+          track: ${{ vars.ORCA_PLAY_TRACK || 'internal' }}
+          status: ${{ vars.ORCA_PLAY_STATUS || 'completed' }}
+
+      - name: Google Play skipped
+        if: env.PLAY_SERVICE_ACCOUNT_JSON == '' || env.ORCA_ANDROID_KEYSTORE == ''
+        run: echo "::notice::No Google Play upload (ORCA_PLAY_SERVICE_ACCOUNT_JSON or the signing key secrets are missing)."
