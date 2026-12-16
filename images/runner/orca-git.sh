@@ -16,9 +16,11 @@
 #   gh <auth status|pr list|pr view|pr create|pr merge> …   GitHub CLI without a checkout (the host passes --repo)
 set -eu
 
-MIRROR_DIR=/orca/mirror
-WORK_DIR=/work
-LOGIN_DIR=/orca/host-login
+# The folders are fixed in the image; only the end-to-end tests (apps/e2e), which run this script outside a container,
+# point them elsewhere. The host never sets these variables for the sidecar.
+MIRROR_DIR="${ORCA_GIT_MIRROR_DIR:-/orca/mirror}"
+WORK_DIR="${ORCA_GIT_WORK_DIR:-/work}"
+LOGIN_DIR="${ORCA_GIT_LOGIN_DIR:-/orca/host-login}"
 
 die() {
   echo "orca-git: $*" >&2
@@ -48,7 +50,7 @@ safe_num() {
 umask 077
 # The image's home (writable for every uid). ssh takes the home from the uid's passwd entry; the host makes sure
 # it is called `/home/runner` there (for a foreign uid it mounts an extended passwd file read-only over /etc/passwd).
-HOME=/home/runner
+HOME="${ORCA_GIT_HOME:-/home/runner}"
 export HOME
 mkdir -p "$HOME"
 trap 'rm -rf "$HOME/.ssh" "$HOME/.git-credentials" "$HOME/.config/gh"' EXIT

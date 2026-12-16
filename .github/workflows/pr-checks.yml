@@ -1,0 +1,118 @@
+# Checks for every pull request into main, on Linux only (free for public repositories, a few minutes):
+#   light: types, lint and unit tests of all TypeScript packages (server tests against PostgreSQL).
+#   full:  light plus the end-to-end tests (apps/e2e): the built server, the host's real job code, real git through the
+#          real sidecar script, and Claude Code / Codex in the runner image's versions against a mock model.
+# The heavy checks (Windows/macOS installers, runner image, Android) stay on tags and manual runs.
+#
+# Configurable without a code change: repository variable ORCA_PR_CHECKS (Settings → Secrets and variables → Actions →
+# Variables) = off | light | full. Default: full. A manual run (Run workflow) can choose the level once.
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Which checks run
+        type: choice
+        options: [full, light]
+        default: full
+
+permissions:
+  contents: read
+
+# A new push to the same pull request cancels the older run.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Types, lint and unit tests
+    # Only the repository owner triggers workflows (also when re-run by someone else); ORCA_PR_CHECKS=off skips everything.
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (inputs.level || vars.ORCA_PR_CHECKS || 'full') != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: orca
+          POSTGRES_PASSWORD: orca
+          POSTGRES_DB: orca_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U orca" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://orca:orca@localhost:5432/orca_test
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # One package at a time: every package's script first rebuilds @orca/protocol, and parallel rebuilds would
+      # overwrite its dist while another package reads it.
+      - name: Check types
+        run: pnpm -r --workspace-concurrency=1 typecheck
+
+      - name: Lint
+        run: pnpm -r --workspace-concurrency=1 lint
+
+      - name: Unit tests
+        run: pnpm -r --workspace-concurrency=1 test
+
+  e2e:
+    name: End-to-end tests
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (inputs.level || vars.ORCA_PR_CHECKS || 'full') == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: orca
+          POSTGRES_PASSWORD: orca
+          POSTGRES_DB: orca
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U orca" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # The tests create their own database (orca_e2e) next to this one.
+      DATABASE_URL: postgres://orca:orca@localhost:5432/orca
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build server and runner MCP server
+        run: pnpm --filter @orca/server --filter @orca/runner-mcp build
+
+      # Codex's workspace sandbox uses unprivileged user namespaces, which Ubuntu 24.04 restricts by default (the runner
+      # container allows them).
+      - name: Allow user namespaces for the Codex sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      - name: Install Claude Code and Codex (runner image versions)
+        run: apps/e2e/scripts/install-clis.sh
+
+      - name: End-to-end tests
+        run: pnpm --filter @orca/e2e test:e2e

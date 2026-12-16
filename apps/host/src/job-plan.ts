@@ -321,9 +321,18 @@ export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobN
   return Object.keys(servers).length === 0 ? undefined : JSON.stringify({ mcpServers: servers });
 }
 
-/** Environment for `claude` in the container: the time limit for tool calls (question to a human). */
+/**
+ * How long the first turn waits for MCP servers that are still starting. Servers from `--mcp-config` get only about
+ * 2 seconds by default (https://code.claude.com/docs/en/agent-sdk/mcp#connection-timing); a cold runner can take longer
+ * to start the hello-orca MCP server, and the agent's first turn then has none of its tools (shown with the end-to-end
+ * tests and an MCP server that starts 5 s late: the coordinator could not call `propose_plan`). The wait ends as soon
+ * as the servers are connected.
+ */
+export const MCP_STARTUP_WAIT_MS = 30_000;
+
+/** Environment for `claude` in the container: the time limit for tool calls (question to a human) and the startup wait for MCP servers. */
 export function claudeEnv(): Record<string, string> {
-  return { MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS) };
+  return { MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS), CLAUDE_CODE_MCP_STARTUP_WAIT_MS: String(MCP_STARTUP_WAIT_MS) };
 }
 
 /**
