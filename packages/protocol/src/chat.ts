@@ -25,12 +25,67 @@ export const MESSAGE_MAX_PAGE_SIZE = 100;
 export const QuestionStatus = z.enum(["pending", "answered", "closed"]);
 export type QuestionStatus = z.infer<typeof QuestionStatus>;
 
+/** Mindest- und Höchstzahl Antwortoptionen einer Frage (wie die Entscheidungskarten in Claude Desktop). */
+export const QUESTION_OPTIONS_MIN = 2;
+export const QUESTION_OPTIONS_MAX = 4;
+export const QUESTION_OPTION_LABEL_MAX = 80;
+export const QUESTION_OPTION_DESCRIPTION_MAX = 200;
+
+/** Eine vorgegebene Antwort auf eine Frage: kurzer Titel und ein Satz, was dann geschieht. */
+export const QuestionOption = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, { error: "Eine Option hat keinen Titel." })
+    .max(QUESTION_OPTION_LABEL_MAX, { error: `Der Titel einer Option hat höchstens ${String(QUESTION_OPTION_LABEL_MAX)} Zeichen.` }),
+  description: z
+    .string()
+    .trim()
+    .max(QUESTION_OPTION_DESCRIPTION_MAX, { error: `Die Beschreibung einer Option hat höchstens ${String(QUESTION_OPTION_DESCRIPTION_MAX)} Zeichen.` })
+    .default(""),
+});
+export type QuestionOption = z.infer<typeof QuestionOption>;
+
+/**
+ * Eine Frage eines Agents oder des Koordinators. Sie steht im Thread des Jobs und als Kopie im Hauptchat; beantwortet
+ * werden kann sie an beiden Stellen, die Antwort gilt überall. Ältere Server senden nur `status` und `answerMessageId`.
+ */
 export const ChatQuestion = z.object({
+  /** ID der Frage (für `POST …/questions/:questionId/answer`). */
+  id: z.uuid().optional(),
   status: QuestionStatus,
-  /** Die Antwort-Nachricht, sobald beantwortet. */
+  /** Die Antwort-Nachricht im Thread, sobald beantwortet. */
   answerMessageId: z.uuid().nullable(),
+  /** Vorgegebene Antworten; leer, wenn nur frei geantwortet wird. */
+  options: z.array(QuestionOption).default([]),
+  /** Index der empfohlenen Option; `null` ohne Empfehlung. */
+  recommended: z.number().int().min(0).nullable().default(null),
+  /** Index der gewählten Option, sobald beantwortet; `null` bei einer freien Antwort. */
+  choice: z.number().int().min(0).nullable().default(null),
+  /** Freier Text der Antwort (zusätzlich zur Wahl oder allein); `null`, solange offen. */
+  answerText: z.string().nullable().default(null),
+  /** Wer geantwortet hat; `null`, solange offen. */
+  answeredBy: z.string().nullable().default(null),
+  /** Thread der Frage (Wurzel des Jobs); `null` bei älteren Servern. */
+  threadId: z.uuid().nullable().default(null),
+  /** `true` für die Kopie der Frage im Hauptchat; das Original steht im Thread. */
+  mirror: z.boolean().default(false),
 });
 export type ChatQuestion = z.infer<typeof ChatQuestion>;
+
+/** Body von `POST …/questions/:questionId/answer`: eine Option wählen, frei antworten oder beides. */
+export const AnswerQuestionRequest = z
+  .object({
+    choice: z.number().int().min(0).max(QUESTION_OPTIONS_MAX - 1).nullable().default(null),
+    text: z
+      .string()
+      .trim()
+      .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
+      .default(""),
+  })
+  .refine((request) => request.choice !== null || request.text !== "", { error: "Bitte eine Antwort wählen oder schreiben.", path: ["text"] });
+export type AnswerQuestionRequest = z.output<typeof AnswerQuestionRequest>;
+export type AnswerQuestionRequestInput = z.input<typeof AnswerQuestionRequest>;
 
 /** Bildtypen, die der Chat anzeigt (kein SVG: darin kann Skript stecken). */
 export const ImageMimeType = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -125,6 +180,8 @@ export const ChatMessage = z.object({
   projectId: z.uuid(),
   /** `null` im Hauptkanal; sonst die ID der Thread-Wurzel (die auslösende Nachricht eines Jobs). */
   threadId: z.uuid().nullable(),
+  /** Eigener Chat der Nachricht; `null` = Hauptchat. Ältere Server senden das Feld nicht. */
+  chatId: z.uuid().nullable().default(null),
   kind: ChatMessageKind,
   authorUserId: z.uuid().nullable(),
   /** Anzeigename des Menschen bzw. Name des Agents; `null` bei Status- und Systemnachrichten. */
@@ -160,6 +217,8 @@ export const PostMessageRequest = z
       .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
       .default(""),
     threadId: z.uuid().nullable().default(null),
+    /** Eigener Chat für eine Nachricht im Hauptkanal; `null` = Hauptchat. Im Thread gilt der Chat der Wurzel. */
+    chatId: z.uuid().nullable().default(null),
     fileIds: z
       .array(z.uuid())
       .max(MESSAGE_FILES_MAX, { error: `Höchstens ${String(MESSAGE_FILES_MAX)} Dateien je Nachricht.` })
@@ -187,6 +246,8 @@ export type PostMessageRequestInput = z.input<typeof PostMessageRequest>;
 /** Query von `GET .../messages`; `before` ist der Cursor der vorigen Antwort (ältere Nachrichten). */
 export const ListMessagesQuery = z.object({
   threadId: z.uuid().optional(),
+  /** Eigener Chat (ohne `threadId`); fehlt er, ist der Hauptchat gemeint. Ein Fork liefert auch den übernommenen Verlauf. */
+  chatId: z.uuid().optional(),
   before: z.string().regex(/^\d{1,18}$/, { error: "Ungültiger Cursor." }).optional(),
   limit: z.coerce.number().int().min(1).max(MESSAGE_MAX_PAGE_SIZE).default(MESSAGE_PAGE_SIZE),
 });
@@ -242,3 +303,71 @@ export function extractMentionHandles(body: string): string[] {
   }
   return handles;
 }
+
+// ---------------------------------------------------------------- Eigene Chats
+
+/** Höchstlänge des Titels eines eigenen Chats. */
+export const CHAT_TITLE_MAX_LENGTH = 80;
+
+const ChatTitle = z
+  .string()
+  .trim()
+  .min(1, { error: "Bitte einen Titel eingeben." })
+  .max(CHAT_TITLE_MAX_LENGTH, { error: `Höchstens ${String(CHAT_TITLE_MAX_LENGTH)} Zeichen erlaubt.` });
+
+/**
+ * Ein eigener Chat neben dem Hauptchat, mit eigenem Verlauf für den Koordinator. Ein Fork übernimmt den Verlauf seines
+ * Ursprungs bis zu einer Nachricht; die übernommenen Nachrichten tragen die `chatId` ihres Ursprungs.
+ */
+export const ProjectChat = z.object({
+  id: z.uuid(),
+  projectId: z.uuid(),
+  title: z.string(),
+  createdByUserId: z.uuid().nullable(),
+  /** Gesetzt bei einem Fork: Ursprung (`null` = Hauptchat) und die letzte übernommene Nachricht. */
+  forkedFrom: z.object({ chatId: z.uuid().nullable(), messageId: z.uuid().nullable() }).nullable(),
+  archived: z.boolean(),
+  createdAt: IsoTimestamp,
+  lastMessageAt: IsoTimestamp,
+});
+export type ProjectChat = z.infer<typeof ProjectChat>;
+
+/** Antwort von `GET .../chats`: die eigenen Chats, zuletzt aktive zuerst (archivierte nur auf Wunsch). */
+export const ProjectChatListResponse = z.object({ chats: z.array(ProjectChat) });
+export type ProjectChatListResponse = z.infer<typeof ProjectChatListResponse>;
+
+export const ListChatsQuery = z.object({ archived: z.enum(["true", "false"]).default("false").transform((value) => value === "true") });
+export type ListChatsQuery = z.output<typeof ListChatsQuery>;
+
+/**
+ * Body von `POST .../chats`. Ohne `forkFrom` ein neuer, leerer Chat. Mit `forkFrom` ein Fork: Er übernimmt den Verlauf
+ * des Chats `chatId` (`null` = Hauptchat) bis einschliesslich `messageId`. Ohne Titel vergibt der Server einen.
+ */
+export const CreateChatRequest = z.object({
+  title: ChatTitle.optional(),
+  forkFrom: z.object({ chatId: z.uuid().nullable(), messageId: z.uuid() }).optional(),
+});
+export type CreateChatRequest = z.output<typeof CreateChatRequest>;
+export type CreateChatRequestInput = z.input<typeof CreateChatRequest>;
+
+/** Body von `PATCH .../chats/:chatId`: umbenennen und/oder (de)archivieren. */
+export const UpdateChatRequest = z
+  .object({ title: ChatTitle.optional(), archived: z.boolean().optional() })
+  .refine((request) => request.title !== undefined || request.archived !== undefined, { error: "Nichts zu ändern." });
+export type UpdateChatRequest = z.output<typeof UpdateChatRequest>;
+
+/** Was in einem Chat gerade los ist: dort wird gearbeitet, oder ein Mensch ist gefragt (Frage, Plan-Freigabe, Anmeldung). */
+export const ChatActivityState = z.enum(["working", "attention"]);
+export type ChatActivityState = z.infer<typeof ChatActivityState>;
+
+export const ChatActivity = z.object({
+  projectId: z.uuid(),
+  /** `null` = Hauptchat. */
+  chatId: z.uuid().nullable(),
+  state: ChatActivityState,
+});
+export type ChatActivity = z.infer<typeof ChatActivity>;
+
+/** Antwort von `GET /api/workspaces/:id/chat-activity`: nur Chats, in denen etwas los ist. */
+export const ChatActivityResponse = z.object({ activity: z.array(ChatActivity) });
+export type ChatActivityResponse = z.infer<typeof ChatActivityResponse>;

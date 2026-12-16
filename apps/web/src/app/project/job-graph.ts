@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from "@angular/core";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideArchive, lucideArchiveRestore } from "@ng-icons/lucide";
 import type { Job } from "@orca/protocol";
 import { ChatStore } from "../chat/chat-store";
 import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "../chat/job-labels";
@@ -69,6 +71,11 @@ export function incomingText(flow: Pick<JobFlow, "nodes" | "edges">, jobId: stri
   return parts.filter((part) => part !== "").join(" · ");
 }
 
+/** Ein Ablauf gilt als archiviert, wenn alle seine Jobs archiviert sind; ein neuer Job im Ablauf holt ihn so zurück. */
+export function isFlowArchived(jobs: readonly Pick<Job, "flowArchivedAt">[]): boolean {
+  return jobs.length > 0 && jobs.every((job) => job.flowArchivedAt !== null);
+}
+
 const EDGE_LABELS: Record<JobEdgeKind, string> = {
   depends: "baut auf",
   plan: "aus dem Plan",
@@ -82,6 +89,9 @@ interface FlowView {
   readonly title: string;
   readonly running: number;
   readonly finished: boolean;
+  /** Nur in der Darstellung ausgeblendet; die Jobs laufen unverändert weiter. */
+  readonly archived: boolean;
+  readonly jobs: readonly Job[];
   /** Stufen von oben nach unten, für schmale Bildschirme. */
   readonly stages: readonly (readonly Job[])[];
 }
@@ -96,7 +106,8 @@ const FLOW_PAGE = 8;
  */
 @Component({
   selector: "orca-job-graph",
-  imports: [EmptyState],
+  imports: [EmptyState, NgIcon],
+  providers: [provideIcons({ lucideArchive, lucideArchiveRestore })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (flows().length === 0) {
@@ -118,18 +129,65 @@ const FLOW_PAGE = 8;
           <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--retry" /></svg>neuer Versuch</span>
           <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--request" /></svg>Folgeauftrag</span>
         </span>
+        @if (archivedCount() > 0) {
+          <button type="button" class="archive-toggle" [attr.aria-pressed]="showArchived()" (click)="showArchived.set(!showArchived())" data-testid="graph-show-archived">
+            <ng-icon name="lucideArchive" size="14" aria-hidden="true" />
+            {{ showArchived() ? "Archivierte ausblenden" : "Archivierte zeigen" }} ({{ archivedCount() }})
+          </button>
+        }
       </div>
 
+      @if (store.flowArchiveError(); as error) {
+        <p class="archive-error" role="alert" data-testid="graph-archive-error">{{ error }}</p>
+      }
+
+      @if (displayedFlows().length === 0) {
+        <orca-empty-state
+          heading="Alle Abläufe sind archiviert"
+          description="Archivierte Abläufe sind nur ausgeblendet. Mit «Archivierte zeigen» holst du sie zurück."
+          data-testid="graph-all-archived"
+        />
+      }
+
       @for (view of visibleFlows(); track view.flow.id) {
-        <section class="flow" [class.flow--live]="view.running > 0" data-testid="job-flow" [attr.aria-label]="'Ablauf: ' + view.title">
+        <section
+          class="flow"
+          [class.flow--live]="view.running > 0"
+          [class.flow--archived]="view.archived"
+          data-testid="job-flow"
+          [attr.data-archived]="view.archived"
+          [attr.aria-label]="'Ablauf: ' + view.title"
+        >
           <header class="flow-header">
             <h3 class="flow-title">{{ view.title }}</h3>
-            <span class="flow-meta">
-              {{ view.flow.nodes.length }} {{ view.flow.nodes.length === 1 ? "Job" : "Jobs" }}
-              @if (view.running > 0) {
-                · <strong class="live">{{ view.running }} aktiv</strong>
-              } @else if (view.finished) {
-                · abgeschlossen
+            <span class="flow-side">
+              <span class="flow-meta">
+                {{ view.flow.nodes.length }} {{ view.flow.nodes.length === 1 ? "Job" : "Jobs" }}
+                @if (view.archived) {
+                  · archiviert
+                } @else if (view.running > 0) {
+                  · <strong class="live">{{ view.running }} aktiv</strong>
+                } @else if (view.finished) {
+                  · abgeschlossen
+                }
+              </span>
+              @if (view.archived) {
+                <button type="button" class="flow-action" (click)="store.archiveFlow(view.jobs, false)" data-testid="flow-restore" [attr.aria-label]="'Ablauf «' + view.title + '» zurückholen'">
+                  <ng-icon name="lucideArchiveRestore" size="14" aria-hidden="true" />
+                  Zurückholen
+                </button>
+              } @else if (view.running === 0) {
+                <button
+                  type="button"
+                  class="flow-action"
+                  (click)="store.archiveFlow(view.jobs, true)"
+                  data-testid="flow-archive"
+                  [attr.aria-label]="'Ablauf «' + view.title + '» archivieren'"
+                  title="Blendet den Ablauf aus. Jobs, Branches und PRs bleiben unverändert."
+                >
+                  <ng-icon name="lucideArchive" size="14" aria-hidden="true" />
+                  Archivieren
+                </button>
               }
             </span>
           </header>
@@ -221,9 +279,9 @@ const FLOW_PAGE = 8;
         </section>
       }
 
-      @if (flows().length > visibleFlows().length) {
+      @if (displayedFlows().length > visibleFlows().length) {
         <button type="button" class="more" (click)="shown.set(shown() + FLOW_PAGE)" data-testid="graph-more">
-          Ältere Abläufe anzeigen ({{ flows().length - visibleFlows().length }})
+          Ältere Abläufe anzeigen ({{ displayedFlows().length - visibleFlows().length }})
         </button>
       }
     }
@@ -307,6 +365,52 @@ const FLOW_PAGE = 8;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    .flow--archived {
+      border-style: dashed;
+    }
+    .flow--archived .canvas-scroll,
+    .flow--archived .stages {
+      opacity: 0.6;
+    }
+    .flow-side {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+      margin-inline-start: auto;
+    }
+    .flow-action,
+    .archive-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 1.5);
+      min-block-size: 1.75rem;
+      padding: 0 calc(var(--spacing) * 2.5);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
+      background: var(--card);
+      color: var(--muted-foreground);
+      font: inherit;
+      font-size: var(--text-xs);
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .flow-action:hover,
+    .archive-toggle:hover,
+    .archive-toggle[aria-pressed="true"] {
+      color: var(--foreground);
+      background: var(--muted);
+    }
+    .flow-action:focus-visible,
+    .archive-toggle:focus-visible {
+      outline: var(--focus-width) solid var(--ring);
+      outline-offset: var(--focus-offset);
+    }
+    .archive-error {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--danger-fg);
     }
     .flow-meta {
       font-size: var(--text-sm);
@@ -599,17 +703,37 @@ export class JobGraph {
       for (const node of [...flow.nodes].sort((a, b) => a.x - b.x)) {
         (stages[node.layer] ??= []).push(node.job);
       }
-      return { flow, stages, title: jobTitle(flow.root), running, finished: tones.every((tone) => tone !== "waiting" && tone !== "active" && tone !== "input") };
+      const jobs = flow.nodes.map((node) => node.job);
+      return {
+        flow,
+        stages,
+        jobs,
+        title: jobTitle(flow.root),
+        running,
+        archived: isFlowArchived(jobs),
+        finished: tones.every((tone) => tone !== "waiting" && tone !== "active" && tone !== "input"),
+      };
     });
     // Abläufe mit laufender oder wartender Arbeit zuerst, sonst die neuesten.
     return flows.sort((a, b) => Number(!b.finished) - Number(!a.finished) || b.flow.latestNumber - a.flow.latestNumber);
   });
-  protected readonly visibleFlows = computed(() => this.flows().slice(0, this.shown()));
+  /** Archivierte Abläufe nur auf Wunsch, dann nach den übrigen. */
+  protected readonly showArchived = signal(false);
+  protected readonly archivedCount = computed(() => this.flows().filter((view) => view.archived).length);
+  protected readonly displayedFlows = computed(() => {
+    const open = this.flows().filter((view) => !view.archived);
+    return this.showArchived() ? [...open, ...this.flows().filter((view) => view.archived)] : open;
+  });
+  protected readonly visibleFlows = computed(() => this.displayedFlows().slice(0, this.shown()));
 
   private readonly liveIds = computed(() => new Set(this.store.jobs().filter((job) => job.status === "assigned" || job.status === "running").map((job) => job.id)));
 
   protected readonly counts = computed(() => {
-    const tones = this.store.jobs().map(jobNodeTone);
+    // Archivierte Abläufe zählen nicht mit; die Zähler beschreiben, was in der Ansicht offen ist.
+    const tones = this.flows()
+      .filter((view) => !view.archived)
+      .flatMap((view) => view.jobs)
+      .map(jobNodeTone);
     return {
       active: tones.filter((tone) => tone === "active" || tone === "input").length,
       waiting: tones.filter((tone) => tone === "waiting").length,

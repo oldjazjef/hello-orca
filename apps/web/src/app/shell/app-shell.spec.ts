@@ -5,6 +5,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { AuthState } from "../auth/auth-state";
+import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { THEME_STORAGE_KEY } from "../ui/theme";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { AppShell } from "./app-shell";
@@ -45,11 +46,12 @@ describe("AppShell", () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
 
-  async function open(url: string, isInstanceAdmin = false): Promise<HTMLElement> {
+  async function open(url: string, isInstanceAdmin = false, activity: readonly Record<string, unknown>[] = []): Promise<HTMLElement> {
     localStorage.clear();
     document.documentElement.classList.remove("dark");
     TestBed.configureTestingModule({
       providers: [
+        ...fakeStreamProviders().providers,
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([
@@ -84,6 +86,13 @@ describe("AppShell", () => {
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects`).flush({ projects: [project(PROJECT_ID, "Spiel"), project(PROJECT_TWO, "Webseite")] });
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [host("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Mini", "online"), host("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Build", "offline")] });
     harness.detectChanges();
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/sidebar-jobs`)) {
+      request.flush({ jobs: [] });
+    }
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/chat-activity`)) {
+      request.flush({ activity });
+    }
+    harness.detectChanges();
     const element: unknown = harness.fixture.nativeElement;
     if (!(element instanceof HTMLElement)) {
       throw new Error("Kein Element");
@@ -110,8 +119,59 @@ describe("AppShell", () => {
 
   it("markiert den aktiven Eintrag mit aria-current", async () => {
     const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}`);
+    flushChats([]);
     const current = Array.from(root.querySelectorAll("nav [aria-current=page]")).map((link) => link.textContent.trim());
     expect(current).toEqual(["Webseite"]);
+  });
+
+  function flushChats(chats: readonly Record<string, unknown>[]): void {
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_TWO}/chats?archived=false`).flush({ chats });
+    harness.detectChanges();
+  }
+
+  it("zeigt unter dem offenen Projekt den Hauptchat und die eigenen Chats; der gewählte ist markiert", async () => {
+    const CHAT = "55555555-5555-4555-8555-555555555555";
+    const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}?chat=${CHAT}`, false, [
+      { projectId: PROJECT_TWO, chatId: null, state: "working" },
+      { projectId: PROJECT_TWO, chatId: CHAT, state: "attention" },
+      { projectId: PROJECT_ID, chatId: null, state: "working" },
+    ]);
+    flushChats([
+      {
+        id: CHAT,
+        projectId: PROJECT_TWO,
+        title: "Login neu bauen",
+        createdByUserId: ME,
+        forkedFrom: { chatId: null, messageId: "66666666-6666-4666-8666-666666666666" },
+        archived: false,
+        createdAt: "2026-12-16T09:00:00.000Z",
+        lastMessageAt: "2026-12-16T09:05:00.000Z",
+      },
+    ]);
+    const chats = Array.from(root.querySelectorAll("[data-testid=nav-chats] li")).map((item) => item.textContent.trim());
+    expect(chats).toEqual(["Hauptchat", "Login neu bauen"]);
+    expect(root.querySelector("[data-testid=nav-chat][aria-current=true]")?.textContent.trim()).toBe("Login neu bauen");
+    expect(root.querySelector("[data-testid=nav-chat-main]")?.getAttribute("aria-current")).toBeNull();
+    // Nur das offene Projekt klappt seine Chats auf.
+    expect(root.querySelectorAll("[data-testid=nav-chats]")).toHaveLength(1);
+
+    // Status: je Chat Spinner bzw. gelber Punkt; das Projekt fasst zusammen (gefragt geht vor).
+    const chatStates = Array.from(root.querySelectorAll("[data-testid=nav-chat-activity]")).map((icon) => icon.getAttribute("aria-label"));
+    expect(chatStates).toEqual(["Es wird gerade gearbeitet", "Deine Eingabe ist gefragt"]);
+    const projectStates = Array.from(root.querySelectorAll("[data-testid=nav-project-activity]")).map((icon) => icon.getAttribute("aria-label"));
+    expect(projectStates).toEqual(["Es wird gerade gearbeitet", "Deine Eingabe ist gefragt"]);
+
+    // Ein Klick auf das offene Projekt klappt die Chats zu und wieder auf.
+    const projectButton = root.querySelector<HTMLButtonElement>("button[data-testid=nav-project]");
+    projectButton?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=nav-chats]")).toBeNull();
+    expect(projectButton?.classList.contains("active")).toBe(true);
+    projectButton?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=nav-chats]")).not.toBeNull();
+    // Aufgeklappt ist nur der Chat markiert, nicht zusätzlich das Projekt.
+    expect(projectButton?.classList.contains("active")).toBe(false);
   });
 
   it("markiert auf der Übersicht nur «Übersicht» als aktiv", async () => {
@@ -129,6 +189,22 @@ describe("AppShell", () => {
     root.querySelector<HTMLButtonElement>("[data-testid=new-workspace]")?.click();
     harness.detectChanges();
     expect(root.ownerDocument.querySelector("[role=dialog]")?.textContent).toContain("Neuen Workspace erstellen");
+  });
+
+  it("blendet die Läufe rechts ein und aus und merkt sich das", async () => {
+    const root = await open(`/w/${WORKSPACE_ID}`);
+    // Standard auf breiten Bildschirmen: offen.
+    expect(root.querySelector("[data-testid=runs-panel]")).not.toBeNull();
+    expect(root.querySelector("[data-testid=runs-group-active]")?.textContent).toContain("Gerade läuft nichts");
+    root.querySelector<HTMLButtonElement>("[data-testid=runs-close]")?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=runs-panel]")).toBeNull();
+    expect(localStorage.getItem("hello-orca.runs-panel.open")).toBe("0");
+    const toggle = root.querySelector<HTMLButtonElement>("[data-testid=runs-toggle]");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    toggle?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=runs-panel]")).not.toBeNull();
   });
 
   it("zeigt Server-Status nur Instanz-Admins", async () => {

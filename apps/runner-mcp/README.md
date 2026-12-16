@@ -9,7 +9,7 @@ Nicht enthalten (noch offen): `report_artifact` (FR-MCP-06). Die Koordinator-Wer
 | Werkzeug | Eingabe | Ergebnis |
 |---|---|---|
 | `post_message` | `text` | Nachricht im Thread des Jobs (Zwischenstände, Ergebnisse) |
-| `ask_human` | `question`, optional `mention` | stellt die Frage im Thread und wartet, bis ein Mensch antwortet; die Antwort kommt als Ergebnis zurück |
+| `ask_human` | `question`, optional `mention`, `options` (2–4 × `label`, `description`), `recommended` | stellt die Frage im Thread und im Hauptchat und wartet, bis ein Mensch an einer der beiden Stellen antwortet (Option wählen und/oder frei schreiben); die Antwort kommt als Ergebnis zurück |
 | `read_messages` | `scope` (`thread` oder `main`), optional `limit` (Standard 20, höchstens 100), `before` (Cursor für ältere Seiten), `mentionsMe` (nur Erwähnungen des Agenten) | Nachrichten und `nextCursor` |
 | `post_image` | `path` (absolut oder relativ zum Arbeitsverzeichnis), optional `caption` | zeigt ein Bild (PNG, JPEG, GIF, WebP, höchstens 4 MB) im Thread; der Typ wird an den Magic Bytes erkannt, andere Dateien werden abgelehnt |
 | `request_job` | `target` (Handle ohne @), `instruction`, optional `repositories` (Aliasse), `dependsOnCurrent` (Standard `false`) | stellt einen Auftrag an ein anderes Team oder einen anderen Agent des Projekts; Ergebnis mit Job-Nummer und Id (FR-MCP-04) |

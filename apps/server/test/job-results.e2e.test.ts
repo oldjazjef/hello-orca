@@ -302,7 +302,10 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
 
       // Läuft das Limit ab, gibt der Zeitwächter die Jobs wieder frei: Beide laufen mit derselben Nummer erneut an.
       await server.sql`UPDATE usage_limits SET resets_at = now() - interval '1 second'`;
-      await expect.poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber), { timeout: 5000 }).toEqual([number, number, number + 1]);
+      // Der Host-Gateway baut die Zuweisungen parallel; die Reihenfolge der beiden neuen ist nicht festgelegt.
+      await expect
+        .poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber).sort((a, b) => a - b), { timeout: 5000 })
+        .toEqual([number, number, number + 1]);
       expect(await jobDetail(jobId)).toMatchObject({ status: "assigned", usageLimitUntil: null, queueReason: null });
       expect(await server.sql`SELECT 1 FROM usage_limits`).toHaveLength(0);
     });

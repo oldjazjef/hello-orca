@@ -1,5 +1,5 @@
 import { Controller, Get, Header, Param, Post, Query, StreamableFile, UseGuards } from "@nestjs/common";
-import { type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest, type ThreadImageListResponse } from "@orca/protocol";
+import { AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest, type ThreadImageListResponse } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -23,6 +23,17 @@ export class MessagesController {
   @Post("messages")
   post(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @ZodBody(PostMessageRequest) body: PostMessageRequest): Promise<ChatMessage> {
     return this.messages.post(membership, projectId, body);
+  }
+
+  /** Frage eines Agents beantworten (Option und/oder Text), im Hauptchat oder im Thread; die Antwort gilt an beiden Stellen. */
+  @Post("questions/:questionId/answer")
+  answerQuestion(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("questionId", UuidPipe) questionId: string,
+    @ZodBody(AnswerQuestionRequest) body: AnswerQuestionRequest,
+  ): Promise<ChatMessage> {
+    return this.messages.answerQuestion(membership, projectId, questionId, body);
   }
 
   /** Bytes eines Chat-Bildes. Nur die vier Rastertypen (kein SVG), damit aus einem Bild kein Skript wird. */

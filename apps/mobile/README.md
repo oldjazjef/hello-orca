@@ -14,8 +14,12 @@ Dies ist kein pnpm-Paket und ist in `pnpm-workspace.yaml` ausgeschlossen.
 
 Jedes Release hängt `Orca-<version>.apk` an (Workflow `_mobile.yml`, aufgerufen von `release.yml`). Die APK auf dem
 Handy öffnen und installieren, beim ersten Start die Server-Adresse eingeben (`https://…` oder im Heimnetz
-`http://192.168.…`). Jeder PR, der `apps/mobile` ändert, baut zusätzlich eine Test-APK (Artefakt `orca-android-ci`
-im Lauf «Mobile-Check», sieben Tage).
+`http://192.168.…`). Dazu kommt `Orca-<version>-debug.apk`, ein Debug-Build ohne eigenen Signaturschlüssel.
+
+Debug-APK ohne Release: Ein neuer Tag (`git tag v1.2.3 && git push origin v1.2.3`) oder «Run workflow» unter
+Actions → Mobile-Check prüft die App und baut `flutter build apk --debug` (Artefakt `hello-orca-debug-apk`, 30 Tage;
+gibt es zum Tag ein Release, hängt die APK auch dort). Die GitHub-Actions-Prüfungen laufen nur bei neuen Tags, nicht
+bei Pull Requests.
 
 Signatur: Mit den Repository-Secrets `ORCA_ANDROID_KEYSTORE_BASE64` (Keystore als Base64),
 `ORCA_ANDROID_KEYSTORE_PASSWORD`, `ORCA_ANDROID_KEY_ALIAS` und `ORCA_ANDROID_KEY_PASSWORD` signiert der Release-Build
@@ -126,8 +130,8 @@ Zustand: `ChangeNotifier` mit `ListenableBuilder`, ohne zusätzliche State-Bibli
 | FR-MOB-02 Instanz, Einladungslink, Anmeldung, mehrere Instanzen | umgesetzt (Einladungslink liefert Instanz und Token; Annahme in der App offen) |
 | FR-MOB-03 Workspaces | umgesetzt |
 | FR-MOB-04 Projekte | umgesetzt (archivierte Projekte werden ausgeblendet) |
-| FR-MOB-05 Chat, Job-Threads, ältere Nachrichten, @mentions, Live-Updates, Bilder | umgesetzt |
-| FR-MOB-06 Job- und Runner-Status (nur lesend), Ausgabe-Schluss | umgesetzt |
+| FR-MOB-05 Chat, Job-Threads, ältere Nachrichten, @mentions, Live-Updates, Bilder, Markdown (Code, Tabellen, Links), Dateien, Fotos senden (Kamera/Galerie) | umgesetzt |
+| FR-MOB-06 Job- und Runner-Status (nur lesend), Fortschritt und neueste Antwort an der Job-Karte, Konflikt/Gemergt/Geschlossen, Versuch, Modell, Ausgabe-Schluss | umgesetzt |
 | FR-MOB-07 Push-Benachrichtigungen | offen (braucht Firebase bzw. APNs) |
 | FR-MOB-08 Freigaben: Plan freigeben oder ablehnen (Plan-Karte im Chat), Change Set "Freigeben und mergen", Antwort auf `ask_human` im Thread | umgesetzt; Plan anpassen nur in der Webapp. Freigabe der Runner-Policy ist serverseitig nicht umgesetzt und entfällt deshalb |
 | FR-MOB-09 keine Verwaltung | eingehalten |

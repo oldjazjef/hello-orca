@@ -13,8 +13,9 @@ Beim Domain-Anbieter einen **A-Record** anlegen, z. B. `orca.deinedomain.ch` →
 
 ## 2. Ressource in Coolify anlegen
 
-1. **Projects → (Projekt) → + New → Private Repository (with GitHub App)** (das Repository ist privat; GitHub App
-   einmalig unter *Sources* verbinden, falls noch nicht geschehen).
+1. **Projects → (Projekt) → + New → Public Repository** (Repository-URL `https://github.com/oldjazjef/hello-orca`).
+   Für einen eigenen privaten Fork stattdessen **Private Repository (with GitHub App)** und die GitHub App einmalig
+   unter *Sources* verbinden.
 2. Repository `oldjazjef/hello-orca`, Branch `main`.
 3. **Build Pack: Docker Compose**, Base Directory `/`, Docker Compose Location `/docker-compose.coolify.yml`.
    **Continue**.
