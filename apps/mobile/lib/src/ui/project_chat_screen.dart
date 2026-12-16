@@ -214,7 +214,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         .where(
           (job) =>
               job.status == JobStatus.waitingForInput ||
-              job.waitingForLogin != null,
+              job.waitingForLogin != null ||
+              (job.pendingDecision != null && job.closedAt == null),
         )
         .length;
     final chatTitle = _chat.selectedChat?.title ?? l10n.mainChat;

@@ -36,6 +36,7 @@ export function sidebarJob(overrides: Partial<SidebarJob>): SidebarJob {
     activity: "Liest README.md",
     latestReply: null,
     changeSetStatus: null,
+    pendingDecision: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
     reviewsJobId: null,

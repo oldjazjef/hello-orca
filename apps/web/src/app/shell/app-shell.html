@@ -237,6 +237,9 @@
             </button>
           }
           <hr class="menu-sep" />
+          <button type="button" class="menu-item" role="menuitem" data-testid="attention-settings" (click)="attentionSettingsOpen.set(true)">
+            <ng-icon name="lucideBell" size="16" aria-hidden="true" /><span class="grow">{{ t("shell.userMenu.attention") }}</span>
+          </button>
           <button type="button" class="menu-item" role="menuitem" data-testid="change-password" (click)="changePasswordOpen.set(true)">
             <ng-icon name="lucideKeyRound" size="16" aria-hidden="true" /><span class="grow">{{ t("shell.userMenu.changePassword") }}</span>
           </button>
@@ -282,6 +285,9 @@
 }
 @if (createWorkspaceOpen()) {
   <orca-create-workspace-dialog (closed)="createWorkspaceOpen.set(false)" />
+}
+@if (attentionSettingsOpen()) {
+  <orca-attention-settings-dialog (closed)="attentionSettingsOpen.set(false)" />
 }
 @if (changePasswordOpen()) {
   <orca-change-password-dialog (closed)="changePasswordOpen.set(false)" />
