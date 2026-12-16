@@ -21,25 +21,25 @@ const base: JobRepository = {
 };
 
 describe("changeSetEntry (FR-MERGE-01/02)", () => {
-  it("nennt PR, Vergleich, keine Änderungen und nicht gepushte Commits", () => {
+  it("names PR, comparison, no changes and unpushed commits", () => {
     expect(changeSetEntry({ ...base, pullRequestUrl: "https://github.com/o/r/pull/1", commitCount: 3 })).toEqual({
-      note: "3 Commits",
-      link: { label: "Pull Request öffnen", url: "https://github.com/o/r/pull/1" },
+      note: "3 commits",
+      link: { label: "Open pull request", url: "https://github.com/o/r/pull/1" },
       error: undefined,
     });
-    expect(changeSetEntry({ ...base, compareUrl: "https://github.com/o/r/compare/a...b" }).link?.label).toBe("Vergleich öffnen");
-    expect(changeSetEntry({ ...base, commitCount: 0, pushed: false })).toEqual({ note: "keine Änderungen", link: undefined, error: undefined });
-    expect(changeSetEntry({ ...base, pushed: false, commitCount: 1 }).note).toBe("1 Commit, nicht gepusht");
-    expect(changeSetEntry({ ...base, commitCount: 0, error: "Worktree fehlt" })).toEqual({ note: "", link: undefined, error: "Worktree fehlt" });
+    expect(changeSetEntry({ ...base, compareUrl: "https://github.com/o/r/compare/a...b" }).link?.label).toBe("Open comparison");
+    expect(changeSetEntry({ ...base, commitCount: 0, pushed: false })).toEqual({ note: "no changes", link: undefined, error: undefined });
+    expect(changeSetEntry({ ...base, pushed: false, commitCount: 1 }).note).toBe("1 commit, not pushed");
+    expect(changeSetEntry({ ...base, commitCount: 0, error: "Worktree missing" })).toEqual({ note: "", link: undefined, error: "Worktree missing" });
   });
 });
 
 describe("ChangeSetView", () => {
-  it("zeigt je Repository Branch, Link und Fehler; ohne Einträge einen Hinweis", () => {
+  it("shows branch, link and error per repository; a hint without entries", () => {
     const fixture = TestBed.createComponent(ChangeSetView);
     fixture.componentRef.setInput("repositories", []);
     fixture.detectChanges();
-    expect(hostElement(fixture).querySelector("[data-testid=change-set-empty]")?.textContent).toContain("Noch keine Ergebnisse.");
+    expect(hostElement(fixture).querySelector("[data-testid=change-set-empty]")?.textContent).toContain("No results yet.");
 
     fixture.componentRef.setInput("repositories", [{ ...base, pullRequestUrl: "https://github.com/o/r/pull/2" }, { ...base, alias: "docs", commitCount: 0, pushed: false }]);
     fixture.detectChanges();
@@ -47,7 +47,7 @@ describe("ChangeSetView", () => {
     expect(items).toHaveLength(2);
     expect(items[0]?.textContent).toContain("orca/job-7");
     expect(hostElement(fixture).querySelector("[data-testid=change-set-link]")?.getAttribute("href")).toBe("https://github.com/o/r/pull/2");
-    expect(items[1]?.textContent).toContain("keine Änderungen");
+    expect(items[1]?.textContent).toContain("no changes");
   });
 });
 
@@ -75,15 +75,15 @@ const prRepository: JobRepository = {
   mergeOrder: 0,
 };
 
-describe("Change-Set-Schaltflächen (FR-MERGE-03/05)", () => {
-  it("zeigt Freigeben nur für Berechtigte, offene und mergebare Change Sets", () => {
+describe("Change set buttons (FR-MERGE-03/05)", () => {
+  it("shows Approve only for authorised users and open, mergeable change sets", () => {
     expect(showApprove(changeSetBase)).toBe(true);
     expect(showApprove({ ...changeSetBase, canApprove: false })).toBe(false);
     expect(showApprove({ ...changeSetBase, status: "conflict" })).toBe(false);
     expect(showApprove({ ...changeSetBase, mergeableByOrca: false })).toBe(false);
   });
 
-  it("zeigt Status aktualisieren ausser während eines Merges und Konfliktlösung nur bei Konflikt", () => {
+  it("shows Refresh status except during a merge, and conflict resolution only for a conflict", () => {
     expect(showRefresh(changeSetBase)).toBe(true);
     expect(showRefresh({ ...changeSetBase, status: "merging" })).toBe(false);
     expect(showRefresh({ ...changeSetBase, status: "approved" })).toBe(false);
@@ -93,7 +93,7 @@ describe("Change-Set-Schaltflächen (FR-MERGE-03/05)", () => {
   });
 });
 
-describe("ChangeSetView (Zustände und Schaltflächen)", () => {
+describe("ChangeSetView (states and buttons)", () => {
   function render(repositories: JobRepository[], changeSet: ChangeSet | null, busy = false) {
     const fixture = TestBed.createComponent(ChangeSetView);
     fixture.componentRef.setInput("repositories", repositories);
@@ -103,47 +103,47 @@ describe("ChangeSetView (Zustände und Schaltflächen)", () => {
     return hostElement(fixture);
   }
 
-  it("zeigt PR-Zustand, Merge-Reihenfolge und die Freigabe-Schaltfläche", () => {
+  it("shows PR state, merge order and the approve button", () => {
     const element = render([prRepository], changeSetBase);
-    expect(element.querySelector("[data-testid=pr-state]")?.textContent).toContain("offen");
+    expect(element.querySelector("[data-testid=pr-state]")?.textContent).toContain("open");
     expect(element.querySelector("[data-testid=pr-state]")?.getAttribute("data-state")).toBe("open");
-    expect(element.querySelector("[data-testid=merge-order]")?.textContent).toContain("Reihenfolge 1");
-    expect(element.querySelector("[data-testid=approve-merge]")?.textContent).toContain("Freigeben und mergen");
+    expect(element.querySelector("[data-testid=merge-order]")?.textContent).toContain("Order 1");
+    expect(element.querySelector("[data-testid=approve-merge]")?.textContent).toContain("Approve and merge");
     expect(element.querySelector("[data-testid=refresh-change-set]")).not.toBeNull();
     expect(element.querySelector("[data-testid=resolve-conflicts]")).toBeNull();
   });
 
-  it("zeigt im Konflikt den Konfliktjob und keine Freigabe", () => {
+  it("shows the conflict job and no approval on a conflict", () => {
     const element = render([{ ...prRepository, prState: "conflict", mergeable: false }], { ...changeSetBase, status: "conflict", canResolveConflicts: true });
-    expect(element.querySelector("[data-testid=change-set-status]")?.textContent).toContain("Konflikt");
+    expect(element.querySelector("[data-testid=change-set-status]")?.textContent).toContain("conflict");
     expect(element.querySelector("[data-testid=approve-merge]")).toBeNull();
     expect(element.querySelector("[data-testid=resolve-conflicts]")).not.toBeNull();
   });
 
-  it("zeigt bei fehlendem PR „manuell mergen“ mit Vergleichslink und keine Freigabe", () => {
+  it("shows \"merge manually\" with a comparison link and no approval when the PR is missing", () => {
     const compareOnly: JobRepository = { ...base, compareUrl: "https://github.com/o/r/compare/main...orca/job-7" };
     const element = render([compareOnly], { ...changeSetBase, mergeableByOrca: false });
-    expect(element.querySelector("[data-testid=manual-merge]")?.textContent).toContain("manuell mergen");
-    expect(element.querySelector("[data-testid=change-set-link]")?.textContent).toContain("Vergleich öffnen");
+    expect(element.querySelector("[data-testid=manual-merge]")?.textContent).toContain("merge manually");
+    expect(element.querySelector("[data-testid=change-set-link]")?.textContent).toContain("Open comparison");
     expect(element.querySelector("[data-testid=change-set-manual]")).not.toBeNull();
     expect(element.querySelector("[data-testid=approve-merge]")).toBeNull();
   });
 
-  it("blendet die Freigabe für Nicht-Berechtigte aus und sperrt Schaltflächen während einer Aktion", () => {
+  it("hides approval for unauthorised users and disables buttons during an action", () => {
     const hidden = render([prRepository], { ...changeSetBase, canApprove: false });
     expect(hidden.querySelector("[data-testid=approve-merge]")).toBeNull();
     const busy = render([prRepository], changeSetBase, true);
     expect(busy.querySelector<HTMLButtonElement>("[data-testid=approve-merge]")?.disabled).toBe(true);
   });
 
-  it("zeigt den Endstand mit Freigeber und Fehler, sobald gemergt oder abgebrochen wurde", () => {
+  it("shows the final state with approver and error once merged or aborted", () => {
     const element = render(
       [{ ...prRepository, prState: "merged", mergeable: null, mergeCommitSha: "a".repeat(40) }],
-      { ...changeSetBase, status: "partially_merged", approvedByName: "Ada", error: "Merge von «hello» fehlgeschlagen" },
+      { ...changeSetBase, status: "partially_merged", approvedByName: "Ada", error: "Merge of \"hello\" failed" },
     );
-    expect(element.querySelector("[data-testid=change-set-status]")?.textContent).toContain("teilweise gemergt");
+    expect(element.querySelector("[data-testid=change-set-status]")?.textContent).toContain("partially merged");
     expect(element.querySelector("[data-testid=change-set-approver]")?.textContent).toContain("Ada");
-    expect(element.querySelector("[data-testid=change-set-final]")?.textContent).toContain("Merge von «hello» fehlgeschlagen");
+    expect(element.querySelector("[data-testid=change-set-final]")?.textContent).toContain("Merge of \"hello\" failed");
     expect(element.querySelector("[data-testid=approve-merge]")).toBeNull();
   });
 });

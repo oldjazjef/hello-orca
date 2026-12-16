@@ -1,12 +1,13 @@
 import { afterRenderEffect, ChangeDetectionStrategy, Component, effect, ElementRef, input, untracked, viewChild, inject, signal } from "@angular/core";
+import { t } from "../i18n/i18n";
 import { JobOutputStore, splitToolText } from "./job-output";
 
-/** Abstand zum Ende in Pixeln, ab dem die Ausgabe als „mitlaufend“ gilt. */
+/** Distance from the end in pixels below which the output counts as "following". */
 const FOLLOW_THRESHOLD_PX = 16;
 
 /**
- * Live-Ausgabe eines Jobs (FR-JOB-06): Text normal, Werkzeugaufrufe gedämpft mit Werkzeugname, Status klein, Fehler
- * rot. Die Ansicht läuft mit, solange der Benutzer unten ist; scrollt er nach oben, bleibt sie stehen.
+ * Live output of a job (FR-JOB-06): text normal, tool calls muted with the tool name, status small, errors red. The
+ * view follows along while the user is at the bottom; if they scroll up, it stays put.
  */
 @Component({
   selector: "orca-job-output",
@@ -15,17 +16,17 @@ const FOLLOW_THRESHOLD_PX = 16;
   template: `
     <section class="output" aria-labelledby="output-heading">
       <header class="output-header">
-        <h4 id="output-heading">Ausgabe</h4>
+        <h4 id="output-heading">{{ t("chat.output.heading") }}</h4>
         @if (!following()) {
-          <button type="button" class="btn btn-sm" (click)="jumpToEnd()" data-testid="output-jump">Zum Ende</button>
+          <button type="button" class="btn btn-sm" (click)="jumpToEnd()" data-testid="output-jump">{{ t("chat.output.jumpToEnd") }}</button>
         }
       </header>
       @if (store.error(); as message) {
         <p class="field-error" role="alert" data-testid="output-error">{{ message }}</p>
       }
-      <div class="lines" #scroller (scroll)="onScroll()" data-testid="job-output" tabindex="0" role="log" aria-label="Live-Ausgabe">
+      <div class="lines" #scroller (scroll)="onScroll()" data-testid="job-output" tabindex="0" role="log" [attr.aria-label]="t('chat.output.liveLabel')">
         @if (store.entries().length === 0 && !store.loading()) {
-          <p class="empty" data-testid="output-empty">Noch keine Ausgabe.</p>
+          <p class="empty" data-testid="output-empty">{{ t("chat.output.empty") }}</p>
         }
         @for (entry of store.entries(); track entry.seq) {
           @for (chunk of entry.chunks; track $index) {
@@ -88,17 +89,18 @@ const FOLLOW_THRESHOLD_PX = 16;
   `,
 })
 export class JobOutputView {
+  protected readonly t = t;
   protected readonly store = inject(JobOutputStore);
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
   readonly jobId = input.required<string>();
 
-  /** Ob die Ansicht mitläuft (Benutzer ist unten). */
+  /** Whether the view follows along (the user is at the bottom). */
   protected readonly following = signal(true);
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>("scroller");
 
   constructor() {
-    // Neuer Job oder neue Verbindung: Ausgabe von vorn laden.
+    // New job or new connection: load the output from the start.
     effect(() => {
       const workspaceId = this.workspaceId();
       const projectId = this.projectId();
@@ -108,7 +110,7 @@ export class JobOutputView {
         this.following.set(true);
       });
     });
-    // Nach dem Rendern ans Ende springen, solange der Benutzer unten ist.
+    // After rendering, jump to the end while the user is at the bottom.
     afterRenderEffect(() => {
       this.store.entries();
       if (this.following()) {

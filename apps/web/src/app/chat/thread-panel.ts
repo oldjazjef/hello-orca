@@ -3,7 +3,8 @@ import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyR
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideX } from "@ng-icons/lucide";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { type ChangeSet, type Job, type JobRepository, type JobUsage, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
+import { type ChangeSet, HANDLE_PATTERN, type Job, type JobRepository, type JobUsage, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 import { ChangeSetView } from "./change-set";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatStore } from "./chat-store";
@@ -15,11 +16,10 @@ import { JobOutputView } from "./job-output-view";
 import { LoginRequired } from "./login-required";
 
 /**
- * Thread eines Jobs (FR-CHAT-04) als Seitenbereich: Status, Titel, Agent, Laufzeit und Repositories im Kopf, darunter
- * Warteschlangengrund, Branch, Host und Besitzer (FR-JOB-11), Abbrechen (FR-JOB-08), Change Set, Live-Ausgabe und die
- * Nachrichten des Threads. Der Bereich ist ein «complementary»-Landmark; der Fokus geht beim Öffnen hinein, Escape
- * schliesst und gibt den Fokus an die Karte zurück. Der Server prüft Berechtigungen; eine abgelehnte Aktion zeigt seine
- * Meldung.
+ * Thread of a job (FR-CHAT-04) as a side panel: status, title, agent, duration and repositories in the header, below
+ * that the queue reason, branch, host and owner (FR-JOB-11), cancel (FR-JOB-08), change set, live output and the
+ * thread's messages. The panel is a "complementary" landmark; focus moves into it when it opens, Escape closes it and
+ * returns focus to the card. The server checks permissions; a rejected action shows its message.
  */
 @Component({
   selector: "orca-thread-panel",
@@ -35,13 +35,13 @@ import { LoginRequired } from "./login-required";
             <orca-pill [variant]="variant(job)" data-testid="job-status">{{ statusLabel(job) }}</orca-pill>
           }
           <h3 id="thread-heading">{{ heading() }}</h3>
-          <button type="button" class="icon-close" (click)="store.closeThread()" aria-label="Schliessen" data-testid="thread-close">
+          <button type="button" class="icon-close" (click)="store.closeThread()" [attr.aria-label]="t('chat.thread.close')" data-testid="thread-close">
             <ng-icon name="lucideX" size="18" aria-hidden="true" />
           </button>
         </div>
         @if (job(); as job) {
           <p class="meta" data-testid="job-meta">
-            &#64;{{ job.agentHandle }} · {{ job.agentName }} · Team {{ job.teamName }}@if (duration(job); as text) { · {{ text }}} · {{ repositoryAliases(job) }}
+            &#64;{{ job.agentHandle }} · {{ job.agentName }} · {{ t("chat.thread.team", { name: job.teamName }) }}@if (duration(job); as text) { · {{ text }}} · {{ repositoryAliases(job) }}
           </p>
         }
       </header>
@@ -53,50 +53,50 @@ import { LoginRequired } from "./login-required";
           }
           <dl class="facts" data-testid="job-facts">
             @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null) {
-              <dt>Warteschlange</dt>
+              <dt>{{ t("chat.thread.queue") }}</dt>
               <dd data-testid="queue-reason">{{ job.queueReason }}</dd>
             }
             @if (job.status === "queued" && usageLimit(job); as text) {
-              <dt>Nutzungsvolumen</dt>
+              <dt>{{ t("chat.thread.usage") }}</dt>
               <dd data-testid="usage-limit">{{ text }}</dd>
             }
             @if (job.status !== "queued" && progress(job); as text) {
-              <dt>Gerade</dt>
+              <dt>{{ t("chat.thread.now") }}</dt>
               <dd data-testid="job-activity">{{ text }}</dd>
             }
-            <dt>Branch</dt>
+            <dt>{{ t("chat.thread.branch") }}</dt>
             <dd><code>{{ job.branch }}</code></dd>
-            <dt>Modell</dt>
-            <dd data-testid="job-model">{{ job.model ?? "Standard der CLI" }}</dd>
+            <dt>{{ t("chat.thread.model") }}</dt>
+            <dd data-testid="job-model">{{ job.model ?? t("chat.thread.defaultModel") }}</dd>
             <dt>Host</dt>
-            <dd data-testid="job-host">{{ job.hostName ?? "Noch kein Host zugewiesen" }}</dd>
+            <dd data-testid="job-host">{{ job.hostName ?? t("chat.thread.noHost") }}</dd>
             @if (job.usage !== null) {
-              <dt>Verbrauch</dt>
+              <dt>{{ t("chat.thread.consumption") }}</dt>
               <dd data-testid="job-usage">{{ usageText(job.usage) }}</dd>
             }
-            <dt>Runner-Besitzer</dt>
+            <dt>{{ t("chat.thread.runnerOwner") }}</dt>
             <dd data-testid="job-owner">{{ job.runnerOwnerName ?? "–" }}</dd>
             @if (job.error !== null) {
-              <dt>Fehler</dt>
+              <dt>{{ t("chat.thread.error") }}</dt>
               <dd class="field-error" data-testid="job-error">{{ job.error }}</dd>
             }
           </dl>
           @if (active(job) || retryable(job)) {
             <div class="inline-actions">
               @if (active(job)) {
-                <button type="button" (click)="store.cancelJob(job)" data-testid="cancel-job">Abbrechen</button>
+                <button type="button" (click)="store.cancelJob(job)" data-testid="cancel-job">{{ t("chat.thread.cancel") }}</button>
               }
               @if (retryable(job)) {
-                <button type="button" (click)="store.retryJob(job)" data-testid="retry-job">Erneut versuchen</button>
+                <button type="button" (click)="store.retryJob(job)" data-testid="retry-job">{{ t("chat.thread.retry") }}</button>
               }
             </div>
           }
           @if (retargetable(job)) {
             <form class="retarget form" [formGroup]="retargetForm" (ngSubmit)="retarget(job)" data-testid="retarget-form">
-              <label for="retarget-target">Einem anderen Team oder Agent zuweisen (Handle, ohne &#64;)</label>
+              <label for="retarget-target">{{ t("chat.thread.retargetLabel") }}</label>
               <div class="inline-actions">
                 <input id="retarget-target" formControlName="target" autocomplete="off" data-testid="retarget-target" />
-                <button type="submit" data-testid="retarget-job">Zuweisen</button>
+                <button type="submit" data-testid="retarget-job">{{ t("chat.thread.retarget") }}</button>
               </div>
               @if (retargetError(); as message) {
                 <p class="field-error" role="alert" data-testid="retarget-error">{{ message }}</p>
@@ -249,18 +249,19 @@ import { LoginRequired } from "./login-required";
   `,
 })
 export class ThreadPanel {
+  protected readonly t = t;
   protected readonly store = inject(ChatStore);
   private readonly composer = viewChild.required(ChatComposer);
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>("panel");
   private readonly clock = inject(Clock);
-  /** Das Element, das vor dem Öffnen den Fokus hatte (die Auftragskarte); es bekommt ihn beim Schliessen zurück. */
+  /** The element that had focus before opening (the task card); it gets focus back on closing. */
   private readonly returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   protected readonly job = computed<Job | undefined>(() => this.store.openJob());
   private readonly fb = inject(NonNullableFormBuilder);
   protected readonly retargetForm = this.fb.group({ target: "" });
   protected readonly retargetError = signal<string | null>(null);
-  /** Der Change Set gehört nur dann zum offenen Job, wenn das geladene Detail zu ihm passt. */
+  /** The change set only belongs to the open job if the loaded detail matches it. */
   protected readonly changeSet = computed<readonly JobRepository[]>(() => {
     const detail = this.store.openJobDetail();
     const job = this.job();
@@ -269,7 +270,7 @@ export class ThreadPanel {
     }
     return detail.repositories;
   });
-  /** Das Change Set des offenen Jobs, sobald sein Detail geladen ist. */
+  /** The open job's change set once its detail is loaded. */
   protected readonly changeSetOf = computed<ChangeSet | null>(() => {
     const detail = this.store.openJobDetail();
     const job = this.job();
@@ -278,13 +279,13 @@ export class ThreadPanel {
     }
     return detail.changeSet;
   });
-  /** Wartet der Job auf eine Antwort, beantwortet der Thread-Composer die Frage (FR-MCP-03). */
+  /** If the job is waiting for a reply, the thread composer answers the question (FR-MCP-03). */
   protected readonly composerPlaceholder = computed(() =>
-    this.job()?.status === "waiting_for_input" ? "Antwort auf die Frage …" : "Im Thread antworten …",
+    this.job()?.status === "waiting_for_input" ? t("chat.thread.placeholderAnswer") : t("chat.thread.placeholderReply"),
   );
   protected readonly heading = computed(() => {
     const job = this.job();
-    return job === undefined ? "Thread" : `${jobNumberLabel(job)} ${jobTitle(job)}`;
+    return job === undefined ? t("chat.thread.heading") : `${jobNumberLabel(job)} ${jobTitle(job)}`;
   });
 
   constructor() {
@@ -298,7 +299,7 @@ export class ThreadPanel {
     });
   }
 
-  /** Escape schliesst den Bereich, sofern nicht gerade ein Vorschlagsmenü im Composer es abgefangen hat. */
+  /** Escape closes the panel unless a suggestion menu in the composer has just handled it. */
   protected onKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape" && !event.defaultPrevented) {
       event.stopPropagation();
@@ -334,20 +335,21 @@ export class ThreadPanel {
     return job.repositoryAliases.length === 0 ? "–" : job.repositoryAliases.join(", ");
   }
 
-  /** Erneut versuchen nur für fehlgeschlagene und abgebrochene Jobs (FR-JOB-10). */
+  /** Retry only for failed and cancelled jobs (FR-JOB-10). */
   protected retryable(job: Job): boolean {
     return canRetryJob(job);
   }
 
-  /** Umverteilen (FR-KOOR-04) für wartende Jobs; ob der Benutzer es darf, entscheidet der Server. */
+  /** Reassigning (FR-KOOR-04) for waiting jobs; the server decides whether the user may. */
   protected retargetable(job: Job): boolean {
     return canRetargetJob(job);
   }
 
   protected retarget(job: Job): void {
-    const parsed = RetargetJobRequest.safeParse({ target: this.retargetForm.getRawValue().target });
-    if (!parsed.success) {
-      this.retargetError.set(parsed.error.issues[0]?.message ?? "Ungültiges Handle.");
+    const raw = this.retargetForm.getRawValue().target;
+    const parsed = RetargetJobRequest.safeParse({ target: raw });
+    if (!parsed.success || !HANDLE_PATTERN.test(parsed.data.target)) {
+      this.retargetError.set(t("chat.thread.invalidHandle"));
       return;
     }
     this.retargetError.set(null);
@@ -355,7 +357,7 @@ export class ThreadPanel {
     this.retargetForm.reset({ target: "" });
   }
 
-  /** Abbrechen ist nur für laufende Jobs sinnvoll; ob der Benutzer es darf, entscheidet der Server. */
+  /** Cancelling only makes sense for running jobs; the server decides whether the user may. */
   protected active(job: Job): boolean {
     return isActiveJobStatus(job.status);
   }

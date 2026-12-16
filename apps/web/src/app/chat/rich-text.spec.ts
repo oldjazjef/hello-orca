@@ -2,105 +2,105 @@ import { codeTokens, inlineParts, richBlocks, splitInstruction } from "./markdow
 import { assignmentOf } from "./chat-message";
 import type { ChatMessage } from "@orca/protocol";
 
-describe("richBlocks (einfaches Markdown in Antworten)", () => {
-  it("trennt Absätze an Leerzeilen und behält Zeilenumbrüche", () => {
-    expect(richBlocks("Erste Zeile\nzweite Zeile\n\nNeuer Absatz")).toEqual([
-      { kind: "paragraph", lines: [[{ text: "Erste Zeile", style: "plain" }], [{ text: "zweite Zeile", style: "plain" }]] },
-      { kind: "paragraph", lines: [[{ text: "Neuer Absatz", style: "plain" }]] },
+describe("richBlocks (simple Markdown in replies)", () => {
+  it("splits paragraphs at blank lines and keeps line breaks", () => {
+    expect(richBlocks("First line\nsecond line\n\nNew paragraph")).toEqual([
+      { kind: "paragraph", lines: [[{ text: "First line", style: "plain" }], [{ text: "second line", style: "plain" }]] },
+      { kind: "paragraph", lines: [[{ text: "New paragraph", style: "plain" }]] },
     ]);
   });
 
-  it("erkennt Aufzählungen, nummerierte Listen und Überschriften", () => {
-    const blocks = richBlocks("## Stand\n- Job #29 erfolgreich\n- Job #30 läuft\n1. zuerst\n2. dann");
+  it("recognises bullet lists, numbered lists and headings", () => {
+    const blocks = richBlocks("## Status\n- Job #29 succeeded\n- Job #30 running\n1. first\n2. then");
     expect(blocks.map((block) => block.kind)).toEqual(["heading", "list", "list"]);
-    expect(blocks[1]).toEqual({ kind: "list", ordered: false, start: 1, items: [[{ text: "Job #29 erfolgreich", style: "plain" }], [{ text: "Job #30 läuft", style: "plain" }]] });
+    expect(blocks[1]).toEqual({ kind: "list", ordered: false, start: 1, items: [[{ text: "Job #29 succeeded", style: "plain" }], [{ text: "Job #30 running", style: "plain" }]] });
     expect(blocks[2]).toMatchObject({ kind: "list", ordered: true });
   });
 
-  it("lässt Codeblöcke unverändert", () => {
-    expect(richBlocks("```\n**kein fett**\n- keine Liste\n```")).toEqual([{ kind: "code", language: "", text: "**kein fett**\n- keine Liste" }]);
+  it("leaves code blocks unchanged", () => {
+    expect(richBlocks("```\n**not bold**\n- no list\n```")).toEqual([{ kind: "code", language: "", text: "**not bold**\n- no list" }]);
   });
 
-  it("beendet eine Liste, wenn normaler Text folgt", () => {
+  it("ends a list when normal text follows", () => {
     expect(richBlocks("- a\nText").map((block) => block.kind)).toEqual(["list", "paragraph"]);
   });
 });
 
 describe("inlineParts", () => {
-  it("erkennt fett, kursiv und Code", () => {
-    expect(inlineParts("**Im Code vorhanden:** Datei `main.ts` ist *neu*")).toEqual([
-      { text: "Im Code vorhanden:", style: "strong" },
-      { text: " Datei ", style: "plain" },
+  it("recognises bold, italic and code", () => {
+    expect(inlineParts("**Present in code:** file `main.ts` is *new*")).toEqual([
+      { text: "Present in code:", style: "strong" },
+      { text: " file ", style: "plain" },
       { text: "main.ts", style: "code" },
-      { text: " ist ", style: "plain" },
-      { text: "neu", style: "em" },
+      { text: " is ", style: "plain" },
+      { text: "new", style: "em" },
     ]);
   });
 
-  it("lässt nicht geschlossene Marker und Rechenzeichen als Text stehen", () => {
-    expect(inlineParts("2 * 3 = 6 und **offen")).toEqual([{ text: "2 * 3 = 6 und **offen", style: "plain" }]);
+  it("leaves unclosed markers and operators as text", () => {
+    expect(inlineParts("2 * 3 = 6 and **open")).toEqual([{ text: "2 * 3 = 6 and **open", style: "plain" }]);
   });
 });
 
-describe("Markdown-Erweiterungen", () => {
-  it("merkt sich die Sprache eines Codeblocks und färbt ein", () => {
-    const [block] = richBlocks("```ts\nconst a = \"x\"; // Kommentar\n```");
-    expect(block).toEqual({ kind: "code", language: "ts", text: 'const a = "x"; // Kommentar' });
-    const kinds = codeTokens('const a = "x"; // Kommentar', "ts").map((token) => token.kind);
+describe("Markdown extensions", () => {
+  it("remembers the language of a code block and highlights it", () => {
+    const [block] = richBlocks("```ts\nconst a = \"x\"; // comment\n```");
+    expect(block).toEqual({ kind: "code", language: "ts", text: 'const a = "x"; // comment' });
+    const kinds = codeTokens('const a = "x"; // comment', "ts").map((token) => token.kind);
     expect(kinds).toEqual(["keyword", "plain", "string", "plain", "comment"]);
   });
 
-  it("färbt Diffs zeilenweise", () => {
-    expect(codeTokens("@@ x\n+neu\n-alt", "diff").map((token) => token.kind)).toEqual(["meta", "added", "removed"]);
+  it("highlights diffs line by line", () => {
+    expect(codeTokens("@@ x\n+new\n-old", "diff").map((token) => token.kind)).toEqual(["meta", "added", "removed"]);
   });
 
-  it("erkennt Links, nackte URLs und @mentions", () => {
-    expect(inlineParts("Siehe [PR 116](https://github.com/a/b/pull/116), https://example.com/x. Danke @coder")).toEqual([
-      { text: "Siehe ", style: "plain" },
+  it("recognises links, bare URLs and @mentions", () => {
+    expect(inlineParts("See [PR 116](https://github.com/a/b/pull/116), https://example.com/x. Thanks @coder")).toEqual([
+      { text: "See ", style: "plain" },
       { text: "PR 116", style: "link", href: "https://github.com/a/b/pull/116" },
       { text: ", ", style: "plain" },
       { text: "https://example.com/x", style: "link", href: "https://example.com/x" },
-      { text: ". Danke ", style: "plain" },
+      { text: ". Thanks ", style: "plain" },
       { text: "@coder", style: "mention" },
     ]);
     expect(inlineParts("ada@example.com")).toEqual([{ text: "ada@example.com", style: "plain" }]);
   });
 
-  it("erkennt Tabellen, Zitate und Trennlinien", () => {
-    const blocks = richBlocks("| Job | Status |\n|---|---|\n| #34 | grün |\n\n> Hinweis\n\n---");
+  it("recognises tables, quotes and rules", () => {
+    const blocks = richBlocks("| Job | Status |\n|---|---|\n| #34 | green |\n\n> Note\n\n---");
     expect(blocks.map((block) => block.kind)).toEqual(["table", "quote", "rule"]);
-    expect(blocks[0]).toMatchObject({ kind: "table", rows: [[[{ text: "#34" }], [{ text: "grün" }]]] });
+    expect(blocks[0]).toMatchObject({ kind: "table", rows: [[[{ text: "#34" }], [{ text: "green" }]]] });
   });
 
-  it("behält die Startnummer nummerierter Listen", () => {
-    expect(richBlocks("3. drei\n4. vier")[0]).toMatchObject({ kind: "list", ordered: true, start: 3 });
-  });
-});
-
-describe("splitInstruction (Titel eines Auftrags)", () => {
-  it("nimmt eine kurze erste Zeile als Titel", () => {
-    expect(splitInstruction("**Konflikt in PR 116 lösen**\n\n- `origin/main` mergen")).toEqual({ title: "Konflikt in PR 116 lösen", rest: "- `origin/main` mergen" });
-  });
-
-  it("kürzt einen langen Absatz auf den ersten Satz und behält den vollen Text", () => {
-    const text = `PR 116 hat Konflikte. ${"Weiter so. ".repeat(20)}`;
-    expect(splitInstruction(text)).toEqual({ title: "PR 116 hat Konflikte.", rest: text.trim() });
+  it("keeps the start number of numbered lists", () => {
+    expect(richBlocks("3. three\n4. four")[0]).toMatchObject({ kind: "list", ordered: true, start: 3 });
   });
 });
 
-describe("assignmentOf (Auftrag von Agent zu Agent)", () => {
-  const job = { id: "j1", instruction: "Konflikt lösen\n\nDetails", agentHandle: "coder", coordinator: false };
+describe("splitInstruction (title of a task)", () => {
+  it("takes a short first line as the title", () => {
+    expect(splitInstruction("**Resolve conflict in PR 116**\n\n- merge `origin/main`")).toEqual({ title: "Resolve conflict in PR 116", rest: "- merge `origin/main`" });
+  });
+
+  it("shortens a long paragraph to the first sentence and keeps the full text", () => {
+    const text = `PR 116 has conflicts. ${"Keep going. ".repeat(20)}`;
+    expect(splitInstruction(text)).toEqual({ title: "PR 116 has conflicts.", rest: text.trim() });
+  });
+});
+
+describe("assignmentOf (task from agent to agent)", () => {
+  const job = { id: "j1", instruction: "Resolve conflict\n\nDetails", agentHandle: "coder", coordinator: false };
   const message = (kind: ChatMessage["kind"], body: string): Pick<ChatMessage, "kind" | "body" | "jobId"> => ({ kind, body, jobId: "j1" });
 
-  it("trennt Kopfzeile und Auftrag", () => {
-    expect(assignmentOf(message("agent", "Plan-Schritt fix (Plan von #33): Konflikt lösen\n\nDetails"), job)).toEqual({
-      lead: "Plan-Schritt fix (Plan von #33)",
-      instruction: "Konflikt lösen\n\nDetails",
+  it("separates header line and task", () => {
+    expect(assignmentOf(message("agent", "Plan step fix (plan from #33): Resolve conflict\n\nDetails"), job)).toEqual({
+      lead: "Plan step fix (plan from #33)",
+      instruction: "Resolve conflict\n\nDetails",
       agentHandle: "coder",
     });
   });
 
-  it("lässt Nachrichten von Menschen, wie sie sind", () => {
-    expect(assignmentOf(message("human", "@coder Konflikt lösen\n\nDetails"), job)).toBeNull();
+  it("leaves messages from humans as they are", () => {
+    expect(assignmentOf(message("human", "@coder Resolve conflict\n\nDetails"), job)).toBeNull();
   });
 });

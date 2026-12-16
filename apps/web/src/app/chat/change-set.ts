@@ -1,48 +1,75 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
 import type { ChangeSet, ChangeSetStatus, JobRepository, PullRequestState } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 import { Pill, type PillVariant } from "../ui/pill";
 import { changeSetEntry } from "./job-labels";
 
-/** Deutsche Namen der Zustände eines Change Sets (FR-MERGE-03/04). */
+/** Names of the change set states in the active language (FR-MERGE-03/04); getters, so reads follow language changes. */
 export const CHANGE_SET_STATUS_LABELS: Readonly<Record<ChangeSetStatus, string>> = {
-  open: "offen",
-  approved: "freigegeben",
-  merging: "wird gemergt",
-  merged: "gemergt",
-  partially_merged: "teilweise gemergt",
-  conflict: "Konflikt",
-  failed: "fehlgeschlagen",
-  closed: "geschlossen",
+  get open() {
+    return t("chat.changeSet.status.open");
+  },
+  get approved() {
+    return t("chat.changeSet.status.approved");
+  },
+  get merging() {
+    return t("chat.changeSet.status.merging");
+  },
+  get merged() {
+    return t("chat.changeSet.status.merged");
+  },
+  get partially_merged() {
+    return t("chat.changeSet.status.partiallyMerged");
+  },
+  get conflict() {
+    return t("chat.changeSet.status.conflict");
+  },
+  get failed() {
+    return t("chat.changeSet.status.failed");
+  },
+  get closed() {
+    return t("chat.changeSet.status.closed");
+  },
 };
 
-/** Deutsche Namen der PR-Zustände (FR-CHAT-06). */
+/** Names of the PR states in the active language (FR-CHAT-06). */
 export const PR_STATE_LABELS: Readonly<Record<PullRequestState, string>> = {
-  open: "offen",
-  merged: "gemergt",
-  closed: "geschlossen",
-  conflict: "Konflikt",
-  unknown: "unbekannt",
+  get open() {
+    return t("chat.changeSet.prState.open");
+  },
+  get merged() {
+    return t("chat.changeSet.prState.merged");
+  },
+  get closed() {
+    return t("chat.changeSet.prState.closed");
+  },
+  get conflict() {
+    return t("chat.changeSet.prState.conflict");
+  },
+  get unknown() {
+    return t("chat.changeSet.prState.unknown");
+  },
 };
 
-/** Ob die Aktion „Freigeben und mergen“ angezeigt wird: der Benutzer darf es, das Change Set ist offen und mergebar. */
+/** Whether the "Approve and merge" action is shown: the user may, and the change set is open and mergeable. */
 export function showApprove(changeSet: ChangeSet): boolean {
   return changeSet.canApprove && changeSet.status === "open" && changeSet.mergeableByOrca;
 }
 
-/** Ob „Status aktualisieren“ angezeigt wird: nicht während ein Merge vorbereitet oder ausgeführt wird. */
+/** Whether "Refresh status" is shown: not while a merge is being prepared or run. */
 export function showRefresh(changeSet: ChangeSet): boolean {
   return changeSet.status !== "approved" && changeSet.status !== "merging";
 }
 
-/** Ob „Konflikt von Agent lösen lassen“ angezeigt wird: nur bei einem Konflikt und für Berechtigte. */
+/** Whether "Have an agent resolve the conflict" is shown: only for a conflict and for authorised users. */
 export function showResolveConflicts(changeSet: ChangeSet): boolean {
   return changeSet.canResolveConflicts && changeSet.status === "conflict";
 }
 
 /**
- * Change Set eines Jobs (FR-MERGE-02..05, FR-CHAT-06): je Repository Branch, Merge-Reihenfolge, PR-Zustand, Link zum
- * Pull Request bzw. Vergleich, „manuell mergen“ ohne PR, der Fehler. Darunter Status, Merge-Methode und die Aktionen.
- * Der Server prüft jede Aktion; die Schaltflächen zeigen nur, was der Benutzer dürfen kann.
+ * Change set of a job (FR-MERGE-02..05, FR-CHAT-06): per repository the branch, merge order, PR state, link to the
+ * pull request or comparison, "merge manually" without a PR, and the error. Below that the status, merge method and
+ * the actions. The server checks every action; the buttons only show what the user may be able to do.
  */
 @Component({
   selector: "orca-change-set",
@@ -51,13 +78,13 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
   template: `
     <section class="change-set" aria-labelledby="change-set-heading" data-testid="change-set">
       <header class="head">
-        <h4 id="change-set-heading">Change Set</h4>
+        <h4 id="change-set-heading">{{ t("chat.changeSet.heading") }}</h4>
         @if (changeSet(); as current) {
           <orca-pill [variant]="statusVariant(current.status)" data-testid="change-set-status">{{ statusLabel(current.status) }}</orca-pill>
         }
       </header>
       @if (repositories().length === 0) {
-        <p class="empty" data-testid="change-set-empty">Noch keine Ergebnisse.</p>
+        <p class="empty" data-testid="change-set-empty">{{ t("chat.changeSet.empty") }}</p>
       }
       <ul>
         @for (repository of repositories(); track repository.alias) {
@@ -65,7 +92,7 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
           <li data-testid="change-set-item">
             <strong>{{ repository.alias }}</strong>
             @if (repository.mergeOrder !== null) {
-              <span class="note" data-testid="merge-order">Reihenfolge {{ repository.mergeOrder + 1 }}</span>
+              <span class="note" data-testid="merge-order">{{ t("chat.changeSet.order", { order: repository.mergeOrder + 1 }) }}</span>
             }
             <code>{{ repository.branch }}</code>
             @if (repository.prState !== null) {
@@ -75,16 +102,16 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
               <span class="note">{{ entry.note }}</span>
             }
             @if (entry.link; as link) {
-              <a [href]="link.url" target="_blank" rel="noopener noreferrer" data-testid="change-set-link">{{ link.label }} ›</a>
+              <a [href]="link.url" target="_blank" rel="noopener noreferrer" data-testid="change-set-link">{{ t("chat.changeSet.linkWithArrow", { label: link.label }) }}</a>
             }
             @if (repository.pushed && repository.prNumber === null) {
-              <span class="note" data-testid="manual-merge">manuell mergen</span>
+              <span class="note" data-testid="manual-merge">{{ t("chat.changeSet.mergeManually") }}</span>
             }
             @if (entry.error; as message) {
-              <span class="field-error" data-testid="change-set-error">Fehler: {{ message }}</span>
+              <span class="field-error" data-testid="change-set-error">{{ t("chat.changeSet.error", { message }) }}</span>
             }
             @if (repository.mergeError; as message) {
-              <span class="field-error" data-testid="merge-error">Merge: {{ message }}</span>
+              <span class="field-error" data-testid="merge-error">{{ t("chat.changeSet.mergeError", { message }) }}</span>
             }
           </li>
         }
@@ -92,10 +119,10 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
 
       @if (changeSet(); as current) {
         <dl class="facts">
-          <dt>Merge-Methode</dt>
+          <dt>{{ t("chat.changeSet.mergeMethod") }}</dt>
           <dd>{{ current.mergeMethod }}</dd>
           @if (current.approvedByName !== null) {
-            <dt>Freigegeben von</dt>
+            <dt>{{ t("chat.changeSet.approvedBy") }}</dt>
             <dd data-testid="change-set-approver">{{ current.approvedByName }}</dd>
           }
         </dl>
@@ -103,20 +130,20 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
           <p class="auto-merge-note" role="status" data-testid="auto-merge-note">{{ note }}</p>
         }
         @if (!current.mergeableByOrca) {
-          <p class="hint" data-testid="change-set-manual">hello-orca kann dieses Change Set nicht mergen: Mindestens ein Repository hat keinen Pull Request. Bitte manuell mergen.</p>
+          <p class="hint" data-testid="change-set-manual">{{ t("chat.changeSet.notMergeable") }}</p>
         }
         @if (current.error; as message) {
           <p class="field-error" role="status" data-testid="change-set-final">{{ message }}</p>
         }
         <div class="actions">
           @if (showRefresh(current)) {
-            <button type="button" (click)="refresh.emit()" [disabled]="busy()" data-testid="refresh-change-set">Status aktualisieren</button>
+            <button type="button" (click)="refresh.emit()" [disabled]="busy()" data-testid="refresh-change-set">{{ t("chat.changeSet.refresh") }}</button>
           }
           @if (showResolveConflicts(current)) {
-            <button type="button" (click)="resolveConflicts.emit()" [disabled]="busy()" data-testid="resolve-conflicts">Konflikt von Agent lösen lassen</button>
+            <button type="button" (click)="resolveConflicts.emit()" [disabled]="busy()" data-testid="resolve-conflicts">{{ t("chat.changeSet.resolveConflicts") }}</button>
           }
           @if (showApprove(current)) {
-            <button type="button" class="btn btn-primary" (click)="approve.emit()" [disabled]="busy()" data-testid="approve-merge">Freigeben und mergen</button>
+            <button type="button" class="btn btn-primary" (click)="approve.emit()" [disabled]="busy()" data-testid="approve-merge">{{ t("chat.changeSet.approveAndMerge") }}</button>
           }
         </div>
       }
@@ -189,6 +216,7 @@ export function showResolveConflicts(changeSet: ChangeSet): boolean {
   `,
 })
 export class ChangeSetView {
+  protected readonly t = t;
   readonly repositories = input<readonly JobRepository[]>([]);
   readonly changeSet = input<ChangeSet | null>(null);
   readonly busy = input(false);

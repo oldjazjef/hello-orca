@@ -3,18 +3,19 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { type AnswerQuestionRequestInput, type ChatQuestion, MESSAGE_MAX_LENGTH, type QuestionStatus } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { t } from "../i18n/i18n";
 import { Pill, type PillVariant } from "../ui/pill";
 import { ChatStore } from "./chat-store";
 
-/** Deutsche Bezeichnung des Zustands einer Frage. */
+/** Label of a question's state in the active language. */
 export function questionStatusLabel(status: QuestionStatus): string {
   switch (status) {
     case "pending":
-      return "Wartet auf Antwort";
+      return t("chat.question.status.pending");
     case "answered":
-      return "Beantwortet";
+      return t("chat.question.status.answered");
     case "closed":
-      return "Ohne Antwort beendet";
+      return t("chat.question.status.closed");
   }
 }
 
@@ -30,10 +31,10 @@ function statusVariant(status: QuestionStatus): PillVariant {
 }
 
 /**
- * Antwortkarte einer Frage eines Agents oder des Koordinators (`ask_human`), im Hauptchat und im Thread. Wie die
- * Entscheidungskarten in Claude Desktop: 2 bis 4 Optionen mit einem Satz, was dann geschieht, eine empfohlen, dazu eine
- * freie Antwort. Die Antwort gilt an beiden Stellen; ist die Frage schon an der anderen Stelle beantwortet, zeigt die
- * Karte das Ergebnis.
+ * Answer card for a question from an agent or the coordinator (`ask_human`), in the main chat and in the thread. Like
+ * the decision cards in Claude Desktop: 2 to 4 options with a sentence on what happens then, one recommended, plus a
+ * free answer. The answer applies in both places; if the question is already answered in the other place, the card
+ * shows the result.
  */
 @Component({
   selector: "orca-question-card",
@@ -41,11 +42,11 @@ function statusVariant(status: QuestionStatus): PillVariant {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let q = question();
-    <section class="question" [attr.data-status]="q.status" [attr.aria-label]="'Frage: ' + statusLabel(q.status)" data-testid="question-card">
+    <section class="question" [attr.data-status]="q.status" [attr.aria-label]="t('chat.question.ariaLabel', { status: statusLabel(q.status) })" data-testid="question-card">
       <header class="head">
         <orca-pill [variant]="variant(q.status)" data-testid="question-status">{{ statusLabel(q.status) }}</orca-pill>
         @if (jobLabel(); as label) {
-          <button type="button" class="link" (click)="openThread.emit()" data-testid="question-open-thread">{{ label }} ›</button>
+          <button type="button" class="link" (click)="openThread.emit()" data-testid="question-open-thread">{{ t("chat.question.openThreadLink", { label }) }}</button>
         }
       </header>
       @if (q.options.length > 0) {
@@ -67,10 +68,10 @@ function statusVariant(status: QuestionStatus): PillVariant {
                   <span class="label">
                     {{ option.label }}
                     @if (q.recommended === $index) {
-                      <orca-pill variant="info">Empfohlen</orca-pill>
+                      <orca-pill variant="info">{{ t("chat.question.recommended") }}</orca-pill>
                     }
                     @if (q.choice === $index) {
-                      <orca-pill variant="success">Gewählt</orca-pill>
+                      <orca-pill variant="success">{{ t("chat.question.chosen") }}</orca-pill>
                     }
                   </span>
                   @if (option.description !== "") {
@@ -86,28 +87,28 @@ function statusVariant(status: QuestionStatus): PillVariant {
         <form class="free" (submit)="$event.preventDefault(); sendText()">
           <input
             type="text"
-            [placeholder]="q.options.length > 0 ? 'Oder eigene Antwort …' : 'Antwort …'"
+            [placeholder]="q.options.length > 0 ? t('chat.question.placeholderWithOptions') : t('chat.question.placeholder')"
             [value]="text()"
             (input)="setText($event)"
             [maxLength]="maxLength"
             [disabled]="busy()"
-            aria-label="Eigene Antwort"
+            [attr.aria-label]="t('chat.question.ownAnswer')"
             data-testid="question-text"
           />
-          <button type="submit" class="btn btn-sm" [disabled]="busy() || text().trim() === ''" data-testid="question-send">Antworten</button>
+          <button type="submit" class="btn btn-sm" [disabled]="busy() || text().trim() === ''" data-testid="question-send">{{ t("chat.question.answer") }}</button>
         </form>
         @if (q.mirror) {
-          <p class="hint">Gilt auch im Thread des Auftrags.</p>
+          <p class="hint">{{ t("chat.question.alsoInThread") }}</p>
         } @else {
-          <p class="hint">Gilt auch im Hauptchat. Eine Nachricht hier im Thread beantwortet die Frage ebenfalls.</p>
+          <p class="hint">{{ t("chat.question.alsoInMainChat") }}</p>
         }
       } @else if (q.status === "answered") {
         <p class="answer" data-testid="question-answer">
-          <strong>{{ q.answeredBy ?? "Jemand" }}</strong>
+          <strong>{{ q.answeredBy ?? t("chat.question.someone") }}</strong>
           @if (chosenLabel(); as label) {
-            hat «{{ label }}» gewählt{{ q.answerText === null ? "." : ":" }}
+            {{ q.answerText === null ? t("chat.question.choseEnd", { label }) : t("chat.question.choseColon", { label }) }}
           } @else {
-            hat geantwortet{{ q.answerText === null ? "." : ":" }}
+            {{ q.answerText === null ? t("chat.question.answeredEnd") : t("chat.question.answeredColon") }}
           }
           @if (q.answerText; as answer) {
             <span class="answer-text">{{ answer }}</span>
@@ -249,8 +250,9 @@ function statusVariant(status: QuestionStatus): PillVariant {
   `,
 })
 export class QuestionCard {
+  protected readonly t = t;
   readonly question = input.required<ChatQuestion>();
-  /** «Job #12», wenn die Karte im Hauptchat steht und zum Thread führen soll; sonst `null`. */
+  /** "Job #12" when the card is in the main chat and should lead to the thread; otherwise `null`. */
   readonly jobLabel = input<string | null>(null);
   readonly openThread = output();
 
@@ -265,7 +267,7 @@ export class QuestionCard {
   protected readonly statusLabel = questionStatusLabel;
   protected readonly variant = statusVariant;
 
-  /** Beantworten geht nur, solange die Frage offen ist und der Server ihre ID liefert. */
+  /** Answering only works while the question is open and the server supplies its ID. */
   protected readonly open = computed(() => this.question().status === "pending" && this.question().id !== undefined);
 
   protected readonly chosenLabel = computed(() => {
@@ -279,7 +281,7 @@ export class QuestionCard {
     }
   }
 
-  /** Eine Option wählen; was schon im Textfeld steht, geht als Ergänzung mit. */
+  /** Choose an option; whatever is already in the text field goes along as an addition. */
   protected choose(index: number): void {
     const text = this.text().trim();
     this.send(text === "" ? { choice: index } : { choice: index, text });
@@ -310,7 +312,7 @@ export class QuestionCard {
         },
         error: (error: unknown) => {
           this.busy.set(false);
-          this.error.set(apiErrorMessage(error, "Die Antwort konnte nicht gesendet werden."));
+          this.error.set(apiErrorMessage(error, t("chat.question.sendFailed")));
         },
       });
   }

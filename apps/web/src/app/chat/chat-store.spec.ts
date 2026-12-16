@@ -31,7 +31,7 @@ function message(id: string, chatId: string | null, body: string): ChatMessage {
   };
 }
 
-describe("ChatStore mit eigenen Chats", () => {
+describe("ChatStore with own chats", () => {
   let http: HttpTestingController;
   let store: ChatStore;
   let sockets: ReturnType<typeof fakeStreamProviders>["sockets"];
@@ -56,19 +56,19 @@ describe("ChatStore mit eigenen Chats", () => {
     http.expectOne(`${BASE}/mention-candidates`).flush({ candidates: [] });
   }
 
-  it("lädt den Verlauf des gewählten Chats und sendet in diesen Chat", () => {
+  it("loads the history of the chosen chat and posts into that chat", () => {
     start(CHAT);
-    http.expectOne(`${BASE}/messages?chatId=${CHAT}`).flush({ messages: [message("00000000-0000-4000-8000-000000000001", null, "Übernommen")], nextCursor: null });
-    expect(store.messages().map((entry) => entry.body)).toEqual(["Übernommen"]);
+    http.expectOne(`${BASE}/messages?chatId=${CHAT}`).flush({ messages: [message("00000000-0000-4000-8000-000000000001", null, "Inherited")], nextCursor: null });
+    expect(store.messages().map((entry) => entry.body)).toEqual(["Inherited"]);
 
-    store.post("Hallo", null, () => undefined);
+    store.post("Hello", null, () => undefined);
     const request = http.expectOne(`${BASE}/messages`);
-    expect(request.request.body).toMatchObject({ body: "Hallo", threadId: null, chatId: CHAT });
-    request.flush(message("00000000-0000-4000-8000-000000000002", CHAT, "Hallo"));
-    expect(store.messages().map((entry) => entry.body)).toEqual(["Übernommen", "Hallo"]);
+    expect(request.request.body).toMatchObject({ body: "Hello", threadId: null, chatId: CHAT });
+    request.flush(message("00000000-0000-4000-8000-000000000002", CHAT, "Hello"));
+    expect(store.messages().map((entry) => entry.body)).toEqual(["Inherited", "Hello"]);
   });
 
-  it("zeigt live nur neue Nachrichten des eigenen Chats", () => {
+  it("shows only new messages of the own chat live", () => {
     start(null);
     http.expectOne(`${BASE}/messages`).flush({ messages: [], nextCursor: null });
     sockets[0]?.open();
@@ -76,7 +76,7 @@ describe("ChatStore mit eigenen Chats", () => {
     sockets[0]?.receive({ type: "messageCreated", projectId: PROJECT, message: message("00000000-0000-4000-8000-000000000004", null, "Hauptchat") });
     expect(store.messages().map((entry) => entry.body)).toEqual(["Hauptchat"]);
 
-    // Wechsel in den eigenen Chat: der Verlauf wird neu geladen.
+    // Switch to the own chat: the history is reloaded.
     store.selectChat(CHAT);
     expect(store.messages()).toEqual([]);
     http.expectOne(`${BASE}/messages?chatId=${CHAT}`).flush({ messages: [message("00000000-0000-4000-8000-000000000003", CHAT, "Anderer Chat")], nextCursor: null });

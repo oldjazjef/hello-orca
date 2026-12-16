@@ -1,7 +1,7 @@
-// Markdown für Texte von Agents und Menschen im Chat, ohne HTML: Der Parser liefert Blöcke und Textstücke, die
-// Komponente `RichText` rendert sie mit Angular-Templates. Text bleibt Text, Links nur mit http(s).
+// Markdown for agent and human texts in the chat, without HTML: the parser yields blocks and text pieces that the
+// `RichText` component renders with Angular templates. Text stays text, links only with http(s).
 
-/** Ein Stück Text innerhalb einer Zeile. `href` ist nur bei Links gesetzt. */
+/** A piece of text within a line. `href` is only set for links. */
 export interface InlinePart {
   readonly text: string;
   readonly style: "plain" | "strong" | "em" | "code" | "link" | "mention";
@@ -37,7 +37,7 @@ function tableCells(line: string): InlineLine[] {
     .map((cell) => inlineParts(cell.trim()));
 }
 
-/** Zerlegt einen Text in Blöcke. Unbekanntes bleibt als Absatz stehen. */
+/** Splits a text into blocks. Anything unknown stays as a paragraph. */
 export function richBlocks(text: string): RichBlock[] {
   const blocks: RichBlock[] = [];
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -135,8 +135,8 @@ const INLINE =
   /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)»"'])|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])|(?<=^|[\s(])(@[a-zA-Z0-9-]+)/g;
 
 /**
- * Zerlegt eine Zeile in Text, **fett**, *kursiv*, `Code`, Links ([Text](https://…) und nackte URLs) und @mentions.
- * Nicht geschlossene Marker bleiben Text.
+ * Splits a line into text, **bold**, *italic*, `code`, links ([text](https://…) and bare URLs) and @mentions.
+ * Unclosed markers stay text.
  */
 export function inlineParts(line: string): InlinePart[] {
   const parts: InlinePart[] = [];
@@ -167,7 +167,7 @@ export function inlineParts(line: string): InlinePart[] {
   return parts;
 }
 
-/** Ein eingefärbtes Stück Code. */
+/** A highlighted piece of code. */
 export interface CodeToken {
   readonly text: string;
   readonly kind: "plain" | "comment" | "string" | "keyword" | "number" | "added" | "removed" | "meta";
@@ -183,13 +183,13 @@ const KEYWORDS = new Set(
 const SHELL_KEYWORDS = new Set("if then else elif fi case esac for in do done while until function return export local set echo cd sudo".split(" "));
 const SHELLS = new Set(["sh", "bash", "shell", "zsh", "console", "ps1", "powershell"]);
 
-/** Sprachen mit `#`-Kommentaren. */
+/** Languages with `#` comments. */
 const HASH_COMMENTS = new Set(["sh", "bash", "shell", "zsh", "console", "py", "python", "yaml", "yml", "toml", "rb", "ruby", "dockerfile", "ps1", "powershell", "ini", "conf"]);
 
 const CODE_TOKENS = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(\d[\d_]*(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/g;
 const HASH_CODE_TOKENS = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\b(\d[\d_]*(?:\.\d+)?)\b|\b([A-Za-z_]\w*)\b/g;
 
-/** Färbt Code einfach ein: Kommentare, Zeichenketten, Zahlen und Schlüsselwörter; Diffs zeilenweise. */
+/** Simple code highlighting: comments, strings, numbers and keywords; diffs line by line. */
 export function codeTokens(text: string, language: string): CodeToken[] {
   if (language === "diff" || language === "patch") {
     return text.split("\n").map((line, index, all) => {
@@ -232,7 +232,7 @@ export function codeTokens(text: string, language: string): CodeToken[] {
   return tokens;
 }
 
-/** Geschätzte Zeilen eines Texts in einer Chat-Spalte; Grundlage für «Mehr anzeigen». */
+/** Estimated lines of a text in a chat column; basis for "Show more". */
 export function estimatedLines(text: string, charsPerLine = 90): number {
   return text
     .replace(/\r\n?/g, "\n")
@@ -241,8 +241,8 @@ export function estimatedLines(text: string, charsPerLine = 90): number {
 }
 
 /**
- * Teilt einen Auftrag in Titel und Rest: Der Titel ist die erste Zeile, wenn sie kurz ist (so schreibt der Koordinator
- * seine Aufträge), sonst der erste Satz, gekürzt. `rest` ist der übrige Text, leer, wenn der Titel alles sagt.
+ * Splits a task into title and rest: the title is the first line if it is short (that is how the coordinator writes
+ * its tasks), otherwise the first sentence, shortened. `rest` is the remaining text, empty if the title says it all.
  */
 export function splitInstruction(instruction: string, maxTitle = 90): { readonly title: string; readonly rest: string } {
   const text = instruction.replace(/\r\n?/g, "\n").trim();
