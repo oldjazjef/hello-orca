@@ -187,7 +187,6 @@ const RECHECK_SETTLE_MS = 1500;
               {{ t("host.page.requirementLogins", { claude: "Claude", codex: "Codex", github: "GitHub" }) }}
             </li>
             <li>{{ t("host.page.requirementGit", { file: "~/.git-credentials" }) }}</li>
-            <li><code>orca-host</code> {{ t("host.page.requirementOrcaHost") }}</li>
           </ul>
           <div>
             <button type="button" class="btn btn-primary" (click)="createToken(current.workspaceId)" [disabled]="creating()" data-testid="create-token">
@@ -199,15 +198,30 @@ const RECHECK_SETTLE_MS = 1500;
           }
           @if (token(); as created) {
             <div class="notice stack" role="status">
-              <label for="join-command">{{ t("host.page.commandLabel", { time: formatTime(created.expiresAt) }) }}</label>
+              <p>{{ t("host.page.setupIntro", { time: formatTime(created.expiresAt) }) }}</p>
+              <label for="setup-windows">{{ t("host.page.setupWindows") }}</label>
               <div class="inline-actions">
-                <input id="join-command" class="grow" readonly [value]="created.join" data-testid="join-command" />
-                <button type="button" (click)="copy(created.join)">{{ t("host.page.copy") }}</button>
+                <input id="setup-windows" class="grow command" readonly [value]="created.setup.windows" data-testid="setup-windows" />
+                <button type="button" (click)="copy(created.setup.windows)">{{ t("host.page.copy") }}</button>
+              </div>
+              <label for="setup-unix">{{ t("host.page.setupUnix") }}</label>
+              <div class="inline-actions">
+                <input id="setup-unix" class="grow command" readonly [value]="created.setup.unix" data-testid="setup-unix" />
+                <button type="button" (click)="copy(created.setup.unix)">{{ t("host.page.copy") }}</button>
               </div>
               @if (copied()) {
                 <p>{{ t("host.page.copied") }}</p>
               }
-              <p>{{ t("host.page.runCommand", { command: "orca-host run" }) }}</p>
+              <p class="hint">{{ t("host.page.setupHint") }}</p>
+              <details class="stack">
+                <summary>{{ t("host.page.manualSummary") }}</summary>
+                <label for="join-command">{{ t("host.page.commandLabel", { time: formatTime(created.expiresAt) }) }}</label>
+                <div class="inline-actions">
+                  <input id="join-command" class="grow command" readonly [value]="created.join" data-testid="join-command" />
+                  <button type="button" (click)="copy(created.join)">{{ t("host.page.copy") }}</button>
+                </div>
+                <p>{{ t("host.page.runCommand", { command: "orca-host run" }) }}</p>
+              </details>
             </div>
           }
         </section>
@@ -215,6 +229,10 @@ const RECHECK_SETTLE_MS = 1500;
     }
   `,
   styles: `
+    .command {
+      font-family: var(--font-mono);
+      font-size: 0.85em;
+    }
     .number {
       inline-size: 4.5rem;
       min-block-size: 2rem;

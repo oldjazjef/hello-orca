@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { ForbiddenException, GoneException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { type CreateRegistrationTokenResponse, type EnrollHostRequest, type EnrollHostResponse, type Host, HostCloseCode, type OkResponse, type UpdateHostRequest } from "@orca/protocol";
+import { type CreateRegistrationTokenResponse, type EnrollHostRequest, type EnrollHostResponse, type Host, HostCloseCode, hostSetupCommands, type OkResponse, type UpdateHostRequest } from "@orca/protocol";
 import { and, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { hashToken } from "../auth/session.service.js";
@@ -54,7 +54,8 @@ export class HostsService {
     });
     const [settings] = await this.db.select({ publicUrl: instanceSettings.publicUrl }).from(instanceSettings).limit(1);
     const publicUrl = (settings?.publicUrl ?? this.config.defaultBaseUrl).replace(/\/+$/, "");
-    return { join: `orca-host join ${publicUrl}/hosts/join/${token}`, expiresAt: toIso(expiresAt) };
+    const joinUrl = `${publicUrl}/hosts/join/${token}`;
+    return { join: `orca-host join ${joinUrl}`, setup: hostSetupCommands(joinUrl, this.config.version), expiresAt: toIso(expiresAt) };
   }
 
   /** FR-HOST-02: exchanges the one-time token for a long-lived host token. Unknown 404, expired/used 410. */

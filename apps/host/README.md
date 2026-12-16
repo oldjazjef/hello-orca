@@ -19,6 +19,10 @@ node apps/host/dist/index.js --help   # or: pnpm --filter @orca/host exec orca-h
 
 `package.json` contains the `bin` entry `orca-host` (`dist/index.js`); a global call as `orca-host` works e.g. with `pnpm link --global` in the `apps/host` folder.
 
+## One command (published images)
+
+The usual way to connect a machine: in the web app under **Hosts → Create join command**, copy the command for Windows (PowerShell) or Linux/macOS and run it on the machine. It runs `docker/orca-host.ps1` or `docker/orca-host.sh` of the server's version (`setup <link> --version <x.y.z>`): pulls `ghcr.io/oldjazjef/orca-host` and `orca-runner` (public, multi-arch), joins and starts the container `orca-host` (restarts with Docker). Both scripts work like the Windows script below (same mounts and paths, `/var/lib/orca-host` for config and sockets); on Linux the container runs with the user's uid and the group of the Docker socket. macOS hosts are not tested yet.
+
 ## Windows (Docker Desktop)
 
 On Windows, `orca-host` does not run directly: Node cannot create Unix sockets there (`listen EACCES`), and the MCP server in the runner reaches the host only through such a socket. So on Windows `orca-host` itself runs as a Linux container in the Docker VM; host and runner then share a Linux file system (`/var/lib/orca-host` in the VM).

@@ -1,20 +1,21 @@
-# Server build: the Docker images (orca-server, orca-host, orca-runner) as image files (`docker save`, gzip) and
-# the server bundle `orca-server-<version>.zip` (and .tar.gz) as well as the installers `Orca-Server-Setup-<version>.exe`
-# (Windows, NSIS) and `orca-server-install.sh` (Linux, embedded bundle), attached to a GitHub release.
+# Server build: the Docker images (orca-server, orca-host, orca-runner) for linux/amd64 and linux/arm64 on GHCR, the
+# offline image files (`docker save`, gzip) and the server bundle `orca-server-<version>.zip` (and .tar.gz) as well as
+# the installers `Orca-Server-Setup-<version>.exe` (Windows, NSIS) and `orca-server-install.sh` (Linux/macOS, embedded
+# bundle), attached to a GitHub release.
 #
 # - Called by release.yml right after the release has been created (in parallel with the desktop build). It
 #   has to live in this workflow: a release created with GITHUB_TOKEN does not trigger `release` events of other
 #   workflows.
 # - Can be run by hand (Actions → Server build → Run workflow, tag e.g. v1.2.3) to rebuild the images and bundle of an
 #   existing release; `--clobber` replaces the existing files.
-# - The version is the tag without "v" (1.2.3). Image names: ghcr.io/<owner>/orca-{server,host,runner}:<version>
-#   (linux/amd64). `latest` points to the build only if the tag is the highest version; this way rebuilding
-#   an old tag does not move `latest`.
-# - The installation needs no registry and no token: the images are attached to the release as files
-#   (`orca-server-image-<version>.tar.gz` for the server, `orca-host-images-<version>.tar.gz` with orca-host and
-#   orca-runner for hosts). You download them by hand and load them with `docker load`; the installers and scripts
-#   only refer to the file path. The files keep the image names ghcr.io/<owner>/… so that the
-#   compose file finds them. The images also go to GHCR (optional; the installation does not use that).
+# - The version is the tag without "v" (1.2.3). Image names: ghcr.io/<owner>/orca-{server,host,runner}:<version>,
+#   multi-arch (amd64 and arm64, so Apple silicon and ARM servers run them natively). Each architecture is built on a
+#   native runner (`ubuntu-24.04-arm` is free for public repositories) and pushed as `<version>-amd64` / `<version>-arm64`;
+#   the job `manifest` joins them into `<version>` (and `latest` if the tag is the highest version, so rebuilding an old
+#   tag does not move `latest`).
+# - The installation pulls the images from GHCR without a sign-in (the packages are public). For machines without
+#   registry access the images are also attached as files (amd64 only): `orca-server-image-<version>.tar.gz` and
+#   `orca-host-images-<version>.tar.gz` (orca-host and orca-runner), loaded with `--image-file` or `docker load`.
 # - Limit for release files: 2 GiB per file (otherwise the build aborts with a message).
 name: Server build
 
@@ -28,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Bestehender Release-Tag, z. B. v1.2.3
+        description: Existing release tag, e.g. v1.2.3
         required: true
         type: string
 
@@ -37,11 +38,17 @@ permissions:
   packages: write # Push images to GHCR
 
 jobs:
-  images:
-    name: Docker images
+  meta:
+    name: Version
     # Only the repository owner may run this workflow (also when re-run by someone else).
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      latest: ${{ steps.meta.outputs.latest }}
+      server: ${{ steps.meta.outputs.server }}
+      host: ${{ steps.meta.outputs.host }}
+      runner: ${{ steps.meta.outputs.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,6 +83,28 @@ jobs:
             echo "runner=ghcr.io/$owner/orca-runner"
           } >> "$GITHUB_OUTPUT"
 
+  images:
+    name: Docker images (${{ matrix.arch }})
+    needs: meta
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-latest
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      SERVER: ${{ needs.meta.outputs.server }}
+      HOST: ${{ needs.meta.outputs.host }}
+      RUNNER: ${{ needs.meta.outputs.runner }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
       - uses: docker/setup-buildx-action@v4
 
       - uses: docker/login-action@v4
@@ -84,84 +113,72 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The images are first loaded locally (load: true, for `docker save`) and then pushed to GHCR with `docker push`.
       # The runner image comes first: it is the base of the host image (which the build pulls from GHCR).
-      - name: Build orca-runner
+      # The label org.opencontainers.image.source links the packages to this repository on GHCR.
+      - name: Build and push orca-runner
         uses: docker/build-push-action@v7
         with:
           context: .
           file: images/runner/Dockerfile
-          platforms: linux/amd64
-          load: true
-          push: false
+          platforms: linux/${{ matrix.arch }}
+          push: true
           provenance: false
-          tags: |
-            ${{ steps.meta.outputs.runner }}:${{ steps.meta.outputs.version }}
-            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.runner) || '' }}
-          cache-from: type=gha,scope=orca-runner
-          cache-to: type=gha,scope=orca-runner,mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=hello-orca runner (Claude Code, Codex, git, built-in browser)
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+          tags: ${{ needs.meta.outputs.runner }}:${{ needs.meta.outputs.version }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=orca-runner-${{ matrix.arch }}
+          cache-to: type=gha,scope=orca-runner-${{ matrix.arch }},mode=max
 
-      - name: Push orca-runner to GHCR
-        env:
-          IMAGE: ${{ steps.meta.outputs.runner }}
-        run: docker push --all-tags "$IMAGE"
-
-      - name: Build orca-host
+      - name: Build and push orca-host
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/host.Dockerfile
-          platforms: linux/amd64
-          load: true
-          push: false
+          platforms: linux/${{ matrix.arch }}
+          push: true
           provenance: false
           build-args: |
-            RUNNER_IMAGE=${{ steps.meta.outputs.runner }}:${{ steps.meta.outputs.version }}
-          tags: |
-            ${{ steps.meta.outputs.host }}:${{ steps.meta.outputs.version }}
-            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.host) || '' }}
-          cache-from: type=gha,scope=orca-host
-          cache-to: type=gha,scope=orca-host,mode=max
+            RUNNER_IMAGE=${{ needs.meta.outputs.runner }}:${{ needs.meta.outputs.version }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=hello-orca host daemon (connects a machine and starts runners)
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+          tags: ${{ needs.meta.outputs.host }}:${{ needs.meta.outputs.version }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=orca-host-${{ matrix.arch }}
+          cache-to: type=gha,scope=orca-host-${{ matrix.arch }},mode=max
 
-      - name: Push orca-host to GHCR
-        env:
-          IMAGE: ${{ steps.meta.outputs.host }}
-        run: docker push --all-tags "$IMAGE"
-
-      - name: Build orca-server
+      - name: Build and push orca-server
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/server.Dockerfile
-          platforms: linux/amd64
-          load: true
-          push: false
+          platforms: linux/${{ matrix.arch }}
+          push: true
           provenance: false
           build-args: |
-            ORCA_VERSION=${{ steps.meta.outputs.version }}
-          tags: |
-            ${{ steps.meta.outputs.server }}:${{ steps.meta.outputs.version }}
-            ${{ steps.meta.outputs.latest == 'true' && format('{0}:latest', steps.meta.outputs.server) || '' }}
-          cache-from: type=gha,scope=orca-server
-          cache-to: type=gha,scope=orca-server,mode=max
+            ORCA_VERSION=${{ needs.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=hello-orca server (API and web app)
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+          tags: ${{ needs.meta.outputs.server }}:${{ needs.meta.outputs.version }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=orca-server-${{ matrix.arch }}
+          cache-to: type=gha,scope=orca-server-${{ matrix.arch }},mode=max
 
-      - name: Push orca-server to GHCR
-        env:
-          IMAGE: ${{ steps.meta.outputs.server }}
-        run: docker push --all-tags "$IMAGE"
-
-      # Image files for the installation without a registry. Only the tag <version> is saved
-      # (not `latest`) so that `docker load` reports exactly this image.
+      # Offline image files (amd64 only). The images get the multi-arch name <version> (without the architecture suffix)
+      # so that the compose file and orca-host find them after `docker load`.
       - name: Create the image files
-        env:
-          SERVER: ${{ steps.meta.outputs.server }}
-          HOST: ${{ steps.meta.outputs.host }}
-          RUNNER: ${{ steps.meta.outputs.runner }}
-          VERSION: ${{ steps.meta.outputs.version }}
+        if: matrix.arch == 'amd64'
         run: |
           out="$RUNNER_TEMP/image-assets"
           rm -rf "$out"
           mkdir -p "$out"
+          for image in "$SERVER" "$HOST" "$RUNNER"; do
+            docker pull --quiet "$image:$VERSION-$ARCH"
+            docker tag "$image:$VERSION-$ARCH" "$image:$VERSION"
+          done
           docker save "$SERVER:$VERSION" | gzip > "$out/orca-server-image-$VERSION.tar.gz"
           docker save "$HOST:$VERSION" "$RUNNER:$VERSION" | gzip > "$out/orca-host-images-$VERSION.tar.gz"
           ls -l "$out"
@@ -176,16 +193,60 @@ jobs:
           echo "ORCA_IMAGE_ASSETS=$out" >> "$GITHUB_ENV"
 
       - name: Attach the image files to the release
+        if: matrix.arch == 'amd64'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
-          VERSION: ${{ steps.meta.outputs.version }}
         run: |
           gh release upload "$TAG" \
             "$ORCA_IMAGE_ASSETS/orca-server-image-$VERSION.tar.gz" \
             "$ORCA_IMAGE_ASSETS/orca-host-images-$VERSION.tar.gz" \
             --clobber
+
+  manifest:
+    name: Multi-arch tags
+    needs: [meta, images]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      LATEST: ${{ needs.meta.outputs.latest }}
+    steps:
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Join amd64 and arm64 into <version> (and latest)
+        env:
+          IMAGES: ${{ needs.meta.outputs.server }} ${{ needs.meta.outputs.host }} ${{ needs.meta.outputs.runner }}
+        run: |
+          for image in $IMAGES; do
+            tags=(-t "$image:$VERSION")
+            if [ "$LATEST" = true ]; then tags+=(-t "$image:latest"); fi
+            docker buildx imagetools create "${tags[@]}" "$image:$VERSION-amd64" "$image:$VERSION-arm64"
+            docker buildx imagetools inspect "$image:$VERSION"
+          done
+
+      # The installers pull without a sign-in. If a package is still private, say so (the release itself works).
+      - name: Check anonymous pulls
+        env:
+          IMAGES: ${{ needs.meta.outputs.server }} ${{ needs.meta.outputs.host }} ${{ needs.meta.outputs.runner }}
+        run: |
+          for image in $IMAGES; do
+            repo="${image#ghcr.io/}"
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r '.token // empty' || true)"
+            code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/$repo/manifests/$VERSION")"
+            if [ "$code" != 200 ]; then
+              echo "::warning::$image cannot be pulled without a sign-in (HTTP $code). Make the package public: GitHub → Packages → ${repo#*/} → Package settings → Change visibility → Public."
+            else
+              echo "$image:$VERSION can be pulled anonymously."
+            fi
+          done
 
   bundle:
     name: Server bundle
@@ -214,23 +275,29 @@ jobs:
           cp -a deploy/server/. "$out/$name/"
           cp docker/Caddyfile "$out/$name/Caddyfile"
           cp docker/orca-host.ps1 "$out/$name/orca-host.ps1"
+          cp docker/orca-host.sh "$out/$name/orca-host.sh"
+          # The Windows one-line installer stays in the repository (raw URL); it does not belong in the bundle.
+          rm -f "$out/$name/install.ps1"
           # The installer sources do not belong in the bundle.
           rm -rf "$out/$name/installer"
           echo "$version" > "$out/$name/VERSION"
           # In the bundle orca-host.ps1 points to the published images of this version by default.
           sed -i \
             -e "s|^\(  \[string\]\$Image = \)\"orca-host\", # ORCA-BUNDLE-IMAGE|\1\"ghcr.io/$owner/orca-host:$version\", # ORCA-BUNDLE-IMAGE|" \
-            -e "s|^\(  \[string\]\$RunnerImage = \)\"\" # ORCA-BUNDLE-RUNNER-IMAGE|\1\"ghcr.io/$owner/orca-runner:$version\" # ORCA-BUNDLE-RUNNER-IMAGE|" \
+            -e "s|^\(  \[string\]\$RunnerImage = \)\"\", # ORCA-BUNDLE-RUNNER-IMAGE|\1\"ghcr.io/$owner/orca-runner:$version\", # ORCA-BUNDLE-RUNNER-IMAGE|" \
             "$out/$name/orca-host.ps1"
           grep -q "ghcr.io/$owner/orca-host:$version" "$out/$name/orca-host.ps1" \
             || { echo "::error::Image default in orca-host.ps1 was not replaced."; exit 1; }
           grep -q "ghcr.io/$owner/orca-runner:$version" "$out/$name/orca-host.ps1" \
             || { echo "::error::Runner image default in orca-host.ps1 was not replaced."; exit 1; }
+          sed -i "s|^version=\"\" # ORCA-BUNDLE-VERSION$|version=\"$version\" # ORCA-BUNDLE-VERSION|" "$out/$name/orca-host.sh"
+          grep -q "^version=\"$version\" # ORCA-BUNDLE-VERSION$" "$out/$name/orca-host.sh" \
+            || { echo "::error::Version default in orca-host.sh was not replaced."; exit 1; }
           # Windows PowerShell 5.1 reads scripts without a BOM as ANSI; with a BOM non-ASCII characters are preserved.
           for f in "$out/$name"/*.ps1; do
             sed -i '1s/^\xEF\xBB\xBF//;1s/^/\xEF\xBB\xBF/' "$f"
           done
-          chmod +x "$out/$name/orca-server.sh"
+          chmod +x "$out/$name/orca-server.sh" "$out/$name/orca-host.sh"
           (
             cd "$out"
             zip -qr "$name.zip" "$name"

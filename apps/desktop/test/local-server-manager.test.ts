@@ -181,7 +181,7 @@ describe("start", () => {
     }
   });
 
-  it("only pulls missing public images (postgres, caddy), never the server image", async () => {
+  it("pulls missing images (postgres) before starting", async () => {
     await manager.install(config);
     runner.calls.length = 0;
     runner.setHandler((args) => {
@@ -196,11 +196,10 @@ describe("start", () => {
     expect((await manager.start()).ok).toBe(true);
     const commands = runner.commands();
     expect(commands.slice(-2)).toEqual(["pull postgres:17", `${COMPOSE} up -d`]);
-    expect(commands.some((c) => c.includes("orca-server") && c.startsWith("pull"))).toBe(false);
     expect(lines.join("\n")).toContain("postgres:17");
   });
 
-  it("points to the image file when the server image is missing, without pulling or starting", async () => {
+  it("pulls a missing server image from GHCR without a sign-in", async () => {
     await manager.install(config);
     runner.calls.length = 0;
     runner.setHandler((args) => {
@@ -209,11 +208,28 @@ describe("start", () => {
       }
       return args[0] === "image" && args.includes("ghcr.io/oldjazjef/orca-server:1.2.3") ? { exitCode: 1 } : undefined;
     });
+    expect((await manager.start()).ok).toBe(true);
+    expect(runner.commands().slice(-2)).toEqual(["pull ghcr.io/oldjazjef/orca-server:1.2.3", `${COMPOSE} up -d`]);
+    expect(runner.commands().some((c) => c.includes("login"))).toBe(false);
+  });
+
+  it("points to the image file when the server image cannot be pulled, without starting", async () => {
+    await manager.install(config);
+    runner.calls.length = 0;
+    runner.setHandler((args) => {
+      if (args.includes("--images")) {
+        return { stdout: "ghcr.io/oldjazjef/orca-server:1.2.3\npostgres:17\n" };
+      }
+      if (args[0] === "pull") {
+        return { exitCode: 1, stderr: "dial tcp: lookup ghcr.io: no such host" };
+      }
+      return args[0] === "image" && args.includes("ghcr.io/oldjazjef/orca-server:1.2.3") ? { exitCode: 1 } : undefined;
+    });
     const result = await manager.start();
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain("ghcr.io/oldjazjef/orca-server:1.2.3");
     expect(!result.ok && result.error).toContain("Load image");
-    expect(runner.commands().some((c) => c.startsWith("pull") || c.endsWith("up -d"))).toBe(false);
+    expect(runner.commands().some((c) => c.endsWith("up -d"))).toBe(false);
   });
 });
 

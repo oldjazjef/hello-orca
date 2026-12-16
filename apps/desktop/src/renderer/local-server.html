@@ -35,7 +35,7 @@
         <div class="actions left">
           <button type="button" id="start-button" class="primary" data-i18n="local.start">Start</button>
           <button type="button" id="stop-button" data-i18n="local.stop">Stop</button>
-          <button type="button" id="update-button" data-i18n="local.update">Update (choose a new image file) …</button>
+          <button type="button" id="update-button" data-i18n="local.update">Update from an image file …</button>
           <button type="button" id="connect-button" class="primary" data-i18n="local.connect" disabled>Connect to this server</button>
         </div>
 
@@ -59,7 +59,7 @@
             <div>
               <label for="version" data-i18n="local.versionLabel">Server image version</label>
               <input id="version" type="text" autocomplete="off" spellcheck="false" />
-              <p class="hint" data-i18n="local.versionHint">e.g. <code>1.2.3</code>; set automatically when an image file is loaded.</p>
+              <p class="hint" data-i18n="local.versionHint">e.g. <code>1.2.3</code>; the image of this version is downloaded when starting (or taken from a loaded image file). Change it to update.</p>
             </div>
             <div>
               <label for="http-port" data-i18n="local.httpPortLabel">HTTP port</label>
@@ -81,10 +81,11 @@
           </div>
         </form>
 
-        <h2 data-i18n="local.imageHeading">Load server image</h2>
+        <h2 data-i18n="local.imageHeading">Offline: load the server image from a file</h2>
         <p class="hint" data-i18n="local.imageHint">
-          The server image is a file attached to the release (<code>orca-server-image-&lt;version&gt;.tar.gz</code>). No registry
-          sign-in is needed: download the file manually, choose it here and load it. The file does not need to be unpacked.
+          Only needed without internet access: on start hello-orca downloads the server image itself (ghcr.io, no sign-in).
+          Otherwise choose the release file <code>orca-server-image-&lt;version&gt;.tar.gz</code> here and load it; it does not
+          need to be unpacked.
         </p>
         <div class="grid">
           <div>

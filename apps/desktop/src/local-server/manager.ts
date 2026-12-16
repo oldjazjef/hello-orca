@@ -287,26 +287,21 @@ export class LocalServerManager {
   }
 
   /**
-   * `up -d`. The server image never comes from a registry: if it is missing, the user is pointed to the image file.
-   * Missing public images (PostgreSQL, Caddy) are pulled first.
+   * `up -d`. Missing images are pulled first: the server image from GHCR (public, no sign-in, multi-arch), PostgreSQL
+   * and Caddy from Docker Hub. Without internet access the server image can be loaded from the release file instead.
    */
   private async bringUp(): Promise<ActionResult> {
     const missing = await this.missingImages();
     if (!Array.isArray(missing)) {
       return describeFailure(t("manager.stepComposeCheck"), missing);
     }
-    const serverImage = missing.find((image) => SERVER_IMAGE_PATTERN.test(image));
-    if (serverImage !== undefined) {
-      return {
-        ok: false,
-        error: t("manager.serverImageMissing", { image: serverImage }),
-      };
-    }
     for (const image of missing) {
       this.emit(t("manager.pullingImage", { image }));
       const pull = await this.docker(["pull", image], LONG_TIMEOUT_MS, true);
       if (pull.exitCode !== 0) {
-        return describeFailure(t("manager.stepPull", { image }), pull);
+        const failure = describeFailure(t("manager.stepPull", { image }), pull);
+        // The server image also comes as a file on the release (offline).
+        return !failure.ok && SERVER_IMAGE_PATTERN.test(image) ? { ok: false, error: `${failure.error} ${t("manager.serverImageOffline", { image })}` } : failure;
       }
     }
     this.emit(t("manager.startingContainers"));
