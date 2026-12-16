@@ -32,6 +32,9 @@ jobs:
   release:
     # Only the repository owner may run this workflow (also when re-run by someone else).
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    # Waits for approval by a required reviewer of the `release` environment (Settings → Environments)
+    # before anything is created, built, published or uploaded; desktop, mobile and server depend on this job.
+    environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write # Create the release and add installation notes
