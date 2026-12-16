@@ -1,11 +1,19 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, type OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { filePathProblem, type ProjectFile, type ProjectFileListResponse } from "@orca/protocol";
+import {
+  FILE_PATH_MAX_DEPTH,
+  FILE_PATH_MAX_LENGTH,
+  FILE_SEGMENT_MAX_LENGTH,
+  filePathProblem,
+  type ProjectFile,
+  type ProjectFileListResponse,
+} from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { formatDateTime, formatNumber, t } from "../i18n/i18n";
 import { EmptyState } from "../ui/empty-state";
 
-/** Grösse lesbar, z. B. «1.2 MB». */
+/** Human-readable size, e.g. "1.2 MB". */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
     return `${String(bytes)} B`;
@@ -17,17 +25,60 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit] ?? "TB"}`;
+  const digits = value < 10 ? 1 : 0;
+  return `${formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${units[unit] ?? "TB"}`;
 }
 
-/** Zeitpunkt kurz, z. B. «07.12.2026, 16:40». */
+/** Short date and time in the active language. */
 export function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString("de-CH", { dateStyle: "short", timeStyle: "short" });
+  return formatDateTime(iso, { dateStyle: "short", timeStyle: "short" });
+}
+
+// Control characters, backslash and slash are forbidden in a path segment (same rule as `filePathProblem`).
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN_SEGMENT_CHARS = /[\u0000-\u001f\u007f/\\]/;
+
+/**
+ * Path problem in the active language, or `undefined` if the path is valid. The rules come from `filePathProblem` in
+ * `@orca/protocol` (English only); this maps them to translated texts.
+ */
+export function localizedPathProblem(path: string): string | undefined {
+  if (filePathProblem(path) === undefined) {
+    return undefined;
+  }
+  if (path === "") {
+    return t("project.files.pathProblem.empty");
+  }
+  if (path.length > FILE_PATH_MAX_LENGTH) {
+    return t("project.files.pathProblem.tooLong", { max: FILE_PATH_MAX_LENGTH });
+  }
+  const segments = path.split("/");
+  if (segments.length > FILE_PATH_MAX_DEPTH) {
+    return t("project.files.pathProblem.tooDeep", { max: FILE_PATH_MAX_DEPTH });
+  }
+  for (const segment of segments) {
+    if (segment === "") {
+      return t("project.files.pathProblem.slashes");
+    }
+    if (segment === "." || segment === "..") {
+      return t("project.files.pathProblem.dots");
+    }
+    if (segment.trim() !== segment) {
+      return t("project.files.pathProblem.spaces");
+    }
+    if (segment.length > FILE_SEGMENT_MAX_LENGTH) {
+      return t("project.files.pathProblem.segmentTooLong", { max: FILE_SEGMENT_MAX_LENGTH });
+    }
+    if (FORBIDDEN_SEGMENT_CHARS.test(segment)) {
+      return t("project.files.pathProblem.forbidden");
+    }
+  }
+  return filePathProblem(path);
 }
 
 /**
- * Ablage eines Projekts: gemeinsame Dateien, die Agents (über ihre Werkzeuge) und Menschen ablegen. Liste mit Download,
- * Upload in einen optionalen Ordner und Löschen. Bewusst schlicht gehalten, die Oberfläche wird neu gestaltet.
+ * Files of a project: shared files that agents (through their tools) and people put there. List with download,
+ * upload into an optional folder and delete. Deliberately plain; the UI is going to be redesigned.
  */
 @Component({
   selector: "orca-project-files",
@@ -37,15 +88,12 @@ export function formatTime(iso: string): string {
     <section class="section" aria-labelledby="files-heading" data-testid="project-files">
       <div class="section-head">
         <div>
-          <h2 id="files-heading">Ablage</h2>
-          <p class="hint">
-            Gemeinsame Dateien des Projekts: Agents legen hier Entwürfe, Bilder und Zwischenergebnisse ab und lesen die Dateien
-            der anderen. Sie können ebenfalls Dateien hochladen.
-          </p>
+          <h2 id="files-heading">{{ t("project.files.heading") }}</h2>
+          <p class="hint">{{ t("project.files.description") }}</p>
         </div>
         @if (list(); as current) {
           <div class="usage" data-testid="files-usage">
-            <span class="hint">{{ formatBytes(current.usedBytes) }} von {{ formatBytes(current.quotaBytes) }} belegt</span>
+            <span class="hint">{{ t("project.files.usage", { used: formatBytes(current.usedBytes), total: formatBytes(current.quotaBytes) }) }}</span>
             <div class="meter" aria-hidden="true"><span [style.inline-size.%]="usagePercent(current)"></span></div>
           </div>
         }
@@ -53,14 +101,14 @@ export function formatTime(iso: string): string {
 
       <form class="upload card" (submit)="$event.preventDefault(); upload(fileInput, folderInput)" data-testid="files-upload-form">
         <label>
-          Ordner (optional)
-          <input #folderInput id="files-folder" autocomplete="off" placeholder="z. B. entwuerfe" data-testid="files-folder-input" />
+          {{ t("project.files.folder") }}
+          <input #folderInput id="files-folder" autocomplete="off" [attr.placeholder]="t('project.files.folderPlaceholder')" data-testid="files-folder-input" />
         </label>
         <label>
-          Dateien
+          {{ t("project.files.files") }}
           <input #fileInput id="files-input" type="file" multiple data-testid="files-input" />
         </label>
-        <button type="submit" class="btn btn-primary" [disabled]="busy()" data-testid="files-upload">Hochladen</button>
+        <button type="submit" class="btn btn-primary" [disabled]="busy()" data-testid="files-upload">{{ t("project.files.upload") }}</button>
       </form>
 
       @if (error(); as message) {
@@ -70,21 +118,21 @@ export function formatTime(iso: string): string {
       @if (list(); as current) {
         @if (current.files.length === 0) {
           <orca-empty-state
-            heading="Die Ablage ist noch leer"
-            description="Agents legen Dateien mit dem Werkzeug write_file ab. Sie können oben auch selbst Dateien hochladen."
+            [heading]="t('project.files.emptyHeading')"
+            [description]="t('project.files.emptyDescription')"
             data-testid="files-empty"
           />
         } @else {
           <div class="table-wrap">
             <table data-testid="files-list">
-              <caption class="sr-only">Dateien der Ablage</caption>
+              <caption class="sr-only">{{ t("project.files.caption") }}</caption>
               <thead>
                 <tr>
-                  <th scope="col">Datei</th>
-                  <th scope="col">Grösse</th>
-                  <th scope="col">Zuletzt von</th>
-                  <th scope="col">Geändert</th>
-                  <th scope="col"><span class="sr-only">Aktionen</span></th>
+                  <th scope="col">{{ t("project.files.file") }}</th>
+                  <th scope="col">{{ t("project.files.size") }}</th>
+                  <th scope="col">{{ t("project.files.lastBy") }}</th>
+                  <th scope="col">{{ t("project.files.changed") }}</th>
+                  <th scope="col"><span class="sr-only">{{ t("project.files.actions") }}</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -100,9 +148,9 @@ export function formatTime(iso: string): string {
                     <td>{{ authorOf(file) }}</td>
                     <td class="num">{{ formatTime(file.updatedAt) }}</td>
                     <td class="actions">
-                      <a class="btn btn-sm" [href]="contentUrl(file) + '?download=1'" download>Herunterladen</a>
-                      <button type="button" class="btn btn-sm btn-ghost danger" (click)="remove(file)" [disabled]="busy()" [attr.aria-label]="'Löschen: ' + file.path">
-                        Löschen
+                      <a class="btn btn-sm" [href]="contentUrl(file) + '?download=1'" download>{{ t("project.files.download") }}</a>
+                      <button type="button" class="btn btn-sm btn-ghost danger" (click)="remove(file)" [disabled]="busy()" [attr.aria-label]="t('project.files.removeLabel', { path: file.path })">
+                        {{ t("project.files.remove") }}
                       </button>
                     </td>
                   </tr>
@@ -112,7 +160,7 @@ export function formatTime(iso: string): string {
           </div>
         }
       } @else if (error() === undefined) {
-        <p class="hint" role="status">Ablage wird geladen …</p>
+        <p class="hint" role="status">{{ t("project.files.loading") }}</p>
       }
     </section>
   `,
@@ -166,6 +214,7 @@ export class ProjectFilesSection implements OnInit {
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
 
+  protected readonly t = t;
   protected readonly list = signal<ProjectFileListResponse | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly busy = signal(false);
@@ -200,12 +249,12 @@ export class ProjectFilesSection implements OnInit {
   protected upload(fileInput: HTMLInputElement, folderInput: HTMLInputElement): void {
     const files = Array.from(fileInput.files ?? []);
     if (files.length === 0) {
-      this.error.set("Bitte zuerst eine Datei wählen.");
+      this.error.set(t("project.files.chooseFirst"));
       return;
     }
     const folder = folderInput.value.trim().replace(/^\/+|\/+$/g, "");
     const paths = files.map((file) => (folder === "" ? file.name : `${folder}/${file.name}`));
-    const problem = paths.map(filePathProblem).find((entry) => entry !== undefined);
+    const problem = paths.map(localizedPathProblem).find((entry) => entry !== undefined);
     if (problem !== undefined) {
       this.error.set(problem);
       return;
@@ -213,7 +262,7 @@ export class ProjectFilesSection implements OnInit {
     const max = this.list()?.fileMaxBytes;
     const tooLarge = max === undefined ? undefined : files.find((file) => file.size > max);
     if (tooLarge !== undefined && max !== undefined) {
-      this.error.set(`«${tooLarge.name}» ist zu gross (höchstens ${formatBytes(max)}).`);
+      this.error.set(t("project.files.tooLarge", { name: tooLarge.name, max: formatBytes(max) }));
       return;
     }
     this.error.set(undefined);
@@ -235,7 +284,7 @@ export class ProjectFilesSection implements OnInit {
         },
         error: (error: unknown) => {
           this.busy.set(false);
-          this.error.set(apiErrorMessage(error, "Die Datei konnte nicht gelöscht werden."));
+          this.error.set(apiErrorMessage(error, t("project.files.removeFailed")));
         },
       });
   }
@@ -258,7 +307,7 @@ export class ProjectFilesSection implements OnInit {
         },
         error: (error: unknown) => {
           this.busy.set(false);
-          this.error.set(apiErrorMessage(error, `«${path}» konnte nicht hochgeladen werden.`));
+          this.error.set(apiErrorMessage(error, t("project.files.uploadFailed", { path })));
           this.reload();
         },
       });
@@ -273,7 +322,7 @@ export class ProjectFilesSection implements OnInit {
           this.list.set(list);
         },
         error: (error: unknown) => {
-          this.error.set(apiErrorMessage(error, "Die Ablage konnte nicht geladen werden."));
+          this.error.set(apiErrorMessage(error, t("project.files.loadFailed")));
         },
       });
   }

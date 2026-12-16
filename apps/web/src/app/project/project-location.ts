@@ -1,31 +1,39 @@
 import type { HarnessPluginId } from "@orca/protocol";
+import { t, type MessageKey } from "../i18n/i18n";
 import type { TabItem } from "../ui/tab-bar";
 
-/** Die Reiter der Projektseite; `id` steht in der URL als `?tab=…`. */
+/** The tabs of the project page; `id` appears in the URL as `?tab=…`. */
 export type ProjectTab = "chat" | "jobs" | "board" | "files" | "settings";
 
 interface ProjectTabItem extends TabItem {
   readonly id: ProjectTab;
 }
 
-export const PROJECT_TABS: readonly ProjectTabItem[] = [
-  { id: "chat", label: "Chat" },
-  { id: "jobs", label: "Jobs" },
-  { id: "board", label: "Board" },
-  { id: "files", label: "Ablage" },
-  { id: "settings", label: "Einstellungen" },
-];
+const TAB_IDS: readonly ProjectTab[] = ["chat", "jobs", "board", "files", "settings"];
 
-/** Die Abschnitte der Einstellungen; `id` steht in der URL als `?section=…`. */
+const TAB_LABELS = {
+  chat: "project.tabs.chat",
+  jobs: "project.tabs.jobs",
+  board: "project.tabs.board",
+  files: "project.tabs.files",
+  settings: "project.tabs.settings",
+} as const satisfies Record<ProjectTab, MessageKey>;
+
+/** All tabs with their label in the active language (call inside a `computed` to follow language changes). */
+export function projectTabs(): readonly ProjectTabItem[] {
+  return TAB_IDS.map((id) => ({ id, label: t(TAB_LABELS[id]) }));
+}
+
+/** The settings sections; `id` appears in the URL as `?section=…`. */
 export const SETTINGS_SECTIONS = [
-  { id: "teams", label: "Teams & Agenten", adminOnly: false },
-  { id: "repositories", label: "Repositories", adminOnly: false },
-  { id: "runner", label: "Runner", adminOnly: false },
-  { id: "merge", label: "Merge", adminOnly: true },
-  { id: "coordinator", label: "Koordinator", adminOnly: true },
-  { id: "harness", label: "Harness", adminOnly: true },
-  { id: "delete", label: "Projekt löschen", adminOnly: true },
-] as const;
+  { id: "teams", labelKey: "project.settings.sections.teams", adminOnly: false },
+  { id: "repositories", labelKey: "project.settings.sections.repositories", adminOnly: false },
+  { id: "runner", labelKey: "project.settings.sections.runner", adminOnly: false },
+  { id: "merge", labelKey: "project.settings.sections.merge", adminOnly: true },
+  { id: "coordinator", labelKey: "project.settings.sections.coordinator", adminOnly: true },
+  { id: "harness", labelKey: "project.settings.sections.harness", adminOnly: true },
+  { id: "delete", labelKey: "project.settings.sections.delete", adminOnly: true },
+] as const satisfies readonly { readonly id: string; readonly labelKey: MessageKey; readonly adminOnly: boolean }[];
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
@@ -40,23 +48,23 @@ function isSection(value: string | null): value is SettingsSection {
   return SETTINGS_SECTIONS.some((section) => section.id === value);
 }
 
-/** Die Reiter, die der Benutzer sieht: «Ablage» und «Board» nur, wenn ihr Plugin eingeschaltet ist. */
+/** The tabs the user sees: "Files" and "Board" only when their plugin is enabled. */
 export function visibleTabs(plugins: readonly HarnessPluginId[]): readonly ProjectTabItem[] {
-  return PROJECT_TABS.filter((tab) => (tab.id !== "files" || plugins.includes("scratchpad")) && (tab.id !== "board" || plugins.includes("board")));
+  return projectTabs().filter((tab) => (tab.id !== "files" || plugins.includes("scratchpad")) && (tab.id !== "board" || plugins.includes("board")));
 }
 
-/** Die Abschnitte, die der Benutzer sieht: Merge und Koordinator nur Owner und Admins. */
+/** The sections the user sees: merge and coordinator only for owners and admins. */
 export function visibleSections(canAdmin: boolean): readonly (typeof SETTINGS_SECTIONS)[number][] {
   return SETTINGS_SECTIONS.filter((section) => canAdmin || !section.adminOnly);
 }
 
 /**
- * Löst `?tab=` und `?section=` zu Reiter und Abschnitt auf. Alte Links bleiben gültig: `teams`, `runner` und
- * `repositories` waren eigene Reiter und führen in den passenden Abschnitt der Einstellungen; das alte `settings`
- * (Merge und Koordinator) ohne Abschnitt führt zu Merge. Unbekanntes fällt auf den Chat bzw. die Teams zurück.
+ * Resolves `?tab=` and `?section=` to a tab and section. Old links stay valid: `teams`, `runner` and
+ * `repositories` used to be tabs of their own and lead to the matching settings section; the old `settings`
+ * (merge and coordinator) without a section leads to merge. Unknown values fall back to chat or teams.
  */
 export function resolveLocation(tab: string | null, section: string | null, canAdmin: boolean, plugins?: readonly HarnessPluginId[]): ProjectLocation {
-  // Reiter, die ein ausgeschaltetes Plugin liefert, gibt es nicht: der Link führt in den Chat.
+  // Tabs provided by a disabled plugin do not exist: the link leads to the chat.
   if (plugins !== undefined && ((tab === "files" && !plugins.includes("scratchpad")) || (tab === "board" && !plugins.includes("board")))) {
     return { tab: "chat", section: DEFAULT_SECTION };
   }

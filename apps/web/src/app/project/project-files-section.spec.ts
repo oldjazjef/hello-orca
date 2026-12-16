@@ -28,7 +28,7 @@ function listBody(files: ProjectFile[]): ProjectFileListResponse {
   return { files, usedBytes: 2048, quotaBytes: 1024 * 1024, fileMaxBytes: 4096 };
 }
 
-describe("ProjectFilesSection (Ablage)", () => {
+describe("ProjectFilesSection (files)", () => {
   let http: HttpTestingController;
   let fixture: ComponentFixture<ProjectFilesSection>;
 
@@ -47,26 +47,26 @@ describe("ProjectFilesSection (Ablage)", () => {
   function chooseFiles(files: File[]): void {
     const input = hostElement(fixture).querySelector<HTMLInputElement>("[data-testid=files-input]");
     if (input === null) {
-      throw new Error("Dateiauswahl fehlt");
+      throw new Error("File input is missing");
     }
-    // jsdom kennt kein DataTransfer; die Komponente liest `files` nur mit Array.from.
+    // jsdom has no DataTransfer; the component reads `files` only with Array.from.
     Object.defineProperty(input, "files", { value: files, configurable: true });
   }
 
-  it("zeigt die Dateien mit Autor, Grösse und Download-Link", () => {
+  it("shows the files with author, size and download link", () => {
     fixture.detectChanges();
-    http.expectOne(FILES_URL).flush(listBody([file("entwuerfe/logo.png")]));
+    http.expectOne(FILES_URL).flush(listBody([file("drafts/logo.png")]));
     fixture.detectChanges();
     const element = hostElement(fixture);
     const rows = element.querySelectorAll("[data-testid=files-row]");
     expect(rows.length).toBe(1);
-    expect(rows[0]?.textContent).toContain("entwuerfe/logo.png");
+    expect(rows[0]?.textContent).toContain("drafts/logo.png");
     expect(rows[0]?.textContent).toContain("Agent art-director (#7)");
     expect(rows[0]?.textContent).toContain("2.0 KB");
     expect(rows[0]?.querySelector(".path a")?.getAttribute("href")).toBe(`${FILES_URL}/${FILE_ID}/content`);
   });
 
-  it("lädt in einen Ordner hoch und lädt die Liste neu", () => {
+  it("uploads into a folder and reloads the list", () => {
     fixture.detectChanges();
     http.expectOne(FILES_URL).flush(listBody([]));
     fixture.detectChanges();
@@ -75,54 +75,54 @@ describe("ProjectFilesSection (Ablage)", () => {
 
     const folder = element.querySelector<HTMLInputElement>("[data-testid=files-folder-input]");
     if (folder !== null) {
-      folder.value = "entwuerfe/";
+      folder.value = "drafts/";
     }
-    chooseFiles([new File(["abc"], "skizze.png")]);
+    chooseFiles([new File(["abc"], "sketch.png")]);
     element.querySelector<HTMLButtonElement>("[data-testid=files-upload]")?.click();
 
     const upload = http.expectOne((request) => request.url === `${FILES_URL}/content`);
     expect(upload.request.method).toBe("PUT");
-    expect(upload.request.params.get("path")).toBe("entwuerfe/skizze.png");
+    expect(upload.request.params.get("path")).toBe("drafts/sketch.png");
     expect(upload.request.headers.get("x-orca-upload")).toBe("1");
     expect(upload.request.headers.get("content-type")).toBe("application/octet-stream");
-    upload.flush(file("entwuerfe/skizze.png"));
-    http.expectOne(FILES_URL).flush(listBody([file("entwuerfe/skizze.png")]));
+    upload.flush(file("drafts/sketch.png"));
+    http.expectOne(FILES_URL).flush(listBody([file("drafts/sketch.png")]));
     fixture.detectChanges();
     expect(element.querySelectorAll("[data-testid=files-row]").length).toBe(1);
   });
 
-  it("prüft Pfad und Grösse vor dem Upload", () => {
+  it("checks path and size before the upload", () => {
     fixture.detectChanges();
     http.expectOne(FILES_URL).flush(listBody([]));
     fixture.detectChanges();
     const element = hostElement(fixture);
-    chooseFiles([new File([new Uint8Array(5000)], "gross.bin")]);
+    chooseFiles([new File([new Uint8Array(5000)], "large.bin")]);
     element.querySelector<HTMLButtonElement>("[data-testid=files-upload]")?.click();
     fixture.detectChanges();
-    expect(element.querySelector("[data-testid=files-error]")?.textContent).toContain("zu gross");
+    expect(element.querySelector("[data-testid=files-error]")?.textContent).toContain("too large");
 
     const folder = element.querySelector<HTMLInputElement>("[data-testid=files-folder-input]");
     if (folder !== null) {
-      folder.value = "../oben";
+      folder.value = "../up";
     }
     chooseFiles([new File(["x"], "a.txt")]);
     element.querySelector<HTMLButtonElement>("[data-testid=files-upload]")?.click();
     fixture.detectChanges();
-    expect(element.querySelector("[data-testid=files-error]")?.textContent).toContain("«..»");
+    expect(element.querySelector("[data-testid=files-error]")?.textContent).toContain("..");
   });
 
-  it("löscht eine Datei", () => {
+  it("deletes a file", () => {
     fixture.detectChanges();
     http.expectOne(FILES_URL).flush(listBody([file("a.png")]));
     fixture.detectChanges();
-    hostElement(fixture).querySelector<HTMLButtonElement>("[aria-label='Löschen: a.png']")?.click();
+    hostElement(fixture).querySelector<HTMLButtonElement>("[aria-label='Delete: a.png']")?.click();
     const removal = http.expectOne(`${FILES_URL}/${FILE_ID}`);
     expect(removal.request.method).toBe("DELETE");
     removal.flush({ ok: true });
     http.expectOne(FILES_URL).flush(listBody([]));
   });
 
-  it("formatiert Grössen", () => {
+  it("formats sizes", () => {
     expect(formatBytes(512)).toBe("512 B");
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(25 * 1024 * 1024)).toBe("25 MB");

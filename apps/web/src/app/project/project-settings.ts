@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import type { Repository } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 import { RunnerSection } from "../host/runner-section";
 import { ProjectTeamsSection } from "../teams/project-teams-section";
 import { CoordinatorSettingsSection } from "./coordinator-settings-section";
@@ -11,15 +12,15 @@ import { type SettingsSection, visibleSections } from "./project-location";
 import { RepositoriesSection } from "./repositories-section";
 
 /**
- * Einstellungen eines Projekts: links die Unternavigation, rechts genau ein Abschnitt. Der Abschnitt steht in der
- * URL (`?tab=settings&section=…`). Merge, Koordinator und Löschen sehen nur Owner und Admins.
+ * Settings of a project: sub-navigation on the left, exactly one section on the right. The section is in the
+ * URL (`?tab=settings&section=…`). Only owners and admins see merge, coordinator and delete.
  */
 @Component({
   selector: "orca-project-settings",
   imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, DeleteProjectSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav class="snav" aria-label="Einstellungen">
+    <nav class="snav" [attr.aria-label]="t('project.settings.navLabel')">
       <ul>
         @for (entry of sections(); track entry.id) {
           <li>
@@ -30,7 +31,7 @@ import { RepositoriesSection } from "./repositories-section";
               queryParamsHandling="merge"
               [attr.aria-current]="entry.id === section() ? 'page' : null"
               [attr.data-testid]="'settings-nav-' + entry.id"
-            >{{ entry.label }}</a>
+            >{{ t(entry.labelKey) }}</a>
           </li>
         }
       </ul>
@@ -139,5 +140,6 @@ export class ProjectSettings {
   readonly section = input.required<SettingsSection>();
   readonly canAdmin = input(true);
 
+  protected readonly t = t;
   protected readonly sections = computed(() => visibleSections(this.canAdmin()));
 }

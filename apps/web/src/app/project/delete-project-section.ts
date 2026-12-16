@@ -3,13 +3,14 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { Router } from "@angular/router";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { t } from "../i18n/i18n";
 import { Dialog } from "../ui/dialog";
 import { FormField } from "../ui/form-field";
 import { WorkspaceState } from "../workspace/workspace-state";
 
 /**
- * Projekt endgültig löschen (nur Owner und Admins). Klar abgesetzt als Gefahrenzone; der Dialog nennt, was verloren
- * geht, und verlangt den Projektnamen. GitHub-Repositories, Branches und Pull Requests bleiben unberührt.
+ * Delete a project permanently (owners and admins only). Clearly set apart as a danger zone; the dialog says what is
+ * lost and asks for the project name. GitHub repositories, branches and pull requests stay untouched.
  */
 @Component({
   selector: "orca-delete-project",
@@ -18,30 +19,27 @@ import { WorkspaceState } from "../workspace/workspace-state";
   template: `
     <section class="stack" aria-labelledby="delete-project-heading" data-testid="delete-project">
       <div>
-        <h2 id="delete-project-heading">Projekt löschen</h2>
-        <p class="hint">Entfernt das Projekt «{{ projectName() }}» endgültig aus hello-orca.</p>
+        <h2 id="delete-project-heading">{{ t("project.delete.heading") }}</h2>
+        <p class="hint">{{ t("project.delete.summary", { name: projectName() }) }}</p>
       </div>
       <div class="card danger">
         <div class="danger-text">
-          <strong>Gefahrenzone</strong>
-          <p>
-            Chat, Threads, Jobs mit Verlauf, Pläne, Change Sets, Teams und Agents, Ablage mit Uploads und das Board werden
-            gelöscht. Laufende Jobs werden abgebrochen, die Runner auf den Hosts gestoppt und entfernt.
-          </p>
-          <p class="hint">Auf GitHub ändert sich nichts: Repositories, Branches und Pull Requests bleiben, wie sie sind.</p>
+          <strong>{{ t("project.delete.dangerZone") }}</strong>
+          <p>{{ t("project.delete.dangerText") }}</p>
+          <p class="hint">{{ t("project.delete.githubHint") }}</p>
         </div>
-        <button type="button" class="btn btn-destructive" data-testid="delete-project-open" (click)="openDialog()">Projekt löschen …</button>
+        <button type="button" class="btn btn-destructive" data-testid="delete-project-open" (click)="openDialog()">{{ t("project.delete.open") }}</button>
       </div>
     </section>
 
     @if (open()) {
-      <orca-dialog heading="Projekt endgültig löschen?" (closed)="closeDialog()">
+      <orca-dialog [heading]="t('project.delete.dialogHeading')" (closed)="closeDialog()">
         <form class="stack" (submit)="confirm($event)" novalidate data-testid="delete-project-form">
           <p>
-            «{{ projectName() }}» und alles darin wird gelöscht. <strong>Das lässt sich nicht rückgängig machen.</strong>
-            GitHub-Repositories und Pull Requests bleiben bestehen.
+            {{ t("project.delete.dialogText", { name: projectName() }) }} <strong>{{ t("project.delete.irreversible") }}</strong>
+            {{ t("project.delete.dialogGithub") }}
           </p>
-          <orca-form-field label="Zum Bestätigen den Projektnamen eintippen" inputId="delete-project-name" [hint]="projectName()">
+          <orca-form-field [label]="t('project.delete.confirmLabel')" inputId="delete-project-name" [hint]="projectName()">
             <input
               id="delete-project-name"
               autocomplete="off"
@@ -55,9 +53,9 @@ import { WorkspaceState } from "../workspace/workspace-state";
             <p class="field-error" role="alert" data-testid="delete-project-error">{{ message }}</p>
           }
           <div class="actions">
-            <button type="button" class="btn btn-ghost" (click)="closeDialog()">Abbrechen</button>
+            <button type="button" class="btn btn-ghost" (click)="closeDialog()">{{ t("project.delete.cancel") }}</button>
             <button type="submit" class="btn btn-danger-solid" [disabled]="!matches() || deleting()" data-testid="delete-project-confirm">
-              {{ deleting() ? "Wird gelöscht …" : "Endgültig löschen" }}
+              {{ deleting() ? t("project.delete.deleting") : t("project.delete.confirm") }}
             </button>
           </div>
         </form>
@@ -104,6 +102,7 @@ import { WorkspaceState } from "../workspace/workspace-state";
   `,
 })
 export class DeleteProjectSection {
+  protected readonly t = t;
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
   readonly projectName = input.required<string>();
@@ -156,7 +155,7 @@ export class DeleteProjectSection {
         },
         error: (error: unknown) => {
           this.deleting.set(false);
-          this.error.set(apiErrorMessage(error, "Das Projekt konnte nicht gelöscht werden."));
+          this.error.set(apiErrorMessage(error, t("project.delete.failed")));
         },
       });
   }

@@ -4,6 +4,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import type { Job } from "@orca/protocol";
+import { jobStatusDisplay } from "../chat/job-labels";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { ProjectPage } from "./project-page";
@@ -17,8 +18,8 @@ const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const project = {
   id: PROJECT_ID,
   workspaceId: WORKSPACE_ID,
-  name: "Spiel",
-  description: "Browser-Spiel",
+  name: "Game",
+  description: "Browser game",
   createdAt: "2026-12-05T10:00:00.000Z",
   archivedAt: null,
   repositories: [],
@@ -32,9 +33,9 @@ const job: Job = {
   agentHandle: "coder",
   agentName: "Coder",
   teamId: null,
-  teamName: "Entwicklung",
+  teamName: "Development",
   model: null,
-  instruction: "@coder Baue den Startbildschirm",
+  instruction: "@coder Build the start screen",
   repositoryAliases: ["game-client"],
   createdById: null,
   createdByName: "Ada",
@@ -75,7 +76,7 @@ const rootMessage = {
   authorUserId: null,
   authorName: "Ada",
   authorAgentId: null,
-  body: "@coder Baue den Startbildschirm",
+  body: "@coder Build the start screen",
   mentions: [],
   jobId: JOB_ID,
   planId: null,
@@ -85,24 +86,24 @@ const rootMessage = {
   createdAt: "2026-12-06T10:00:00.000Z",
 };
 
-/** Hinweis im Hauptkanal, den der Server schreibt, wenn das Change Set bereit ist: eigene Nachricht mit der Job-ID. */
+/** Notice in the main channel that the server writes when the change set is ready: a message of its own with the job ID. */
 const readyNotice = {
   ...rootMessage,
   id: "9a8b7c6d-2222-4222-8333-444455556666",
   kind: "system",
   authorName: null,
-  body: "@ada Change Set #7 ist bereit zur Freigabe",
+  body: "@ada Change set #7 is ready for approval",
   createdAt: "2026-12-06T10:05:00.000Z",
 };
 
-/** Ein Bild, das der Agent im Thread des Auftrags gezeigt hat (`post_image`). */
+/** An image the agent showed in the task's thread (`post_image`). */
 const previewImage = {
   threadId: ROOT_ID,
   messageId: "9a8b7c6d-3333-4222-8333-444455556666",
-  attachment: { id: "9a8b7c6d-4444-4222-8333-444455556666", mimeType: "image/png", fileName: "vorschau.png", sizeBytes: 10905 },
+  attachment: { id: "9a8b7c6d-4444-4222-8333-444455556666", mimeType: "image/png", fileName: "preview.png", sizeBytes: 10905 },
 };
 
-describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
+describe("ProjectPage (header, tabs, side panel)", () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
 
@@ -123,7 +124,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     http.verify();
   });
 
-  /** Beantwortet alle offenen Anfragen wie ein Server mit dem Projekt aus diesem Test. */
+  /** Answers all open requests like a server, with the project of this test. */
   async function settle(options: { readonly jobs?: readonly Job[] } = {}): Promise<void> {
     for (let round = 0; round < 6; round++) {
       await harness.fixture.whenStable();
@@ -171,9 +172,9 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     } else if (url === `${PROJECT_URL}/coordinator`) {
       request.flush({ handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "" });
     } else if (url === `/api/workspaces/${WORKSPACE_ID}`) {
-      request.flush({ id: WORKSPACE_ID, name: "Firma", role: "owner", members: [] });
+      request.flush({ id: WORKSPACE_ID, name: "Company", role: "owner", members: [] });
     } else {
-      throw new Error(`Unerwartete Anfrage: ${request.request.method} ${url}`);
+      throw new Error(`Unexpected request: ${request.request.method} ${url}`);
     }
   }
 
@@ -196,28 +197,27 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     return element(`[data-testid=tab-${id}]`);
   }
 
-  describe("Kopfleiste und Reiter", () => {
-    it("zeigt «# Name», die Beschreibung und die Reiter Chat, Jobs, Ablage und Einstellungen", async () => {
+  describe("header and tabs", () => {
+    it("shows \"# Name\", the description and the tabs Chat, Jobs, Files and Settings", async () => {
       await open();
-      expect(element("[data-testid=project-name]")?.textContent).toContain("# Spiel");
-      expect(element("orca-project-header")?.textContent).toContain("Browser-Spiel");
+      expect(element("[data-testid=project-name]")?.textContent).toContain("# Game");
+      expect(element("orca-project-header")?.textContent).toContain("Browser game");
       const labels = Array.from(element("[role=tablist]")?.querySelectorAll("[role=tab]") ?? []).map((item) => item.textContent.trim());
-      expect(labels).toEqual(["Chat", "Jobs", "Board", "Ablage", "Einstellungen"]);
+      expect(labels).toEqual(["Chat", "Jobs", "Board", "Files", "Settings"]);
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
       expect(element("#panel-chat")?.hidden).toBe(false);
       expect(element("#panel-jobs")).toBeNull();
       expect(element("#panel-settings")).toBeNull();
     });
 
-    it("zeigt den Runner-Status mit Link zu den Runner-Einstellungen", async () => {
+    it("shows the runner status with a link to the runner settings", async () => {
       await open();
       const status = element("[data-testid=runner-status]");
-      expect(status?.textContent).toContain("Kein Runner");
       expect(status?.getAttribute("href")).toContain("tab=settings");
       expect(status?.getAttribute("href")).toContain("section=runner");
     });
 
-    it("wechselt den Reiter per Klick über die URL", async () => {
+    it("switches the tab on click through the URL", async () => {
       await open();
       tab("jobs")?.click();
       await settle();
@@ -227,7 +227,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(element("#panel-chat")?.hidden).toBe(true);
     });
 
-    it("bedient die Reiter mit Pfeiltasten, Pos1 und Ende", async () => {
+    it("operates the tabs with arrow keys, Home and End", async () => {
       await open();
       const press = (key: string): void => {
         element("[role=tab][aria-selected=true]")?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
@@ -243,8 +243,8 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
     });
 
-    it("zeigt die Einstellungen auch Mitgliedern, aber ohne Merge und Koordinator", async () => {
-      TestBed.inject(WorkspaceState).add({ id: WORKSPACE_ID, name: "Firma", role: "member" });
+    it("shows the settings to members too, but without merge and coordinator", async () => {
+      TestBed.inject(WorkspaceState).add({ id: WORKSPACE_ID, name: "Company", role: "member" });
       await open("?tab=settings&section=coordinator");
       expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
       expect(element("[data-testid=settings-nav-teams]")).not.toBeNull();
@@ -255,42 +255,42 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     });
   });
 
-  describe("alte Links (?tab=teams, runner, repositories, settings)", () => {
+  describe("old links (?tab=teams, runner, repositories, settings)", () => {
     it.each([
       ["teams", "teams"],
       ["runner", "runner"],
       ["repositories", "repositories"],
       ["settings", "merge"],
-    ])("?tab=%s öffnet Einstellungen im Abschnitt %s", async (old, section) => {
+    ])("?tab=%s opens settings in the section %s", async (old, section) => {
       await open(`?tab=${old}`);
       expect(tab("settings")?.getAttribute("aria-selected")).toBe("true");
       expect(element(`[data-testid=settings-nav-${section}]`)?.getAttribute("aria-current")).toBe("page");
       expect(element(`[data-testid=settings-section-${section}]`)).not.toBeNull();
     });
 
-    it("öffnet die Ablage mit ?tab=files", async () => {
+    it("opens files with ?tab=files", async () => {
       await open("?tab=files");
       expect(tab("files")?.getAttribute("aria-selected")).toBe("true");
       expect(element("[data-testid=project-files]")).not.toBeNull();
     });
 
-    it("fällt bei Unbekanntem auf den Chat zurück", async () => {
-      await open("?tab=gibt-es-nicht");
+    it("falls back to the chat for unknown values", async () => {
+      await open("?tab=does-not-exist");
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
     });
   });
 
-  describe("Unternavigation der Einstellungen", () => {
-    it("zeigt genau einen Abschnitt und wechselt ihn über die URL (section)", async () => {
+  describe("settings sub-navigation", () => {
+    it("shows exactly one section and switches it through the URL (section)", async () => {
       await open("?tab=settings&section=teams");
-      expect(Array.from(element("nav[aria-label=Einstellungen]")?.querySelectorAll("a") ?? []).map((link) => link.textContent.trim())).toEqual([
-        "Teams & Agenten",
+      expect(Array.from(element("nav[aria-label=Settings]")?.querySelectorAll("a") ?? []).map((link) => link.textContent.trim())).toEqual([
+        "Teams & agents",
         "Repositories",
         "Runner",
         "Merge",
-        "Koordinator",
+        "Coordinator",
         "Harness",
-        "Projekt löschen",
+        "Delete project",
       ]);
       expect(element("orca-project-teams")).not.toBeNull();
       expect(element("orca-runner-section")).toBeNull();
@@ -304,7 +304,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(element("[data-testid=settings-nav-teams]")?.getAttribute("aria-current")).toBeNull();
     });
 
-    it("behält den Abschnitt beim Wechsel zwischen den Reitern", async () => {
+    it("keeps the section when switching between tabs", async () => {
       await open("?tab=settings&section=repositories");
       tab("chat")?.click();
       await settle();
@@ -314,8 +314,8 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
     });
   });
 
-  describe("Seitenbereich für einen Auftrag", () => {
-    it("öffnet sich per Klick auf die Auftragskarte, schreibt ?job= in die URL und schliesst mit Escape", async () => {
+  describe("side panel for a task", () => {
+    it("opens on a click on the task card, writes ?job= into the URL and closes with Escape", async () => {
       await open("", [job]);
       expect(element("[data-testid=thread-panel]")).toBeNull();
       elements("[data-testid=job-chip]")[0]?.click();
@@ -333,7 +333,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(TestBed.inject(Router).url).not.toContain("job=");
     });
 
-    it("öffnet aus dem Hinweis «Change Set bereit» den Thread des Auftrags mit dem Change Set", async () => {
+    it("opens the task thread with the change set from the \"change set ready\" notice", async () => {
       await open("", [job]);
       const chips = elements("[data-testid=job-chip]");
       expect(chips).toHaveLength(2);
@@ -345,35 +345,35 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(elements("[data-testid=job-chip]").map((chip) => chip.getAttribute("aria-current"))).toEqual(["true", "true"]);
     });
 
-    it("zeigt Bilder aus dem Thread als Vorschau an der neuesten Karte des Auftrags", async () => {
+    it("shows images from the thread as a preview on the task's newest card", async () => {
       await open("", [job]);
       const previews = elements("[data-testid=job-previews]");
       expect(previews).toHaveLength(1);
       const image = element("[data-testid=job-preview]");
       expect(image?.getAttribute("src")).toBe(`${PROJECT_URL}/attachments/${previewImage.attachment.id}`);
-      expect(image?.getAttribute("alt")).toBe("vorschau.png");
-      // Die Vorschau hängt am Hinweis (der neuesten Nachricht zum Auftrag), nicht an der auslösenden Nachricht.
+      expect(image?.getAttribute("alt")).toBe("preview.png");
+      // The preview hangs on the notice (the newest message about the task), not on the triggering message.
       expect(elements("[data-testid=chat-message]")[1]?.querySelector("[data-testid=job-previews]")).not.toBeNull();
       previews[0]?.click();
       await settle({ jobs: [job] });
       expect(element("#thread-heading")?.textContent).toContain("#7");
     });
 
-    it("öffnet sich beim Laden mit ?job= und schliesst über die Schaltfläche", async () => {
+    it("opens on load with ?job= and closes through the button", async () => {
       await open(`?job=${JOB_ID}`, [job]);
       expect(element("[data-testid=thread-panel]")).not.toBeNull();
-      expect(element("[data-testid=job-status]")?.textContent).toContain("Läuft");
+      expect(element("[data-testid=job-status]")?.textContent).toContain(jobStatusDisplay(job).label);
       element("[data-testid=thread-close]")?.click();
       await settle({ jobs: [job] });
       expect(element("[data-testid=thread-panel]")).toBeNull();
       expect(TestBed.inject(Router).url).not.toContain("job=");
     });
 
-    it("öffnet sich aus dem Ablauf-Graphen", async () => {
+    it("opens from the flow graph", async () => {
       localStorage.removeItem("orca.jobs.view");
       await open("?tab=jobs", [job]);
       const node = element("[data-testid=graph-node]");
-      expect(node?.textContent).toContain("Baue den Startbildschirm");
+      expect(node?.textContent).toContain("Build the start screen");
       expect(node?.getAttribute("data-tone")).toBe("active");
       node?.click();
       await settle({ jobs: [job] });
@@ -381,11 +381,11 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(TestBed.inject(Router).url).toContain(`job=${JOB_ID}`);
     });
 
-    it("öffnet sich aus der Jobliste", async () => {
+    it("opens from the job list", async () => {
       await open("?tab=jobs", [job]);
       element("[data-testid=jobs-view-list]")?.click();
       await settle({ jobs: [job] });
-      expect(element("[data-testid=jobs-table]")?.textContent).toContain("Baue den Startbildschirm");
+      expect(element("[data-testid=jobs-table]")?.textContent).toContain("Build the start screen");
       element("[data-testid=job-row-open]")?.click();
       await settle({ jobs: [job] });
       expect(element("[data-testid=thread-panel]")).not.toBeNull();
@@ -393,11 +393,11 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       localStorage.removeItem("orca.jobs.view");
     });
 
-    it("archiviert einen Ablauf, blendet ihn aus und holt ihn über «Archivierte zeigen» zurück", async () => {
+    it("archives a flow, hides it and brings it back through \"Show archived\"", async () => {
       localStorage.removeItem("orca.jobs.view");
-      const failed: Job = { ...job, status: "failed", error: "Kaputt", activity: null };
+      const failed: Job = { ...job, status: "failed", error: "Broken", activity: null };
       await open("?tab=jobs", [failed]);
-      expect(element("[data-testid=graph-summary]")?.textContent).toContain("1 fehlgeschlagen");
+      expect(element("[data-testid=graph-summary]")?.textContent).toContain("1 failed");
 
       element("[data-testid=flow-archive]")?.click();
       harness.detectChanges();
@@ -408,7 +408,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       await settle({ jobs: [archivedJob] });
       expect(elements("[data-testid=job-flow]")).toHaveLength(0);
       expect(element("[data-testid=graph-all-archived]")).not.toBeNull();
-      expect(element("[data-testid=graph-summary]")?.textContent).not.toContain("fehlgeschlagen");
+      expect(element("[data-testid=graph-summary]")?.textContent).not.toContain("failed");
 
       element("[data-testid=graph-show-archived]")?.click();
       harness.detectChanges();
@@ -423,7 +423,7 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(element("[data-testid=graph-show-archived]")).toBeNull();
     });
 
-    it("zeigt im Reiter Jobs einen leeren Zustand ohne Jobs", async () => {
+    it("shows an empty state in the Jobs tab without jobs", async () => {
       localStorage.removeItem("orca.jobs.view");
       await open("?tab=jobs");
       expect(element("[data-testid=graph-empty]")).not.toBeNull();

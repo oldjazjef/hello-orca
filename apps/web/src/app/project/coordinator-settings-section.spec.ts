@@ -26,17 +26,17 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
   });
 
   function settingsBody(): Record<string, unknown> {
-    return { handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "Plane klein.", capability: "claude", model: null };
+    return { handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "Plan small.", capability: "claude", model: null };
   }
 
   function flushLoad(role: "owner" | "admin" | "member"): void {
     fixture.detectChanges();
     http.expectOne(COORDINATOR_URL).flush(settingsBody());
-    http.expectOne(WORKSPACE_URL).flush({ id: WORKSPACE_ID, name: "Firma", role, members: [] });
+    http.expectOne(WORKSPACE_URL).flush({ id: WORKSPACE_ID, name: "Company", role, members: [] });
     fixture.detectChanges();
   }
 
-  it("zeigt das Formular für Owner und speichert Freigabe und Prompt", () => {
+  it("shows the form to owners and saves approval and prompt", () => {
     flushLoad("owner");
     const element = hostElement(fixture);
     expect(element.querySelector("[data-testid=coordinator-form]")).not.toBeNull();
@@ -44,12 +44,12 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
 
     const prompt = element.querySelector<HTMLTextAreaElement>("[data-testid=coordinator-prompt-input]");
     if (prompt !== null) {
-      prompt.value = "Teile in kleine Aufgaben.";
+      prompt.value = "Split into small tasks.";
       prompt.dispatchEvent(new Event("input"));
     }
     const parallel = element.querySelector<HTMLInputElement>("[data-testid=max-parallel-input]");
     expect(parallel?.value).toBe("3");
-    expect(element.textContent).toContain("So viele Jobs laufen in diesem Projekt gleichzeitig pro Runner.");
+    expect(element.textContent).toContain("This many jobs run at the same time per runner in this project.");
     if (parallel !== null) {
       parallel.value = "5";
       parallel.dispatchEvent(new Event("input"));
@@ -71,20 +71,20 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
     fixture.detectChanges();
 
     const request = http.expectOne({ method: "PUT", url: COORDINATOR_URL });
-    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben.", model: "opus" });
-    request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Teile in kleine Aufgaben.", capability: "claude", model: "opus" });
+    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", model: "opus" });
+    request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", capability: "claude", model: "opus" });
     fixture.detectChanges();
   });
 
-  it("zeigt Mitgliedern nur den Lesestand ohne Formular", () => {
+  it("shows members only the current state without a form", () => {
     flushLoad("member");
     const element = hostElement(fixture);
     expect(element.querySelector("[data-testid=coordinator-form]")).toBeNull();
-    expect(element.querySelector("[data-testid=coordinator-readonly]")?.textContent).toContain("erforderlich");
+    expect(element.querySelector("[data-testid=coordinator-readonly]")?.textContent).toContain("required");
     expect(element.querySelector("[data-testid=max-parallel-readonly]")?.textContent).toContain("3");
   });
 
-  it("lehnt Werte ausserhalb von 1 bis 8 ohne Anfrage ab", () => {
+  it("rejects values outside 1 to 8 without a request", () => {
     flushLoad("owner");
     const element = hostElement(fixture);
     const parallel = element.querySelector<HTMLInputElement>("[data-testid=max-parallel-input]");
@@ -95,10 +95,10 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
     fixture.detectChanges();
     element.querySelector("[data-testid=coordinator-form]")?.dispatchEvent(new Event("submit"));
     fixture.detectChanges();
-    expect(element.querySelector("[data-testid=coordinator-form-error]")?.textContent).toContain("Höchstens 8");
+    expect(element.querySelector("[data-testid=coordinator-form-error]")?.textContent).toContain("At most 8");
   });
 
-  it("meldet einen zu langen Prompt ohne Anfrage", () => {
+  it("reports a prompt that is too long without a request", () => {
     flushLoad("admin");
     const element = hostElement(fixture);
     const prompt = element.querySelector<HTMLTextAreaElement>("[data-testid=coordinator-prompt-input]");
