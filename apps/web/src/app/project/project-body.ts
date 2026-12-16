@@ -63,6 +63,7 @@ type PanelKey = "job" | "boardChat" | "boardSide";
             [projectId]="project().id"
             [projectName]="project().name"
             [repositories]="project().repositories"
+            [remoteWorkAllowed]="project().remoteWorkAllowed"
             [section]="location().section"
             [canAdmin]="canAdmin()"
           />

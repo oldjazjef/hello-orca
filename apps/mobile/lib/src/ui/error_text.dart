@@ -14,6 +14,7 @@ String localizedErrorText(AppLocalizations l10n, OrcaException error) {
     OrcaErrorCode.requestFailed => l10n.errorRequestFailed(
       int.tryParse(error.detail ?? '') ?? 0,
     ),
+    OrcaErrorCode.remoteWorkDisabled => l10n.remoteWorkDisabled,
     null => error.message,
   };
 }

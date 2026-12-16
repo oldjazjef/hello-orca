@@ -9,6 +9,7 @@ import { HarnessEditor } from "../harness/harness-editor";
 import { DeleteProjectSection } from "./delete-project-section";
 import { MergeSettingsSection } from "./merge-settings-section";
 import { type SettingsSection, visibleSections } from "./project-location";
+import { RemoteWorkSection } from "./remote-work-section";
 import { RepositoriesSection } from "./repositories-section";
 
 /**
@@ -17,7 +18,7 @@ import { RepositoriesSection } from "./repositories-section";
  */
 @Component({
   selector: "orca-project-settings",
-  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, DeleteProjectSection],
+  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, DeleteProjectSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="snav" [attr.aria-label]="t('project.settings.navLabel')">
@@ -55,6 +56,9 @@ import { RepositoriesSection } from "./repositories-section";
         }
         @case ("harness") {
           <orca-harness-editor [workspaceId]="workspaceId()" [projectId]="projectId()" />
+        }
+        @case ("remote") {
+          <orca-remote-work [workspaceId]="workspaceId()" [projectId]="projectId()" [initial]="remoteWorkAllowed()" />
         }
         @case ("delete") {
           <orca-delete-project [workspaceId]="workspaceId()" [projectId]="projectId()" [projectName]="projectName()" />
@@ -137,6 +141,7 @@ export class ProjectSettings {
   readonly projectId = input.required<string>();
   readonly projectName = input("");
   readonly repositories = input<readonly Repository[]>([]);
+  readonly remoteWorkAllowed = input(true);
   readonly section = input.required<SettingsSection>();
   readonly canAdmin = input(true);
 

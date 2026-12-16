@@ -1,7 +1,7 @@
-import { Controller, Get, HttpCode, Post, Res, UseGuards } from "@nestjs/common";
+import { Controller, Get, HttpCode, Post, Req, Res, UseGuards } from "@nestjs/common";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
-import { ChangePasswordRequest, LoginRequest, type LogoutResponse, type OkResponse, type UserProfile } from "@orca/protocol";
-import type { Response } from "express";
+import { ChangePasswordRequest, LoginRequest, type LogoutResponse, type OkResponse, type SessionClient, type UserProfile } from "@orca/protocol";
+import type { Request, Response } from "express";
 import { ZodBody } from "../common/zod-validation.pipe.js";
 import { loadConfig } from "../config/env.js";
 import { AuthService } from "./auth.service.js";
@@ -28,8 +28,12 @@ export class AuthController {
   @Throttle({ default: { limit: () => loadConfig().loginRateLimit, ttl: 60_000 } })
   @Post("login")
   @HttpCode(200)
-  async login(@ZodBody(LoginRequest) body: LoginRequest, @Res({ passthrough: true }) response: Response): Promise<UserProfile> {
-    const { user, session } = await this.auth.login(body);
+  async login(
+    @ZodBody(LoginRequest) body: LoginRequest,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<UserProfile> {
+    const { user, session } = await this.auth.login(body, sessionClient(body.client, request.get("user-agent")));
     this.cookies.set(response, session.token, session.expiresAt);
     return user;
   }
@@ -65,4 +69,16 @@ export class AuthController {
   me(@CurrentUser() user: AuthenticatedUser): UserProfile {
     return { id: user.id, email: user.email, displayName: user.displayName, isInstanceAdmin: user.isInstanceAdmin };
   }
+}
+
+/**
+ * Kind of client of a new session. The mobile app is a Dart HTTP client (`User-Agent: Dart/…`); such requests count
+ * as `app` even if they claim otherwise or are from an older app that sends no `client`, so remote work cannot be
+ * bypassed by leaving the field out.
+ */
+export function sessionClient(declared: SessionClient | undefined, userAgent: string | undefined): SessionClient {
+  if (userAgent?.startsWith("Dart/") === true) {
+    return "app";
+  }
+  return declared ?? "web";
 }

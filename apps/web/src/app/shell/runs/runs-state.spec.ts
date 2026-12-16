@@ -7,7 +7,7 @@ import { RunsState } from "./runs-state";
 import { sidebarJob, TEST_PROJECT_ID as PROJECT_ID, testId } from "./runs-test-helpers";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
-const PROJECTS: readonly Project[] = [{ id: PROJECT_ID, workspaceId: WORKSPACE_ID, name: "Game", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null }];
+const PROJECTS: readonly Project[] = [{ id: PROJECT_ID, workspaceId: WORKSPACE_ID, name: "Game", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null, remoteWorkAllowed: true }];
 
 describe("RunsState", () => {
   it("loads the runs, follows the projects live and counts what waits on you", () => {

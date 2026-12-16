@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
+import type { SessionClient } from "@orca/protocol";
 import { and, eq, gt, lt, ne } from "drizzle-orm";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { sessions, users } from "../db/schema.js";
@@ -37,10 +38,10 @@ export class SessionService {
   ) {}
 
   /** Creates a session; `writer` allows doing that within a transaction. */
-  async create(userId: string, writer: SessionWriter = this.db): Promise<IssuedSession> {
+  async create(userId: string, writer: SessionWriter = this.db, client: SessionClient = "web"): Promise<IssuedSession> {
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + SESSION_LIFETIME_MS);
-    await writer.insert(sessions).values({ id: hashToken(token), userId, expiresAt });
+    await writer.insert(sessions).values({ id: hashToken(token), userId, expiresAt, client });
     return { token, expiresAt };
   }
 
@@ -52,6 +53,7 @@ export class SessionService {
       .select({
         sessionId: sessions.id,
         lastSeenAt: sessions.lastSeenAt,
+        client: sessions.client,
         userId: users.id,
         email: users.email,
         displayName: users.displayName,
@@ -76,6 +78,7 @@ export class SessionService {
         displayName: row.displayName,
         isInstanceAdmin: row.isInstanceAdmin,
         sessionId: row.sessionId,
+        client: row.client,
       },
       renewedUntil,
     };

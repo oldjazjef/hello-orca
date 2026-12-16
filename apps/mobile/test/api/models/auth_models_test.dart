@@ -76,7 +76,7 @@ void main() {
     });
   });
 
-  test('LoginRequest serializes email and password', () {
+  test('LoginRequest serializes email, password and the app client', () {
     const request = LoginRequest(
       email: 'anna@example.org',
       password: 'geheim-geheim',
@@ -84,6 +84,7 @@ void main() {
     expect(request.toJson(), {
       'email': 'anna@example.org',
       'password': 'geheim-geheim',
+      'client': 'app',
     });
   });
 }

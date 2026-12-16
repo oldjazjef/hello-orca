@@ -60,7 +60,7 @@ describe("DeleteProjectSection", () => {
 
   it("allows deleting only with the exact name, then deletes and goes to the overview", async () => {
     const state = TestBed.inject(WorkspaceState);
-    const project: Project = { id: PROJECT_ID, workspaceId: WORKSPACE_ID, name: "Mind World", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null };
+    const project: Project = { id: PROJECT_ID, workspaceId: WORKSPACE_ID, name: "Mind World", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null, remoteWorkAllowed: true };
     state.loadContext(WORKSPACE_ID);
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects`).flush({ projects: [project] });
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [] });

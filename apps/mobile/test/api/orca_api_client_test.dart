@@ -352,4 +352,79 @@ void main() {
       expect(local.origin, 'http://10.0.0.5:8080');
     });
   });
+
+  group('Remote work', () {
+    test('sign-in marks the session as an app session', () async {
+      late Object? body;
+      final client = OrcaApiClient(
+        baseUrl: base,
+        httpClient: MockClient((request) async {
+          body = jsonDecode(request.body);
+          return jsonResponse(userJson(), headers: {'set-cookie': loginCookie});
+        }),
+      );
+      await client.login(email: 'anna@example.org', password: 'geheim-geheim');
+      expect(body, containsPair('client', 'app'));
+    });
+
+    test(
+      'projects carry the setting; older servers without it allow remote work',
+      () async {
+        final client = OrcaApiClient(
+          baseUrl: base,
+          httpClient: MockClient(
+            (_) async => jsonResponse({
+              'projects': [
+                {...projectJson(), 'remoteWorkAllowed': false},
+                projectJson(),
+              ],
+            }),
+          ),
+        );
+        final projects = await client.listProjects(workspaceId);
+        expect(projects.map((project) => project.remoteWorkAllowed), [
+          false,
+          true,
+        ]);
+      },
+    );
+
+    test('a wrong type for the setting is a format error', () async {
+      final client = OrcaApiClient(
+        baseUrl: base,
+        httpClient: MockClient(
+          (_) async => jsonResponse({
+            'projects': [
+              {...projectJson(), 'remoteWorkAllowed': 'no'},
+            ],
+          }),
+        ),
+      );
+      await expectLater(
+        client.listProjects(workspaceId),
+        throwsA(isA<ApiFormatException>()),
+      );
+    });
+
+    test('a rejected change gets its own error code', () async {
+      final client = OrcaApiClient(
+        baseUrl: base,
+        httpClient: MockClient(
+          (_) async => jsonResponse({
+            'statusCode': 403,
+            'code': 'remote_work_disabled',
+            'message': 'Remote work is turned off for this project.',
+          }, status: 403),
+        ),
+      );
+      await expectLater(
+        client.listWorkspaces(),
+        throwsA(
+          isA<ApiHttpException>()
+              .having((e) => e.statusCode, 'statusCode', 403)
+              .having((e) => e.code, 'code', OrcaErrorCode.remoteWorkDisabled),
+        ),
+      );
+    });
+  });
 }

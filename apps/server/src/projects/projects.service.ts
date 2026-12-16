@@ -54,6 +54,27 @@ export class ProjectsService {
     return { ...toProject(project), repositories: await this.listRepositories(workspaceId, projectId), plugins: await this.harness.enabledIds(projectId) };
   }
 
+  /** Turns remote work on or off and writes the change to the audit log. */
+  async setRemoteWork(membership: WorkspaceMembership, projectId: string, allowed: boolean): Promise<Project> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(projects)
+        .set({ remoteWorkAllowed: allowed })
+        .where(and(eq(projects.id, projectId), eq(projects.workspaceId, membership.workspaceId)))
+        .returning();
+      if (row === undefined) {
+        throw new NotFoundException("Project not found.");
+      }
+      await this.audit.record(tx, {
+        workspaceId: membership.workspaceId,
+        actorUserId: membership.userId,
+        action: "project.remote_work_changed",
+        target: { projectId, allowed: allowed ? "yes" : "no" },
+      });
+      return toProject(row);
+    });
+  }
+
   async listRepositories(workspaceId: string, projectId: string): Promise<Repository[]> {
     await this.find(workspaceId, projectId);
     const rows = await this.db.select().from(projectRepositories).where(eq(projectRepositories.projectId, projectId)).orderBy(asc(projectRepositories.alias));
@@ -164,6 +185,7 @@ function toProject(row: ProjectRow): Project {
     description: row.description,
     createdAt: toIso(row.createdAt),
     archivedAt: row.archivedAt === null ? null : toIso(row.archivedAt),
+    remoteWorkAllowed: row.remoteWorkAllowed,
   };
 }
 

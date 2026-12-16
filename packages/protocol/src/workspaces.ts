@@ -148,8 +148,20 @@ export const Project = z.object({
   description: z.string(),
   createdAt: IsoTimestamp,
   archivedAt: IsoTimestamp.nullable(),
+  /**
+   * Remote work (work from the mobile app) is allowed. If `false`, the server rejects every write request of an
+   * `app` session for this project (messages, jobs, approvals, answers, settings); the app shows the project read-only.
+   */
+  remoteWorkAllowed: z.boolean(),
 });
 export type Project = z.infer<typeof Project>;
+
+/** Body of `PUT /api/workspaces/:id/projects/:projectId/remote-work`. Owners and admins only. */
+export const UpdateRemoteWorkRequest = z.object({ allowed: z.boolean() });
+export type UpdateRemoteWorkRequest = z.infer<typeof UpdateRemoteWorkRequest>;
+
+/** Error code (`code` in the 403 body) when an app session writes to a project with remote work turned off. */
+export const REMOTE_WORK_DISABLED_CODE = "remote_work_disabled";
 
 export const ProjectListResponse = z.object({ projects: z.array(Project) });
 export type ProjectListResponse = z.infer<typeof ProjectListResponse>;
@@ -258,6 +270,7 @@ export const AuditAction = z.enum([
   "coordinator.settings_changed",
   "project.deleted",
   "harness.changed",
+  "project.remote_work_changed",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

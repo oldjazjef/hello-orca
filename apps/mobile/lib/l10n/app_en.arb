@@ -333,5 +333,9 @@
     }
   },
   "questionRecommended": "Recommended",
-  "questionChosen": "Chosen"
+  "questionChosen": "Chosen",
+
+  "readOnlyPill": "Read-only",
+  "readOnlyNotice": "Remote work is turned off for this project. You can read along here; changes are only possible in the web or desktop app.",
+  "remoteWorkDisabled": "Remote work is turned off for this project. Changes are only possible in the web or desktop app."
 }

@@ -410,6 +410,13 @@ class OrcaApiClient {
   }
 
   ApiHttpException _httpError(int status, String body) {
+    if (_errorCode(body) == 'remote_work_disabled') {
+      return ApiHttpException(
+        status,
+        'Remote work is turned off for this project.',
+        code: OrcaErrorCode.remoteWorkDisabled,
+      );
+    }
     final serverMessage = _errorMessage(body);
     final message = serverMessage ?? 'The request failed (HTTP $status).';
     final code = serverMessage == null ? OrcaErrorCode.requestFailed : null;
@@ -428,6 +435,12 @@ class OrcaApiClient {
       _ => null,
     };
   }
+
+  /// The machine-readable `code` of an error response, if any.
+  String? _errorCode(String body) => switch (_tryDecode(body)) {
+    {'code': String code} => code,
+    _ => null,
+  };
 
   Object? _tryDecode(String body) {
     try {

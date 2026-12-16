@@ -20,7 +20,7 @@ const ME = "11111111-1111-4111-8111-111111111111";
 class DummyPage {}
 
 function project(id: string, name: string): Record<string, unknown> {
-  return { id, workspaceId: WORKSPACE_ID, name, description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null };
+  return { id, workspaceId: WORKSPACE_ID, name, description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null, remoteWorkAllowed: true };
 }
 
 function host(id: string, name: string, status: string): Record<string, unknown> {

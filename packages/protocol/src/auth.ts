@@ -23,10 +23,20 @@ export const Password = z
 export const WorkspaceRole = z.enum(["owner", "admin", "member"]);
 export type WorkspaceRole = z.infer<typeof WorkspaceRole>;
 
+/**
+ * Kind of client a session was signed in with. `app` is the mobile app (Flutter); everything else (browser, desktop)
+ * is `web`. Fixed at sign-in and stored with the session; projects with remote work turned off reject writes of
+ * `app` sessions (see `Project.remoteWorkAllowed`).
+ */
+export const SessionClient = z.enum(["web", "app"]);
+export type SessionClient = z.infer<typeof SessionClient>;
+
 /** Body of `POST /api/auth/login`. The password is not checked for minimum length here. */
 export const LoginRequest = z.object({
   email: Email,
   password: z.string().min(1, { error: "Please enter a password." }).max(PASSWORD_MAX_LENGTH),
+  /** Kind of client; the mobile app sends `app`. Missing means `web`, unless the request comes from a Dart HTTP client. */
+  client: SessionClient.optional(),
 });
 export type LoginRequest = z.infer<typeof LoginRequest>;
 

@@ -88,5 +88,10 @@ class LoginRequest {
   final String email;
   final String password;
 
-  Map<String, Object?> toJson() => {'email': email, 'password': password};
+  /// `client: app` marks the session as a mobile app session (remote work, see `Project.remoteWorkAllowed`).
+  Map<String, Object?> toJson() => {
+    'email': email,
+    'password': password,
+    'client': 'app',
+  };
 }

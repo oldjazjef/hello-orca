@@ -195,5 +195,9 @@
   "questionAnswerFree": "{name} hat geantwortet{suffix}",
   "questionAnswerChosen": "{name} hat «{choice}» gewählt{suffix}",
   "questionRecommended": "Empfohlen",
-  "questionChosen": "Gewählt"
+  "questionChosen": "Gewählt",
+
+  "readOnlyPill": "Nur lesen",
+  "readOnlyNotice": "Remote-Arbeit ist für dieses Projekt ausgeschaltet. Du kannst hier mitlesen; ändern geht nur im Web oder in der Desktop-App.",
+  "remoteWorkDisabled": "Remote-Arbeit ist für dieses Projekt ausgeschaltet. Ändern geht nur im Web oder in der Desktop-App."
 }

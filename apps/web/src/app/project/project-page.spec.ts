@@ -21,7 +21,7 @@ const project = {
   name: "Game",
   description: "Browser game",
   createdAt: "2026-12-05T10:00:00.000Z",
-  archivedAt: null,
+  archivedAt: null, remoteWorkAllowed: true,
   repositories: [],
   plugins: ["scratchpad", "board"],
 };
@@ -290,6 +290,7 @@ describe("ProjectPage (header, tabs, side panel)", () => {
         "Merge",
         "Coordinator",
         "Harness",
+        "Remote work",
         "Delete project",
       ]);
       expect(element("orca-project-teams")).not.toBeNull();

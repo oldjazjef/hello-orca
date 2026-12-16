@@ -15,6 +15,9 @@ enum OrcaErrorCode {
 
   /// The server answered with an HTTP error without a message; [OrcaException.detail] is the status code.
   requestFailed,
+
+  /// Remote work is turned off for the project: the app may only read it.
+  remoteWorkDisabled,
 }
 
 /// App errors. Every error from the API ends up in one of these types so the UI can show them uniformly.
