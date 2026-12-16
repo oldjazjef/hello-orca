@@ -30,6 +30,8 @@ permissions:
 
 jobs:
   release:
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
       contents: write # Release anlegen und Installationshinweise ergänzen
