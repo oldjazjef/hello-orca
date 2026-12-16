@@ -23,10 +23,21 @@ export const HostName = z
 
 // ---------------------------------------------------------------- Registrierungs-Token (FR-HOST-01)
 
+/** One-command host setup per shell: pulls the published images, joins and starts the daemon (docker/orca-host.*). */
+export const HostSetupCommands = z.object({
+  /** Windows PowerShell. */
+  windows: z.string(),
+  /** Linux and macOS (bash). */
+  unix: z.string(),
+});
+export type HostSetupCommands = z.infer<typeof HostSetupCommands>;
+
 /** Response of `POST /api/workspaces/:id/hosts/registration-tokens`; the token appears only here, once. */
 export const CreateRegistrationTokenResponse = z.object({
   /** Full command: `orca-host join <publicUrl>/hosts/join/<token>`. */
   join: z.string(),
+  /** The same link as one command that installs and starts orca-host in a container. */
+  setup: HostSetupCommands,
   expiresAt: IsoTimestamp,
 });
 export type CreateRegistrationTokenResponse = z.infer<typeof CreateRegistrationTokenResponse>;
@@ -108,3 +119,34 @@ export type StartRunnerRequest = z.infer<typeof StartRunnerRequest>;
 /** Body of `PATCH .../runners/:runnerId`. */
 export const UpdateRunnerRequest = z.object({ policy: RunnerPolicy });
 export type UpdateRunnerRequest = z.infer<typeof UpdateRunnerRequest>;
+
+// ---------------------------------------------------------------- One-command host setup
+
+/** Repository the setup scripts and images are published from. */
+export const HOST_SETUP_REPOSITORY = "oldjazjef/hello-orca";
+
+const RELEASE_VERSION = /^\d+\.\d+\.\d+$/;
+
+function quotePowerShell(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+function quoteBash(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+/**
+ * Builds the one-command setup for a join link. A release version (1.2.3) pins the script (tag v1.2.3) and the images
+ * (ghcr.io/oldjazjef/orca-{host,runner}:1.2.3) to the server's version, so host and server speak the same protocol;
+ * any other version (e.g. "dev") uses the script from main and the images tagged latest.
+ */
+export function hostSetupCommands(joinUrl: string, serverVersion: string): HostSetupCommands {
+  const release = RELEASE_VERSION.test(serverVersion);
+  const ref = release ? `v${serverVersion}` : "main";
+  const version = release ? serverVersion : "latest";
+  const base = `https://raw.githubusercontent.com/${HOST_SETUP_REPOSITORY}/${ref}/docker`;
+  return {
+    windows: `& ([scriptblock]::Create((irm ${base}/orca-host.ps1))) setup ${quotePowerShell(joinUrl)} -Version ${version}`,
+    unix: `curl -fsSL ${base}/orca-host.sh | bash -s -- setup ${quoteBash(joinUrl)} --version ${version}`,
+  };
+}

@@ -23,4 +23,5 @@ export * from "./references.js";
 export * from "./review.js";
 export * from "./setup.js";
 export * from "./teams.js";
+export * from "./updates.js";
 export * from "./workspaces.js";

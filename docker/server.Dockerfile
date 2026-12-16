@@ -31,6 +31,9 @@ ENV NODE_ENV=production
 # Version of the image (set by the release workflow `_server.yml`; "dev" locally).
 ARG ORCA_VERSION=dev
 ENV ORCA_VERSION=$ORCA_VERSION
+# The same version once more, under a name that .env does not set: `.env` may say ORCA_VERSION=latest (tag of the
+# image to pull), but the server status and the update notice need the real version of the code that runs.
+ENV ORCA_BUILD_VERSION=$ORCA_VERSION
 WORKDIR /app
 # Font for the board image (board_view renders text on the server with resvg).
 RUN apt-get update \

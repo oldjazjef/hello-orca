@@ -3,6 +3,7 @@ import {
   EnrollHostRequest,
   HelloEnvelope,
   HOST_PROTOCOL_VERSION,
+  hostSetupCommands,
   HostToServerMessage,
   JOB_OUTPUT_MAX_BYTES,
   jobCommitTrailer,
@@ -154,5 +155,23 @@ describe("REST schemas for hosts", () => {
     expect(UpdateHostRequest.safeParse({ maxRunners: 0 }).success).toBe(false);
     expect(UpdateHostRequest.parse({ paused: true })).toEqual({ paused: true });
     expect(RunnerPolicy.options).toEqual(["own_only", "approval", "everyone"]);
+  });
+});
+
+describe("hostSetupCommands", () => {
+  it("pins script and images to a release version", () => {
+    const commands = hostSetupCommands("https://orca.example.com/hosts/join/abc", "1.2.3");
+    expect(commands.unix).toBe(
+      "curl -fsSL https://raw.githubusercontent.com/oldjazjef/hello-orca/v1.2.3/docker/orca-host.sh | bash -s -- setup 'https://orca.example.com/hosts/join/abc' --version 1.2.3",
+    );
+    expect(commands.windows).toBe(
+      "& ([scriptblock]::Create((irm https://raw.githubusercontent.com/oldjazjef/hello-orca/v1.2.3/docker/orca-host.ps1))) setup 'https://orca.example.com/hosts/join/abc' -Version 1.2.3",
+    );
+  });
+
+  it("quotes the link for each shell", () => {
+    const commands = hostSetupCommands("https://o'rca.example/hosts/join/x", "dev");
+    expect(commands.unix).toContain("setup 'https://o'\\''rca.example/hosts/join/x' --version latest");
+    expect(commands.windows).toContain("setup 'https://o''rca.example/hosts/join/x' -Version latest");
   });
 });

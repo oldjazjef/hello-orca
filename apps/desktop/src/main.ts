@@ -41,6 +41,8 @@ import { dockerSearchPath } from "./local-server/docker-path.js";
 import { resolveServerPaths } from "./local-server/paths.js";
 import { NodeCommandRunner } from "./local-server/runner.js";
 import { loadSettings } from "./local-server/settings.js";
+import { autoUpdater } from "electron-updater";
+import { DesktopUpdater, updateModeFor, wrapAutoUpdater, type UpdateInfo, type UpdateUi } from "./updates.js";
 
 const APP_USER_MODEL_ID = "ch.orca.desktop";
 const CONFIG_FILE_NAME = "config.json";
@@ -66,6 +68,7 @@ let mainWindow: BrowserWindow | null = null;
 /** Stored address from config.json (as of startup or the last save). */
 let storedServerUrl: string | null = null;
 let localServer: LocalServerManager | null = null;
+let updater: DesktopUpdater | null = null;
 
 function localServerSettingsFile(): string {
   return join(app.getPath("userData"), LOCAL_SERVER_SETTINGS_FILE_NAME);
@@ -172,6 +175,81 @@ function autostartLocalServer(): void {
       console.error("Autostart of the local server failed:", result.error);
     }
   });
+}
+
+/** Message box on the main window (or on its own if there is none). */
+async function messageBox(options: MessageBoxOptions): Promise<number> {
+  const result = mainWindow === null ? await dialog.showMessageBox(options) : await dialog.showMessageBox(mainWindow, options);
+  return result.response;
+}
+
+function updateInfoText(info: UpdateInfo): string {
+  switch (info.kind) {
+    case "upToDate":
+      return t("updates.upToDate", { version: info.version });
+    case "downloading":
+      return t("updates.downloading", { version: info.version });
+    case "failed":
+      return t("updates.failed", { error: info.error });
+    case "unavailable":
+      return t("updates.unavailable");
+  }
+}
+
+const updateUi: UpdateUi = {
+  async askRestart(version) {
+    const response = await messageBox({
+      type: "info",
+      title: t("updates.title"),
+      message: t("updates.restartMessage", { version }),
+      detail: t("updates.restartDetail"),
+      buttons: [t("updates.restartNow"), t("updates.later")],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    return response === 0;
+  },
+  async askDownload(version) {
+    const response = await messageBox({
+      type: "info",
+      title: t("updates.title"),
+      message: t("updates.downloadMessage", { version }),
+      detail: t("updates.downloadDetail", { current: app.getVersion() }),
+      buttons: [t("updates.download"), t("updates.later")],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    return response === 0;
+  },
+  openExternal(url) {
+    if (isExternalHttpUrl(url)) {
+      void shell.openExternal(url);
+    }
+  },
+  info(info) {
+    void messageBox({
+      type: info.kind === "failed" ? "warning" : "info",
+      title: t("updates.title"),
+      message: updateInfoText(info),
+      buttons: [t("updates.ok")],
+      noLink: true,
+    });
+  },
+};
+
+/** Windows: electron-updater installs new releases; macOS: notice with the download (see updates.ts). */
+function startUpdater(): void {
+  const mode = updateModeFor(process.platform, app.isPackaged, process.env);
+  updater = new DesktopUpdater({
+    mode,
+    platform: process.platform,
+    currentVersion: app.getVersion(),
+    ui: updateUi,
+    ...(mode === "auto" ? { autoUpdater: wrapAutoUpdater(autoUpdater) } : {}),
+  });
+  updater.start();
 }
 
 function configFile(): string {
@@ -394,6 +472,7 @@ function buildMenuTemplate(): MenuItemConstructorOptions[] {
         { label: t("menu.changeServer"), click: openSettings },
         { label: t("menu.localServer"), click: openLocalServer },
         { label: t("menu.openServerStatus"), click: openServerStatus },
+        { label: t("menu.checkForUpdates"), click: () => { void updater?.check(true); } },
         { label: t("menu.reload"), role: "reload" },
         { label: t("menu.devTools"), role: "toggleDevTools" },
         ...macHideItems,
@@ -492,6 +571,7 @@ function registerAppHandlers(): void {
     mainWindow = createWindow();
     connect(mainWindow);
     autostartLocalServer();
+    startUpdater();
   }).catch((error: unknown) => {
     console.error("hello-orca Desktop failed to start:", error);
     app.quit();

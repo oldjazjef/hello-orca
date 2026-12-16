@@ -45,6 +45,7 @@ import { Dialog } from "../ui/dialog";
 import { hostStatusLabel } from "../host/host-labels";
 import { RunsPanel } from "./runs/runs-panel";
 import { RunsState } from "./runs/runs-state";
+import { UpdateNotice } from "../admin/update-notice";
 
 const HOST_REFRESH_MS = 15_000;
 const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
@@ -102,6 +103,7 @@ export class AppShell {
   protected readonly localeNames = LOCALE_NAMES;
   protected readonly drawerOpen = signal(false);
   protected readonly runs = inject(RunsState);
+  protected readonly updateNotice = inject(UpdateNotice);
   protected readonly createProjectOpen = signal(false);
   protected readonly createWorkspaceOpen = signal(false);
   protected readonly changePasswordOpen = signal(false);
@@ -194,6 +196,18 @@ export class AppShell {
           this.workspaceState.rememberWorkspace(id);
         }
       }
+    });
+
+    // Instance admins see in the sidebar when a newer hello-orca release exists.
+    effect(() => {
+      const admin = this.user()?.isInstanceAdmin === true;
+      untracked(() => {
+        if (admin) {
+          this.updateNotice.watch();
+        } else {
+          this.updateNotice.stop();
+        }
+      });
     });
 
     // Keep the host status dots up to date.

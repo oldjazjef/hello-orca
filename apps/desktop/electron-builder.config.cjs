@@ -4,6 +4,9 @@
 //
 // macOS: `pnpm package:mac` or the `mac` job in `_desktop.yml` (macos runner) builds a universal DMG (arm64 + x64).
 //
+// Updates: Windows installs new releases itself (electron-updater, NSIS); the unsigned macOS app only shows a notice
+// with the download, because Squirrel.Mac needs a Developer ID signature (see src/updates.ts).
+//
 // Code signing is not set up yet: CSC_IDENTITY_AUTO_DISCOVERY=false in the workflow. Later via
 // the repository secrets CSC_LINK and CSC_KEY_PASSWORD (see README).
 //
@@ -29,6 +32,10 @@ module.exports = {
   // The source is dist/server-bundle (scripts/copy-static.mjs).
   extraResources: [{ from: "dist/server-bundle", to: "server", filter: ["**/*"] }],
   asar: true,
+  // Source of the app updates (electron-updater, see src/updates.ts): the GitHub releases of the public repository.
+  // electron-builder writes `app-update.yml` into the app and `latest.yml` next to the Windows installer; the workflow
+  // `_desktop.yml` attaches `latest.yml` and the blockmap to the release. `--publish never` stays: the workflow uploads.
+  publish: [{ provider: "github", owner: "oldjazjef", repo: "hello-orca", releaseType: "release" }],
   win: {
     target: [{ target: "nsis", arch: ["x64"] }],
     icon: "build/icon.ico",

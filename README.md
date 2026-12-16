@@ -171,7 +171,7 @@ cp .env.example .env     # adjust values (public URL, Postgres access, admin ema
 docker compose up -d     # starts server, postgres, and caddy
 ```
 
-A setup wizard in the browser then guides you through the setup. Members invite further users by invite link; they connect their own machines under "Hosts" in the workspace with `orca-host join <link>` (see [apps/host](apps/host/README.md)).
+A setup wizard in the browser then guides you through the setup. Members invite further users by invite link; they connect their own machines under "Hosts" in the workspace with the one command shown there (see [apps/host](apps/host/README.md)).
 
 Development:
 
@@ -188,14 +188,16 @@ docker build -f images/runner/Dockerfile -t orca-runner .
 
 ## Server from the release (without the repository)
 
-Every release contains installers for the server and the Docker images as files: `orca-server-image-<version>.tar.gz` (server) and `orca-host-images-<version>.tar.gz` (`orca-host` and `orca-runner`, for host machines). The images are also pushed to GHCR, but the installation does not need that. The server can be installed and started without a checkout and without a registry login; download the image file by hand beforehand:
+The server images are public on GHCR (`ghcr.io/oldjazjef/orca-server`, `orca-host`, `orca-runner`; amd64 and arm64), so installing needs no checkout, no GitHub account and no token. One command each, any Docker engine (Docker Desktop, Rancher Desktop with dockerd, OrbStack, Colima, Podman):
 
-- **Windows:** `Orca-Server-Setup-<version>.exe` (asks for the image file, prefilled if it sits next to the setup; needs a Docker engine: Docker Desktop, Rancher Desktop with dockerd, or Podman; if none is present, the setup offers Docker Desktop via winget). The setup is not signed yet, so Windows SmartScreen warns: **More info** → **Run anyway**.
-- **Linux:** `sudo bash orca-server-install.sh --image-file <path>` (installs Docker if needed and sets up the systemd service `orca-server.service`).
-- **macOS:** the desktop app (**hello-orca → Local server...**), or `bash orca-server-install.sh --image-file <path>` without `sudo` (needs a running Docker engine: Docker Desktop, OrbStack, Rancher Desktop with dockerd, or Colima; starts the server at login with a LaunchAgent).
-- **Manual:** unpack `orca-server-<version>.zip`, then `./orca-server.sh install --image-file <path>` and `./orca-server.sh start` (on Windows `.\orca-server.ps1`).
+- **Linux:** `curl -fsSL https://github.com/oldjazjef/hello-orca/releases/latest/download/orca-server-install.sh | sudo bash` (installs Docker if needed, asks for the address and sets up the systemd service `orca-server.service`; options after `sudo bash -s --`, e.g. `--url orca.example.com --tls auto`).
+- **macOS:** the same command with `| bash` instead of `| sudo bash` (needs a running Docker engine; starts the server at login with a LaunchAgent), or the desktop app (**hello-orca → Local server...**).
+- **Windows (PowerShell):** `irm https://raw.githubusercontent.com/oldjazjef/hello-orca/main/deploy/server/install.ps1 | iex` downloads and starts `Orca-Server-Setup-<version>.exe` (it checks the Docker engine and offers Docker Desktop via winget if none is present). The setup can also be downloaded from the release by hand; it is not signed yet, so SmartScreen warns there: **More info** → **Run anyway**.
+- **Manual:** unpack `orca-server-<version>.zip`, then `./orca-server.sh install --start` (on Windows `.\orca-server.ps1 install -Start`).
 
-Neither a GitHub account nor a token is needed; the image file is loaded with `docker load` (the installers do this for you). Update: load a new image file (`update <path>`).
+Update: `orca-server update` (newest release: new bundle files, pulls the image, restarts; `update <x.y.z>` for a specific version). Without internet access the images are also attached to every release as files (`orca-server-image-<version>.tar.gz`, `orca-host-images-<version>.tar.gz`, amd64): `--image-file <path>` or `update <path>`.
+
+Hosts (the machines where the agents run) are connected with one command as well: the web app shows it under **Hosts → Create join command**, for Windows (PowerShell) and for Linux/macOS; it pulls `orca-host` and `orca-runner`, joins and starts the daemon.
 
 Guide (installers, commands, update, backup, image file, host on Windows): [deploy/server/README.md](deploy/server/README.md).
 

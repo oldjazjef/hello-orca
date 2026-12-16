@@ -115,10 +115,19 @@ describe("HostsPage", () => {
     const request = http.expectOne(`${HOSTS_URL}/registration-tokens`);
     expect(request.request.method).toBe("POST");
     expect(request.request.body).toEqual({});
-    request.flush({ join: "orca-host join https://orca.example.com/hosts/join/abc", expiresAt: "2026-12-05T11:00:00.000Z" });
+    request.flush({
+      join: "orca-host join https://orca.example.com/hosts/join/abc",
+      setup: { windows: "& (windows) setup 'https://orca.example.com/hosts/join/abc'", unix: "curl … | bash -s -- setup 'https://orca.example.com/hosts/join/abc'" },
+      expiresAt: "2026-12-05T11:00:00.000Z",
+    });
     harness.detectChanges();
     const input = query("[data-testid=join-command]");
     expect(input instanceof HTMLInputElement ? input.value : "").toBe("orca-host join https://orca.example.com/hosts/join/abc");
+    const windows = query("[data-testid=setup-windows]");
+    expect(windows instanceof HTMLInputElement ? windows.value : "").toBe("& (windows) setup 'https://orca.example.com/hosts/join/abc'");
+    const unix = query("[data-testid=setup-unix]");
+    expect(unix instanceof HTMLInputElement ? unix.value : "").toBe("curl … | bash -s -- setup 'https://orca.example.com/hosts/join/abc'");
+    expect(harness.routeNativeElement?.textContent).toContain("Windows (PowerShell)");
   });
 
   it("shows the server's message when the token cannot be created", () => {

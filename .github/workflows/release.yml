@@ -5,7 +5,7 @@
 # - Or publish a GitHub release by hand (tag vX.Y.Z on a commit of main).
 #
 # In both cases the same run builds the desktop app (`_desktop.yml`, Windows installer and macOS DMG) and attaches it to
-# the release, it builds the Android app (`_mobile.yml`, `Orca-<version>.apk`), and it builds the server images (as files on the release, additionally GHCR) with the server bundle (`_server.yml`). The
+# the release, it builds the Android app (`_mobile.yml`, `Orca-<version>.apk`), and it builds the server images (GHCR, multi-arch; additionally as files on the release for offline use) with the server bundle (`_server.yml`). The
 # release notes get an installation note for the (not yet signed) app and a
 # section about the server.
 name: Release
@@ -117,6 +117,9 @@ jobs:
           The app is **not signed yet**. Windows SmartScreen warns on the first start:
           **More info** → **Run anyway**.
 
+          **Updates:** the Windows app looks for new releases and installs them itself (it asks for a restart). The macOS
+          app shows a notice with the download of the new disk image.
+
           **macOS:** open the DMG and drag **hello-orca** into _Applications_. The app is not notarized by Apple, so
           macOS blocks the first start. Open it once, close the message, then go to **System Settings → Privacy &
           Security** and click **Open Anyway** (on macOS 14 or older: right-click the app → **Open**). Alternatively in the
@@ -177,35 +180,30 @@ jobs:
             cat <<'EOF'
           ## Server
 
-          The server runs without a repository checkout from a Docker image that is attached to the release
-          as a file. The files appear under _Assets_ a few minutes after publishing. It
-          needs no registry sign-in and no token: **First download `orca-server-image-@VERSION@.tar.gz`**
-          (ideally into the same folder as the installer). The easiest way is
-          then the installer, which checks Docker, loads the image, sets everything up and starts the server.
+          The images are public on GHCR (`ghcr.io/oldjazjef/orca-server`, `orca-host`, `orca-runner`, tag `@VERSION@`,
+          amd64 and arm64) and are pulled without a sign-in. One command each:
 
-          - **Windows:** `Orca-Server-Setup-@VERSION@.exe` (needs a Docker engine: Docker Desktop, Rancher Desktop with dockerd
-            or Podman; if none is present, the setup offers Docker Desktop via winget; you pick the image file in the setup, it is
-            prefilled if it lies next to the setup). The setup is **not signed yet**: SmartScreen
-            warns, **More info** → **Run anyway**.
-          - **Linux:** `sudo bash orca-server-install.sh --image-file <path>` (sets up Docker if needed and creates the
-            service `orca-server.service`; options with `--help`).
-          - **macOS:** the easiest way is the desktop app (**hello-orca → Local server…**). On the command line:
-            `bash orca-server-install.sh --image-file <path>` **without sudo** (needs a running Docker engine: Docker Desktop,
-            OrbStack, Rancher Desktop with dockerd or Colima; installs into `~/Library/Application Support/hello-orca-server`
-            and starts the server at login with a LaunchAgent). The image is built for x86-64; on Apple silicon Docker runs it
-            with Rosetta (Docker Desktop: _Use Rosetta for x86_64/amd64 emulation_; Colima: `--vz-rosetta`).
+          - **Linux:** `curl -fsSL https://github.com/oldjazjef/hello-orca/releases/download/v@VERSION@/orca-server-install.sh | sudo bash`
+            (installs Docker if needed and creates the service `orca-server.service`; options after `sudo bash -s --`,
+            e.g. `--url orca.example.com --tls auto`).
+          - **macOS:** the same with `| bash` (without sudo; needs a running Docker engine: Docker Desktop, OrbStack,
+            Rancher Desktop with dockerd or Colima), or the desktop app (**hello-orca → Local server…**).
+          - **Windows (PowerShell):** `irm https://raw.githubusercontent.com/oldjazjef/hello-orca/main/deploy/server/install.ps1 | iex`
+            downloads and starts `Orca-Server-Setup-@VERSION@.exe` (needs a Docker engine: Docker Desktop, Rancher Desktop
+            with dockerd or Podman; if none is present, the setup offers Docker Desktop via winget). Downloaded by hand, the
+            setup is **not signed yet**: SmartScreen warns, **More info** → **Run anyway**.
 
-          Alternatively by hand: unpack `orca-server-@VERSION@.zip` (or `.tar.gz`), then run
-          `install --image-file <path>` and `start` with `.\orca-server.ps1` (Windows; there
-          `-ImageFile`) or `./orca-server.sh`. The desktop app loads the image file under
-          **Local server**.
+          Update an existing server: `orca-server update` (Windows: `.\orca-server.ps1 update` as administrator).
+          Manual installation: unpack `orca-server-@VERSION@.zip` (or `.tar.gz`), then `./orca-server.sh install --start`
+          (Windows `.\orca-server.ps1 install -Start`).
 
-          For host machines (`orca-host`, `orca-runner`) there is `orca-host-images-@VERSION@.tar.gz`:
-          `docker load -i orca-host-images-@VERSION@.tar.gz`, after which `orca-host.ps1` or the
-          host run with these image names.
+          **Hosts** (the machines where the agents run): the web app shows one command under **Hosts → Create join
+          command** that pulls `orca-host` and `orca-runner`, joins and starts the daemon.
 
-          The status page for the instance admin is available at `<URL>/admin` (locally
-          `http://localhost/admin`). To update: run the new installer with the new image file or `update <path to the image file>`.
+          **Offline:** `orca-server-image-@VERSION@.tar.gz` (server) and `orca-host-images-@VERSION@.tar.gz` (host, runner)
+          carry the amd64 images as files: `--image-file <path>` for the installers, `update <path>`, or `docker load -i`.
+
+          The status page for the instance admin is available at `<URL>/admin` (locally `http://localhost/admin`).
           All commands, backup and host operation are described in the `README.md` in the bundle.
           EOF
           } | sed "s/@VERSION@/$version/g" > "$notes"
@@ -234,7 +232,7 @@ jobs:
     needs: release
     permissions:
       contents: write # Attach the bundle to the release
-      packages: write # Push images to GHCR (optional, the installation does not need it)
+      packages: write # Push images to GHCR (the installers pull them from there)
     uses: ./.github/workflows/_server.yml
     with:
       tag: ${{ needs.release.outputs.tag }}

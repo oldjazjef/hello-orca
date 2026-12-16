@@ -3,15 +3,16 @@
 #
 #   ./orca-server.sh install [--image-file <path>] [--url <hostname>] [--tls off|auto|internal] [--http-port <n>]
 #                            [--https-port <n>] [--version <x.y.z>] [--start] [--force]
-#   ./orca-server.sh load <path>           (load the image file orca-server-image-<version>.tar.gz: docker load)
+#   ./orca-server.sh load <path>           (offline: load the image file orca-server-image-<version>.tar.gz)
 #   ./orca-server.sh start | stop | status | logs [service]
 #   ./orca-server.sh setup-code            (show the setup code for the initial setup in the browser)
-#   ./orca-server.sh update [<path>]       (load a new image file, set ORCA_VERSION from it, restart)
+#   ./orca-server.sh update [<x.y.z>]      (newest or given release: new bundle files, pull the image, restart)
+#   ./orca-server.sh update <path>         (offline: load a new image file, set ORCA_VERSION from it, restart)
 #   ./orca-server.sh uninstall [--purge] [--yes]
 #   ./orca-server.sh autostart             (wait for the Docker engine, then start; used by the macOS LaunchAgent)
 #
-# The server image comes as a file from the release (no registry login needed). Without --image-file or <path>
-# the script looks for orca-server-image-*.tar.gz next to itself and in the current folder.
+# The server image is pulled from GHCR (public, no sign-in). Offline, the image file from the release works too: give it
+# with --image-file or <path>, or put orca-server-image-*.tar.gz next to the script or into the current folder.
 set -euo pipefail
 
 # readlink -f: also work in the right folder via the symlink /usr/local/bin/orca-server (installer). macOS before 12.3
@@ -33,6 +34,39 @@ bundle_version="${bundle_version:-latest}"
 die() {
   echo "Error: $*" >&2
   exit 1
+}
+
+# Where releases are downloaded from (overridable for tests).
+release_base="${ORCA_RELEASE_BASE:-https://github.com/oldjazjef/hello-orca/releases}"
+release_api="${ORCA_RELEASE_API:-https://api.github.com/repos/oldjazjef/hello-orca/releases/latest}"
+
+# Downloads a URL into a file (curl or wget).
+download() {
+  if command -v curl > /dev/null 2>&1; then
+    curl -fsSL --retry 3 -o "$2" "$1"
+  elif command -v wget > /dev/null 2>&1; then
+    wget -q -O "$2" "$1"
+  else
+    die "Neither curl nor wget found."
+  fi
+}
+
+# Version of the newest release (1.2.3), from the redirect of /releases/latest (no API limit) or the API.
+latest_version() {
+  local url="" v
+  if command -v curl > /dev/null 2>&1; then
+    url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$release_base/latest" 2> /dev/null || true)"
+  fi
+  v="${url##*/tag/v}"
+  if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    local tmp
+    tmp="$(mktemp)"
+    download "$release_api" "$tmp" 2> /dev/null || true
+    v="$(sed -n 's/.*"tag_name": *"v\{0,1\}\([0-9][0-9.]*\)".*/\1/p' "$tmp" | head -n 1)"
+    rm -f "$tmp"
+  fi
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "The newest version could not be determined ($release_base/latest). Give it: update <x.y.z>."
+  echo "$v"
 }
 
 compose() { docker compose --env-file .env "$@"; }
@@ -176,13 +210,36 @@ set_existing_db_password() {
   fi
 }
 
-# Aborts with a clear message if the server image is not loaded.
+# Makes sure the server image is there: pulls it from GHCR if missing (no sign-in), with a clear message if that fails.
 require_image() {
   local image
   image="$(expected_image)"
   [ -n "$image" ] || die "The compose file could not be read (is ORCA_VERSION set in .env?)."
-  docker image inspect "$image" > /dev/null 2>&1 \
-    || die "The server image $image is missing. Load the image file with \"./orca-server.sh load <path>\" (orca-server-image-$(get_env ORCA_VERSION).tar.gz from the release)."
+  docker image inspect "$image" > /dev/null 2>&1 && return 0
+  echo "Pulling $image ..."
+  docker pull "$image" \
+    || die "The server image $image could not be pulled. Without internet access load the image file with \"./orca-server.sh load <path>\" (orca-server-image-$(get_env ORCA_VERSION).tar.gz from the release)."
+}
+
+# Replaces the bundle files (compose file, scripts, README, ...) with those of release <version>; .env stays.
+# Files are moved into place (new inode), so this running script is not overwritten while bash still reads it.
+refresh_bundle() {
+  local version="$1" tmp name f
+  tmp="$(mktemp -d)"
+  name="orca-server-$version"
+  echo "Downloading $name.tar.gz ..."
+  download "$release_base/download/v$version/$name.tar.gz" "$tmp/bundle.tar.gz" || { rm -rf "${tmp:?}"; die "Download of $release_base/download/v$version/$name.tar.gz failed."; }
+  mkdir "$tmp/x"
+  tar -xzf "$tmp/bundle.tar.gz" -C "$tmp/x" || { rm -rf "${tmp:?}"; die "The bundle $name.tar.gz is damaged."; }
+  [ -f "$tmp/x/$name/orca-server.sh" ] || { rm -rf "${tmp:?}"; die "The bundle $name.tar.gz has an unexpected layout."; }
+  rm -f "$tmp/x/$name/.env"
+  for f in "$tmp/x/$name"/* "$tmp/x/$name"/.env.example; do
+    [ -e "$f" ] || continue
+    rm -rf "${dir:?}/$(basename "$f").new"
+    cp -a "$f" "$dir/$(basename "$f").new"
+    mv -f "$dir/$(basename "$f").new" "$dir/$(basename "$f")"
+  done
+  rm -rf "${tmp:?}"
 }
 
 cmd_load() {
@@ -232,10 +289,9 @@ cmd_install() {
       die "The image file contains version $loaded_version, but $version was requested."
     fi
     version="$loaded_version"
-  else
-    echo "No image file given or found (orca-server-image-*.tar.gz); an already loaded image is used."
   fi
   [ -n "$version" ] || version="$bundle_version"
+  if [ "$version" = latest ]; then version="$(latest_version)"; fi
   if [ -f .env ] && [ "$force" -eq 0 ]; then
     echo ".env already exists and stays unchanged, only ORCA_VERSION is set (recreate it with --force; that changes the database password)."
     set_env ORCA_VERSION "$version"
@@ -258,18 +314,13 @@ cmd_install() {
   # Also with an existing .env: heals a database whose password does not match .env (e.g. after an earlier
   # run that created a new .env next to an old database). Without an existing database nothing happens.
   set_existing_db_password "$(get_env POSTGRES_PASSWORD)"
+  require_image
   if [ "$start" -eq 1 ]; then
-    require_image
     compose up -d --wait
     echo
     echo "hello-orca is running: $(public_url)  (status for the instance admin: $(public_url)/admin)"
     show_setup_code
   else
-    if [ -z "$image_file" ]; then
-      echo
-      echo "No server image loaded yet? Load the file orca-server-image-$version.tar.gz from the release:"
-      echo "  ./orca-server.sh load <path>"
-    fi
     echo
     echo "Start: ./orca-server.sh start"
     show_setup_code
@@ -333,18 +384,37 @@ cmd_logs() {
 }
 
 cmd_update() {
-  [ $# -le 1 ] || die "Usage: ./orca-server.sh update [<path to the image file>]"
+  [ $# -le 1 ] || die "Usage: ./orca-server.sh update [<x.y.z> | <path to the image file>]"
   check_docker
   need_env
-  local file="${1:-}"
-  if [ -z "$file" ]; then file="$(find_image_file || true)"; fi
-  [ -n "$file" ] || die "Image file missing. Usage: ./orca-server.sh update <path to the file orca-server-image-<version>.tar.gz> (from the release)."
-  load_image_file "$file"
-  set_env ORCA_VERSION "$loaded_version"
-  echo "ORCA_VERSION=$loaded_version"
+  local arg="${1:-}" version previous
+  previous="$(get_env ORCA_VERSION)"
+  if [ -n "$arg" ] && ! [[ "${arg#v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { [ -z "$arg" ] && [ -n "$(find_image_file || true)" ]; }; then
+    # Offline: image file given or lying next to the script.
+    load_image_file "${arg:-$(find_image_file)}"
+    version="$loaded_version"
+  else
+    if [ -n "$arg" ]; then version="${arg#v}"; else version="$(latest_version)"; fi
+    if [ "$version" = "$previous" ] && [ -z "$arg" ]; then
+      echo "Already on the newest version $version."
+      return 0
+    fi
+    # Pull first: without the image nothing changes (bundle files and ORCA_VERSION stay).
+    local image
+    image="$(expected_image)"
+    [ -n "$image" ] || die "The compose file could not be read (is ORCA_VERSION set in .env?)."
+    image="${image%:*}:$version"
+    if ! docker image inspect "$image" > /dev/null 2>&1; then
+      echo "Pulling $image ..."
+      docker pull "$image" || die "The image $image could not be pulled; ORCA_VERSION stays $previous. Offline: update <path to orca-server-image-$version.tar.gz>."
+    fi
+    refresh_bundle "$version"
+  fi
+  set_env ORCA_VERSION "$version"
+  echo "ORCA_VERSION=$version"
   require_image
   compose up -d --wait
-  echo "Updated to $loaded_version."
+  echo "Updated to $version."
 }
 
 cmd_uninstall() {

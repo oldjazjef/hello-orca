@@ -199,5 +199,10 @@
 
   "readOnlyPill": "Nur lesen",
   "readOnlyNotice": "Remote-Arbeit ist für dieses Projekt ausgeschaltet. Du kannst hier mitlesen; ändern geht nur im Web oder in der Desktop-App.",
-  "remoteWorkDisabled": "Remote-Arbeit ist für dieses Projekt ausgeschaltet. Ändern geht nur im Web oder in der Desktop-App."
+  "remoteWorkDisabled": "Remote-Arbeit ist für dieses Projekt ausgeschaltet. Ändern geht nur im Web oder in der Desktop-App.",
+
+  "updateAvailable": "hello-orca {version} ist verfügbar",
+  "updateAvailableDetail": "Lade die neue APK herunter und installiere sie über diese App. Deine Server und Anmeldungen bleiben erhalten.",
+  "updateDownload": "Herunterladen",
+  "updateLater": "Später"
 }

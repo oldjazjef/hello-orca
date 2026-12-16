@@ -20,6 +20,7 @@ describe("parseConfig", () => {
       adminEmail: undefined,
       setupToken: undefined,
       version: "dev",
+      updateCheck: { enabled: true, repository: "oldjazjef/hello-orca", intervalMs: 21_600_000 },
       loginRateLimit: 10,
       hostHeartbeatIntervalMs: 15_000,
       hostOfflineTimeoutMs: 45_000,

@@ -1,5 +1,6 @@
-# hello-orca server from the release's image, without a repository checkout and without a registry sign-in: the image file
-# `orca-server-image-<version>.tar.gz` is loaded with `orca-server load <path>` (docker load).
+# hello-orca server from the published image, without a repository checkout: the image is pulled from GHCR without a
+# sign-in (multi-arch, amd64 and arm64). Offline: load the release file `orca-server-image-<version>.tar.gz` with
+# `orca-server load <path>` (docker load); an image that is already there is never pulled again.
 # Managed via orca-server.ps1 (Windows) or orca-server.sh (Linux/macOS); settings are in .env.
 # The project name stays "hello-orca" so that the compose network is called "hello-orca_default" (orca-host.ps1 uses it).
 name: hello-orca
@@ -7,9 +8,9 @@ name: hello-orca
 services:
   server:
     # ORCA_VERSION is in .env (set by `install`, changed by `update`). The name matches the image in the image file.
-    # pull_policy: never so that Compose never tries to pull the image from a registry (it is only loaded locally).
+    # pull_policy: missing pulls the version once if it is not there yet (a loaded image file counts as there).
     image: ghcr.io/oldjazjef/orca-server:${ORCA_VERSION:?ORCA_VERSION is missing in .env (run orca-server install)}
-    pull_policy: never
+    pull_policy: missing
     env_file: .env
     restart: unless-stopped
     depends_on:

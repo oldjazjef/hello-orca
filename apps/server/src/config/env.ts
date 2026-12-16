@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_FILE_MAX_BYTES, DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS, DEFAULT_JOB_LIMITS, DEFAULT_PROJECT_FILES_MAX_BYTES } from "@orca/protocol";
+import { DEFAULT_FILE_MAX_BYTES, DEFAULT_UPDATE_REPOSITORY, DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS, DEFAULT_JOB_LIMITS, DEFAULT_PROJECT_FILES_MAX_BYTES } from "@orca/protocol";
 import { z } from "zod";
 
 /** Package root of the server (`apps/server`, `/app` in the Docker image), independent of `src/` or `dist/`. */
@@ -33,6 +33,17 @@ const envSchema = z
     ORCA_SETUP_TOKEN: z.string().trim().min(16, { error: "The setup code must be at least 16 characters long." }).optional(),
     /** Version of this instance (e.g. set by the release build); shown in the server status. */
     ORCA_VERSION: z.string().min(1).default("dev"),
+    /** Version baked into the Docker image; wins over `ORCA_VERSION` (which `.env` may set to an image tag such as `latest`). */
+    ORCA_BUILD_VERSION: z.string().min(1).optional(),
+    /** Update notice for instance admins: reads the latest release from GitHub (`off` switches it off; off in tests). */
+    ORCA_UPDATE_CHECK: z.enum(["on", "off", "true", "false", "1", "0"]).optional(),
+    /** Repository (`owner/name`) whose GitHub releases the update check reads. */
+    ORCA_UPDATE_REPOSITORY: z
+      .string()
+      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, { error: "Expected owner/name." })
+      .default(DEFAULT_UPDATE_REPOSITORY),
+    /** Interval of the update check (default 6 hours). */
+    ORCA_UPDATE_CHECK_INTERVAL_MS: intervalMs(6 * 60 * 60 * 1000),
     WEB_DIST_DIR: z.string().min(1).default(defaultWebDistDir),
     ORCA_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
     ORCA_HOST_HEARTBEAT_INTERVAL_MS: intervalMs(DEFAULT_HEARTBEAT_INTERVAL_MS),
@@ -71,7 +82,12 @@ const envSchema = z
     defaultBaseUrl: defaultBaseUrl(env.ORCA_PUBLIC_URL, env.ORCA_TLS_MODE),
     adminEmail: env.ORCA_ADMIN_EMAIL,
     setupToken: env.ORCA_SETUP_TOKEN,
-    version: env.ORCA_VERSION,
+    version: env.ORCA_BUILD_VERSION !== undefined && env.ORCA_BUILD_VERSION !== "dev" ? env.ORCA_BUILD_VERSION : env.ORCA_VERSION,
+    updateCheck: {
+      enabled: env.ORCA_UPDATE_CHECK === undefined ? env.NODE_ENV !== "test" : ["on", "true", "1"].includes(env.ORCA_UPDATE_CHECK),
+      repository: env.ORCA_UPDATE_REPOSITORY,
+      intervalMs: env.ORCA_UPDATE_CHECK_INTERVAL_MS,
+    },
     webDistDir: resolve(env.WEB_DIST_DIR),
     loginRateLimit: env.ORCA_LOGIN_RATE_LIMIT,
     hostHeartbeatIntervalMs: env.ORCA_HOST_HEARTBEAT_INTERVAL_MS,
