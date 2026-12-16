@@ -12,6 +12,7 @@ Job job({
   int attempt = 1,
   String status = 'running',
   String? changeSetStatus,
+  String? pendingDecision,
   String? closedAt,
   String? flowArchivedAt,
   String createdAt = timestamp,
@@ -22,6 +23,7 @@ Job job({
   'number': number,
   'attempt': attempt,
   'changeSetStatus': changeSetStatus,
+  'pendingDecision': pendingDecision,
   'closedAt': closedAt,
   'flowArchivedAt': flowArchivedAt,
   'createdAt': createdAt,
@@ -54,6 +56,21 @@ void main() {
       expect(groupOf(job(status: 'cancelled')), RunGroup.resolved);
     },
   );
+
+  test('change sets waiting for your decision are active and marked', () {
+    final approval = job(
+      status: 'succeeded',
+      changeSetStatus: 'open',
+      pendingDecision: 'approval',
+    );
+    expect(approval.pendingDecision, PendingDecision.approval);
+    expect(groupOf(approval), RunGroup.active);
+    final groups = runGroups([approval], now);
+    expect(groups[RunGroup.active]!.single.attention, isTrue);
+    expect(groups[RunGroup.active]!.single.icon, RunIcon.attention);
+    // Unknown values from newer servers count as nothing pending.
+    expect(job(pendingDecision: 'later').pendingDecision, isNull);
+  });
 
   test(
     'closed jobs and archived flows are resolved, unless the job is working',

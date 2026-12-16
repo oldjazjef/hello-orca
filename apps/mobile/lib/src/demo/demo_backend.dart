@@ -512,7 +512,7 @@ class DemoBackend extends http.BaseClient {
     for (final repository in _repositories[jobId] ?? const <_Json>[]) {
       repository['prState'] = 'merged';
     }
-    _updateJob(job, {'changeSetStatus': 'merged'});
+    _updateJob(job, {'changeSetStatus': 'merged', 'pendingDecision': null});
     return changeSet;
   }
 
@@ -1140,6 +1140,8 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       'activity': activity,
       'latestReply': null,
       'changeSetStatus': changeSet,
+      // Auto-merge is off in the demo project: an open change set waits for a human.
+      'pendingDecision': changeSet == 'open' ? 'approval' : null,
       'usageLimitUntil': null,
       'waitingForLogin': null,
       'reviewsJobId': null,
