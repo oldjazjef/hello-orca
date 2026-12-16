@@ -131,6 +131,7 @@
   "agentWaitingBanner": "The agent is waiting for your reply. Send it below in this thread.",
   "replyToAgentHint": "Reply to the agent …",
   "replyInThreadHint": "Reply in thread …",
+  "replyToContinueHint": "Reply to continue the work …",
   "approveAndMergeTitle": "Approve and merge?",
   "approveAndMergeBody": "The pull requests of this task are merged in the project's merge order.",
   "approveAndMerge": "Approve and merge",

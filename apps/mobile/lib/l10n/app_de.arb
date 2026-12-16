@@ -88,6 +88,7 @@
   "agentWaitingBanner": "Der Agent wartet auf deine Antwort. Sende sie unten in diesem Thread.",
   "replyToAgentHint": "Antwort an den Agenten …",
   "replyInThreadHint": "Im Thread antworten …",
+  "replyToContinueHint": "Antworten, um weiterzuarbeiten …",
   "approveAndMergeTitle": "Freigeben und mergen?",
   "approveAndMergeBody": "Die Pull Requests dieses Auftrags werden in der Merge-Reihenfolge des Projekts gemergt.",
   "approveAndMerge": "Freigeben und mergen",

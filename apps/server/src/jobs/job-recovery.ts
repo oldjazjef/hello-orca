@@ -1,4 +1,4 @@
-import { RECOVERY_MAX_ATTEMPTS } from "@orca/protocol";
+import { type JobStatus, RECOVERY_MAX_ATTEMPTS } from "@orca/protocol";
 import { type TeamOverview } from "../plans/coordinator.js";
 
 // Error handling by the coordinator: if a job fails that other jobs or a plan are waiting for, the
@@ -184,5 +184,47 @@ export function threadReplyTeamPrompt(teams: readonly TeamOverview[]): string {
     const agents = overview.agents.map((agent) => `@${agent.handle}`).join(", ");
     lines.push(`- Team ${overview.team.name} (@${overview.team.handle})${agents === "" ? "" : `: ${agents}`}`);
   }
+  return lines.join("\n");
+}
+
+/** Statuses after which a reply in the thread continues the work instead of asking the coordinator about the state. */
+export const CONTINUABLE_STATUSES: readonly JobStatus[] = ["succeeded", "cancelled"];
+
+/** Facts about the finished job that a reply in its thread continues. */
+export interface ContinuationFacts {
+  readonly number: number;
+  readonly agentHandle: string;
+  readonly coordinator: boolean;
+  readonly branch: string;
+  readonly instruction: string;
+  /** The thread's latest messages, oldest first ("author: text"). */
+  readonly recentMessages: readonly string[];
+}
+
+/** The system message in the thread that becomes the root of the continuation. */
+export function continuationRootText(previous: number, next: number, agentHandle: string): string {
+  return `Continuing #${String(previous)} as #${String(next)} (@${agentHandle}).`;
+}
+
+/**
+ * Task of the continuation: the human's reply first, then what was done so far. The thread's latest messages are always
+ * included, so the work can continue even when the CLI's session cannot be resumed (other CLI, plugin off).
+ */
+export function continuationInstruction(message: string, facts: ContinuationFacts): string {
+  const lines = [
+    message,
+    "",
+    `(This continues job #${String(facts.number)} in the same thread. A human replied to its result; carry on from where it ended.`,
+    facts.coordinator
+      ? "Your earlier answer is in the thread below. If the human agrees to a proposal you made, do it now (e.g. propose the plan)."
+      : `Your branch "${facts.branch}" contains the state so far; your result ends up in the same pull request.`,
+    "",
+    "Original task:",
+    tail(facts.instruction, 1500),
+  ];
+  if (facts.recentMessages.length > 0) {
+    lines.push("", "Latest messages in the thread:", ...facts.recentMessages.map((entry) => `- ${tail(entry, 1500)}`));
+  }
+  lines.push(")");
   return lines.join("\n");
 }

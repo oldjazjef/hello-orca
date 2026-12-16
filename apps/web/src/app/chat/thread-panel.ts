@@ -11,7 +11,7 @@ import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
-import { canRetargetJob, canRetryJob, jobDuration, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "./job-labels";
+import { canRetargetJob, canRetryJob, continuesOnReply, jobDuration, latestThreadJob, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 import { LoginRequired } from "./login-required";
 
@@ -280,9 +280,22 @@ export class ThreadPanel {
     return detail.changeSet;
   });
   /** If the job is waiting for a reply, the thread composer answers the question (FR-MCP-03). */
-  protected readonly composerPlaceholder = computed(() =>
-    this.job()?.status === "waiting_for_input" ? t("chat.thread.placeholderAnswer") : t("chat.thread.placeholderReply"),
-  );
+  protected readonly composerPlaceholder = computed(() => {
+    const root = this.job();
+    if (root === undefined) {
+      return t("chat.thread.placeholderReply");
+    }
+    const threadJobs = this.store
+      .threadMessages()
+      .map((message) => this.jobOf(message.jobId))
+      .filter((job): job is Job => job !== undefined);
+    const latest = latestThreadJob(root, threadJobs);
+    if (latest.status === "waiting_for_input") {
+      return t("chat.thread.placeholderAnswer");
+    }
+    // A reply to a finished job continues the work (same agent, same thread).
+    return continuesOnReply(latest) ? t("chat.thread.placeholderContinue") : t("chat.thread.placeholderReply");
+  });
   protected readonly heading = computed(() => {
     const job = this.job();
     return job === undefined ? t("chat.thread.heading") : `${jobNumberLabel(job)} ${jobTitle(job)}`;

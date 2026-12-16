@@ -1,6 +1,6 @@
 import type { ChatMessage, Job } from "@orca/protocol";
 import { setLocale } from "../i18n/i18n";
-import { jobChipText, jobNumberLabel, jobProgressText, jobStatusDisplay, usageLimitText, withLatestReply } from "./job-labels";
+import { continuesOnReply, jobChipText, jobNumberLabel, latestThreadJob, jobProgressText, jobStatusDisplay, usageLimitText, withLatestReply } from "./job-labels";
 
 const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
 const JOB_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -177,5 +177,24 @@ describe("job labels in German", () => {
     expect(jobStatusDisplay({ status: "running", changeSetStatus: null }).label).toBe("Läuft");
     expect(jobNumberLabel({ number: 19, attempt: 2 })).toBe("#19 (Versuch 2)");
     expect(jobProgressText(job({ status: "running" }))).toBe("Coordinator liest sich ein");
+  });
+});
+
+describe("continuing a job from its thread", () => {
+  it("finds the latest continuation of the same agent and ignores coordinator status replies", () => {
+    const root = job({ number: 5, agentHandle: "coder", coordinator: false, status: "succeeded" });
+    const statusReply = job({ id: "s", number: 6, agentHandle: "koordinator", coordinator: true, status: "succeeded" });
+    const continuation = job({ id: "c", number: 7, agentHandle: "coder", coordinator: false, status: "running" });
+    expect(latestThreadJob(root, [statusReply])).toBe(root);
+    expect(latestThreadJob(root, [statusReply, continuation])).toBe(continuation);
+  });
+
+  it("continues finished or stopped jobs and finished coordinator runs, not failed or running jobs", () => {
+    expect(continuesOnReply(job({ coordinator: false, status: "succeeded" }))).toBe(true);
+    expect(continuesOnReply(job({ coordinator: false, status: "cancelled" }))).toBe(true);
+    expect(continuesOnReply(job({ coordinator: false, status: "failed" }))).toBe(false);
+    expect(continuesOnReply(job({ coordinator: false, status: "running" }))).toBe(false);
+    expect(continuesOnReply(job({ coordinator: true, status: "failed" }))).toBe(true);
+    expect(continuesOnReply(job({ coordinator: true, status: "queued" }))).toBe(false);
   });
 });

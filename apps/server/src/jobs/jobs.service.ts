@@ -22,6 +22,7 @@ import {
   type JobResultMessage,
   jobBranchName,
   jobCommitTrailer,
+  isActiveJobStatus,
   type JobStatusMessage,
   type JobStatus,
   LOGIN_PROVIDER_LABELS,
@@ -61,6 +62,7 @@ import {
   jobs,
   plans,
   planTasks,
+  projectAgents,
   type ProjectAgentRow,
   type ProjectTeamRow,
   projectRepositories,
@@ -73,7 +75,7 @@ import {
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { activityOf } from "./job-activity.js";
-import { giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
+import { CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
 import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
 import { JobScheduler } from "./job-scheduler.js";
@@ -920,8 +922,18 @@ export class JobsService {
    * `undefined` if the thread does not belong to a matching job or the job is running (the agent then reads along itself).
    */
   async createThreadReply(tx: Transaction, input: { readonly projectId: string; readonly threadRootId: string; readonly message: ChatMessageRow; readonly createdByUserId: string }): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
-    const [origin] = await tx.select().from(jobs).where(and(eq(jobs.projectId, input.projectId), eq(jobs.threadRootMessageId, input.threadRootId))).limit(1);
-    if (origin === undefined || origin.coordinator || RUNNER_BOUND_STATUSES.includes(origin.status)) {
+    const origin = await this.latestWorkJob(tx, input.projectId, input.threadRootId);
+    if (origin === undefined || RUNNER_BOUND_STATUSES.includes(origin.status)) {
+      return undefined;
+    }
+    // A finished job (or a finished coordinator run, whatever its state) continues: the reply is the next instruction.
+    if (origin.coordinator ? !isActiveJobStatus(origin.status) : CONTINUABLE_STATUSES.includes(origin.status)) {
+      const continuation = await this.createContinuation(tx, origin, input);
+      if (continuation !== undefined) {
+        return continuation;
+      }
+    }
+    if (origin.coordinator) {
       return undefined;
     }
     const agent = await coordinatorAgentOf(tx, input.projectId);
@@ -938,13 +950,7 @@ export class JobsService {
       .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
       .where(eq(jobDependencies.jobId, origin.id))
       .orderBy(asc(jobs.number));
-    const recent = await tx
-      .select({ kind: chatMessages.kind, body: chatMessages.body, author: users.displayName })
-      .from(chatMessages)
-      .leftJoin(users, eq(users.id, chatMessages.authorUserId))
-      .where(and(eq(chatMessages.threadId, input.threadRootId), sql`${chatMessages.id} <> ${input.message.id}`))
-      .orderBy(desc(chatMessages.seq))
-      .limit(10);
+    const recent = await this.recentThreadMessages(tx, input.threadRootId, input.message.id);
     const root = await this.chat.insert(tx, { projectId: input.projectId, threadId: input.threadRootId, kind: "system", body: threadReplyRootText(origin.number) });
     const repositories = (await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, input.projectId)).orderBy(asc(projectRepositories.alias))).map((row) => row.alias);
     const job = await this.insertJob(tx, {
@@ -960,7 +966,7 @@ export class JobsService {
         error: origin.error,
         instruction: origin.instruction,
         predecessors,
-        recentMessages: recent.reverse().map((row) => `${row.author ?? (row.kind === "agent" ? "Agent" : "System")}: ${row.body}`),
+        recentMessages: recent,
       }),
       repositoryAliases: repositories,
       createdByUserId: input.createdByUserId,
@@ -969,6 +975,82 @@ export class JobsService {
       coordinator: true,
     });
     return { job, notes: [root] };
+  }
+
+  /**
+   * Continuation: a human replies in the thread of a finished job. The same agent picks the work up again in the same
+   * thread (root is a system message there), on the same branch and with the same prompts; with the plugin "Resume
+   * session" it continues the CLI session. `undefined` if the agent or its team no longer exists.
+   */
+  private async createContinuation(
+    tx: Transaction,
+    origin: JobRow,
+    input: { readonly projectId: string; readonly threadRootId: string; readonly message: ChatMessageRow; readonly createdByUserId: string },
+  ): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
+    if (origin.agentId === null || origin.teamId === null) {
+      return undefined;
+    }
+    const [agent] = await tx.select().from(projectAgents).where(and(eq(projectAgents.id, origin.agentId), eq(projectAgents.projectId, input.projectId))).limit(1);
+    const [team] = await tx.select().from(projectTeams).where(eq(projectTeams.id, origin.teamId)).limit(1);
+    if (agent === undefined || team === undefined) {
+      return undefined;
+    }
+    const recent = await this.recentThreadMessages(tx, input.threadRootId, input.message.id);
+    // The number is only known after the insert; the root's text is set afterwards.
+    const root = await this.chat.insert(tx, { projectId: input.projectId, threadId: input.threadRootId, kind: "system", body: continuationRootText(origin.number, origin.number, agent.handle) });
+    const job = await this.insertJob(tx, {
+      projectId: input.projectId,
+      agent: { ...agent, rolePrompt: origin.agentPrompt },
+      team,
+      instruction: continuationInstruction(input.message.body, {
+        number: origin.number,
+        agentHandle: origin.agentHandle,
+        coordinator: origin.coordinator,
+        branch: origin.branch,
+        instruction: origin.instruction,
+        recentMessages: recent,
+      }),
+      repositoryAliases: origin.repositoryAliases,
+      createdByUserId: input.createdByUserId,
+      threadRoot: root,
+      teamPrompt: origin.teamPrompt,
+      coordinator: origin.coordinator,
+      ...(origin.coordinator ? {} : { branch: origin.branch }),
+      continuesJobId: origin.id,
+    });
+    const [updated] = await tx
+      .update(chatMessages)
+      .set({ body: continuationRootText(origin.number, job.number, agent.handle) })
+      .where(eq(chatMessages.id, root.id))
+      .returning();
+    return { job, notes: [updated ?? root] };
+  }
+
+  /**
+   * The job that carries a thread's work: the thread's own job or the latest continuation in it (a job continuing
+   * another one whose root is a message in the thread). Status replies of the coordinator do not count.
+   */
+  private async latestWorkJob(tx: Transaction, projectId: string, threadRootId: string): Promise<JobRow | undefined> {
+    const [row] = await tx
+      .select({ job: jobs })
+      .from(jobs)
+      .leftJoin(chatMessages, eq(chatMessages.id, jobs.threadRootMessageId))
+      .where(and(eq(jobs.projectId, projectId), or(eq(jobs.threadRootMessageId, threadRootId), and(eq(chatMessages.threadId, threadRootId), isNotNull(jobs.continuesJobId)))))
+      .orderBy(desc(jobs.createdAt), desc(jobs.number))
+      .limit(1);
+    return row?.job;
+  }
+
+  /** The thread's latest ten messages without the new one, oldest first ("author: text"). */
+  private async recentThreadMessages(tx: Transaction, threadRootId: string, exceptId: string): Promise<string[]> {
+    const recent = await tx
+      .select({ kind: chatMessages.kind, body: chatMessages.body, author: users.displayName })
+      .from(chatMessages)
+      .leftJoin(users, eq(users.id, chatMessages.authorUserId))
+      .where(and(eq(chatMessages.threadId, threadRootId), sql`${chatMessages.id} <> ${exceptId}`))
+      .orderBy(desc(chatMessages.seq))
+      .limit(10);
+    return recent.reverse().map((row) => `${row.author ?? (row.kind === "agent" ? "Agent" : "System")}: ${row.body}`);
   }
 
   /**

@@ -110,9 +110,11 @@ export class MessagesService {
       if (followUp !== undefined) {
         notes.push(...followUp.notes);
       }
-      // A reply without a mention in the thread of a job that is not running would go nowhere: the coordinator answers there.
+      // A reply without a mention (or only to the coordinator) in the thread of a job that is not running would go nowhere:
+      // a finished job continues, otherwise the coordinator answers there.
+      const toCoordinatorOnly = threadTarget?.kind === "agent" && threadTarget.agent.coordinator && resolved.targets.length === 1;
       const threadReply =
-        request.threadId !== null && answer === undefined && followUp === undefined && resolved.mentions.length === 0
+        request.threadId !== null && answer === undefined && followUp === undefined && (resolved.mentions.length === 0 || toCoordinatorOnly)
           ? await this.jobs.createThreadReply(tx, { projectId, threadRootId: request.threadId, message, createdByUserId: membership.userId })
           : undefined;
       if (threadReply !== undefined) {

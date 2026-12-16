@@ -116,6 +116,66 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
     expect((await server.request("GET", `${messagesPath()}?threadId=${reply.id}`, { cookie: owner })).status).toBe(404);
   });
 
+  it("continues a finished job when a human replies in its thread: same agent, branch and thread", async () => {
+    const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
+    await instantiate(server, owner, workspaceId, projectId, template.id);
+    const root = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check the code");
+    await server.sql`UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE thread_root_message_id = ${root.id}`;
+
+    await postMessage(server, owner, workspaceId, projectId, "Yes, go ahead", root.id);
+    const rows = await server.sql<{ id: string; number: number; branch: string; coordinator: boolean; agent_handle: string; instruction: string; continues_job_id: string | null; thread_root_message_id: string }[]>`
+      SELECT id, number, branch, coordinator, agent_handle, instruction, continues_job_id, thread_root_message_id FROM jobs ORDER BY number`;
+    expect(rows).toHaveLength(2);
+    const [first, next] = rows;
+    expect(next).toMatchObject({ coordinator: false, agent_handle: "code-reviewer", branch: first?.branch, continues_job_id: first?.id });
+    expect(next?.instruction.startsWith("Yes, go ahead")).toBe(true);
+    expect(next?.instruction).toContain(`This continues job #${String(first?.number)}`);
+
+    // The continuation lives in the same thread; the main channel stays as it was.
+    const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`);
+    const note = thread.messages.find((message) => message.id === next?.thread_root_message_id);
+    expect(note).toMatchObject({ kind: "system", threadId: root.id, body: `Continuing #${String(first?.number)} as #${String(next?.number)} (@code-reviewer).` });
+    const main = await listMessages(server, owner, workspaceId, projectId);
+    expect(main.messages.map((message) => message.id)).toEqual([root.id]);
+
+    // While the continuation is running, a reply starts nothing; once it is done, the next reply continues it.
+    await server.sql`UPDATE jobs SET status = 'running' WHERE id = ${next?.id ?? ""}`;
+    await postMessage(server, owner, workspaceId, projectId, "Also the tests", root.id);
+    expect(await server.sql`SELECT count(*)::int AS n FROM jobs`).toEqual([{ n: 2 }]);
+    await server.sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${next?.id ?? ""}`;
+    await postMessage(server, owner, workspaceId, projectId, "And the docs", root.id);
+    const [third] = await server.sql<{ continues_job_id: string; branch: string }[]>`SELECT continues_job_id, branch FROM jobs ORDER BY number DESC LIMIT 1`;
+    expect(third).toEqual({ continues_job_id: next?.id, branch: first?.branch });
+  });
+
+  it("continues a finished coordinator run in its thread instead of ignoring the reply", async () => {
+    const root = await postMessage(server, owner, workspaceId, projectId, "Look at the game");
+    await server.sql`UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE thread_root_message_id = ${root.id}`;
+    await postMessage(server, owner, workspaceId, projectId, "Yes, make the plan", root.id);
+    const rows = await server.sql<{ id: string; coordinator: boolean; continues_job_id: string | null; instruction: string; team_prompt: string }[]>`
+      SELECT id, coordinator, continues_job_id, instruction, team_prompt FROM jobs ORDER BY number`;
+    expect(rows).toHaveLength(2);
+    const [first, next] = rows;
+    expect(next).toMatchObject({ coordinator: true, continues_job_id: first?.id, team_prompt: first?.team_prompt });
+    expect(next?.instruction).toContain("propose the plan");
+
+    // Mentioning the coordinator in its own thread continues it as well.
+    await server.sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${next?.id ?? ""}`;
+    await postMessage(server, owner, workspaceId, projectId, "@koordinator go on", root.id);
+    const [third] = await server.sql<{ coordinator: boolean; continues_job_id: string }[]>`SELECT coordinator, continues_job_id FROM jobs ORDER BY number DESC LIMIT 1`;
+    expect(third).toEqual({ coordinator: true, continues_job_id: next?.id });
+  });
+
+  it("asks the coordinator about the state when a reply comes into the thread of a failed job", async () => {
+    const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
+    await instantiate(server, owner, workspaceId, projectId, template.id);
+    const root = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check the code");
+    await server.sql`UPDATE jobs SET status = 'failed', finished_at = now() WHERE thread_root_message_id = ${root.id}`;
+    await postMessage(server, owner, workspaceId, projectId, "What happened?", root.id);
+    const [next] = await server.sql<{ coordinator: boolean; continues_job_id: string | null }[]>`SELECT coordinator, continues_job_id FROM jobs ORDER BY number DESC LIMIT 1`;
+    expect(next).toEqual({ coordinator: true, continues_job_id: null });
+  });
+
   it("rejects empty messages and requires membership in the workspace", async () => {
     expect((await server.request("POST", messagesPath(), { body: { body: "   " }, cookie: owner })).status).toBe(400);
     expect((await server.request("POST", messagesPath(), { body: { body: "ok", threadId: "not-a-uuid" }, cookie: owner })).status).toBe(400);
