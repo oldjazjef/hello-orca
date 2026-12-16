@@ -13,9 +13,9 @@ import { createInvite, databaseUrl, registerMember, setupAdmin, startServer, typ
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
-const newUser = { email: "Neu@Example.com", displayName: "Nora Neu", password: "ein-langes-passwort" };
+const newUser = { email: "New@Example.com", displayName: "Nora New", password: "a-long-password" };
 
-describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Invitations (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -33,7 +33,7 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     ({ cookie: owner, workspaceId } = await setupAdmin(server));
   });
 
-  it("erstellt einen Link, speichert nur den Hash und zeigt den Link nie wieder", async () => {
+  it("creates a link, stores only the hash and never shows the link again", async () => {
     const invite = await createInvite(server, owner, workspaceId);
     expect(invite.link).toBe(`http://localhost:3000/invite/${invite.token}`);
     expect(invite.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -50,55 +50,55 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     expect(JSON.stringify(list.body)).not.toContain(invite.token);
   });
 
-  it("verwendet 7 Tage Gültigkeit als Standard", async () => {
+  it("uses 7 days of validity as the default", async () => {
     await createInvite(server, owner, workspaceId);
     const [row] = await server.sql`SELECT extract(epoch FROM (expires_at - created_at)) / 86400 AS days FROM invitations`;
     expect(Number(row?.["days"])).toBeCloseTo(7, 1);
   });
 
-  it("zeigt die öffentliche Vorschau: Instanz, Workspace und Registrierungspflicht", async () => {
+  it("shows the public preview: instance, workspace and registration requirement", async () => {
     const invite = await createInvite(server, owner, workspaceId);
     const anonymous = await server.request("GET", `/api/invitations/${invite.token}`);
     expect(anonymous.status).toBe(200);
     expect(InvitationPreview.parse(anonymous.body)).toEqual({
-      instanceName: "Test-Instanz",
-      workspaceName: "Erster Workspace",
+      instanceName: "Test instance",
+      workspaceName: "First workspace",
       requiresRegistration: true,
     });
     const loggedIn = await server.request("GET", `/api/invitations/${invite.token}`, { cookie: owner });
     expect(InvitationPreview.parse(loggedIn.body).requiresRegistration).toBe(false);
   });
 
-  it("antwortet bei unbekanntem Token mit 404", async () => {
-    expect((await server.request("GET", "/api/invitations/gibt-es-nicht")).status).toBe(404);
-    expect((await server.request("POST", "/api/invitations/gibt-es-nicht/accept", { body: newUser })).status).toBe(404);
+  it("answers an unknown token with 404", async () => {
+    expect((await server.request("GET", "/api/invitations/does-not-exist")).status).toBe(404);
+    expect((await server.request("POST", "/api/invitations/does-not-exist/accept", { body: newUser })).status).toBe(404);
   });
 
-  it("nimmt die Einladung als neuer Benutzer an: Konto, Mitgliedschaft und Login", async () => {
+  it("accepts the invitation as a new user: account, membership and login", async () => {
     const invite = await createInvite(server, owner, workspaceId, { role: "admin" });
     const res = await server.request("POST", `/api/invitations/${invite.token}/accept`, { body: newUser });
     expect(res.status).toBe(200);
     const accepted = AcceptInvitationResponse.parse(res.body);
-    expect(accepted.user).toMatchObject({ email: "neu@example.com", displayName: "Nora Neu", isInstanceAdmin: false });
+    expect(accepted.user).toMatchObject({ email: "new@example.com", displayName: "Nora New", isInstanceAdmin: false });
     expect(accepted.workspaceId).toBe(workspaceId);
     expect(res.cookie).toMatch(/^orca_session=/);
 
     const me = await server.request("GET", "/api/auth/me", { cookie: res.cookie ?? "" });
-    expect(UserProfile.parse(me.body).email).toBe("neu@example.com");
+    expect(UserProfile.parse(me.body).email).toBe("new@example.com");
     const workspaces = await server.request("GET", "/api/workspaces", { cookie: res.cookie ?? "" });
-    expect(WorkspaceListResponse.parse(workspaces.body).workspaces).toEqual([{ id: workspaceId, name: "Erster Workspace", role: "admin" }]);
+    expect(WorkspaceListResponse.parse(workspaces.body).workspaces).toEqual([{ id: workspaceId, name: "First workspace", role: "admin" }]);
     const detail = await server.request("GET", `/api/workspaces/${workspaceId}`, { cookie: res.cookie ?? "" });
     expect(WorkspaceDetail.parse(detail.body).members.map((m) => m.role).sort()).toEqual(["admin", "owner"]);
 
-    const login = await server.request("POST", "/api/auth/login", { body: { email: "neu@example.com", password: newUser.password } });
+    const login = await server.request("POST", "/api/auth/login", { body: { email: "new@example.com", password: newUser.password } });
     expect(login.status).toBe(200);
     const [row] = await server.sql`SELECT use_count FROM invitations`;
     expect(row?.["use_count"]).toBe(1);
   });
 
-  it("lehnt eine ungültige Registrierung mit 400 ab und verbraucht nichts", async () => {
+  it("rejects an invalid registration with 400 and consumes nothing", async () => {
     const invite = await createInvite(server, owner, workspaceId);
-    for (const body of [{}, { email: "x", displayName: "", password: "kurz" }]) {
+    for (const body of [{}, { email: "x", displayName: "", password: "short" }]) {
       expect((await server.request("POST", `/api/invitations/${invite.token}/accept`, { body })).status).toBe(400);
     }
     const [row] = await server.sql`SELECT use_count FROM invitations`;
@@ -106,20 +106,20 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     expect(await server.sql`SELECT 1 FROM users`).toHaveLength(1);
   });
 
-  it("antwortet bei bereits verwendeter Einladung mit 410 (Einmal-Link)", async () => {
+  it("answers an already used invitation with 410 (one-time link)", async () => {
     const invite = await createInvite(server, owner, workspaceId);
     expect((await server.request("POST", `/api/invitations/${invite.token}/accept`, { body: newUser })).status).toBe(200);
     const second = await server.request("POST", `/api/invitations/${invite.token}/accept`, {
-      body: { ...newUser, email: "zweite@example.com" },
+      body: { ...newUser, email: "second@example.com" },
     });
     expect(second.status).toBe(410);
     expect((await server.request("GET", `/api/invitations/${invite.token}`)).status).toBe(410);
-    expect(await server.sql`SELECT 1 FROM users WHERE email = 'zweite@example.com'`).toHaveLength(0);
+    expect(await server.sql`SELECT 1 FROM users WHERE email = 'second@example.com'`).toHaveLength(0);
     const list = InvitationListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/invitations`, { cookie: owner })).body);
     expect(list.invitations[0]?.status).toBe("exhausted");
   });
 
-  it("antwortet bei abgelaufener Einladung mit 410", async () => {
+  it("answers an expired invitation with 410", async () => {
     const invite = await createInvite(server, owner, workspaceId);
     await server.sql`UPDATE invitations SET expires_at = now() - interval '1 second'`;
     expect((await server.request("GET", `/api/invitations/${invite.token}`)).status).toBe(410);
@@ -127,7 +127,7 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     expect(await server.sql`SELECT 1 FROM users`).toHaveLength(1);
   });
 
-  it("widerruft Einladungen (410 danach), einmalig im Audit-Log", async () => {
+  it("revokes invitations (410 afterwards), once in the audit log", async () => {
     const invite = await createInvite(server, owner, workspaceId);
     const revoke = await server.request("DELETE", `/api/workspaces/${workspaceId}/invitations/${invite.id}`, { body: {}, cookie: owner });
     expect(revoke.status).toBe(200);
@@ -139,19 +139,19 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     expect(unknown.status).toBe(404);
   });
 
-  it("lässt angemeldete Benutzer beitreten und meldet bei bestehender Mitgliedschaft 409 ohne Verbrauch", async () => {
-    const second = await server.request("POST", "/api/workspaces", { body: { name: "Zweiter" }, cookie: owner });
+  it("lets signed-in users join and reports 409 for an existing membership without consuming", async () => {
+    const second = await server.request("POST", "/api/workspaces", { body: { name: "Second" }, cookie: owner });
     expect(second.status).toBe(201);
     const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
 
     const secondId = WorkspaceListResponse.parse((await server.request("GET", "/api/workspaces", { cookie: owner })).body).workspaces.find(
-      (w) => w.name === "Zweiter",
+      (w) => w.name === "Second",
     )?.id;
     expect(secondId).toBeDefined();
     const invite = await createInvite(server, owner, secondId ?? "", { maxUses: 2 });
     const join = await server.request("POST", `/api/invitations/${invite.token}/accept`, { body: {}, cookie: member.cookie });
     expect(join.status).toBe(200);
-    expect(res(join).workspaceName).toBe("Zweiter");
+    expect(res(join).workspaceName).toBe("Second");
     expect(join.setCookies).toEqual([]);
 
     const again = await server.request("POST", `/api/invitations/${invite.token}/accept`, { body: {}, cookie: member.cookie });
@@ -160,7 +160,7 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     expect(row?.["use_count"]).toBe(1);
   });
 
-  it("lehnt Registrierung mit einer bereits vergebenen E-Mail-Adresse mit 409 ab", async () => {
+  it("rejects registration with an already taken email address with 409", async () => {
     const invite = await createInvite(server, owner, workspaceId);
     const res = await server.request("POST", `/api/invitations/${invite.token}/accept`, { body: { ...newUser, email: "ADMIN@example.com" } });
     expect(res.status).toBe(409);
@@ -168,7 +168,7 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     expect(row?.["use_count"]).toBe(0);
   });
 
-  it("zählt Nutzungen bei parallelen Annahmen nie über max_uses", async () => {
+  it("never counts uses beyond max_uses on parallel acceptances", async () => {
     const invite = await createInvite(server, owner, workspaceId, { maxUses: 2 });
     const results = await Promise.all(
       ["a", "b", "c", "d", "e"].map((name) =>
@@ -182,22 +182,22 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
     expect(await server.sql`SELECT 1 FROM workspace_members`).toHaveLength(3);
   });
 
-  it("lehnt Mitglieder und Nicht-Mitglieder beim Erstellen ab (403 bzw. 404)", async () => {
+  it("rejects members and non-members on creation (403 or 404)", async () => {
     const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
     expect((await server.request("POST", `/api/workspaces/${workspaceId}/invitations`, { body: {}, cookie: member.cookie })).status).toBe(403);
     expect((await server.request("GET", `/api/workspaces/${workspaceId}/invitations`, { cookie: member.cookie })).status).toBe(403);
 
-    // Mitglied eines anderen Workspace, aber nicht dieses Workspace.
+    // Member of another workspace, but not of this workspace.
     const loner = await registerLoner();
     expect((await server.request("POST", `/api/workspaces/${workspaceId}/invitations`, { body: {}, cookie: loner })).status).toBe(404);
     expect((await server.request("GET", `/api/workspaces/${workspaceId}/invitations`, { cookie: loner })).status).toBe(404);
   });
 
-  it("verlangt eine Anmeldung zum Verwalten", async () => {
+  it("requires sign-in for managing", async () => {
     expect((await server.request("POST", `/api/workspaces/${workspaceId}/invitations`, { body: {} })).status).toBe(401);
   });
 
-  it("schreibt Audit-Einträge für Erstellen, Annehmen und Widerrufen", async () => {
+  it("writes audit entries for creating, accepting and revoking", async () => {
     const invite = await createInvite(server, owner, workspaceId);
     await server.request("POST", `/api/invitations/${invite.token}/accept`, { body: newUser });
     const second = await createInvite(server, owner, workspaceId);
@@ -212,20 +212,20 @@ describe.skipIf(databaseUrl === undefined)("Einladungen (mit Postgres)", () => {
       "invitation.revoked",
     ]);
     const accepted = entries.find((e) => e.action === "invitation.accepted");
-    expect(accepted?.actor?.displayName).toBe("Nora Neu");
+    expect(accepted?.actor?.displayName).toBe("Nora New");
     expect(JSON.stringify(entries)).not.toContain(invite.token);
   });
 
   async function registerLoner(): Promise<string> {
-    // Eigener Workspace-Besitzer ohne Bezug zum ersten Workspace: über eine zweite Einladung in einen separaten Workspace.
-    const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
+    // Own workspace owner unrelated to the first workspace: via a second invitation into a separate workspace.
+    const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
     const otherId = WorkspaceListResponse.parse((await server.request("GET", "/api/workspaces", { cookie: owner })).body).workspaces.find(
-      (w) => w.name === "Anderer",
+      (w) => w.name === "Other",
     )?.id;
     expect(other.status).toBe(201);
     const invite = await createInvite(server, owner, otherId ?? "");
     const res = await server.request("POST", `/api/invitations/${invite.token}/accept`, {
-      body: { email: "loner@example.com", displayName: "Loner", password: "ein-langes-passwort" },
+      body: { email: "loner@example.com", displayName: "Loner", password: "a-long-password" },
     });
     return res.cookie ?? "";
   }

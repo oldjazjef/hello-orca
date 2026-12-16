@@ -9,16 +9,16 @@ import * as schema from "./schema.js";
 
 export type Database = PostgresJsDatabase<typeof schema>;
 export type SqlClient = postgres.Sql;
-/** Der Datenbankzugriff innerhalb von `db.transaction(...)`. */
+/** Database access within `db.transaction(...)`. */
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 export const SQL_CLIENT = Symbol("ORCA_SQL_CLIENT");
 export const DATABASE = Symbol("ORCA_DATABASE");
 
-/** Ordner mit den generierten SQL-Migrationen (`apps/server/drizzle`), relativ zu src/ bzw. dist/. */
+/** Folder with the generated SQL migrations (`apps/server/drizzle`), relative to src/ or dist/. */
 export const MIGRATIONS_FOLDER = fileURLToPath(new URL("../../drizzle", import.meta.url));
 
-/** Führt Migrationen beim Start aus (FR-SRV-13) und schliesst den Pool beim Shutdown. */
+/** Runs migrations at startup (FR-SRV-13) and closes the pool on shutdown. */
 class DatabaseLifecycle implements OnModuleInit, OnApplicationShutdown {
   constructor(
     @Inject(DATABASE) private readonly db: Database,

@@ -40,21 +40,21 @@ import { JobScheduler } from "../jobs/job-scheduler.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { coordinatorAgentOf, coordinatorTeamPrompt, effectiveCoordinatorPrompt, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "./coordinator.js";
 
-/** Eine Aktion aus einem Werkzeug oder Endpunkt: Ergebnis für den Agent plus, was nach dem Commit zu melden ist. */
+/** An action from a tool or endpoint: result for the agent plus what is to be reported after the commit. */
 export interface ActionEffects {
   readonly outcome: AgentOutcome;
   readonly projectId: string;
-  /** Neue oder geänderte Nachrichten (Thread-Wurzeln, Statusnotizen, Plan-Nachrichten). */
+  /** New or changed messages (thread roots, status notes, plan messages). */
   readonly notes: readonly ChatMessageRow[];
-  /** Nachrichten, die sich geändert haben (z. B. der Plan im Thread). */
+  /** Messages that changed (e.g. the plan in the thread). */
   readonly updatedMessageIds: readonly string[];
-  /** Jobs, die neu angelegt oder geändert wurden. */
+  /** Jobs that were newly created or changed. */
   readonly jobIds: readonly string[];
-  /** Jobs, die der Koordinator dabei abgebrochen hat (`close_job`, `close_plan`); Host und Plan erfahren es danach. */
+  /** Jobs that the coordinator cancelled in the process (`close_job`, `close_plan`); host and plan learn of it afterwards. */
   readonly cancelledJobIds?: readonly string[];
 }
 
-/** Ein Job, der einen Plan vorschlägt oder ein Werkzeug aufruft; nur die Felder, die die Aktion braucht. */
+/** A job that proposes a plan or calls a tool; only the fields the action needs. */
 export interface PlanningJob {
   readonly id: string;
   readonly projectId: string;
@@ -62,30 +62,30 @@ export interface PlanningJob {
   readonly agentId: string | null;
   readonly agentHandle: string;
   readonly threadRootMessageId: string;
-  /** Chat, aus dem der Lauf kommt (`null` = Hauptchat); Plan-Hinweise landen dort. */
+  /** Chat the run comes from (`null` = main chat); plan notices land there. */
   readonly chatId: string | null;
   readonly createdByUserId: string | null;
   readonly coordinator: boolean;
 }
 
-/** Wer einen Plan freigegeben hat; ohne Angabe lief er ohne Freigabepflicht. */
+/** Who approved a plan; without a value it ran without an approval requirement. */
 interface Approval {
   readonly userId: string;
   readonly name: string;
 }
 
-/** Stand eines Ziels, bevor es für einen Job gebraucht wird. */
+/** State of a target before it is needed for a job. */
 interface CheckedTasks {
   readonly targets: ReadonlyMap<string, ResolvedTarget>;
   readonly aliasesByKey: ReadonlyMap<string, readonly string[]>;
 }
 
-/** Ein Fehlertext für den Agent oder den Endpunkt, wenn die Teilaufgaben nicht passen. */
+/** An error text for the agent or the endpoint if the subtasks do not fit. */
 type TaskCheck = { readonly ok: true; readonly checked: CheckedTasks } | { readonly ok: false; readonly error: string };
 
 /**
- * Koordinator-Pläne (FR-KOOR-03/04/05): Vorschlag über `propose_plan`, Freigabe, Bearbeitung vor der Freigabe, Ablehnung,
- * Anlage der Jobs mit Abhängigkeiten nach der Freigabe und die Einstellungen des Projekts. Der Fortschritt läuft über
+ * Coordinator plans (FR-KOOR-03/04/05): proposal via `propose_plan`, approval, editing before approval, rejection,
+ * creation of the jobs with dependencies after approval and the project's settings. Progress runs via
  * `PlanProgressService`.
  */
 @Injectable()
@@ -99,17 +99,17 @@ export class PlansService {
   ) {}
 
   /**
-   * Der Koordinator-Job zu einer Erwähnung von `@koordinator` (FR-KOOR-02). Läuft im Transaktionskontext der Nachricht. Der
-   * Prompt enthält die Teams und Agents des Projekts; der Auftrag ist die Nachricht.
+   * The coordinator job for a mention of `@koordinator` (FR-KOOR-02). Runs in the message's transaction context. The
+   * prompt contains the project's teams and agents; the task is the message.
    */
   async createCoordinatorJob(tx: Transaction, input: { readonly projectId: string; readonly message: ChatMessageRow; readonly createdByUserId: string; readonly instruction?: string | undefined }): Promise<JobRow> {
     const agent = await coordinatorAgentOf(tx, input.projectId);
     if (agent === undefined) {
-      throw new ConflictException("Das Projekt hat keinen Koordinator.");
+      throw new ConflictException("The project has no coordinator.");
     }
     const [team] = await tx.select().from(projectTeams).where(eq(projectTeams.id, agent.teamId)).limit(1);
     if (team === undefined) {
-      throw new ConflictException("Das Team des Koordinators fehlt.");
+      throw new ConflictException("The coordinator's team is missing.");
     }
     const repositories = await this.repositoryAliases(tx, input.projectId);
     const teams = await teamOverviews(tx, input.projectId);
@@ -128,17 +128,17 @@ export class PlansService {
   }
 
   /**
-   * `propose_plan` (FR-KOOR-03): speichert den Plan und seine Teilaufgaben, zeigt ihn im Thread des Koordinators und
-   * nennt ihn kurz im Hauptkanal. Ohne Freigabepflicht im Projekt startet er sofort.
+   * `propose_plan` (FR-KOOR-03): stores the plan and its subtasks, shows it in the coordinator's thread and
+   * mentions it briefly in the main channel. Without an approval requirement in the project it starts immediately.
    */
   async propose(tx: Transaction, job: PlanningJob, input: ProposePlanInput): Promise<ActionEffects> {
     const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
     if (!job.coordinator) {
-      return { ...base, outcome: failure("Nur der Koordinator kann einen Plan vorschlagen.") };
+      return { ...base, outcome: failure("Only the coordinator can propose a plan.") };
     }
     const [existing] = await tx.select({ id: plans.id }).from(plans).where(eq(plans.coordinatorJobId, job.id)).limit(1);
     if (existing !== undefined) {
-      return { ...base, outcome: failure("Für diesen Koordinator-Lauf gibt es schon einen Plan. Ein zweiter Plan ist nicht vorgesehen.") };
+      return { ...base, outcome: failure("There is already a plan for this coordinator run. A second plan is not intended.") };
     }
     const checked = await this.checkTasks(tx, job.projectId, input.tasks);
     if (!checked.ok) {
@@ -151,7 +151,7 @@ export class PlansService {
       .values({ projectId: job.projectId, coordinatorJobId: job.id, status: "proposed", summary: input.summary })
       .returning();
     if (plan === undefined) {
-      throw new Error("Plan nicht angelegt.");
+      throw new Error("Plan not created.");
     }
     await tx.insert(planTasks).values(
       input.tasks.map((task, position) => ({
@@ -176,9 +176,9 @@ export class PlansService {
       projectId: job.projectId,
       threadId: null, chatId: job.chatId,
       kind: "system",
-      body: `Plan von #${String(job.number)} (@${job.agentHandle}): ${sentence(firstLine(input.summary))} ${approvalRequired ? "Wartet auf Freigabe." : "Wird ausgeführt."}`,
+      body: `Plan from #${String(job.number)} (@${job.agentHandle}): ${sentence(firstLine(input.summary))} ${approvalRequired ? "Waiting for approval." : "Being executed."}`,
     });
-    // Beide Nachrichten zeigen die Plan-Karte: im Thread des Koordinators und im Hauptkanal (Freigabe ohne Umweg).
+    // Both messages show the plan card: in the coordinator's thread and in the main channel (approval without a detour).
     await tx.update(plans).set({ messageId: message.id, pointerMessageId: pointer.id }).where(eq(plans.id, plan.id));
     const notes: ChatMessageRow[] = [message, pointer];
     const jobIds: string[] = [];
@@ -193,20 +193,20 @@ export class PlansService {
     return { projectId: job.projectId, outcome: { ok: true, result }, notes, updatedMessageIds: [], jobIds };
   }
 
-  /** Eine Ansicht des Plans für einen Benutzer (Schaltflächen je nach Rechten). */
+  /** A view of the plan for a user (buttons depending on rights). */
   async get(membership: WorkspaceMembership, projectId: string, planId: string): Promise<Plan> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const plan = await this.findPlan(projectId, planId);
     return this.view(plan, membership);
   }
 
-  /** Freigabe durch einen Menschen (FR-KOOR-03): legt die Jobs mit ihren Abhängigkeiten an. Nur solange der Plan wartet. */
+  /** Approval by a human (FR-KOOR-03): creates the jobs with their dependencies. Only while the plan is waiting. */
   async approve(membership: WorkspaceMembership, projectId: string, planId: string): Promise<Plan> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const effects = await this.db.transaction(async (tx) => {
       const plan = await this.lockPlan(tx, projectId, planId);
       if (plan.status !== "proposed") {
-        throw new ConflictException("Der Plan wartet nicht (mehr) auf Freigabe.");
+        throw new ConflictException("The plan is no longer waiting for approval.");
       }
       const coordinator = await this.coordinatorJobOf(tx, plan);
       const tasks = await this.loadTasks(tx, plan.id);
@@ -215,7 +215,7 @@ export class PlansService {
         throw new ConflictException(checked.error);
       }
       const approver = await this.nameOf(tx, membership.userId);
-      const started = await this.start(tx, plan, coordinator.createdByUserId, { userId: membership.userId, name: approver ?? "einem Mitglied" });
+      const started = await this.start(tx, plan, coordinator.createdByUserId, { userId: membership.userId, name: approver ?? "a member" });
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
         actorUserId: membership.userId,
@@ -228,13 +228,13 @@ export class PlansService {
     return this.get(membership, projectId, planId);
   }
 
-  /** Ablehnung: der Plan wird nicht ausgeführt; der Thread bekommt einen Hinweis. */
+  /** Rejection: the plan is not executed; the thread gets a note. */
   async reject(membership: WorkspaceMembership, projectId: string, planId: string): Promise<Plan> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const note = await this.db.transaction(async (tx) => {
       const plan = await this.lockPlan(tx, projectId, planId);
       if (plan.status !== "proposed") {
-        throw new ConflictException("Der Plan wartet nicht (mehr) auf Freigabe.");
+        throw new ConflictException("The plan is no longer waiting for approval.");
       }
       await tx.update(plans).set({ status: "rejected" }).where(eq(plans.id, plan.id));
       const [job] = await tx.select({ threadRootMessageId: jobs.threadRootMessageId, number: jobs.number }).from(jobs).where(eq(jobs.id, plan.coordinatorJobId)).limit(1);
@@ -245,7 +245,7 @@ export class PlansService {
         action: "plan.rejected",
         target: { planId, projectId, number: job?.number ?? 0 },
       });
-      return { messageIds: planMessageIds(plan), job, text: `Plan abgelehnt von ${rejecter ?? "einem Mitglied"}.` };
+      return { messageIds: planMessageIds(plan), job, text: `Plan rejected by ${rejecter ?? "a member"}.` };
     });
     if (note.job !== undefined) {
       const posted = await this.chat.insert(this.db, {
@@ -261,8 +261,8 @@ export class PlansService {
   }
 
   /**
-   * Bearbeitung vor der Freigabe (FR-KOOR-04): die Teilaufgaben werden durch die übergebene Liste ersetzt (entfernen,
-   * Ziel oder Auftrag ändern). Berechtigt sind Owner, Admins und der Auftraggeber des Koordinator-Laufs.
+   * Editing before approval (FR-KOOR-04): the subtasks are replaced by the passed list (remove,
+   * change target or task). Owners, admins and the requester of the coordinator run are authorized.
    */
   async edit(membership: WorkspaceMembership, projectId: string, planId: string, request: EditPlanRequest): Promise<Plan> {
     await requireProject(this.db, membership.workspaceId, projectId);
@@ -270,10 +270,10 @@ export class PlansService {
       const plan = await this.lockPlan(tx, projectId, planId);
       const coordinator = await this.coordinatorJobOf(tx, plan);
       if (!mayChangePlan(membership, coordinator.createdByUserId)) {
-        throw new ConflictException("Nur Owner, Admins oder der Auftraggeber des Koordinator-Laufs können den Plan ändern.");
+        throw new ConflictException("Only owners, admins or the requester of the coordinator run can change the plan.");
       }
       if (plan.status !== "proposed") {
-        throw new ConflictException("Der Plan kann nach der Freigabe nicht mehr geändert werden.");
+        throw new ConflictException("The plan can no longer be changed after approval.");
       }
       const checked = await this.checkTasks(tx, projectId, request.tasks);
       if (!checked.ok) {
@@ -306,27 +306,27 @@ export class PlansService {
     return this.get(membership, projectId, planId);
   }
 
-  /** Einstellungen des Koordinators: Freigabepflicht und Prompt (FR-KOOR-01/03). */
+  /** Settings of the coordinator: approval requirement and prompt (FR-KOOR-01/03). */
   async settings(workspaceId: string, projectId: string): Promise<CoordinatorSettings> {
     const [project] = await this.db.select({ id: projects.id, required: projects.planApprovalRequired, maxParallelJobs: projects.maxParallelJobs }).from(projects).where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId))).limit(1);
     if (project === undefined) {
-      throw new NotFoundException("Projekt nicht gefunden.");
+      throw new NotFoundException("Project not found.");
     }
     const agent = await coordinatorAgentOf(this.db, projectId);
     if (agent === undefined) {
-      throw new ConflictException("Das Projekt hat keinen Koordinator.");
+      throw new ConflictException("The project has no coordinator.");
     }
     return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: effectiveCoordinatorPrompt(agent.rolePrompt), handle: agent.handle, capability: agent.capability, model: agent.model };
   }
 
-  /** Speichert die Einstellungen (nur Owner und Admins, im Controller geprüft). */
+  /** Stores the settings (owners and admins only, checked in the controller). */
   async updateSettings(membership: WorkspaceMembership, projectId: string, request: UpdateCoordinatorSettingsRequest): Promise<CoordinatorSettings> {
     await requireProject(this.db, membership.workspaceId, projectId);
     await this.db.transaction(async (tx) => {
       await tx.update(projects).set({ planApprovalRequired: request.planApprovalRequired, maxParallelJobs: request.maxParallelJobs }).where(eq(projects.id, projectId));
       const agent = await coordinatorAgentOf(tx, projectId);
       if (agent === undefined) {
-        throw new ConflictException("Das Projekt hat keinen Koordinator.");
+        throw new ConflictException("The project has no coordinator.");
       }
       await tx.update(projectAgents).set({ rolePrompt: request.prompt, model: request.model }).where(eq(projectAgents.id, agent.id));
       await this.audit.record(tx, {
@@ -339,7 +339,7 @@ export class PlansService {
     return this.settings(membership.workspaceId, projectId);
   }
 
-  /** Meldet die Ergebnisse einer Aktion nach dem Commit: Nachrichten, geänderte Nachrichten, Jobs und das Scheduling. */
+  /** Reports the results of an action after the commit: messages, changed messages, jobs and the scheduling. */
   async announce(effects: ActionEffects): Promise<void> {
     await this.chat.announce(effects.notes);
     await this.chat.announceUpdated(effects.updatedMessageIds.map((id) => ({ id, projectId: effects.projectId })));
@@ -352,8 +352,8 @@ export class PlansService {
   }
 
   /**
-   * Startet einen Plan: legt je Teilaufgabe einen Job an, in Abhängigkeitsreihenfolge, mit Wurzelnachricht im Hauptkanal
-   * "Plan-Schritt <key>: …". Die Jobs gehören dem Menschen, der den Koordinator ausgelöst hat (FR-KOOR-03).
+   * Starts a plan: creates a job per subtask, in dependency order, with a root message in the main channel
+   * "Plan step <key>: …". The jobs belong to the human who triggered the coordinator (FR-KOOR-03).
    */
   private async start(tx: Transaction, plan: PlanRow, requesterUserId: string | null, approval: Approval | undefined): Promise<ActionEffects> {
     const coordinator = await this.coordinatorJobOf(tx, plan);
@@ -371,14 +371,14 @@ export class PlansService {
       const target = checked.checked.targets.get(key);
       const aliases = checked.checked.aliasesByKey.get(key) ?? [];
       if (task === undefined || target === undefined) {
-        throw new ConflictException("Teilaufgabe nicht auflösbar.");
+        throw new ConflictException("Subtask cannot be resolved.");
       }
       const root = await this.chat.insert(tx, {
         projectId: plan.projectId,
         threadId: null, chatId: coordinator.chatId,
         kind: "agent",
         authorAgentId: coordinator.agentId ?? undefined,
-        body: `Plan-Schritt ${key} (Plan von #${String(coordinator.number)}): ${task.instruction}`,
+        body: `Plan step ${key} (plan of #${String(coordinator.number)}): ${task.instruction}`,
       });
       notes.push(root);
       const dependsOn = task.dependsOn.map((dependency) => jobIdByKey.get(dependency)).filter((id): id is string => id !== undefined);
@@ -391,7 +391,7 @@ export class PlansService {
         createdByUserId: requesterUserId,
         threadRoot: root,
         dependsOn,
-        // Alle Aufträge eines Plans veröffentlichen auf einen Branch: ein Pull Request pro Plan.
+        // All tasks of a plan publish to one branch: one pull request per plan.
         branch: planBranchName(coordinator.number),
       });
       jobIdByKey.set(key, job.id);
@@ -404,14 +404,14 @@ export class PlansService {
       .where(eq(plans.id, plan.id));
     const text =
       approval === undefined
-        ? `Plan ohne Freigabe gestartet: ${String(jobIds.length)} Aufträge angelegt.`
-        : `Plan freigegeben von ${approval.name}: ${String(jobIds.length)} Aufträge angelegt.`;
+        ? `Plan started without approval: ${String(jobIds.length)} tasks created.`
+        : `Plan approved by ${approval.name}: ${String(jobIds.length)} tasks created.`;
     notes.push(await this.chat.insert(tx, { projectId: plan.projectId, threadId: coordinator.threadRootMessageId, kind: "job_status", body: text, jobId: coordinator.id }));
     const updated = planMessageIds(plan);
     return { outcome: { ok: true, result: { tool: "propose_plan", planId: plan.id, status: "executing" } }, projectId: plan.projectId, notes, updatedMessageIds: updated, jobIds };
   }
 
-  /** Prüft Ziele und Repositories aller Teilaufgaben; die Meldung ist für Claude oder den Endpunkt gedacht. */
+  /** Checks targets and repositories of all subtasks; the message is meant for Claude or the endpoint. */
   private async checkTasks(executor: Database | Transaction, projectId: string, tasks: readonly PlanTaskInput[]): Promise<TaskCheck> {
     const repositories = new Set(await this.repositoryAliases(executor, projectId));
     const targets = new Map<string, ResolvedTarget>();
@@ -419,11 +419,11 @@ export class PlansService {
     for (const task of tasks) {
       const target = await resolveTarget(executor, projectId, task.target);
       if (target === undefined) {
-        return { ok: false, error: `Unbekanntes Ziel @${task.target} (Teilaufgabe «${task.key}»). Nur Teams und Agents des Projekts sind möglich.` };
+        return { ok: false, error: `Unknown target @${task.target} (subtask "${task.key}"). Only teams and agents of the project are possible.` };
       }
       const unknown = task.repositories.find((alias) => !repositories.has(alias));
       if (unknown !== undefined) {
-        return { ok: false, error: `Unbekanntes Repository «${unknown}» (Teilaufgabe «${task.key}»).` };
+        return { ok: false, error: `Unknown repository "${unknown}" (subtask "${task.key}").` };
       }
       targets.set(task.key, target);
       aliasesByKey.set(task.key, task.repositories.length > 0 ? task.repositories : await this.agentAliases(executor, projectId, target.agent));
@@ -446,7 +446,7 @@ export class PlansService {
   private async findPlan(projectId: string, planId: string): Promise<PlanRow> {
     const [plan] = await this.db.select().from(plans).where(and(eq(plans.id, planId), eq(plans.projectId, projectId))).limit(1);
     if (plan === undefined) {
-      throw new NotFoundException("Plan nicht gefunden.");
+      throw new NotFoundException("Plan not found.");
     }
     return plan;
   }
@@ -454,7 +454,7 @@ export class PlansService {
   private async lockPlan(tx: Transaction, projectId: string, planId: string): Promise<PlanRow> {
     const [plan] = await tx.select().from(plans).where(and(eq(plans.id, planId), eq(plans.projectId, projectId))).limit(1).for("update");
     if (plan === undefined) {
-      throw new NotFoundException("Plan nicht gefunden.");
+      throw new NotFoundException("Plan not found.");
     }
     return plan;
   }
@@ -470,7 +470,7 @@ export class PlansService {
       .where(eq(jobs.id, plan.coordinatorJobId))
       .limit(1);
     if (job === undefined) {
-      throw new NotFoundException("Koordinator-Lauf nicht gefunden.");
+      throw new NotFoundException("Coordinator run not found.");
     }
     return job;
   }
@@ -480,7 +480,7 @@ export class PlansService {
     return row?.name;
   }
 
-  /** Die Ansicht eines Plans mit dem Stand jeder Teilaufgabe. */
+  /** The view of a plan with the state of each subtask. */
   private async view(plan: PlanRow, membership: WorkspaceMembership | undefined): Promise<Plan> {
     const coordinator = await this.coordinatorJobOf(this.db, plan);
     const taskRows = await this.db
@@ -532,12 +532,12 @@ export class PlansService {
   }
 }
 
-/** Der Vorschlag als Teilaufgabe-Eingabe (für die Prüfung beim Freigeben). */
+/** The proposal as a subtask input (for the check when approving). */
 function toInput(row: { key: string; target: string; instruction: string; repositoryAliases: string[]; dependsOn: string[] }): PlanTaskInput {
   return { key: row.key, target: row.target, instruction: row.instruction, repositories: row.repositoryAliases, dependsOn: row.dependsOn };
 }
 
-/** Reihenfolge der Teilaufgaben: Vorgänger zuerst (die Eingabe ist azyklisch, geprüft beim Vorschlag). */
+/** Order of the subtasks: predecessors first (the order is acyclic, checked at proposal). */
 function topologicalKeys(tasks: readonly { key: string; dependsOn: string[] }[]): string[] {
   const done = new Set<string>();
   const order: string[] = [];
@@ -555,18 +555,18 @@ function topologicalKeys(tasks: readonly { key: string; dependsOn: string[] }[])
   return order;
 }
 
-/** Der Text des Plans im Thread: Zusammenfassung und je Teilaufgabe Ziel, Auftrag, Repositories und Vorgänger. */
+/** The text of the plan in the thread: summary and per subtask target, task, repository and predecessors. */
 export function renderPlanBody(plan: { readonly summary: string; readonly tasks: readonly PlanTaskInput[] }): string {
   const lines = [`Plan: ${plan.summary}`, ""];
   for (const task of plan.tasks) {
     const repos = task.repositories.length === 0 ? "" : ` [Repositories: ${task.repositories.join(", ")}]`;
-    const after = task.dependsOn.length === 0 ? "" : ` (nach: ${task.dependsOn.join(", ")})`;
+    const after = task.dependsOn.length === 0 ? "" : ` (after: ${task.dependsOn.join(", ")})`;
     lines.push(`- ${task.key} → @${task.target}: ${task.instruction}${repos}${after}`);
   }
   return lines.join("\n");
 }
 
-/** Schliesst einen Satz mit einem Punkt ab, falls er kein Satzzeichen hat. */
+/** Ends a sentence with a period if it has no punctuation mark. */
 function sentence(text: string): string {
   return /[.!?:…]$/.test(text) || text === "" ? text : `${text}.`;
 }

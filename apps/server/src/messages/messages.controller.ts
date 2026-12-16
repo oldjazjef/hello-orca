@@ -5,7 +5,7 @@ import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { MessagesService } from "./messages.service.js";
 
-/** Projekt-Chat: Nachrichten lesen und schreiben, Vorschläge für @mentions (FR-CHAT-01..03). */
+/** Project chat: read and write messages, suggestions for @mentions (FR-CHAT-01..03). */
 @Controller("workspaces/:workspaceId/projects/:projectId")
 @UseGuards(WorkspaceAccessGuard)
 export class MessagesController {
@@ -25,7 +25,7 @@ export class MessagesController {
     return this.messages.post(membership, projectId, body);
   }
 
-  /** Frage eines Agents beantworten (Option und/oder Text), im Hauptchat oder im Thread; die Antwort gilt an beiden Stellen. */
+  /** Answer an agent's question (option and/or text), in the main chat or in the thread; the answer applies in both places. */
   @Post("questions/:questionId/answer")
   answerQuestion(
     @Membership() membership: WorkspaceMembership,
@@ -36,7 +36,7 @@ export class MessagesController {
     return this.messages.answerQuestion(membership, projectId, questionId, body);
   }
 
-  /** Bytes eines Chat-Bildes. Nur die vier Rastertypen (kein SVG), damit aus einem Bild kein Skript wird. */
+  /** Bytes of a chat image. Only the four raster types (no SVG), so that an image cannot become a script. */
   @Get("attachments/:attachmentId")
   @Header("X-Content-Type-Options", "nosniff")
   @Header("Cache-Control", "private, max-age=31536000, immutable")
@@ -48,7 +48,7 @@ export class MessagesController {
     return this.messages.attachment(membership, projectId, attachmentId);
   }
 
-  /** Bilder aus Job-Threads (Metadaten), für die Vorschau an den Job-Karten im Hauptkanal. */
+  /** Images from job threads (metadata), for the preview on the job cards in the main channel. */
   @Get("thread-images")
   threadImages(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<ThreadImageListResponse> {
     return this.messages.threadImages(membership, projectId);

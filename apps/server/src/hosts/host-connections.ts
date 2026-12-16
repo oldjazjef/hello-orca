@@ -3,27 +3,27 @@ import type { ServerToHostMessage } from "@orca/protocol";
 import type { WebSocket } from "ws";
 
 /**
- * Die offenen WebSockets der Hosts dieses Prozesses.
+ * The open WebSockets of this process's hosts.
  *
- * Das ist ausdrücklich nur ein Transport-Handle (FR-SRV-04b): Ob ein Host online ist, steht in der Datenbank
- * (`hosts.status`, `hosts.last_seen_at`). Mit mehreren Server-Replikas hält jede Replika nur die Sockets ihrer
- * eigenen Hosts; `send` müsste dann über Postgres LISTEN/NOTIFY an die Replika weitergereicht werden, die den
- * Socket besitzt. Alle Aufrufer gehen deshalb über diese Klasse und nie direkt an einen Socket.
+ * This is explicitly only a transport handle (FR-SRV-04b): whether a host is online is stored in the database
+ * (`hosts.status`, `hosts.last_seen_at`). With several server replicas each replica holds only the sockets of its
+ * own hosts; `send` would then have to be passed on via Postgres LISTEN/NOTIFY to the replica that owns the
+ * socket. All callers therefore go through this class and never directly to a socket.
  */
 @Injectable()
 export class HostConnections {
   private readonly sockets = new Map<string, WebSocket>();
 
-  /** Registriert den Socket; eine bestehende Verbindung desselben Hosts wird mit `replacedCode` geschlossen. */
+  /** Registers the socket; an existing connection of the same host is closed with `replacedCode`. */
   register(hostId: string, socket: WebSocket, replacedCode: number): void {
     const previous = this.sockets.get(hostId);
     this.sockets.set(hostId, socket);
     if (previous !== undefined && previous !== socket) {
-      previous.close(replacedCode, "Eine neuere Verbindung dieses Hosts hat diese ersetzt.");
+      previous.close(replacedCode, "A newer connection of this host replaced this one.");
     }
   }
 
-  /** Entfernt den Socket, aber nur, wenn er noch der aktuelle ist (eine neuere Verbindung bleibt bestehen). */
+  /** Removes the socket, but only if it is still the current one (a newer connection stays). */
   unregister(hostId: string, socket: WebSocket): void {
     if (this.sockets.get(hostId) === socket) {
       this.sockets.delete(hostId);
@@ -34,7 +34,7 @@ export class HostConnections {
     return this.sockets.get(hostId)?.readyState === 1;
   }
 
-  /** Sendet eine Nachricht; `false`, wenn der Host auf diesem Prozess nicht verbunden ist. */
+  /** Sends a message; `false` if the host is not connected on this process. */
   send(hostId: string, message: ServerToHostMessage): boolean {
     const socket = this.sockets.get(hostId);
     if (socket?.readyState !== 1) {

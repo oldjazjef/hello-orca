@@ -1,13 +1,13 @@
 import type { JobOutputChunk } from "@orca/protocol";
 
-// Woran ein Job gerade arbeitet: eine kurze, lesbare Zeile aus der Live-Ausgabe des Hosts («Liest README.md»).
-// Die Werkzeug-Chunks kommen vom Host als «<Werkzeug> <JSON-Eingabe, evtl. abgeschnitten>»; die Eingabe wird daher nicht
-// geparst, sondern einzelne Felder werden mit einem Muster gelesen. Alles bleibt Anzeige, nichts wird ausgeführt.
+// What a job is currently working on: a short, readable line from the host's live output ("Reading README.md").
+// The tool chunks come from the host as "<tool> <JSON input, possibly truncated>"; the input is therefore not
+// parsed, but individual fields are read with a pattern. It all stays display only, nothing is executed.
 
-/** Höchstlänge der Zeile; längere werden mit «…» gekürzt. */
+/** Maximum length of the line; longer ones are shortened with "…". */
 export const MAX_ACTIVITY_LENGTH = 120;
 
-/** Liest ein Zeichenketten-Feld aus (möglicherweise abgeschnittenem) JSON. */
+/** Reads a string field from (possibly truncated) JSON. */
 function field(json: string, name: string): string | undefined {
   const match = new RegExp(`"${name}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(json);
   const raw = match?.[1];
@@ -17,7 +17,7 @@ function field(json: string, name: string): string | undefined {
   return raw.replace(/\\n/g, " ").replace(/\\(.)/g, "$1").trim();
 }
 
-/** Nur der Dateiname, damit die Zeile kurz bleibt. */
+/** Only the file name, so that the line stays short. */
 function baseName(path: string): string {
   const parts = path.split(/[\\/]/).filter((part) => part !== "");
   return parts.at(-1) ?? path;
@@ -28,7 +28,7 @@ function shorten(text: string): string {
   return single.length > MAX_ACTIVITY_LENGTH ? `${single.slice(0, MAX_ACTIVITY_LENGTH - 1)}…` : single;
 }
 
-/** Beschreibt einen Werkzeugaufruf («Read {"file_path":…}») in einem deutschen Satzanfang. */
+/** Describes a tool call ("Read {"file_path":…}") as the start of an English sentence. */
 export function toolActivity(text: string): string {
   const space = text.indexOf(" ");
   const name = space === -1 ? text : text.slice(0, space);
@@ -38,92 +38,92 @@ export function toolActivity(text: string): string {
   if (orca !== undefined) {
     switch (orca) {
       case "post_message":
-        return "Schreibt eine Nachricht";
+        return "Writes a message";
       case "post_image":
-        return "Zeigt ein Bild";
+        return "Shows an image";
       case "ask_human":
-        return "Stellt eine Frage";
+        return "Asks a question";
       case "read_messages":
-        return "Liest den Chatverlauf";
+        return "Reads the chat history";
       case "request_job": {
         const target = field(input, "target");
-        return target === undefined ? "Beauftragt ein Team" : `Beauftragt @${target}`;
+        return target === undefined ? "Assigns a task to a team" : `Assigns a task to @${target}`;
       }
       case "propose_plan":
-        return "Schreibt den Plan";
+        return "Writes the plan";
       case "retry_job": {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
-        return job === undefined ? "Startet einen Job neu" : `Startet Job #${job} neu`;
+        return job === undefined ? "Restarts a job" : `Restarts job #${job}`;
       }
       case "release_job": {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
-        return job === undefined ? "Gibt einen wartenden Job frei" : `Gibt Job #${job} frei`;
+        return job === undefined ? "Releases a waiting job" : `Releases job #${job}`;
       }
       case "close_job": {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
-        return job === undefined ? "Schliesst einen Job" : `Schliesst Job #${job}`;
+        return job === undefined ? "Closes a job" : `Closes job #${job}`;
       }
       case "close_plan": {
         const plan = /"plan"\s*:\s*(\d+)/.exec(input)?.[1];
-        return plan === undefined ? "Schliesst einen Plan" : `Schliesst den Plan von #${plan}`;
+        return plan === undefined ? "Closes a plan" : `Closes the plan of #${plan}`;
       }
       case "merge_change_set": {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
-        return job === undefined ? "Mergt ein Change Set" : `Mergt Change Set #${job}`;
+        return job === undefined ? "Merges a change set" : `Merges change set #${job}`;
       }
       case "memory_write":
-        return "Pflegt das Projektgedächtnis";
+        return "Maintains the project memory";
       case "list_files":
-        return "Schaut in die Ablage";
+        return "Looks into Files";
       case "read_file":
-        return path === undefined ? "Holt eine Datei aus der Ablage" : `Holt ${baseName(path)} aus der Ablage`;
+        return path === undefined ? "Fetches a file from Files" : `Fetches ${baseName(path)} from Files`;
       case "write_file":
-        return path === undefined ? "Legt eine Datei in der Ablage ab" : `Legt ${baseName(path)} in der Ablage ab`;
+        return path === undefined ? "Puts a file into Files" : `Puts ${baseName(path)} into Files`;
       default:
-        return `Nutzt ${orca}`;
+        return `Uses ${orca}`;
     }
   }
   if (name.startsWith("mcp__browser__")) {
-    return "Prüft im Browser";
+    return "Checks in the browser";
   }
   switch (name) {
     case "Read":
     case "NotebookRead":
-      return path === undefined ? "Liest Dateien" : `Liest ${baseName(path)}`;
+      return path === undefined ? "Reads files" : `Reads ${baseName(path)}`;
     case "Edit":
     case "MultiEdit":
     case "NotebookEdit":
-      return path === undefined ? "Bearbeitet Dateien" : `Bearbeitet ${baseName(path)}`;
+      return path === undefined ? "Edits files" : `Edits ${baseName(path)}`;
     case "Write":
-      return path === undefined ? "Schreibt eine Datei" : `Schreibt ${baseName(path)}`;
+      return path === undefined ? "Writes a file" : `Writes ${baseName(path)}`;
     case "Grep": {
       const pattern = field(input, "pattern");
-      return pattern === undefined ? "Durchsucht den Code" : `Sucht «${pattern}»`;
+      return pattern === undefined ? "Searches the code" : `Searches "${pattern}"`;
     }
     case "Glob":
     case "LS":
-      return "Sieht sich die Dateien an";
+      return "Looks at the files";
     case "Bash": {
       const description = field(input, "description");
       const command = field(input, "command");
-      return description ?? (command === undefined ? "Führt einen Befehl aus" : `Führt aus: ${command}`);
+      return description ?? (command === undefined ? "Runs a command" : `Runs: ${command}`);
     }
     case "WebSearch":
     case "WebFetch":
-      return "Recherchiert im Web";
+      return "Researches on the web";
     case "TodoWrite":
-      return "Plant die nächsten Schritte";
+      return "Plans the next steps";
     case "Task":
     case "Agent":
-      return "Arbeitet an einer Teilaufgabe";
+      return "Works on a subtask";
     default:
-      return `Nutzt ${name}`;
+      return `Uses ${name}`;
   }
 }
 
 /**
- * Die Tätigkeit nach einem Ausgabeblock: der letzte Werkzeugaufruf, sonst «Denkt nach» bei Text bzw. «Startet» beim
- * Sitzungsbeginn. `undefined`, wenn der Block nichts über die Tätigkeit sagt (z. B. nur Fehler oder Laufende).
+ * The activity after an output block: the last tool call, otherwise "Thinking" for text or "Starting" at the
+ * start of the session. `undefined` if the block says nothing about the activity (e.g. only errors or the end of the run).
  */
 export function activityOf(chunks: readonly JobOutputChunk[]): string | undefined {
   for (const chunk of [...chunks].reverse()) {
@@ -132,12 +132,12 @@ export function activityOf(chunks: readonly JobOutputChunk[]): string | undefine
         return shorten(toolActivity(chunk.text.trim()));
       case "text":
         if (chunk.text.trim() !== "") {
-          return "Denkt nach und formuliert";
+          return "Thinks and formulates";
         }
         break;
       case "status":
-        if (chunk.text === "Sitzung gestartet.") {
-          return "Liest sich ein";
+        if (chunk.text === "Session started.") {
+          return "Reads up";
         }
         break;
       case "error":

@@ -6,7 +6,7 @@ import { agentBody, createProject, createTemplate, idOf, instantiate, listMessag
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
-describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -28,7 +28,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     await server.truncate();
     ({ cookie: owner, workspaceId } = await setupAdmin(server));
     projectId = await createProject(server, owner, workspaceId);
-    // Die Tests gehen von einem Job pro Runner aus; die Parallelität prüfen eigene Tests.
+    // The tests assume one job per runner; separate tests check parallelism.
     await server.sql`UPDATE projects SET max_parallel_jobs = 1 WHERE id = ${projectId}`;
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
@@ -51,7 +51,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
   async function jobByNumber(number: number): Promise<Job> {
     const job = (await jobsOf()).find((candidate) => candidate.number === number);
     if (job === undefined) {
-      throw new Error(`Job ${String(number)} fehlt`);
+      throw new Error(`Job ${String(number)} is missing`);
     }
     return job;
   }
@@ -63,7 +63,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
 
   const assignments = (socket: TestHostSocket): AssignJobMessage[] => socket.messages.filter((message): message is AssignJobMessage => message.type === "assignJob");
 
-  /** Ein Host mit einem Runner; liefert Host, Socket und Runner-ID. */
+  /** A host with a runner; returns host, socket and runner ID. */
   async function hostWithRunner(name = "Laptop") {
     const host = await enrollHost(server, owner, workspaceId, name);
     const socket = await connected(host);
@@ -71,9 +71,9 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     return { host, socket, runnerId };
   }
 
-  describe("Anlegen aus Erwähnungen (FR-CHAT-03, FR-JOB-01/02)", () => {
-    it("legt einen Job mit Nummer und Branch an; ohne Runner bleibt er in der Queue und der Chat nennt den Grund", async () => {
-      const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
+  describe("Creating from mentions (FR-CHAT-04, FR-JOB-01/02)", () => {
+    it("creates a job with number and branch; without a runner it stays in the queue and the chat names the reason", async () => {
+      const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check the module");
       expect(message.jobId).not.toBeNull();
 
       const job = await jobByNumber(1);
@@ -84,53 +84,53 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
         branch: "orca/job-1",
         agentHandle: "code-reviewer",
         teamName: "Code",
-        instruction: "@code-reviewer prüfe das Modul",
+        instruction: "@code-reviewer check the module",
         createdByName: "Ada Admin",
         threadRootMessageId: message.id,
-        queueReason: "Kein Runner mit Capability claude verfügbar.",
+        queueReason: "No runner with capability claude available.",
         usageLimitUntil: null,
         hostName: null,
         runnerId: null,
       });
-      expect(await threadStatuses(message.id)).toEqual(["Job #1 wartet: Kein Runner mit Capability claude verfügbar."]);
+      expect(await threadStatuses(message.id)).toEqual(["Job #1 is waiting: No runner with capability claude available."]);
 
-      // Ein zweiter Auslöser ohne neuen Grund erzeugt keine weitere Chat-Nachricht.
+      // A second trigger without a new reason produces no further chat message.
       await server.request("GET", jobsPath(), { cookie: owner });
       expect(await threadStatuses(message.id)).toHaveLength(1);
     });
 
-    it("erwähnt ein Team, startet der erste Agent des Teams den Job", async () => {
-      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Grafik", handle: "grafik", agents: [agentBody("sprite-maker", "claude"), agentBody("zweiter")] }));
+    it("mentioning a team makes the team's first agent start the job", async () => {
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Graphics", handle: "graphics", agents: [agentBody("sprite-maker", "claude"), agentBody("second")] }));
       await instantiate(server, owner, workspaceId, projectId, template.id);
-      await postMessage(server, owner, workspaceId, projectId, "@grafik ein Sprite");
-      expect(await jobByNumber(1)).toMatchObject({ agentHandle: "sprite-maker", teamName: "Grafik" });
+      await postMessage(server, owner, workspaceId, projectId, "@graphics a sprite");
+      expect(await jobByNumber(1)).toMatchObject({ agentHandle: "sprite-maker", teamName: "Graphics" });
     });
 
-    it("nummeriert Jobs pro Projekt fortlaufend", async () => {
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer eins");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zwei");
+    it("numbers jobs per project continuously", async () => {
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer one");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer two");
       expect((await jobsOf()).map((job) => job.number)).toEqual([2, 1]);
     });
 
-    it("meldet den fehlenden Capability-Match, auch wenn ein Runner läuft", async () => {
-      const host = await enrollHost(server, owner, workspaceId, "Codex-Maschine");
+    it("reports the missing capability match, even if a runner is running", async () => {
+      const host = await enrollHost(server, owner, workspaceId, "Codex machine");
       const socket = await TestHostSocket.connect(server.baseUrl);
       sockets.push(socket);
       socket.send(helloFor(host, { capabilities: [{ name: "codex" }] }));
       await socket.waitFor("welcome");
       await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
 
-      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer bitte");
-      expect((await jobByNumber(1)).queueReason).toBe("Kein Runner mit Capability claude verfügbar.");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer please");
+      expect((await jobByNumber(1)).queueReason).toBe("No runner with capability claude available.");
       expect(assignments(socket)).toHaveLength(0);
-      expect(await threadStatuses(message.id)).toEqual(["Job #1 wartet: Kein Runner mit Capability claude verfügbar."]);
+      expect(await threadStatuses(message.id)).toEqual(["Job #1 is waiting: No runner with capability claude available."]);
     });
   });
 
   describe("Scheduling (FR-JOB-03/04)", () => {
-    it("weist den Job einem laufenden Runner zu und sendet assignJob an den Host", async () => {
+    it("assigns the job to a running runner and sends assignJob to the host", async () => {
       const { socket, runnerId } = await hostWithRunner();
-      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check the module");
 
       const sent = await socket.waitFor("assignJob");
       expect(sent).toMatchObject({
@@ -141,21 +141,21 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
         repositories: [{ alias: "hello", url: "https://github.com/octocat/Hello-World.git", defaultBranch: "master" }],
       });
       expect(sent.prompt.team).toContain("Team: Code");
-      expect(sent.prompt.team).toContain("Aufgabe: Software bauen");
-      expect(sent.prompt.agent).toBe("Rolle von code-reviewer");
-      expect(sent.prompt.instruction).toBe("@code-reviewer prüfe das Modul");
+      expect(sent.prompt.team).toContain("Task: Build software");
+      expect(sent.prompt.agent).toBe("Role of code-reviewer");
+      expect(sent.prompt.instruction).toBe("@code-reviewer check the module");
 
       const job = await jobByNumber(1);
       expect(job).toMatchObject({ status: "assigned", runnerId, hostName: "Laptop", runnerOwnerName: "Ada Admin", queueReason: null });
-      expect(await threadStatuses(message.id)).toContain("Job #1 dem Runner von Ada Admin auf Host Laptop zugewiesen.");
+      expect(await threadStatuses(message.id)).toContain("Job #1 assigned to the runner of Ada Admin on host Laptop.");
     });
 
-    it("bleibt bei eigenem Runner (own_only) beim Besitzer; everyone öffnet den Runner für alle Mitglieder", async () => {
+    it("stays with the owner on an own runner (own_only); everyone opens the runner to all members", async () => {
       const { socket, runnerId } = await hostWithRunner();
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
 
-      const blocked = await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer von Mia");
-      expect((await jobByNumber(1)).queueReason).toBe('Kein Runner mit Capability claude verfügbar, der dem Ersteller gehört (Policy „nur eigene Jobs“).');
+      const blocked = await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer from Mia");
+      expect((await jobByNumber(1)).queueReason).toBe('No runner with capability claude available that belongs to the creator (policy "own jobs only").');
       expect(await threadStatuses(blocked.id)).toHaveLength(1);
       expect(assignments(socket)).toHaveLength(0);
 
@@ -165,39 +165,39 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       expect(assignments(socket).map((message) => message.jobNumber)).toEqual([1]);
     });
 
-    it("hält höchstens einen aktiven Job pro Runner und nennt die Auslastung", async () => {
+    it("holds at most one active job per runner and names the utilization", async () => {
       await hostWithRunner();
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer eins");
-      const second = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zwei");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer one");
+      const second = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer two");
       expect((await jobByNumber(1)).status).toBe("assigned");
-      expect((await jobByNumber(2)).queueReason).toBe("Alle Runner mit Capability claude sind ausgelastet.");
-      expect(await threadStatuses(second.id)).toEqual(["Job #2 wartet: Alle Runner mit Capability claude sind ausgelastet."]);
+      expect((await jobByNumber(2)).queueReason).toBe("All runners with capability claude are busy.");
+      expect(await threadStatuses(second.id)).toEqual(["Job #2 is waiting: All runners with capability claude are busy."]);
     });
 
-    it("lässt pro Runner so viele Jobs parallel laufen, wie das Projekt erlaubt", async () => {
+    it("lets as many jobs run in parallel per runner as the project allows", async () => {
       await server.sql`UPDATE projects SET max_parallel_jobs = 2 WHERE id = ${projectId}`;
       await hostWithRunner();
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer eins");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zwei");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer drei");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer one");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer two");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer three");
       expect((await jobByNumber(1)).status).toBe("assigned");
       expect((await jobByNumber(2)).status).toBe("assigned");
       expect((await jobByNumber(3)).status).toBe("queued");
     });
 
-    it("gibt bei Freigabe-Policy (approval) noch keinen Runner frei, mit klarem Grund", async () => {
+    it("does not release a runner with the approval policy (approval) yet, with a clear reason", async () => {
       const { runnerId } = await hostWithRunner();
       await server.request("PATCH", `/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}`, { body: { policy: "approval" }, cookie: owner });
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer freigabe nötig");
-      expect((await jobByNumber(1)).queueReason).toBe("Freigabe durch Besitzer nötig (noch nicht unterstützt).");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer approval needed");
+      expect((await jobByNumber(1)).queueReason).toBe("Approval by the owner required (not supported yet).");
       expect((await jobByNumber(1)).status).toBe("queued");
     });
 
-    it("sendet beim Wiederverbinden des Hosts die Zuweisung erneut", async () => {
+    it("sends the assignment again when the host reconnects", async () => {
       const host = await enrollHost(server, owner, workspaceId, "Laptop");
       const first = await connected(host);
       const runnerId = await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, first);
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer nach dem Neustart");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer after the restart");
       await first.waitFor("assignJob");
       first.close();
       await first.waitForClose();
@@ -209,30 +209,30 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       expect((await second.waitFor("assignJob")).jobNumber).toBe(1);
     });
 
-    it("stellt Jobs eines gestoppten Runners wieder in die Queue", async () => {
+    it("puts jobs of a stopped runner back in the queue", async () => {
       const { runnerId, socket } = await hostWithRunner();
-      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wird unterbrochen");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer gets interrupted");
       await socket.waitFor("assignJob");
 
       const stopped = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}/stop`, { body: {}, cookie: owner });
       expect(stopped.status).toBe(200);
       expect(await socket.waitFor("stopRunner")).toEqual({ type: "stopRunner", runnerId });
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("queued");
-      expect(await threadStatuses(message.id)).toContain("Runner nicht mehr verfügbar (Runner gestoppt): Job #1 wird neu eingeplant.");
-      expect((await jobByNumber(1)).queueReason).toBe("Kein Runner mit Capability claude verfügbar.");
+      expect(await threadStatuses(message.id)).toContain("Runner no longer available (Runner stopped): job #1 will be rescheduled.");
+      expect((await jobByNumber(1)).queueReason).toBe("No runner with capability claude available.");
       expect((await runnersOf(server, owner, workspaceId, projectId))[0]?.state).toBe("stopped");
     });
   });
 
-  describe("Statusmeldungen des Hosts (FR-JOB-07)", () => {
-    it("übernimmt running und succeeded, startet danach den wartenden Job und ignoriert unzulässige Übergänge", async () => {
+  describe("Status reports of the host (FR-JOB-07)", () => {
+    it("takes over running and succeeded, then starts the waiting job and ignores invalid transitions", async () => {
       const { socket } = await hostWithRunner();
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer eins");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zwei");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer one");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer two");
       const first = await jobByNumber(1);
       expect(first.status).toBe("assigned");
 
-      // Ein Job, der noch nicht läuft, kann nicht „wartet auf Eingabe“ sein.
+      // A job that is not running yet cannot be "waiting for input".
       socket.send({ type: "jobStatus", jobId: first.id, status: "waiting_for_input" });
       socket.send({ type: "jobStatus", jobId: first.id, status: "running" });
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("running");
@@ -242,37 +242,37 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("succeeded");
       expect((await jobByNumber(1)).finishedAt).not.toBeNull();
 
-      // Mit dem Abschluss wird der wartende Job dem frei gewordenen Runner zugewiesen.
+      // When it finishes, the waiting job is assigned to the runner that became free.
       await expect.poll(() => assignments(socket).map((message) => message.jobNumber), { timeout: 2000 }).toEqual([1, 2]);
       expect(await threadStatuses(first.threadRootMessageId)).toEqual([
-        "Job #1 dem Runner von Ada Admin auf Host Laptop zugewiesen.",
-        "Job #1 läuft.",
-        "Job #1 ist erfolgreich abgeschlossen.",
+        "Job #1 assigned to the runner of Ada Admin on host Laptop.",
+        "Job #1 is running.",
+        "Job #1 finished successfully.",
       ]);
       expect((await jobByNumber(2)).status).toBe("assigned");
 
-      // Ein Statusbericht zu einem fremden (unbekannten) Job wird ignoriert.
-      socket.send({ type: "jobStatus", jobId: "00000000-0000-4000-8000-000000000000", status: "failed", error: "egal" });
+      // A status report for a foreign (unknown) job is ignored.
+      socket.send({ type: "jobStatus", jobId: "00000000-0000-4000-8000-000000000000", status: "failed", error: "whatever" });
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect((await jobByNumber(2)).status).toBe("assigned");
     });
 
-    it("meldet Fehler mit Begründung im Chat", async () => {
+    it("reports errors with a reason in the chat", async () => {
       const { socket } = await hostWithRunner();
-      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer scheitert");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer fails");
       const job = await jobByNumber(1);
       socket.send({ type: "jobStatus", jobId: job.id, status: "running" });
-      socket.send({ type: "jobStatus", jobId: job.id, status: "failed", error: "CLI beendet mit Code 1" });
+      socket.send({ type: "jobStatus", jobId: job.id, status: "failed", error: "CLI ended with code 1" });
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("failed");
-      expect((await jobByNumber(1)).error).toBe("CLI beendet mit Code 1");
-      expect(await threadStatuses(message.id)).toContain("Job #1 ist fehlgeschlagen: CLI beendet mit Code 1");
+      expect((await jobByNumber(1)).error).toBe("CLI ended with code 1");
+      expect(await threadStatuses(message.id)).toContain("Job #1 failed: CLI ended with code 1");
     });
   });
 
-  describe("Abläufe archivieren (nur Darstellung)", () => {
-    it("setzt flowArchivedAt der genannten Jobs und holt sie zurück; Status und Queue bleiben unverändert", async () => {
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erster");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zweiter");
+  describe("Archiving flows (display only)", () => {
+    it("sets flowArchivedAt of the named jobs and restores them; status and queue stay unchanged", async () => {
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer first");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer second");
       const first = await jobByNumber(1);
       const second = await jobByNumber(2);
       expect(first.flowArchivedAt).toBeNull();
@@ -292,21 +292,21 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       expect(restored.status).toBe(200);
       expect((await jobByNumber(1)).flowArchivedAt).toBeNull();
 
-      // Fremde Job-IDs und leere Listen lehnt der Server ab.
+      // The server rejects foreign job IDs and empty lists.
       expect((await server.request("POST", archivePath, { body: { jobIds: ["00000000-0000-4000-8000-000000000000"], archived: true }, cookie: owner })).status).toBe(404);
       expect((await server.request("POST", archivePath, { body: { jobIds: [], archived: true }, cookie: owner })).status).toBe(400);
     });
   });
 
-  describe("Jobs des Workspaces (Seitenleiste «Läufe»)", () => {
-    it("listet offene und kürzlich beendete Jobs aller Projekte, je Nummer den neuesten Versuch, mit PRs; nur für Mitglieder", async () => {
-      const second = await createProject(server, owner, workspaceId, "zweites");
-      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Zweites Team", handle: "zweites", agents: [agentBody("writer")] }));
+  describe("Jobs of the workspace (\"Runs\" sidebar)", () => {
+    it("lists open and recently finished jobs of all projects, the newest attempt per number, with PRs; members only", async () => {
+      const second = await createProject(server, owner, workspaceId, "second");
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Second team", handle: "second", agents: [agentBody("writer")] }));
       await instantiate(server, owner, workspaceId, second, template.id);
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erster");
-      await postMessage(server, owner, workspaceId, second, "@writer im zweiten Projekt");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wird abgebrochen und neu gestartet");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer längst erledigt");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer first");
+      await postMessage(server, owner, workspaceId, second, "@writer in the second project");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer is cancelled and restarted");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer long done");
       const first = await jobByNumber(1);
       const retried = await jobByNumber(2);
       expect((await server.request("POST", `${jobsPath()}/${retried.id}/cancel`, { body: {}, cookie: owner })).status).toBe(200);
@@ -329,24 +329,24 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       );
       expect(list.find((job) => job.id === first.id)?.pullRequests).toEqual([{ number: 67, url: "https://github.com/octocat/Hello-World/pull/67", state: "open" }]);
 
-      // Ein Mitglied eines anderen Workspaces sieht die Jobs nicht; die Liste des anderen Workspaces ist leer.
-      const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
+      // A member of another workspace does not see the jobs; the other workspace's list is empty.
+      const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
       const otherId = Job.pick({ id: true }).parse(other.body).id;
-      const guest = await registerMember(server, owner, otherId, "member", "gast@example.com");
+      const guest = await registerMember(server, owner, otherId, "member", "guest@example.com");
       expect((await server.request("GET", path, { cookie: guest.cookie })).status).toBe(404);
       const otherList = await server.request("GET", `/api/workspaces/${otherId}/sidebar-jobs`, { cookie: owner });
       expect(SidebarJobListResponse.parse(otherList.body).jobs).toEqual([]);
     });
   });
 
-  describe("Abbruch (FR-JOB-08)", () => {
-    it("erlaubt dem Ersteller, dem Runner-Besitzer und Admins; schickt cancelJob an den Host", async () => {
+  describe("Cancellation (FR-JOB-08)", () => {
+    it("allows the creator, the runner owner and admins; sends cancelJob to the host", async () => {
       const { socket, runnerId } = await hostWithRunner();
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
       const bob = await registerMember(server, owner, workspaceId, "member", "bob@example.com");
       await server.request("PATCH", `/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}`, { body: { policy: "everyone" }, cookie: owner });
-      await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer von Mia");
-      await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer zweiter");
+      await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer from Mia");
+      await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer second");
       const first = await jobByNumber(1);
       expect(first.status).toBe("assigned");
       expect((await jobByNumber(2)).status).toBe("queued");
@@ -355,7 +355,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       const cancelJobs = () => socket.messages.filter((message) => message.type === "cancelJob").map((message) => message.jobId);
       expect((await server.request("POST", cancelPath(first.id), { body: {}, cookie: bob.cookie })).status).toBe(403);
 
-      // Der Ersteller bricht ab; der wartende Job rückt auf den frei gewordenen Runner nach.
+      // The creator cancels; the waiting job moves up to the runner that became free.
       const cancelled = await server.request("POST", cancelPath(first.id), { body: {}, cookie: mia.cookie });
       expect(cancelled.status).toBe(200);
       expect(Job.parse(cancelled.body).status).toBe("cancelled");
@@ -363,13 +363,13 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       await expect.poll(() => assignments(socket).map((message) => message.jobNumber), { timeout: 2000 }).toEqual([1, 2]);
       expect((await server.request("POST", cancelPath(first.id), { body: {}, cookie: mia.cookie })).status).toBe(409);
 
-      // Ein Job in der Queue lässt sich ohne cancelJob abbrechen; der Runner-Besitzer darf das.
-      await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer dritter");
+      // A job in the queue can be cancelled without cancelJob; the runner owner may do that.
+      await postMessage(server, mia.cookie, workspaceId, projectId, "@code-reviewer third");
       const queued = await jobByNumber(3);
       expect(queued.status).toBe("queued");
       expect(Job.parse((await server.request("POST", cancelPath(queued.id), { body: {}, cookie: owner })).body).status).toBe("cancelled");
 
-      // Ein zugewiesener Job (Job 2) wird vom Admin abgebrochen.
+      // An assigned job (job 2) is cancelled by the admin.
       const second = await jobByNumber(2);
       expect(Job.parse((await server.request("POST", cancelPath(second.id), { body: {}, cookie: owner })).body).status).toBe("cancelled");
       await expect.poll(() => cancelJobs(), { timeout: 2000 }).toEqual([first.id, second.id]);
@@ -378,9 +378,9 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       expect(audit).toEqual([{ n: 3 }]);
     });
 
-    it("lässt einen Job nach dem Abbruch nicht mehr auf dem Host laufen; Statusmeldungen zu ihm sind wirkungslos", async () => {
+    it("no longer lets a job run on the host after cancellation; status reports about it have no effect", async () => {
       const { socket } = await hostWithRunner();
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer abbrechen");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer cancel");
       const job = await jobByNumber(1);
       await server.request("POST", `${jobsPath()}/${job.id}/cancel`, { body: {}, cookie: owner });
       socket.send({ type: "jobStatus", jobId: job.id, status: "running" });
@@ -389,16 +389,16 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     });
   });
 
-  describe("Abfrage", () => {
-    it("zeigt Runner, Host und Besitzer eines Jobs und verbirgt Jobs vor Fremden", async () => {
-      await hostWithRunner("Werkstatt");
-      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zeig mich");
+  describe("Query", () => {
+    it("shows runner, host and owner of a job and hides jobs from strangers", async () => {
+      await hostWithRunner("Workshop");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer show me");
       const jobId = String(message.jobId);
       const detail = await server.request("GET", `${jobsPath()}/${jobId}`, { cookie: owner });
-      expect(Job.parse(detail.body)).toMatchObject({ status: "assigned", hostName: "Werkstatt", runnerOwnerName: "Ada Admin", createdByName: "Ada Admin" });
+      expect(Job.parse(detail.body)).toMatchObject({ status: "assigned", hostName: "Workshop", runnerOwnerName: "Ada Admin", createdByName: "Ada Admin" });
 
-      const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
-      const stranger = await registerMember(server, owner, idOf(other.body), "member", "fremd@example.com");
+      const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
+      const stranger = await registerMember(server, owner, idOf(other.body), "member", "stranger@example.com");
       expect((await server.request("GET", jobsPath(), { cookie: stranger.cookie })).status).toBe(404);
       expect((await server.request("GET", `${jobsPath()}/${jobId}`, { cookie: stranger.cookie })).status).toBe(404);
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
@@ -407,33 +407,33 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     });
   });
 
-  describe("Berechtigungen und CLI-Wahl (Schritt 7a)", () => {
-    it("schickt capability und Berechtigungen des Agents mit assignJob", async () => {
+  describe("Permissions and CLI choice (step 7a)", () => {
+    it("sends the agent's capability and permissions with assignJob", async () => {
       const template = await createTemplate(
         server,
         owner,
         workspaceId,
-        teamBody({ name: "Pflege", handle: "pflege", agents: [agentBody("pfleger", "claude", { permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } })] }),
+        teamBody({ name: "Maintenance", handle: "maintenance", agents: [agentBody("maintainer", "claude", { permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } })] }),
       );
       await instantiate(server, owner, workspaceId, projectId, template.id);
       const { socket } = await hostWithRunner();
-      await postMessage(server, owner, workspaceId, projectId, "@pfleger aufräumen");
+      await postMessage(server, owner, workspaceId, projectId, "@maintainer clean up");
 
       const sent = await socket.waitFor("assignJob");
       expect(sent).toMatchObject({ capability: "claude", permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
     });
 
-    it("schickt das Modell des Agents mit assignJob und zeigt es am Job; ohne Modell fehlt das Feld", async () => {
+    it("sends the agent's model with assignJob and shows it on the job; without a model the field is missing", async () => {
       const template = await createTemplate(
         server,
         owner,
         workspaceId,
-        teamBody({ name: "Modelle", handle: "modelle", agents: [agentBody("schnell", "claude", { model: " haiku " })] }),
+        teamBody({ name: "Models", handle: "models", agents: [agentBody("fast", "claude", { model: " haiku " })] }),
       );
       expect(template.agents[0]?.model).toBe("haiku");
       await instantiate(server, owner, workspaceId, projectId, template.id);
       const { socket } = await hostWithRunner();
-      await postMessage(server, owner, workspaceId, projectId, "@schnell kurz prüfen");
+      await postMessage(server, owner, workspaceId, projectId, "@fast quick check");
 
       const sent = await socket.waitFor("assignJob");
       expect(sent.model).toBe("haiku");
@@ -442,14 +442,14 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
 
       socket.send({ type: "jobStatus", jobId: sent.jobId, status: "running" });
       socket.send({ type: "jobStatus", jobId: sent.jobId, status: "succeeded" });
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer ohne Modell");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer without model");
       await expect.poll(() => assignments(socket).length, { timeout: 2000 }).toBe(2);
       expect(assignments(socket)[1]).not.toHaveProperty("model");
     });
 
-    it("legt den Modus des Agents zum Zeitpunkt des Auftrags am Job fest; spätere Änderungen wirken nicht", async () => {
+    it("fixes the agent's mode on the job at the time of the task; later changes have no effect", async () => {
       const { socket } = await hostWithRunner();
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erste Runde");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer first round");
       await socket.waitFor("assignJob");
       expect(assignments(socket).map((message) => message.permissions.mode)).toEqual(["edit"]);
 
@@ -462,26 +462,26 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
       });
       expect(changed.status).toBe(200);
 
-      // Der Runner hat nur einen Platz: der erste Job muss erst abgeschlossen sein, bevor der zweite zugewiesen wird.
+      // The runner has only one slot: the first job must be finished before the second is assigned.
       const firstJobId = assignments(socket)[0]?.jobId ?? "";
       socket.send({ type: "jobStatus", jobId: firstJobId, status: "running" });
       socket.send({ type: "jobStatus", jobId: firstJobId, status: "succeeded" });
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zweite Runde");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer second round");
       await expect.poll(() => assignments(socket).length, { timeout: 2000 }).toBe(2);
       expect(assignments(socket).map((message) => message.permissions.mode)).toEqual(["edit", "read_only"]);
     });
 
-    it("schickt einen Codex-Agent nur an Hosts mit Capability codex; sonst bleibt er mit Grund in der Queue", async () => {
-      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Grafik", handle: "grafik", agents: [agentBody("sprite", "codex")] }));
+    it("sends a Codex agent only to hosts with the codex capability; otherwise it stays in the queue with a reason", async () => {
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Graphics", handle: "graphics", agents: [agentBody("sprite", "codex")] }));
       await instantiate(server, owner, workspaceId, projectId, template.id);
       const { socket: claudeSocket } = await hostWithRunner();
-      const message = await postMessage(server, owner, workspaceId, projectId, "@sprite ein Sprite");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@sprite a sprite");
 
-      expect((await jobByNumber(1)).queueReason).toBe("Kein Runner mit Capability codex verfügbar.");
+      expect((await jobByNumber(1)).queueReason).toBe("No runner with capability codex available.");
       expect(assignments(claudeSocket)).toHaveLength(0);
-      expect(await threadStatuses(message.id)).toEqual(["Job #1 wartet: Kein Runner mit Capability codex verfügbar."]);
+      expect(await threadStatuses(message.id)).toEqual(["Job #1 is waiting: No runner with capability codex available."]);
 
-      const host = await enrollHost(server, owner, workspaceId, "Codex-Maschine");
+      const host = await enrollHost(server, owner, workspaceId, "Codex machine");
       const codexSocket = await TestHostSocket.connect(server.baseUrl);
       sockets.push(codexSocket);
       codexSocket.send(helloFor(host, { capabilities: [{ name: "codex" }] }));

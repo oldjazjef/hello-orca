@@ -6,25 +6,25 @@ import type { TestServer } from "./helpers.js";
 
 export type TeamBody = Record<string, unknown>;
 
-/** Die ID aus einer Antwort (Body mit `id`). */
+/** The ID from a response (body with `id`). */
 export function idOf(body: unknown): string {
   return z.object({ id: z.uuid() }).parse(body).id;
 }
 
-/** Ein Agent für Team-Bodies (Capability `claude` sofern nicht angegeben). */
+/** An agent for team bodies (capability `claude` unless specified). */
 export function agentBody(handle: string, capability = "claude", extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { name: `Agent ${handle}`, handle, rolePrompt: `Rolle von ${handle}`, capability, repositoryAliases: [], ...extra };
+  return { name: `Agent ${handle}`, handle, rolePrompt: `Role of ${handle}`, capability, repositoryAliases: [], ...extra };
 }
 
-/** Ein Team-Body (Vorlage oder Projekt-Team). */
+/** A team body (template or project team). */
 export function teamBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     name: "Code",
     handle: "code",
-    task: "Software bauen",
-    goal: "Lauffähig",
-    description: "Ein Team für Code",
-    workingMode: "Klein anfangen",
+    task: "Build software",
+    goal: "Runnable",
+    description: "A team for code",
+    workingMode: "Start small",
     agents: [agentBody("code-reviewer")],
     ...overrides,
   };
@@ -36,8 +36,8 @@ export async function createTemplate(server: TestServer, cookie: string, workspa
   return TeamTemplate.parse(res.body);
 }
 
-/** Erstellt ein Projekt mit einem Repository `hello`. */
-export async function createProject(server: TestServer, cookie: string, workspaceId: string, name = "Spiel"): Promise<string> {
+/** Creates a project with a repository `hello`. */
+export async function createProject(server: TestServer, cookie: string, workspaceId: string, name = "Game"): Promise<string> {
   const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects`, { body: { name }, cookie });
   const project = Project.parse(res.body);
   await server.request("POST", `/api/workspaces/${workspaceId}/projects/${project.id}/repositories`, {
@@ -47,7 +47,7 @@ export async function createProject(server: TestServer, cookie: string, workspac
   return project.id;
 }
 
-/** Kopiert eine Vorlage in das Projekt. */
+/** Copies a template into the project. */
 export async function instantiate(server: TestServer, cookie: string, workspaceId: string, projectId: string, templateId: string, handle?: string): Promise<ProjectTeam> {
   const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/teams`, {
     body: handle === undefined ? { templateId } : { templateId, handle },
@@ -82,8 +82,8 @@ export async function runnersOf(server: TestServer, cookie: string, workspaceId:
 }
 
 /**
- * Startet einen Runner auf dem Host und meldet ihn über den Host-Socket als `running`. Liefert die Runner-ID.
- * Das Scheduling läuft dabei an (FR-JOB-03).
+ * Starts a runner on the host and reports it as `running` via the host socket. Returns the runner ID.
+ * Scheduling starts in the process (FR-JOB-03).
  */
 export async function startRunningRunner(
   server: TestServer,

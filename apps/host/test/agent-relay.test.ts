@@ -21,7 +21,7 @@ const OTHER_RUNNER = "1e3b5f70-4a5b-4c6d-8e7f-2a3b4c5d6e7f";
 const REQUEST = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
 const REQUEST_TWO = "9b2d6e1a-7c3f-4a8b-9e0d-1f2a3b4c5d6e";
 
-/** Eine Verbindung zum Socket eines Jobs, wie sie der MCP-Server aufbaut: JSON-Zeilen hin und her. */
+/** A connection to a job's socket as the MCP server establishes it: JSON lines back and forth. */
 class Client {
   readonly lines: string[] = [];
   private buffer = "";
@@ -64,7 +64,7 @@ class Client {
     this.socket.write(`${JSON.stringify(value)}\n`);
   }
 
-  /** Wartet auf die nächste Antwortzeile und liefert sie geparst. */
+  /** Waits for the next response line and returns it parsed. */
   async nextResponse(): Promise<AgentSocketResponse | undefined> {
     await waitUntil(() => this.lines.length > 0 || this.closed);
     const line = this.lines.shift();
@@ -80,7 +80,7 @@ async function waitUntil(condition: () => boolean, timeoutMs = 2000): Promise<vo
   const started = Date.now();
   while (!condition()) {
     if (Date.now() - started > timeoutMs) {
-      throw new Error("Zeitüberschreitung");
+      throw new Error("Timeout");
     }
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
@@ -114,7 +114,7 @@ describe("AgentRelay", () => {
     rmSync(runsDir, { recursive: true, force: true });
   });
 
-  /** Socket-Pfad auf dem Host, aus der Konfiguration im Container abgeleitet. */
+  /** Socket path on the host, derived from the configuration in the container. */
   function hostSocketOf(runnerId: string, containerConfig: string): string {
     const token = containerConfig.slice(CONTAINER_JOBS_DIR.length + 1).split("/")[0] ?? "";
     return join(runsDir, runnerId, token, AGENT_SOCKET_NAME);
@@ -129,8 +129,8 @@ describe("AgentRelay", () => {
     return { config, client, socket };
   }
 
-  describe("Lebenszyklus des Sockets", () => {
-    it("legt Socket und MCP-Konfiguration an und entfernt beides beim Schliessen", async () => {
+  describe("Lifecycle of the socket", () => {
+    it("creates socket and MCP configuration and removes both on closing", async () => {
       const { mcpConfigPath: config } = await relay.open(JOB_ID, RUNNER);
       const token = config.split("/")[3] ?? "";
       const dir = join(runsDir, RUNNER, token);
@@ -145,7 +145,7 @@ describe("AgentRelay", () => {
       expect(existsSync(dir)).toBe(false);
     });
 
-    it("öffnet denselben Job nur einmal und ein unbekannter Job ist beim Schliessen kein Fehler", async () => {
+    it("opens the same job only once and an unknown job is no error on closing", async () => {
       const first = await relay.open(JOB_ID, RUNNER);
       const second = await relay.open(JOB_ID, RUNNER);
       expect(second).toEqual(first);
@@ -153,7 +153,7 @@ describe("AgentRelay", () => {
       await expect(relay.close(JOB_ID)).resolves.toBeUndefined();
     });
 
-    it("liefert die Mounts des Runners (Job-Ordner und Ablage) und legt die Ordner an", () => {
+    it("returns the runner's mounts (job folder and Files) and creates the folders", () => {
       const mounts = relay.mountsFor(RUNNER);
       expect(mounts).toEqual([
         { hostPath: join(runsDir, RUNNER), containerPath: CONTAINER_JOBS_DIR, readOnly: false },
@@ -169,8 +169,8 @@ describe("AgentRelay", () => {
     });
   });
 
-  describe("Ablage", () => {
-    it("führt Werkzeuge der Ablage selbst aus und schickt sie nicht an den Server", async () => {
+  describe("Files", () => {
+    it("executes Files tools itself and does not send them to the server", async () => {
       const calls: { jobId: string; stagingDir: string; tool: string }[] = [];
       relay = new AgentRelay({
         runsDir,
@@ -193,27 +193,27 @@ describe("AgentRelay", () => {
       expect(sent).toHaveLength(0);
     });
 
-    it("meldet einen Fehler, wenn der Host keine Ablage hat", async () => {
+    it("reports an error if the host has no Files", async () => {
       const { client } = await connectJob(JOB_ID);
       client.send({ requestId: REQUEST, call: { tool: "read_file", input: { path: "a.txt" } } });
       const response = await client.nextResponse();
-      expect(response?.outcome).toEqual({ ok: false, error: "Die Ablage ist auf diesem Host nicht verfügbar." });
+      expect(response?.outcome).toEqual({ ok: false, error: "Files is not available on this host." });
       expect(sent).toHaveLength(0);
     });
   });
 
-  describe("Weiterleitung", () => {
-    it("leitet einen Werkzeugaufruf als agentRequest mit der Job-ID des Sockets weiter", async () => {
+  describe("Forwarding", () => {
+    it("forwards a tool call as agentRequest with the job ID of the socket", async () => {
       const { client } = await connectJob(JOB_ID);
-      client.send({ requestId: REQUEST, call: callPostMessage("Hallo Team") });
+      client.send({ requestId: REQUEST, call: callPostMessage("Hello team") });
       await waitUntil(() => sent.length === 1);
-      expect(sent[0]).toEqual({ type: "agentRequest", jobId: JOB_ID, requestId: REQUEST, call: callPostMessage("Hallo Team") });
+      expect(sent[0]).toEqual({ type: "agentRequest", jobId: JOB_ID, requestId: REQUEST, call: callPostMessage("Hello team") });
       expect(relay.pendingCount).toBe(1);
     });
 
-    it("reicht die Antwort des Servers an die wartende Verbindung weiter und merkt sie sich nicht mehr", async () => {
+    it("passes the server's response on to the waiting connection and no longer remembers it", async () => {
       const { client } = await connectJob(JOB_ID);
-      client.send({ requestId: REQUEST, call: callPostMessage("Hallo") });
+      client.send({ requestId: REQUEST, call: callPostMessage("Hello") });
       await waitUntil(() => sent.length === 1);
       const response: AgentResponseMessage = {
         type: "agentResponse",
@@ -225,14 +225,14 @@ describe("AgentRelay", () => {
       const line = await client.nextResponse();
       expect(line).toEqual({ requestId: REQUEST, outcome: response.outcome });
       expect(relay.pendingCount).toBe(0);
-      // Eine doppelte Antwort ist wirkungslos.
+      // A duplicate response has no effect.
       relay.deliver(response);
       expect(client.lines).toEqual([]);
     });
 
-    it("ignoriert Antworten zu unbekannten Anfragen und zu anderen Jobs", async () => {
+    it("ignores responses to unknown requests and to other jobs", async () => {
       const { client } = await connectJob(JOB_ID);
-      client.send({ requestId: REQUEST, call: callPostMessage("Hallo") });
+      client.send({ requestId: REQUEST, call: callPostMessage("Hello") });
       await waitUntil(() => sent.length === 1);
       relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST_TWO, outcome: { ok: false, error: "x" } });
       relay.deliver({ type: "agentResponse", jobId: OTHER_JOB, requestId: REQUEST, outcome: { ok: false, error: "x" } });
@@ -240,17 +240,17 @@ describe("AgentRelay", () => {
       expect(client.lines).toEqual([]);
     });
 
-    it("trennt eine Verbindung, die keine gültige Zeile schickt, ohne etwas weiterzuleiten", async () => {
+    it("closes a connection that sends no valid line, without forwarding anything", async () => {
       const { client } = await connectJob(JOB_ID);
-      client.socket.write("das ist kein JSON\n");
+      client.socket.write("this is not JSON\n");
       await waitUntil(() => client.closed);
       expect(sent).toEqual([]);
     });
 
-    it("erkennt eine wiederholte Anfrage derselben Verbindung und fragt den Server nicht erneut", async () => {
+    it("recognizes a repeated request of the same connection and does not ask the server again", async () => {
       const { client } = await connectJob(JOB_ID);
-      client.send({ requestId: REQUEST, call: callPostMessage("Hallo") });
-      client.send({ requestId: REQUEST, call: callPostMessage("Hallo") });
+      client.send({ requestId: REQUEST, call: callPostMessage("Hello") });
+      client.send({ requestId: REQUEST, call: callPostMessage("Hello") });
       await waitUntil(() => sent.length === 1);
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(sent).toHaveLength(1);
@@ -258,7 +258,7 @@ describe("AgentRelay", () => {
   });
 
   describe("Isolation je Job", () => {
-    it("ordnet jede Anfrage dem Job zu, dessen Socket sie kam (der Container kann die Job-ID nicht wählen)", async () => {
+    it("assigns every request to the job whose socket it came from (the container cannot choose the job ID)", async () => {
       const first = await connectJob(JOB_ID);
       const second = await connectJob(OTHER_JOB, OTHER_RUNNER);
       first.client.send({ requestId: REQUEST, call: callPostMessage("von A") });
@@ -270,20 +270,20 @@ describe("AgentRelay", () => {
       ]);
     });
 
-    it("liefert eine Antwort nur an den Job, zu dem die Anfrage gehört", async () => {
+    it("delivers a response only to the job the request belongs to", async () => {
       const first = await connectJob(JOB_ID);
       const second = await connectJob(OTHER_JOB, OTHER_RUNNER);
       first.client.send({ requestId: REQUEST, call: callPostMessage("A") });
       await waitUntil(() => sent.length === 1);
-      // Der Server antwortet mit der Job-ID von B auf eine Anfrage von A: wird verworfen.
-      relay.deliver({ type: "agentResponse", jobId: OTHER_JOB, requestId: REQUEST, outcome: { ok: false, error: "fremd" } });
+      // The server responds with B's job ID to a request from A: it is discarded.
+      relay.deliver({ type: "agentResponse", jobId: OTHER_JOB, requestId: REQUEST, outcome: { ok: false, error: "foreign" } });
       expect(first.client.lines).toEqual([]);
       expect(second.client.lines).toEqual([]);
-      relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST, outcome: { ok: false, error: "eigen" } });
-      expect(await first.client.nextResponse()).toEqual({ requestId: REQUEST, outcome: { ok: false, error: "eigen" } });
+      relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST, outcome: { ok: false, error: "own" } });
+      expect(await first.client.nextResponse()).toEqual({ requestId: REQUEST, outcome: { ok: false, error: "own" } });
     });
 
-    it("hat je Job einen eigenen Ordner und Socket", async () => {
+    it("has its own folder and socket per job", async () => {
       const { mcpConfigPath: first } = await relay.open(JOB_ID, RUNNER);
       const { mcpConfigPath: second } = await relay.open(OTHER_JOB, RUNNER);
       expect(hostSocketOf(RUNNER, first)).not.toBe(hostSocketOf(RUNNER, second));
@@ -292,37 +292,37 @@ describe("AgentRelay", () => {
     });
   });
 
-  describe("Wiederholung nach einem Reconnect", () => {
-    it("sendet offene Anfragen nach dem Verbinden erneut, bis eine Antwort kommt", async () => {
+  describe("Repetition after a reconnect", () => {
+    it("sends open requests again after connecting until a response arrives", async () => {
       const { client } = await connectJob(JOB_ID);
-      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Welche Datei?" } } });
+      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Which file?" } } });
       await waitUntil(() => sent.length === 1);
 
-      // Der Host verliert die Verbindung zum Server und verbindet sich neu: alles Offene geht noch einmal raus.
+      // The host loses the connection to the server and reconnects: everything open goes out once more.
       expect(relay.resend()).toBe(1);
       expect(sent).toHaveLength(2);
       expect(sent[1]).toEqual(sent[0]);
 
-      // Nach der Antwort gehört die Anfrage nicht mehr zu den offenen.
+      // After the response the request is no longer among the open ones.
       relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST, outcome: { ok: true, result: { tool: "ask_human", messageId: randomUUID(), answer: "a.ts", author: "Ada" } } });
       expect(relay.resend()).toBe(0);
       expect(await client.nextResponse()).toMatchObject({ requestId: REQUEST, outcome: { ok: true } });
     });
 
-    it("liefert eine Antwort, die während der Unterbrechung kam, an die noch offene Verbindung", async () => {
+    it("delivers a response that arrived during the interruption to the still open connection", async () => {
       const { client } = await connectJob(JOB_ID);
-      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Ja oder nein?" } } });
+      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Yes or no?" } } });
       await waitUntil(() => sent.length === 1);
-      // Die Antwort kommt erst nach dem Reconnect, weil der Server sie gespeichert hat.
-      relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST, outcome: { ok: false, error: "Job beendet." } });
-      expect(await client.nextResponse()).toEqual({ requestId: REQUEST, outcome: { ok: false, error: "Job beendet." } });
+      // The response only comes after the reconnect because the server stored it.
+      relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST, outcome: { ok: false, error: "Job ended." } });
+      expect(await client.nextResponse()).toEqual({ requestId: REQUEST, outcome: { ok: false, error: "Job ended." } });
     });
   });
 
-  describe("Aufräumen", () => {
-    it("verwirft die offenen Anfragen eines Jobs und trennt seine Verbindungen beim Schliessen", async () => {
+  describe("Cleanup", () => {
+    it("discards a job's open requests and closes its connections on closing", async () => {
       const { client, socket } = await connectJob(JOB_ID);
-      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Frage?" } } });
+      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Question?" } } });
       await waitUntil(() => sent.length === 1);
       await relay.close(JOB_ID);
       await waitUntil(() => client.closed);
@@ -331,7 +331,7 @@ describe("AgentRelay", () => {
       expect(existsSync(socket)).toBe(false);
     });
 
-    it("lässt die Anfragen anderer Jobs beim Schliessen eines Jobs unberührt", async () => {
+    it("leaves other jobs' requests untouched on closing a job", async () => {
       const first = await connectJob(JOB_ID);
       const second = await connectJob(OTHER_JOB, OTHER_RUNNER);
       first.client.send({ requestId: REQUEST, call: callPostMessage("A") });

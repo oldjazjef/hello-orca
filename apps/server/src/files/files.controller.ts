@@ -12,8 +12,8 @@ import { sendFile } from "./send-file.js";
 const DownloadQuery = z.object({ download: z.enum(["0", "1"]).optional() });
 
 /**
- * Ablage eines Projekts für Menschen: Liste, Upload (`PUT …/files/content?path=…`, Body = Bytes,
- * `Content-Type: application/octet-stream` und Header `x-orca-upload`), Download und Löschen. Jedes Mitglied des Workspaces.
+ * Files of a project for humans: list, upload (`PUT …/files/content?path=…`, body = bytes,
+ * `Content-Type: application/octet-stream` and header `x-orca-upload`), download and delete. Any member of the workspace.
  */
 @Controller("workspaces/:workspaceId/projects/:projectId/files")
 @UseGuards(WorkspaceAccessGuard)
@@ -63,8 +63,8 @@ export class FilesController {
 }
 
 /**
- * Upload aus dem Chat: `PUT …/chat-uploads?name=<Dateiname>`, Body = Bytes wie bei der Ablage. Der Server legt die Datei
- * unter `chat/…` in der Ablage ab; die Antwort-ID geht als `fileIds` mit der Nachricht mit. Jedes Mitglied des Workspaces.
+ * Upload from the chat: `PUT …/chat-uploads?name=<file name>`, body = bytes as with Files. The server stores the file
+ * under `chat/…` in Files; the answer's ID goes along with the message as `fileIds`. Any member of the workspace.
  */
 @Controller("workspaces/:workspaceId/projects/:projectId/chat-uploads")
 @UseGuards(WorkspaceAccessGuard)

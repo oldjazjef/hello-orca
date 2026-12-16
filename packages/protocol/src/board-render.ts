@@ -1,12 +1,12 @@
 import { getStroke } from "perfect-freehand";
 import type { BoardElementData } from "./board.js";
 
-// Geometrie zum Zeichnen des Boards, gemeinsam für die Weboberfläche (SVG im Browser) und den Server (Bild für Agents).
+// Geometry for drawing the board, shared by the web UI (SVG in the browser) and the server (image for agents).
 
 type StrokeData = Extract<BoardElementData, { kind: "stroke" }>;
 type ShapeData = Extract<BoardElementData, { kind: "shape" }>;
 
-/** Umriss eines Freihand-Strichs als SVG-Pfad (gefüllt zeichnen), in Weltkoordinaten. */
+/** Outline of a freehand stroke as an SVG path (draw filled), in world coordinates. */
 export function strokeOutlinePath(data: StrokeData): string {
   const hasPressure = data.points.some((point) => point.length === 3);
   const input = data.points.map((point) => [data.x + point[0], data.y + point[1], point[2] ?? 0.5]);
@@ -25,7 +25,7 @@ function round(value: number): string {
   return (Math.round(value * 100) / 100).toString();
 }
 
-/** Glatter, geschlossener Pfad durch die Punkte eines Umrisses (quadratische Kurven über die Mittelpunkte). */
+/** Smooth, closed path through the points of an outline (quadratic curves via the midpoints). */
 function outlineToPath(points: readonly (readonly number[])[]): string {
   const count = points.length;
   if (count < 2) {
@@ -46,7 +46,7 @@ function outlineToPath(points: readonly (readonly number[])[]): string {
   return `${path}Z`;
 }
 
-/** Pfad einer Linie oder eines Pfeils (mit Spitze am Ende), in Weltkoordinaten. */
+/** Path of a line or an arrow (with a head at the end), in world coordinates. */
 export function linePath(data: ShapeData): string {
   const x1 = data.x;
   const y1 = data.y;
@@ -66,7 +66,7 @@ export function linePath(data: ShapeData): string {
   return path;
 }
 
-/** Normiertes Rechteck einer Form mit möglicherweise negativer Breite oder Höhe. */
+/** Normalized rectangle of a shape with possibly negative width or height. */
 export function shapeRect(data: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
   return { x: Math.min(data.x, data.x + data.w), y: Math.min(data.y, data.y + data.h), w: Math.abs(data.w), h: Math.abs(data.h) };
 }

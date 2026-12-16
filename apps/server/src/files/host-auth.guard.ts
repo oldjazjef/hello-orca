@@ -12,8 +12,8 @@ const hostIds = new WeakMap<Request, string>();
 const BEARER = /^Bearer\s+(\S+)$/i;
 
 /**
- * Authentisiert einen Host über HTTP (für Endpunkte unter `/api/host/…`, die mit `@Public()` vom Session-Guard ausgenommen
- * sind): Header `x-orca-host-id` und `Authorization: Bearer <Host-Token>`, wie im `hello` des WebSockets.
+ * Authenticates a host over HTTP (for endpoints under `/api/host/…` that are exempted from the session guard with `@Public()`):
+ * header `x-orca-host-id` and `Authorization: Bearer <host token>`, as in the WebSocket's `hello`.
  */
 @Injectable()
 export class HostAuthGuard implements CanActivate {
@@ -24,7 +24,7 @@ export class HostAuthGuard implements CanActivate {
     const hostId = z.uuid().safeParse(request.headers[HOST_ID_HEADER]);
     const token = BEARER.exec(request.headers.authorization ?? "")?.[1];
     if (!hostId.success || token === undefined) {
-      throw new UnauthorizedException("Host nicht angemeldet.");
+      throw new UnauthorizedException("Host not signed in.");
     }
     const [host] = await this.db
       .select({ tokenHash: hosts.tokenHash, revokedAt: hosts.revokedAt, ownerIsMember: workspaceMembers.userId })
@@ -33,9 +33,9 @@ export class HostAuthGuard implements CanActivate {
       .where(eq(hosts.id, hostId.data))
       .limit(1);
     const valid = host !== undefined && matches(host.tokenHash, token);
-    // Ein Host, dessen Besitzer nicht mehr Mitglied des Workspace ist, gilt als widerrufen.
+    // A host whose owner is no longer a member of the workspace counts as revoked.
     if (!valid || host.revokedAt !== null || host.ownerIsMember === null) {
-      throw new UnauthorizedException("Unbekannter Host oder ungültiges Token.");
+      throw new UnauthorizedException("Unknown host or invalid token.");
     }
     hostIds.set(request, hostId.data);
     return true;
@@ -48,11 +48,11 @@ function matches(tokenHash: string, token: string): boolean {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-/** Die ID des per `HostAuthGuard` angemeldeten Hosts. */
+/** The ID of the host signed in via `HostAuthGuard`. */
 export const AuthenticatedHost = createParamDecorator((_data: unknown, context: ExecutionContext): string => {
   const hostId = hostIds.get(context.switchToHttp().getRequest<Request>());
   if (hostId === undefined) {
-    throw new UnauthorizedException("Host nicht angemeldet.");
+    throw new UnauthorizedException("Host not signed in.");
   }
   return hostId;
 });

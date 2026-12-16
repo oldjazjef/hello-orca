@@ -6,7 +6,7 @@ import { setRequestUser } from "./request-user.js";
 import { SessionCookieService } from "./session-cookie.service.js";
 import { SessionService } from "./session.service.js";
 
-/** Globaler Guard: alles braucht eine gültige Session, ausser mit `@Public()` markierte Endpunkte. */
+/** Global guard: everything needs a valid session, except endpoints marked with `@Public()`. */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -23,7 +23,7 @@ export class AuthGuard implements CanActivate {
     const token = this.cookies.read(request);
     const session = token === undefined ? undefined : await this.sessions.authenticate(token);
     if (token === undefined || session === undefined) {
-      throw new UnauthorizedException("Nicht angemeldet.");
+      throw new UnauthorizedException("Not signed in.");
     }
     setRequestUser(request, session.user);
     if (session.renewedUntil !== undefined) {

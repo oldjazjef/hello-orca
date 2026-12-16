@@ -5,7 +5,7 @@ import { AutoMergeWatcher } from "./auto-merge-watcher.js";
 import { ChangeSetsController } from "./change-sets.controller.js";
 import { ChangeSetsService } from "./change-sets.service.js";
 
-/** Change Sets und Merge (FR-MERGE-01..05): Freigabe, Merge-Reihenfolge, PR-Stand und Merge-Einstellungen. */
+/** Change sets and merge (FR-MERGE-01..05): approval, merge order, PR state and merge settings. */
 @Module({
   imports: [ChatModule, JobsModule],
   controllers: [ChangeSetsController],

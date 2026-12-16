@@ -1,26 +1,26 @@
-# Harness und Plugins
+# Harness and plugins
 
-Das Harness ist alles, was hello-orca um den Agent legt: Werkzeuge im Runner, Umgebung, Prüfungen, Grenzen. Es besteht aus Plugins. Sie werden je Projekt unter **Einstellungen → Harness** (nur Owner und Admins) ein- und ausgeschaltet und eingestellt. Ohne gespeicherte Einstellung gilt der Standard des Plugins. Der Server löst die Plugins beim Start eines Jobs zu einem `JobHarness` auf; der Host kennt nur dieses, nicht die Plugins.
+The harness is everything hello-orca puts around the agent: tools in the runner, environment, checks, limits. It is made up of plugins. They are switched on and off and configured per project under **Settings → Harness** (owners and admins only). Without a saved setting, the plugin's default applies. The server resolves the plugins into a `JobHarness` when a job starts; the host knows only that, not the plugins.
 
-| Plugin | Standard | Wirkung |
+| Plugin | Default | Effect |
 | --- | --- | --- |
-| Ablage (`scratchpad`) | an | Reiter «Ablage», MCP-Werkzeuge `file_*`. Aus: Reiter weg, Werkzeuge weg, Zugriff über den Host wird mit 403 abgewiesen. Die Daten bleiben erhalten. |
-| Board (`board`) | an | Reiter «Board», Werkzeuge `board_*`. Verhalten wie bei der Ablage. |
-| Runner-Browser (`browser`) | an | Playwright-MCP im Runner. |
-| Eigene MCP-Server (`mcp-servers`) | aus | Zusätzliche MCP-Server je Projekt; `${NAME}` wird durch Projektvariablen ersetzt. |
-| Variablen und Geheimnisse (`environment`) | aus | Umgebungsvariablen für alle Jobs. Geheimnisse sind in der Oberfläche nur schreibbar, der Host maskiert sie in der Ausgabe. |
-| Prüfbefehl (`verify`) | aus | Läuft vor dem PR in jedem geänderten Repository. Bei Rot bis zu N Reparaturrunden; danach scheitert der Job oder der PR trägt eine Warnung. |
-| Sitzung fortsetzen (`session`) | an | Nachfragen und erneute Versuche setzen die Claude-Sitzung fort. |
-| Geplante Jobs (`schedule`) | aus | Stündlich, täglich oder wöchentlich, in der gewählten Zeitzone. Ein neuer Eintrag startet nicht sofort. |
-| Projektgedächtnis (`memory`) | aus | Notizen, die in jeden Prompt kommen; der Koordinator pflegt sie mit `memory_write`. |
-| Verbrauch und Kosten (`usage`) | an | Tokens und Kosten je Job im Thread; optional eine Obergrenze je Job (Claude). |
-| Netzwerk (`network`) | an | Allowlist für den Netzwerkzugang der Runner: eingebaute Liste (Anthropic, OpenAI, Paketquellen, GitHub lesend) plus eigene Hosts (`api.example.com` oder `*.example.com`). Erzwungen vom Host über ein internes Docker-Netzwerk und einen Egress-Proxy; WebFetch und Browser erreichen nur erlaubte Hosts, die Websuche (serverseitig bei Anthropic) funktioniert weiter. Blockierte Hosts stehen am Ende der Jobausgabe. Gilt ab dem nächsten Start des Runners. Aus: offenes Netz. |
-| Sandbox-Grenzen (`sandbox`) | aus | CPU, Arbeitsspeicher, Prozesse je Runner; wirken auch auf laufende Runner. |
+| Files (`scratchpad`) | on | "Files" tab, MCP tools `file_*`. Off: tab gone, tools gone, access via the host is rejected with 403. The data is preserved. |
+| Board (`board`) | on | "Board" tab, tools `board_*`. Behaves like Files. |
+| Runner browser (`browser`) | on | Playwright MCP in the runner. |
+| Custom MCP servers (`mcp-servers`) | off | Additional MCP servers per project; `${NAME}` is replaced by project variables. |
+| Variables and secrets (`environment`) | off | Environment variables for all jobs. Secrets are write-only in the UI; the host masks them in the output. |
+| Check command (`verify`) | off | Runs before the PR in every changed repository. On red, up to N repair rounds; after that the job fails or the PR carries a warning. |
+| Resume session (`session`) | on | Follow-up questions and retries resume the Claude session. |
+| Scheduled jobs (`schedule`) | off | Hourly, daily, or weekly, in the chosen time zone. A new entry does not start immediately. |
+| Project memory (`memory`) | off | Notes that go into every prompt; the Coordinator maintains them with `memory_write`. |
+| Usage and costs (`usage`) | on | Tokens and costs per job in the thread; optionally a cap per job (Claude). |
+| Network (`network`) | on | Allowlist for the runners' network access: built-in list (Anthropic, OpenAI, package sources, GitHub read-only) plus custom hosts (`api.example.com` or `*.example.com`). Enforced by the host via an internal Docker network and an egress proxy; WebFetch and browser reach only allowed hosts, web search (server-side at Anthropic) keeps working. Blocked hosts are listed at the end of the job output. Applies from the runner's next start. Off: open network. |
+| Sandbox limits (`sandbox`) | off | CPU, memory, processes per runner; also apply to running runners. |
 
-## Grenzen und offene Punkte
+## Limits and open points
 
-- **Geheimnisse sind in der Datenbank mit AES-256-GCM verschlüsselt.** Den Schlüssel liefert `ORCA_SECRET_KEY` (32 Byte, base64, z. B. `openssl rand -base64 32`); ohne Angabe legt der Server `secret.key` im Datenordner an. Der Schlüssel gehört in dieselbe Sicherung wie die Datenbank: ohne ihn sind die Geheimnisse nicht lesbar. Alte Klartextwerte werden beim Start verschlüsselt. Auf dem Host und im Runner liegen die Werte weiterhin im Klartext (Umgebungsvariablen), in der Ausgabe werden sie maskiert.
-- **Sitzung fortsetzen gilt nur für Claude.** Codex startet immer neu. Fehlt die Sitzungsdatei auf dem Host, startet der Job ebenfalls neu.
-- **Die Sandbox begrenzt keine Netzwerkzugriffe;** das übernimmt das Plugin «Netzwerk». Dessen Allowlist schützt nicht vor Abfluss an erlaubte Hosts (z. B. Anthropic, GitHub oder ein freigegebener Host), und der Tunnel wird nicht entschlüsselt.
-- **Kosten meldet nur Claude.** Codex liefert nur Tokens.
-- **Hosts müssen aktualisiert werden.** Das Host-Protokoll steht jetzt auf Version 12 (Netzwerkrichtlinie im `startRunner`).
+- **Secrets are encrypted in the database with AES-256-GCM.** The key is supplied by `ORCA_SECRET_KEY` (32 bytes, base64, e.g. `openssl rand -base64 32`); if omitted, the server creates `secret.key` in the data folder. The key belongs in the same backup as the database: without it, the secrets are unreadable. Old plaintext values are encrypted on start. On the host and in the runner, the values still exist in plaintext (environment variables); in the output they are masked.
+- **Resume session applies only to Claude.** Codex always starts fresh. If the session file is missing on the host, the job also starts fresh.
+- **The sandbox does not limit network access;** the "Network" plugin handles that. Its allowlist does not protect against exfiltration to allowed hosts (e.g. Anthropic, GitHub, or an approved host), and the tunnel is not decrypted.
+- **Only Claude reports costs.** Codex provides tokens only.
+- **Hosts must be updated.** The host protocol is now at version 12 (network policy in `startRunner`).

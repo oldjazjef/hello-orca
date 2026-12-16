@@ -1,15 +1,15 @@
 import type { CommandRunner } from "./exec.js";
 
-/** Commit-Identität, mit der Agents im Runner committen. */
+/** Commit identity with which agents commit in the runner. */
 export interface GitIdentity {
   readonly name: string;
   readonly email: string;
 }
 
-/** Neutrale Identität, wenn der Host keine Git-Konfiguration hat. */
+/** Neutral identity if the host has no git configuration. */
 export const FALLBACK_IDENTITY: GitIdentity = { name: "hello-orca", email: "noreply@hello-orca.invalid" };
 
-/** Umgebungsvariablen, mit denen Git die Identität ohne `.gitconfig` im Container bekommt. */
+/** Environment variables with which git gets the identity without `.gitconfig` in the container. */
 export function identityEnv(identity: GitIdentity): Record<string, string> {
   return {
     GIT_AUTHOR_NAME: identity.name,
@@ -19,17 +19,17 @@ export function identityEnv(identity: GitIdentity): Record<string, string> {
   };
 }
 
-/** Ein Wert aus der Git-Konfiguration: einzeilig, gekürzt, ohne Steuerzeichen; `undefined`, wenn nichts Brauchbares da ist. */
+/** A value from the git configuration: single-line, shortened, without control characters; `undefined` if nothing usable is there. */
 function clean(value: string): string | undefined {
-  // eslint-disable-next-line no-control-regex -- Steuerzeichen (Zeilenumbrüche usw.) gehören nicht in Namen und E-Mail-Adressen.
+  // eslint-disable-next-line no-control-regex -- control characters (line breaks etc.) do not belong in names and email addresses.
   const text = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200);
   return text === "" ? undefined : text;
 }
 
 /**
- * Liest `user.name` und `user.email` aus der globalen Git-Konfiguration des Hosts (`git config --global --get`). Fehlt
- * Git oder ein Wert, gilt dafür die neutrale Identität. Es wird nur die globale Konfiguration gelesen und sonst nichts
- * übernommen (keine Credential-Helper, URL-Umschreibungen usw.).
+ * Reads `user.name` and `user.email` from the host's global git configuration (`git config --global --get`). If git
+ * or a value is missing, the neutral identity applies for it. Only the global configuration is read and nothing else is
+ * adopted (no credential helpers, URL rewrites etc.).
  */
 export async function readHostIdentity(run: CommandRunner): Promise<GitIdentity> {
   const get = async (key: string): Promise<string | undefined> => {

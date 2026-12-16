@@ -63,7 +63,7 @@ import { type FinalResult, LineSplitter, type UsageDelta } from "./stream-json.j
 
 type AbortKind = "cancel" | "timeout" | "turns";
 
-/** Zustand eines laufenden Jobs; `abortKind` ist gesetzt, sobald Abbruch, Zeit- oder Rundenlimit ausgelöst wurde. */
+/** State of a running job; `abortKind` is set as soon as cancellation, time limit or round limit was triggered. */
 interface RunningJob {
   readonly controller: AbortController;
   readonly maxTurns: number;
@@ -75,52 +75,52 @@ interface JobContext {
   readonly container: string;
   readonly running: RunningJob;
   readonly batcher: JobOutputBatcher;
-  /** Stand der Repositories; wird während des Veröffentlichens fortgeschrieben. */
+  /** State of the repositories; updated while publishing. */
   readonly repositories: JobResultRepository[];
-  /** Startpunkt je Repository (Commit nach dem Anlegen des Worktrees): Was danach dazukommt, hat der Job beigetragen. */
+  /** Start point per repository (commit after creating the worktree): what is added afterwards, the job contributed. */
   readonly startCommits: Map<string, string>;
 }
 
-/** Wie oft ein abgewiesener Push nach dem Zusammenführen mit dem neueren Stand wiederholt wird. */
+/** How often a rejected push is retried after merging with the newer state. */
 const PUSH_ATTEMPTS = 3;
 
 interface Outcome {
   readonly status: HostJobFinalStatus;
   readonly error: string | undefined;
   readonly summary: string | undefined;
-  /** Die CLI wurde vom Anbieter abgewiesen: Der Job wartet auf eine neue Anmeldung statt fehlzuschlagen. */
+  /** The CLI was rejected by the provider: the job waits for a new sign-in instead of failing. */
   readonly loginRequired?: LoginProvider;
-  /** Die CLI hat ihr Nutzungslimit erreicht; der Server stellt den Job dann wieder in die Queue. */
+  /** The CLI has reached its usage limit; the server then puts the job back in the queue. */
   readonly usageLimit?: { readonly resetsAt: string | null };
-  /** Verbrauch und Sitzung der CLI, damit der Server sie speichert (auch bei einem Fehlschlag). */
+  /** Consumption and session of the CLI so that the server stores them (also on a failure). */
   readonly usage?: JobUsage;
   readonly sessionId?: string;
   readonly verify?: NonNullable<JobResultMessage["verify"]>;
 }
 
-/** Ergebnis des Laufs der CLI (Claude oder Codex) im Container. */
+/** Result of the CLI's run (Claude or Codex) in the container. */
 interface CliRun extends CliRunFacts {
   readonly usageLimit: boolean;
   readonly usageLimitResetsAt: Date | undefined;
-  /** Sitzung der CLI in diesem Lauf, soweit sie sie nannte. */
+  /** Session of the CLI in this run, as far as it named it. */
   readonly sessionId: string | undefined;
-  /** Verbrauch dieses Laufs. */
+  /** Consumption of this run. */
   readonly usage: UsageDelta | undefined;
 }
 
 export interface DockerJobExecutorOptions {
   readonly exec: ContainerExec;
-  /** Git-Sidecar: Mirror aktualisieren, pushen und `gh` mit den Zugangsdaten des Hosts; nie im Container des Agents. */
+  /** Git sidecar: update mirror, push and `gh` with the host's credentials; never in the agent's container. */
   readonly git: GitSidecar;
   readonly config: JobExecutorConfig;
   readonly logger: Logger;
-  /** Werkzeugkanal der Jobs zum Runner-MCP-Server (FR-MCP-01); pro Job geöffnet und nach dem Job geschlossen. */
+  /** Tool channel of the jobs to the runner MCP server (FR-MCP-01); opened per job and closed after the job. */
   readonly agents: AgentChannel;
-  /** Logins der CLIs: vor jedem Job frisch in den Runner, Abweisungen melden. Ohne sie bleibt es beim Stand des Containers. */
+  /** Logins of the CLIs: fresh into the runner before every job, report rejections. Without them the container's state stays. */
   readonly logins?: JobLogins;
-  /** Name des Runner-Containers zu einer Runner-ID; Standard ist die Namenskonvention von `orca-host`. */
+  /** Name of the runner container for a runner ID; default is the naming convention of `orca-host`. */
   readonly containerOf?: (runnerId: string) => string;
-  /** Netzwerk-Allowlist: Adresse des Egress-Proxys je Runner (für den Browser) und die blockierten Hosts je Job (Hinweis am Jobende). */
+  /** Network allowlist: address of the egress proxy per runner (for the browser) and the blocked hosts per job (note at the end of the job). */
   readonly egress?: EgressView;
 }
 
@@ -130,21 +130,21 @@ const MAX_SUMMARY = 8000;
 const STDERR_TAIL_LINES = 5;
 
 /**
- * Führt Jobs im Runner-Container aus (FR-JOB-05..09, FR-MERGE-01, FR-AUD-02): Worktrees anlegen, Claude headless starten,
- * die Ausgabe streamen, Änderungen committen, pushen, PR oder Vergleichslink erzeugen und die Worktrees aufräumen.
- * Jeder Befehl läuft als Argumentliste über `ContainerExec`; es gibt keinen Shell-String mit Benutzerdaten.
+ * Runs jobs in the runner container (FR-JOB-05..09, FR-MERGE-01, FR-AUD-02): create worktrees, start Claude headless,
+ * stream the output, commit changes, push, create PR or comparison link and clean up the worktrees.
+ * Every command runs as an argument list via `ContainerExec`; there is no shell string with user data.
  */
 export class DockerJobExecutor implements JobExecutor {
   private readonly running = new Map<string, RunningJob>();
   private readonly completed = new Map<string, JobResultMessage>();
   private readonly tasks = new Set<Promise<void>>();
 
-  /** Serialisiert Git-Befehle auf dem gemeinsamen Repository (Fetch, Worktree anlegen/entfernen, Prune): sonst kollidieren parallele Jobs an `.git/*.lock`. */
+  /** Serializes git commands on the shared repository (fetch, add/remove worktree, prune): otherwise parallel jobs collide on `.git/*.lock`. */
   private readonly repoLocks = new KeyedMutex();
 
   constructor(private readonly options: DockerJobExecutorOptions) {}
 
-  /** Wartet, bis alle laufenden Jobs abgeschlossen und gemeldet sind. */
+  /** Waits until all running jobs are finished and reported. */
   async drain(): Promise<void> {
     while (this.tasks.size > 0) {
       await Promise.all([...this.tasks]);
@@ -152,7 +152,7 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   assign(job: AssignJobMessage, send: JobSender): Promise<void> {
-    // Nach einem Reconnect weist der Server noch nicht bestätigte Jobs erneut zu: Ergebnisse werden nochmals gesendet, nichts läuft doppelt.
+    // After a reconnect the server reassigns jobs not yet acknowledged: results are sent again, nothing runs twice.
     const done = this.completed.get(job.jobId);
     if (done !== undefined) {
       send(done);
@@ -168,10 +168,10 @@ export class DockerJobExecutor implements JobExecutor {
     }
     const running: RunningJob = { controller: new AbortController(), maxTurns: job.limits.maxTurns, abortKind: undefined };
     this.running.set(job.jobId, running);
-    this.options.logger.info(`Job #${String(job.jobNumber)} wird ausgeführt (Runner ${job.runnerId}).`);
-    // Ein unerwarteter Fehler darf den Daemon nicht beenden: er wird protokolliert, der Job ist dann beendet.
+    this.options.logger.info(`Job #${String(job.jobNumber)} is running (runner ${job.runnerId}).`);
+    // An unexpected error must not end the daemon: it is logged, the job is then finished.
     const task = this.execute(job, send, running).catch((error: unknown) => {
-      this.options.logger.error(`Job #${String(job.jobNumber)} unerwartet abgebrochen: ${errorText(error)}`);
+      this.options.logger.error(`Job #${String(job.jobNumber)} aborted unexpectedly: ${errorText(error)}`);
       this.running.delete(job.jobId);
     });
     this.tasks.add(task);
@@ -224,10 +224,10 @@ export class DockerJobExecutor implements JobExecutor {
     await this.options.logins?.collect(ctx.container);
     await this.cleanup(ctx);
     await this.options.agents.close(job.jobId).catch((error: unknown) => {
-      this.options.logger.warn(`Job #${String(job.jobNumber)}: Werkzeugkanal nicht vollständig geschlossen (${errorText(error)}).`);
+      this.options.logger.warn(`Job #${String(job.jobNumber)}: tool channel not completely closed (${errorText(error)}).`);
     });
     if (networkMark !== undefined) {
-      // Blockierte Hosts nennen, damit ein Mensch sie im Plugin «Netzwerk» freigeben kann (auch wenn der Job fehlschlug).
+      // Name blocked hosts so that a human can approve them in the "Network" plugin (even if the job failed).
       const note = deniedHostsNote((await this.options.egress?.deniedSince(job.runnerId, networkMark).catch(() => [])) ?? []);
       if (note !== undefined) {
         batcher.add("status", note);
@@ -237,7 +237,7 @@ export class DockerJobExecutor implements JobExecutor {
     batcher.flush();
 
     this.running.delete(job.jobId);
-    this.options.logger.info(`Job #${String(job.jobNumber)} beendet: ${outcome.status}.`);
+    this.options.logger.info(`Job #${String(job.jobNumber)} finished: ${outcome.status}.`);
     this.complete(job.jobId, send, {
       type: "jobResult",
       jobId: job.jobId,
@@ -253,7 +253,7 @@ export class DockerJobExecutor implements JobExecutor {
     });
   }
 
-  /** Führt den Job aus; Ausnahmen werden zu einem Ergebnis, ein Abbruch zu `cancelled` bzw. dem Zeitlimit. */
+  /** Runs the job; exceptions become a result, a cancellation becomes `cancelled` or the time limit. */
   private async runSafely(ctx: JobContext): Promise<Outcome> {
     try {
       return await this.run(ctx);
@@ -263,10 +263,10 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   private async run(ctx: JobContext): Promise<Outcome> {
-    // Die CLI richtet sich nach der Capability des Agents; ohne passende CLI wird nichts im Container angelegt.
+    // The CLI depends on the agent's capability; without a matching CLI nothing is created in the container.
     const adapter = adapterFor(ctx.job.capability);
     if (adapter === undefined) {
-      return failed(`Auf diesem Runner gibt es keine CLI für die Capability «${ctx.job.capability}».`);
+      return failed(`There is no CLI for the capability "${ctx.job.capability}" on this runner.`);
     }
     const harness = harnessOf(ctx.job);
     const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId, toolGroupsOf(ctx.job));
@@ -281,7 +281,7 @@ export class DockerJobExecutor implements JobExecutor {
     if (broken !== undefined) {
       return withFacts(broken);
     }
-    // Ein Agent mit Modus `read_only` committet und pusht nie (FR-JOB-05): Sein Worktree wird nur aufgeräumt.
+    // An agent with mode `read_only` never commits or pushes (FR-JOB-05): its worktree is only cleaned up.
     if (ctx.job.permissions.mode === "read_only") {
       return withFacts({ status: "succeeded", error: undefined, summary: summaryOf(cli) });
     }
@@ -296,38 +296,38 @@ export class DockerJobExecutor implements JobExecutor {
     }
     const summary = withVerifyNote(summaryOf(cli), verify, harness.verify?.command);
     if (verify !== undefined && !verify.ok && harness.verify?.failIfRed === true) {
-      return withFacts({ status: "failed", error: `Der Prüfbefehl «${harness.verify.command}» ist rot geblieben${verify.repairRounds > 0 ? ` (nach ${String(verify.repairRounds)} Reparaturrunde${verify.repairRounds === 1 ? "" : "n"})` : ""}.\n${verify.output}`, summary, verify });
+      return withFacts({ status: "failed", error: `The verify command "${harness.verify.command}" stayed red${verify.repairRounds > 0 ? ` (after ${String(verify.repairRounds)} repair round${verify.repairRounds === 1 ? "" : "s"})` : ""}.\n${verify.output}`, summary, verify });
     }
     await this.publish(ctx);
     const afterPublish = stoppedOutcome(ctx.running);
     if (afterPublish !== undefined) {
       return withFacts(afterPublish);
     }
-    // Ein Fehler vor dem Push (Commit, Push) macht den Job fehlgeschlagen; ein fehlender PR nach erfolgreichem Push nicht.
+    // An error before the push (commit, push) makes the job fail; a missing PR after a successful push does not.
     const brokenRepositories = ctx.repositories.filter((repository) => repository.error !== undefined && !repository.pushed);
     if (brokenRepositories.length > 0) {
-      return withFacts(failed(`Veröffentlichen fehlgeschlagen für: ${brokenRepositories.map((repository) => repository.alias).join(", ")}.`));
+      return withFacts(failed(`Publishing failed for: ${brokenRepositories.map((repository) => repository.alias).join(", ")}.`));
     }
     return withFacts({ status: "succeeded", error: undefined, summary, ...(verify === undefined ? {} : { verify }) });
   }
 
   /**
-   * Wertet den Lauf der CLI aus: Abbruch, Nutzungslimit, abgelaufener Login oder Fehler ergeben ein Ergebnis;
-   * `undefined`, wenn der Lauf erfolgreich war.
+   * Evaluates the CLI's run: cancellation, usage limit, expired login or error yield a result;
+   * `undefined` if the run was successful.
    */
   private interpret(ctx: JobContext, adapter: CliAdapter, cli: CliRun): Outcome | undefined {
     const stopped = stoppedOutcome(ctx.running);
     if (stopped !== undefined) {
       return stopped;
     }
-    // Nur ein Lauf, der nicht erfolgreich endete, zählt als Nutzungslimit: Claude meldet ein abgewiesenes Limit auch dann,
-    // wenn es danach mit einem anderen Modell oder Zusatzvolumen weiterarbeitet.
+    // Only a run that did not end successfully counts as a usage limit: Claude also reports a rejected limit if it
+    // then continues with another model or extra capacity.
     const unsuccessful = cli.exitCode !== 0 || cli.final?.isError !== false;
     if (cli.usageLimit && unsuccessful) {
-      // Weiterhin `failed`, damit ältere Server den Job wie bisher behandeln; neue Server stellen ihn wieder in die Queue.
+      // Still `failed` so that older servers treat the job as before; new servers put it back in the queue.
       return {
         status: "failed",
-        error: "Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht. Der Job läuft weiter, sobald wieder Volumen verfügbar ist.",
+        error: "Usage limit reached: The CLI has reached its usage limit. The job continues as soon as capacity is available again.",
         summary: undefined,
         usageLimit: { resetsAt: cli.usageLimitResetsAt?.toISOString() ?? null },
       };
@@ -338,7 +338,7 @@ export class DockerJobExecutor implements JobExecutor {
         this.options.logins?.reject(adapter.name, loginFailure);
         return {
           status: "failed",
-          error: `${LOGIN_LABELS[adapter.name]} ist auf diesem Host nicht mehr angemeldet (${loginFailure}). Der Job wartet, bis sich der Besitzer des Hosts in hello-orca unter «Hosts» neu anmeldet.`,
+          error: `${LOGIN_LABELS[adapter.name]} is no longer signed in on this host (${loginFailure}). The job waits until the host's owner signs in again in hello-orca under "Hosts".`,
           summary: undefined,
           loginRequired: adapter.name,
         };
@@ -349,24 +349,24 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * Plugin «Sitzung fortsetzen»: Die Sitzung des Vorgängers liegt im Runner unter `~/.claude/projects/<Arbeitsordner>/`.
-   * Ein Folgeauftrag hat einen anderen Arbeitsordner; die Sitzungsdatei wird dorthin kopiert. Liefert die Sitzung, wenn
-   * sie noch da ist, sonst `undefined` (der Job startet dann frisch).
+   * "Resume session" plugin: the predecessor's session is in the runner under `~/.claude/projects/<working folder>/`.
+   * A follow-up task has a different working folder; the session file is copied there. Returns the session if
+   * it is still there, otherwise `undefined` (the job then starts fresh).
    */
   private async restoreSession(ctx: JobContext, sessionId: string): Promise<string | undefined> {
     const result = await this.start(ctx.container, claudeSessionCopyArgv(sessionId, workingDirectory(ctx.job)), {}, ctx.running.controller.signal).catch(() => undefined);
     if (result?.exitCode === 0 && result.stdout.includes("ok")) {
-      ctx.batcher.add("status", "Setzt die Sitzung des Vorgängers fort.");
+      ctx.batcher.add("status", "Resuming the predecessor's session.");
       return sessionId;
     }
-    ctx.batcher.add("status", "Die Sitzung des Vorgängers gibt es im Runner nicht mehr; der Job startet frisch.");
+    ctx.batcher.add("status", "The predecessor's session no longer exists in the runner; the job starts fresh.");
     return undefined;
   }
 
   /**
-   * Plugin «Prüfbefehl»: Läuft in jedem Worktree mit Änderungen. Ist er rot, bekommt der Agent bis zu `maxRepairRounds`
-   * Reparaturrunden (mit der Sitzung des vorigen Laufs, wenn die CLI das kann). Liefert den Stand und den letzten Lauf der CLI,
-   * oder ein Ergebnis, wenn eine Reparaturrunde scheiterte oder der Job abgebrochen wurde.
+   * "Verify command" plugin: runs in every worktree with changes. If it is red, the agent gets up to `maxRepairRounds`
+   * repair rounds (with the previous run's session, if the CLI can). Returns the state and the CLI's last run,
+   * or a result if a repair round failed or the job was cancelled.
    */
   private async verify(
     ctx: JobContext,
@@ -385,15 +385,15 @@ export class DockerJobExecutor implements JobExecutor {
         return { cli, report: { ok: false, repairRounds: rounds, output: failure ?? "" }, outcome: stopped };
       }
       if (failure === undefined) {
-        ctx.batcher.add("status", rounds === 0 ? `Prüfbefehl «${config.command}» ist grün.` : `Prüfbefehl «${config.command}» ist nach ${String(rounds)} Reparaturrunde${rounds === 1 ? "" : "n"} grün.`);
+        ctx.batcher.add("status", rounds === 0 ? `Verify command "${config.command}" is green.` : `Verify command "${config.command}" is green after ${String(rounds)} repair round${rounds === 1 ? "" : "s"}.`);
         return { cli, report: { ok: true, repairRounds: rounds, output: "" } };
       }
       if (rounds >= config.maxRepairRounds) {
-        ctx.batcher.add("error", `Prüfbefehl «${config.command}» ist rot.`);
+        ctx.batcher.add("error", `Verify command "${config.command}" is red.`);
         return { cli, report: { ok: false, repairRounds: rounds, output: failure.slice(-4000) } };
       }
       rounds += 1;
-      ctx.batcher.add("status", `Prüfbefehl «${config.command}» ist rot. Reparaturrunde ${String(rounds)} von ${String(config.maxRepairRounds)}.`);
+      ctx.batcher.add("status", `Verify command "${config.command}" is red. Repair round ${String(rounds)} of ${String(config.maxRepairRounds)}.`);
       const options: LaunchOptions =
         adapter.resumesSessions && cli.sessionId !== undefined
           ? { resumeSessionId: cli.sessionId, prompt: repairPrompt(config.command, failure, rounds, config.maxRepairRounds) }
@@ -407,7 +407,7 @@ export class DockerJobExecutor implements JobExecutor {
     }
   }
 
-  /** Führt den Prüfbefehl in jedem Worktree mit Änderungen aus; die Ausgabe der roten Läufe oder `undefined`, wenn alle grün sind. */
+  /** Runs the verify command in every worktree with changes; the output of the red runs or `undefined` if all are green. */
   private async runVerify(ctx: JobContext, config: { readonly command: string; readonly timeoutSec: number }): Promise<string | undefined> {
     const failures: string[] = [];
     for (const repository of ctx.job.repositories) {
@@ -419,14 +419,14 @@ export class DockerJobExecutor implements JobExecutor {
       const result = await this.start(ctx.container, verifyArgv(config.command, config.timeoutSec), { cwd: worktree, env: projectEnv(ctx.job) }, ctx.running.controller.signal);
       if (result.exitCode !== 0) {
         const output = `${result.stdout}\n${result.stderr}`.trim();
-        const timeout = result.exitCode === 124 ? `Zeitlimit von ${String(config.timeoutSec)} Sekunden überschritten.\n` : "";
+        const timeout = result.exitCode === 124 ? `Time limit of ${String(config.timeoutSec)} seconds exceeded.\n` : "";
         failures.push(`${ctx.job.repositories.length > 1 ? `[${repository.alias}] ` : ""}Code ${String(result.exitCode)}. ${timeout}${output.slice(-3000)}`);
       }
     }
     return failures.length === 0 ? undefined : failures.join("\n\n");
   }
 
-  /** Hat der Job in diesem Repository etwas geändert (uncommittet oder eigene Commits)? */
+  /** Did the job change anything in this repository (uncommitted or own commits)? */
   private async hasChanges(ctx: JobContext, alias: string, worktree: string): Promise<boolean> {
     const status = await this.start(ctx.container, statusArgv(worktree), {}, ctx.running.controller.signal);
     if (status.stdout.trim() !== "") {
@@ -441,31 +441,31 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * Worktrees anlegen: je Repository `git fetch origin` und `git worktree add -B orca/job-<n> … origin/<start>`. Start ist
-   * der Branch des Jobs, wenn es ihn auf `origin` schon gibt (Plan, Folgeauftrag, Konfliktjob: der Job setzt den
-   * bestehenden Pull Request fort), sonst der Standard-Branch. Danach werden Branches der Vorgänger zusammengeführt.
+   * Create worktrees: per repository `git fetch origin` and `git worktree add -B orca/job-<n> … origin/<start>`. The start is
+   * the job's branch if it already exists on `origin` (plan, follow-up task, conflict job: the job continues the
+   * existing pull request), otherwise the default branch. Afterwards the predecessors' branches are merged.
    */
   private async prepare(ctx: JobContext): Promise<void> {
     const { job } = ctx;
-    // Reste eines früheren, abgebrochenen Laufs entfernen, sonst scheitert `-B` an einem belegten Branch.
-    await this.mustRun(ctx, removeTreeArgv(jobWorkDir(job.jobNumber)), "Aufräumen");
+    // Remove leftovers of an earlier, aborted run, otherwise `-B` fails on an occupied branch.
+    await this.mustRun(ctx, removeTreeArgv(jobWorkDir(job.jobNumber)), "Cleanup");
     for (const repository of job.repositories) {
-      await this.withRepoLock(ctx, repository.alias, () => this.mustRun(ctx, pruneArgv(repoPath(repository.alias)), `Git-Status von «${repository.alias}»`));
+      await this.withRepoLock(ctx, repository.alias, () => this.mustRun(ctx, pruneArgv(repoPath(repository.alias)), `Git state of "${repository.alias}"`));
     }
-    await this.mustRun(ctx, mkdirArgv(jobWorkDir(job.jobNumber)), "Arbeitsordner");
+    await this.mustRun(ctx, mkdirArgv(jobWorkDir(job.jobNumber)), "Working folder");
     for (const repository of job.repositories) {
       const repo = repoPath(repository.alias);
       const worktree = worktreePath(job.jobNumber, repository.alias);
       const existing = await this.withRepoLock(ctx, repository.alias, async () => {
         await this.syncMirror(ctx, repository);
-        await this.mustRun(ctx, fetchArgv(repo), `Fetch von «${repository.alias}»`);
+        await this.mustRun(ctx, fetchArgv(repo), `Fetch of "${repository.alias}"`);
         const published = await this.remoteBranchExists(ctx, repo, job.branch);
         if (job.existingBranch === true && !published) {
-          throw new Error(`Der Branch «${job.branch}» fehlt im Repository «${repository.alias}».`);
+          throw new Error(`The branch "${job.branch}" is missing in the repository "${repository.alias}".`);
         }
         const startPoint = published ? job.branch : repository.defaultBranch;
-        await this.mustRun(ctx, worktreeAddArgv(repo, localBranchOf(job), worktree, startPoint), `Worktree für «${repository.alias}»`);
-        // Welche Branches der Vorgänger gibt es in diesem Repository? (Nach dem Fetch prüfen; fehlende werden übersprungen.)
+        await this.mustRun(ctx, worktreeAddArgv(repo, localBranchOf(job), worktree, startPoint), `Worktree for "${repository.alias}"`);
+        // Which predecessor branches exist in this repository? (Check after the fetch; missing ones are skipped.)
         const found: string[] = [];
         if (job.existingBranch !== true) {
           for (const base of otherBaseBranches(job)) {
@@ -480,12 +480,12 @@ export class DockerJobExecutor implements JobExecutor {
         const merge = await this.start(ctx.container, mergeBaseBranchArgv(worktree, base), {}, ctx.running.controller.signal);
         if (merge.exitCode !== 0) {
           await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
-          throw new Error(`Der Branch «${base}» des Vorgänger-Jobs lässt sich im Repository «${repository.alias}» nicht ohne Konflikt in «${job.branch}» zusammenführen${detail(merge)}`);
+          throw new Error(`The predecessor job's branch "${base}" cannot be merged into "${job.branch}" in the repository "${repository.alias}" without a conflict${detail(merge)}`);
         }
       }
-      const head = CommitHash.safeParse((await this.mustRun(ctx, headArgv(worktree), `Startpunkt von «${repository.alias}»`)).stdout);
+      const head = CommitHash.safeParse((await this.mustRun(ctx, headArgv(worktree), `Start point of "${repository.alias}"`)).stdout);
       if (!head.success) {
-        throw new Error(`Der Startpunkt von «${repository.alias}» ist kein gültiger Commit.`);
+        throw new Error(`The start point of "${repository.alias}" is not a valid commit.`);
       }
       ctx.startCommits.set(repository.alias, head.data);
     }
@@ -497,19 +497,19 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * Aktualisiert den Mirror des Repositories im Git-Sidecar (mit den Zugangsdaten des Hosts). Der Agent holt danach per
-   * `git fetch origin` aus dem Mirror; er selbst kommt nie ans Netzwerk-Login.
+   * Updates the repository's mirror in the git sidecar (with the host's credentials). The agent then fetches via
+   * `git fetch origin` from the mirror; it never gets to the network login itself.
    */
   private async syncMirror(ctx: JobContext, repository: RepositorySpec): Promise<void> {
-    await this.mustGit(ctx, mirrorSyncArgv(repository.alias, repository.url, repository.defaultBranch), `Mirror-Update von «${repository.alias}»`);
+    await this.mustGit(ctx, mirrorSyncArgv(repository.alias, repository.url, repository.defaultBranch), `Mirror update of "${repository.alias}"`);
   }
 
-  /** Führt `task` aus, solange kein anderer Job im selben Container am selben Repository Git-Befehle ausführt. */
+  /** Runs `task` as long as no other job in the same container runs git commands on the same repository. */
   private withRepoLock<T>(ctx: JobContext, alias: string, task: () => Promise<T>): Promise<T> {
     return this.repoLocks.run(`${ctx.container}\0${repoPath(alias)}`, task);
   }
 
-  /** Startet die CLI headless und streamt ihre Ausgabe; bei Abbruch, Zeit- oder Rundenlimit wird der Prozess im Container beendet. */
+  /** Starts the CLI headless and streams its output; on cancellation, time limit or round limit the process in the container is terminated. */
   private async runCli(ctx: JobContext, adapter: CliAdapter, paths: AgentPaths, launchOptions: LaunchOptions = {}): Promise<CliRun> {
     const { job, container, batcher, running } = ctx;
     const pidFile = pidFilePath(job.jobNumber);
@@ -550,7 +550,7 @@ export class DockerJobExecutor implements JobExecutor {
       seen.usageLimitResetsAt = parsed.usageLimitResetsAt ?? seen.usageLimitResetsAt;
       if (parsed.turnStarted === true) {
         seen.turns += 1;
-        // Die CLI setzt das Rundenlimit nicht selbst durch (Codex): hello-orca bricht ab, sobald es überschritten wird.
+        // The CLI does not enforce the round limit itself (Codex): hello-orca aborts as soon as it is exceeded.
         if (!adapter.enforcesTurnLimit && seen.turns > job.limits.maxTurns) {
           this.abort(job.jobId, "turns");
         }
@@ -613,7 +613,7 @@ export class DockerJobExecutor implements JobExecutor {
     };
   }
 
-  /** SIGTERM an den Prozess im Container, nach `killGraceMs` SIGKILL; der Client-Prozess wird dabei ebenfalls beendet. */
+  /** SIGTERM to the process in the container, SIGKILL after `killGraceMs`; the client process is terminated as well. */
   private async terminate(ctx: JobContext, pidFile: string, proc: ExecProcess): Promise<void> {
     await quiet(this.options.exec.start(ctx.container, signalArgv(pidFile, "TERM")).finished);
     const timer = setTimeout(() => {
@@ -625,8 +625,8 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * Commit, Push und PR bzw. Vergleichslink je Repository mit eigenen Commits (FR-MERGE-01). Ein Job ohne eigene Commits
-   * (z. B. eine reine Prüfung) pusht nichts und öffnet keinen PR. Fehler betreffen nur dieses Repository.
+   * Commit, push and PR or comparison link per repository with own commits (FR-MERGE-01). A job without own commits
+   * (e.g. a pure check) pushes nothing and opens no PR. Errors affect only this repository.
    */
   private async publish(ctx: JobContext): Promise<void> {
     const { job, repositories } = ctx;
@@ -639,18 +639,18 @@ export class DockerJobExecutor implements JobExecutor {
       let pushed = false;
       let commitCount = 0;
       try {
-        const status = await this.mustRun(ctx, statusArgv(worktree), `Status von «${repository.alias}»`);
+        const status = await this.mustRun(ctx, statusArgv(worktree), `Status of "${repository.alias}"`);
         if (status.stdout.trim() !== "") {
-          await this.mustRun(ctx, addAllArgv(worktree), `git add («${repository.alias}»)`);
-          await this.mustRun(ctx, commitArgv(worktree, commitSubject(job), job.commitTrailer), `Commit («${repository.alias}»)`);
+          await this.mustRun(ctx, addAllArgv(worktree), `git add ("${repository.alias}")`);
+          await this.mustRun(ctx, commitArgv(worktree, commitSubject(job), job.commitTrailer), `Commit ("${repository.alias}")`);
         }
         const start = ctx.startCommits.get(repository.alias);
         if (start === undefined) {
-          throw new Error(`Der Startpunkt von «${repository.alias}» ist unbekannt.`);
+          throw new Error(`The start point of "${repository.alias}" is unknown.`);
         }
-        const counted = CountOutput.safeParse((await this.mustRun(ctx, ownCommitCountArgv(worktree, start), "Zählen der Commits")).stdout);
+        const counted = CountOutput.safeParse((await this.mustRun(ctx, ownCommitCountArgv(worktree, start), "Counting commits")).stdout);
         if (!counted.success) {
-          throw new Error(`Die Commit-Zahl von «${repository.alias}» ist ungültig.`);
+          throw new Error(`The commit count of "${repository.alias}" is invalid.`);
         }
         commitCount = counted.data;
         if (commitCount === 0) {
@@ -682,8 +682,8 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * Pusht `HEAD` als Branch des Jobs. Hat ein paralleler Job desselben Plans inzwischen auf denselben Branch gepusht, wird
-   * dessen Stand zusammengeführt und erneut gepusht. Liefert die Fehlermeldung oder `undefined` bei Erfolg.
+   * Pushes `HEAD` as the job's branch. If a parallel job of the same plan has meanwhile pushed to the same branch, its
+   * state is merged and pushed again. Returns the error message or `undefined` on success.
    */
   private async pushWithRetry(ctx: JobContext, repository: RepositorySpec, worktree: string): Promise<string | undefined> {
     const { job } = ctx;
@@ -694,16 +694,16 @@ export class DockerJobExecutor implements JobExecutor {
         return undefined;
       }
       if (attempt >= PUSH_ATTEMPTS || !isPushRejected(push.stderr)) {
-        return `Push fehlgeschlagen${detail(push)}`;
+        return `Push failed${detail(push)}`;
       }
       await this.withRepoLock(ctx, alias, async () => {
         await this.syncMirror(ctx, repository);
-        await this.mustRun(ctx, fetchBranchArgv(repoPath(alias), job.branch), `Fetch von «${job.branch}»`);
+        await this.mustRun(ctx, fetchBranchArgv(repoPath(alias), job.branch), `Fetch of "${job.branch}"`);
       });
       const merge = await this.start(ctx.container, mergeBaseBranchArgv(worktree, job.branch), {}, ctx.running.controller.signal);
       if (merge.exitCode !== 0) {
         await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
-        return `Push fehlgeschlagen: «${job.branch}» hat inzwischen Änderungen eines anderen Jobs, die sich nicht ohne Konflikt zusammenführen lassen${detail(merge)}`;
+        return `Push failed: "${job.branch}" now has changes from another job that cannot be merged without a conflict${detail(merge)}`;
       }
     }
   }
@@ -714,14 +714,14 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * Der PR zum Branch des Jobs: Gibt es schon einen offenen (früherer Job desselben Plans, Folgeauftrag, Konfliktjob),
-   * aktualisiert der Push ihn, und hier wird nur seine Adresse gelesen. Sonst wird er erstellt.
+   * The PR for the job's branch: if there is already an open one (earlier job of the same plan, follow-up task, conflict job),
+   * the push updates it, and here only its address is read. Otherwise it is created.
    */
   private async pullRequestFor(ctx: JobContext, repository: RepositorySpec): Promise<{ url: string | undefined; error: string | undefined }> {
     const { job } = ctx;
     const repo = ghRepoOf(repository.url);
     if (repo === undefined) {
-      return { url: undefined, error: "Pull Request konnte nicht erstellt werden: Die Repository-URL hat nicht die Form Besitzer/Repository." };
+      return { url: undefined, error: "Pull request could not be created: the repository URL does not have the form owner/repository." };
     }
     const listed = await this.startGit(ctx, openPrOfBranchArgv(repo, job.branch));
     const open = listed.exitCode === 0 ? parseGhJson(GhOpenPrList, listed.stdout) : undefined;
@@ -729,22 +729,22 @@ export class DockerJobExecutor implements JobExecutor {
     if (existing !== undefined) {
       return { url: existing.url, error: undefined };
     }
-    const body = `Orca-Job #${String(job.jobNumber)}\n\nAuftrag:\n${job.prompt.instruction}`;
+    const body = `Orca-Job #${String(job.jobNumber)}\n\nTask:\n${job.prompt.instruction}`;
     const result = await this.startGit(ctx, prCreateArgv(repo, job.branch, repository.defaultBranch, commitSubject(job), body));
     if (result.exitCode !== 0) {
-      return { url: undefined, error: `Pull Request konnte nicht erstellt werden${detail(result)}` };
+      return { url: undefined, error: `Pull request could not be created${detail(result)}` };
     }
     const url = parsePullRequestUrl(result.stdout);
-    return url === undefined ? { url: undefined, error: "gh hat keine Pull-Request-Adresse ausgegeben." } : { url, error: undefined };
+    return url === undefined ? { url: undefined, error: "gh did not output a pull request address." } : { url, error: undefined };
   }
 
-  /** Räumt die Worktrees auf; der Branch bleibt (FR-JOB-05). Läuft auch nach Abbruch, daher ohne Abbruchsignal. */
+  /** Cleans up the worktrees; the branch stays (FR-JOB-05). Runs even after cancellation, hence without an abort signal. */
   private async cleanup(ctx: JobContext): Promise<void> {
     const { job, container } = ctx;
     const runLogged = async (argv: readonly string[]): Promise<void> => {
       const result = await this.start(container, argv, {}, undefined).catch((error: unknown) => errorText(error));
       if (typeof result === "string" || result.exitCode !== 0) {
-        this.options.logger.warn(`Job #${String(job.jobNumber)}: Aufräumen unvollständig (${argv.slice(0, 4).join(" ")}).`);
+        this.options.logger.warn(`Job #${String(job.jobNumber)}: cleanup incomplete (${argv.slice(0, 4).join(" ")}).`);
       }
     };
     for (const repository of job.repositories) {
@@ -760,26 +760,26 @@ export class DockerJobExecutor implements JobExecutor {
   private async mustRun(ctx: JobContext, argv: readonly string[], label: string): Promise<ExecResult> {
     const result = await this.start(ctx.container, argv, {}, ctx.running.controller.signal);
     if (result.exitCode !== 0) {
-      throw new Error(`${label} fehlgeschlagen${detail(result)}`);
+      throw new Error(`${label} failed${detail(result)}`);
     }
     return result;
   }
 
-  /** Wie `mustRun`, aber im Git-Sidecar (`orca-git`) statt im Container des Agents. */
+  /** Like `mustRun`, but in the git sidecar (`orca-git`) instead of the agent's container. */
   private async mustGit(ctx: JobContext, argv: readonly string[], label: string): Promise<ExecResult> {
     const result = await this.startGit(ctx, argv);
     if (result.exitCode !== 0) {
-      throw new Error(`${label} fehlgeschlagen${detail(result)}`);
+      throw new Error(`${label} failed${detail(result)}`);
     }
     return result;
   }
 
-  /** Startet `orca-git` in einem kurzlebigen Sidecar mit den Volumes des Runners; Abbruch des Jobs beendet den Sidecar. */
+  /** Starts `orca-git` in a short-lived sidecar with the runner's volumes; cancelling the job ends the sidecar. */
   private startGit(ctx: JobContext, argv: readonly string[]): Promise<ExecResult> {
     return this.attach(this.options.git.start(argv[0] === "gh" ? undefined : ctx.job.runnerId, argv), ctx.running.controller.signal);
   }
 
-  /** Startet einen Befehl; bei Abbruchsignal wird der lokale Client beendet (der Aufrufer beendet den Prozess im Container). */
+  /** Starts a command; on an abort signal the local client is terminated (the caller terminates the process in the container). */
   private start(container: string, argv: readonly string[], options: ExecOptions, signal: AbortSignal | undefined): Promise<ExecResult> {
     return this.attach(this.options.exec.start(container, argv, options), signal);
   }
@@ -801,7 +801,7 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   private complete(jobId: string, send: JobSender, result: JobResultMessage): void {
-    // Wartet der Job auf eine Anmeldung, weist der Server ihn danach erneut zu: Dann soll er wirklich neu laufen.
+    // If the job waits for a sign-in, the server reassigns it afterwards: then it should really run again.
     if (result.loginRequired !== undefined) {
       send(result);
       return;
@@ -837,18 +837,18 @@ function toEntry(
   };
 }
 
-/** Abschlussbericht der CLI, wenn der Lauf erfolgreich war. */
+/** Final report of the CLI, if the run was successful. */
 function summaryOf(cli: CliRun): string | undefined {
   return cli.final?.isError === false ? cli.final.text : undefined;
 }
 
-/** Hängt das Ergebnis des Prüfbefehls an den Bericht, damit es im Thread steht. */
+/** Appends the verify command's result to the report so that it is in the thread. */
 function withVerifyNote(summary: string | undefined, verify: Outcome["verify"], command: string | undefined): string | undefined {
   if (verify === undefined || command === undefined) {
     return summary;
   }
-  const rounds = verify.repairRounds === 0 ? "" : ` nach ${String(verify.repairRounds)} Reparaturrunde${verify.repairRounds === 1 ? "" : "n"}`;
-  const note = verify.ok ? `✓ Prüfbefehl «${command}» ist grün${rounds}.` : `⚠ Prüfbefehl «${command}» ist rot geblieben${rounds}. Bitte vor dem Merge prüfen.\n\n\`\`\`\n${verify.output.slice(-1500)}\n\`\`\``;
+  const rounds = verify.repairRounds === 0 ? "" : ` after ${String(verify.repairRounds)} repair round${verify.repairRounds === 1 ? "" : "s"}`;
+  const note = verify.ok ? `✓ Verify command "${command}" is green${rounds}.` : `⚠ Verify command "${command}" stayed red${rounds}. Please check before merging.\n\n\`\`\`\n${verify.output.slice(-1500)}\n\`\`\``;
   return summary === undefined || summary.trim() === "" ? note : `${summary}\n\n${note}`;
 }
 
@@ -863,24 +863,24 @@ function stoppedOutcome(running: RunningJob): Outcome | undefined {
     case "cancel":
       return { status: "cancelled", error: undefined, summary: undefined };
     case "timeout":
-      return failed("Das Zeitlimit des Jobs wurde überschritten.");
+      return failed("The job's time limit was exceeded.");
     case "turns":
-      return failed(`Das Rundenlimit von ${String(running.maxTurns)} Runden wurde erreicht.`);
+      return failed(`The round limit of ${String(running.maxTurns)} rounds was reached.`);
   }
 }
 
 function outcomeText(outcome: Outcome): string {
   switch (outcome.status) {
     case "succeeded":
-      return "Job erfolgreich abgeschlossen.";
+      return "Job completed successfully.";
     case "cancelled":
-      return "Job abgebrochen.";
+      return "Job cancelled.";
     case "failed":
-      return outcome.error ?? "Job fehlgeschlagen.";
+      return outcome.error ?? "Job failed.";
   }
 }
 
-/** Kurzer Hinweis aus der Ausgabe eines fehlgeschlagenen Befehls. */
+/** Short note from the output of a failed command. */
 function detail(result: ExecResult): string {
   const text = result.stderr.trim() || result.stdout.trim();
   return text === "" ? ` (Code ${String(result.exitCode)})` : `: ${clip(text, 500)}`;

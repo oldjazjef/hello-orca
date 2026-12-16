@@ -1,18 +1,18 @@
 import { type ExecOptions, type ExecProcess, type ExecResult, spawnDocker } from "./container-exec.js";
 import { type BindMount, runnerVolumes, securityOptArgs } from "./docker.js";
 
-// Der Git-Sidecar: ein kurzlebiger Container (`docker run --rm`) mit demselben Image wie der Runner, aber dem Entrypoint
-// `orca-git` (images/runner/orca-git.sh). Nur er bekommt die Git-, SSH- und GitHub-Zugangsdaten des Host-Besitzers. Er teilt
-// weder den PID-Namensraum noch das Dateisystem mit dem Container des Agents; gemeinsam sind nur die Docker-Volumes des
-// Runners: der Mirror (nur der Sidecar schreibt), `/project` und `/work` (für den Sidecar nur lesend).
+// The git sidecar: a short-lived container (`docker run --rm`) with the same image as the runner but the entrypoint
+// `orca-git` (images/runner/orca-git.sh). Only it gets the git, SSH and GitHub credentials of the host owner. It shares
+// neither the PID namespace nor the file system with the agent's container; the only things shared are the Docker volumes of the
+// runner: the mirror (only the sidecar writes), `/project` and `/work` (read-only for the sidecar).
 
-/** Ort des Skripts im Image. */
+/** Location of the script in the image. */
 export const ORCA_GIT_ENTRYPOINT = "/usr/local/bin/orca-git";
 
-/** Wie lange ein einzelner Sidecar höchstens läuft (Klonen grosser Repositories eingerechnet), dann wird er beendet. */
+/** How long a single sidecar runs at most (cloning large repositories included), then it is terminated. */
 export const SIDECAR_TIMEOUT_MS = 30 * 60 * 1000;
 
-/** Führt `orca-git <argv>` in einem Sidecar aus. Ohne `runnerId` hängt kein Volume des Runners im Sidecar (`gh` braucht keines). */
+/** Runs `orca-git <argv>` in a sidecar. Without `runnerId` no runner volume is attached to the sidecar (`gh` needs none). */
 export interface GitSidecar {
   start(runnerId: string | undefined, argv: readonly string[], options?: Pick<ExecOptions, "onStdout" | "onStderr">): ExecProcess;
 }
@@ -22,16 +22,16 @@ export interface SidecarRunSpec {
   readonly image: string;
   readonly user: string | undefined;
   readonly securityOpts: readonly string[];
-  /** Zugangsdaten des Hosts (read-only) und weitere Mounts, z. B. die ergänzte passwd-Datei. */
+  /** Credentials of the host (read-only) and further mounts, e.g. the extended passwd file. */
   readonly mounts: readonly BindMount[];
-  /** Volumes des Runners; `undefined` für Befehle ohne Repository. */
+  /** Volumes of the runner; `undefined` for commands without a repository. */
   readonly runnerId: string | undefined;
-  /** Der hello-orca-GitHub-Login kommt per Standardeingabe; dann `true`. */
+  /** The hello-orca GitHub login arrives via standard input; then `true`. */
   readonly stdinGhHosts: boolean;
   readonly argv: readonly string[];
 }
 
-/** Argumente für `docker run` des Sidecars; rein, damit der Aufbau testbar ist. */
+/** Arguments for the sidecar's `docker run`; pure so that the construction is testable. */
 export function sidecarRunArgs(spec: SidecarRunSpec): string[] {
   const volumes: BindMount[] =
     spec.runnerId === undefined
@@ -66,19 +66,19 @@ export function sidecarRunArgs(spec: SidecarRunSpec): string[] {
 
 export interface DockerGitSidecarOptions {
   readonly image: string;
-  /** `uid:gid` wie bei den Runnern; `undefined` unter Windows. */
+  /** `uid:gid` as with the runners; `undefined` on Windows. */
   readonly user: string | undefined;
   readonly securityOpts: readonly string[];
-  /** Zugangsdaten-Mounts; wird bei jedem Start ausgewertet. */
+  /** Credential mounts; evaluated on every start. */
   readonly credentials: () => readonly BindMount[];
-  /** Weitere Mounts (z. B. passwd für eine fremde uid). */
+  /** Further mounts (e.g. passwd for a foreign uid). */
   readonly extraMounts?: () => Promise<readonly BindMount[]>;
-  /** `hosts.yml` des hello-orca-GitHub-Logins, falls er Vorrang vor dem Login auf dem Rechner hat. */
+  /** `hosts.yml` of the hello-orca GitHub login, if it takes precedence over the login on the machine. */
   readonly ghHosts?: () => string | undefined;
   readonly timeoutMs?: number;
 }
 
-/** `GitSidecar` über das `docker`-CLI. */
+/** `GitSidecar` via the `docker` CLI. */
 export class DockerGitSidecar implements GitSidecar {
   private counter = 0;
 
@@ -87,7 +87,7 @@ export class DockerGitSidecar implements GitSidecar {
   start(runnerId: string | undefined, argv: readonly string[], options: Pick<ExecOptions, "onStdout" | "onStderr"> = {}): ExecProcess {
     this.counter += 1;
     const name = `orca-git-${String(process.pid)}-${String(Date.now())}-${String(this.counter)}`;
-    // Der hello-orca-GitHub-Login wird auch für git-Befehle gebraucht (Credential-Helper), nicht nur für `gh`.
+    // The hello-orca GitHub login is also needed for git commands (credential helper), not only for `gh`.
     const hosts = this.options.ghHosts?.();
     const state = { killed: false };
     let child: ExecProcess | undefined;

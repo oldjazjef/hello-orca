@@ -27,11 +27,11 @@ export class AuthService {
     if (user === undefined) {
       await this.passwords.verifyAgainstDummy(credentials.password);
       this.attempts.recordFailure(credentials.email);
-      throw new UnauthorizedException("E-Mail oder Passwort ist falsch.");
+      throw new UnauthorizedException("Email or password is incorrect.");
     }
     if (!(await this.passwords.verify(user.passwordHash, credentials.password))) {
       this.attempts.recordFailure(credentials.email);
-      throw new UnauthorizedException("E-Mail oder Passwort ist falsch.");
+      throw new UnauthorizedException("Email or password is incorrect.");
     }
     this.attempts.reset(credentials.email);
     await this.sessions.deleteExpired();
@@ -43,18 +43,18 @@ export class AuthService {
   }
 
   /**
-   * Ändert das Passwort des angemeldeten Benutzers. Das aktuelle Passwort muss stimmen (Fehlversuche zählen für die
-   * Kontosperre wie bei der Anmeldung); alle anderen Sessions des Benutzers enden, die aktuelle bleibt.
+   * Changes the signed-in user's password. The current password must be correct (failed attempts count toward the
+   * account lockout as with sign-in); all other sessions of the user end, the current one stays.
    */
   async changePassword(userId: string, currentSessionId: string, request: ChangePasswordRequest): Promise<void> {
     const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (user === undefined) {
-      throw new UnauthorizedException("Nicht angemeldet.");
+      throw new UnauthorizedException("Not signed in.");
     }
     this.attempts.assertAllowed(user.email);
     if (!(await this.passwords.verify(user.passwordHash, request.currentPassword))) {
       this.attempts.recordFailure(user.email);
-      throw new BadRequestException("Das aktuelle Passwort ist falsch.");
+      throw new BadRequestException("The current password is incorrect.");
     }
     this.attempts.reset(user.email);
     await this.db.update(users).set({ passwordHash: await this.passwords.hash(request.newPassword) }).where(eq(users.id, userId));

@@ -26,10 +26,10 @@ import { resolveTarget } from "./coordinator.js";
 import { planMessageIds } from "./plan-progress.service.js";
 import { type ActionEffects, PlansService } from "./plans.service.js";
 
-/** Status, in denen ein Job Werkzeuge aufrufen darf (wie in `AgentToolsService`). */
+/** Statuses in which a job may call tools (as in `AgentToolsService`). */
 const LIVE_STATUSES: readonly JobStatus[] = ["running", "waiting_for_input"];
 
-/** Ein Job, dessen Runner auf dem anfragenden Host liegt; für `request_job` und `propose_plan`. */
+/** A job whose runner is on the requesting host; for `request_job` and `propose_plan`. */
 interface OwnedJob {
   readonly id: string;
   readonly projectId: string;
@@ -48,9 +48,9 @@ interface OwnedJob {
 }
 
 /**
- * Die Werkzeuge `request_job` (FR-MCP-04), `propose_plan` (FR-KOOR-03), `retry_job`, `release_job`, `close_job` und
- * `close_plan` (Fehlerbehandlung und Aufräumen). Der Host leitet sie wie die übrigen
- * Werkzeuge weiter, der Server führt sie hier aus. Dedupliziert wird über (Job, Anfrage) wie bei `AgentToolsService`.
+ * The tools `request_job` (FR-MCP-04), `propose_plan` (FR-KOOR-03), `retry_job`, `release_job`, `close_job` and
+ * `close_plan` (error handling and cleanup). The host forwards them like the other
+ * tools, the server executes them here. Deduplication is by (job, request) as in `AgentToolsService`.
  */
 @Injectable()
 export class CoordinatorToolsService {
@@ -65,18 +65,18 @@ export class CoordinatorToolsService {
     private readonly harness: HarnessService,
   ) {}
 
-  /** Verarbeitet einen der beiden Werkzeugaufrufe; die Antwort geht sofort an den Host. */
+  /** Processes one of the tool calls; the answer goes to the host immediately. */
   async handle(hostId: string, request: AgentRequestMessage): Promise<AgentResponseMessage> {
     const job = await this.ownedJob(hostId, request.jobId);
     if (job === undefined) {
-      return reply(request.jobId, request.requestId, failure("Der Job ist auf diesem Host nicht aktiv."));
+      return reply(request.jobId, request.requestId, failure("The job is not active on this host."));
     }
     const stored = await this.storedOutcome(job.id, request.requestId);
     if (stored !== undefined) {
       return reply(job.id, request.requestId, stored);
     }
     if (!LIVE_STATUSES.includes(job.status)) {
-      return reply(job.id, request.requestId, failure(`Der Job läuft nicht mehr (Status: ${job.status}).`));
+      return reply(job.id, request.requestId, failure(`The job is no longer running (status: ${job.status}).`));
     }
     const call = request.call;
     if (call.tool === "merge_change_set") {
@@ -101,15 +101,15 @@ export class CoordinatorToolsService {
       await this.jobs.afterCoordinatorClose(outcome.projectId, outcome.cancelledJobIds ?? []);
       return reply(job.id, request.requestId, outcome.outcome);
     } catch (error: unknown) {
-      this.logger.error(`Werkzeug ${call.tool} fehlgeschlagen: ${errorText(error)}`);
-      return reply(job.id, request.requestId, failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen."));
+      this.logger.error(`Tool ${call.tool} failed: ${errorText(error)}`);
+      return reply(job.id, request.requestId, failure("The hello-orca server could not execute the call. Please try again."));
     }
   }
 
   /**
-   * `merge_change_set` läuft ausserhalb der Transaktion der übrigen Werkzeuge: Der Merge selbst schreibt in eigenen
-   * Transaktionen und schickt den Befehl an den Runner. Der Aufruf wird vorher beansprucht, damit eine Wiederholung
-   * derselben Anfrage nicht zweimal mergt.
+   * `merge_change_set` runs outside the transaction of the other tools: the merge itself writes in its own
+   * transactions and sends the command to the runner. The call is claimed beforehand so that a retry of
+   * the same request does not merge twice.
    */
   private async mergeChangeSet(job: OwnedJob, requestId: string, input: MergeChangeSetInput): Promise<AgentOutcome | undefined> {
     try {
@@ -121,28 +121,28 @@ export class CoordinatorToolsService {
       await this.db.transaction(async (tx) => this.complete(tx, job.id, requestId, outcome));
       return outcome;
     } catch (error: unknown) {
-      this.logger.error(`Werkzeug merge_change_set fehlgeschlagen: ${errorText(error)}`);
-      return failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen.");
+      this.logger.error(`Tool merge_change_set failed: ${errorText(error)}`);
+      return failure("The hello-orca server could not execute the call. Please try again.");
     }
   }
 
   /**
-   * `memory_write`: Der Koordinator ersetzt das Projektgedächtnis (Plugin «Projektgedächtnis»). Ein Überschreiben mit
-   * demselben Text ist harmlos, darum braucht es keine Deduplizierung.
+   * `memory_write`: the coordinator replaces the project memory (plugin "Project memory"). Overwriting with
+   * the same text is harmless, so no deduplication is needed.
    */
   private async memoryWrite(job: OwnedJob, input: MemoryWriteInput): Promise<AgentOutcome> {
     if (!job.coordinator) {
-      return failure("Nur der Koordinator pflegt das Projektgedächtnis.");
+      return failure("Only the coordinator maintains the project memory.");
     }
     try {
       if (!(await this.harness.memoryEnabled(job.projectId))) {
-        return failure("Das Plugin «Projektgedächtnis» ist in diesem Projekt ausgeschaltet.");
+        return failure("The plugin \"Project memory\" is switched off in this project.");
       }
       await this.harness.writeMemory(job.projectId, input.text.trim(), job.createdByUserId);
       return { ok: true, result: { tool: "memory_write", chars: input.text.trim().length } };
     } catch (error: unknown) {
-      this.logger.error(`Werkzeug memory_write fehlgeschlagen: ${errorText(error)}`);
-      return failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen.");
+      this.logger.error(`Tool memory_write failed: ${errorText(error)}`);
+      return failure("The hello-orca server could not execute the call. Please try again.");
     }
   }
 
@@ -153,7 +153,7 @@ export class CoordinatorToolsService {
         return this.requestJob(tx, job, call.input);
       case "propose_plan":
         if (job.recoversJobId !== null) {
-          return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("In der Fehleranalyse schlägst du keinen Plan vor. Nutze retry_job.") };
+          return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("In the failure analysis you do not propose a plan. Use retry_job.") };
         }
         return this.plans.propose(tx, job, call.input);
       case "retry_job":
@@ -165,35 +165,35 @@ export class CoordinatorToolsService {
       case "close_plan":
         return this.closePlan(tx, job, call.input);
       default:
-        return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("Dieses Werkzeug ist hier nicht verfügbar.") };
+        return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("This tool is not available here.") };
     }
   }
 
   /**
-   * `request_job`: legt einen Job für ein anderes Team an (FR-MCP-04). Er gehört dem Ersteller des auftraggebenden Jobs,
-   * wird im Hauptkanal als „Auftrag von @agent“ angekündigt und ist mit dem Auftraggeber verknüpft. Höchstens
-   * `REQUEST_JOB_MAX_PER_JOB` Aufträge je Job und `REQUEST_JOB_MAX_DEPTH` Stufen.
+   * `request_job`: creates a job for another team (FR-MCP-04). It belongs to the creator of the requesting job,
+   * is announced in the main channel as "Task from @agent" and is linked to the requester. At most
+   * `REQUEST_JOB_MAX_PER_JOB` tasks per job and `REQUEST_JOB_MAX_DEPTH` levels.
    */
   private async requestJob(tx: Transaction, job: OwnedJob, input: RequestJobInput): Promise<ActionEffects> {
     const base = { projectId: job.projectId, updatedMessageIds: [], jobIds: [] };
     const depth = job.requestDepth + 1;
     if (depth > REQUEST_JOB_MAX_DEPTH) {
-      return { ...base, notes: [], outcome: failure(`Die Kette der Aufträge ist zu tief: Höchstens ${String(REQUEST_JOB_MAX_DEPTH)} Stufen sind erlaubt.`) };
+      return { ...base, notes: [], outcome: failure(`The chain of tasks is too deep: at most ${String(REQUEST_JOB_MAX_DEPTH)} levels are allowed.`) };
     }
     const [requested] = await tx.select({ value: count() }).from(jobs).where(eq(jobs.requestedByJobId, job.id));
     if ((requested?.value ?? 0) >= REQUEST_JOB_MAX_PER_JOB) {
-      return { ...base, notes: [], outcome: failure(`Dieser Job hat schon ${String(REQUEST_JOB_MAX_PER_JOB)} Aufträge gestellt; mehr sind nicht erlaubt.`) };
+      return { ...base, notes: [], outcome: failure(`This job has already placed ${String(REQUEST_JOB_MAX_PER_JOB)} tasks; more are not allowed.`) };
     }
     const target = await resolveTarget(tx, job.projectId, input.target);
     if (target === undefined) {
-      return { ...base, notes: [], outcome: failure(`Unbekanntes Ziel @${input.target}. Nur Teams und Agents des Projekts sind möglich.`) };
+      return { ...base, notes: [], outcome: failure(`Unknown target @${input.target}. Only teams and agents of the project are possible.`) };
     }
     const known = (await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, job.projectId))).map(
       (row) => row.alias,
     );
     const unknown = (input.repositories ?? []).find((alias) => !known.includes(alias));
     if (unknown !== undefined) {
-      return { ...base, notes: [], outcome: failure(`Unbekanntes Repository «${unknown}».`) };
+      return { ...base, notes: [], outcome: failure(`Unknown repository "${unknown}".`) };
     }
     const aliases = input.repositories !== undefined && input.repositories.length > 0 ? input.repositories : await this.jobs.repositoryAliasesFor(tx, job.projectId, target.agent);
     const instruction = instructionWithTitle(input);
@@ -202,7 +202,7 @@ export class CoordinatorToolsService {
       threadId: null, chatId: job.chatId,
       kind: "agent",
       authorAgentId: job.agentId ?? undefined,
-      body: `Auftrag von @${job.agentHandle}: ${instruction}`,
+      body: `Task from @${job.agentHandle}: ${instruction}`,
     });
     const created = await this.jobs.insertJob(tx, {
       projectId: job.projectId,
@@ -215,7 +215,7 @@ export class CoordinatorToolsService {
       requestedByJobId: job.id,
       requestDepth: depth,
       dependsOn: input.dependsOnCurrent ? [job.id] : [],
-      // Baut der Auftrag auf diesem Job auf, landet er im selben Branch und damit im selben Pull Request.
+      // If the task builds on this job, it ends up on the same branch and thus in the same pull request.
       ...(input.dependsOnCurrent ? { branch: job.branch } : {}),
     });
     return {
@@ -228,14 +228,14 @@ export class CoordinatorToolsService {
   }
 
   /**
-   * `retry_job`: Der Koordinator startet einen fehlgeschlagenen oder abgebrochenen Job neu, optional mit angepasstem
-   * Auftrag oder an ein anderes Ziel. Wer auf den alten Job wartet, wartet danach auf den neuen (`createRetry`). Ein Job
-   * bekommt nur einen neuen Versuch; eine Fehleranalyse darf nur einmal neu starten.
+   * `retry_job`: the coordinator restarts a failed or cancelled job, optionally with an adjusted
+   * task or to another target. Whoever waits for the old job then waits for the new one (`createRetry`). A job
+   * gets only one new attempt; a failure analysis may restart only once.
    */
   private async retryJob(tx: Transaction, job: OwnedJob, input: RetryJobInput): Promise<ActionEffects> {
     const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
     if (!job.coordinator) {
-      return { ...base, outcome: failure("Nur der Koordinator kann Jobs neu starten.") };
+      return { ...base, outcome: failure("Only the coordinator can restart jobs.") };
     }
     const [origin] = await tx
       .select()
@@ -245,17 +245,17 @@ export class CoordinatorToolsService {
       .limit(1)
       .for("update");
     if (origin === undefined) {
-      return { ...base, outcome: failure(`Job #${String(input.job)} gibt es in diesem Projekt nicht.`) };
+      return { ...base, outcome: failure(`There is no job #${String(input.job)} in this project.`) };
     }
     if (origin.coordinator) {
-      return { ...base, outcome: failure("Ein Koordinator-Lauf wird nicht neu gestartet.") };
+      return { ...base, outcome: failure("A coordinator run is not restarted.") };
     }
     if (origin.status !== "failed" && origin.status !== "cancelled") {
-      return { ...base, outcome: failure(`Job #${String(origin.number)} ist nicht fehlgeschlagen (Status: ${origin.status}).`) };
+      return { ...base, outcome: failure(`Job #${String(origin.number)} has not failed (status: ${origin.status}).`) };
     }
     const [newer] = await tx.select({ attempt: jobs.attempt }).from(jobs).where(eq(jobs.retryOfJobId, origin.id)).limit(1);
     if (newer !== undefined) {
-      return { ...base, outcome: failure(`Für #${String(origin.number)} läuft schon Versuch ${String(newer.attempt)}.`) };
+      return { ...base, outcome: failure(`Attempt ${String(newer.attempt)} is already running for #${String(origin.number)}.`) };
     }
     if (job.recoversJobId !== null) {
       const [done] = await tx
@@ -263,12 +263,12 @@ export class CoordinatorToolsService {
         .from(jobs)
         .where(and(eq(jobs.requestedByJobId, job.id), isNotNull(jobs.retryOfJobId)));
       if ((done?.value ?? 0) > 0) {
-        return { ...base, outcome: failure("Diese Fehleranalyse hat schon einen neuen Versuch gestartet.") };
+        return { ...base, outcome: failure("This failure analysis has already started a new attempt.") };
       }
     }
     const target = input.target === undefined ? undefined : await resolveTarget(tx, job.projectId, input.target);
     if (input.target !== undefined && target === undefined) {
-      return { ...base, outcome: failure(`Unbekanntes Ziel @${input.target}. Nur Teams und Agents des Projekts sind möglich.`) };
+      return { ...base, outcome: failure(`Unknown target @${input.target}. Only teams and agents of the project are possible.`) };
     }
     const created = await this.jobs.createRetry(tx, origin, {
       createdByUserId: origin.createdByUserId,
@@ -286,21 +286,21 @@ export class CoordinatorToolsService {
   }
 
   /**
-   * `release_job`: Ein wartender Job hängt an einem fehlgeschlagenen Vorgänger, dessen Arbeit ein anderer Job erledigt hat.
-   * Die Abhängigkeit wird gelöst und optional auf diesen Job umgestellt; im Thread des Jobs steht ein Hinweis. Ein
-   * erfolgreicher Vorgänger bleibt (seine Arbeit steckt schon im Branch).
+   * `release_job`: a waiting job hangs on a failed predecessor whose work another job has done.
+   * The dependency is dissolved and optionally switched to that job; a note appears in the job's thread. A
+   * successful predecessor stays (its work is already in the branch).
    */
   private async releaseJob(tx: Transaction, job: OwnedJob, input: ReleaseJobInput): Promise<ActionEffects> {
     const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
     if (!job.coordinator) {
-      return { ...base, outcome: failure("Nur der Koordinator kann wartende Jobs freigeben.") };
+      return { ...base, outcome: failure("Only the coordinator can release waiting jobs.") };
     }
     const waiting = await this.latestByNumber(tx, job.projectId, input.job);
     if (waiting === undefined) {
-      return { ...base, outcome: failure(`Job #${String(input.job)} gibt es in diesem Projekt nicht.`) };
+      return { ...base, outcome: failure(`There is no job #${String(input.job)} in this project.`) };
     }
     if (waiting.status !== "queued") {
-      return { ...base, outcome: failure(`Job #${String(waiting.number)} wartet nicht (Status: ${waiting.status}).`) };
+      return { ...base, outcome: failure(`Job #${String(waiting.number)} is not waiting (status: ${waiting.status}).`) };
     }
     const predecessors = await tx
       .select({ id: jobs.id, number: jobs.number, status: jobs.status })
@@ -315,15 +315,15 @@ export class CoordinatorToolsService {
     if (input.replaceWith !== undefined) {
       replacement = await this.latestByNumber(tx, job.projectId, input.replaceWith);
       if (replacement === undefined) {
-        return { ...base, outcome: failure(`Job #${String(input.replaceWith)} gibt es in diesem Projekt nicht.`) };
+        return { ...base, outcome: failure(`There is no job #${String(input.replaceWith)} in this project.`) };
       }
       if (replacement.id === waiting.id || replacement.coordinator) {
-        return { ...base, outcome: failure(`Job #${String(replacement.number)} kann nicht der Ersatz sein.`) };
+        return { ...base, outcome: failure(`Job #${String(replacement.number)} cannot be the replacement.`) };
       }
     }
     if (released.length === 0 && replacement === undefined) {
-      const which = input.from === undefined ? "einen fehlgeschlagenen Vorgänger" : `#${String(input.from)} (oder der ist schon erfolgreich)`;
-      return { ...base, outcome: failure(`Job #${String(waiting.number)} wartet nicht auf ${which}.`) };
+      const which = input.from === undefined ? "a failed predecessor" : `#${String(input.from)} (or it has already succeeded)`;
+      return { ...base, outcome: failure(`Job #${String(waiting.number)} is not waiting for ${which}.`) };
     }
     if (released.length > 0) {
       await tx.delete(jobDependencies).where(and(eq(jobDependencies.jobId, waiting.id), inArray(jobDependencies.dependsOnJobId, released.map((row) => row.id))));
@@ -331,20 +331,20 @@ export class CoordinatorToolsService {
     if (replacement !== undefined) {
       await tx.insert(jobDependencies).values({ jobId: waiting.id, dependsOnJobId: replacement.id }).onConflictDoNothing();
     }
-    // Der Grund der Wartezeit ist neu zu bestimmen; der Scheduler setzt ihn beim nächsten Durchlauf.
+    // The reason for waiting has to be determined anew; the scheduler sets it on the next pass.
     await tx.update(jobs).set({ queueReason: null }).where(eq(jobs.id, waiting.id));
     const parts: string[] = [];
     if (released.length > 0) {
-      parts.push(`wartet nicht mehr auf ${released.map((row) => `#${String(row.number)}`).join(", ")}`);
+      parts.push(`no longer waits for ${released.map((row) => `#${String(row.number)}`).join(", ")}`);
     }
     if (replacement !== undefined) {
-      parts.push(`baut auf #${String(replacement.number)} auf`);
+      parts.push(`builds on #${String(replacement.number)}`);
     }
     const note = await this.chat.insert(tx, {
       projectId: job.projectId,
       threadId: waiting.threadRootMessageId,
       kind: "system",
-      body: `Job #${String(waiting.number)} ${parts.join(" und ")} (vom Koordinator umgestellt).`,
+      body: `Job #${String(waiting.number)} ${parts.join(" and ")} (changed by the coordinator).`,
     });
     const remaining = await tx
       .select({ number: jobs.number })
@@ -362,19 +362,19 @@ export class CoordinatorToolsService {
   }
 
   /**
-   * `close_job`: Der Koordinator schliesst einen Job, dessen Arbeit erledigt, ersetzt oder nicht mehr nötig ist, ohne ihn
-   * neu zu starten. Laufende und wartende Jobs werden abgebrochen. Ein erfolgreicher Job lässt sich nur schliessen, wenn
-   * sein Change Set noch offen ist (z. B. Konflikt); während eines Merges nicht. Wer auf den Job wartet, bleibt blockiert
-   * und steht im Ergebnis, damit der Koordinator ihn freigibt oder ebenfalls schliesst.
+   * `close_job`: the coordinator closes a job whose work is done, replaced or no longer needed, without
+   * restarting it. Running and waiting jobs are cancelled. A successful job can only be closed if
+   * its change set is still open (e.g. conflict); not during a merge. Whoever waits for the job stays blocked
+   * and is listed in the result so that the coordinator releases it or closes it as well.
    */
   private async closeJob(tx: Transaction, job: OwnedJob, input: CloseJobInput): Promise<ActionEffects> {
     const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
     if (!job.coordinator) {
-      return { ...base, outcome: failure("Nur der Koordinator kann Jobs schliessen.") };
+      return { ...base, outcome: failure("Only the coordinator can close jobs.") };
     }
     const target = await this.latestByNumber(tx, job.projectId, input.job);
     if (target === undefined) {
-      return { ...base, outcome: failure(`Job #${String(input.job)} gibt es in diesem Projekt nicht.`) };
+      return { ...base, outcome: failure(`There is no job #${String(input.job)} in this project.`) };
     }
     const problem = await this.closeProblem(tx, job, target);
     if (problem !== undefined) {
@@ -397,40 +397,40 @@ export class CoordinatorToolsService {
     };
   }
 
-  /** Warum `close_job` diesen Job nicht schliesst; `undefined`, wenn nichts dagegen spricht. */
+  /** Why `close_job` does not close this job; `undefined` if nothing speaks against it. */
   private async closeProblem(tx: Transaction, job: OwnedJob, target: JobRow): Promise<string | undefined> {
     const label = `Job #${String(target.number)}`;
     if (target.id === job.id) {
-      return "Deinen eigenen Lauf schliesst du nicht; er endet mit deiner Antwort.";
+      return "You do not close your own run; it ends with your answer.";
     }
     if (target.coordinator) {
-      return `${label} ist ein Koordinator-Lauf; den schliesst du nicht.`;
+      return `${label} is a coordinator run; you do not close that.`;
     }
     if (target.closedAt !== null) {
-      return `${label} ist schon geschlossen.`;
+      return `${label} is already closed.`;
     }
     if (target.status !== "succeeded") {
       return undefined;
     }
     const [changeSet] = await tx.select({ status: changeSets.status }).from(changeSets).where(eq(changeSets.jobId, target.id)).limit(1);
     if (changeSet === undefined || changeSet.status === "merged") {
-      return `${label} ist erfolgreich und hat nichts Offenes; da gibt es nichts zu schliessen.`;
+      return `${label} succeeded and has nothing open; there is nothing to close.`;
     }
     if (changeSet.status === "approved" || changeSet.status === "merging") {
-      return `Das Change Set von ${label} wird gerade gemergt.`;
+      return `The change set of ${label} is being merged right now.`;
     }
     return undefined;
   }
 
   /**
-   * `close_plan`: Der Koordinator schliesst einen Plan, dessen Arbeit anders erledigt oder überholt ist. Teilaufgaben,
-   * die noch laufen oder warten, sowie fehlgeschlagene und abgebrochene werden geschlossen (laufende dabei abgebrochen);
-   * erfolgreiche bleiben, wie sie sind. Ein noch nicht freigegebener Plan gilt danach als abgelehnt, sonst als fertig.
+   * `close_plan`: the coordinator closes a plan whose work was done otherwise or became obsolete. Subtasks
+   * that are still running or waiting, as well as failed and cancelled ones, are closed (running ones cancelled in the process);
+   * successful ones stay as they are. A plan not yet approved counts as rejected afterwards, otherwise as done.
    */
   private async closePlan(tx: Transaction, job: OwnedJob, input: ClosePlanInput): Promise<ActionEffects> {
     const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
     if (!job.coordinator) {
-      return { ...base, outcome: failure("Nur der Koordinator kann Pläne schliessen.") };
+      return { ...base, outcome: failure("Only the coordinator can close plans.") };
     }
     const proposer = await this.latestByNumber(tx, job.projectId, input.plan);
     const [plan] =
@@ -443,16 +443,16 @@ export class CoordinatorToolsService {
             .for("update")
             .limit(1);
     if (plan === undefined) {
-      return { ...base, outcome: failure(`Zu #${String(input.plan)} gibt es keinen Plan. Gib die Nummer des Koordinator-Jobs an, der den Plan vorgeschlagen hat.`) };
+      return { ...base, outcome: failure(`There is no plan for #${String(input.plan)}. Give the number of the coordinator job that proposed the plan.`) };
     }
     if (plan.closedAt !== null) {
-      return { ...base, outcome: failure(`Der Plan von #${String(input.plan)} ist schon geschlossen.`) };
+      return { ...base, outcome: failure(`The plan of #${String(input.plan)} is already closed.`) };
     }
     if (plan.status === "done" || plan.status === "rejected") {
-      return { ...base, outcome: failure(`Der Plan von #${String(input.plan)} ist schon abgeschlossen (${plan.status === "done" ? "fertig" : "abgelehnt"}).`) };
+      return { ...base, outcome: failure(`The plan of #${String(input.plan)} is already finished (${plan.status === "done" ? "done" : "rejected"}).`) };
     }
     const now = new Date();
-    // Zuerst der Plan: Abgebrochene Teilaufgaben sollen ihn danach nicht mehr als fehlgeschlagen melden.
+    // First the plan: cancelled subtasks should then no longer report it as failed.
     await tx
       .update(plans)
       .set({ status: plan.status === "proposed" ? "rejected" : "done", closedAt: now, closeReason: input.reason })
@@ -471,7 +471,7 @@ export class CoordinatorToolsService {
       if (task.closedAt !== null || task.status === "succeeded") {
         continue;
       }
-      const closed = await this.jobs.closeForCoordinator(tx, task, { reason: `Plan geschlossen: ${input.reason}`, coordinatorNumber: job.number, now });
+      const closed = await this.jobs.closeForCoordinator(tx, task, { reason: `Plan closed: ${input.reason}`, coordinatorNumber: job.number, now });
       notes.push(closed.note);
       closedIds.push(task.id);
       closedNumbers.push(task.number);
@@ -479,14 +479,14 @@ export class CoordinatorToolsService {
         cancelledIds.push(task.id);
       }
     }
-    const closedText = closedNumbers.length === 0 ? "" : ` Geschlossen: ${closedNumbers.map((number) => `#${String(number)}`).join(", ")}.`;
+    const closedText = closedNumbers.length === 0 ? "" : ` Closed: ${closedNumbers.map((number) => `#${String(number)}`).join(", ")}.`;
     if (proposer !== undefined) {
       notes.push(
         await this.chat.insert(tx, {
           projectId: job.projectId,
           threadId: proposer.threadRootMessageId,
           kind: "system",
-          body: `Plan vom Koordinator (#${String(job.number)}) geschlossen: ${input.reason}${closedText}`,
+          body: `Plan closed by the coordinator (#${String(job.number)}): ${input.reason}${closedText}`,
         }),
       );
     }
@@ -500,7 +500,7 @@ export class CoordinatorToolsService {
     };
   }
 
-  /** Der neueste Versuch eines Jobs mit dieser Nummer. */
+  /** The newest attempt of a job with this number. */
   private async latestByNumber(tx: Transaction, projectId: string, number: number): Promise<JobRow | undefined> {
     const [row] = await tx
       .select()
@@ -511,7 +511,7 @@ export class CoordinatorToolsService {
     return row;
   }
 
-  /** Legt die Anfrage an; `false`, wenn sie schon existiert (Wiederholung). */
+  /** Creates the request; `false` if it already exists (retry). */
   private async claim(tx: Transaction, jobId: string, requestId: string, tool: AgentRequestRow["tool"]): Promise<boolean> {
     const rows = await tx
       .insert(agentRequests)
@@ -534,7 +534,7 @@ export class CoordinatorToolsService {
     return row?.outcome ?? undefined;
   }
 
-  /** Der Job, wenn sein Runner auf diesem Host liegt; sonst `undefined`. */
+  /** The job if its runner is on this host; otherwise `undefined`. */
   private async ownedJob(hostId: string, jobId: string): Promise<OwnedJob | undefined> {
     const [row] = await this.db
       .select({ job: jobs })
@@ -567,7 +567,7 @@ export class CoordinatorToolsService {
 
 function reply(jobId: string, requestId: string, outcome: AgentOutcome | undefined): AgentResponseMessage {
   if (outcome === undefined) {
-    return { type: "agentResponse", jobId, requestId, outcome: failure("Der Aufruf ist noch nicht beantwortet.") };
+    return { type: "agentResponse", jobId, requestId, outcome: failure("The call has not been answered yet.") };
   }
   return { type: "agentResponse", jobId, requestId, outcome };
 }

@@ -2,69 +2,69 @@ import { z } from "zod";
 import { FileAuthor, FilePath } from "./files.js";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Board (Kreativboard) eines Projekts: eine freie Fläche wie ein Whiteboard, auf der Menschen und Agents malen,
-// schreiben, Notizen und Bilder platzieren und Kommentare anbringen. Jedes Element ist ein kleines JSON-Objekt mit
-// Weltkoordinaten (Pixel bei Zoom 100 %, y nach unten). Bilder liegen als Dateien in der Ablage (Präfix `board/`); das
-// Element verweist nur auf die Datei.
+// Board of a project: a free canvas like a whiteboard on which humans and agents draw,
+// write, place notes and images and add comments. Every element is a small JSON object with
+// world coordinates (pixels at 100 % zoom, y pointing down). Images are files in Files (prefix `board/`); the
+// element only references the file.
 //
-// Schreiben geht immer über Operationen (`BoardOp`): anlegen, ändern, löschen, auf einen Kommentar antworten. Jede
-// Operation wird als Ereignis mit fortlaufender Nummer (`seq`) protokolliert; daraus kommen die Live-Aktualisierung
-// (`boardChanged` über den Projekt-Stream, der Browser lädt `…/board/changes?since=`) und der Verlauf «wer hat was gemacht».
+// Writing always goes through operations (`BoardOp`): create, change, delete, reply to a comment. Each
+// operation is logged as an event with a sequence number (`seq`); the live update comes from it
+// (`boardChanged` over the project stream, the browser loads `…/board/changes?since=`) and the history "who did what".
 
-/** Grösster Betrag einer Koordinate. */
+/** Largest magnitude of a coordinate. */
 export const BOARD_COORD_MAX = 1_000_000;
-/** Höchstzahl Elemente eines Boards. */
+/** Maximum number of elements on a board. */
 export const BOARD_ELEMENTS_MAX = 5000;
-/** Höchstzahl Operationen je Anfrage. */
+/** Maximum number of operations per request. */
 export const BOARD_OPS_MAX = 200;
-/** Höchstzahl Punkte eines Strichs. */
+/** Maximum number of points of a stroke. */
 export const BOARD_STROKE_POINTS_MAX = 4000;
-/** Längster Text eines Elements (Text, Notiz, Kommentar, Antwort). */
+/** Longest text of an element (text, note, comment, reply). */
 export const BOARD_TEXT_MAX = 10_000;
-/** Höchstzahl Antworten auf einen Kommentar. */
+/** Maximum number of replies to a comment. */
 export const BOARD_REPLIES_MAX = 100;
-/** Wie viele Verlaufseinträge der Server mit dem Board ausliefert. */
+/** How many history entries the server delivers with the board. */
 export const BOARD_EVENTS_RECENT = 50;
 
-/** Präfix der Board-Bilder in der Ablage. */
+/** Prefix of board images in Files. */
 export const BOARD_FILES_PREFIX = "board/";
 
 const Coord = z.number().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
-/** Breite/Höhe eines Elements (Linien und Pfeile dürfen negativ sein, siehe `shape`). */
+/** Width/height of an element (lines and arrows may be negative, see `shape`). */
 const Extent = z.number().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
 const PositiveExtent = z.number().min(1).max(BOARD_COORD_MAX);
 
-/** Farbe als `#rrggbb`. */
-export const BoardColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, { error: "Farbe als #rrggbb angeben." }).transform((value) => value.toLowerCase());
+/** Color as `#rrggbb`. */
+export const BoardColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, { error: "Specify the color as #rrggbb." }).transform((value) => value.toLowerCase());
 export type BoardColor = z.infer<typeof BoardColor>;
 
-/** Standardfarbe für Striche und Text («Tinte»); im dunklen Modus wird sie hell gezeichnet. */
+/** Default color for strokes and text ("ink"); drawn light in dark mode. */
 export const BOARD_INK = "#1e1e1e";
 
-/** Farben der Werkzeugleiste (Striche, Formen, Text). */
+/** Colors of the toolbar (strokes, shapes, text). */
 export const BOARD_PALETTE = [BOARD_INK, "#e03131", "#f08c00", "#2f9e44", "#1572a1", "#3fc1d6", "#9c36b5", "#868e96"] as const;
-/** Hintergrundfarben für Notizen (Haftnotizen). */
+/** Background colors for notes (sticky notes). */
 export const BOARD_NOTE_COLORS = ["#fff3bf", "#ffd8a8", "#d3f9d8", "#d0ebff", "#f3d9fa", "#ffe3e3"] as const;
 
-const Text = z.string().max(BOARD_TEXT_MAX, { error: `Höchstens ${String(BOARD_TEXT_MAX)} Zeichen.` });
-const NonEmptyText = z.string().trim().min(1, { error: "Der Text ist leer." }).max(BOARD_TEXT_MAX, { error: `Höchstens ${String(BOARD_TEXT_MAX)} Zeichen.` });
+const Text = z.string().max(BOARD_TEXT_MAX, { error: `At most ${String(BOARD_TEXT_MAX)} characters.` });
+const NonEmptyText = z.string().trim().min(1, { error: "The text is empty." }).max(BOARD_TEXT_MAX, { error: `At most ${String(BOARD_TEXT_MAX)} characters.` });
 
-/** Ein Punkt eines Strichs relativ zu `x`/`y` des Elements: `[x, y]` oder mit Druck `[x, y, druck]` (0 bis 1). */
+/** A point of a stroke relative to `x`/`y` of the element: `[x, y]` or with pressure `[x, y, pressure]` (0 to 1). */
 export const BoardPoint = z.union([z.tuple([Coord, Coord]), z.tuple([Coord, Coord, z.number().min(0).max(1)])]);
 export type BoardPoint = z.infer<typeof BoardPoint>;
 
-/** Freihand-Strich (Stift). */
+/** Freehand stroke (pen). */
 export const BoardStrokeData = z.object({
   kind: z.literal("stroke"),
   x: Coord,
   y: Coord,
   points: z.array(BoardPoint).min(1).max(BOARD_STROKE_POINTS_MAX),
   color: BoardColor,
-  /** Strichstärke in Pixeln. */
+  /** Stroke width in pixels. */
   size: z.number().min(1).max(64),
 });
 
-/** Form: Rechteck und Ellipse füllen `w`×`h`; Linie und Pfeil gehen von (`x`,`y`) nach (`x+w`,`y+h`). */
+/** Shape: rectangle and ellipse fill `w`×`h`; line and arrow go from (`x`,`y`) to (`x+w`,`y+h`). */
 export const BoardShapeData = z.object({
   kind: z.literal("shape"),
   shape: z.enum(["rect", "ellipse", "line", "arrow"]),
@@ -73,12 +73,12 @@ export const BoardShapeData = z.object({
   w: Extent,
   h: Extent,
   color: BoardColor,
-  /** Füllfarbe (nur Rechteck und Ellipse); `null` = keine Füllung. */
+  /** Fill color (rectangle and ellipse only); `null` = no fill. */
   fill: BoardColor.nullable().default(null),
   size: z.number().min(1).max(64),
 });
 
-/** Freier Text; `w` = Umbruchbreite, `null` = so breit wie der Text. */
+/** Free text; `w` = wrap width, `null` = as wide as the text. */
 export const BoardTextData = z.object({
   kind: z.literal("text"),
   x: Coord,
@@ -89,7 +89,7 @@ export const BoardTextData = z.object({
   color: BoardColor,
 });
 
-/** Haftnotiz: farbiges Rechteck mit Text. */
+/** Sticky note: colored rectangle with text. */
 export const BoardNoteData = z.object({
   kind: z.literal("note"),
   x: Coord,
@@ -100,7 +100,7 @@ export const BoardNoteData = z.object({
   color: BoardColor,
 });
 
-/** Bild aus der Ablage. `path` füllt der Server aus der Datei (Lesehilfe für Agents). */
+/** Image from Files. `path` is filled in by the server from the file (reading aid for agents). */
 export const BoardImageData = z.object({
   kind: z.literal("image"),
   x: Coord,
@@ -111,7 +111,7 @@ export const BoardImageData = z.object({
   path: z.string().max(512).nullable().default(null),
 });
 
-/** Antwort auf einen Kommentar. */
+/** Reply to a comment. */
 export const BoardReply = z.object({
   id: z.uuid(),
   author: FileAuthor,
@@ -120,7 +120,7 @@ export const BoardReply = z.object({
 });
 export type BoardReply = z.infer<typeof BoardReply>;
 
-/** Kommentar: eine Stecknadel an (`x`,`y`) mit Text und Antworten. */
+/** Comment: a pin at (`x`,`y`) with text and replies. */
 export const BoardCommentData = z.object({
   kind: z.literal("comment"),
   x: Coord,
@@ -130,34 +130,34 @@ export const BoardCommentData = z.object({
   replies: z.array(BoardReply).max(BOARD_REPLIES_MAX).default([]),
 });
 
-/** Inhalt eines Elements, unterschieden nach `kind`. */
+/** Content of an element, discriminated by `kind`. */
 export const BoardElementData = z.discriminatedUnion("kind", [BoardStrokeData, BoardShapeData, BoardTextData, BoardNoteData, BoardImageData, BoardCommentData]);
 export type BoardElementData = z.infer<typeof BoardElementData>;
 export type BoardElementKind = BoardElementData["kind"];
 
 export const BoardElementKindSchema = z.enum(["stroke", "shape", "text", "note", "image", "comment"]);
 
-/** Deutsche Namen der Elementarten (Verlauf, Agents). */
+/** English names of the element kinds (history, agents). */
 export const BOARD_KIND_LABELS: Readonly<Record<BoardElementKind, string>> = {
-  stroke: "Zeichnung",
-  shape: "Form",
+  stroke: "Drawing",
+  shape: "Shape",
   text: "Text",
-  note: "Notiz",
-  image: "Bild",
-  comment: "Kommentar",
+  note: "Note",
+  image: "Image",
+  comment: "Comment",
 };
 
-/** Mehrzahl der Elementarten («2 Notizen»). */
+/** Plural of the element kinds ("2 notes"). */
 export const BOARD_KIND_PLURALS: Readonly<Record<BoardElementKind, string>> = {
-  stroke: "Zeichnungen",
-  shape: "Formen",
-  text: "Texte",
-  note: "Notizen",
-  image: "Bilder",
-  comment: "Kommentare",
+  stroke: "Drawings",
+  shape: "Shapes",
+  text: "Texts",
+  note: "Notes",
+  image: "Images",
+  comment: "Comments",
 };
 
-/** Kurze Zusammenfassung einer Auswahl für Menschen, z. B. «2 Notizen, 1 Bild». */
+/** Short summary of a selection for humans, e.g. "2 notes, 1 image". */
 export function boardSelectionSummary(kinds: readonly BoardElementKind[]): string {
   const counts = new Map<BoardElementKind, number>();
   for (const kind of kinds) {
@@ -166,7 +166,7 @@ export function boardSelectionSummary(kinds: readonly BoardElementKind[]): strin
   return [...counts.entries()].map(([kind, n]) => `${String(n)} ${n === 1 ? BOARD_KIND_LABELS[kind] : BOARD_KIND_PLURALS[kind]}`).join(", ");
 }
 
-/** Ein Element des Boards mit Reihenfolge (`z`, grösser = weiter oben) und Urhebern. */
+/** An element of the board with order (`z`, larger = further up) and authors. */
 export const BoardElement = z.object({
   id: z.uuid(),
   z: z.number().int(),
@@ -178,11 +178,11 @@ export const BoardElement = z.object({
 });
 export type BoardElement = z.infer<typeof BoardElement>;
 
-/** Was eine Operation getan hat (Verlauf). */
+/** What an operation did (history). */
 export const BoardAction = z.enum(["create", "update", "delete", "reply"]);
 export type BoardAction = z.infer<typeof BoardAction>;
 
-/** Eintrag im Verlauf des Boards. */
+/** Entry in the board's history. */
 export const BoardEvent = z.object({
   seq: z.number().int().min(1),
   action: BoardAction,
@@ -193,23 +193,23 @@ export const BoardEvent = z.object({
 });
 export type BoardEvent = z.infer<typeof BoardEvent>;
 
-/** Das ganze Board. `version` = `seq` des letzten Ereignisses (0 = leer, nie geändert). */
+/** The whole board. `version` = `seq` of the last event (0 = empty, never changed). */
 export const BoardResponse = z.object({
   version: z.number().int().min(0),
   elements: z.array(BoardElement).max(BOARD_ELEMENTS_MAX),
-  /** Die letzten Einträge des Verlaufs, neueste zuerst. */
+  /** The latest history entries, newest first. */
   events: z.array(BoardEvent).max(BOARD_EVENTS_RECENT),
 });
 export type BoardResponse = z.infer<typeof BoardResponse>;
 
-/** Änderungen seit einer Version: aktuelle Fassung der geänderten Elemente und die gelöschten IDs. */
+/** Changes since a version: current version of the changed elements and the deleted IDs. */
 export const BoardChangesResponse = z.object({
   version: z.number().int().min(0),
   elements: z.array(BoardElement).max(BOARD_ELEMENTS_MAX),
   deleted: z.array(z.uuid()).max(BOARD_ELEMENTS_MAX),
-  /** Neue Verlaufseinträge seit der Version, neueste zuerst (höchstens `BOARD_EVENTS_RECENT`). */
+  /** New history entries since the version, newest first (at most `BOARD_EVENTS_RECENT`). */
   events: z.array(BoardEvent).max(BOARD_EVENTS_RECENT),
-  /** `true`, wenn die Version zu alt ist und der Client das ganze Board neu laden soll. */
+  /** `true` if the version is too old and the client should reload the whole board. */
   reset: z.boolean(),
 });
 export type BoardChangesResponse = z.infer<typeof BoardChangesResponse>;
@@ -218,8 +218,8 @@ export const BoardChangesQuery = z.object({ since: z.coerce.number().int().min(0
 export type BoardChangesQuery = z.infer<typeof BoardChangesQuery>;
 
 /**
- * Änderungen an einem Element. Nur die angegebenen Felder ändern sich; der Server prüft das Ergebnis mit dem Schema der
- * Elementart (z. B. hat ein Strich kein `text`). `z: "front"`/`"back"` holt das Element nach vorne bzw. hinten.
+ * Changes to an element. Only the given fields change; the server checks the result against the schema of the
+ * element kind (e.g. a stroke has no `text`). `z: "front"`/`"back"` brings the element to the front or back respectively.
  */
 export const BoardPatch = z
   .object({
@@ -241,21 +241,21 @@ export const BoardPatch = z
   .strict();
 export type BoardPatch = z.infer<typeof BoardPatch>;
 
-/** Neues Element. `id` darf der Client vergeben (z. B. für Rückgängig); ohne Angabe vergibt sie der Server. */
+/** New element. The client may assign `id` (e.g. for undo); without it the server assigns one. */
 export const BoardCreateOp = z.object({ op: z.literal("create"), id: z.uuid().optional(), element: BoardElementData });
 export const BoardUpdateOp = z.object({ op: z.literal("update"), id: z.uuid(), patch: BoardPatch });
 export const BoardDeleteOp = z.object({ op: z.literal("delete"), id: z.uuid() });
-/** Antwort auf einen Kommentar. */
+/** Reply to a comment. */
 export const BoardReplyOp = z.object({ op: z.literal("reply"), id: z.uuid(), text: NonEmptyText });
 
 export const BoardOp = z.discriminatedUnion("op", [BoardCreateOp, BoardUpdateOp, BoardDeleteOp, BoardReplyOp]);
 export type BoardOp = z.infer<typeof BoardOp>;
 
-/** Mehrere Operationen; sie gelten zusammen oder gar nicht. */
+/** Several operations; they apply together or not at all. */
 export const BoardOpsInput = z.object({ ops: z.array(BoardOp).min(1).max(BOARD_OPS_MAX) });
 export type BoardOpsInput = z.infer<typeof BoardOpsInput>;
 
-/** Ergebnis von Operationen: neue Version, aktuelle Fassung der betroffenen Elemente und gelöschte IDs. */
+/** Result of operations: new version, current version of the affected elements and deleted IDs. */
 export const BoardOpsResponse = z.object({
   version: z.number().int().min(0),
   elements: z.array(BoardElement).max(BOARD_OPS_MAX),
@@ -263,7 +263,7 @@ export const BoardOpsResponse = z.object({
 });
 export type BoardOpsResponse = z.infer<typeof BoardOpsResponse>;
 
-/** Pfad eines Board-Bilds in der Ablage: `board/<JJJJ-MM-TT>/<kurz-id>-<name>`. */
+/** Path of a board image in Files: `board/<YYYY-MM-DD>/<short-id>-<name>`. */
 export function boardImagePath(fileName: string, now: Date, shortId: string): FilePath {
   const date = now.toISOString().slice(0, 10);
   const cleaned = fileName
@@ -273,10 +273,10 @@ export function boardImagePath(fileName: string, now: Date, shortId: string): Fi
     .replace(/-+/g, "-")
     .replace(/^[-.]+|[-.]+$/g, "")
     .slice(0, 80);
-  return `${BOARD_FILES_PREFIX}${date}/${shortId}-${cleaned === "" ? "bild" : cleaned}`;
+  return `${BOARD_FILES_PREFIX}${date}/${shortId}-${cleaned === "" ? "image" : cleaned}`;
 }
 
-/** Achsenparalleles Rechteck in Weltkoordinaten. */
+/** Axis-aligned rectangle in world coordinates. */
 export interface BoardBounds {
   readonly x: number;
   readonly y: number;
@@ -284,10 +284,10 @@ export interface BoardBounds {
   readonly h: number;
 }
 
-/** Grösse eines Kommentar-Pins in Weltkoordinaten (für Treffer und Ausschnitt). */
+/** Size of a comment pin in world coordinates (for hits and region). */
 export const BOARD_PIN_SIZE = 28;
 
-/** Ungefähre Breite eines Texts (für Ausschnitt und Auswahl, ohne Messung im Browser). */
+/** Approximate width of a text (for region and selection, without measuring in the browser). */
 export function estimateTextSize(text: string, fontSize: number, wrapWidth: number | null): { w: number; h: number } {
   const lines = text.split("\n");
   const charWidth = fontSize * 0.56;
@@ -301,7 +301,7 @@ export function estimateTextSize(text: string, fontSize: number, wrapWidth: numb
   return { w: wrapWidth, h: rows * lineHeight };
 }
 
-/** Umrandendes Rechteck eines Elements in Weltkoordinaten. */
+/** Bounding rectangle of an element in world coordinates. */
 export function elementBounds(data: BoardElementData): BoardBounds {
   switch (data.kind) {
     case "stroke": {
@@ -339,7 +339,7 @@ export function elementBounds(data: BoardElementData): BoardBounds {
   }
 }
 
-/** Umrandendes Rechteck mehrerer Elemente; `undefined` ohne Elemente. */
+/** Bounding rectangle of several elements; `undefined` without elements. */
 export function unionBounds(items: readonly BoardElementData[]): BoardBounds | undefined {
   if (items.length === 0) {
     return undefined;
@@ -359,8 +359,8 @@ export function unionBounds(items: readonly BoardElementData[]): BoardBounds | u
 }
 
 /**
- * Wendet eine Änderung auf ein Element an und prüft das Ergebnis. Liefert den Fehlertext, wenn das Feld zur Elementart
- * nicht passt oder das Ergebnis ungültig ist. `z` ist nicht Teil des Inhalts und wird hier ignoriert.
+ * Applies a change to an element and checks the result. Returns the error text if the field does not match the element
+ * kind or the result is invalid. `z` is not part of the content and is ignored here.
  */
 export function applyBoardPatch(data: BoardElementData, patch: BoardPatch): { ok: true; data: BoardElementData } | { ok: false; error: string } {
   const fields: Record<string, unknown> = { ...patch };
@@ -368,7 +368,7 @@ export function applyBoardPatch(data: BoardElementData, patch: BoardPatch): { ok
   const allowed = PATCH_FIELDS[data.kind];
   for (const key of Object.keys(fields)) {
     if (!allowed.has(key)) {
-      return { ok: false, error: `Das Feld «${key}» gibt es bei «${BOARD_KIND_LABELS[data.kind]}» nicht.` };
+      return { ok: false, error: `The field "${key}" does not exist on "${BOARD_KIND_LABELS[data.kind]}".` };
     }
   }
   const parsed = BoardElementData.safeParse({ ...data, ...fields });
@@ -387,7 +387,7 @@ const PATCH_FIELDS: Readonly<Record<BoardElementKind, ReadonlySet<string>>> = {
   comment: new Set(["x", "y", "text", "resolved"]),
 };
 
-/** Kurzer Name eines Urhebers, z. B. «Ada» oder «frontend (Job #4)». */
+/** Short name of an author, e.g. "Ada" or "frontend (Job #4)". */
 export function boardAuthorLabel(author: FileAuthor): string {
   return author.kind === "agent" ? `${author.name} (Job #${String(author.jobNumber)})` : author.name;
 }

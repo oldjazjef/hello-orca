@@ -1,13 +1,13 @@
-# Release: eine Version veröffentlichen, das Windows-Installer-Paket der Desktop-App und den Server bauen.
+# Release: publish a version and build the Windows installer package of the desktop app and the server.
 #
-# - "Run workflow" auf main (Version um patch/minor/major erhöhen oder eine exakte Version angeben)
-#   legt das nächste Release selbst an; der Tag zeigt auf den Commit, auf dem der Workflow läuft.
-# - Oder ein GitHub-Release von Hand veröffentlichen (Tag vX.Y.Z auf einem Commit von main).
+# - "Run workflow" on main (bump the version by patch/minor/major or give an exact version)
+#   creates the next release itself; the tag points to the commit the workflow runs on.
+# - Or publish a GitHub release by hand (tag vX.Y.Z on a commit of main).
 #
-# In beiden Fällen baut derselbe Lauf die Desktop-App (`_desktop.yml`) und hängt den Installer an
-# das Release, er baut die Android-App (`_mobile.yml`, `Orca-<version>.apk`), und er baut die Server-Images (als Dateien am Release, zusätzlich GHCR) samt Server-Bundle (`_server.yml`). Die
-# Release-Notizen bekommen einen Installationshinweis für die (noch nicht signierte) App und einen
-# Abschnitt zum Server.
+# In both cases the same run builds the desktop app (`_desktop.yml`) and attaches the installer to
+# the release, it builds the Android app (`_mobile.yml`, `Orca-<version>.apk`), and it builds the server images (as files on the release, additionally GHCR) with the server bundle (`_server.yml`). The
+# release notes get an installation note for the (not yet signed) app and a
+# section about the server.
 name: Release
 
 on:
@@ -16,12 +16,12 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Versionsteil erhöhen
+        description: Version part to bump
         type: choice
         options: [patch, minor, major]
         default: patch
       version:
-        description: Stattdessen eine exakte Version (z. B. v1.2.3), optional
+        description: An exact version instead (e.g. v1.2.3), optional
         type: string
         default: ''
 
@@ -34,7 +34,7 @@ jobs:
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
-      contents: write # Release anlegen und Installationshinweise ergänzen
+      contents: write # Create the release and add installation notes
     outputs:
       tag: ${{ steps.version.outputs.tag }}
     env:
@@ -58,7 +58,7 @@ jobs:
           if [ "$EVENT" = release ]; then
             tag="$RELEASE_TAG"
           elif [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Diesen Workflow auf main ausführen (aktuell $GITHUB_REF)."
+            echo "::error::Run this workflow on main (currently $GITHUB_REF)."
             exit 1
           elif [ -n "$VERSION" ]; then
             tag="v${VERSION#v}"
@@ -71,34 +71,34 @@ jobs:
               minor) tag="v$major.$((minor + 1)).0" ;;
               *) tag="v$major.$minor.$((patch + 1))" ;;
             esac
-            echo "Letztes Release: ${latest:-keines}, nächstes: $tag"
+            echo "Latest release: ${latest:-none}, next: $tag"
           fi
           if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Der Release-Tag muss wie v1.2.3 aussehen (ist $tag)."
+            echo "::error::The release tag must look like v1.2.3 (is $tag)."
             exit 1
           fi
           if [ "$EVENT" != release ] && git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
-            echo "::error::$tag existiert bereits."
+            echo "::error::$tag already exists."
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-      - name: Release anlegen
+      - name: Create the release
         if: github.event_name == 'workflow_dispatch'
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
 
-      # Beide Wege: den nicht signierten Desktop-Installer erklären. Idempotent: ein erneuter Lauf
-      # findet die Markierung und lässt die Notizen unverändert.
-      - name: Installationshinweise Desktop-App
+      # Both ways: explain the unsigned desktop installer. Idempotent: a repeated run
+      # finds the marker and leaves the notes unchanged.
+      - name: Desktop app installation notes
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           marker='<!-- orca-desktop-notes -->'
           body="$(gh release view "$TAG" --json body --jq .body)"
           if grep -qF -- "$marker" <<<"$body"; then
-            echo "Release $TAG hat die Installationshinweise bereits."
+            echo "Release $TAG already has the installation notes."
             exit 0
           fi
           notes="$RUNNER_TEMP/release-notes.md"
@@ -106,30 +106,29 @@ jobs:
             if [ -n "$body" ]; then printf '%s\n\n' "$body"; fi
             echo "$marker"
             cat <<'EOF'
-          ## Desktop-App (Windows)
+          ## Desktop app (Windows)
 
-          Der Installer erscheint unter _Assets_ wenige Minuten nach der Veröffentlichung:
+          The installer appears under _Assets_ a few minutes after publishing:
           `Orca-Setup-<version>.exe`.
 
-          Die App ist **noch nicht signiert**. Windows SmartScreen warnt beim ersten Start:
-          **Weitere Informationen** → **Trotzdem ausführen**.
+          The app is **not signed yet**. Windows SmartScreen warns on the first start:
+          **More info** → **Run anyway**.
 
-          Die App verbindet sich mit einem hello-orca-Server. Für den lokalen Docker-Stack ist die
-          Adresse `http://localhost`; sie lässt sich in der App unter **hello-orca → Server ändern…**
-          anpassen.
+          The app connects to a hello-orca server. For the local Docker stack the
+          address is `http://localhost`; you can change it in the app under **hello-orca → Change server…**.
           EOF
           } > "$notes"
           gh release edit "$TAG" --notes-file "$notes"
 
-      # Beide Wege: Hinweis zur Android-App, mit eigener Markierung (Idempotenz wie oben).
-      - name: Hinweise Android-App
+      # Both ways: a note on the Android app, with its own marker (idempotent as above).
+      - name: Android app notes
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           marker='<!-- orca-mobile-notes -->'
           body="$(gh release view "$TAG" --json body --jq .body)"
           if grep -qF -- "$marker" <<<"$body"; then
-            echo "Release $TAG hat die Android-Hinweise bereits."
+            echo "Release $TAG already has the Android notes."
             exit 0
           fi
           version="${TAG#v}"
@@ -138,28 +137,28 @@ jobs:
             if [ -n "$body" ]; then printf '%s\n\n' "$body"; fi
             echo "$marker"
             cat <<'EOF'
-          ## Android-App
+          ## Android app
 
-          `Orca-@VERSION@.apk` unter _Assets_ (erscheint wenige Minuten nach der Veröffentlichung) auf dem
-          Handy öffnen und installieren; Android fragt beim ersten Mal, ob der Browser Apps installieren darf.
-          Beim ersten Start die Adresse des hello-orca-Servers eingeben (z. B. `https://orca.example.com` oder im
-          Heimnetz `http://192.168.1.20`) und mit dem hello-orca-Konto anmelden.
+          Open `Orca-@VERSION@.apk` under _Assets_ (appears a few minutes after publishing) on the
+          phone and install it; the first time, Android asks whether the browser may install apps.
+          On the first start, enter the address of the hello-orca server (e.g. `https://orca.example.com` or, on a
+          home network, `http://192.168.1.20`) and sign in with your hello-orca account.
 
-          Zum Testen gibt es `Orca-@VERSION@-debug.apk` (Debug-Build, braucht keinen Signaturschlüssel). Ist schon eine
-          hello-orca-App mit anderem Schlüssel installiert, diese zuerst deinstallieren.
+          For testing there is `Orca-@VERSION@-debug.apk` (debug build, needs no signing key). If a hello-orca app
+          with a different key is already installed, uninstall it first.
           EOF
           } | sed "s/@VERSION@/$version/g" > "$notes"
           gh release edit "$TAG" --notes-file "$notes"
 
-      # Ebenfalls beide Wege: den Server-Abschnitt ergänzen, mit eigener Markierung (Idempotenz wie oben).
-      - name: Hinweise Server
+      # Also both ways: add the server section, with its own marker (idempotent as above).
+      - name: Server notes
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           marker='<!-- orca-server-notes -->'
           body="$(gh release view "$TAG" --json body --jq .body)"
           if grep -qF -- "$marker" <<<"$body"; then
-            echo "Release $TAG hat die Server-Hinweise bereits."
+            echo "Release $TAG already has the server notes."
             exit 0
           fi
           version="${TAG#v}"
@@ -170,32 +169,31 @@ jobs:
             cat <<'EOF'
           ## Server
 
-          Der Server läuft ohne Repository-Checkout aus einem Docker-Image, das als Datei am Release
-          hängt. Die Dateien erscheinen unter _Assets_ wenige Minuten nach der Veröffentlichung. Es
-          braucht keine Registry-Anmeldung und kein Token: **Zuerst `orca-server-image-@VERSION@.tar.gz`
-          herunterladen** (am besten in denselben Ordner wie den Installer). Am einfachsten geht es
-          dann mit dem Installer, der Docker prüft, das Image lädt, alles einrichtet und den Server
-          startet.
+          The server runs without a repository checkout from a Docker image that is attached to the release
+          as a file. The files appear under _Assets_ a few minutes after publishing. It
+          needs no registry sign-in and no token: **First download `orca-server-image-@VERSION@.tar.gz`**
+          (ideally into the same folder as the installer). The easiest way is
+          then the installer, which checks Docker, loads the image, sets everything up and starts the server.
 
-          - **Windows:** `Orca-Server-Setup-@VERSION@.exe` (braucht eine Docker-Engine: Docker Desktop, Rancher Desktop mit dockerd
-            oder Podman; fehlt jede, bietet das Setup Docker Desktop mit winget an; die Image-Datei wählt man im Setup aus, sie ist
-            vorausgefüllt, wenn sie neben dem Setup liegt). Das Setup ist **noch nicht signiert**: SmartScreen
-            warnt, **Weitere Informationen** → **Trotzdem ausführen**.
-          - **Linux:** `sudo bash orca-server-install.sh --image-file <pfad>` (richtet bei Bedarf Docker ein und legt den
-            Dienst `orca-server.service` an; Optionen mit `--help`).
+          - **Windows:** `Orca-Server-Setup-@VERSION@.exe` (needs a Docker engine: Docker Desktop, Rancher Desktop with dockerd
+            or Podman; if none is present, the setup offers Docker Desktop via winget; you pick the image file in the setup, it is
+            prefilled if it lies next to the setup). The setup is **not signed yet**: SmartScreen
+            warns, **More info** → **Run anyway**.
+          - **Linux:** `sudo bash orca-server-install.sh --image-file <path>` (sets up Docker if needed and creates the
+            service `orca-server.service`; options with `--help`).
 
-          Alternativ von Hand: `orca-server-@VERSION@.zip` (oder `.tar.gz`) entpacken, dann
-          `install --image-file <pfad>` und `start` mit `.\orca-server.ps1` (Windows; dort
-          `-ImageFile`) bzw. `./orca-server.sh`. Die Desktop-App lädt die Image-Datei unter
-          **Lokaler Server**.
+          Alternatively by hand: unpack `orca-server-@VERSION@.zip` (or `.tar.gz`), then run
+          `install --image-file <path>` and `start` with `.\orca-server.ps1` (Windows; there
+          `-ImageFile`) or `./orca-server.sh`. The desktop app loads the image file under
+          **Local server**.
 
-          Für Host-Maschinen (`orca-host`, `orca-runner`) gibt es `orca-host-images-@VERSION@.tar.gz`:
-          `docker load -i orca-host-images-@VERSION@.tar.gz`, danach laufen `orca-host.ps1` bzw. der
-          Host mit diesen Image-Namen.
+          For host machines (`orca-host`, `orca-runner`) there is `orca-host-images-@VERSION@.tar.gz`:
+          `docker load -i orca-host-images-@VERSION@.tar.gz`, after which `orca-host.ps1` or the
+          host run with these image names.
 
-          Die Statusseite für den Instanz-Admin ist unter `<URL>/admin` erreichbar (lokal
-          `http://localhost/admin`). Aktualisieren: neuen Installer mit der neuen Image-Datei ausführen oder `update <pfad zur Image-Datei>`.
-          Alle Befehle, Backup und der Host-Betrieb stehen in der `README.md` im Bundle.
+          The status page for the instance admin is available at `<URL>/admin` (locally
+          `http://localhost/admin`). To update: run the new installer with the new image file or `update <path to the image file>`.
+          All commands, backup and host operation are described in the `README.md` in the bundle.
           EOF
           } | sed "s/@VERSION@/$version/g" > "$notes"
           gh release edit "$TAG" --notes-file "$notes"
@@ -203,7 +201,7 @@ jobs:
   desktop:
     needs: release
     permissions:
-      contents: write # Installer an das Release hängen
+      contents: write # Attach the installer to the release
     uses: ./.github/workflows/_desktop.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
@@ -211,7 +209,7 @@ jobs:
   mobile:
     needs: release
     permissions:
-      contents: write # APK an das Release hängen
+      contents: write # Attach the APK to the release
     uses: ./.github/workflows/_mobile.yml
     secrets: inherit
     with:
@@ -220,8 +218,8 @@ jobs:
   server:
     needs: release
     permissions:
-      contents: write # Bundle an das Release hängen
-      packages: write # Images nach GHCR pushen (optional, die Installation braucht es nicht)
+      contents: write # Attach the bundle to the release
+      packages: write # Push images to GHCR (optional, the installation does not need it)
     uses: ./.github/workflows/_server.yml
     with:
       tag: ${{ needs.release.outputs.tag }}

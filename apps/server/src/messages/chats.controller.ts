@@ -5,7 +5,7 @@ import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { ChatsService } from "./chats.service.js";
 
-/** Eigene Chats eines Projekts neben dem Hauptchat: auflisten, anlegen oder forken, umbenennen, archivieren. */
+/** A project's separate chats besides the main chat: list, create or fork, rename, archive. */
 @Controller("workspaces/:workspaceId/projects/:projectId/chats")
 @UseGuards(WorkspaceAccessGuard)
 export class ChatsController {
@@ -35,7 +35,7 @@ export class ChatsController {
     return this.chats.update(membership, projectId, chatId, body);
   }
 
-  /** Löscht den Chat samt Nachrichten und Jobs (nicht, solange dort Jobs laufen). */
+  /** Deletes the chat including messages and jobs (not while jobs are running there). */
   @Delete(":chatId")
   @HttpCode(204)
   remove(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("chatId", UuidPipe) chatId: string): Promise<void> {

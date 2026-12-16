@@ -1,289 +1,289 @@
-# hello-orca – Funktionale Anforderungen
+# hello-orca – Functional requirements
 
-Version 0.4 · Stand 2026-12-05 · Status: Entwurf
+Version 0.4 · As of 2026-12-05 · Status: draft
 
-**Änderungen in 0.4:** Mobile-App (Flutter) als letzte Phase ergänzt (Abschnitt 4.16).
+**Changes in 0.4:** Mobile app (Flutter) added as the last phase (section 4.16).
 
-**Änderungen in 0.3:** Offene Fragen entschieden (Abschnitt 7): Runner-Policy, Container-Pflicht, PostgreSQL, Koordinator-Freigabe, Gäste, Agent-Kontext, HA-Fähigkeit, freie Capabilities.
+**Changes in 0.3:** Open questions decided (section 7): runner policy, container requirement, PostgreSQL, Coordinator approval, guests, agent context, HA capability, free capabilities.
 
-**Änderungen in 0.2:** Self-hosted Betriebsmodell. Der hello-orca-Server läuft als Docker-Container auf einer beliebigen Maschine oder einem VPS, alle anderen Maschinen treten bei (neuer Abschnitt 4.1). Anpassungen an Auth, Repo-Zugriff, Hosts, Einladungen, MVP und offenen Fragen.
+**Changes in 0.2:** Self-hosted operating model. The hello-orca server runs as a Docker container on any machine or VPS, and all other machines join it (new section 4.1). Adjustments to auth, repo access, hosts, invitations, MVP, and open questions.
 
-## 1. Zweck
+## 1. Purpose
 
-hello-orca (kurz **hello-orca**) ist eine Webapplikation, in der Menschen und KI-Agents (Claude Code CLI, Codex CLI) in einem gemeinsamen Chat an Projekten mit gemeinsamen Git-Repositories zusammenarbeiten. Die Agents laufen in **Runnern** auf den Maschinen der Benutzer. Jeder Benutzer bringt seine eigene Maschine und seine eigenen CLI-Logins ein.
+hello-orca (**hello-orca** for short) is a web application in which humans and AI agents (Claude Code CLI, Codex CLI) work together in a shared chat on projects with shared Git repositories. The agents run in **runners** on the users' machines. Every user brings their own machine and their own CLI logins.
 
-hello-orca ist **self-hosted**. Es gibt keinen zentralen Cloud-Dienst. Die **Server-Instanz** (Webapp, Chat, Datenhaltung) läuft als **Docker-Container** und kann damit auf einer beliebigen Maschine betrieben werden: auf dem eigenen Rechner, einem Heimserver oder einem VPS. Alle anderen Maschinen treten dieser Instanz bei. Läuft der Server auf einer Maschine mit CLI-Logins, kann diese zusätzlich als Host Runner betreiben. Auf einem VPS läuft typischerweise nur der Server.
+hello-orca is **self-hosted**. There is no central cloud service. The **server instance** (web app, chat, data storage) runs as a **Docker container** and can thus be operated on any machine: on your own computer, a home server, or a VPS. All other machines join this instance. If the server runs on a machine with CLI logins, that machine can additionally operate runners as a host. On a VPS, typically only the server runs.
 
-## 2. Begriffe
+## 2. Terms
 
-| Begriff | Bedeutung |
+| Term | Meaning |
 |---|---|
-| **Instanz** | Eine laufende hello-orca-Installation (Server). Enthält alle Daten (Benutzer, Workspaces, Chat, Jobs). |
-| **Server-Maschine** | Die Maschine bzw. der VPS, auf der der hello-orca-Server-Container läuft. Kann optional zusätzlich ein Host sein. |
-| **Instanz-Admin** | Benutzer, der die Instanz eingerichtet hat bzw. betreibt. |
-| **Workspace** | Oberste fachliche Einheit innerhalb einer Instanz. Enthält Mitglieder, Hosts, Team-Vorlagen und Projekte. Alle Daten sind auf einen Workspace gescoped. |
-| **Projekt** | Arbeitseinheit innerhalb eines Workspaces mit eigenen Repositories, Teams, Chat und Jobs. |
-| **Repository** | Git-Repository, das einem Projekt zugeordnet ist (1 Projekt : n Repositories). |
-| **Host** | Maschine eines Benutzers, auf der der hello-orca-Host-Daemon läuft. Ein Host gehört genau einem Benutzer. |
-| **Runner** | Isolierte Ausführungsumgebung (z. B. Container), die ein Host **pro Projekt** startet. Führt Jobs aus. |
-| **Capability** | Fähigkeit eines Hosts/Runners, z. B. `claude`, `codex`, `gpu`. |
-| **Team** | Gruppe von Agents mit gemeinsamem Prompt (Aufgabe, Ziel, Beschreibung, Arbeitsweise), z. B. „Code“ oder „Grafiken“. |
-| **Team-Vorlage** | Wiederverwendbare Team-Definition auf Workspace-Ebene, die in Projekten instanziiert wird. |
-| **Agent** | KI-Rolle innerhalb eines Teams, die ein bestimmtes Tool (CLI) nutzt. |
-| **Koordinator** | Spezieller Agent pro Projekt, der Aufgaben zerlegt und an Teams verteilt. |
-| **Job** | Konkreter Auftrag an einen Agent, ausgeführt auf einem Runner, mit eigenem Branch. |
-| **Change Set** | Zusammengehörige Änderungen eines Jobs über ein oder mehrere Repositories (je ein PR). |
+| **Instance** | A running hello-orca installation (server). Contains all data (users, workspaces, chat, jobs). |
+| **Server machine** | The machine or VPS on which the hello-orca server container runs. Can optionally also be a host. |
+| **Instance admin** | User who set up or operates the instance. |
+| **Workspace** | Top-level functional unit within an instance. Contains members, hosts, team templates, and projects. All data is scoped to a workspace. |
+| **Project** | Unit of work within a workspace with its own repositories, teams, chat, and jobs. |
+| **Repository** | Git repository assigned to a project (1 project : n repositories). |
+| **Host** | A user's machine on which the hello-orca host daemon runs. A host belongs to exactly one user. |
+| **Runner** | Isolated execution environment (e.g. a container) that a host starts **per project**. Executes jobs. |
+| **Capability** | Ability of a host/runner, e.g. `claude`, `codex`, `gpu`. |
+| **Team** | Group of agents with a shared prompt (task, goal, description, way of working), e.g. "Code" or "Graphics". |
+| **Team template** | Reusable team definition at workspace level that is instantiated in projects. |
+| **Agent** | AI role within a team that uses a particular tool (CLI). |
+| **Coordinator** | Special agent per project that breaks down tasks and distributes them to teams. |
+| **Job** | A concrete task for an agent, executed on a runner, with its own branch. |
+| **Change set** | Related changes of a job across one or more repositories (one PR each). |
 
-## 3. Rollen
+## 3. Roles
 
-| Rolle | Ebene | Rechte (Kurzfassung) |
+| Role | Level | Rights (summary) |
 |---|---|---|
-| **Instanz-Admin** | Instanz | Server betreiben und konfigurieren, Benutzer der Instanz verwalten, Backups, Updates. |
-| **Owner** | Workspace | Alles, inkl. Workspace löschen, Rollen vergeben. |
-| **Admin** | Workspace | Mitglieder, Projekte, Team-Vorlagen und Repositories verwalten. |
-| **Member** | Workspace / Projekt | Chatten, Jobs auslösen, eigene Hosts und Runner bereitstellen, PRs freigeben (sofern erlaubt). |
-| **Gast** | Projekt | Chat lesen und schreiben, keine Hosts. Jobs nur auf Runnern, deren Policy `alle im Projekt` (inkl. Gäste) oder `mit Freigabe` erlaubt. |
+| **Instance admin** | Instance | Operate and configure the server, manage the instance's users, backups, updates. |
+| **Owner** | Workspace | Everything, including deleting the workspace and assigning roles. |
+| **Admin** | Workspace | Manage members, projects, team templates, and repositories. |
+| **Member** | Workspace / project | Chat, trigger jobs, provide own hosts and runners, approve PRs (if allowed). |
+| **Guest** | Project | Read and write chat, no hosts. Jobs only on runners whose policy allows `everyone in the project` (including guests) or `with approval`. |
 
-Jede Anforderung unten hat eine Priorität: **M** = Must (MVP), **S** = Should, **C** = Could.
+Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C** = Could.
 
-## 4. Funktionale Anforderungen
+## 4. Functional requirements
 
-### 4.1 Server-Instanz & Beitritt
+### 4.1 Server instance and joining
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-SRV-01 | hello-orca besteht aus zwei Komponenten: dem **Server** (Docker-Image, z. B. `ghcr.io/…/orca-server`) und dem **Host-Daemon** (`orca-host`, auf den Maschinen der Benutzer). | M |
-| FR-SRV-01a | Der Server wird mit einer mitgelieferten `docker-compose.yml` gestartet (`docker compose up -d`). Er läuft identisch auf Linux, macOS, Windows (Docker Desktop) und auf einem VPS. | M |
-| FR-SRV-01b | Die Konfiguration erfolgt über Umgebungsvariablen bzw. eine `.env`-Datei (u. a. öffentliche URL, TLS-Modus, Admin-E-Mail). Alle Optionen sind dokumentiert. | M |
-| FR-SRV-01c | Alle persistenten Daten liegen in Docker-Volumes (Datenbank, hochgeladene Artefakte, Konfiguration). Ein Neustart oder Update des Containers verliert keine Daten. | M |
-| FR-SRV-01e | Als Datenbank dient **PostgreSQL**, als eigener Service in der mitgelieferten Compose-Datei. Optional ist eine externe PostgreSQL-Instanz konfigurierbar. | M |
-| FR-SRV-01d | Der Server-Container stellt einen Health-Endpoint bereit (für Docker-Healthcheck bzw. Monitoring). | S |
-| FR-SRV-02 | Beim ersten Aufruf der Weboberfläche führt ein Setup-Assistent durch: Instanz-Name, Instanz-Admin-Konto, Bestätigung der öffentlichen Adresse und erster Workspace. | M |
-| FR-SRV-03 | Der Server-Container führt **keine** Agents bzw. CLIs aus. Soll die Server-Maschine auch Runner betreiben, wird dort zusätzlich `orca-host` installiert und wie jeder andere Host verbunden. Die Compose-Datei kann diesen Host optional als zweiten Service mitbringen. | M |
-| FR-SRV-04 | Alle Daten der Instanz (Benutzer, Workspaces, Chat, Jobs, Audit-Log) werden ausschliesslich auf der Server-Maschine in den Volumes gespeichert. | M |
-| FR-SRV-04b | Der Server läuft als Single-Instanz, wird aber **HA-fähig** gebaut: kein fachlicher Zustand nur im Arbeitsspeicher. Chat-Events laufen über einen austauschbaren Pub/Sub-Mechanismus (z. B. PostgreSQL LISTEN/NOTIFY), sodass später mehrere Replikas möglich sind. | S |
-| FR-SRV-05 | **Erreichbarkeit:** Die Instanz kann erreichbar gemacht werden über eine eigene Domain (typisch auf dem VPS), nur im lokalen Netz, über ein privates Netzwerk (z. B. Tailscale/WireGuard) oder über einen Tunnel (z. B. Cloudflare Tunnel, für Heimrechner ohne Portfreigabe). Für jede Variante gibt es ein dokumentiertes Compose-Beispiel. | M |
-| FR-SRV-06 | Die Instanz ist ausschliesslich über TLS erreichbar. Bei eigener Domain bezieht ein mitgelieferter Reverse-Proxy (z. B. Caddy) automatisch ein Zertifikat. Alternativ kann ein bestehender Reverse-Proxy verwendet werden. Im lokalen bzw. privaten Netz ist ein selbstsigniertes Zertifikat mit Fingerprint-Bestätigung beim Beitritt zulässig. | M |
-| FR-SRV-07 | **Beitritt:** Ein Einladungslink enthält die Adresse der Instanz und einen einmaligen Token. Über den Link können Benutzer im Browser ein Konto anlegen bzw. sich anmelden und mit `orca-host join <link>` ihre Maschine als Host verbinden. | M |
-| FR-SRV-08 | Hosts verbinden sich **ausgehend** zur Instanz. Ausser auf der Server-Maschine bzw. dem VPS müssen keine Ports geöffnet werden. | M |
-| FR-SRV-09 | **Ausfall der Server-Maschine:** Ist die Instanz nicht erreichbar, zeigen Hosts das an und versuchen automatisch, sich neu zu verbinden. Laufende Jobs dürfen lokal zu Ende laufen. Ihr Output wird gepuffert und nach dem Reconnect nachgeliefert. | M |
-| FR-SRV-10 | Ein Benutzer bzw. eine Maschine kann gleichzeitig mehreren Instanzen beigetreten sein (z. B. eigene Instanz und Instanz eines Freundes). | S |
-| FR-SRV-11 | Der Instanz-Admin kann Backups der Volumes erstellen und wiederherstellen (manuell per Befehl und zeitgesteuert). | S |
-| FR-SRV-12 | **Umzug:** Eine Instanz kann per Backup von einer Maschine auf eine andere migriert werden (z. B. vom eigenen Rechner auf einen VPS). Beigetretene Hosts werden auf die neue Adresse umgeleitet, ohne neu registriert werden zu müssen. | S |
-| FR-SRV-13 | Updates des Servers erfolgen über ein neues Image-Tag (`docker compose pull && docker compose up -d`). Datenbank-Migrationen laufen beim Start automatisch. Die Weboberfläche zeigt verfügbare Updates an. Hosts mit inkompatibler Version werden mit klarem Hinweis abgewiesen. | S |
-| FR-SRV-14 | Der Instanz-Admin kann die Registrierung neuer Benutzer auf „nur mit Einladung“ beschränken (Default). | M |
+| FR-SRV-01 | hello-orca consists of two components: the **server** (Docker image, e.g. `ghcr.io/.../orca-server`) and the **host daemon** (`orca-host`, on the users' machines). | M |
+| FR-SRV-01a | The server is started with a supplied `docker-compose.yml` (`docker compose up -d`). It runs identically on Linux, macOS, Windows (Docker Desktop), and on a VPS. | M |
+| FR-SRV-01b | Configuration is done through environment variables or an `.env` file (including public URL, TLS mode, admin email). All options are documented. | M |
+| FR-SRV-01c | All persistent data lives in Docker volumes (database, uploaded artifacts, configuration). Restarting or updating the container loses no data. | M |
+| FR-SRV-01e | The database is **PostgreSQL**, as its own service in the supplied Compose file. Optionally an external PostgreSQL instance can be configured. | M |
+| FR-SRV-01d | The server container provides a health endpoint (for the Docker healthcheck or monitoring). | S |
+| FR-SRV-02 | On the first visit to the web UI, a setup wizard guides through: instance name, instance admin account, confirmation of the public address, and the first workspace. | M |
+| FR-SRV-03 | The server container does **not** run agents or CLIs. If the server machine should also operate runners, `orca-host` is additionally installed there and connected like any other host. The Compose file can optionally ship this host as a second service. | M |
+| FR-SRV-04 | All data of the instance (users, workspaces, chat, jobs, audit log) is stored exclusively on the server machine in the volumes. | M |
+| FR-SRV-04b | The server runs as a single instance but is built to be **HA-capable**: no functional state only in memory. Chat events go through an exchangeable pub/sub mechanism (e.g. PostgreSQL LISTEN/NOTIFY), so that multiple replicas are possible later. | S |
+| FR-SRV-05 | **Reachability:** The instance can be made reachable through its own domain (typical on a VPS), on the local network only, through a private network (e.g. Tailscale/WireGuard), or through a tunnel (e.g. Cloudflare Tunnel, for home computers without port forwarding). There is a documented Compose example for each variant. | M |
+| FR-SRV-06 | The instance is reachable only over TLS. With its own domain, a supplied reverse proxy (e.g. Caddy) obtains a certificate automatically. Alternatively, an existing reverse proxy can be used. On a local or private network, a self-signed certificate with fingerprint confirmation on joining is permitted. | M |
+| FR-SRV-07 | **Joining:** An invite link contains the instance's address and a single-use token. Via the link, users can create an account or sign in in the browser and connect their machine as a host with `orca-host join <link>`. | M |
+| FR-SRV-08 | Hosts connect **outbound** to the instance. Except on the server machine or VPS, no ports need to be opened. | M |
+| FR-SRV-09 | **Server machine outage:** If the instance is unreachable, hosts show this and automatically try to reconnect. Running jobs may finish locally. Their output is buffered and delivered after the reconnect. | M |
+| FR-SRV-10 | A user or machine can have joined several instances at the same time (e.g. their own instance and a friend's). | S |
+| FR-SRV-11 | The instance admin can create and restore backups of the volumes (manually by command and on a schedule). | S |
+| FR-SRV-12 | **Migration:** An instance can be migrated by backup from one machine to another (e.g. from your own computer to a VPS). Joined hosts are redirected to the new address without having to re-register. | S |
+| FR-SRV-13 | Server updates are done via a new image tag (`docker compose pull && docker compose up -d`). Database migrations run automatically on start. The web UI shows available updates. Hosts with an incompatible version are rejected with a clear message. | S |
+| FR-SRV-14 | The instance admin can restrict registration of new users to "invitation only" (default). | M |
 
-### 4.2 Benutzer & Authentifizierung
+### 4.2 Users and authentication
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-AUTH-01 | Benutzer können sich mit lokalem Konto der Instanz (E-Mail bzw. Benutzername und Passwort oder Passkey) registrieren und anmelden. Funktioniert ohne externe Dienste. | M |
-| FR-AUTH-02 | Benutzer haben ein Profil mit Name, Avatar und verknüpftem Git-Account. | M |
-| FR-AUTH-03 | Benutzer können sich abmelden und alle aktiven Sessions beenden. | S |
-| FR-AUTH-04 | Optional kann der Instanz-Admin GitHub-OAuth (bzw. weitere Provider) als Login konfigurieren, mit eigener OAuth-App der Instanz. | S |
-| FR-AUTH-05 | Benutzerkonten gelten pro Instanz. Ein Benutzer, der mehreren Instanzen beitritt, hat dort je ein eigenes Konto. | M |
+| FR-AUTH-01 | Users can register and sign in with a local account of the instance (email or username and password, or passkey). Works without external services. | M |
+| FR-AUTH-02 | Users have a profile with name, avatar, and linked Git account. | M |
+| FR-AUTH-03 | Users can sign out and end all active sessions. | S |
+| FR-AUTH-04 | Optionally, the instance admin can configure GitHub OAuth (or further providers) as a login, with the instance's own OAuth app. | S |
+| FR-AUTH-05 | User accounts apply per instance. A user who joins several instances has a separate account on each. | M |
 
-### 4.3 Workspaces & Mitgliedschaft
+### 4.3 Workspaces and membership
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-WS-01 | Ein Benutzer kann Workspaces erstellen und wird deren Owner. | M |
-| FR-WS-02 | Owner/Admins können Benutzer per Einladungslink einladen (siehe FR-SRV-07). Ist der Benutzer noch nicht auf der Instanz, legt er dabei ein Konto an. | M |
-| FR-WS-03 | Benutzer können einem Workspace über eine Einladung beitreten. | M |
-| FR-WS-04 | Owner/Admins können Rollen ändern und Mitglieder entfernen. Beim Entfernen werden deren Runner im Workspace gestoppt. | M |
-| FR-WS-05 | Ein Benutzer kann Mitglied mehrerer Workspaces sein und zwischen ihnen wechseln. | M |
-| FR-WS-06 | Benutzer können einen Workspace verlassen. | S |
-| FR-WS-07 | Owner können einen Workspace archivieren oder löschen. | S |
+| FR-WS-01 | A user can create workspaces and becomes their owner. | M |
+| FR-WS-02 | Owners/admins can invite users by invite link (see FR-SRV-07). If the user is not yet on the instance, they create an account in the process. | M |
+| FR-WS-03 | Users can join a workspace through an invitation. | M |
+| FR-WS-04 | Owners/admins can change roles and remove members. When a member is removed, their runners in the workspace are stopped. | M |
+| FR-WS-05 | A user can be a member of several workspaces and switch between them. | M |
+| FR-WS-06 | Users can leave a workspace. | S |
+| FR-WS-07 | Owners can archive or delete a workspace. | S |
 
-### 4.4 Projekte
+### 4.4 Projects
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-PRJ-01 | Admins/Members können innerhalb eines Workspaces Projekte erstellen (Name, Beschreibung). | M |
-| FR-PRJ-02 | Jedes Projekt hat einen eigenen Chat-Kanal, eigene Teams, Jobs und Runner. | M |
-| FR-PRJ-03 | Der Zugriff auf ein Projekt kann auf bestimmte Mitglieder oder Gäste eingeschränkt werden. | S |
-| FR-PRJ-04 | Projekte können archiviert werden. Dabei werden alle Runner gestoppt, der Chat bleibt lesbar. | S |
+| FR-PRJ-01 | Admins/members can create projects within a workspace (name, description). | M |
+| FR-PRJ-02 | Every project has its own chat channel, teams, jobs, and runners. | M |
+| FR-PRJ-03 | Access to a project can be restricted to specific members or guests. | S |
+| FR-PRJ-04 | Projects can be archived. All runners are stopped in the process; the chat stays readable. | S |
 
 ### 4.5 Repositories
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-REPO-01 | Einem Projekt können ein oder mehrere Git-Repositories zugeordnet werden (URL, Default-Branch). | M |
-| FR-REPO-02 | Jedes Repository erhält eine Rolle bzw. einen Alias (z. B. `game-client`, `assets`), der als Ordnername im Runner verwendet wird. | M |
-| FR-REPO-03 | Der Repo-Zugriff erfolgt standardmässig über die Git-Credentials des Runner-Besitzers auf seinem Host. Commits sind so dem Besitzer zugeordnet und die Instanz speichert keine Repo-Secrets. Die Zugangsdaten (SSH-Schlüssel, `.git-credentials`, gh-Login) sieht nur ein kurzlebiger Git-Sidecar-Container des Hosts, nie der Container des Agents; Klonen, Fetch, Push und `gh` laufen dort (siehe `apps/host/README.md`). Repositories hinzufügen oder entfernen dürfen nur Owner und Admins. | M |
-| FR-REPO-03b | Optional kann ein Workspace eine GitHub App hinterlegen. Die Instanz gibt Runnern dann nur kurzlebige, auf das Repo beschränkte Tokens. | S |
-| FR-REPO-04 | Pro Repository kann festgelegt werden, welche Teams schreiben dürfen (Datei- bzw. Repo-Ownership). | S |
-| FR-REPO-05 | Pro Repository und Pfad kann Git LFS als erforderlich markiert werden (z. B. für Grafiken). | S |
-| FR-REPO-06 | Neben GitHub werden weitere Provider (GitLab, Gitea) unterstützt. | C |
+| FR-REPO-01 | One or more Git repositories can be assigned to a project (URL, default branch). | M |
+| FR-REPO-02 | Every repository gets a role or alias (e.g. `game-client`, `assets`) that is used as the folder name in the runner. | M |
+| FR-REPO-03 | Repo access is by default through the runner owner's Git credentials on their host. Commits are thus attributed to the owner, and the instance stores no repo secrets. Only a short-lived Git sidecar container of the host sees the credentials (SSH keys, `.git-credentials`, gh login), never the agent's container; clone, fetch, push, and `gh` run there (see `apps/host/README.md`). Only owners and admins may add or remove repositories. | M |
+| FR-REPO-03b | Optionally, a workspace can register a GitHub App. The instance then gives runners only short-lived tokens restricted to the repo. | S |
+| FR-REPO-04 | Per repository, it can be defined which teams may write (file or repo ownership). | S |
+| FR-REPO-05 | Per repository and path, Git LFS can be marked as required (e.g. for graphics). | S |
+| FR-REPO-06 | Further providers besides GitHub (GitLab, Gitea) are supported. | C |
 
 ### 4.6 Hosts
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-HOST-01 | Ein Benutzer kann im Web-UI einen Registrierungs-Token für einen Workspace erzeugen. | M |
-| FR-HOST-02 | Der Host registriert sich mit diesem Token bzw. Einladungslink (`orca-host join …`) und baut eine **ausgehende**, dauerhafte Verbindung zur Instanz auf (siehe FR-SRV-08). Auch auf der Server-Maschine ist ein Host ein separater Prozess (FR-SRV-03). | M |
-| FR-HOST-03a | Auf jedem Host ist Docker Voraussetzung. `orca-host` prüft das beim Beitritt und meldet fehlende Voraussetzungen verständlich. | M |
-| FR-HOST-03 | Der Host meldet beim Verbinden seine Capabilities, Ressourcen und die Versionen der CLIs. `claude` und `codex` erkennt er automatisch. | M |
-| FR-HOST-03b | Capabilities sind **frei definierbar**: Der Host-Besitzer kann eigene Capabilities melden (z. B. `gpu`, `comfyui`, `unity`). Agents können beliebige Capabilities als Voraussetzung verlangen; das Scheduling matcht rein über diese Namen. | M |
-| FR-HOST-04 | hello-orca zeigt pro Host den Status (online, offline, ausgelastet) und den Besitzer an. | M |
-| FR-HOST-05 | Der Besitzer legt das Maximum gleichzeitiger Runner und Jobs auf seinem Host fest. | M |
-| FR-HOST-06 | Der Besitzer kann den Host jederzeit pausieren, entfernen oder den Token widerrufen. | M |
-| FR-HOST-07 | Ein Host kann für mehrere Workspaces freigegeben werden, mit einem eigenen Token pro Workspace. | S |
-| FR-HOST-08 | CLI-Logins (Claude, Codex) bleiben auf dem Host und werden nie an hello-orca übertragen. | M |
-| FR-HOST-09 | Anmeldestatus je Host und Anbieter (Claude, Codex, GitHub) im Web-UI: angemeldet, läuft bald ab, abgelaufen, fehlt. Der Besitzer kann sich direkt aus hello-orca anmelden bzw. erneuern (Link und Gerätecode des Anbieters, bei Claude Code zurück einfügen), ohne Terminal; die Zugangsdaten entstehen und bleiben auf dem Host. Logins gehen vor jedem Job frisch in den Runner. Weist der Anbieter eine CLI ab, wartet der Job (gleiche Nummer) auf die neue Anmeldung statt fehlzuschlagen und verbraucht keinen Reparaturversuch. | M |
+| FR-HOST-01 | A user can create a registration token for a workspace in the web UI. | M |
+| FR-HOST-02 | The host registers with this token or invite link (`orca-host join ...`) and establishes an **outbound**, persistent connection to the instance (see FR-SRV-08). Even on the server machine, a host is a separate process (FR-SRV-03). | M |
+| FR-HOST-03a | Docker is a prerequisite on every host. `orca-host` checks this on joining and reports missing prerequisites clearly. | M |
+| FR-HOST-03 | On connecting, the host reports its capabilities, resources, and the CLIs' versions. It detects `claude` and `codex` automatically. | M |
+| FR-HOST-03b | Capabilities are **freely definable**: The host owner can report custom capabilities (e.g. `gpu`, `comfyui`, `unity`). Agents can require arbitrary capabilities as a prerequisite; scheduling matches purely on these names. | M |
+| FR-HOST-04 | hello-orca shows per host the status (online, offline, busy) and the owner. | M |
+| FR-HOST-05 | The owner sets the maximum number of concurrent runners and jobs on their host. | M |
+| FR-HOST-06 | The owner can pause or remove the host or revoke the token at any time. | M |
+| FR-HOST-07 | A host can be shared with several workspaces, with its own token per workspace. | S |
+| FR-HOST-08 | CLI logins (Claude, Codex) stay on the host and are never transmitted to hello-orca. | M |
+| FR-HOST-09 | Sign-in status per host and provider (Claude, Codex, GitHub) in the web UI: signed in, expires soon, expired, missing. The owner can sign in or renew directly from hello-orca (link and device code from the provider, for Claude Code paste back), without a terminal; the credentials are created and stay on the host. Logins go fresh into the runner before every job. If the provider rejects a CLI, the job (same number) waits for the new sign-in instead of failing and uses up no repair attempt. | M |
 
-### 4.7 Runner
+### 4.7 Runners
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-RUN-01 | Ein Benutzer kann in einem Projekt einen Runner auf einem seiner Hosts starten („Runner hochfahren“). | M |
-| FR-RUN-02 | Der Host startet den Runner **zwingend als eigenen Docker-Container** pro Projekt und klont alle Repositories des Projekts nebeneinander in den Projektordner. | M |
-| FR-RUN-03 | Die CLI-Logins des Hosts werden dem Runner read-only zur Verfügung gestellt. | M |
-| FR-RUN-04 | Der Runner meldet sich beim Projekt an und übernimmt die Capabilities des Hosts. | M |
-| FR-RUN-05 | Der Besitzer legt **pro Runner** eine Nutzungs-Policy fest: `nur eigene Jobs`, `mit Freigabe durch Besitzer` oder `alle im Projekt`. Default: `nur eigene Jobs`. Die Policy ist jederzeit änderbar und im Projekt für alle sichtbar. | M |
-| FR-RUN-06 | Runner senden Heartbeats. Fällt ein Runner aus, gilt er als offline und seine laufenden Jobs werden neu eingeplant. | M |
-| FR-RUN-07 | Runner können manuell gestoppt werden. Nach einer konfigurierbaren Idle-Zeit stoppt sie der Host automatisch. | S |
-| FR-RUN-08 | Pro Projekt können mehrere Runner (auch auf verschiedenen Hosts) gleichzeitig aktiv sein. | S |
-| FR-RUN-09 | Erreicht eine CLI ihr Nutzungslimit, meldet der Runner das samt Rücksetzzeit (Claude: `rate_limit_event`, Codex: «try again at …»). Der Job schlägt nicht fehl, sondern wartet mit derselben Nummer in der Queue («Wartet auf Nutzungsvolumen»); die Capability ist auf diesem Host bis zur Rücksetzung gesperrt (ohne Zeitangabe 30 Minuten), andere Capabilities laufen weiter. Danach startet der Server die wartenden Jobs selbst. | S |
+| FR-RUN-01 | A user can start a runner in a project on one of their hosts ("start up runner"). | M |
+| FR-RUN-02 | The host starts the runner **necessarily as its own Docker container** per project and clones all of the project's repositories side by side into the project folder. | M |
+| FR-RUN-03 | The host's CLI logins are made available to the runner read-only. | M |
+| FR-RUN-04 | The runner registers with the project and takes over the host's capabilities. | M |
+| FR-RUN-05 | The owner sets a usage policy **per runner**: `own jobs only`, `with owner approval`, or `everyone in the project`. Default: `own jobs only`. The policy can be changed at any time and is visible to everyone in the project. | M |
+| FR-RUN-06 | Runners send heartbeats. If a runner fails, it counts as offline and its running jobs are rescheduled. | M |
+| FR-RUN-07 | Runners can be stopped manually. After a configurable idle time, the host stops them automatically. | S |
+| FR-RUN-08 | Several runners (also on different hosts) can be active in a project at the same time. | S |
+| FR-RUN-09 | If a CLI reaches its usage limit, the runner reports this together with the reset time (Claude: `rate_limit_event`, Codex: "try again at ..."). The job does not fail but waits in the queue with the same number ("Waiting for usage"); the capability is blocked on this host until the reset (30 minutes if no time is given), other capabilities keep running. Afterwards, the server starts the waiting jobs itself. | S |
 
-### 4.8 Teams & Agents
+### 4.8 Teams and agents
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-TEAM-01 | Admins können auf Workspace-Ebene Team-Vorlagen definieren: Name, Prompt (Aufgabe, Ziel, Beschreibung, Arbeitsweise) und Agents. | M |
-| FR-TEAM-02 | Pro Agent werden definiert: Name, Rolle bzw. Prompt-Ergänzung, benötigte Capability (`claude` / `codex`), erlaubte Repositories und Pfade, optional das Modell der CLI (leer = Standard der CLI). | M |
-| FR-TEAM-03 | Team-Vorlagen können in einem Projekt instanziiert und dort projektspezifisch angepasst werden. | M |
-| FR-TEAM-04 | Teams können auch direkt im Projekt ohne Vorlage angelegt werden. | S |
-| FR-TEAM-05 | Teams und Agents sind im Chat per @mention ansprechbar (z. B. `@grafik`, `@code-reviewer`). | M |
-| FR-TEAM-06 | Änderungen an Vorlagen können optional in bestehende Projekt-Instanzen übernommen werden. | C |
+| FR-TEAM-01 | Admins can define team templates at workspace level: name, prompt (task, goal, description, way of working), and agents. | M |
+| FR-TEAM-02 | Per agent, the following are defined: name, role or prompt addition, required capability (`claude` / `codex`), allowed repositories and paths, optionally the CLI's model (empty = the CLI's default). | M |
+| FR-TEAM-03 | Team templates can be instantiated in a project and adapted there to the project. | M |
+| FR-TEAM-04 | Teams can also be created directly in the project without a template. | S |
+| FR-TEAM-05 | Teams and agents can be addressed in the chat by @mention (e.g. `@graphics`, `@code-reviewer`). | M |
+| FR-TEAM-06 | Changes to templates can optionally be applied to existing project instances. | C |
 
-### 4.9 Koordinator
+### 4.9 Coordinator
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-KOOR-01 | Jedes Projekt hat einen Koordinator-Agent. | S |
-| FR-KOOR-02 | Der Koordinator nimmt Aufgaben aus dem Chat entgegen, zerlegt sie in Teilaufgaben und erstellt Jobs für die passenden Teams. | S |
-| FR-KOOR-03 | Vor der Ausführung zeigt der Koordinator den Plan im Chat. Ob ein Mensch ihn freigeben muss, ist **pro Projekt einstellbar**. Default: Freigabe erforderlich. | S |
-| FR-KOOR-04 | Menschen können den Koordinator jederzeit übersteuern: Jobs ändern, stoppen oder umverteilen. | S |
-| FR-KOOR-05 | Der Koordinator fasst den Fortschritt im Chat zusammen und meldet, wann ein Change Set bereit zum Review ist. | C |
+| FR-KOOR-01 | Every project has a Coordinator agent. | S |
+| FR-KOOR-02 | The Coordinator accepts tasks from the chat, breaks them into subtasks, and creates jobs for the appropriate teams. | S |
+| FR-KOOR-03 | Before execution, the Coordinator shows the plan in the chat. Whether a human must approve it is **configurable per project**. Default: approval required. | S |
+| FR-KOOR-04 | Humans can override the Coordinator at any time: change, stop, or redistribute jobs. | S |
+| FR-KOOR-05 | The Coordinator summarizes progress in the chat and reports when a change set is ready for review. | C |
 
 ### 4.10 Jobs
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-JOB-01 | Ein Job wird erstellt durch einen Menschen (Chat bzw. UI), den Koordinator oder einen Agent (Anfrage an ein anderes Team). | M |
-| FR-JOB-02 | Ein Job enthält: Ziel-Agent, Auftrag, betroffene Repositories, Ersteller und Priorität. | M |
-| FR-JOB-03 | **Scheduling:** Ein Job wird einem Runner zugewiesen, der online ist, die benötigte Capability hat, freie Kapazität besitzt und dessen Policy den Ersteller zulässt. | M |
-| FR-JOB-04 | Ist kein passender Runner verfügbar, bleibt der Job in der Queue und der Chat meldet den Grund (z. B. „Kein Codex-Runner verfügbar“). | M |
-| FR-JOB-05 | Der Runner legt pro betroffenem Repository einen Worktree mit einheitlichem Branch-Namen an (z. B. `orca/job-142`) und startet die CLI headless (`claude -p` bzw. `codex exec`) mit Team-Prompt, Agent-Prompt und Auftrag. | M |
-| FR-JOB-06 | Der Output der CLI wird live in den Chat bzw. die Job-Ansicht gestreamt. | M |
-| FR-JOB-07 | Job-Status: `queued`, `assigned`, `running`, `waiting_for_input`, `succeeded`, `failed`, `cancelled`. | M |
-| FR-JOB-08 | Ersteller, Runner-Besitzer und Admins können laufende Jobs abbrechen. | M |
-| FR-JOB-09 | Jobs haben ein konfigurierbares Zeit- und Rundenlimit, um Endlosschleifen zu verhindern. | M |
-| FR-JOB-10 | Fehlgeschlagene Jobs können erneut gestartet werden. | S |
-| FR-JOB-11 | Im Chat und in der Job-Ansicht ist sichtbar, auf wessen Host bzw. Runner ein Job läuft. | M |
-| FR-JOB-12 | Jobs können voneinander abhängen. Ein Job startet erst, wenn seine Vorgänger erfolgreich abgeschlossen sind (z. B. Asset vor Code). | S |
+| FR-JOB-01 | A job is created by a human (chat or UI), the Coordinator, or an agent (request to another team). | M |
+| FR-JOB-02 | A job contains: target agent, task, affected repositories, creator, and priority. | M |
+| FR-JOB-03 | **Scheduling:** A job is assigned to a runner that is online, has the required capability, has free capacity, and whose policy admits the creator. | M |
+| FR-JOB-04 | If no suitable runner is available, the job stays in the queue and the chat reports the reason (e.g. "No Codex runner available"). | M |
+| FR-JOB-05 | The runner creates a worktree with a uniform branch name (e.g. `orca/job-142`) per affected repository and starts the CLI headless (`claude -p` or `codex exec`) with team prompt, agent prompt, and task. | M |
+| FR-JOB-06 | The CLI's output is streamed live into the chat or the job view. | M |
+| FR-JOB-07 | Job status: `queued`, `assigned`, `running`, `waiting_for_input`, `succeeded`, `failed`, `cancelled`. | M |
+| FR-JOB-08 | The creator, the runner owner, and admins can cancel running jobs. | M |
+| FR-JOB-09 | Jobs have a configurable time and turn limit to prevent endless loops. | M |
+| FR-JOB-10 | Failed jobs can be restarted. | S |
+| FR-JOB-11 | The chat and the job view show whose host or runner a job runs on. | M |
+| FR-JOB-12 | Jobs can depend on one another. A job starts only when its predecessors have completed successfully (e.g. asset before code). | S |
 
-### 4.11 Agent-Kommunikation (Runner-MCP)
+### 4.11 Agent communication (runner MCP)
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-MCP-01 | Jeder Runner stellt der CLI einen lokalen MCP-Server mit hello-orca-Tools bereit. | M |
-| FR-MCP-02 | Tool `post_message`: Der Agent schreibt eine Nachricht in den Projekt-Chat. | M |
-| FR-MCP-02b | Tool `post_image`: Der Agent zeigt ein Bild aus einer Datei (PNG, JPEG, GIF, WebP, höchstens 4 MB), z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. Der Typ wird an den Magic Bytes geprüft. | S |
-| FR-MCP-03 | Tool `ask_human`: Der Agent stellt eine Frage und wartet auf eine Antwort (Job-Status `waiting_for_input`). | M |
-| FR-MCP-04 | Tool `request_job`: Der Agent beauftragt ein anderes Team (z. B. Code-Agent bestellt ein Sprite bei Team Grafik). | S |
-| FR-MCP-04b | **Kontext:** Ein Agent erhält beim Job-Start automatisch nur den eigenen Job-Thread (inkl. Auftrag und Team- bzw. Agent-Prompt), nicht den ganzen Projekt-Chat. | M |
-| FR-MCP-05 | Tool `read_messages`: Der Agent kann bei Bedarf weiteren Chat-Verlauf des Projekts abrufen (gefiltert, z. B. nach Thread, Zeitraum oder Erwähnung). | M |
-| FR-MCP-06 | Tool `report_artifact`: Der Agent meldet erzeugte Dateien (Pfad, Typ). hello-orca zeigt sie im Chat mit Vorschau an. | S |
+| FR-MCP-01 | Every runner provides the CLI with a local MCP server with hello-orca tools. | M |
+| FR-MCP-02 | Tool `post_message`: The agent writes a message to the project chat. | M |
+| FR-MCP-02b | Tool `post_image`: The agent shows an image from a file (PNG, JPEG, GIF, WebP, at most 4 MB), e.g. a screenshot, with an optional caption in the thread. The type is checked against the magic bytes. | S |
+| FR-MCP-03 | Tool `ask_human`: The agent asks a question and waits for an answer (job status `waiting_for_input`). | M |
+| FR-MCP-04 | Tool `request_job`: The agent tasks another team (e.g. a code agent orders a sprite from the Graphics team). | S |
+| FR-MCP-04b | **Context:** At job start, an agent automatically receives only its own job thread (including task and team or agent prompt), not the whole project chat. | M |
+| FR-MCP-05 | Tool `read_messages`: The agent can fetch further chat history of the project when needed (filtered, e.g. by thread, time range, or mention). | M |
+| FR-MCP-06 | Tool `report_artifact`: The agent reports generated files (path, type). hello-orca shows them in the chat with a preview. | S |
 
 ### 4.12 Chat
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-CHAT-01 | Jedes Projekt hat einen Echtzeit-Chat, in dem Menschen und Agents schreiben. | M |
-| FR-CHAT-02 | Nachrichten sind typisiert: `human`, `agent`, `job_status`, `system`. Agents sind visuell klar von Menschen unterscheidbar. | M |
-| FR-CHAT-03 | @mentions für Menschen, Teams und Agents. Ein @mention an ein Team bzw. einen Agent kann einen Job auslösen (je nach Rechten des Absenders). | M |
-| FR-CHAT-04 | Threads: Jeder Job hat einen eigenen Thread mit Output und Diskussion. | M |
-| FR-CHAT-05 | Anzeige von Bildern bzw. Artefakten inline (z. B. generierte Grafiken). | S |
-| FR-CHAT-06 | Anzeige verknüpfter PRs und Change Sets mit Status (offen, gemergt, Konflikt). | S |
-| FR-CHAT-07 | Suche im Chat-Verlauf eines Projekts. | C |
-| FR-CHAT-08 | Präsenz-Anzeige: wer online ist (Menschen) und welche Runner aktiv sind. | S |
+| FR-CHAT-01 | Every project has a real-time chat in which humans and agents write. | M |
+| FR-CHAT-02 | Messages are typed: `human`, `agent`, `job_status`, `system`. Agents are visually clearly distinguishable from humans. | M |
+| FR-CHAT-03 | @mentions for humans, teams, and agents. An @mention of a team or agent can trigger a job (depending on the sender's rights). | M |
+| FR-CHAT-04 | Threads: Every job has its own thread with output and discussion. | M |
+| FR-CHAT-05 | Inline display of images or artifacts (e.g. generated graphics). | S |
+| FR-CHAT-06 | Display of linked PRs and change sets with status (open, merged, conflict). | S |
+| FR-CHAT-07 | Search in a project's chat history. | C |
+| FR-CHAT-08 | Presence display: who is online (humans) and which runners are active. | S |
 
-### 4.13 Change Sets & Merge
+### 4.13 Change sets and merge
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-MERGE-01 | Nach erfolgreichem Job pusht der Runner die Branches und hello-orca erstellt pro geändertem Repository einen PR. Repos ohne Änderungen erhalten keinen PR. | M |
-| FR-MERGE-01a | Ein PR pro Plan bzw. Feature: Alle Aufträge eines Plans, abhängige Aufträge (`request_job` mit `dependsOnCurrent`), Folgeaufträge (Erwähnung eines Agents oder Teams im Thread eines Jobs) und erneute Versuche veröffentlichen auf denselben Branch und aktualisieren dessen offenen PR. Ein Job ohne eigene Commits (z. B. reine Prüfung) pusht nicht und öffnet keinen PR. Ein Change Set gibt es je PR: Das neueste ersetzt offene ältere. | M |
-| FR-MERGE-02 | PRs eines Jobs werden als **Change Set** verknüpft und gemeinsam angezeigt. | M |
-| FR-MERGE-03 | Ein Change Set wird nur durch einen berechtigten Menschen freigegeben und gemergt, optional mit vorgelagertem Review durch einen Agent. | M |
-| FR-MERGE-04 | Ein Change Set wird ganz oder gar nicht gemergt. Bei Abhängigkeiten gilt eine definierte Reihenfolge (z. B. `assets` vor `game-client`). | S |
-| FR-MERGE-05 | Bei Merge-Konflikten kann ein Agent-Job zur Konfliktlösung gestartet werden. | C |
+| FR-MERGE-01 | After a successful job, the runner pushes the branches and hello-orca creates a PR per changed repository. Repos without changes get no PR. | M |
+| FR-MERGE-01a | One PR per plan or feature: All tasks of a plan, dependent tasks (`request_job` with `dependsOnCurrent`), follow-up tasks (mentioning an agent or team in a job's thread), and retries publish to the same branch and update its open PR. A job without its own commits (e.g. a pure review) does not push and opens no PR. There is one change set per PR: the newest replaces open older ones. | M |
+| FR-MERGE-02 | A job's PRs are linked as a **change set** and displayed together. | M |
+| FR-MERGE-03 | A change set is approved and merged only by an authorized human, optionally with a preceding review by an agent. | M |
+| FR-MERGE-04 | A change set is merged entirely or not at all. With dependencies, a defined order applies (e.g. `assets` before `game-client`). | S |
+| FR-MERGE-05 | On merge conflicts, an agent job can be started for conflict resolution. | C |
 
-### 4.14 Benachrichtigungen
+### 4.14 Notifications
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-NOTI-01 | Benutzer erhalten Benachrichtigungen bei @mentions, `ask_human`-Fragen an sie und freizugebenden Change Sets. | S |
-| FR-NOTI-02 | Runner-Besitzer werden benachrichtigt, wenn Jobs auf ihrem Runner eine Freigabe benötigen (Policy `mit Freigabe`). | S |
-| FR-NOTI-03 | Kanäle: in der App; optional E-Mail oder Push. | C |
+| FR-NOTI-01 | Users receive notifications for @mentions, `ask_human` questions directed at them, and change sets awaiting approval. | S |
+| FR-NOTI-02 | Runner owners are notified when jobs on their runner need approval (policy `with approval`). | S |
+| FR-NOTI-03 | Channels: in the app; optionally email or push. | C |
 
-### 4.15 Audit & Nachvollziehbarkeit
+### 4.15 Audit and traceability
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-AUD-01 | Jeder Job speichert: Ersteller, Agent, Runner, Host-Besitzer, Start- und Endzeit, Status, Branches und PRs. | M |
-| FR-AUD-02 | Commits von Agents sind als solche erkennbar (Autor bzw. Co-Author und Job-ID in der Commit-Message). | M |
-| FR-AUD-03 | Ein Audit-Log pro Workspace protokolliert administrative Aktionen (Mitglieder, Rollen, Hosts, Tokens, Policies). | S |
-| FR-AUD-04 | Pro Host bzw. Runner ist einsehbar, wie viele Jobs für wen ausgeführt wurden. | S |
+| FR-AUD-01 | Every job stores: creator, agent, runner, host owner, start and end time, status, branches, and PRs. | M |
+| FR-AUD-02 | Agents' commits are recognizable as such (author or co-author and job ID in the commit message). | M |
+| FR-AUD-03 | An audit log per workspace records administrative actions (members, roles, hosts, tokens, policies). | S |
+| FR-AUD-04 | Per host or runner, it is possible to see how many jobs were executed for whom. | S |
 
-### 4.16 Mobile-App (Flutter) – letzte Phase
+### 4.16 Mobile app (Flutter) – last phase
 
-Die Mobile-App wird erst in der **letzten Ausbauphase** umgesetzt, nachdem die Webapp vollständig läuft. Sie nutzt dieselbe API wie die Webapp und führt selbst keine Runner aus.
+The mobile app is implemented only in the **last expansion phase**, after the web app is fully working. It uses the same API as the web app and runs no runners itself.
 
-| ID | Anforderung | Prio |
+| ID | Requirement | Prio |
 |---|---|---|
-| FR-MOB-01 | Die App wird mit Flutter für iOS und Android entwickelt. | C |
-| FR-MOB-02 | Beim ersten Start gibt der Benutzer die Adresse seiner Instanz ein (oder öffnet einen Einladungslink bzw. scannt einen QR-Code) und meldet sich an. Mehrere Instanzen sind möglich. | C |
-| FR-MOB-03 | Der Benutzer kann zwischen seinen **Workspaces** navigieren. | C |
-| FR-MOB-04 | Innerhalb eines Workspaces sieht er die **Projekte**, auf die er Zugriff hat. | C |
-| FR-MOB-05 | Pro Projekt kann er den **Chat** inklusive Job-Threads lesen und Nachrichten schreiben (inkl. @mentions). | C |
-| FR-MOB-06 | Status von Jobs und Runnern wird angezeigt (nur lesend). | C |
-| FR-MOB-07 | Push-Benachrichtigungen für @mentions, `ask_human`-Fragen und Freigaben. | C |
-| FR-MOB-08 | Freigaben (Koordinator-Pläne, Jobs auf eigenem Runner, Change Sets) können direkt in der App erteilt werden. | C |
-| FR-MOB-09 | Verwaltung (Workspaces, Mitglieder, Hosts, Teams) bleibt der Webapp vorbehalten. | C |
+| FR-MOB-01 | The app is developed with Flutter for iOS and Android. | C |
+| FR-MOB-02 | On first start, the user enters their instance's address (or opens an invite link or scans a QR code) and signs in. Multiple instances are possible. | C |
+| FR-MOB-03 | The user can navigate between their **workspaces**. | C |
+| FR-MOB-04 | Within a workspace, they see the **projects** they have access to. | C |
+| FR-MOB-05 | Per project, they can read the **chat** including job threads and write messages (including @mentions). | C |
+| FR-MOB-06 | Status of jobs and runners is shown (read-only). | C |
+| FR-MOB-07 | Push notifications for @mentions, `ask_human` questions, and approvals. | C |
+| FR-MOB-08 | Approvals (Coordinator plans, jobs on own runner, change sets) can be granted directly in the app. | C |
+| FR-MOB-09 | Administration (workspaces, members, hosts, teams) remains reserved for the web app. | C |
 
-## 5. MVP-Schnitt
+## 5. MVP scope
 
-Der erste lauffähige Durchstich umfasst nur **Must**-Anforderungen in dieser Reihenfolge:
+The first runnable end-to-end slice comprises only **Must** requirements, in this order:
 
-1. Server als Docker-Container (Compose, Volumes, `.env`), Setup-Assistent, lokale Konten
-2. Workspace, Einladungslink, ein Projekt mit einem Repository
-3. `orca-host join` und Runner pro Projekt (nur Capability `claude`)
-4. Projekt-Chat mit Job-Threads; Job via @mention an einen Agent
-5. Job-Ausführung im Worktree, Live-Output und PR-Erstellung
-6. Runner-MCP mit `post_message` und `ask_human`
-7. Danach: Capability `codex` (Team Grafiken), mehrere Repositories, Change Sets, Koordinator
-8. **Letzte Phase:** Mobile-App (Flutter) zum Navigieren von Workspaces, Projekten und Chats (Abschnitt 4.16)
+1. Server as a Docker container (Compose, volumes, `.env`), setup wizard, local accounts
+2. Workspace, invite link, a project with one repository
+3. `orca-host join` and runner per project (capability `claude` only)
+4. Project chat with job threads; job via @mention of an agent
+5. Job execution in the worktree, live output, and PR creation
+6. Runner MCP with `post_message` and `ask_human`
+7. Afterwards: capability `codex` (Graphics team), multiple repositories, change sets, Coordinator
+8. **Last phase:** Mobile app (Flutter) for navigating workspaces, projects, and chats (section 4.16)
 
-## 6. Abgrenzung
+## 6. Scope exclusions
 
-Ausdrücklich **nicht** Teil dieses Dokuments: nicht-funktionale Anforderungen (Performance, Verfügbarkeit, Skalierung), technische Architektur und Stack, UI-Design, Abrechnung bzw. Pricing. Diese werden separat beschrieben.
+Explicitly **not** part of this document: non-functional requirements (performance, availability, scaling), technical architecture and stack, UI design, billing or pricing. These are described separately.
 
-## 7. Getroffene Entscheide
+## 7. Decisions made
 
-| Thema | Entscheid |
+| Topic | Decision |
 |---|---|
-| Nutzung fremder Runner | Pro Runner wählbar (`nur eigene Jobs` / `mit Freigabe` / `alle im Projekt`), Default `nur eigene Jobs`. Vor dem Öffnen für Dritte sind die Nutzungsbedingungen von Anthropic und OpenAI zu prüfen. |
-| Isolation | Runner laufen zwingend als Docker-Container; Docker ist Voraussetzung auf jedem Host. |
-| Datenbank | PostgreSQL als Compose-Service, optional extern. |
-| Freigabe von Koordinator-Plänen | Pro Projekt einstellbar, Default: Freigabe erforderlich. |
-| Gäste | Dürfen Jobs auslösen, sofern die Runner-Policy es erlaubt (`alle im Projekt` schliesst Gäste ein, `mit Freigabe` gilt auch für Gäste). |
-| Chat-Kontext für Agents | Automatisch nur der eigene Job-Thread; weiterer Verlauf bei Bedarf via `read_messages`. |
-| Skalierung | Single-Instanz, aber HA-fähig gebaut (kein In-Memory-State, austauschbares Pub/Sub). |
-| Capabilities | Frei definierbar; `claude` und `codex` werden automatisch erkannt. |
+| Use of other people's runners | Selectable per runner (`own jobs only` / `with approval` / `everyone in the project`), default `own jobs only`. Before opening to third parties, the terms of use of Anthropic and OpenAI must be checked. |
+| Isolation | Runners run necessarily as Docker containers; Docker is a prerequisite on every host. |
+| Database | PostgreSQL as a Compose service, optionally external. |
+| Approval of Coordinator plans | Configurable per project, default: approval required. |
+| Guests | May trigger jobs if the runner policy allows it (`everyone in the project` includes guests, `with approval` also applies to guests). |
+| Chat context for agents | Automatically only the agent's own job thread; further history on demand via `read_messages`. |
+| Scaling | Single instance, but built to be HA-capable (no in-memory state, exchangeable pub/sub). |
+| Capabilities | Freely definable; `claude` and `codex` are detected automatically. |
 
-## 8. Offene Fragen
+## 8. Open questions
 
-- Aktuell keine. Neue Fragen werden hier ergänzt.
+- Currently none. New questions are added here.

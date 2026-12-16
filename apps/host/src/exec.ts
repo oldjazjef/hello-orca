@@ -6,10 +6,10 @@ export interface CommandResult {
   readonly exitCode: number;
 }
 
-/** Das Programm wurde nicht gefunden (nicht installiert oder nicht im PATH). */
+/** The program was not found (not installed or not in the PATH). */
 export class CommandNotFoundError extends Error {
   constructor(public readonly command: string) {
-    super(`Programm nicht gefunden: ${command}`);
+    super(`Program not found: ${command}`);
     this.name = "CommandNotFoundError";
   }
 }
@@ -18,7 +18,7 @@ export interface CommandOptions {
   readonly timeoutMs?: number;
 }
 
-/** Führt ein Programm ohne Shell aus (keine Befehlsinjektion). Ein Exit-Code ungleich 0 ist kein Fehler. */
+/** Runs a program without a shell (no command injection). A non-zero exit code is not an error. */
 export type CommandRunner = (command: string, args: readonly string[], options?: CommandOptions) => Promise<CommandResult>;
 
 export const runCommand: CommandRunner = (command, args, options = {}) =>

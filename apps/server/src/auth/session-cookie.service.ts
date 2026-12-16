@@ -5,7 +5,7 @@ import type { AppConfig } from "../config/env.js";
 
 export const SESSION_COOKIE_NAME = "orca_session";
 
-/** Liest den Wert eines Cookies aus dem `Cookie`-Header. */
+/** Reads the value of a cookie from the `Cookie` header. */
 export function readCookie(header: string | undefined, name: string): string | undefined {
   if (header === undefined) {
     return undefined;

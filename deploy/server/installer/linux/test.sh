@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Test des Linux-Installers mit Docker- und systemctl-Attrappen in einem Temp-Ordner (ändert das System nicht).
+# Test of the Linux installer with docker and systemctl stubs in a temp folder (does not change the system).
 #
-#   test.sh <bundle-ordner> [version]
+#   test.sh <bundle-folder> [version]
 set -euo pipefail
 
-bundle="${1:?Bundle-Ordner fehlt}"
+bundle="${1:?Bundle folder missing}"
 version="${2:-1.2.3}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp:?}"' EXIT
 
 fail() {
-  echo "FEHLER: $*" >&2
+  echo "FAILURE: $*" >&2
   exit 1
 }
 
 mkdir "$tmp/stub"
-# systemctl: nur protokollieren. docker: protokollieren und «load», «image inspect» und «compose config --images» nachbilden;
-# die Version eines geladenen Images steht im Dateinamen (orca-server-image-<version>.tar.gz).
+# systemctl: only log. docker: log and imitate "load", "image inspect" and "compose config --images";
+# the version of a loaded image is in the file name (orca-server-image-<version>.tar.gz).
 cat > "$tmp/stub/systemctl" << 'STUB'
 #!/bin/sh
 echo "systemctl $*" >> "$STUBLOG"
@@ -27,7 +27,7 @@ cat > "$tmp/stub/docker" << 'STUB'
 #!/bin/sh
 echo "docker $*" >> "$STUBLOG"
 case "$1" in
-  login) echo "FEHLER: docker login darf nicht aufgerufen werden" >> "$STUBLOG.fail" ;;
+  login) echo "FAILURE: docker login must not be called" >> "$STUBLOG.fail" ;;
   load)
     v="$(basename "$3" | sed -n 's/^orca-server-image-\(.*\)\.tar\(\.gz\)\{0,1\}$/\1/p')"
     if [ -z "$v" ]; then echo "Loaded image: ghcr.io/test/orca-host:9.9.9"; exit 0; fi
@@ -35,11 +35,11 @@ case "$1" in
     echo "Loaded image: ghcr.io/test/orca-server:$v"
     ;;
   volume)
-    # volume inspect: keine bestehende Datenbank (frische Installation)
+    # volume inspect: no existing database (fresh installation)
     exit 1
     ;;
   image)
-    # image inspect <name>: vorhanden, wenn zuvor geladen
+    # image inspect <name>: present if loaded before
     grep -qxF "$3" "$STUBLOG.images" 2> /dev/null || exit 1
     ;;
   compose)
@@ -64,73 +64,73 @@ installer="$tmp/install.sh"
 mkdir "$tmp/dl"
 img="$tmp/dl/orca-server-image-$version.tar.gz"
 img2="$tmp/dl/orca-server-image-1.9.9.tar.gz"
-echo "attrappe" > "$img"
-echo "attrappe" > "$img2"
-echo "attrappe" > "$tmp/dl/orca-host-images-$version.tar.gz"
+echo "stub" > "$img"
+echo "stub" > "$img2"
+echo "stub" > "$tmp/dl/orca-host-images-$version.tar.gz"
 
-echo "--- Neuinstallation mit --image-file"
-bash "$installer" --yes --url orca.example.ch --tls auto --http-port 8080 --image-file "$img" < /dev/null
+echo "--- Fresh installation with --image-file"
+bash "$installer" --yes --url orca.example.com --tls auto --http-port 8080 --image-file "$img" < /dev/null
 grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "ORCA_VERSION"
-grep -q "^ORCA_PUBLIC_URL=orca.example.ch$" "$tmp/opt/.env" || fail "ORCA_PUBLIC_URL"
+grep -q "^ORCA_PUBLIC_URL=orca.example.com$" "$tmp/opt/.env" || fail "ORCA_PUBLIC_URL"
 grep -q "^ORCA_TLS_MODE=auto$" "$tmp/opt/.env" || fail "ORCA_TLS_MODE"
 grep -q "^ORCA_HTTP_PORT=8080$" "$tmp/opt/.env" || fail "ORCA_HTTP_PORT"
-grep -q "^docker load -i $img$" "$tmp/log" || fail "docker load mit der Image-Datei"
-if grep -q "docker pull\|compose.* pull\|docker login" "$tmp/log"; then fail "Registry-Zugriff im Ablauf"; fi
-[ ! -e "$tmp/log.fail" ] || fail "docker login aufgerufen"
-grep -q "^    pull_policy: never$" "$tmp/opt/docker-compose.yml" || fail "pull_policy: never fehlt in der Compose-Datei"
+grep -q "^docker load -i $img$" "$tmp/log" || fail "docker load with the image file"
+if grep -q "docker pull\|compose.* pull\|docker login" "$tmp/log"; then fail "Registry access in the flow"; fi
+[ ! -e "$tmp/log.fail" ] || fail "docker login called"
+grep -q "^    pull_policy: never$" "$tmp/opt/docker-compose.yml" || fail "pull_policy: never missing in the compose file"
 grep -q "systemctl enable --now orca-server.service" "$tmp/log" || fail "systemctl enable"
 grep -q "^Type=oneshot$" "$tmp/sd/orca-server.service" || fail "Unit"
 grep -q "^RemainAfterExit=yes$" "$tmp/sd/orca-server.service" || fail "Unit RemainAfterExit"
 grep -q "^Requires=docker.service$" "$tmp/sd/orca-server.service" || fail "Unit Requires"
 [ "$(readlink "$tmp/bin/orca-server")" = "$tmp/opt/orca-server.sh" ] || fail "Symlink"
-"$tmp/bin/orca-server" status | grep -q "Version: $version" || fail "orca-server über den Symlink"
+"$tmp/bin/orca-server" status | grep -q "Version: $version" || fail "orca-server via the symlink"
 pw_before="$(grep '^POSTGRES_PASSWORD=' "$tmp/opt/.env")"
-grep -Eq "^ORCA_SETUP_TOKEN=[0-9a-f]{32,}$" "$tmp/opt/.env" || fail "Setup-Code fehlt oder ist zu kurz"
+grep -Eq "^ORCA_SETUP_TOKEN=[0-9a-f]{32,}$" "$tmp/opt/.env" || fail "Setup code missing or too short"
 token_before="$(grep '^ORCA_SETUP_TOKEN=' "$tmp/opt/.env")"
-"$tmp/bin/orca-server" setup-code | grep -q "${token_before#ORCA_SETUP_TOKEN=}" || fail "setup-code zeigt den Code nicht"
+"$tmp/bin/orca-server" setup-code | grep -q "${token_before#ORCA_SETUP_TOKEN=}" || fail "setup-code does not show the code"
 
-echo "--- Upgrade mit neuer Image-Datei (Version aus der Datei)"
+echo "--- Upgrade with a new image file (version from the file)"
 bash "$installer" --yes --image-file "$img2" < /dev/null
 grep -q "^ORCA_VERSION=1.9.9$" "$tmp/opt/.env" || fail "Upgrade: ORCA_VERSION"
-grep -q "^ORCA_PUBLIC_URL=orca.example.ch$" "$tmp/opt/.env" || fail "Upgrade: .env geändert"
-[ "$pw_before" = "$(grep '^POSTGRES_PASSWORD=' "$tmp/opt/.env")" ] || fail "Upgrade: Passwort geändert"
-[ "$token_before" = "$(grep '^ORCA_SETUP_TOKEN=' "$tmp/opt/.env")" ] || fail "Upgrade: Setup-Code geändert"
+grep -q "^ORCA_PUBLIC_URL=orca.example.com$" "$tmp/opt/.env" || fail "Upgrade: .env changed"
+[ "$pw_before" = "$(grep '^POSTGRES_PASSWORD=' "$tmp/opt/.env")" ] || fail "Upgrade: password changed"
+[ "$token_before" = "$(grep '^ORCA_SETUP_TOKEN=' "$tmp/opt/.env")" ] || fail "Upgrade: setup code changed"
 
-echo "--- Skript: update <pfad>, load und start"
+echo "--- Script: update <path>, load and start"
 "$tmp/bin/orca-server" update "$img" > /dev/null
-grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "update <pfad>: ORCA_VERSION"
+grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "update <path>: ORCA_VERSION"
 out="$("$tmp/bin/orca-server" load "$img2" 2>&1 || true)"
-grep -q "Die Datei enthält Version 1.9.9, installiert (ORCA_VERSION) ist $version" <<< "$out" || fail "load: Versionskonflikt nicht gemeldet ($out)"
-if "$tmp/bin/orca-server" update 2> /dev/null < /dev/null; then fail "update ohne Pfad im Ordner ohne Image-Datei akzeptiert"; fi
-if "$tmp/bin/orca-server" load "$tmp/dl/orca-host-images-$version.tar.gz" 2> /dev/null; then fail "Host-Image-Datei als Server-Image akzeptiert"; fi
-if "$tmp/bin/orca-server" load "$tmp/gibt-es-nicht.tar.gz" 2> /dev/null; then fail "fehlende Datei akzeptiert"; fi
+grep -q "The file contains version 1.9.9, the installed one (ORCA_VERSION) is $version" <<< "$out" || fail "load: version conflict not reported ($out)"
+if "$tmp/bin/orca-server" update 2> /dev/null < /dev/null; then fail "update without a path accepted in a folder without an image file"; fi
+if "$tmp/bin/orca-server" load "$tmp/dl/orca-host-images-$version.tar.gz" 2> /dev/null; then fail "host image file accepted as a server image"; fi
+if "$tmp/bin/orca-server" load "$tmp/does-not-exist.tar.gz" 2> /dev/null; then fail "missing file accepted"; fi
 : > "$tmp/log.images"
 out="$("$tmp/bin/orca-server" start 2>&1 || true)"
-grep -q "Das Server-Image ghcr.io/test/orca-server:$version fehlt" <<< "$out" || fail "start ohne Image: keine klare Meldung ($out)"
-grep -q "orca-server.sh load <pfad>" <<< "$out" || fail "start ohne Image: kein Hinweis auf load"
-if grep -q "up -d" <(tail -n 3 "$tmp/log"); then fail "start ohne Image rief compose up auf"; fi
+grep -q "The server image ghcr.io/test/orca-server:$version is missing" <<< "$out" || fail "start without an image: no clear message ($out)"
+grep -q "orca-server.sh load <path>" <<< "$out" || fail "start without an image: no hint about load"
+if grep -q "up -d" <(tail -n 3 "$tmp/log"); then fail "start without an image called compose up"; fi
 
-echo "--- Automatische Erkennung neben dem Installer"
+echo "--- Automatic detection next to the installer"
 cp "$installer" "$tmp/dl/install.sh"
 rm "$img2"
 (cd "$tmp" && bash "$tmp/dl/install.sh" --yes < /dev/null)
-grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "Auto-Erkennung neben dem Installer"
+grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "Auto-detection next to the installer"
 rm "$tmp/dl/install.sh"
 
-echo "attrappe" > "$img2"
-echo "--- Ungültige Eingaben"
-if bash "$installer" --yes --url 'a b' --image-file "$img" < /dev/null 2> /dev/null; then fail "Hostname mit Leerzeichen akzeptiert"; fi
+echo "stub" > "$img2"
+echo "--- Invalid inputs"
+if bash "$installer" --yes --url 'a b' --image-file "$img" < /dev/null 2> /dev/null; then fail "hostname with a space accepted"; fi
 if bash "$installer" --yes --http-port 70000 --image-file "$img" < /dev/null 2> /dev/null; then fail "Port 70000 akzeptiert"; fi
-if bash "$installer" --yes --image-file "$tmp/gibt-es-nicht.tar.gz" < /dev/null 2> /dev/null; then fail "fehlende Image-Datei akzeptiert"; fi
-if bash "$installer" --yes --image-file "$img" --version 4.5.6 < /dev/null 2> /dev/null; then fail "Versionskonflikt Datei/--version akzeptiert"; fi
-if bash "$installer" --yes --ghcr-user bob < /dev/null 2> /dev/null; then fail "Option --ghcr-user existiert noch"; fi
+if bash "$installer" --yes --image-file "$tmp/does-not-exist.tar.gz" < /dev/null 2> /dev/null; then fail "missing image file accepted"; fi
+if bash "$installer" --yes --image-file "$img" --version 4.5.6 < /dev/null 2> /dev/null; then fail "version conflict file/--version accepted"; fi
+if bash "$installer" --yes --ghcr-user bob < /dev/null 2> /dev/null; then fail "option --ghcr-user still exists"; fi
 
-echo "--- Deinstallation (Daten behalten)"
+echo "--- Uninstall (keep data)"
 bash "$installer" --uninstall < /dev/null
-[ ! -e "$tmp/sd/orca-server.service" ] || fail "Unit nicht entfernt"
-[ ! -e "$tmp/bin/orca-server" ] || fail "Symlink nicht entfernt"
-[ -f "$tmp/opt/.env" ] || fail ".env weg"
-echo "--- Deinstallation (--purge)"
+[ ! -e "$tmp/sd/orca-server.service" ] || fail "unit not removed"
+[ ! -e "$tmp/bin/orca-server" ] || fail "symlink not removed"
+[ -f "$tmp/opt/.env" ] || fail ".env gone"
+echo "--- Uninstall (--purge)"
 bash "$installer" --uninstall --purge --yes < /dev/null
-[ ! -e "$tmp/opt" ] || fail "Ordner nicht gelöscht"
-echo "Linux-Installer: alle Prüfungen bestanden."
+[ ! -e "$tmp/opt" ] || fail "folder not deleted"
+echo "Linux installer: all checks passed."

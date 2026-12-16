@@ -2,23 +2,23 @@ import { randomUUID } from "node:crypto";
 import { connect, type Socket } from "node:net";
 import { type AgentSocketCall, type AgentSocketOutcome, AgentSocketResponse, type AgentSocketRequest, parseWireMessage } from "@orca/protocol";
 
-/** Meldung, wenn der Socket des Hosts nicht erreichbar ist (der Host läuft nicht oder der Job ist beendet). */
-export const HOST_UNREACHABLE = "Der hello-orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.";
-/** Meldung, wenn die Verbindung abbricht, während auf die Antwort gewartet wird. */
-export const CONNECTION_LOST = "Die Verbindung zum hello-orca-Host wurde unterbrochen, bevor eine Antwort kam.";
+/** Message when the host's socket is not reachable (the host is not running or the job has ended). */
+export const HOST_UNREACHABLE = "The hello-orca host is not reachable. The tool call was not executed.";
+/** Message when the connection drops while waiting for the response. */
+export const CONNECTION_LOST = "The connection to the hello-orca host was interrupted before a response arrived.";
 
-/** Was der MCP-Server braucht: einen Werkzeugaufruf ausführen und das Ergebnis erhalten. Tests setzen eine Fälschung ein. */
+/** What the MCP server needs: execute a tool call and receive the result. Tests inject a fake. */
 export interface AgentCaller {
   call(call: AgentSocketCall): Promise<AgentSocketOutcome>;
 }
 
 /**
- * Spricht über den Unix-Socket mit dem Host (eine JSON-Zeile je Nachricht, FR-MCP-01). Jede Anfrage bekommt eine
- * `requestId`; die Antwort wird über diese ID zugeordnet, so dass mehrere Aufrufe gleichzeitig laufen können. Der
- * Socket wird beim ersten Aufruf geöffnet und nach einem Abbruch beim nächsten Aufruf neu geöffnet.
+ * Talks to the host over the Unix socket (one JSON line per message, FR-MCP-01). Every request gets a
+ * `requestId`; the response is matched via this ID so that several calls can run at the same time. The
+ * socket is opened on the first call and reopened on the next call after an abort.
  *
- * Fehler des Transports werden als Ergebnis mit `ok: false` und einer deutschen Meldung zurückgegeben, nie als Ausnahme:
- * Claude soll einen Fehler als Antwort des Werkzeugs sehen.
+ * Transport errors are returned as a result with `ok: false` and an English message, never as an exception:
+ * Claude should see an error as the tool's response.
  */
 export class AgentSocketClient implements AgentCaller {
   private socket: Socket | undefined;
@@ -48,7 +48,7 @@ export class AgentSocketClient implements AgentCaller {
     });
   }
 
-  /** Schliesst die Verbindung; offene Aufrufe bekommen die Meldung über den Abbruch. */
+  /** Closes the connection; open calls get the message about the abort. */
   close(): void {
     this.socket?.destroy();
   }

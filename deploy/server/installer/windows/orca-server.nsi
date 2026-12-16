@@ -1,28 +1,28 @@
-﻿; Orca-Server-Setup: NSIS-Installer für den hello-orca-Server unter Windows (Docker Desktop, Rancher Desktop mit dockerd oder andere Docker-Engine).
+﻿; Orca-Server-Setup: NSIS installer for the hello-orca server on Windows (Docker Desktop, Rancher Desktop with dockerd or another Docker engine).
 ;
-; Bauen (Linux oder Windows, NSIS 3):
-;   makensis -WX -DVERSION=1.2.3 -DBUNDLE_DIR=<bundle-ordner> [-DOUT_FILE=Orca-Server-Setup-1.2.3.exe] orca-server.nsi
-; BUNDLE_DIR ist das zusammengestellte Server-Bundle (docker-compose.yml, Caddyfile, .env.example, orca-server.ps1,
-; orca-host.ps1, VERSION, README.md). Die Datei muss UTF-8 mit BOM sein (Umlaute).
+; Build (Linux or Windows, NSIS 3):
+;   makensis -WX -DVERSION=1.2.3 -DBUNDLE_DIR=<bundle-folder> [-DOUT_FILE=Orca-Server-Setup-1.2.3.exe] orca-server.nsi
+; BUNDLE_DIR is the assembled server bundle (docker-compose.yml, Caddyfile, .env.example, orca-server.ps1,
+; orca-host.ps1, VERSION, README.md). The file must be UTF-8 with BOM (it still contains non-ASCII legacy shortcut names).
 ;
-; Ablauf: Dateien nach %ProgramData%\Orca Server -> Docker prüfen (bei Bedarf mit winget installieren und auf den
-; Daemon warten) -> orca-server.ps1 install -ImageFile <pfad> -Start (lädt das Image mit docker load, richtet ein,
-; startet) -> Startmenü. Die Logik steckt in orca-server.ps1, hier ist nur Oberfläche.
+; Flow: files to %ProgramData%\Orca Server -> check Docker (install it with winget if needed and wait for the
+; daemon) -> orca-server.ps1 install -ImageFile <path> -Start (loads the image with docker load, sets up,
+; starts) -> Start menu. The logic lives in orca-server.ps1, this file is only the UI.
 ;
-; Kein Registry-Login: Die Image-Datei orca-server-image-<version>.tar.gz aus dem Release wird im Setup per
-; Dateiauswahl angegeben (vorbelegt, wenn sie neben Setup.exe liegt; $EXEDIR).
-; Upgrade: neueres Setup ausführen und die neue Image-Datei wählen; .env und Daten bleiben erhalten.
+; No registry login: the image file orca-server-image-<version>.tar.gz from the release is chosen in the setup via
+; a file dialog (prefilled if it lies next to Setup.exe; $EXEDIR).
+; Upgrade: run a newer setup and choose the new image file; .env and data are kept.
 ;
-; Ordner: $PROGRAMFILES64\Orca Server (Uninstaller, Icon) und %ProgramData%\Orca Server (Bundle und .env).
-; Stille Installation (/S): /IMAGE=<pfad> /URL= /TLS=off|internal|auto /HTTPPORT= /HTTPSPORT= /NOSTART
-; (ohne /IMAGE wird orca-server-image-*.tar.gz neben Setup.exe gesucht).
+; Folders: $PROGRAMFILES64\Orca Server (uninstaller, icon) and %ProgramData%\Orca Server (bundle and .env).
+; Silent installation (/S): /IMAGE=<path> /URL= /TLS=off|internal|auto /HTTPPORT= /HTTPSPORT= /NOSTART
+; (without /IMAGE, orca-server-image-*.tar.gz is searched next to Setup.exe).
 
 Unicode true
 !ifndef VERSION
-  !error "VERSION fehlt (makensis -DVERSION=1.2.3)"
+  !error "VERSION is missing (makensis -DVERSION=1.2.3)"
 !endif
 !ifndef BUNDLE_DIR
-  !error "BUNDLE_DIR fehlt (makensis -DBUNDLE_DIR=<bundle-ordner>)"
+  !error "BUNDLE_DIR is missing (makensis -DBUNDLE_DIR=<bundle-folder>)"
 !endif
 !ifndef OUT_FILE
   !define OUT_FILE "Orca-Server-Setup-${VERSION}.exe"
@@ -41,15 +41,15 @@ InstallDir "$PROGRAMFILES64\${APP_NAME}"
 InstallDirRegKey HKLM "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-BrandingText "hello-orca Server ${VERSION}"
+BrandingText "hello-orca server ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey /LANG=1031 "ProductName" "${APP_NAME}"
-VIAddVersionKey /LANG=1031 "CompanyName" "hello-orca"
-VIAddVersionKey /LANG=1031 "FileDescription" "hello-orca-Server Setup"
-VIAddVersionKey /LANG=1031 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1031 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=1031 "LegalCopyright" "hello-orca"
+VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
+VIAddVersionKey /LANG=1033 "CompanyName" "hello-orca"
+VIAddVersionKey /LANG=1033 "FileDescription" "hello-orca server setup"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "hello-orca"
 
 !include MUI2.nsh
 !include nsDialogs.nsh
@@ -65,12 +65,12 @@ Var DockerOut
 !define MUI_ICON "${ICON_FILE}"
 !define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "hello-orca Server ${VERSION} einrichten"
-!define MUI_WELCOMEPAGE_TEXT "Dieser Assistent richtet den hello-orca-Server (Server, PostgreSQL und Caddy) mit einer Docker-Engine ein (Docker Desktop oder Rancher Desktop mit dockerd).$\r$\n$\r$\nEr prüft Docker, fragt Adresse und die Image-Datei des Servers ab (orca-server-image-<version>.tar.gz aus dem Release, kein Registry-Login nötig), legt die Dateien an und startet den Server.$\r$\n$\r$\nBei einer bestehenden Installation bleiben Konfiguration (.env) und Daten erhalten; für ein Upgrade die neue Image-Datei wählen.$\r$\n$\r$\nWindows SmartScreen kann vor dem unsignierten Setup warnen: Weitere Informationen, dann Trotzdem ausführen."
+!define MUI_WELCOMEPAGE_TITLE "Set up hello-orca server ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "This wizard sets up the hello-orca server (server, PostgreSQL and Caddy) with a Docker engine (Docker Desktop or Rancher Desktop with dockerd).$\r$\n$\r$\nIt checks Docker, asks for the address and the server's image file (orca-server-image-<version>.tar.gz from the release, no registry login needed), creates the files and starts the server.$\r$\n$\r$\nAn existing installation keeps its configuration (.env) and data; for an upgrade choose the new image file.$\r$\n$\r$\nWindows SmartScreen may warn about the unsigned setup: More info, then Run anyway."
 !define MUI_FINISHPAGE_RUN
-!define MUI_FINISHPAGE_RUN_TEXT "hello-orca im Browser öffnen"
+!define MUI_FINISHPAGE_RUN_TEXT "Open hello-orca in the browser"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenOrca
-!define MUI_FINISHPAGE_TEXT "Die Dateien liegen in %ProgramData%\Orca Server. Die Container starten mit der Docker-Engine neu (restart: unless-stopped); die Engine (Docker Desktop bzw. Rancher Desktop) sollte dazu bei der Anmeldung automatisch starten.$\r$\n$\r$\nStartmenü: Orca Server."
+!define MUI_FINISHPAGE_TEXT "The files are in %ProgramData%\Orca Server. The containers restart with the Docker engine (restart: unless-stopped); the engine (Docker Desktop or Rancher Desktop) should start automatically at sign-in for that.$\r$\n$\r$\nStart menu: Orca Server."
 
 Var Url
 Var Tls
@@ -99,16 +99,16 @@ Page custom ImagePageCreate ImagePageLeave
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
-!insertmacro MUI_LANGUAGE "German"
+!insertmacro MUI_LANGUAGE "English"
 
-; ------------------------------------------------------------------ Hilfsfunktionen
+; ------------------------------------------------------------------ Helper functions
 
-; Prüft, ob der Text nur Zeichen der Erlaubt-Liste enthält (und nicht leer ist). Ergebnis auf dem Stack: 1 oder 0.
-; Aufruf: Push <erlaubt> / Push <text> / Call IsSafe / Pop $0
+; Checks whether the text contains only characters from the allowed list (and is not empty). Result on the stack: 1 or 0.
+; Call: Push <allowed> / Push <text> / Call IsSafe / Pop $0
 Function IsSafe
-  Exch $R0 ; Text
+  Exch $R0 ; text
   Exch
-  Exch $R1 ; erlaubte Zeichen
+  Exch $R1 ; allowed characters
   Push $R2
   Push $R3
   Push $R4
@@ -148,7 +148,7 @@ Function IsSafe
   Exch $R0
 FunctionEnd
 
-; Führt orca-server.ps1 mit den Argumenten vom Stack aus, Ausgabe im Protokoll. Exit-Code auf dem Stack.
+; Runs orca-server.ps1 with the arguments from the stack, output in the log. Exit code on the stack.
 Function RunScriptLog
   Exch $R0
   nsExec::ExecToLog '"$PsExe" -NoProfile -ExecutionPolicy Bypass -File "$Script" $R0'
@@ -156,12 +156,12 @@ Function RunScriptLog
   Exch $R0
 FunctionEnd
 
-; Wie RunScriptLog, aber die Ausgabe landet auf dem Stack (Exit-Code oben, darunter die Ausgabe).
+; Like RunScriptLog, but the output ends up on the stack (exit code on top, the output below).
 Function RunScriptCapture
   Exch $R0
   nsExec::ExecToStack '"$PsExe" -NoProfile -ExecutionPolicy Bypass -File "$Script" $R0'
-  Pop $R0 ; Exit-Code
-  Exch    ; Stack: gesicherter $R0, Ausgabe
+  Pop $R0 ; exit code
+  Exch    ; stack: saved $R0, output
   Exch $R0
 FunctionEnd
 
@@ -171,19 +171,19 @@ FunctionEnd
 
 Function ShowError
   Exch $R0
-  DetailPrint "FEHLER: $R0"
+  DetailPrint "ERROR: $R0"
   MessageBox MB_OK|MB_ICONSTOP "$R0" /SD IDOK
   Pop $R0
 FunctionEnd
 
-; ------------------------------------------------------------------ Initialisierung
+; ------------------------------------------------------------------ Initialization
 
 Function .onInit
   SetShellVarContext all
   ${If} ${RunningX64}
     SetRegView 64
   ${Else}
-    MessageBox MB_OK|MB_ICONSTOP "hello-orca Server braucht ein 64-Bit-Windows (Docker-Engines laufen nur dort)." /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "hello-orca server needs 64-bit Windows (Docker engines run only there)." /SD IDOK
     Abort
   ${EndIf}
   StrCpy $DataDir "$APPDATA\${APP_NAME}"
@@ -196,7 +196,7 @@ Function .onInit
   ${If} ${FileExists} "$DataDir\.env"
     StrCpy $Existing 1
   ${EndIf}
-  ; Kommandozeile (vor allem für /S)
+  ; Command line (mainly for /S)
   ${GetParameters} $R0
   ${GetOptions} $R0 "/URL=" $Url
   ${GetOptions} $R0 "/TLS=" $Tls
@@ -209,40 +209,40 @@ Function .onInit
     StrCpy $StartAfter 0
   ${EndIf}
   ClearErrors
-  ; Ohne /IMAGE: Image-Datei neben Setup.exe suchen (die höchste Version, falls mehrere).
+  ; Without /IMAGE: look for the image file next to Setup.exe (the highest version if there are several).
   ${If} $ImageFile == ""
     Call FindImageNextToSetup
   ${EndIf}
-  ; Stille Installation: dieselben Prüfungen wie die Seiten.
+  ; Silent installation: the same checks as the pages.
   ${If} ${Silent}
     Call ValidateConfig
     Call ValidateImage
   ${EndIf}
 FunctionEnd
 
-; ------------------------------------------------------------------ Seite: Konfiguration
+; ------------------------------------------------------------------ Page: configuration
 
 Function ConfigPageCreate
   ${If} $Existing == 1
-    Abort ; Upgrade: bestehende .env bleibt, keine Fragen
+    Abort ; upgrade: the existing .env stays, no questions
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Konfiguration" "Adresse, TLS und Ports des Servers."
+  !insertmacro MUI_HEADER_TEXT "Configuration" "Address, TLS and ports of the server."
   nsDialogs::Create 1018
   Pop $R0
   ${If} $R0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 10u "Öffentliche Adresse (nur Hostname, ohne https://; lokal: localhost):"
+  ${NSD_CreateLabel} 0 0 100% 10u "Public address (hostname only, without https://; local: localhost):"
   Pop $R0
   ${NSD_CreateText} 0 11u 100% 12u "$Url"
   Pop $UrlCtl
-  ${NSD_CreateLabel} 0 29u 100% 10u "TLS-Modus:"
+  ${NSD_CreateLabel} 0 29u 100% 10u "TLS mode:"
   Pop $R0
   ${NSD_CreateDropList} 0 40u 100% 60u ""
   Pop $TlsCtl
-  ${NSD_CB_AddString} $TlsCtl "off: nur HTTP (lokal oder hinter einem Reverse-Proxy)"
-  ${NSD_CB_AddString} $TlsCtl "internal: selbstsigniertes Zertifikat (Caddy-eigene CA)"
-  ${NSD_CB_AddString} $TlsCtl "auto: Let's Encrypt (öffentlicher Hostname, Port 80 und 443 nötig)"
+  ${NSD_CB_AddString} $TlsCtl "off: HTTP only (local or behind a reverse proxy)"
+  ${NSD_CB_AddString} $TlsCtl "internal: self-signed certificate (Caddy's own CA)"
+  ${NSD_CB_AddString} $TlsCtl "auto: Let's Encrypt (public hostname, ports 80 and 443 required)"
   ${If} $Tls == "internal"
     SendMessage $TlsCtl ${CB_SETCURSEL} 1 0
   ${ElseIf} $Tls == "auto"
@@ -250,15 +250,15 @@ Function ConfigPageCreate
   ${Else}
     SendMessage $TlsCtl ${CB_SETCURSEL} 0 0
   ${EndIf}
-  ${NSD_CreateLabel} 0 62u 48% 10u "HTTP-Port:"
+  ${NSD_CreateLabel} 0 62u 48% 10u "HTTP port:"
   Pop $R0
   ${NSD_CreateNumber} 0 73u 48% 12u "$HttpPort"
   Pop $HttpCtl
-  ${NSD_CreateLabel} 52% 62u 48% 10u "HTTPS-Port:"
+  ${NSD_CreateLabel} 52% 62u 48% 10u "HTTPS port:"
   Pop $R0
   ${NSD_CreateNumber} 52% 73u 48% 12u "$HttpsPort"
   Pop $HttpsCtl
-  ${NSD_CreateLabel} 0 92u 100% 30u "Bei einem anderen HTTP-Port lautet die Adresse http://<hostname>:<port>. Let's Encrypt (auto) braucht die Ports 80 und 443. Die Einstellungen stehen später in .env und lassen sich dort ändern."
+  ${NSD_CreateLabel} 0 92u 100% 30u "With a different HTTP port the address is http://<hostname>:<port>. Let's Encrypt (auto) needs ports 80 and 443. The settings are later stored in .env and can be changed there."
   Pop $R0
   nsDialogs::Show
 FunctionEnd
@@ -278,7 +278,7 @@ Function ConfigPageLeave
   Call ValidateConfig
 FunctionEnd
 
-; Prüft $Url, $HttpPort, $HttpsPort und $Tls. Bei einem Fehler Meldung und Abort (die Seite bleibt, bzw. das stille Setup endet).
+; Checks $Url, $HttpPort, $HttpsPort and $Tls. On an error: message and Abort (the page stays, or the silent setup ends).
 Function ValidateConfig
   ${If} $Existing == 1
     Return
@@ -288,32 +288,32 @@ Function ValidateConfig
   Call IsSafe
   Pop $R0
   ${If} $R0 != 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Die Adresse darf nur Buchstaben, Ziffern, Punkt und Bindestrich enthalten (kein https://, kein Pfad) und nicht leer sein." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The address may contain only letters, digits, dots and hyphens (no https://, no path) and must not be empty." /SD IDOK
     Abort
   ${EndIf}
   ${If} $HttpPort == ""
   ${OrIf} $HttpPort < 1
   ${OrIf} $HttpPort > 65535
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Der HTTP-Port muss zwischen 1 und 65535 liegen." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The HTTP port must be between 1 and 65535." /SD IDOK
     Abort
   ${EndIf}
   ${If} $HttpsPort == ""
   ${OrIf} $HttpsPort < 1
   ${OrIf} $HttpsPort > 65535
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Der HTTPS-Port muss zwischen 1 und 65535 liegen." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The HTTPS port must be between 1 and 65535." /SD IDOK
     Abort
   ${EndIf}
   ${If} $Tls != "off"
   ${AndIf} $Tls != "internal"
   ${AndIf} $Tls != "auto"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Ungültiger TLS-Modus «$Tls» (off, internal oder auto)." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Invalid TLS mode $\"$Tls$\" (off, internal or auto)." /SD IDOK
     Abort
   ${EndIf}
 FunctionEnd
 
-; ------------------------------------------------------------------ Seite: Image-Datei und Start
+; ------------------------------------------------------------------ Page: image file and start
 
-; Sucht $EXEDIR\orca-server-image-*.tar.gz und setzt $ImageFile auf den letzten Treffer (leer, wenn keiner).
+; Looks for $EXEDIR\orca-server-image-*.tar.gz and sets $ImageFile to the last match (empty if none).
 Function FindImageNextToSetup
   FindFirst $R1 $R2 "$EXEDIR\orca-server-image-*.tar.gz"
   ${DoWhile} $R2 != ""
@@ -324,22 +324,22 @@ Function FindImageNextToSetup
 FunctionEnd
 
 Function ImagePageCreate
-  !insertmacro MUI_HEADER_TEXT "Image-Datei und Start" "Das Server-Image kommt als Datei aus dem Release."
+  !insertmacro MUI_HEADER_TEXT "Image file and start" "The server image comes as a file from the release."
   nsDialogs::Create 1018
   Pop $R0
   ${If} $R0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 36u "Das Docker-Image des Servers liegt als Datei am Release (orca-server-image-<version>.tar.gz). Eine Anmeldung bei einer Registry ist nicht nötig: Datei von Hand herunterladen und hier auswählen. Das Setup lädt sie mit «docker load». Bei einem Upgrade die Datei der neuen Version wählen."
+  ${NSD_CreateLabel} 0 0 100% 36u "The server's Docker image is a file on the release (orca-server-image-<version>.tar.gz). No registry sign-in is needed: download the file by hand and choose it here. The setup loads it with $\"docker load$\". For an upgrade choose the file of the new version."
   Pop $R0
-  ${NSD_CreateLabel} 0 40u 100% 10u "Image-Datei (.tar.gz oder .tar):"
+  ${NSD_CreateLabel} 0 40u 100% 10u "Image file (.tar.gz or .tar):"
   Pop $R0
   ${NSD_CreateFileRequest} 0 51u 75% 12u "$ImageFile"
   Pop $ImageCtl
-  ${NSD_CreateBrowseButton} 77% 50u 23% 14u "Durchsuchen ..."
+  ${NSD_CreateBrowseButton} 77% 50u 23% 14u "Browse ..."
   Pop $R0
   ${NSD_OnClick} $R0 ImageBrowse
-  ${NSD_CreateCheckbox} 0 76u 100% 12u "Server nach der Installation starten"
+  ${NSD_CreateCheckbox} 0 76u 100% 12u "Start the server after the installation"
   Pop $StartCtl
   ${If} $StartAfter == 1
     ${NSD_Check} $StartCtl
@@ -349,7 +349,7 @@ FunctionEnd
 
 Function ImageBrowse
   ${NSD_GetText} $ImageCtl $R1
-  nsDialogs::SelectFileDialog open "$R1" "Docker-Image (*.tar.gz;*.tar)|*.tar.gz;*.tar|Alle Dateien (*.*)|*.*"
+  nsDialogs::SelectFileDialog open "$R1" "Docker image (*.tar.gz;*.tar)|*.tar.gz;*.tar|All files (*.*)|*.*"
   Pop $R0
   ${If} $R0 != ""
     ${NSD_SetText} $ImageCtl $R0
@@ -362,40 +362,40 @@ Function ImagePageLeave
   Call ValidateImage
 FunctionEnd
 
-; Prüft $ImageFile: leer ist nur erlaubt, wenn der Server nicht gestartet wird (dann bleibt ein schon geladenes Image
-; nutzbar); sonst muss die Datei existieren und auf .tar oder .tar.gz enden, ohne Anführungszeichen im Pfad.
+; Checks $ImageFile: empty is allowed only if the server is not started (then an already loaded image
+; stays usable); otherwise the file must exist and end in .tar or .tar.gz, without quotation marks in the path.
 Function ValidateImage
   ${If} $ImageFile == ""
     ${If} $StartAfter == 1
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Bitte die Image-Datei des Servers wählen (orca-server-image-<version>.tar.gz aus dem Release). Ohne Image lässt sich der Server nicht starten; alternativ «Server nach der Installation starten» abwählen und das Image später mit orca-server.ps1 load <pfad> laden." /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Please choose the server's image file (orca-server-image-<version>.tar.gz from the release). Without an image the server cannot be started; alternatively clear $\"Start the server after the installation$\" and load the image later with orca-server.ps1 load <path>." /SD IDOK
       Abort
     ${EndIf}
     Return
   ${EndIf}
   ${IfNot} ${FileExists} "$ImageFile"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Die Image-Datei wurde nicht gefunden:$\r$\n$ImageFile" /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The image file was not found:$\r$\n$ImageFile" /SD IDOK
     Abort
   ${EndIf}
   StrCpy $R2 $ImageFile "" -7
   StrCpy $R3 $ImageFile "" -4
   ${If} $R2 != ".tar.gz"
   ${AndIf} $R3 != ".tar"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Die Datei muss auf .tar.gz oder .tar enden (Docker-Image aus dem Release)." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The file must end in .tar.gz or .tar (Docker image from the release)." /SD IDOK
     Abort
   ${EndIf}
-  ; Anführungszeichen im Pfad würden die Kommandozeile für PowerShell aufbrechen (Windows-Pfade enthalten sie nie).
+  ; Quotation marks in the path would break the command line for PowerShell (Windows paths never contain them).
   Push $ImageFile
   Call ContainsQuote
   Pop $R0
   ${If} $R0 == 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Der Pfad enthält ein Anführungszeichen." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The path contains a quotation mark." /SD IDOK
     Abort
   ${EndIf}
 FunctionEnd
 
-; Enthält der Text ein Anführungszeichen? Aufruf: Push <text> / Call ContainsQuote / Pop $0 (1 oder 0)
+; Does the text contain a quotation mark? Call: Push <text> / Call ContainsQuote / Pop $0 (1 or 0)
 Function ContainsQuote
-  Exch $R0 ; Text
+  Exch $R0 ; text
   Push $R1
   Push $R2
   Push $R3
@@ -422,9 +422,9 @@ FunctionEnd
 
 ; ------------------------------------------------------------------ Docker
 
-; Exit-Code von «orca-server.ps1 check» (0 bereit, 10 keine Engine, 11 Compose fehlt, 12 Daemon antwortet nicht,
-; 13 Rancher Desktop im containerd-Modus bzw. Engine ohne Docker-CLI) in $R0, die Ausgabe (Engine, Kontext, Fehler
-; von «docker info») in $DockerOut.
+; Exit code of "orca-server.ps1 check" (0 ready, 10 no engine, 11 Compose missing, 12 daemon does not answer,
+; 13 Rancher Desktop in containerd mode or engine without a Docker CLI) in $R0, the output (engine, context, error
+; from "docker info") in $DockerOut.
 Function DockerState
   Push "check"
   Call RunScriptCapture
@@ -434,23 +434,23 @@ Function DockerState
   StrCpy $DockerOut "$R1" 450
 FunctionEnd
 
-; Hinweise zum Beheben, passend zur Engine ($EngineName), in $R2. Jeder Text bleibt kurz (NSIS-Strings: 1024 Zeichen).
+; Hints for fixing it, matching the engine ($EngineName), in $R2. Each text stays short (NSIS strings: 1024 characters).
 Function DockerHints
   ${If} $EngineName == "Rancher Desktop"
-    StrCpy $R2 "Rancher Desktop: Preferences > Container Engine > dockerd (moby) wählen und warten, bis Rancher Desktop bereit ist. Benutzer ohne Rechte auf die Pipe: Rancher Desktop nicht als Administrator starten."
+    StrCpy $R2 "Rancher Desktop: choose Preferences > Container Engine > dockerd (moby) and wait until Rancher Desktop is ready. User without rights on the pipe: do not start Rancher Desktop as administrator."
   ${ElseIf} $EngineName == "Docker Desktop"
-    StrCpy $R2 "Docker Desktop: Lizenz akzeptieren, warten bis «Engine running» erscheint; sonst «wsl --update» ausführen oder neu starten. Keine Rechte: Benutzer in die Gruppe docker-users aufnehmen und neu anmelden."
+    StrCpy $R2 "Docker Desktop: accept the license, wait until $\"Engine running$\" appears; otherwise run $\"wsl --update$\" or restart. No rights: add the user to the docker-users group and sign in again."
   ${Else}
-    StrCpy $R2 "Rancher Desktop: Container Engine dockerd (moby) wählen und bis zur Bereitschaft warten. Docker Desktop: Lizenz akzeptieren, «Engine running» abwarten, «wsl --update» oder Neustart. Keine Rechte: Gruppe docker-users."
+    StrCpy $R2 "Rancher Desktop: choose the container engine dockerd (moby) and wait until it is ready. Docker Desktop: accept the license, wait for $\"Engine running$\", $\"wsl --update$\" or restart. No rights: docker-users group."
   ${EndIf}
 FunctionEnd
 
-; Wartet bis zu 5 Minuten, bis «check» 0 liefert. Ergebnis in $R0 (0 bereit, sonst Exit-Code des letzten «check»).
+; Waits up to 5 minutes until "check" returns 0. Result in $R0 (0 ready, otherwise the exit code of the last "check").
 Function WaitForDocker
   StrCpy $R9 0
   waitLoop:
     IntOp $R9 $R9 + 1
-    DetailPrint "Warte auf $EngineName ($R9/60) ..."
+    DetailPrint "Waiting for $EngineName ($R9/60) ..."
     Sleep 5000
     Call DockerState
     ${If} $R0 == 0
@@ -465,34 +465,34 @@ Function WaitForDocker
 FunctionEnd
 
 Function EnsureDocker
-  StrCpy $EngineName "Docker-Engine"
+  StrCpy $EngineName "Docker engine"
   checkAgain:
-  DetailPrint "Docker-Engine prüfen ..."
+  DetailPrint "Checking the Docker engine ..."
   Call DockerState
   ${If} $R0 == 0
-    DetailPrint "Docker ist bereit."
+    DetailPrint "Docker is ready."
     DetailPrint "$DockerOut"
     Return
   ${EndIf}
   DetailPrint "$DockerOut"
   ${If} $R0 == 11
-    StrCpy $R3 "Compose v2 («docker compose») fehlt.$\r$\n$\r$\n$DockerOut$\r$\n$\r$\nBitte die Engine (Docker Desktop bzw. Rancher Desktop) aktualisieren und das Setup erneut ausführen."
+    StrCpy $R3 "Compose v2 ($\"docker compose$\") is missing.$\r$\n$\r$\n$DockerOut$\r$\n$\r$\nPlease update the engine (Docker Desktop or Rancher Desktop) and run the setup again."
     Push $R3
     Call ShowError
     Abort
   ${EndIf}
   ${If} $R0 == 13
-    StrCpy $R3 "Die Engine ist nicht als Docker nutzbar."
+    StrCpy $R3 "The engine cannot be used as Docker."
     Goto failDialog
   ${EndIf}
   ${If} $R0 == 10
-    ; Docker Desktop nur anbieten, wenn weder Rancher Desktop noch Podman gefunden wurden (sonst wäre es 13).
-    DetailPrint "Keine Docker-kompatible Engine gefunden."
-    MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "Es wurde keine Docker-kompatible Engine gefunden (Docker Desktop, Rancher Desktop mit dockerd).$\r$\n$\r$\nJa: Docker Desktop jetzt mit winget installieren$\r$\nNein: Download-Seite öffnen (alternativ Rancher Desktop mit Container Engine dockerd)$\r$\nAbbrechen: Setup beenden" /SD IDYES IDYES installDocker IDNO openPage
+    ; Offer Docker Desktop only if neither Rancher Desktop nor Podman was found (otherwise it would be 13).
+    DetailPrint "No Docker-compatible engine found."
+    MessageBox MB_YESNOCANCEL|MB_ICONQUESTION "No Docker-compatible engine was found (Docker Desktop, Rancher Desktop with dockerd).$\r$\n$\r$\nYes: install Docker Desktop now with winget$\r$\nNo: open the download page (alternatively Rancher Desktop with container engine dockerd)$\r$\nCancel: exit the setup" /SD IDYES IDYES installDocker IDNO openPage
     Abort
     openPage:
       ExecShell "open" "${DOCKER_URL}"
-      Push "Docker Desktop oder Rancher Desktop (Container Engine: dockerd) installieren und starten, danach dieses Setup erneut ausführen."
+      Push "Install and start Docker Desktop or Rancher Desktop (container engine: dockerd), then run this setup again."
       Call ShowError
       Abort
     installDocker:
@@ -502,13 +502,13 @@ Function EnsureDocker
       Pop $R0
       ${If} $R0 != 0
         ExecShell "open" "${DOCKER_URL}"
-        Push "Die Installation mit winget ist fehlgeschlagen (Exit-Code $R0; winget vorhanden?). Docker Desktop von Hand installieren (Download-Seite geöffnet), starten und das Setup erneut ausführen."
+        Push "The installation with winget failed (exit code $R0; is winget available?). Install Docker Desktop by hand (download page opened), start it and run the setup again."
         Call ShowError
         Abort
       ${EndIf}
   ${EndIf}
-  ; Engine installiert, Daemon antwortet nicht: Engine starten (Rancher Desktop bevorzugt, Docker Desktop nur wenn
-  ; Rancher fehlt) und warten.
+  ; Engine installed, daemon does not answer: start the engine (Rancher Desktop preferred, Docker Desktop only if
+  ; Rancher is missing) and wait.
   Push "engine-start"
   Call RunScriptCapture
   Pop $R0
@@ -517,23 +517,23 @@ Function EnsureDocker
   ${If} $R1 != ""
     StrCpy $EngineName "$R1"
   ${EndIf}
-  DetailPrint "$EngineName wird gestartet ..."
+  DetailPrint "Starting $EngineName ..."
   Call WaitForDocker
   ${If} $R0 == 0
-    DetailPrint "Docker ist bereit ($EngineName)."
+    DetailPrint "Docker is ready ($EngineName)."
     Return
   ${EndIf}
   ${If} $R0 == 13
-    StrCpy $R3 "Die Engine ist nicht als Docker nutzbar."
+    StrCpy $R3 "The engine cannot be used as Docker."
   ${Else}
-    StrCpy $R3 "$EngineName antwortet nach 5 Minuten noch nicht."
+    StrCpy $R3 "$EngineName still does not answer after 5 minutes."
   ${EndIf}
   failDialog:
   Call DockerHints
-  DetailPrint "FEHLER: $R3 $DockerOut"
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R3$\r$\n$\r$\n$DockerOut$\r$\n$\r$\n$R2$\r$\n$\r$\nWiederholen: erneut prüfen. Abbrechen: Setup beenden." /SD IDCANCEL IDRETRY checkAgain
-  DetailPrint "Abgebrochen: keine nutzbare Docker-Engine."
-  Abort "Keine nutzbare Docker-Engine."
+  DetailPrint "ERROR: $R3 $DockerOut"
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R3$\r$\n$\r$\n$DockerOut$\r$\n$\r$\n$R2$\r$\n$\r$\nRetry: check again. Cancel: exit the setup." /SD IDCANCEL IDRETRY checkAgain
+  DetailPrint "Aborted: no usable Docker engine."
+  Abort "No usable Docker engine."
 FunctionEnd
 
 ; ------------------------------------------------------------------ Installation
@@ -547,13 +547,13 @@ Section "Orca Server" SecMain
   StrCpy $Script "$DataDir\orca-server.ps1"
 
   ${IfNot} ${FileExists} "$PsExe"
-    Push "Windows PowerShell wurde nicht gefunden."
+    Push "Windows PowerShell was not found."
     Call ShowError
     Abort
   ${EndIf}
 
-  ; 1. Dateien. Zuerst, weil «orca-server.ps1 check» schon das Skript braucht. Eine bestehende .env gehört nicht dazu.
-  DetailPrint "Dateien nach $DataDir kopieren ..."
+  ; 1. Files. First, because "orca-server.ps1 check" already needs the script. An existing .env is not part of it.
+  DetailPrint "Copying files to $DataDir ..."
   CreateDirectory "$DataDir"
   SetOutPath "$DataDir"
   File "${BUNDLE_DIR}\docker-compose.yml"
@@ -579,9 +579,9 @@ Section "Orca Server" SecMain
   ; 2. Docker
   Call EnsureDocker
 
-  ; 3. Einrichten (und starten). «install -ImageFile» lädt zuerst die Image-Datei (docker load) und setzt ORCA_VERSION
-  ; auf die Version des Images; bei einer bestehenden .env bleiben Konfiguration und Daten erhalten (Upgrade).
-  DetailPrint "hello-orca-Server einrichten ..."
+  ; 3. Set up (and start). "install -ImageFile" first loads the image file (docker load) and sets ORCA_VERSION
+  ; to the version of the image; with an existing .env, configuration and data are kept (upgrade).
+  DetailPrint "Setting up the hello-orca server ..."
   StrCpy $R5 "install -Url $Url -Tls $Tls -HttpPort $HttpPort -HttpsPort $HttpsPort"
   ${If} $ImageFile != ""
     StrCpy $R5 '$R5 -ImageFile "$ImageFile"'
@@ -594,16 +594,16 @@ Section "Orca Server" SecMain
   Pop $R0
   ${If} $R0 != 0
     ${IfNot} ${FileExists} "$DataDir\.env"
-      Push "Die Einrichtung ist fehlgeschlagen (Exit-Code $R0), die Konfiguration konnte nicht angelegt werden. Ist die Image-Datei vollständig heruntergeladen? Details im Protokoll."
+      Push "The setup failed (exit code $R0), the configuration could not be created. Is the image file completely downloaded? See the log for details."
       Call ShowError
       Abort
     ${EndIf}
-    ; .env besteht, aber Laden oder Starten ist gescheitert (z. B. fehlerhafte Image-Datei, Port belegt).
-    Push "Das Image konnte nicht geladen oder der Server nicht gestartet werden (Exit-Code $R0). Mögliche Ursachen: unvollständige oder falsche Image-Datei (benötigt: orca-server-image-<version>.tar.gz), Port belegt oder Docker nicht bereit. Details im Protokoll. Die Installation bleibt bestehen; nach der Korrektur das Image mit «orca-server.ps1 load <pfad>» laden und «Server starten» im Startmenü ausführen."
+    ; .env exists, but loading or starting failed (e.g. faulty image file, port in use).
+    Push "The image could not be loaded or the server could not be started (exit code $R0). Possible causes: incomplete or wrong image file (needed: orca-server-image-<version>.tar.gz), port in use or Docker not ready. See the log for details. The installation stays in place; after fixing it, load the image with $\"orca-server.ps1 load <path>$\" and run $\"Start server$\" from the Start menu."
     Call ShowError
   ${EndIf}
 
-  ; 4. Adresse für die Verknüpfungen aus .env lesen.
+  ; 4. Read the address for the shortcuts from .env.
   StrCpy $OrcaUrl "http://localhost"
   Push "url"
   Call RunScriptCapture
@@ -615,9 +615,9 @@ Section "Orca Server" SecMain
       StrCpy $OrcaUrl "$R1"
     ${EndIf}
   ${EndIf}
-  DetailPrint "Adresse: $OrcaUrl"
+  DetailPrint "Address: $OrcaUrl"
 
-  ; 4b. Setup-Code der Ersteinrichtung anzeigen (Protokoll und Meldung); leer bei einer älteren .env ohne Code.
+  ; 4b. Show the setup code of the initial setup (log and message); empty with an older .env without a code.
   Push "setup-code"
   Call RunScriptCapture
   Pop $R0
@@ -625,27 +625,33 @@ Section "Orca Server" SecMain
   ${If} $R0 == 0
     ${TrimNewLines} "$R1" $R1
     ${If} $R1 != ""
-      DetailPrint "Setup-Code für die Ersteinrichtung im Browser: $R1"
-      MessageBox MB_OK|MB_ICONINFORMATION "Setup-Code für die Ersteinrichtung im Browser:$\r$\n$\r$\n$R1$\r$\n$\r$\nDer Code wird im Setup-Formular verlangt. Er steht auch in %ProgramData%\Orca Server\.env (ORCA_SETUP_TOKEN); im Startmenü zeigt «orca-server.ps1 setup-code» ihn erneut an." /SD IDOK
+      DetailPrint "Setup code for the initial setup in the browser: $R1"
+      MessageBox MB_OK|MB_ICONINFORMATION "Setup code for the initial setup in the browser:$\r$\n$\r$\n$R1$\r$\n$\r$\nThe code is required in the setup form. It is also stored in %ProgramData%\Orca Server\.env (ORCA_SETUP_TOKEN); $\"orca-server.ps1 setup-code$\" shows it again." /SD IDOK
     ${EndIf}
   ${EndIf}
 
-  ; 5. Startmenü
+  ; 5. Start menu
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url" ; Verknüpfung älterer Versionen (vor der Umbenennung in hello-orca)
-  WriteINIStr "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url" "InternetShortcut" "URL" "$OrcaUrl"
-  WriteINIStr "$SMPROGRAMS\${APP_NAME}\Server-Status.url" "InternetShortcut" "URL" "$OrcaUrl/admin"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Server starten.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" start' "$INSTDIR\icon.ico"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Server stoppen.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" stop' "$INSTDIR\icon.ico"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Logs anzeigen.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" logs' "$INSTDIR\icon.ico"
-  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Deinstallieren.lnk" "$INSTDIR\Uninstall.exe"
+  ; Shortcuts of older (German) versions are removed so that an upgrade leaves no duplicates.
+  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url"
+  Delete "$SMPROGRAMS\${APP_NAME}\Server-Status.url"
+  Delete "$SMPROGRAMS\${APP_NAME}\Server starten.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Server stoppen.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Logs anzeigen.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Deinstallieren.lnk"
+  WriteINIStr "$SMPROGRAMS\${APP_NAME}\Open hello-orca.url" "InternetShortcut" "URL" "$OrcaUrl"
+  WriteINIStr "$SMPROGRAMS\${APP_NAME}\Server status.url" "InternetShortcut" "URL" "$OrcaUrl/admin"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Start server.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" start' "$INSTDIR\icon.ico"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Stop server.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" stop' "$INSTDIR\icon.ico"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Show logs.lnk" "$PsExe" '-NoProfile -ExecutionPolicy Bypass -NoExit -File "$Script" logs' "$INSTDIR\icon.ico"
+  CreateShortcut "$SMPROGRAMS\${APP_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
 
   SectionGetSize ${SecMain} $R0
   WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $R0
   ${EnableX64FSRedirection}
 SectionEnd
 
-; ------------------------------------------------------------------ Deinstallation
+; ------------------------------------------------------------------ Uninstallation
 
 Function un.onInit
   SetShellVarContext all
@@ -659,13 +665,13 @@ Section "Uninstall"
   StrCpy $PsExe "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
   StrCpy $DataDir "$APPDATA\${APP_NAME}"
   StrCpy $Script "$DataDir\orca-server.ps1"
-  StrCpy $R8 0 ; 1 = Daten löschen
+  StrCpy $R8 0 ; 1 = delete the data
 
   ${If} ${FileExists} "$DataDir\.env"
-    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Sollen auch die Daten gelöscht werden (Datenbank, Dateien, Zertifikate)?$\r$\n$\r$\nDas lässt sich nicht rückgängig machen. Bei «Nein» bleiben die Daten und die Konfiguration (.env) erhalten; eine neue Installation übernimmt sie." /SD IDNO IDNO keepData
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Should the data be deleted as well (database, files, certificates)?$\r$\n$\r$\nThis cannot be undone. With $\"No$\" the data and the configuration (.env) are kept; a new installation takes them over." /SD IDNO IDNO keepData
     StrCpy $R8 1
     keepData:
-    DetailPrint "Container entfernen ..."
+    DetailPrint "Removing containers ..."
     ${If} ${FileExists} "$Script"
       ${If} $R8 == 1
         nsExec::ExecToLog '"$PsExe" -NoProfile -ExecutionPolicy Bypass -File "$Script" uninstall -Purge -Yes'
@@ -674,16 +680,22 @@ Section "Uninstall"
       ${EndIf}
       Pop $R0
       ${If} $R0 != 0
-        MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Die Container konnten nicht entfernt werden (läuft die Docker-Engine?).$\r$\n$\r$\nDateien trotzdem entfernen? Container und Daten bleiben dann in Docker bestehen." /SD IDNO IDYES forceRemove
-        DetailPrint "FEHLER: Container nicht entfernt. Docker-Engine starten und die Deinstallation wiederholen."
-        Abort "Die Container konnten nicht entfernt werden. Docker-Engine starten und erneut versuchen."
+        MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "The containers could not be removed (is the Docker engine running?).$\r$\n$\r$\nRemove the files anyway? The containers and data then remain in Docker." /SD IDNO IDYES forceRemove
+        DetailPrint "ERROR: containers not removed. Start the Docker engine and repeat the uninstallation."
+        Abort "The containers could not be removed. Start the Docker engine and try again."
         forceRemove:
       ${EndIf}
     ${EndIf}
   ${EndIf}
 
-  DetailPrint "Dateien und Verknüpfungen entfernen ..."
-  Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url"
+  DetailPrint "Removing files and shortcuts ..."
+  Delete "$SMPROGRAMS\${APP_NAME}\Open hello-orca.url"
+  Delete "$SMPROGRAMS\${APP_NAME}\Server status.url"
+  Delete "$SMPROGRAMS\${APP_NAME}\Start server.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Stop server.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Show logs.lnk"
+  Delete "$SMPROGRAMS\${APP_NAME}\Uninstall.lnk"
+  ; Shortcuts of older (German) versions
   Delete "$SMPROGRAMS\${APP_NAME}\hello-orca öffnen.url"
   Delete "$SMPROGRAMS\${APP_NAME}\Server-Status.url"
   Delete "$SMPROGRAMS\${APP_NAME}\Server starten.lnk"
@@ -702,7 +714,7 @@ Section "Uninstall"
     Delete "$DataDir\orca-host.ps1"
     Delete "$DataDir\VERSION"
     Delete "$DataDir\README.md"
-    RMDir "$DataDir" ; nur wenn leer: .env bleibt
+    RMDir "$DataDir" ; only if empty: .env stays
   ${EndIf}
 
   Delete "$INSTDIR\icon.ico"

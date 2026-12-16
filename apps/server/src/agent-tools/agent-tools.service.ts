@@ -21,10 +21,10 @@ import { DATABASE, type Database, type Transaction } from "../db/database.module
 import { type AgentQuestionRow, type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, type JobRow, jobs, messageAttachments, projects, runners } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
-/** Status, in denen der Agent Werkzeuge aufrufen darf (FR-MCP-02/03/05). */
+/** Statuses in which the agent may call tools (FR-MCP-02/03/05). */
 const LIVE_STATUSES: readonly JobStatus[] = ["running", "waiting_for_input"];
 
-/** Ein Job, dessen Runner auf dem anfragenden Host liegt. */
+/** A job whose runner is on the requesting host. */
 interface OwnedJob {
   readonly id: string;
   readonly number: number;
@@ -33,38 +33,38 @@ interface OwnedJob {
   readonly workspaceId: string;
   readonly agentId: string | null;
   readonly threadRootMessageId: string;
-  /** Chat des Jobs (`null` = Hauptchat); `read_messages` mit `scope: "main"` liest dessen Verlauf. */
+  /** The job's chat (`null` = main chat); `read_messages` with `scope: "main"` reads its history. */
   readonly chatId: string | null;
 }
 
-/** Was nach dem Commit einer Antwort eines Menschen zu melden ist (FR-MCP-03). */
+/** What to report after committing a human's answer (FR-MCP-03). */
 export interface AnswerEffects {
   readonly projectId: string;
   readonly jobId: string;
   readonly jobNumber: number;
-  /** Die Frage im Thread und ihre Kopie im Hauptchat. */
+  /** The question in the thread and its copy in the main chat. */
   readonly questionMessageIds: readonly string[];
   readonly requestId: string;
-  /** Der Host des Runners; `undefined`, wenn der Job gerade keinem Runner zugeordnet ist. */
+  /** The runner's host; `undefined` if the job is not currently assigned to a runner. */
   readonly hostId: string | undefined;
   readonly notes: readonly ChatMessageRow[];
 }
 
-/** Woran eine geschlossene Frage hängt, damit der Host die Antwort des Servers zustellen kann. */
+/** What a closed question is attached to, so the host can deliver the server's answer. */
 interface ClosedQuestion {
   readonly requestId: string;
   readonly messageIds: readonly string[];
 }
 
-/** Ergebnis einer Anfrage, bevor sie als Nachricht verschickt wird; `undefined`: noch keine Antwort (offene Frage). */
+/** Result of a request before it is sent as a message; `undefined`: no answer yet (open question). */
 type Reply = AgentOutcome | undefined;
 
 /**
- * Werkzeuge des Runner-MCP (FR-MCP-02/03/05): Ein Host leitet die Aufrufe eines Jobs weiter, der Server führt sie aus.
+ * Tools of the runner MCP (FR-MCP-02/03/05): a host forwards a job's calls, the server executes them.
  *
- * Jeder Aufruf ist über (Job, Anfrage) dedupliziert: Ein Wiederholen nach einem Reconnect liefert das gespeicherte
- * Ergebnis, erzeugt aber keine zweite Nachricht. Eine Frage (`ask_human`) bleibt offen, bis ein Mensch im Thread
- * antwortet; dann geht das Ergebnis an den Host. Offene Fragen werden geschlossen, sobald der Job endet.
+ * Every call is deduplicated by (job, request): a retry after a reconnect returns the stored
+ * result but creates no second message. A question (`ask_human`) stays open until a human answers in the thread;
+ * then the result goes to the host. Open questions are closed as soon as the job ends.
  */
 @Injectable()
 export class AgentToolsService {
@@ -79,21 +79,21 @@ export class AgentToolsService {
   ) {}
 
   /**
-   * Verarbeitet einen Werkzeugaufruf eines Hosts. Liefert die Antwort, die jetzt an den Host geht; `undefined`, wenn
-   * die Anfrage eine offene Frage ist (die Antwort folgt, sobald ein Mensch geantwortet hat).
+   * Processes a tool call from a host. Returns the answer that now goes to the host; `undefined` if
+   * the request is an open question (the answer follows as soon as a human has answered).
    */
   async handle(hostId: string, request: AgentRequestMessage): Promise<AgentResponseMessage | undefined> {
     const job = await this.ownedJob(hostId, request.jobId);
     if (job === undefined) {
-      return this.reply(request.jobId, request.requestId, failure("Der Job ist auf diesem Host nicht aktiv."));
+      return this.reply(request.jobId, request.requestId, failure("The job is not active on this host."));
     }
     const call = request.call;
     if (call.tool === "request_job" || call.tool === "propose_plan" || call.tool === "retry_job" || call.tool === "release_job" || call.tool === "close_job" || call.tool === "close_plan" || call.tool === "merge_change_set" || call.tool === "memory_write") {
-      // Diese Werkzeuge verarbeitet `CoordinatorToolsService`; der Host-Gateway leitet sie dorthin.
-      return this.reply(job.id, request.requestId, failure("Dieses Werkzeug ist hier nicht verfügbar."));
+      // `CoordinatorToolsService` handles these tools; the host gateway forwards them there.
+      return this.reply(job.id, request.requestId, failure("This tool is not available here."));
     }
     if (call.tool === "read_messages") {
-      // Lesen ändert nichts und wird nicht gespeichert; ein Wiederholen liefert denselben Verlauf.
+      // Reading changes nothing and is not stored; a retry returns the same history.
       return this.guarded(job, request, () => this.readMessages(job, call.input));
     }
     const stored = await this.storedOutcome(job.id, request.requestId);
@@ -101,7 +101,7 @@ export class AgentToolsService {
       return stored.outcome === undefined ? undefined : this.reply(job.id, request.requestId, stored.outcome);
     }
     if (!LIVE_STATUSES.includes(job.status)) {
-      return this.reply(job.id, request.requestId, failure(`Der Job läuft nicht mehr (Status: ${statusLabel(job.status)}).`));
+      return this.reply(job.id, request.requestId, failure(`The job is no longer running (status: ${statusLabel(job.status)}).`));
     }
     if (call.tool === "post_message") {
       return this.guarded(job, request, () => this.postMessage(job, request.requestId, call.input));
@@ -112,7 +112,7 @@ export class AgentToolsService {
     return this.guarded(job, request, () => this.askHuman(job, request.requestId, call.input));
   }
 
-  /** Das gespeicherte Ergebnis einer Anfrage, sobald es vorliegt (nach einer Antwort eines Menschen oder sofort). */
+  /** The stored result of a request as soon as it exists (after a human's answer or immediately). */
   async outcomeMessage(hostId: string, jobId: string, requestId: string): Promise<AgentResponseMessage | undefined> {
     const job = await this.ownedJob(hostId, jobId);
     if (job === undefined) {
@@ -123,8 +123,8 @@ export class AgentToolsService {
   }
 
   /**
-   * Eine Nachricht eines Menschen im Thread eines Jobs beantwortet die offene Frage (FR-MCP-03). Läuft im selben
-   * Transaktionskontext wie das Speichern der Nachricht. `undefined`, wenn keine Frage offen ist.
+   * A human's message in a job's thread answers the open question (FR-MCP-03). Runs in the same
+   * transaction context as storing the message. `undefined` if no question is open.
    */
   async answerOpenQuestion(
     tx: Transaction,
@@ -133,7 +133,7 @@ export class AgentToolsService {
       readonly threadId: string;
       readonly answer: ChatMessageRow;
       readonly authorName: string | null;
-      /** Antworttext für den Agent; ohne Angabe der Text der Nachricht (mit Dateien ergänzt um deren Pfade). */
+      /** Answer text for the agent; without a value, the message text (with files, supplemented by their paths). */
       readonly answerText?: string | undefined;
     },
   ): Promise<AnswerEffects | undefined> {
@@ -157,9 +157,9 @@ export class AgentToolsService {
   }
 
   /**
-   * Beantwortet eine bestimmte Frage, im Hauptchat oder im Thread über ihre Karte gewählt (Option und/oder freier Text).
-   * `answer` ist die Antwort-Nachricht im Thread des Jobs, im selben Transaktionskontext gespeichert. `undefined`, wenn
-   * die Frage inzwischen beantwortet oder geschlossen ist (dann wird die Transaktion verworfen).
+   * Answers a specific question, chosen in the main chat or in the thread via its card (option and/or free text).
+   * `answer` is the answer message in the job's thread, stored in the same transaction context. `undefined` if
+   * the question has meanwhile been answered or closed (the transaction is then discarded).
    */
   async answerQuestion(
     tx: Transaction,
@@ -176,7 +176,7 @@ export class AgentToolsService {
     return row === undefined ? undefined : this.applyAnswer(tx, row, input);
   }
 
-  /** Setzt die Frage auf beantwortet, legt das Ergebnis für den Agent ab und lässt den Job weiterlaufen. */
+  /** Marks the question as answered, stores the result for the agent, and lets the job continue. */
   private async applyAnswer(
     tx: Transaction,
     row: { readonly question: AgentQuestionRow; readonly job: JobRow; readonly hostId: string | null },
@@ -212,7 +212,7 @@ export class AgentToolsService {
       projectId: row.job.projectId,
       threadId: row.job.threadRootMessageId,
       kind: "job_status",
-      body: `Antwort erhalten: Job #${String(row.job.number)} läuft weiter.`,
+      body: `Answer received: job #${String(row.job.number)} continues.`,
       jobId: row.job.id,
     });
     return {
@@ -226,7 +226,7 @@ export class AgentToolsService {
     };
   }
 
-  /** Nach dem Commit einer Antwort: Nachrichten melden, die Frage (Thread und Hauptchat) neu zeigen, Job und Host benachrichtigen. */
+  /** After committing an answer: report messages, show the question again (thread and main chat), notify the job and the host. */
   async announceAnswer(effects: AnswerEffects): Promise<void> {
     await this.chat.announce(effects.notes);
     await this.chat.announceUpdated(effects.questionMessageIds.map((id) => ({ id, projectId: effects.projectId })));
@@ -237,8 +237,8 @@ export class AgentToolsService {
   }
 
   /**
-   * Schliesst alle offenen Fragen eines Jobs (Abbruch, Ende, Zeitlimit, Runner weg). Der Host bekommt je Frage eine
-   * Fehlerantwort, damit Claude nicht ewig wartet.
+   * Closes all open questions of a job (cancellation, end, time limit, runner gone). The host gets an
+   * error answer for each question so that Claude does not wait forever.
    */
   async closeOpenQuestions(jobId: string, reason: string): Promise<void> {
     const closed = await this.db.transaction(async (tx): Promise<{ closed: ClosedQuestion[]; projectId: string | undefined; hostId: string | undefined }> => {
@@ -293,22 +293,22 @@ export class AgentToolsService {
       return { message, outcome: result };
     });
     if (outcome === undefined) {
-      // Doppelt zugestellt: die gespeicherte Antwort gilt.
+      // Delivered twice: the stored answer applies.
       return (await this.storedOutcome(job.id, requestId))?.outcome;
     }
     await this.chat.announce([outcome.message]);
     return outcome.outcome;
   }
 
-  /** Speichert ein Bild als Agent-Nachricht. Die Bytes liegen nur in `message_attachments`, nie im gespeicherten Ergebnis. */
+  /** Stores an image as an agent message. The bytes live only in `message_attachments`, never in the stored result. */
   private async postImage(job: OwnedJob, requestId: string, input: PostImageInput): Promise<Reply> {
     const data = Buffer.from(input.data, "base64");
     if (data.byteLength === 0 || data.byteLength > IMAGE_MAX_BYTES) {
-      return failure(`Das Bild ist leer oder grösser als ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.`);
+      return failure(`The image is empty or larger than ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.`);
     }
-    // Der Typ gilt nur, wenn die Bytes ihn bestätigen; die Angabe des Aufrufers allein genügt nicht.
+    // The type only counts if the bytes confirm it; the caller's claim alone is not enough.
     if (detectImageType(data) !== input.mimeType) {
-      return failure("Die Datei ist kein gültiges Bild (PNG, JPEG, GIF oder WebP).");
+      return failure("The file is not a valid image (PNG, JPEG, GIF or WebP).");
     }
     const outcome = await this.db.transaction(async (tx): Promise<{ message: ChatMessageRow; outcome: AgentOutcome } | undefined> => {
       if (!(await this.claim(tx, job, requestId, "post_image"))) {
@@ -327,7 +327,7 @@ export class AgentToolsService {
         .values({ messageId: message.id, mimeType: input.mimeType, fileName: input.fileName, sizeBytes: data.byteLength, data })
         .returning({ id: messageAttachments.id });
       if (attachment === undefined) {
-        throw new Error("Bild nicht gespeichert.");
+        throw new Error("Image not stored.");
       }
       const result: AgentOutcome = { ok: true, result: { tool: "post_image", messageId: message.id, attachmentId: attachment.id } };
       await this.complete(tx, job.id, requestId, result);
@@ -337,11 +337,11 @@ export class AgentToolsService {
       return (await this.storedOutcome(job.id, requestId))?.outcome;
     }
     await this.chat.announce([outcome.message]);
-    // Grafische Ergebnisse gehören auch aufs Board, damit Menschen und Agents dort daran weiterarbeiten können.
+    // Graphical results also belong on the board so that humans and agents can keep working on them there.
     try {
       await this.board.placeJobImage(job.projectId, job.id, { fileName: withImageExtension(input.fileName, input.mimeType), bytes: data, caption: input.caption });
     } catch (error: unknown) {
-      this.logger.warn(`Bild von Job ${String(job.number)} nicht aufs Board gelegt: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`Image of job ${String(job.number)} not placed on the board: ${error instanceof Error ? error.message : String(error)}`);
     }
     return outcome.outcome;
   }
@@ -359,7 +359,7 @@ export class AgentToolsService {
         .where(and(eq(agentQuestions.jobId, job.id), isNull(agentQuestions.answeredAt), isNull(agentQuestions.closedAt)))
         .limit(1);
       if (open !== undefined) {
-        const blocked = failure("Es wartet bereits eine Frage auf Antwort. Bitte warte, bis sie beantwortet ist.");
+        const blocked = failure("A question is already waiting for an answer. Please wait until it is answered.");
         await this.complete(tx, job.id, requestId, blocked);
         return { notes: [], blocked };
       }
@@ -372,8 +372,8 @@ export class AgentToolsService {
         mentions: resolved.mentions,
         jobId: job.id,
       });
-      // Die Kopie im Hauptkanal des Chats, aus dem der Auftrag kam: Menschen sehen die Frage dort, wo sie arbeiten, und
-      // können sie dort beantworten.
+      // The copy in the main channel of the chat the task came from: humans see the question where they work and
+      // can answer it there.
       const mirror = await this.chat.insert(tx, {
         projectId: job.projectId,
         threadId: null,
@@ -398,13 +398,13 @@ export class AgentToolsService {
         .where(and(eq(jobs.id, job.id), eq(jobs.status, "running")))
         .returning({ id: jobs.id });
       if (moved.length === 0) {
-        throw new Error("Der Job ist nicht mehr im Status «läuft».");
+        throw new Error("The job is no longer in the status \"running\".");
       }
       const note = await this.chat.insert(tx, {
         projectId: job.projectId,
         threadId: job.threadRootMessageId,
         kind: "job_status",
-        body: `Job #${String(job.number)} wartet auf eine Antwort.`,
+        body: `Job #${String(job.number)} is waiting for an answer.`,
         jobId: job.id,
       });
       return { notes: [message, mirror, note], blocked: undefined };
@@ -433,19 +433,19 @@ export class AgentToolsService {
   }
 
   /**
-   * Führt eine Aktion aus; ein unerwarteter Fehler wird der Claude als Fehlerantwort gemeldet, statt die Verbindung
-   * des Hosts zu schliessen. Der Fehler wird protokolliert.
+   * Executes an action; an unexpected error is reported to Claude as an error answer instead of closing the host's
+   * connection. The error is logged.
    */
   private async guarded(job: OwnedJob, request: AgentRequestMessage, action: () => Promise<Reply>): Promise<AgentResponseMessage | undefined> {
     try {
       return this.reply(job.id, request.requestId, await action());
     } catch (error: unknown) {
-      this.logger.error(`Werkzeug ${request.call.tool} fehlgeschlagen: ${errorText(error)}`);
-      return this.reply(job.id, request.requestId, failure("Der hello-orca-Server konnte den Aufruf nicht ausführen. Bitte erneut versuchen."));
+      this.logger.error(`Tool ${request.call.tool} failed: ${errorText(error)}`);
+      return this.reply(job.id, request.requestId, failure("The hello-orca server could not execute the call. Please try again."));
     }
   }
 
-  /** Legt die Anfrage an; `false`, wenn sie schon existiert (Wiederholung). */
+  /** Creates the request; `false` if it already exists (retry). */
   private async claim(tx: Transaction, job: OwnedJob, requestId: string, tool: AgentRequestRow["tool"]): Promise<boolean> {
     const rows = await tx
       .insert(agentRequests)
@@ -462,7 +462,7 @@ export class AgentToolsService {
       .where(and(eq(agentRequests.jobId, jobId), eq(agentRequests.requestId, requestId)));
   }
 
-  /** Das gespeicherte Ergebnis: `undefined`, wenn die Anfrage unbekannt ist; `{outcome: undefined}`, solange sie offen ist. */
+  /** The stored result: `undefined` if the request is unknown; `{outcome: undefined}` while it is open. */
   private async storedOutcome(jobId: string, requestId: string): Promise<{ outcome: AgentOutcome | undefined } | undefined> {
     const [row] = await this.db
       .select()
@@ -475,7 +475,7 @@ export class AgentToolsService {
     return { outcome: row.outcome === null ? undefined : AgentOutcome.parse(row.outcome) };
   }
 
-  /** Der Job, wenn sein Runner auf diesem Host liegt; sonst `undefined` (Anfragen fremder oder beendeter Jobs werden abgewiesen). */
+  /** The job if its runner is on this host; otherwise `undefined` (requests of foreign or finished jobs are rejected). */
   private async ownedJob(hostId: string, jobId: string): Promise<OwnedJob | undefined> {
     const [row] = await this.db
       .select({ job: jobs, workspaceId: projects.workspaceId })
@@ -504,7 +504,7 @@ export class AgentToolsService {
   }
 }
 
-/** Die Nachrichten, an denen eine Frage steht: im Thread und, sofern vorhanden, die Kopie im Hauptchat. */
+/** The messages a question is attached to: in the thread and, if present, the copy in the main chat. */
 function questionMessageIdsOf(question: Pick<AgentQuestionRow, "messageId" | "mainMessageId">): string[] {
   return question.mainMessageId === null ? [question.messageId] : [question.messageId, question.mainMessageId];
 }
@@ -520,19 +520,19 @@ function failure(error: string): AgentOutcome {
 function statusLabel(status: JobStatus): string {
   switch (status) {
     case "queued":
-      return "in der Warteschlange";
+      return "queued";
     case "assigned":
-      return "zugewiesen";
+      return "assigned";
     case "running":
-      return "läuft";
+      return "running";
     case "waiting_for_input":
-      return "wartet auf Antwort";
+      return "waiting for answer";
     case "succeeded":
-      return "erfolgreich";
+      return "succeeded";
     case "failed":
-      return "fehlgeschlagen";
+      return "failed";
     case "cancelled":
-      return "abgebrochen";
+      return "cancelled";
   }
 }
 
@@ -540,7 +540,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Dateiname mit der Endung, die zum geprüften Bildtyp passt (die Ablage leitet den Typ aus der Endung ab). */
+/** File name with the extension that matches the verified image type (Files derives the type from the extension). */
 function withImageExtension(fileName: string, mimeType: PostImageInput["mimeType"]): string {
   const extensions: Record<PostImageInput["mimeType"], readonly string[]> = {
     "image/png": [".png"],

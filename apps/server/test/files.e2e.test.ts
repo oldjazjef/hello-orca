@@ -13,7 +13,7 @@ process.env["ORCA_DATA_DIR"] = dataDir;
 process.env["ORCA_FILE_MAX_BYTES"] = "1000";
 process.env["ORCA_PROJECT_FILES_MAX_BYTES"] = "2500";
 
-describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Files of a project (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -54,27 +54,27 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
     return ProjectFileListResponse.parse(res.body);
   }
 
-  describe("Menschen", () => {
-    it("lädt hoch, listet, lädt herunter, ersetzt und löscht", async () => {
-      const res = await upload("entwuerfe/logo.png", "PNG-Daten");
+  describe("Humans", () => {
+    it("uploads, lists, downloads, replaces and deletes", async () => {
+      const res = await upload("drafts/logo.png", "PNG data");
       expect(res.status).toBe(200);
       const file = ProjectFile.parse(await res.json());
-      expect(file).toMatchObject({ path: "entwuerfe/logo.png", mimeType: "image/png", sizeBytes: 9, updatedBy: { kind: "user", name: "Ada Admin" } });
+      expect(file).toMatchObject({ path: "drafts/logo.png", mimeType: "image/png", sizeBytes: 8, updatedBy: { kind: "user", name: "Ada Admin" } });
 
       const listed = await list();
-      expect(listed.files.map((entry) => entry.path)).toEqual(["entwuerfe/logo.png"]);
-      expect(listed).toMatchObject({ usedBytes: 9, quotaBytes: 2500, fileMaxBytes: 1000 });
+      expect(listed.files.map((entry) => entry.path)).toEqual(["drafts/logo.png"]);
+      expect(listed).toMatchObject({ usedBytes: 8, quotaBytes: 2500, fileMaxBytes: 1000 });
 
       const download = await fetch(`${server.baseUrl}${filesPath()}/${file.id}/content`, { headers: { cookie: owner } });
       expect(download.status).toBe(200);
-      expect(await download.text()).toBe("PNG-Daten");
+      expect(await download.text()).toBe("PNG data");
       expect(download.headers.get("content-disposition")).toMatch(/^inline;/);
       expect(download.headers.get("x-content-type-options")).toBe("nosniff");
-      // Die strengere Policy der Ablage bleibt trotz der allgemeinen Sicherheits-Header erhalten.
+      // The stricter policy of Files is kept despite the general security headers.
       expect(download.headers.get("content-security-policy")).toBe("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
       expect(download.headers.get("x-frame-options")).toBe("DENY");
 
-      const replaced = ProjectFile.parse(await (await upload("entwuerfe/logo.png", "neu")).json());
+      const replaced = ProjectFile.parse(await (await upload("drafts/logo.png", "new")).json());
       expect(replaced.id).toBe(file.id);
       expect(replaced.sizeBytes).toBe(3);
       expect(readdirSync(join(dataDir, "files", projectId))).toHaveLength(1);
@@ -85,22 +85,22 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       expect(readdirSync(join(dataDir, "files", projectId))).toHaveLength(0);
     });
 
-    it("liefert HTML und SVG nur als Download", async () => {
-      const file = ProjectFile.parse(await (await upload("seite.html", "<script>alert(1)</script>")).json());
+    it("delivers HTML and SVG only as a download", async () => {
+      const file = ProjectFile.parse(await (await upload("page.html", "<script>alert(1)</script>")).json());
       const download = await fetch(`${server.baseUrl}${filesPath()}/${file.id}/content`, { headers: { cookie: owner } });
       expect(download.headers.get("content-disposition")).toMatch(/^attachment;/);
       expect(download.headers.get("content-security-policy")).toContain("sandbox");
     });
 
-    it("filtert nach Präfix", async () => {
-      await upload("a/eins.txt", "1");
-      await upload("a_b/zwei.txt", "2");
-      await upload("b/drei.txt", "3");
-      expect((await list("?prefix=a/")).files.map((entry) => entry.path)).toEqual(["a/eins.txt"]);
-      expect((await list("?prefix=a_")).files.map((entry) => entry.path)).toEqual(["a_b/zwei.txt"]);
+    it("filters by prefix", async () => {
+      await upload("a/one.txt", "1");
+      await upload("a_b/two.txt", "2");
+      await upload("b/three.txt", "3");
+      expect((await list("?prefix=a/")).files.map((entry) => entry.path)).toEqual(["a/one.txt"]);
+      expect((await list("?prefix=a_")).files.map((entry) => entry.path)).toEqual(["a_b/two.txt"]);
     });
 
-    it("lehnt einen Upload ohne Upload-Header ab (CSRF-Schutz)", async () => {
+    it("rejects an upload without the upload header (CSRF protection)", async () => {
       const res = await fetch(`${server.baseUrl}${filesPath()}/content?path=x.txt`, {
         method: "PUT",
         headers: { cookie: owner, "content-type": "application/octet-stream" },
@@ -109,28 +109,28 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       expect(res.status).toBe(415);
     });
 
-    it.each(["../x", "/abs", "a//b", "a/", "a/./b", " a"])("lehnt den Pfad «%s» ab", async (path) => {
+    it.each(["../x", "/abs", "a//b", "a/", "a/./b", " a"])("rejects the path \"%s\"", async (path) => {
       expect((await upload(path, "x")).status).toBe(400);
     });
 
-    it("lehnt zu grosse Dateien und eine volle Ablage ab", async () => {
-      expect((await upload("gross.bin", new Uint8Array(1001))).status).toBe(413);
-      expect((await upload("eins.bin", new Uint8Array(1000))).status).toBe(200);
-      expect((await upload("zwei.bin", new Uint8Array(1000))).status).toBe(200);
-      expect((await upload("drei.bin", new Uint8Array(1000))).status).toBe(413);
-      // Ersetzen zählt die alte Grösse nicht doppelt.
-      expect((await upload("zwei.bin", new Uint8Array(1000))).status).toBe(200);
+    it("rejects too large files and a full Files", async () => {
+      expect((await upload("large.bin", new Uint8Array(1001))).status).toBe(413);
+      expect((await upload("one.bin", new Uint8Array(1000))).status).toBe(200);
+      expect((await upload("two.bin", new Uint8Array(1000))).status).toBe(200);
+      expect((await upload("three.bin", new Uint8Array(1000))).status).toBe(413);
+      // Replacing does not count the old size twice.
+      expect((await upload("two.bin", new Uint8Array(1000))).status).toBe(200);
       expect((await list()).usedBytes).toBe(2000);
       expect(readdirSync(join(dataDir, "files", projectId))).toHaveLength(2);
     });
 
-    it("gibt Nicht-Mitgliedern 404", async () => {
+    it("gives non-members 404", async () => {
       const res = await fetch(`${server.baseUrl}/api/workspaces/00000000-0000-4000-8000-000000000000/projects/${projectId}/files`, { headers: { cookie: owner } });
       expect(res.status).toBe(404);
     });
   });
 
-  describe("Dateien im Chat", () => {
+  describe("Files in the chat", () => {
     async function chatUpload(name: string, body: string): Promise<ProjectFile> {
       const res = await fetch(`${server.baseUrl}/api/workspaces/${workspaceId}/projects/${projectId}/chat-uploads?name=${encodeURIComponent(name)}`, {
         method: "PUT",
@@ -141,45 +141,45 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       return ProjectFile.parse(await res.json());
     }
 
-    it("legt Uploads unter chat/ ab, hängt sie an Nachrichten und gibt Agents die Pfade im Auftrag", async () => {
+    it("stores uploads under chat/, attaches them to messages and gives agents the paths in the task", async () => {
       const image = await chatUpload("image.png", "PNG");
       const again = await chatUpload("image.png", "PNG2");
       expect(image.path).toMatch(/^chat\/\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-image\.png$/);
       expect(again.path).not.toBe(image.path);
-      const doc = await chatUpload("../Bericht Q4.pdf", "PDF");
-      expect(doc.path).toMatch(/-_Bericht Q4\.pdf$/);
+      const doc = await chatUpload("../Report Q4.pdf", "PDF");
+      expect(doc.path).toMatch(/-_Report Q4\.pdf$/);
 
       const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
       await instantiate(server, owner, workspaceId, projectId, template.id);
       const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, {
-        body: { body: "@code-reviewer schau dir das an", fileIds: [doc.id, image.id] },
+        body: { body: "@code-reviewer look at this", fileIds: [doc.id, image.id] },
         cookie: owner,
       });
       expect(res.status).toBe(201);
       const message = ChatMessage.parse(res.body);
       expect(message.files).toEqual([
-        { fileId: doc.id, path: doc.path, fileName: "_Bericht Q4.pdf", mimeType: "application/pdf", sizeBytes: 3 },
+        { fileId: doc.id, path: doc.path, fileName: "_Report Q4.pdf", mimeType: "application/pdf", sizeBytes: 3 },
         { fileId: image.id, path: image.path, fileName: "image.png", mimeType: "image/png", sizeBytes: 3 },
       ]);
       const [job] = await server.sql<{ instruction: string }[]>`SELECT instruction FROM jobs`;
-      expect(job?.instruction).toContain("@code-reviewer schau dir das an");
+      expect(job?.instruction).toContain("@code-reviewer look at this");
       expect(job?.instruction).toContain(`- ${doc.path} (application/pdf, 3 Byte)`);
       expect(job?.instruction).toContain(`- ${image.path} (image/png, 3 Byte)`);
       expect(job?.instruction).toContain("read_file");
 
-      // Nur Dateien: geht an den Koordinator; der Auftrag besteht aus dem Hinweis auf die Datei.
+      // Only files: goes to the coordinator; the task consists of the note about the file.
       const onlyFile = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { body: { fileIds: [again.id] }, cookie: owner });
       expect(onlyFile.status).toBe(201);
       expect(ChatMessage.parse(onlyFile.body)).toMatchObject({ body: "", files: [{ fileId: again.id }] });
 
-      // Nach dem Löschen in der Ablage bleibt die Datei in der Nachricht sichtbar, aber ohne fileId.
+      // After deletion in Files the file stays visible in the message, but without a fileId.
       expect((await server.request("DELETE", `${filesPath()}/${image.id}`, { cookie: owner })).status).toBe(200);
       const listed = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { cookie: owner });
       const stored = ChatMessageListResponse.parse(listed.body).messages.find((entry) => entry.id === message.id);
       expect(stored?.files[1]).toMatchObject({ fileId: null, path: image.path });
     });
 
-    it("lehnt fremde oder gelöschte Dateien und Uploads ohne Namen ab", async () => {
+    it("rejects foreign or deleted files and uploads without a name", async () => {
       const missing = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, {
         body: { body: "x", fileIds: ["6f9619ff-8b86-4d01-b42d-00cf4fc964ff"] },
         cookie: owner,
@@ -194,7 +194,7 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
     });
   });
 
-  describe("Hosts (für die Agents ihrer Jobs)", () => {
+  describe("Hosts (for the agents of their jobs)", () => {
     let host: EnrolledHost;
     let jobId: string;
 
@@ -205,7 +205,7 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       const socket = await connectHost(server, host);
       sockets.push(socket);
       await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
-      const message = await postMessage(server, owner, workspaceId, projectId, "@art-director entwirf ein Logo");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@art-director design a logo");
       jobId = String(message.jobId);
       await socket.waitFor("assignJob");
       socket.send({ type: "jobStatus", jobId, status: "running" });
@@ -224,7 +224,7 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       });
     }
 
-    it("schreibt, listet und liest als Agent; Menschen sehen die Datei", async () => {
+    it("writes, lists and reads as an agent; humans see the file", async () => {
       const put = await hostFetch("/content?path=art/logo.svg", {
         method: "PUT",
         headers: { "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
@@ -240,20 +240,20 @@ describe.skipIf(databaseUrl === undefined)("Ablage eines Projekts (mit Postgres)
       const read = await hostFetch("/content?path=art/logo.svg");
       expect(read.status).toBe(200);
       expect(await read.text()).toBe("<svg/>");
-      expect((await hostFetch("/content?path=fehlt.txt")).status).toBe(404);
+      expect((await hostFetch("/content?path=missing.txt")).status).toBe(404);
 
       expect((await list()).files.map((entry) => entry.path)).toEqual(["art/logo.svg"]);
     });
 
-    it("lehnt ein falsches Token und einen beendeten Job ab", async () => {
-      expect((await hostFetch("", {}, { hostId: host.hostId, hostToken: "falsch" })).status).toBe(401);
+    it("rejects a wrong token and a finished job", async () => {
+      expect((await hostFetch("", {}, { hostId: host.hostId, hostToken: "wrong" })).status).toBe(401);
       expect((await fetch(`${server.baseUrl}/api/host/jobs/${jobId}/files`)).status).toBe(401);
       await server.sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${jobId}`;
       expect((await hostFetch("")).status).toBe(404);
     });
 
-    it("lehnt den Job eines anderen Hosts ab", async () => {
-      const other = await enrollHost(server, owner, workspaceId, "Fremd");
+    it("rejects the job of another host", async () => {
+      const other = await enrollHost(server, owner, workspaceId, "Foreign");
       expect((await hostFetch("", {}, other)).status).toBe(404);
     });
   });

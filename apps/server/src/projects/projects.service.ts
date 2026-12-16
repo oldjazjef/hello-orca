@@ -24,7 +24,7 @@ export class ProjectsService {
     private readonly harness: HarnessService,
   ) {}
 
-  /** Legt das Projekt mit seinem Koordinator an (FR-KOOR-01) in einer Transaktion. */
+  /** Creates the project with its coordinator (FR-KOOR-01) in one transaction. */
   async create(workspaceId: string, userId: string, request: CreateProjectRequest): Promise<Project> {
     return this.db.transaction(async (tx) => {
       const [row] = await tx
@@ -32,14 +32,14 @@ export class ProjectsService {
         .values({ workspaceId, name: request.name, description: request.description, createdBy: userId })
         .returning();
       if (row === undefined) {
-        throw new Error("Projekt nicht angelegt.");
+        throw new Error("Project not created.");
       }
       await createCoordinator(tx, workspaceId, row.id);
       return toProject(row);
     });
   }
 
-  /** Aktive (nicht archivierte) Projekte, neueste zuerst. */
+  /** Active (non-archived) projects, newest first. */
   async list(workspaceId: string): Promise<Project[]> {
     const rows = await this.db
       .select()
@@ -60,7 +60,7 @@ export class ProjectsService {
     return rows.map(toRepository);
   }
 
-  /** FR-REPO-01/02: Der Alias ist pro Projekt eindeutig (409 bei Doppelung). */
+  /** FR-REPO-01/02: the alias is unique per project (409 on duplicates). */
   async addRepository(workspaceId: string, projectId: string, request: AddRepositoryRequest): Promise<Repository> {
     await this.find(workspaceId, projectId);
     try {
@@ -69,12 +69,12 @@ export class ProjectsService {
         .values({ projectId, url: request.url, alias: request.alias, defaultBranch: request.defaultBranch })
         .returning();
       if (row === undefined) {
-        throw new Error("Repository nicht angelegt.");
+        throw new Error("Repository not created.");
       }
       return toRepository(row);
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException(`Der Alias «${request.alias}» wird in diesem Projekt schon verwendet.`);
+        throw new ConflictException(`The alias "${request.alias}" is already used in this project.`);
       }
       throw error;
     }
@@ -87,25 +87,25 @@ export class ProjectsService {
       .where(and(eq(projectRepositories.id, repositoryId), eq(projectRepositories.projectId, projectId)))
       .returning({ id: projectRepositories.id });
     if (removed.length === 0) {
-      throw new NotFoundException("Repository nicht gefunden.");
+      throw new NotFoundException("Repository not found.");
     }
     return { ok: true };
   }
 
   /**
-   * Löscht das Projekt endgültig (nur Owner und Admins, geprüft im Controller). Zur Sicherheit muss der Name stimmen.
-   * Die Datenbank entfernt per Kaskade alles, was am Projekt hängt: Chat, Threads, Jobs samt Ausgabe und Versuchen,
-   * Pläne, Change Sets, Teams und Agents, Runner, Repositories, Ablage-Einträge und Board. Danach werden die Runner-
-   * Container auf den Hosts gestoppt und entfernt (laufende Jobs enden damit), die Bytes der Ablage gelöscht und offene
-   * Ansichten benachrichtigt. GitHub-Repositories, Branches und Pull Requests bleiben unberührt.
+   * Deletes the project permanently (owners and admins only, checked in the controller). For safety the name must match.
+   * The database removes everything attached to the project via cascade: chat, threads, jobs with output and attempts,
+   * plans, change sets, teams and agents, runners, repositories, Files entries and board. Afterwards the runner
+   * containers on the hosts are stopped and removed (running jobs end with that), the bytes of Files deleted and open
+   * views notified. GitHub repositories, branches and pull requests stay untouched.
    */
   async delete(membership: WorkspaceMembership, projectId: string, request: DeleteProjectRequest): Promise<OkResponse> {
     const project = await this.find(membership.workspaceId, projectId);
     if (request.confirmName !== project.name.trim()) {
-      throw new BadRequestException("Der eingetippte Name stimmt nicht mit dem Projektnamen überein.");
+      throw new BadRequestException("The typed name does not match the project name.");
     }
     const activeRunners = await this.db.transaction(async (tx) => {
-      // Runner zuerst lesen: Nach dem Löschen sind die Zeilen weg, die Hosts müssen ihre Container aber noch stoppen.
+      // Read the runners first: after the deletion their rows are gone, but the hosts still have to stop their containers.
       const active = await tx
         .select({ id: runners.id, hostId: runners.hostId })
         .from(runners)
@@ -115,7 +115,7 @@ export class ProjectsService {
         .where(and(eq(projects.id, projectId), eq(projects.workspaceId, membership.workspaceId)))
         .returning({ id: projects.id });
       if (removed.length === 0) {
-        throw new NotFoundException("Projekt nicht gefunden.");
+        throw new NotFoundException("Project not found.");
       }
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
@@ -125,12 +125,12 @@ export class ProjectsService {
       });
       return active;
     });
-    // Ab hier ist das Projekt weg. Aufräumen ausserhalb der Datenbank darf das Ergebnis nicht mehr kippen.
+    // From here on the project is gone. Cleanup outside the database must no longer overturn the result.
     for (const runner of activeRunners) {
-      await this.cleanup(`Runner ${runner.id} stoppen`, () => this.pubsub.publish({ type: "hostStopRunner", hostId: runner.hostId, runnerId: runner.id }));
+      await this.cleanup(`Stop runner ${runner.id}`, () => this.pubsub.publish({ type: "hostStopRunner", hostId: runner.hostId, runnerId: runner.id }));
     }
-    await this.cleanup("Ablage löschen", () => this.files.removeProjectStorage(projectId));
-    await this.cleanup("Ansichten benachrichtigen", () => this.pubsub.publish({ type: "projectDeleted", projectId }));
+    await this.cleanup("Delete Files", () => this.files.removeProjectStorage(projectId));
+    await this.cleanup("Notify views", () => this.pubsub.publish({ type: "projectDeleted", projectId }));
     return { ok: true };
   }
 
@@ -138,11 +138,11 @@ export class ProjectsService {
     try {
       await action();
     } catch (error: unknown) {
-      this.logger.error(`Projekt gelöscht, aber «${step}» ist fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Project deleted, but "${step}" failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  /** Ein Projekt ist nur über seinen eigenen Workspace erreichbar; sonst 404. */
+  /** A project is only reachable via its own workspace; otherwise 404. */
   private async find(workspaceId: string, projectId: string): Promise<ProjectRow> {
     const [row] = await this.db
       .select()
@@ -150,7 +150,7 @@ export class ProjectsService {
       .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Projekt nicht gefunden.");
+      throw new NotFoundException("Project not found.");
     }
     return row;
   }

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { Database, Transaction } from "../db/database.module.js";
 import { type Project, projects } from "../db/schema.js";
 
-/** Ein Projekt ist nur über seinen eigenen Workspace erreichbar; sonst 404. */
+/** A project is only reachable via its own workspace; otherwise 404. */
 export async function requireProject(db: Database | Transaction, workspaceId: string, projectId: string): Promise<Project> {
   const [row] = await db
     .select()
@@ -11,7 +11,7 @@ export async function requireProject(db: Database | Transaction, workspaceId: st
     .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
     .limit(1);
   if (row === undefined) {
-    throw new NotFoundException("Projekt nicht gefunden.");
+    throw new NotFoundException("Project not found.");
   }
   return row;
 }

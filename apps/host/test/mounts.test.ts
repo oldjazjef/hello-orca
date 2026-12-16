@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LoginStaging, stagedItems } from "../src/mounts.js";
 
-/** Alle Dateien unter `dir` als relative Pfade (sortiert). */
+/** All files under `dir` as relative paths (sorted). */
 function listing(dir: string, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true })
     .flatMap((entry) => (entry.isDirectory() ? listing(join(dir, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]))
@@ -19,21 +19,21 @@ function homeWithSecrets(): string {
   mkdirSync(join(home, ".ssh"));
   writeFileSync(join(home, ".claude", ".credentials.json"), '{"claudeAiOauth":{}}');
   writeFileSync(join(home, ".claude", "settings.json"), "{}");
-  writeFileSync(join(home, ".claude", "history.jsonl"), "geheim");
-  writeFileSync(join(home, ".claude", "projects", "p", "session.jsonl"), "Verlauf");
-  writeFileSync(join(home, ".claude", "commands", "review.md"), "Befehl");
+  writeFileSync(join(home, ".claude", "history.jsonl"), "secret");
+  writeFileSync(join(home, ".claude", "projects", "p", "session.jsonl"), "History");
+  writeFileSync(join(home, ".claude", "commands", "review.md"), "Command");
   writeFileSync(join(home, ".claude.json"), "{}");
   writeFileSync(join(home, ".codex", "auth.json"), "{}");
   writeFileSync(join(home, ".codex", "config.toml"), "model = 'x'");
-  writeFileSync(join(home, ".codex", "sessions", "s.jsonl"), "Verlauf");
+  writeFileSync(join(home, ".codex", "sessions", "s.jsonl"), "History");
   writeFileSync(join(home, ".ssh", "id_ed25519"), "PRIVATE KEY");
   writeFileSync(join(home, ".git-credentials"), "https://u:t@github.com");
   writeFileSync(join(home, ".gitconfig"), "[user]");
   return home;
 }
 
-describe("LoginStaging: nur die erlaubten CLI-Logins", () => {
-  it("kopiert Claude- und Codex-Dateien, aber nie Verläufe, SSH-Schlüssel, Git-Zugangsdaten oder .gitconfig", () => {
+describe("LoginStaging: only the allowed CLI logins", () => {
+  it("copies Claude and Codex files, but never histories, SSH keys, git credentials or .gitconfig", () => {
     const home = homeWithSecrets();
     const dir = join(mkdtempSync(join(tmpdir(), "orca-stage-")), "host-login");
     const staging = new LoginStaging(dir, home);
@@ -42,7 +42,7 @@ describe("LoginStaging: nur die erlaubten CLI-Logins", () => {
     expect(staging.mount()).toEqual({ hostPath: dir, containerPath: "/orca/host-login", readOnly: true });
   });
 
-  it("behält die Änderungszeit der Quelle (der Abgleich im Container vergleicht sie) und übernimmt Erneuerungen", () => {
+  it("keeps the source's modification time (the sync in the container compares it) and adopts renewals", () => {
     const home = homeWithSecrets();
     const dir = join(mkdtempSync(join(tmpdir(), "orca-stage-")), "host-login");
     const staging = new LoginStaging(dir, home);
@@ -57,7 +57,7 @@ describe("LoginStaging: nur die erlaubten CLI-Logins", () => {
     expect(statSync(join(dir, "claude", ".credentials.json")).mtimeMs).toBe(Date.parse("2026-12-05T10:00:00Z"));
   });
 
-  it("entfernt Einträge, die auf dem Host nicht mehr existieren (Abmeldung)", () => {
+  it("removes entries that no longer exist on the host (sign-out)", () => {
     const home = homeWithSecrets();
     const dir = join(mkdtempSync(join(tmpdir(), "orca-stage-")), "host-login");
     const staging = new LoginStaging(dir, home);
@@ -68,7 +68,7 @@ describe("LoginStaging: nur die erlaubten CLI-Logins", () => {
     expect(existsSync(join(dir, "codex", "auth.json"))).toBe(false);
   });
 
-  it("löst Symlinks in erlaubten Ordnern zu Dateien auf, statt auf den Host zu verweisen", () => {
+  it("resolves symlinks in allowed folders to files instead of pointing to the host", () => {
     const home = homeWithSecrets();
     symlinkSync(join(home, ".claude", "settings.json"), join(home, ".claude", "commands", "link.md"));
     const dir = join(mkdtempSync(join(tmpdir(), "orca-stage-")), "host-login");
@@ -78,7 +78,7 @@ describe("LoginStaging: nur die erlaubten CLI-Logins", () => {
     expect(readFileSync(copy, "utf8")).toBe("{}");
   });
 
-  it("nennt nur Claude- und Codex-Einträge", () => {
+  it("names only Claude and Codex entries", () => {
     for (const item of stagedItems()) {
       expect(item.source).toMatch(/^\.(claude|codex)/);
       expect(item.source).not.toMatch(/ssh|git|gh/);

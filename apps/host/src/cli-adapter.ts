@@ -6,72 +6,72 @@ import { buildPrompt, claudeArgv, claudeEnv, type LaunchOptions, projectEnv } fr
 import { withClaudeToken } from "./login-sync.js";
 import { errorOutput, type FinalResult, type ParsedLine, parseStreamLine } from "./stream-json.js";
 
-// Eine Schnittstelle für die CLIs, die hello-orca im Runner startet (FR-JOB-05). Der Executor kennt nur diesen Adapter: Start,
-// Auswertung der Ausgabe, Fehlertext. Die CLI wählt die benötigte Capability des Agents (`claude` oder `codex`).
+// An interface for the CLIs that hello-orca starts in the runner (FR-JOB-05). The executor only knows this adapter: start,
+// evaluation of the output, error text. The CLI is chosen by the agent's required capability (`claude` or `codex`).
 
-/** Die CLIs, die hello-orca als Ausführung kennt. */
+/** The CLIs that hello-orca knows as an execution. */
 export type CliName = "claude" | "codex";
 
-/** Was der Executor zum Start braucht: Argumentliste (ohne Shell) und zusätzliche Umgebung. */
+/** What the executor needs to start: argument list (without a shell) and additional environment. */
 export interface CliLaunch {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string>>;
 }
 
-/** Ergebnis eines Laufs, soweit der Adapter den Fehlertext daraus bildet. */
+/** Result of a run, as far as the adapter forms the error text from it. */
 export interface CliRunFacts {
   readonly exitCode: number;
   readonly final: FinalResult | undefined;
   readonly stderrTail: string;
 }
 
-/** Auswertung einer Zeile der Ausgabe; Claude und Codex liefern dasselbe Format (`ParsedLine`). */
+/** Evaluation of an output line; Claude and Codex deliver the same format (`ParsedLine`). */
 export interface LineParser {
   parseLine(line: string): ParsedLine;
 }
 
 export interface CliAdapter {
   readonly name: CliName;
-  /** Setzt die CLI das Rundenlimit selbst durch (Claude: `--max-turns`)? Sonst zählt hello-orca die Runden mit. */
+  /** Does the CLI enforce the round limit itself (Claude: `--max-turns`)? Otherwise hello-orca counts the rounds. */
   readonly enforcesTurnLimit: boolean;
-  /** Kann die CLI eine frühere Sitzung fortsetzen (Plugin «Sitzung fortsetzen»)? Nur Claude. */
+  /** Can the CLI resume an earlier session ("Resume session" plugin)? Claude only. */
   readonly resumesSessions: boolean;
-  /** Argumente für den Start im Container; wirft, wenn der Modus des Agents mit dieser CLI nicht geht. */
+  /** Arguments for starting in the container; throws if the agent's mode does not work with this CLI. */
   launch(job: AssignJobMessage, paths: AgentPaths, options?: LaunchOptions): CliLaunch;
   createParser(): LineParser;
-  /** Eine Zeile der Standardfehlerausgabe: Ausgabe-Eintrag und ob ein Nutzungslimit gemeldet wurde. */
+  /** A line of standard error output: output entry and whether a usage limit was reported. */
   classifyStderr(line: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean; readonly usageLimitResetsAt?: Date };
-  /** Fehlertext des Jobs, wenn die CLI nicht erfolgreich beendet wurde. */
+  /** Error text of the job if the CLI did not end successfully. */
   failure(run: CliRunFacts, maxTurns: number): string;
 }
 
-/** Fehlertext für Claude: Rundenlimit, Fehler aus dem Abschluss oder der Exit-Code mit dem Ende der Fehlerausgabe. */
+/** Error text for Claude: round limit, error from the result or the exit code with the end of the error output. */
 function claudeFailure(run: CliRunFacts, maxTurns: number): string {
   if (run.final?.subtype === "error_max_turns") {
-    return `Das Rundenlimit von ${String(maxTurns)} Runden wurde erreicht.`;
+    return `The round limit of ${String(maxTurns)} rounds was reached.`;
   }
   if (run.final?.subtype === "error_max_budget_usd") {
-    return "Die Kostengrenze je Job (Plugin «Kosten und Tokens») wurde erreicht.";
+    return "The cost limit per job (\"Costs and tokens\" plugin) was reached.";
   }
   if (run.final?.isError === true) {
-    return `Claude meldete einen Fehler: ${run.final.text ?? (run.final.subtype === "" ? "unbekannt" : run.final.subtype)}`;
+    return `Claude reported an error: ${run.final.text ?? (run.final.subtype === "" ? "unknown" : run.final.subtype)}`;
   }
-  return `Claude beendete sich mit Code ${String(run.exitCode)}.${run.stderrTail === "" ? "" : `\n${run.stderrTail}`}`;
+  return `Claude exited with code ${String(run.exitCode)}.${run.stderrTail === "" ? "" : `\n${run.stderrTail}`}`;
 }
 
-/** Fehlertext für Codex: Fehler aus `turn.failed` oder der Exit-Code mit dem Ende der Fehlerausgabe. */
+/** Error text for Codex: error from `turn.failed` or the exit code with the end of the error output. */
 function codexFailure(run: CliRunFacts): string {
   if (run.final?.isError === true) {
-    return `Codex meldete einen Fehler: ${run.final.text ?? "unbekannt"}`;
+    return `Codex reported an error: ${run.final.text ?? "unknown"}`;
   }
-  return `Codex beendete sich mit Code ${String(run.exitCode)}.${run.stderrTail === "" ? "" : `\n${run.stderrTail}`}`;
+  return `Codex exited with code ${String(run.exitCode)}.${run.stderrTail === "" ? "" : `\n${run.stderrTail}`}`;
 }
 
 export const CLAUDE_ADAPTER: CliAdapter = {
   name: "claude",
   enforcesTurnLimit: true,
   resumesSessions: true,
-  // Mit hello-orca-Login bekommt Claude sein Token beim Start aus dem Container (CLAUDE_CODE_OAUTH_TOKEN), sonst gilt der übernommene Login.
+  // With a hello-orca login Claude gets its token from the container at start (CLAUDE_CODE_OAUTH_TOKEN), otherwise the adopted login applies.
   launch: (job, paths, options) => ({ argv: withClaudeToken(claudeArgv(job, paths.mcpConfigPath, options)), env: { ...claudeEnv(), ...projectEnv(job) } }),
   createParser: () => ({ parseLine: parseStreamLine }),
   classifyStderr: (line) => errorOutput(line),
@@ -88,7 +88,7 @@ export const CODEX_ADAPTER: CliAdapter = {
   failure: (run) => codexFailure(run),
 };
 
-/** Der Adapter für die Capability eines Agents; `undefined`, wenn der Host keine CLI dafür startet. */
+/** The adapter for an agent's capability; `undefined` if the host starts no CLI for it. */
 export function adapterFor(capability: string): CliAdapter | undefined {
   switch (capability) {
     case "claude":

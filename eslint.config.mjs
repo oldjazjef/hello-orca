@@ -27,7 +27,7 @@ export default tseslint.config(
     },
     rules: strictRules,
   },
-  // Angular-Frontend: Komponenten, Templates (auch Inline-Templates) und Barrierefreiheit.
+  // Angular frontend: components, templates (including inline templates) and accessibility.
   {
     files: ["apps/web/**/*.ts"],
     extends: [angular.configs.tsRecommended],

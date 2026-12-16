@@ -17,15 +17,15 @@ const BASE: SidecarRunSpec = {
 };
 
 describe("Git-Sidecar: docker run", () => {
-  it("startet kurzlebig mit dem Skript orca-git als Entrypoint und dem Image des Runners", () => {
+  it("starts short-lived with the orca-git script as entrypoint and the runner's image", () => {
     const args = sidecarRunArgs(BASE);
     expect(args.slice(0, 3)).toEqual(["run", "--rm", "--init"]);
     expect(args[args.indexOf("--entrypoint") + 1]).toBe("/usr/local/bin/orca-git");
-    // Das Image steht vor den Argumenten des Skripts.
+    // The image comes before the script's arguments.
     expect(args.slice(-6)).toEqual(["orca-runner", "push", "142", "app", "https://github.com/o/app.git", "orca/job-142"]);
   });
 
-  it("teilt weder PID-Namensraum noch Container mit dem Agent und hat keine zusätzlichen Rechte", () => {
+  it("shares neither the PID namespace nor a container with the agent and has no additional privileges", () => {
     const text = sidecarRunArgs(BASE).join(" ");
     expect(text).not.toContain("--pid");
     expect(text).not.toContain("--volumes-from");
@@ -36,7 +36,7 @@ describe("Git-Sidecar: docker run", () => {
     expect(text).toContain("--user 1000:1000");
   });
 
-  it("mountet den Mirror schreibend und Klone sowie Worktrees nur lesend", () => {
+  it("mounts the mirror writable and clones and worktrees read-only", () => {
     const args = sidecarRunArgs(BASE);
     expect(args).toContain(`orca-mirror-${RUNNER_A}:/orca/mirror`);
     expect(args).toContain(`orca-project-${RUNNER_A}:/project:ro`);
@@ -45,19 +45,19 @@ describe("Git-Sidecar: docker run", () => {
     expect(args).toContain("/home/ada/.git-credentials:/orca/host-login/git-credentials:ro");
   });
 
-  it("hängt für gh keine Volumes des Runners an", () => {
+  it("attaches no runner volumes for gh", () => {
     const args = sidecarRunArgs({ ...BASE, runnerId: undefined, argv: ["gh", "auth", "status"] });
     expect(args.some((arg) => arg.startsWith("orca-mirror-") || arg.startsWith("orca-project-") || arg.startsWith("orca-work-"))).toBe(false);
   });
 
-  it("reicht den hello-orca-GitHub-Login per Standardeingabe und nicht als Argument oder Umgebung weiter", () => {
+  it("passes the hello-orca GitHub login via standard input and not as an argument or environment", () => {
     const args = sidecarRunArgs({ ...BASE, stdinGhHosts: true });
     expect(args).toContain("--interactive");
     expect(args).toContain("ORCA_GH_HOSTS_STDIN=1");
     expect(sidecarRunArgs(BASE)).not.toContain("--interactive");
   });
 
-  it("läuft ohne uid unter Windows (kein --user)", () => {
+  it("runs without a uid on Windows (no --user)", () => {
     expect(sidecarRunArgs({ ...BASE, user: undefined })).not.toContain("--user");
   });
 });

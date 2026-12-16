@@ -5,21 +5,21 @@ import { JobStatus } from "./host.js";
 import { PlanTaskInput, planGraphProblem } from "./plan-tools.js";
 import { HANDLE_PATTERN, IsoTimestamp } from "./workspaces.js";
 
-// Koordinator-Pläne (FR-KOOR-02..05): Ansicht eines Plans im Chat, Bearbeitung vor der Freigabe, Einstellungen des
-// Projekts und das Umverteilen eines wartenden Jobs. Die Werkzeug-Schemas (`propose_plan`, `request_job`) stehen in
-// `plan-tools.ts`, damit der Wire-Teil ohne Zyklus eingebunden werden kann.
+// Coordinator plans (FR-KOOR-02..05): view of a plan in the chat, editing before approval, project
+// settings and reassigning a waiting job. The tool schemas (`propose_plan`, `request_job`) are in
+// `plan-tools.ts` so that the wire part can be included without a cycle.
 
 export * from "./plan-tools.js";
 
-/** Zustand eines Plans (FR-KOOR-03): `proposed` wartet auf Freigabe; `executing` läuft; `done`/`failed` am Ende. */
+/** State of a plan (FR-KOOR-03): `proposed` waits for approval; `executing` is running; `done`/`failed` at the end. */
 export const PlanStatus = z.enum(["proposed", "approved", "rejected", "executing", "done", "failed"]);
 export type PlanStatus = z.infer<typeof PlanStatus>;
 
-/** Eine Teilaufgabe mit dem Stand ihres Jobs (live, FR-KOOR-05). `jobId` ist `null`, solange der Plan nicht läuft. */
+/** A task with the state of its job (live, FR-KOOR-05). `jobId` is `null` as long as the plan is not running. */
 export const PlanTaskView = z.object({
   key: z.string(),
   target: z.string(),
-  /** Anzeigename des Teams bzw. Agents zum Zeitpunkt des Vorschlags. */
+  /** Display name of the team or agent at the time of the proposal. */
   targetName: z.string(),
   instruction: z.string(),
   repositories: z.array(z.string()),
@@ -27,27 +27,27 @@ export const PlanTaskView = z.object({
   jobId: z.uuid().nullable(),
   jobNumber: z.number().int().min(1).nullable(),
   jobStatus: JobStatus.nullable(),
-  /** Stand des Change Sets des Jobs (z. B. `conflict`); `null` ohne Change Set. */
+  /** State of the job's change set (e.g. `conflict`); `null` without a change set. */
   changeSetStatus: ChangeSetStatus.nullable(),
-  /** Grund, warum der Job in der Queue wartet (z. B. „Wartet auf #3“). */
+  /** Reason why the job waits in the queue (e.g. "Waiting for #3"). */
   queueReason: z.string().nullable(),
 });
 export type PlanTaskView = z.infer<typeof PlanTaskView>;
 
-/** Ein Plan mit allen Teilaufgaben; `canEdit` und `canApprove` sagen dem Web, was der Benutzer tun darf. */
+/** A plan with all tasks; `canEdit` and `canApprove` tell the web what the user may do. */
 export const Plan = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
   coordinatorJobId: z.uuid(),
   coordinatorJobNumber: z.number().int().min(1),
-  /** Die Nachricht des Plans im Thread des Koordinators. */
+  /** The plan's message in the coordinator's thread. */
   messageId: z.uuid().nullable(),
   status: PlanStatus,
   summary: z.string(),
   requestedByName: z.string().nullable(),
   approvedByName: z.string().nullable(),
   approvedAt: IsoTimestamp.nullable(),
-  /** Geschlossen vom Koordinator (`close_plan`), weil die Arbeit anders erledigt oder überholt ist. */
+  /** Closed by the coordinator (`close_plan`) because the work was done another way or is obsolete. */
   closedAt: IsoTimestamp.nullable(),
   closeReason: z.string().nullable(),
   createdAt: IsoTimestamp,
@@ -57,10 +57,10 @@ export const Plan = z.object({
 });
 export type Plan = z.infer<typeof Plan>;
 
-/** Bearbeitung eines Plans vor der Freigabe (FR-KOOR-04): die Teilaufgaben, die bleiben sollen, komplett. */
+/** Editing a plan before approval (FR-KOOR-04): the tasks that should remain, in full. */
 export const EditPlanRequest = z
   .object({
-    tasks: z.array(PlanTaskInput).min(1, { error: "Ein Plan braucht mindestens eine Teilaufgabe." }).max(20, { error: "Höchstens 20 Teilaufgaben erlaubt." }),
+    tasks: z.array(PlanTaskInput).min(1, { error: "A plan needs at least one task." }).max(20, { error: "At most 20 tasks allowed." }),
   })
   .superRefine((request, context) => {
     const problem = planGraphProblem(request.tasks);
@@ -70,33 +70,33 @@ export const EditPlanRequest = z
   });
 export type EditPlanRequest = z.infer<typeof EditPlanRequest>;
 
-/** Einstellungen des Koordinators pro Projekt (FR-KOOR-01/03): Freigabepflicht und der bearbeitbare Prompt. */
+/** Coordinator settings per project (FR-KOOR-01/03): approval requirement and the editable prompt. */
 export const CoordinatorSettings = z.object({
   planApprovalRequired: z.boolean(),
-  /** Wie viele Jobs des Projekts pro Runner gleichzeitig laufen dürfen. */
+  /** How many of the project's jobs may run concurrently per runner. */
   maxParallelJobs: z.number().int().min(1).max(8),
-  /** Prompt des Koordinator-Agents (Rolle); die Teams des Projekts kommen automatisch dazu. */
+  /** Prompt of the coordinator agent (role); the project's teams are added automatically. */
   prompt: z.string().max(30_000),
-  /** Handle des Koordinators, z. B. `koordinator`. */
+  /** Handle of the coordinator, e.g. `koordinator`. */
   handle: z.string().regex(HANDLE_PATTERN),
-  /** Capability des Koordinators (bestimmt die CLI und damit die Modellvorschläge). */
+  /** Capability of the coordinator (determines the CLI and thus the model suggestions). */
   capability: z.string(),
-  /** Modell des Koordinators; `null` = Standard der CLI. */
+  /** Model of the coordinator; `null` = CLI default. */
   model: z.string().nullable(),
 });
 export type CoordinatorSettings = z.infer<typeof CoordinatorSettings>;
 
 export const UpdateCoordinatorSettingsRequest = z.object({
   planApprovalRequired: z.boolean(),
-  maxParallelJobs: z.number().int({ error: "Ganze Zahl erforderlich." }).min(1, { error: "Mindestens 1 Job." }).max(8, { error: "Höchstens 8 Jobs." }),
-  prompt: z.string().trim().max(30_000, { error: "Höchstens 30000 Zeichen erlaubt." }),
-  /** Modell des Koordinators; leer oder fehlend = Standard der CLI. */
+  maxParallelJobs: z.number().int({ error: "A whole number is required." }).min(1, { error: "At least 1 job." }).max(8, { error: "At most 8 jobs." }),
+  prompt: z.string().trim().max(30_000, { error: "At most 30000 characters allowed." }),
+  /** Model of the coordinator; empty or missing = CLI default. */
   model: OptionalAgentModel,
 });
 export type UpdateCoordinatorSettingsRequest = z.infer<typeof UpdateCoordinatorSettingsRequest>;
 
-/** Umverteilen eines wartenden Jobs auf ein anderes Team oder einen anderen Agent (FR-KOOR-04). */
+/** Reassigning a waiting job to another team or agent (FR-KOOR-04). */
 export const RetargetJobRequest = z.object({
-  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
+  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Invalid handle." }),
 });
 export type RetargetJobRequest = z.infer<typeof RetargetJobRequest>;

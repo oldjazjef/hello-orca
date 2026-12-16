@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion } from "../src/capabilities.js";
 import { CommandNotFoundError, type CommandRunner } from "../src/exec.js";
 
-/** Ein Befehl, der je CLI eine feste Ausgabe für `--version` liefert; unbekannte CLIs fehlen. */
+/** A command that delivers a fixed output for `--version` per CLI; unknown CLIs are missing. */
 function fakeRunner(outputs: Record<string, string>): CommandRunner {
   return (command) => {
     const stdout = outputs[command];
@@ -13,22 +13,22 @@ function fakeRunner(outputs: Record<string, string>): CommandRunner {
   };
 }
 
-describe("Automatisch erkannte CLIs (FR-HOST-03)", () => {
-  it("erkennt claude und codex über --version", () => {
+describe("Automatically detected CLIs (FR-HOST-03)", () => {
+  it("detects claude and codex via --version", () => {
     expect(AUTO_DETECTED_CLIS).toEqual(["claude", "codex"]);
   });
 
-  it("liest die Version aus der Ausgabe von codex --version", async () => {
+  it("reads the version from the output of codex --version", async () => {
     expect(await detectCliVersion("codex", fakeRunner({ codex: "codex-cli 0.174.0\n" }))).toBe("0.174.0");
     expect(await detectCliVersion("claude", fakeRunner({ claude: "2.1.337 (Claude Code)\n" }))).toBe("2.1.337");
   });
 
-  it("meldet eine fehlende CLI nicht als Capability", async () => {
+  it("does not report a missing CLI as a capability", async () => {
     const capabilities = await collectCapabilities([], fakeRunner({ claude: "2.1.337 (Claude Code)" }));
     expect(capabilities).toEqual([{ name: "claude", version: "2.1.337" }]);
   });
 
-  it("nimmt codex und eigene Capabilities zusammen; eigene gewinnen bei gleichem Namen", async () => {
+  it("combines codex and custom capabilities; custom ones win on the same name", async () => {
     const capabilities = await collectCapabilities(
       [{ name: "codex", version: "custom" }, { name: "gpu" }],
       fakeRunner({ codex: "codex-cli 0.174.0", claude: "2.1.337 (Claude Code)" }),

@@ -2,30 +2,30 @@ import type { RunnerLimits } from "@orca/protocol";
 import { z } from "zod";
 import { CommandNotFoundError, type CommandRunner, runCommand } from "./exec.js";
 
-/** Label, an dem `orca-host` seine Runner-Container erkennt. */
+/** Label by which `orca-host` recognizes its runner containers. */
 export const LABEL_MANAGED = "orca.managed";
 export const LABEL_RUNNER_ID = "orca.runner-id";
 export const LABEL_PROJECT_ID = "orca.project-id";
 /**
- * Label mit der Version des Aufbaus eines Runners. Ab `RUNNER_LAYOUT` hat der Container des Agents keine Git-, SSH- oder
- * GitHub-Zugangsdaten (die liegen nur im Git-Sidecar). Ältere Container tragen das Label nicht und werden beim Start nicht
- * übernommen, sondern entfernt.
+ * Label with the version of a runner's layout. From `RUNNER_LAYOUT` on, the agent's container has no git, SSH or
+ * GitHub credentials (they live only in the git sidecar). Older containers do not carry the label and are not adopted
+ * at start but removed.
  */
 export const LABEL_LAYOUT = "orca.layout";
 export const RUNNER_LAYOUT = "3";
 /**
- * Label am Runner-Container: Netzwerkmodus (`allowlist` = nur über den Egress-Proxy, `open`). Layout 3 trennt Runner mit
- * erzwungener Netzwerk-Allowlist (internes Docker-Netzwerk plus Proxy) von Runnern aus Layout 2 mit offenem Netzwerk,
- * die nicht übernommen werden.
+ * Label on the runner container: network mode (`allowlist` = only via the egress proxy, `open`). Layout 3 separates runners with
+ * an enforced network allowlist (internal Docker network plus proxy) from layout 2 runners with an open network,
+ * which are not adopted.
  */
 export const LABEL_EGRESS = "orca.egress";
-/** Label an Egress-Proxy-Container und -Netzwerken; die Runner-ID steht in `orca.runner-id`. Diese Container tragen nie `orca.managed`. */
+/** Label on egress proxy containers and networks; the runner ID is in `orca.runner-id`. These containers never carry `orca.managed`. */
 export const LABEL_EGRESS_PROXY = "orca.egress-proxy";
 export const LABEL_EGRESS_NETWORK = "orca.egress-network";
 
-/** Port, auf dem der Egress-Proxy im internen Netzwerk lauscht. */
+/** Port on which the egress proxy listens in the internal network. */
 export const EGRESS_PROXY_PORT = 3128;
-/** Start des Proxys im Runner-Image (apps/egress-proxy, siehe images/runner/Dockerfile). */
+/** Start of the proxy in the runner image (apps/egress-proxy, see images/runner/Dockerfile). */
 export const EGRESS_PROXY_ENTRYPOINT = "node";
 export const EGRESS_PROXY_SCRIPT = "/opt/orca/egress-proxy/dist/index.js";
 
@@ -37,12 +37,12 @@ export function egressProxyName(runnerId: string): string {
   return `orca-proxy-${runnerId}`;
 }
 
-/** Adresse des Proxys für den Runner: der Containername, den Docker im benutzerdefinierten Netzwerk auflöst. */
+/** Address of the proxy for the runner: the container name, which Docker resolves in the user-defined network. */
 export function egressProxyUrl(runnerId: string): string {
   return `http://${egressProxyName(runnerId)}:${String(EGRESS_PROXY_PORT)}`;
 }
 
-/** Umgebung des Runners für den Proxy: alle gängigen Schreibweisen, `localhost` bleibt direkt. */
+/** Environment of the runner for the proxy: all common spellings, `localhost` stays direct. */
 export function proxyEnv(proxyUrl: string): Record<string, string> {
   return {
     HTTP_PROXY: proxyUrl,
@@ -54,20 +54,20 @@ export function proxyEnv(proxyUrl: string): Record<string, string> {
   };
 }
 
-/** Egress-Proxy eines Runners: eigener Container im internen Netzwerk des Runners und im Standardnetzwerk (nur er hat einen Weg nach draussen). */
+/** Egress proxy of a runner: own container in the runner's internal network and in the default network (only it has a way out). */
 export interface EgressSpec {
   readonly runnerId: string;
   readonly image: string;
-  /** Erlaubte Hosts (Namen und `*.suffix`). */
+  /** Allowed hosts (names and `*.suffix`). */
   readonly allow: readonly string[];
 }
 
-/** Argumente für `docker network create` des internen Netzwerks eines Runners (ohne Weg nach draussen). */
+/** Arguments for `docker network create` of a runner's internal network (without a way out). */
 export function egressNetworkArgs(runnerId: string): string[] {
   return ["network", "create", "--internal", "--label", `${LABEL_EGRESS_NETWORK}=true`, "--label", `${LABEL_RUNNER_ID}=${runnerId}`, egressNetworkName(runnerId)];
 }
 
-/** Argumente für `docker run` des Egress-Proxys: gehärtet und klein; die Verbindung zum Standardnetzwerk folgt per `docker network connect`. */
+/** Arguments for `docker run` of the egress proxy: hardened and small; the connection to the default network follows via `docker network connect`. */
 export function egressProxyArgs(spec: EgressSpec): string[] {
   return [
     "run",
@@ -106,7 +106,7 @@ export function egressProxyArgs(spec: EgressSpec): string[] {
   ];
 }
 
-/** Docker-Volumes eines Runners: Mirror der Repositories, Klone des Agents (`/project`) und Worktrees (`/work`). */
+/** Docker volumes of a runner: mirror of the repositories, the agent's clones (`/project`) and worktrees (`/work`). */
 export interface RunnerVolumes {
   readonly mirror: string;
   readonly project: string;
@@ -117,16 +117,16 @@ export function runnerVolumes(runnerId: string): RunnerVolumes {
   return { mirror: `orca-mirror-${runnerId}`, project: `orca-project-${runnerId}`, work: `orca-work-${runnerId}` };
 }
 
-/** Immer gesetzt: Ein Prozess im Container kann über setuid-Programme keine Rechte dazugewinnen (zusätzlich zu `securityOpts`). */
+/** Always set: a process in the container cannot gain privileges via setuid programs (in addition to `securityOpts`). */
 export const NO_NEW_PRIVILEGES = "no-new-privileges";
 
-/** Alle `--security-opt` eines Containers: `no-new-privileges` plus die konfigurierten Werte (ohne Doppelung). */
+/** All `--security-opt` of a container: `no-new-privileges` plus the configured values (without duplicates). */
 export function securityOptArgs(securityOpts: readonly string[]): string[] {
   const all = securityOpts.includes(NO_NEW_PRIVILEGES) ? securityOpts : [NO_NEW_PRIVILEGES, ...securityOpts];
   return all.flatMap((option) => ["--security-opt", option]);
 }
 
-/** Bind-Mount eines Host-Pfads oder Mount eines benannten Docker-Volumes (dann steht der Volume-Name in `hostPath`). */
+/** Bind mount of a host path or mount of a named Docker volume (then the volume name is in `hostPath`). */
 export interface BindMount {
   readonly hostPath: string;
   readonly containerPath: string;
@@ -139,19 +139,19 @@ export interface ContainerSpec {
   readonly labels: Readonly<Record<string, string>>;
   readonly env: Readonly<Record<string, string>>;
   readonly mounts: readonly BindMount[];
-  /** `uid:gid`, damit gemountete Logins auch mit restriktiven Rechten lesbar sind; `undefined` unter Windows. */
+  /** `uid:gid` so that mounted logins are readable even with restrictive permissions; `undefined` on Windows. */
   readonly user: string | undefined;
-  /** Werte für `--security-opt` (z. B. `seccomp=unconfined`); leer heisst Docker-Standard. */
+  /** Values for `--security-opt` (e.g. `seccomp=unconfined`); empty means Docker default. */
   readonly securityOpts: readonly string[];
-  /** Shell-Befehl, der erfolgreich endet, sobald der Runner bereit ist (Repositories geklont). */
+  /** Shell command that ends successfully as soon as the runner is ready (repositories cloned). */
   readonly healthCommand: string;
-  /** Grenzen des Containers (Plugin «Sandbox»); leer = unbegrenzt. */
+  /** Limits of the container ("Sandbox" plugin); empty = unlimited. */
   readonly limits?: RunnerLimits | undefined;
-  /** Docker-Netzwerk, an das der Container angeschlossen wird (`--network`); ohne Angabe das Standardnetzwerk. */
+  /** Docker network the container is attached to (`--network`); without it the default network. */
   readonly network?: string | undefined;
 }
 
-/** Docker-Optionen für die Grenzen eines Containers (`docker run` und `docker update`). Arbeitsspeicher und Swap gleich, damit die Grenze hart ist. */
+/** Docker options for a container's limits (`docker run` and `docker update`). Memory and swap equal so that the limit is hard. */
 export function limitArgs(limits: RunnerLimits | undefined): string[] {
   if (limits === undefined) {
     return [];
@@ -170,42 +170,42 @@ export type DockerCheck =
 export interface ContainerInfo {
   readonly name: string;
   readonly runnerId: string;
-  /** Docker-Zustand: `running`, `exited`, `created`, … */
+  /** Docker state: `running`, `exited`, `created`, … */
   readonly status: string;
-  /** Ergebnis des Healthchecks (`healthy`, `starting`, `unhealthy`) oder `none`. */
+  /** Result of the healthcheck (`healthy`, `starting`, `unhealthy`) or `none`. */
   readonly health: string;
   readonly exitCode: number;
-  /** Wert des Labels `orca.layout`; `undefined` bei Containern aus älteren Versionen (mit Zugangsdaten im Container). */
+  /** Value of the label `orca.layout`; `undefined` for containers from older versions (with credentials in the container). */
   readonly layout: string | undefined;
-  /** Wert des Labels `orca.egress` (`allowlist` oder `open`); `undefined` bei Containern aus älteren Versionen. */
+  /** Value of the label `orca.egress` (`allowlist` or `open`); `undefined` for containers from older versions. */
   readonly egress: string | undefined;
 }
 
-/** Schmale Schnittstelle zu Docker; die Produktivimplementierung ruft das `docker`-CLI auf, Tests nutzen ein Fake. */
+/** Narrow interface to Docker; the production implementation calls the `docker` CLI, tests use a fake. */
 export interface DockerAdapter {
   check(): Promise<DockerCheck>;
   imageExists(image: string): Promise<boolean>;
   start(spec: ContainerSpec): Promise<void>;
-  /** Ändert die Grenzen eines laufenden Containers; fehlende Grenzen werden aufgehoben. */
+  /** Changes the limits of a running container; missing limits are lifted. */
   updateLimits(name: string, limits: RunnerLimits): Promise<void>;
-  /** `undefined`, wenn es den Container nicht gibt; andere Fehler von Docker werden geworfen. */
+  /** `undefined` if the container does not exist; other errors from Docker are thrown. */
   inspect(name: string): Promise<ContainerInfo | undefined>;
-  /** Alle von `orca-host` angelegten Container (auch beendete). */
+  /** All containers created by `orca-host` (including finished ones). */
   listManaged(): Promise<readonly ContainerInfo[]>;
-  /** Stoppt und entfernt den Container; ein nicht vorhandener Container ist kein Fehler. */
+  /** Stops and removes the container; a non-existent container is not an error. */
   stopAndRemove(name: string): Promise<void>;
-  /** Entfernt Docker-Volumes; nicht vorhandene sind kein Fehler. */
+  /** Removes Docker volumes; non-existent ones are not an error. */
   removeVolumes(names: readonly string[]): Promise<void>;
   logsTail(name: string, lines: number): Promise<string>;
-  /** Ausgabe eines Containers seit `since` (Standardausgabe und Fehlerausgabe). */
+  /** Output of a container since `since` (standard output and error output). */
   logsSince(name: string, since: Date): Promise<string>;
-  /** Uhrzeit des Docker-Daemons (kann von der des Hosts abweichen, z. B. in der VM von Docker Desktop); `undefined`, wenn nicht abfragbar. */
+  /** Time of the Docker daemon (can differ from the host's, e.g. in Docker Desktop's VM); `undefined` if not queryable. */
   daemonTime(): Promise<Date | undefined>;
-  /** Legt Netzwerk und Proxy-Container eines Runners an (siehe `EgressSpec`); räumt bei einem Fehler selbst auf. */
+  /** Creates the network and proxy container of a runner (see `EgressSpec`); cleans up after itself on an error. */
   startEgress(spec: EgressSpec): Promise<void>;
-  /** Entfernt Proxy-Container und Netzwerk eines Runners; Nicht-Vorhandenes ist kein Fehler. */
+  /** Removes the proxy container and network of a runner; non-existent is not an error. */
   removeEgress(runnerId: string): Promise<void>;
-  /** Runner-IDs, zu denen es noch einen Proxy-Container oder ein Egress-Netzwerk gibt. */
+  /** Runner IDs for which a proxy container or egress network still exists. */
   listEgressRunnerIds(): Promise<readonly string[]>;
 }
 
@@ -220,11 +220,11 @@ const InspectOutput = z.object({
 });
 
 /**
- * `DockerAdapter` über das `docker`-CLI (`child_process.execFile`, ohne Shell).
+ * `DockerAdapter` via the `docker` CLI (`child_process.execFile`, without a shell).
  *
- * Bewusst kein `dockerode`: Das CLI ist auf jedem Host ohnehin vorhanden (Voraussetzung FR-HOST-03a), respektiert
- * `DOCKER_HOST`, Docker-Kontexte und Rootless-Setups wie der Benutzer sie eingerichtet hat, und braucht weder
- * zusätzliche Abhängigkeiten noch Typ-Definitionen. Die Ausgaben werden mit Zod geparst, es gibt keine Type-Assertions.
+ * Deliberately no `dockerode`: the CLI is present on every host anyway (prerequisite FR-HOST-03a), respects
+ * `DOCKER_HOST`, Docker contexts and rootless setups as the user has set them up, and needs neither
+ * additional dependencies nor type definitions. The outputs are parsed with Zod, there are no type assertions.
  */
 export class CliDocker implements DockerAdapter {
   constructor(private readonly run: CommandRunner = runCommand) {}
@@ -272,19 +272,19 @@ export class CliDocker implements DockerAdapter {
     args.push("--health-cmd", spec.healthCommand, "--health-interval", "2s", "--health-retries", "3", spec.image);
     const result = await this.run("docker", args);
     if (result.exitCode !== 0) {
-      throw new Error(result.stderr.trim() || `docker run endete mit Code ${String(result.exitCode)}`);
+      throw new Error(result.stderr.trim() || `docker run ended with code ${String(result.exitCode)}`);
     }
   }
 
   async inspect(name: string): Promise<ContainerInfo | undefined> {
     const result = await this.run("docker", ["inspect", "--format", "{{json .}}", name]);
     if (result.exitCode !== 0) {
-      // Nur «gibt es nicht» heisst `undefined`; ein anderer Fehler (Docker-Engine träge oder kurz weg, z. B. Rancher
-      // Desktop unter Windows) darf einen laufenden Runner nicht als gestoppt erscheinen lassen.
+      // Only "does not exist" means `undefined`; another error (Docker engine sluggish or briefly gone, e.g. Rancher
+      // Desktop on Windows) must not make a running runner appear stopped.
       if (isNoSuchObject(result.stderr)) {
         return undefined;
       }
-      throw new Error(result.stderr.trim() || `docker inspect endete mit Code ${String(result.exitCode)}`);
+      throw new Error(result.stderr.trim() || `docker inspect ended with code ${String(result.exitCode)}`);
     }
     return parseInspect(result.stdout);
   }
@@ -292,7 +292,7 @@ export class CliDocker implements DockerAdapter {
   async listManaged(): Promise<readonly ContainerInfo[]> {
     const result = await this.run("docker", ["ps", "--all", "--filter", `label=${LABEL_MANAGED}=true`, "--format", "{{.Names}}"]);
     if (result.exitCode !== 0) {
-      throw new Error(result.stderr.trim() || "docker ps fehlgeschlagen");
+      throw new Error(result.stderr.trim() || "docker ps failed");
     }
     const infos: ContainerInfo[] = [];
     for (const name of result.stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "")) {
@@ -305,7 +305,7 @@ export class CliDocker implements DockerAdapter {
   }
 
   async updateLimits(name: string, limits: RunnerLimits): Promise<void> {
-    // Eine aufgehobene Grenze heisst bei Docker «0» bzw. «-1» (Prozesse).
+    // A lifted limit means "0" or "-1" (processes) in Docker.
     const args = [
       "--cpus",
       String(limits.cpus ?? 0),
@@ -318,7 +318,7 @@ export class CliDocker implements DockerAdapter {
     ];
     const result = await this.run("docker", ["update", ...args, name]);
     if (result.exitCode !== 0) {
-      throw new Error(result.stderr.trim() || `docker update endete mit Code ${String(result.exitCode)}`);
+      throw new Error(result.stderr.trim() || `docker update ended with code ${String(result.exitCode)}`);
     }
   }
 
@@ -333,7 +333,7 @@ export class CliDocker implements DockerAdapter {
     }
     const result = await this.run("docker", ["volume", "rm", "--force", ...names]);
     if (result.exitCode !== 0) {
-      throw new Error(result.stderr.trim() || `docker volume rm endete mit Code ${String(result.exitCode)}`);
+      throw new Error(result.stderr.trim() || `docker volume rm ended with code ${String(result.exitCode)}`);
     }
   }
 
@@ -345,7 +345,7 @@ export class CliDocker implements DockerAdapter {
   async logsSince(name: string, since: Date): Promise<string> {
     const result = await this.run("docker", ["logs", "--since", since.toISOString(), name]);
     if (result.exitCode !== 0) {
-      throw new Error(result.stderr.trim() || `docker logs endete mit Code ${String(result.exitCode)}`);
+      throw new Error(result.stderr.trim() || `docker logs ended with code ${String(result.exitCode)}`);
     }
     return result.stdout;
   }
@@ -357,12 +357,12 @@ export class CliDocker implements DockerAdapter {
   }
 
   async startEgress(spec: EgressSpec): Promise<void> {
-    // Reste eines früheren Versuchs (z. B. nach einem Absturz des Hosts) zuerst entfernen.
+    // Remove leftovers of an earlier attempt (e.g. after a crash of the host) first.
     await this.removeEgress(spec.runnerId);
     try {
       await this.runChecked(egressNetworkArgs(spec.runnerId));
       await this.runChecked(egressProxyArgs(spec));
-      // Nur der Proxy hängt zusätzlich am Standardnetzwerk und hat damit einen Weg nach draussen.
+      // Only the proxy is additionally attached to the default network and thus has a way out.
       await this.runChecked(["network", "connect", "bridge", egressProxyName(spec.runnerId)]);
     } catch (error) {
       await this.removeEgress(spec.runnerId);
@@ -381,7 +381,7 @@ export class CliDocker implements DockerAdapter {
     const networks = await this.run("docker", ["network", "ls", "--filter", `label=${LABEL_EGRESS_NETWORK}=true`, "--format", `{{.Label "${LABEL_RUNNER_ID}"}}`]);
     for (const result of [containers, networks]) {
       if (result.exitCode !== 0) {
-        throw new Error(result.stderr.trim() || "docker ps/network ls fehlgeschlagen");
+        throw new Error(result.stderr.trim() || "docker ps/network ls failed");
       }
       for (const line of result.stdout.split("\n").map((entry) => entry.trim())) {
         if (line !== "") {
@@ -395,12 +395,12 @@ export class CliDocker implements DockerAdapter {
   private async runChecked(args: readonly string[]): Promise<void> {
     const result = await this.run("docker", args);
     if (result.exitCode !== 0) {
-      throw new Error(result.stderr.trim() || `docker ${args.slice(0, 2).join(" ")} endete mit Code ${String(result.exitCode)}`);
+      throw new Error(result.stderr.trim() || `docker ${args.slice(0, 2).join(" ")} ended with code ${String(result.exitCode)}`);
     }
   }
 }
 
-/** Parst die Ausgabe von `docker inspect --format '{{json .}}'`; `undefined`, wenn es kein Runner-Container ist. */
+/** Parses the output of `docker inspect --format '{{json .}}'`; `undefined` if it is not a runner container. */
 export function parseInspect(stdout: string): ContainerInfo | undefined {
   const parsed = InspectOutput.safeParse(JSON.parse(stdout));
   if (!parsed.success) {
@@ -421,7 +421,7 @@ export function parseInspect(stdout: string): ContainerInfo | undefined {
   };
 }
 
-/** Meldung von `docker inspect` für einen Container, den es nicht gibt (Docker, Podman, nerdctl). */
+/** Message of `docker inspect` for a container that does not exist (Docker, Podman, nerdctl). */
 export function isNoSuchObject(stderr: string): boolean {
   return /no such (object|container)|not found/i.test(stderr);
 }

@@ -12,7 +12,7 @@ export class HealthController {
     private readonly database: DatabaseHealthIndicator,
   ) {}
 
-  /** 200 wenn die Datenbank antwortet, sonst 503 (Terminus wirft `ServiceUnavailableException`). */
+  /** 200 if the database answers, otherwise 503 (Terminus throws `ServiceUnavailableException`). */
   @Get()
   @HealthCheck()
   async check(): Promise<HealthResponse> {

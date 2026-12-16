@@ -2,13 +2,13 @@ import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, 
 import { sql } from "drizzle-orm";
 import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
-/** Registrierungsmodus der Instanz (FR-SRV-14); `invite_only` ist der Standard. */
+/** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
 export const workspaceRoleEnum = pgEnum("workspace_role", ["owner", "admin", "member"]);
-/** Rolle, die eine Einladung vergibt (kein Owner). */
+/** Role that an invitation grants (not owner). */
 export const invitationRoleEnum = pgEnum("invitation_role", ["member", "admin"]);
 
-/** Werte kommen aus `AuditAction` in `@orca/protocol`, damit Protokoll und Datenbank nicht auseinanderlaufen. */
+/** Values come from `AuditAction` in `@orca/protocol` so that protocol and database do not drift apart. */
 export const hostStatusEnum = pgEnum("host_status", HostStatus.enum);
 export const runnerPolicyEnum = pgEnum("runner_policy", RunnerPolicy.enum);
 export const runnerStateEnum = pgEnum("runner_state", RunnerState.enum);
@@ -18,19 +18,19 @@ export const chatMessageKindEnum = pgEnum("chat_message_kind", ChatMessageKind.e
 
 export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
 export const agentToolEnum = pgEnum("agent_tool", AgentToolName.enum);
-/** Berechtigungsmodus eines Agents (FR-TEAM-02); Werte aus `PermissionMode` in `@orca/protocol`. */
+/** Permission mode of an agent (FR-TEAM-02); values from `PermissionMode` in `@orca/protocol`. */
 export const permissionModeEnum = pgEnum("permission_mode", PermissionMode.enum);
-/** Zustand eines Change Sets (FR-MERGE-03/04); Werte aus `ChangeSetStatus`. */
+/** State of a change set (FR-MERGE-03/04); values from `ChangeSetStatus`. */
 export const changeSetStatusEnum = pgEnum("change_set_status", ChangeSetStatus.enum);
-/** Zustand eines Pull Requests je Repository (FR-CHAT-06); Werte aus `PullRequestState`. */
+/** State of a pull request per repository (FR-CHAT-06); values from `PullRequestState`. */
 export const checksStateEnum = pgEnum("checks_state", ChecksState.enum);
 export const pullRequestStateEnum = pgEnum("pull_request_state", PullRequestState.enum);
-/** Merge-Methode eines Projekts (FR-MERGE-03); Werte aus `MergeMethod`. */
+/** Merge method of a project (FR-MERGE-03); values from `MergeMethod`. */
 export const mergeMethodEnum = pgEnum("merge_method", MergeMethod.enum);
-/** Zustand eines Koordinator-Plans (FR-KOOR-03); Werte aus `PlanStatus`. */
+/** State of a coordinator plan (FR-KOOR-03); values from `PlanStatus`. */
 export const planStatusEnum = pgEnum("plan_status", PlanStatus.enum);
 
-/** Binärdaten (Postgres `bytea`) als Node-Buffer. */
+/** Binary data (Postgres `bytea`) as a Node buffer. */
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 const timestamptz = (name: string) => timestamp(name, { withTimezone: true });
@@ -39,7 +39,7 @@ export const instanceSettings = pgTable("instance_settings", {
   id: uuid("id").primaryKey().defaultRandom(),
   instanceName: text("instance_name").notNull(),
   publicUrl: text("public_url"),
-  /** Gesetzt, sobald der Setup-Assistent abgeschlossen ist. */
+  /** Set as soon as the setup wizard is finished. */
   setupCompletedAt: timestamptz("setup_completed_at"),
   registrationMode: registrationModeEnum("registration_mode").notNull().default("invite_only"),
   createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -56,10 +56,10 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    /** Immer kleingeschrieben gespeichert. */
+    /** Always stored in lowercase. */
     email: text("email").notNull(),
     displayName: text("display_name").notNull(),
-    /** Handle für @mentions: aus dem Anzeigenamen abgeleitet, pro Instanz eindeutig. */
+    /** Handle for @mentions: derived from the display name, unique per instance. */
     handle: text("handle").notNull(),
     passwordHash: text("password_hash").notNull(),
     isInstanceAdmin: boolean("is_instance_admin").notNull().default(false),
@@ -73,7 +73,7 @@ export const users = pgTable(
     uniqueIndex("users_email_unique").on(table.email),
     uniqueIndex("users_handle_unique").on(table.handle),
     check("users_handle_format", sql`${table.handle} ~ '^[a-z0-9][a-z0-9-]{0,31}$'`),
-    // Schützt davor, dass ein Konto mit anderer Gross-/Kleinschreibung angelegt wird.
+    // Protects against an account being created with different capitalization.
     check("users_email_lowercase", sql`${table.email} = lower(${table.email})`),
   ],
 );
@@ -83,7 +83,7 @@ export type User = typeof users.$inferSelect;
 export const sessions = pgTable(
   "sessions",
   {
-    /** SHA-256 (hex) des Tokens im Cookie; das Token selbst wird nie gespeichert. */
+    /** SHA-256 (hex) of the token in the cookie; the token itself is never stored. */
     id: text("id").primaryKey(),
     userId: uuid("user_id")
       .notNull()
@@ -128,7 +128,7 @@ export const invitations = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
-    /** SHA-256 (hex) des Tokens im Link; das Token selbst wird nie gespeichert. */
+    /** SHA-256 (hex) of the token in the link; the token itself is never stored. */
     tokenHash: text("token_hash").notNull(),
     role: invitationRoleEnum("role").notNull(),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
@@ -162,19 +162,19 @@ export const projects = pgTable(
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     archivedAt: timestamptz("archived_at"),
-    /** Zähler für die fortlaufende Job-Nummer pro Projekt (`#142`). */
+    /** Counter for the running job number per project (`#142`). */
     jobCounter: integer("job_counter").notNull().default(0),
-    /** Merge-Reihenfolge der Repository-Aliasse (FR-MERGE-04); nicht genannte folgen alphabetisch. */
+    /** Merge order of the repository aliases (FR-MERGE-04); those not named follow alphabetically. */
     mergeOrder: jsonb("merge_order").$type<string[]>().notNull().default([]),
-    /** Merge-Methode der Change Sets (Standard `squash`). */
+    /** Merge method of the change sets (default `squash`). */
     mergeMethod: mergeMethodEnum("merge_method").notNull().default("squash"),
-    /** Mitglieder dürfen Change Sets ihrer eigenen Jobs freigeben und mergen (Standard: nein, FR-MERGE-03). */
+    /** Members may approve and merge change sets of their own jobs (default: no, FR-MERGE-03). */
     membersMayMerge: boolean("members_may_merge").notNull().default(false),
-    /** Freigabe von Koordinator-Plänen durch einen Menschen (FR-KOOR-03); Standard: erforderlich. */
+    /** Approval of coordinator plans by a human (FR-KOOR-03); default: required. */
     planApprovalRequired: boolean("plan_approval_required").notNull().default(true),
-    /** Wie viele Jobs des Projekts pro Runner gleichzeitig laufen dürfen (1 bis 8); die Instanz-Obergrenze begrenzt zusätzlich. */
+    /** How many of the project's jobs may run per runner at the same time (1 to 8); the instance upper limit also applies. */
     maxParallelJobs: integer("max_parallel_jobs").notNull().default(3),
-    /** hello-orca mergt fertige Change Sets selbst, sobald sie mergebar und die Checks grün sind (Standard: aus). */
+    /** hello-orca merges finished change sets itself as soon as they are mergeable and the checks are green (default: off). */
     autoMerge: boolean("auto_merge").notNull().default(false),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
@@ -189,10 +189,10 @@ export const projectRepositories = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    /** https- oder ssh-Git-URL ohne Zugangsdaten; es werden keine Geheimnisse gespeichert. */
+    /** https or ssh git URL without credentials; no secrets are stored. */
     url: text("url").notNull(),
     defaultBranch: text("default_branch").notNull().default("main"),
-    /** Wird im Runner als Ordnername verwendet, daher streng eingeschränkt. */
+    /** Used as a folder name in the runner, hence strictly restricted. */
     alias: text("alias").notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
@@ -222,8 +222,8 @@ export const auditLog = pgTable(
 export type AuditLogEntry = typeof auditLog.$inferSelect;
 
 /**
- * Maschinen der Benutzer mit `orca-host` (FR-HOST-01..06). Die Datenbank ist die Quelle der Wahrheit für den Status;
- * die offenen WebSockets im Arbeitsspeicher sind nur Transportobjekte (FR-SRV-04b).
+ * Machines of users with `orca-host` (FR-HOST-01..06). The database is the source of truth for the status;
+ * the open WebSockets in memory are only transport objects (FR-SRV-04b).
  */
 export const hosts = pgTable(
   "hosts",
@@ -236,7 +236,7 @@ export const hosts = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    /** SHA-256 (hex) des Host-Tokens; das Token selbst wird nie gespeichert. */
+    /** SHA-256 (hex) of the host token; the token itself is never stored. */
     tokenHash: text("token_hash").notNull(),
     status: hostStatusEnum("status").notNull().default("offline"),
     capabilities: jsonb("capabilities").$type<HostCapability[]>().notNull().default([]),
@@ -244,7 +244,7 @@ export const hosts = pgTable(
     version: text("version"),
     maxRunners: integer("max_runners").notNull().default(2),
     lastSeenAt: timestamptz("last_seen_at"),
-    /** Anmeldestatus der CLIs, wie der Host ihn meldet (nie Zugangsdaten); `null`, solange der Host keinen gemeldet hat. */
+    /** Sign-in status of the CLIs as the host reports it (never credentials); `null` as long as the host has reported none. */
     agentLogins: jsonb("agent_logins").$type<AgentLoginStatus[]>(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     revokedAt: timestamptz("revoked_at"),
@@ -263,9 +263,9 @@ export const loginProviderEnum = pgEnum("login_provider", LoginProvider.enum);
 export const loginFlowStateEnum = pgEnum("login_flow_state", LoginFlowState.enum);
 
 /**
- * Anmeldeabläufe der CLIs, die der Besitzer eines Hosts aus dem Web-UI startet. Hier stehen nur Link und Gerätecode des
- * Anbieters (beides kurzlebig und ohne Zugang); Zugangsdaten und der Bestätigungscode von Claude kommen nie hierher.
- * Beendete Abläufe werden nach einer Stunde gelöscht.
+ * Sign-in flows of the CLIs that a host's owner starts from the web UI. Only the link and device code of the
+ * provider are stored here (both short-lived and without access); credentials and Claude's confirmation code never come here.
+ * Finished flows are deleted after one hour.
  */
 export const hostLoginFlows = pgTable(
   "host_login_flows",
@@ -291,7 +291,7 @@ export const hostLoginFlows = pgTable(
 
 export type HostLoginFlow = typeof hostLoginFlows.$inferSelect;
 
-/** Einmalige Tokens, mit denen `orca-host join` einen Host anlegt (FR-HOST-01/02). */
+/** One-time tokens with which `orca-host join` creates a host (FR-HOST-01/02). */
 export const hostRegistrationTokens = pgTable(
   "host_registration_tokens",
   {
@@ -302,7 +302,7 @@ export const hostRegistrationTokens = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    /** SHA-256 (hex) des Tokens im Join-Link. */
+    /** SHA-256 (hex) of the token in the join link. */
     tokenHash: text("token_hash").notNull(),
     expiresAt: timestamptz("expires_at")
       .notNull()
@@ -316,8 +316,8 @@ export const hostRegistrationTokens = pgTable(
 export type HostRegistrationToken = typeof hostRegistrationTokens.$inferSelect;
 
 /**
- * Erreichtes Nutzungslimit einer CLI (Capability) auf einem Host: Bis `resetsAt` startet der Scheduler dort keine Jobs
- * dieser Capability. Der Zeitwächter löscht abgelaufene Zeilen und plant die betroffenen Projekte neu ein.
+ * Reached usage limit of a CLI (capability) on a host: until `resetsAt` the scheduler starts no jobs
+ * of this capability there. The time watchdog deletes expired rows and reschedules the affected projects.
  */
 export const usageLimits = pgTable(
   "usage_limits",
@@ -334,7 +334,7 @@ export const usageLimits = pgTable(
 
 export type UsageLimit = typeof usageLimits.$inferSelect;
 
-/** Ein Runner ist ein Docker-Container pro Projekt auf einem Host (FR-RUN-01/02). */
+/** A runner is a Docker container per project on a host (FR-RUN-01/02). */
 export const runners = pgTable(
   "runners",
   {
@@ -350,7 +350,7 @@ export const runners = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     policy: runnerPolicyEnum("policy").notNull().default("own_only"),
     state: runnerStateEnum("state").notNull().default("starting"),
-    /** Fehlermeldung des Hosts bei `failed`. */
+    /** Error message of the host on `failed`. */
     error: text("error"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     stoppedAt: timestamptz("stopped_at"),
@@ -363,7 +363,7 @@ export type Runner = typeof runners.$inferSelect;
 
 const HANDLE_SQL = sql.raw(`'${HANDLE_PATTERN.source}'`);
 
-/** Workspace-weite Team-Vorlage (FR-TEAM-01). */
+/** Workspace-wide team template (FR-TEAM-01). */
 export const teamTemplates = pgTable(
   "team_templates",
   {
@@ -402,14 +402,14 @@ export const teamTemplateAgents = pgTable(
     name: text("name").notNull(),
     handle: text("handle").notNull(),
     rolePrompt: text("role_prompt").notNull().default(""),
-    /** Frei definierbare Capability (FR-HOST-03b), z. B. `claude`. */
+    /** Freely definable capability (FR-HOST-03b), e.g. `claude`. */
     capability: text("capability").notNull(),
-    /** Erlaubte Repository-Aliasse; leer = alle. */
+    /** Allowed repository aliases; empty = all. */
     repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
-    /** Berechtigungsmodus (Standard `edit`) und freigegebene Befehle für `edit_and_run` (Schritt 7a). */
+    /** Permission mode (default `edit`) and approved commands for `edit_and_run` (step 7a). */
     permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
-    /** Modell der CLI (z. B. `sonnet`); `null` = Standard der CLI. */
+    /** Model of the CLI (e.g. `sonnet`); `null` = the CLI's default. */
     model: text("model"),
     position: integer("position").notNull().default(0),
   },
@@ -421,7 +421,7 @@ export const teamTemplateAgents = pgTable(
 
 export type TeamTemplateAgentRow = typeof teamTemplateAgents.$inferSelect;
 
-/** Team eines Projekts, als Kopie einer Vorlage oder direkt angelegt (FR-TEAM-03). */
+/** Team of a project, as a copy of a template or created directly (FR-TEAM-03). */
 export const projectTeams = pgTable(
   "project_teams",
   {
@@ -461,13 +461,13 @@ export const projectAgents = pgTable(
     rolePrompt: text("role_prompt").notNull().default(""),
     capability: text("capability").notNull(),
     repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
-    /** Berechtigungsmodus (Standard `edit`) und freigegebene Befehle für `edit_and_run` (Schritt 7a). */
+    /** Permission mode (default `edit`) and approved commands for `edit_and_run` (step 7a). */
     permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
-    /** Modell der CLI (z. B. `sonnet`); `null` = Standard der CLI. */
+    /** Model of the CLI (e.g. `sonnet`); `null` = the CLI's default. */
     model: text("model"),
     position: integer("position").notNull().default(0),
-    /** Der Koordinator des Projekts (FR-KOOR-01): genau einer je Projekt, nicht löschbar, Rechte fest. */
+    /** The project's coordinator (FR-KOOR-01): exactly one per project, not deletable, fixed rights. */
     coordinator: boolean("coordinator").notNull().default(false),
   },
   (table) => [
@@ -481,8 +481,8 @@ export const projectAgents = pgTable(
 export type ProjectAgentRow = typeof projectAgents.$inferSelect;
 
 /**
- * Eigene Chats eines Projekts neben dem Hauptchat. Ein Fork übernimmt den Verlauf seines Ursprungs bis zur Nachricht
- * `forkedFromSeq` (nur gelesen, nicht kopiert); `forkedFromChatId` `null` heisst: vom Hauptchat geforkt.
+ * A project's separate chats besides the main chat. A fork inherits the history of its origin up to the message
+ * `forkedFromSeq` (read only, not copied); `forkedFromChatId` `null` means: forked from the main chat.
  */
 export const projectChats = pgTable(
   "project_chats",
@@ -494,10 +494,10 @@ export const projectChats = pgTable(
     title: text("title").notNull(),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
     forkedFromChatId: uuid("forked_from_chat_id").references((): AnyPgColumn => projectChats.id, { onDelete: "set null" }),
-    /** Die letzte übernommene Nachricht (zur Anzeige) und ihre `seq`; beide `null` bei einem neuen, leeren Chat. */
+    /** The last inherited message (for display) and its `seq`; both `null` for a new, empty chat. */
     forkedFromMessageId: uuid("forked_from_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
     forkedFromSeq: bigint("forked_from_seq", { mode: "number" }),
-    /** Der Titel ist noch der vorgegebene; die erste eigene Nachricht eines Menschen gibt dem Chat dann ihren Titel. */
+    /** The title is still the default one; a human's first own message then gives the chat its title. */
     autoTitle: boolean("auto_title").notNull().default(true),
     archivedAt: timestamptz("archived_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -508,19 +508,19 @@ export const projectChats = pgTable(
 
 export type ProjectChatRow = typeof projectChats.$inferSelect;
 
-/** Nachrichten des Projekt-Chats (FR-CHAT-01..04). */
+/** Messages of the project chat (FR-CHAT-01..04). */
 export const chatMessages = pgTable(
   "chat_messages",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    /** Fortlaufende Reihenfolge; dient als stabiler Cursor für die Paginierung. */
+    /** Running order; serves as a stable cursor for pagination. */
     seq: bigint("seq", { mode: "number" }).notNull().generatedAlwaysAsIdentity(),
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    /** `null` = Hauptkanal; sonst die Wurzelnachricht des Job-Threads. */
+    /** `null` = main channel; otherwise the root message of the job thread. */
     threadId: uuid("thread_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
-    /** Eigener Chat, zu dem die Nachricht gehört; `null` = Hauptchat. Antworten in Threads tragen den Chat ihrer Wurzel. */
+    /** Separate chat the message belongs to; `null` = main chat. Replies in threads carry the chat of their root. */
     chatId: uuid("chat_id").references((): AnyPgColumn => projectChats.id, { onDelete: "cascade" }),
     kind: chatMessageKindEnum("kind").notNull(),
     authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
@@ -540,7 +540,7 @@ export const chatMessages = pgTable(
 
 export type ChatMessageRow = typeof chatMessages.$inferSelect;
 
-/** Bilder an Nachrichten (`post_image`); die Bytes liegen in der Datenbank, die Auslieferung prüft das Projekt. */
+/** Images on messages (`post_image`); the bytes live in the database, delivery checks the project. */
 export const messageAttachments = pgTable(
   "message_attachments",
   {
@@ -559,7 +559,7 @@ export const messageAttachments = pgTable(
 
 export type MessageAttachmentRow = typeof messageAttachments.$inferSelect;
 
-/** Auftrag an einen Agent (FR-JOB-01..04). Jeder Job hat seinen Thread; die auslösende Nachricht ist die Wurzel. */
+/** Task for an agent (FR-JOB-01..04). Every job has its thread; the triggering message is the root. */
 export const jobs = pgTable(
   "jobs",
   {
@@ -567,22 +567,22 @@ export const jobs = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    /** Fortlaufende Nummer pro Projekt. */
+    /** Running number per project. */
     number: integer("number").notNull(),
     agentId: uuid("agent_id").references(() => projectAgents.id, { onDelete: "set null" }),
     teamId: uuid("team_id").references(() => projectTeams.id, { onDelete: "set null" }),
-    /** Namen zum Zeitpunkt der Erstellung, damit der Job nach dem Löschen des Agents lesbar bleibt. */
+    /** Names at the time of creation so that the job stays readable after the agent is deleted. */
     agentHandle: text("agent_handle").notNull(),
     agentName: text("agent_name").notNull(),
     teamName: text("team_name").notNull(),
-    /** Benötigte Capability des Agents zum Zeitpunkt der Erstellung (FR-JOB-03). */
+    /** Capability the agent needed at the time of creation (FR-JOB-03). */
     capability: text("capability").notNull(),
-    /** Berechtigungen des Agents zum Zeitpunkt der Erstellung (Schritt 7a); spätere Änderungen wirken nicht auf den Job. */
+    /** Permissions of the agent at the time of creation (step 7a); later changes do not affect the job. */
     permissionMode: permissionModeEnum("permission_mode").notNull().default("edit"),
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
-    /** Modell des Agents zum Zeitpunkt der Erstellung; `null` = Standard der CLI. */
+    /** Model of the agent at the time of creation; `null` = the CLI's default. */
     model: text("model"),
-    /** Prompt-Teile zum Zeitpunkt der Erstellung; spätere Änderungen am Team wirken nicht auf bestehende Jobs. */
+    /** Prompt parts at the time of creation; later changes to the team do not affect existing jobs. */
     teamPrompt: text("team_prompt").notNull().default(""),
     agentPrompt: text("agent_prompt").notNull().default(""),
     instruction: text("instruction").notNull(),
@@ -592,61 +592,61 @@ export const jobs = pgTable(
     status: jobStatusEnum("status").notNull().default("queued"),
     runnerId: uuid("runner_id").references(() => runners.id, { onDelete: "set null" }),
     queueReason: text("queue_reason"),
-    /** Der Job wartet, weil die CLI auf diesem Host abgemeldet ist; gesetzt beim Zurückstellen, gelöscht bei der nächsten Zuweisung. */
+    /** The job is waiting because the CLI on this host is signed out; set on deferral, cleared on the next assignment. */
     waitingForLogin: jsonb("waiting_for_login").$type<{ hostId: string; hostName: string; provider: LoginProvider }>(),
-    /** Der Job wartet auf Nutzungsvolumen bis zu diesem Zeitpunkt; `null`, wenn er nicht wegen eines Nutzungslimits wartet. */
+    /** The job waits for usage until this time; `null` if it is not waiting because of a usage limit. */
     usageLimitUntil: timestamptz("usage_limit_until"),
-    /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor dem ersten Ausgabeblock. */
+    /** What the job is currently working on ("Reading README.md"), from the live output; `null` before the first output block. */
     activity: text("activity"),
     error: text("error"),
     threadRootMessageId: uuid("thread_root_message_id")
       .notNull()
       .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
-    /** Chat, aus dem der Job kommt (`null` = Hauptchat); Meldungen zum Job landen dort. */
+    /** Chat the job comes from (`null` = main chat); notices about the job land there. */
     chatId: uuid("chat_id").references((): AnyPgColumn => projectChats.id, { onDelete: "set null" }),
     branch: text("branch").notNull(),
-    /** Geschlossen vom Koordinator (`close_job`/`close_plan`): erledigt, ersetzt oder nicht mehr nötig. */
+    /** Closed by the coordinator (`close_job`/`close_plan`): done, replaced or no longer needed. */
     closedAt: timestamptz("closed_at"),
     closeReason: text("close_reason"),
-    /** Ablauf im Reiter «Jobs» archiviert (nur Darstellung, wirkt nicht auf den Job). */
+    /** Flow archived in the "Jobs" tab (display only, does not affect the job). */
     flowArchivedAt: timestamptz("flow_archived_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     startedAt: timestamptz("started_at"),
     finishedAt: timestamptz("finished_at"),
-    /** Zeitpunkt der letzten Zuweisung an einen Runner; Grundlage des Zeitlimits (FR-JOB-09). */
+    /** Time of the last assignment to a runner; basis of the time limit (FR-JOB-09). */
     assignedAt: timestamptz("assigned_at"),
-    /** Zeit- und Rundenlimit zum Zeitpunkt der Erstellung (FR-JOB-09). */
+    /** Time limit and round limit at the time of creation (FR-JOB-09). */
     timeoutMs: integer("timeout_ms").notNull().default(DEFAULT_JOB_LIMITS.timeoutMs),
     maxTurns: integer("max_turns").notNull().default(DEFAULT_JOB_LIMITS.maxTurns),
-    /** Abschlussbericht der CLI (gekürzt), sofern der Host einen gemeldet hat. */
+    /** Final report of the CLI (shortened), if the host reported one. */
     summary: text("summary"),
     /**
-     * Versuch des Jobs (ab 1). Ein erneuter Versuch behält die Nummer des Jobs und zählt hier hoch, damit «#19» über alle
-     * Versuche eindeutig bleibt; jeder Versuch ist eine eigene Zeile mit eigenem Thread.
+     * Attempt of the job (from 1). A retry keeps the job's number and counts up here so that "#19" stays unique across all
+     * attempts; each attempt is its own row with its own thread.
      */
     attempt: integer("attempt").notNull().default(1),
-    /** Bei einem erneuten Versuch (FR-JOB-10) der vorherige Versuch. */
+    /** On a retry (FR-JOB-10) the previous attempt. */
     retryOfJobId: uuid("retry_of_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
-    /** Konfliktjob (FR-MERGE-05): der Host checkt den bestehenden Remote-Branch aus statt ihn neu anzulegen. */
+    /** Conflict job (FR-MERGE-05): the host checks out the existing remote branch instead of creating it anew. */
     existingBranch: boolean("existing_branch").notNull().default(false),
-    /** Koordinator-Job (FR-KOOR-02): er liefert einen Plan statt Code, s. `propose_plan`. */
+    /** Coordinator job (FR-KOOR-02): it delivers a plan instead of code, see `propose_plan`. */
     coordinator: boolean("coordinator").notNull().default(false),
-    /** Der Job, der diesen Auftrag per `request_job` gestellt hat (FR-MCP-04); `null` bei Aufträgen von Menschen. */
+    /** The job that placed this task via `request_job` (FR-MCP-04); `null` for tasks from humans. */
     requestedByJobId: uuid("requested_by_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
-    /** Tiefe der Kette von `request_job`-Aufträgen (0 = von einem Menschen); höchstens 3 (FR-MCP-04). */
+    /** Depth of the chain of `request_job` tasks (0 = from a human); at most 3 (FR-MCP-04). */
     requestDepth: integer("request_depth").notNull().default(0),
-    /** Fehleranalyse des Koordinators: der fehlgeschlagene Job, um den sich dieser Koordinator-Lauf kümmert. */
+    /** Failure analysis of the coordinator: the failed job this coordinator run takes care of. */
     recoversJobId: uuid("recovers_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
     /**
-     * Freigabe durch den Koordinator: der Job, dessen Change Set dieser Koordinator-Lauf beurteilt (mergen oder einen
-     * Menschen fragen).
+     * Approval by the coordinator: the job whose change set this coordinator run assesses (merge or ask a
+     * human).
      */
     reviewsJobId: uuid("reviews_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
-    /** Sitzung der CLI (Claude), mit der ein neuer Versuch oder Folgeauftrag fortsetzen kann; vom Host gemeldet. */
+    /** Session of the CLI (Claude) with which a new attempt or follow-up task can continue; reported by the host. */
     sessionId: text("session_id"),
-    /** Der Job, an dessen Sitzung dieser Job anknüpft (Folgeauftrag oder neuer Versuch); Plugin «Sitzung fortsetzen». */
+    /** The job whose session this job continues (follow-up task or new attempt); plugin "Resume session". */
     continuesJobId: uuid("continues_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
-    /** Kosten und Tokens des Laufs (Plugin «Kosten und Tokens»); `null`, solange die CLI nichts gemeldet hat. */
+    /** Costs and tokens of the run (plugin "Costs and tokens"); `null` as long as the CLI has reported nothing. */
     costUsd: doublePrecision("cost_usd"),
     inputTokens: bigint("input_tokens", { mode: "number" }),
     outputTokens: bigint("output_tokens", { mode: "number" }),
@@ -664,7 +664,7 @@ export const jobs = pgTable(
 
 export type JobRow = typeof jobs.$inferSelect;
 
-/** Live-Ausgabe eines Jobs in Blöcken (FR-JOB-06). `seq` ist je Job eindeutig; Duplikate nach einem Reconnect entfallen (FR-SRV-09). */
+/** Live output of a job in blocks (FR-JOB-06). `seq` is unique per job; duplicates after a reconnect are dropped (FR-SRV-09). */
 export const jobOutput = pgTable(
   "job_output",
   {
@@ -680,7 +680,7 @@ export const jobOutput = pgTable(
 
 export type JobOutputRow = typeof jobOutput.$inferSelect;
 
-/** Ergebnis je Repository eines Jobs: der Change Set (FR-MERGE-01/02, FR-AUD-01). */
+/** Result per repository of a job: the change set (FR-MERGE-01/02, FR-AUD-01). */
 export const jobRepositories = pgTable(
   "job_repositories",
   {
@@ -695,17 +695,17 @@ export const jobRepositories = pgTable(
     pullRequestUrl: text("pull_request_url"),
     compareUrl: text("compare_url"),
     error: text("error"),
-    /** Nummer des Pull Requests (aus der URL); `null` ohne PR. */
+    /** Number of the pull request (from the URL); `null` without a PR. */
     prNumber: integer("pr_number"),
-    /** Zustand des PRs; `null` ohne PR (FR-CHAT-06). */
+    /** State of the PR; `null` without a PR (FR-CHAT-06). */
     prState: pullRequestStateEnum("pr_state"),
-    /** GitHub-Mergeability; `null`, solange unbekannt. */
+    /** GitHub mergeability; `null` as long as unknown. */
     mergeable: boolean("mergeable"),
-    /** Zusammenfassung der Checks des PRs; `null`, solange der Host sie nicht gemeldet hat (älterer Host oder noch keine Abfrage). */
+    /** Summary of the PR's checks; `null` as long as the host has not reported them (older host or no query yet). */
     checks: checksStateEnum("checks"),
     mergeCommitSha: text("merge_commit_sha"),
     mergeError: text("merge_error"),
-    /** Position in der Merge-Reihenfolge; gesetzt bei der Freigabe (FR-MERGE-04). */
+    /** Position in the merge order; set on approval (FR-MERGE-04). */
     mergeOrder: integer("merge_order"),
   },
   (table) => [uniqueIndex("job_repositories_job_alias_unique").on(table.jobId, table.alias)],
@@ -714,8 +714,8 @@ export const jobRepositories = pgTable(
 export type JobRepositoryRow = typeof jobRepositories.$inferSelect;
 
 /**
- * Change Set eines Jobs (FR-MERGE-02/03): die PRs der Repositories eines Jobs als Einheit, die gemeinsam freigegeben und
- * gemergt werden (FR-MERGE-04: ganz oder gar nicht, Fehler als `partially_merged` mit Details).
+ * Change set of a job (FR-MERGE-02/03): the PRs of a job's repositories as a unit that are approved and
+ * merged together (FR-MERGE-04: all or nothing, errors as `partially_merged` with details).
  */
 export const changeSets = pgTable(
   "change_sets",
@@ -728,9 +728,9 @@ export const changeSets = pgTable(
     approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
     approvedAt: timestamptz("approved_at"),
     mergedAt: timestamptz("merged_at"),
-    /** Grund oder Hinweis zum letzten Merge-Lauf (deutsch). */
+    /** Reason or note on the last merge run (English). */
     error: text("error"),
-    /** Letzter Grund, warum der Auto-Merge nicht greift und im Hauptchat gemeldet wurde; verhindert Wiederholungen. */
+    /** Last reason why auto-merge does not apply and was reported in the main chat; prevents repetitions. */
     autoMergeNotice: text("auto_merge_notice"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
@@ -740,9 +740,9 @@ export const changeSets = pgTable(
 export type ChangeSetRow = typeof changeSets.$inferSelect;
 
 /**
- * Werkzeugaufrufe eines Jobs aus dem Runner (FR-MCP-02/03/05). Der Schlüssel (Job, Anfrage) dedupliziert Wiederholungen
- * nach einem Reconnect (der Host sendet unbeantwortete Anfragen erneut). `outcome` ist `null`, solange die Anfrage offen
- * ist (z. B. eine Frage ohne Antwort); danach wird dieselbe Antwort erneut ausgeliefert.
+ * Tool calls of a job from the runner (FR-MCP-02/03/05). The key (job, request) deduplicates retries
+ * after a reconnect (the host resends unanswered requests). `outcome` is `null` as long as the request is open
+ * (e.g. a question without an answer); after that the same answer is delivered again.
  */
 export const agentRequests = pgTable(
   "agent_requests",
@@ -762,8 +762,8 @@ export const agentRequests = pgTable(
 export type AgentRequestRow = typeof agentRequests.$inferSelect;
 
 /**
- * Fragen eines Agents an einen Menschen (FR-MCP-03). Eine Frage ist offen, solange weder `answered_at` noch `closed_at`
- * gesetzt ist. Die Frage selbst steht als Agent-Nachricht im Thread (`message_id`); je Job ist höchstens eine offen.
+ * Questions from an agent to a human (FR-MCP-03). A question is open as long as neither `answered_at` nor `closed_at`
+ * is set. The question itself is in the thread as an agent message (`message_id`); at most one is open per job.
  */
 export const agentQuestions = pgTable(
   "agent_questions",
@@ -777,22 +777,22 @@ export const agentQuestions = pgTable(
       .notNull()
       .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
-    /** Die Antwort-Nachricht des Menschen im Thread. */
+    /** The human's answer message in the thread. */
     answeredMessageId: uuid("answered_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
     answeredAt: timestamptz("answered_at"),
-    /** Gesetzt, wenn der Job vor einer Antwort endet oder abgebrochen wird. */
+    /** Set if the job ends or is cancelled before an answer. */
     closedAt: timestamptz("closed_at"),
-    /** Vorgegebene Antworten (2 bis 4); leer bei einer Frage ohne Optionen. */
+    /** Predefined answers (2 to 4); empty for a question without options. */
     options: jsonb("options").$type<QuestionOption[]>().notNull().default([]),
-    /** Index der empfohlenen Option. */
+    /** Index of the recommended option. */
     recommended: integer("recommended"),
-    /** Kopie der Frage im Hauptchat; dort kann sie ebenfalls beantwortet werden. */
+    /** Copy of the question in the main chat; it can be answered there too. */
     mainMessageId: uuid("main_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
-    /** Index der gewählten Option; `null` bei einer freien Antwort. */
+    /** Index of the chosen option; `null` for a free answer. */
     answerChoice: integer("answer_choice"),
-    /** Freier Text der Antwort, wie Menschen ihn geschrieben haben. */
+    /** Free text of the answer, as humans wrote it. */
     answerText: text("answer_text"),
-    /** Anzeigename des antwortenden Menschen zum Zeitpunkt der Antwort. */
+    /** Display name of the human who answered, at the time of the answer. */
     answeredByName: text("answered_by_name"),
   },
   (table) => [
@@ -806,8 +806,8 @@ export const agentQuestions = pgTable(
 export type AgentQuestionRow = typeof agentQuestions.$inferSelect;
 
 /**
- * Abhängigkeiten zwischen Jobs (FR-JOB-12): der Job `job_id` startet erst, wenn `depends_on_job_id` erfolgreich war.
- * Zyklen verhindert die Anlage (Pläne und `request_job` erzeugen nur Vorwärtskanten).
+ * Dependencies between jobs (FR-JOB-12): the job `job_id` only starts once `depends_on_job_id` succeeded.
+ * Cycles are prevented on creation (plans and `request_job` only create forward edges).
  */
 export const jobDependencies = pgTable(
   "job_dependencies",
@@ -826,7 +826,7 @@ export const jobDependencies = pgTable(
   ],
 );
 
-/** Ein Koordinator-Plan (FR-KOOR-03): Vorschlag im Thread des Koordinator-Jobs, Freigabe, Ausführung und Ergebnis. */
+/** A coordinator plan (FR-KOOR-03): proposal in the coordinator job's thread, approval, execution and result. */
 export const plans = pgTable(
   "plans",
   {
@@ -837,15 +837,15 @@ export const plans = pgTable(
     coordinatorJobId: uuid("coordinator_job_id")
       .notNull()
       .references(() => jobs.id, { onDelete: "cascade" }),
-    /** Die Nachricht, die den Plan im Thread zeigt. */
+    /** The message that shows the plan in the thread. */
     messageId: uuid("message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
-    /** Der Hinweis auf den Plan im Hauptkanal; dort zeigt der Chat dieselbe Plan-Karte mit Freigabe. */
+    /** The pointer to the plan in the main channel; there the chat shows the same plan card with approval. */
     pointerMessageId: uuid("pointer_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
     status: planStatusEnum("status").notNull().default("proposed"),
     summary: text("summary").notNull(),
     approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
     approvedAt: timestamptz("approved_at"),
-    /** Geschlossen vom Koordinator (`close_plan`), weil die Arbeit anders erledigt oder überholt ist. */
+    /** Closed by the coordinator (`close_plan`) because the work was done otherwise or became obsolete. */
     closedAt: timestamptz("closed_at"),
     closeReason: text("close_reason"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
@@ -860,7 +860,7 @@ export const plans = pgTable(
 
 export type PlanRow = typeof plans.$inferSelect;
 
-/** Teilaufgabe eines Plans; `job_id` ist gesetzt, sobald der Plan freigegeben und der Job angelegt ist. */
+/** Subtask of a plan; `job_id` is set as soon as the plan is approved and the job is created. */
 export const planTasks = pgTable(
   "plan_tasks",
   {
@@ -869,11 +869,11 @@ export const planTasks = pgTable(
       .notNull()
       .references(() => plans.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
-    /** Handle des Teams bzw. Agents, wie vorgeschlagen (wird bei der Freigabe aufgelöst). */
+    /** Handle of the team or agent as proposed (resolved on approval). */
     target: text("target").notNull(),
     instruction: text("instruction").notNull(),
     repositoryAliases: jsonb("repository_aliases").$type<string[]>().notNull().default([]),
-    /** Schlüssel der Vorgänger-Teilaufgaben. */
+    /** Keys of the predecessor subtasks. */
     dependsOn: jsonb("depends_on").$type<string[]>().notNull().default([]),
     position: integer("position").notNull().default(0),
     jobId: uuid("job_id").references(() => jobs.id, { onDelete: "set null" }),
@@ -884,9 +884,9 @@ export const planTasks = pgTable(
 export type PlanTaskRow = typeof planTasks.$inferSelect;
 
 /**
- * Ablage eines Projekts: gemeinsame Dateien der Runner und Menschen. Die Bytes liegen auf dem Datenträger des Servers
- * (`<ORCA_DATA_DIR>/files/<project_id>/<storage_key>`); ein Überschreiben legt einen neuen `storage_key` an und entfernt
- * den alten erst nach dem Commit. Je Projekt ist ein Pfad eindeutig.
+ * Files of a project: shared files of the runners and humans. The bytes are on the server's disk
+ * (`<ORCA_DATA_DIR>/files/<project_id>/<storage_key>`); an overwrite creates a new `storage_key` and removes
+ * the old one only after the commit. A path is unique per project.
  */
 export const projectFiles = pgTable(
   "project_files",
@@ -900,12 +900,12 @@ export const projectFiles = pgTable(
     mimeType: text("mime_type").notNull(),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     sha256: text("sha256").notNull(),
-    /** Zuletzt geschrieben von einem Menschen … */
+    /** Last written by a human … */
     updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
-    /** … oder von einem Agent in einem Job (Nummer bleibt, auch wenn der Job gelöscht wird). */
+    /** … or by an agent in a job (the number stays even if the job is deleted). */
     updatedByJobId: uuid("updated_by_job_id").references(() => jobs.id, { onDelete: "set null" }),
     updatedByJobNumber: integer("updated_by_job_number"),
-    /** Anzeigename zum Zeitpunkt des Schreibens (Mensch oder Agent). */
+    /** Display name at the time of writing (human or agent). */
     updatedByName: text("updated_by_name").notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
@@ -916,8 +916,8 @@ export const projectFiles = pgTable(
 export type ProjectFileRow = typeof projectFiles.$inferSelect;
 
 /**
- * Dateien, die ein Mensch an eine Nachricht gehängt hat. Die Bytes liegen in der Ablage (`project_files`); Pfad, Name,
- * Typ und Grösse sind beim Senden festgehalten, damit die Nachricht lesbar bleibt, wenn die Datei gelöscht wird.
+ * Files that a human attached to a message. The bytes are in Files (`project_files`); path, name,
+ * type and size are recorded on sending so that the message stays readable if the file is deleted.
  */
 export const messageFiles = pgTable(
   "message_files",
@@ -939,7 +939,7 @@ export const messageFiles = pgTable(
 
 export type MessageFileRow = typeof messageFiles.$inferSelect;
 
-/** Elemente des Boards eines Projekts (Kreativboard). Inhalt als JSON (`BoardElementData`), Urheber als `FileAuthor`. */
+/** Elements of a project's board. Content as JSON (`BoardElementData`), author as `FileAuthor`. */
 export const boardElements = pgTable(
   "board_elements",
   {
@@ -960,7 +960,7 @@ export const boardElements = pgTable(
 
 export type BoardElementRow = typeof boardElements.$inferSelect;
 
-/** Verlauf des Boards: eine Zeile je Operation; `seq` ist je Projekt fortlaufend und dient als Version. */
+/** History of the board: one row per operation; `seq` is running per project and serves as the version. */
 export const boardEvents = pgTable(
   "board_events",
   {
@@ -980,7 +980,7 @@ export const boardEvents = pgTable(
 
 export type BoardEventRow = typeof boardEvents.$inferSelect;
 
-/** Zustand eines Harness-Plugins je Projekt (Plugin-System); ohne Zeile gelten die Vorgaben des Katalogs. */
+/** State of a harness plugin per project (plugin system); without a row the catalog's defaults apply. */
 export const projectHarnessPlugins = pgTable(
   "project_harness_plugins",
   {
@@ -989,7 +989,7 @@ export const projectHarnessPlugins = pgTable(
       .references(() => projects.id, { onDelete: "cascade" }),
     pluginId: text("plugin_id").notNull(),
     enabled: boolean("enabled").notNull(),
-    /** Konfiguration, vom Schema des Plugins geprüft (siehe `HARNESS_CONFIG_SCHEMAS`); Geheimnisse stehen hier im Klartext und verlassen den Server nie über die API. */
+    /** Configuration, checked by the plugin's schema (see `HARNESS_CONFIG_SCHEMAS`); secrets are stored here in plaintext and never leave the server via the API. */
     config: jsonb("config").$type<unknown>().notNull().default({}),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
     updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
@@ -999,7 +999,7 @@ export const projectHarnessPlugins = pgTable(
 
 export type ProjectHarnessPluginRow = typeof projectHarnessPlugins.$inferSelect;
 
-/** Wann ein geplanter Job (Plugin «Geplante Jobs») zuletzt gestartet wurde; `lastSlot` verhindert doppelte Starts. */
+/** When a scheduled job (plugin "Scheduled jobs") was last started; `lastSlot` prevents double starts. */
 export const harnessScheduleState = pgTable(
   "harness_schedule_state",
   {

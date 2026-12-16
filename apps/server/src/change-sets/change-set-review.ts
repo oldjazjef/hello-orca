@@ -2,20 +2,20 @@ import type { ChecksState, JobStatus, PlanStatus, PullRequestState } from "@orca
 import { tail } from "../jobs/job-recovery.js";
 import { type AutoMergeMember, autoMergeDecision } from "./change-set-rules.js";
 
-// Freigabe über den Koordinator: Braucht ein fertiges Change Set eine Entscheidung (bereit zur Freigabe ohne Auto-Merge,
-// oder Auto-Merge blockiert), geht die Anfrage nicht als stiller Knopf ins Job-Panel, sondern an den Koordinator. Ein
-// Koordinator-Lauf «Freigabe» (`reviewsJobId`) schaut sich das Change Set an und mergt selbst per `merge_change_set`,
-// wenn die Projekt-Einstellungen das decken, sonst fragt er im Hauptchat gezielt nach. Hier stehen die reinen Regeln und
-// Texte, damit sie ohne Datenbank testbar sind.
+// Approval via the coordinator: if a finished change set needs a decision (ready for approval without auto-merge,
+// or auto-merge blocked), the request does not go as a silent button into the job panel but to the coordinator. A
+// coordinator "approval" run (`reviewsJobId`) looks at the change set and merges itself via `merge_change_set`
+// if the project settings cover it, otherwise it asks specifically in the main chat. This holds the pure rules and
+// texts so that they can be tested without a database.
 
-/** Warum der Koordinator gefragt wird. */
+/** Why the coordinator is asked. */
 export type ReviewTrigger =
-  /** Ohne Auto-Merge: alle PRs sind offen und mergebar, ein Mensch müsste freigeben. */
+  /** Without auto-merge: all PRs are open and mergeable, a human would have to approve. */
   | { readonly kind: "ready" }
-  /** Mit Auto-Merge: hello-orca mergt nach den Regeln nicht selbst; `reason` ist der Grund als Satzende. */
+  /** With auto-merge: hello-orca does not merge by itself according to the rules; `reason` is the reason as a sentence ending. */
   | { readonly kind: "blocked"; readonly reason: string };
 
-/** Ein Repository des Change Sets, wie der Koordinator es sieht. */
+/** A repository of the change set as the coordinator sees it. */
 export interface ReviewRepository {
   readonly alias: string;
   readonly branch: string;
@@ -26,107 +26,107 @@ export interface ReviewRepository {
   readonly checks: ChecksState | null;
 }
 
-/** Eine Teilaufgabe des Plans, zu dem der Job gehört. */
+/** A subtask of the plan the job belongs to. */
 export interface ReviewPlanTask {
   readonly key: string;
   readonly number: number | null;
   readonly status: JobStatus | null;
 }
 
-/** Der Plan, zu dem der Job gehört; Nummer ist die des Koordinator-Laufs, der ihn vorgeschlagen hat. */
+/** The plan the job belongs to; the number is that of the coordinator run that proposed it. */
 export interface ReviewPlan {
   readonly coordinatorNumber: number;
   readonly status: PlanStatus;
   readonly tasks: readonly ReviewPlanTask[];
 }
 
-/** Alles, was der Freigabe-Lauf über das Change Set wissen muss. */
+/** Everything the approval run needs to know about the change set. */
 export interface ReviewFacts {
   readonly number: number;
   readonly agentHandle: string;
   readonly instruction: string;
-  /** Handle des Menschen, der den Job ausgelöst hat; `null`, wenn unbekannt. */
+  /** Handle of the human who triggered the job; `null` if unknown. */
   readonly creatorHandle: string | null;
   readonly trigger: ReviewTrigger;
-  /** Projekt-Einstellung «Automatisch mergen»: nur dann darf der Koordinator von sich aus mergen. */
+  /** Project setting "Auto-merge": only then may the coordinator merge on its own. */
   readonly autoMerge: boolean;
   readonly mergeMethod: string;
   readonly repositories: readonly ReviewRepository[];
   readonly plan: ReviewPlan | undefined;
 }
 
-/** Erste Nachricht im Hauptchat: Der Koordinator kündigt an, dass er die Freigabe übernimmt. */
+/** First message in the main chat: the coordinator announces that it takes over the approval. */
 export function reviewRootText(facts: Pick<ReviewFacts, "number" | "agentHandle" | "trigger" | "creatorHandle">): string {
-  const subject = `Change Set #${String(facts.number)} von ${facts.agentHandle}`;
+  const subject = `Change set #${String(facts.number)} from ${facts.agentHandle}`;
   if (facts.trigger.kind === "ready") {
     const who = facts.creatorHandle === null ? "" : `@${facts.creatorHandle} `;
-    return `${who}${subject} ist bereit zur Freigabe. Ich schaue es mir an und melde mich hier mit einer Empfehlung.`;
+    return `${who}${subject} is ready for approval. I will look at it and get back here with a recommendation.`;
   }
-  return `${subject} wird nicht automatisch gemergt: ${facts.trigger.reason}. Ich schaue es mir an und merge selbst oder frage hier nach.`;
+  return `${subject} is not merged automatically: ${facts.trigger.reason}. I will look at it and either merge myself or ask here.`;
 }
 
 function prLine(repository: ReviewRepository): string {
-  const pr = repository.pullRequestUrl ?? "kein Pull Request";
-  const mergeable = repository.mergeable === null ? "Mergeability unbekannt" : repository.mergeable ? "mergebar" : "nicht mergebar";
-  const checks = repository.checks === null ? "Checks unbekannt" : `Checks ${repository.checks}`;
+  const pr = repository.pullRequestUrl ?? "no pull request";
+  const mergeable = repository.mergeable === null ? "mergeability unknown" : repository.mergeable ? "mergeable" : "not mergeable";
+  const checks = repository.checks === null ? "checks unknown" : `checks ${repository.checks}`;
   return `- ${repository.alias}: Branch ${repository.branch}, ${String(repository.commitCount)} Commit(s), ${pr}, PR ${repository.prState ?? "-"}, ${mergeable}, ${checks}`;
 }
 
-/** Der Auftrag des Freigabe-Laufs: Anlass, PRs, Plan und ursprünglicher Auftrag des Jobs. */
+/** The task of the approval run: reason, PRs, plan and the job's original task. */
 export function reviewInstruction(facts: ReviewFacts): string {
   const number = String(facts.number);
   const lines = [
     facts.trigger.kind === "ready"
-      ? `Change Set #${number} (@${facts.agentHandle}) ist fertig und bereit zur Freigabe. «Automatisch mergen» ist in diesem Projekt aus.`
-      : `Change Set #${number} (@${facts.agentHandle}) wird nicht automatisch gemergt: ${facts.trigger.reason}. «Automatisch mergen» ist in diesem Projekt an.`,
+      ? `Change set #${number} (@${facts.agentHandle}) is finished and ready for approval. "Auto-merge" is off in this project.`
+      : `Change set #${number} (@${facts.agentHandle}) is not merged automatically: ${facts.trigger.reason}. "Auto-merge" is on in this project.`,
     facts.autoMerge
-      ? `Du darfst #${number} selbst mit mcp__orca__merge_change_set mergen, wenn nichts dagegen spricht.`
-      : `Du darfst #${number} nicht selbst mergen: Ein Mensch muss freigeben. Gib eine Empfehlung und frage gezielt.`,
+      ? `You may merge #${number} yourself with mcp__orca__merge_change_set if nothing speaks against it.`
+      : `You may not merge #${number} yourself: a human must approve. Give a recommendation and ask specifically.`,
     `Merge-Methode: ${facts.mergeMethod}.`,
     "",
     "Pull Requests:",
     ...facts.repositories.map(prLine),
   ];
   if (facts.plan !== undefined) {
-    lines.push("", `Der Job gehört zum Plan von #${String(facts.plan.coordinatorNumber)} (Status: ${facts.plan.status}). Teilaufgaben:`);
+    lines.push("", `The job belongs to the plan of #${String(facts.plan.coordinatorNumber)} (status: ${facts.plan.status}). Subtasks:`);
     for (const task of facts.plan.tasks) {
-      lines.push(`- ${task.key}: ${task.number === null ? "noch kein Job" : `Job #${String(task.number)}`}, ${task.status ?? "wartet"}`);
+      lines.push(`- ${task.key}: ${task.number === null ? "no job yet" : `Job #${String(task.number)}`}, ${task.status ?? "waiting"}`);
     }
   }
-  lines.push("", `Ursprünglicher Auftrag von #${number}:`, tail(facts.instruction, 2000));
+  lines.push("", `Original task of #${number}:`, tail(facts.instruction, 2000));
   return lines.join("\n");
 }
 
-/** Anleitung für den Freigabe-Lauf (Team-Prompt des Koordinators). */
+/** Instructions for the approval run (the coordinator's team prompt). */
 export function reviewTeamPrompt(): string {
   return [
-    "Du bist der Koordinator dieses Projekts. Ein fertiges Change Set (Pull Request) braucht eine Entscheidung: mergen oder einen Menschen fragen. Du änderst keine Dateien, committest nichts und schlägst keinen Plan vor.",
+    "You are the coordinator of this project. A finished change set (pull request) needs a decision: merge or ask a human. You change no files, commit nothing and propose no plan.",
     "",
-    "Vorgehen:",
-    "1. Rufe als Allererstes mcp__orca__post_message mit einem kurzen Satz auf, was du prüfst.",
-    "2. Schau dir die Änderungen an (git fetch, git diff origin/main...origin/<branch> im Repository) und den Stand im Auftrag. Mit mcp__orca__read_messages kannst du den Chat lesen.",
-    "3. Entscheide:",
-    "   - Darfst du laut Auftrag selbst mergen, ist die Arbeit vollständig, sind die PRs mergebar und keine Checks rot: mcp__orca__merge_change_set mit job und einem Satz in reason. Ist ein Plan fehlgeschlagen, merge nur, wenn dieser Schritt für sich fertig ist und nichts kaputt macht.",
-    "   - Wartet der Job auf etwas, das gleich von selbst kommt (laufende Checks, ein neuer Versuch eines Plan-Schritts auf demselben Branch), merge nicht und sag, worauf es wartet.",
-    "   - Sonst (keine Merge-Erlaubnis, Konflikt, rote Checks, Zweifel am Inhalt): nichts mergen, sondern den Menschen fragen.",
+    "Procedure:",
+    "1. As the very first thing, call mcp__orca__post_message with one short sentence saying what you are checking.",
+    "2. Look at the changes (git fetch, git diff origin/main...origin/<branch> in the repository) and the state in the task. With mcp__orca__read_messages you can read the chat.",
+    "3. Decide:",
+    "   - If the task allows you to merge yourself, the work is complete, the PRs are mergeable and no checks are red: mcp__orca__merge_change_set with job and one sentence in reason. If a plan has failed, only merge if this step is complete on its own and breaks nothing.",
+    "   - If the job is waiting for something that will come by itself soon (running checks, a new attempt at a plan step on the same branch), do not merge and say what it is waiting for.",
+    "   - Otherwise (no merge permission, conflict, red checks, doubt about the content): merge nothing, ask the human.",
     "",
-    "Deine letzte Nachricht erscheint im Hauptchat direkt für den Menschen, darunter steht der Knopf «Freigeben und mergen». Schreib höchstens drei kurze Sätze: was das Change Set enthält, ob du gemergt hast, und wenn nicht, eine klare Frage mit den Möglichkeiten (z. B. «Mergen? Klick auf Freigeben und mergen oder antworte mit ja.»).",
-    "Fehlt dir das Werkzeug merge_change_set, frage den Menschen.",
+    "Your last message appears in the main chat directly for the human, with the button \"Approve and merge\" below it. Write at most three short sentences: what the change set contains, whether you merged, and if not, a clear question with the options (e.g. \"Merge? Click Approve and merge or reply with yes.\").",
+    "If the merge_change_set tool is missing, ask the human.",
   ].join("\n");
 }
 
-/** Meldung im Hauptchat, wenn der Freigabe-Lauf selbst fehlschlägt. */
+/** Message in the main chat when the approval run itself fails. */
 export function reviewFailedText(reviewNumber: number, jobNumber: number): string {
-  return `Die Freigabe-Prüfung #${String(reviewNumber)} für Change Set #${String(jobNumber)} ist fehlgeschlagen. Bitte schau dir #${String(jobNumber)} an und gib es mit «Freigeben und mergen» frei.`;
+  return `The approval check #${String(reviewNumber)} for change set #${String(jobNumber)} failed. Please look at #${String(jobNumber)} and approve it with "Approve and merge".`;
 }
 
-/** Ein Freigabe-Lauf, der das Change Set gerade beurteilt oder beurteilt hat. */
+/** An approval run that is currently assessing or has assessed the change set. */
 export interface ReviewRun {
   readonly number: number;
   readonly status: JobStatus;
 }
 
-/** Was die Anzeige im Change Set braucht. */
+/** What the display needs in the change set. */
 export interface AutoMergeNoteFacts {
   readonly autoMerge: boolean;
   readonly status: string;
@@ -137,9 +137,9 @@ export interface AutoMergeNoteFacts {
 }
 
 /**
- * Ein Satz im Change Set, worauf es wartet bzw. wer entscheidet: «hello-orca mergt automatisch, sobald der Plan von #35 fertig
- * ist», «Der Koordinator prüft die Freigabe (#52)». `null`, wenn es nichts zu sagen gibt (nicht offen, kein Auto-Merge
- * und keine Prüfung).
+ * A sentence in the change set about what it is waiting for or who decides: "hello-orca merges automatically as soon as the plan of #35 is
+ * done", "The coordinator is checking the approval (#52)". `null` if there is nothing to say (not open, no auto-merge
+ * and no check).
  */
 export function autoMergeNote(facts: AutoMergeNoteFacts): string | null {
   if (facts.status !== "open" && facts.status !== "conflict") {
@@ -148,27 +148,27 @@ export function autoMergeNote(facts: AutoMergeNoteFacts): string | null {
   if (facts.review !== undefined) {
     const active = facts.review.status === "queued" || facts.review.status === "assigned" || facts.review.status === "running" || facts.review.status === "waiting_for_input";
     if (active) {
-      return `Der Koordinator prüft die Freigabe (#${String(facts.review.number)}).`;
+      return `The coordinator is checking the approval (#${String(facts.review.number)}).`;
     }
     if (facts.review.status === "succeeded") {
-      return `Der Koordinator hat sich die Freigabe angesehen (#${String(facts.review.number)}); seine Empfehlung steht im Hauptchat.`;
+      return `The coordinator has looked at the approval (#${String(facts.review.number)}); its recommendation is in the main chat.`;
     }
   }
   if (!facts.autoMerge || facts.status !== "open") {
     return null;
   }
   if (facts.notice !== null) {
-    return `Nicht automatisch gemergt: ${facts.notice}.`;
+    return `Not merged automatically: ${facts.notice}.`;
   }
   const decision = autoMergeDecision(facts.members, facts.plan?.status ?? null);
   switch (decision.kind) {
     case "merge":
-      return "hello-orca mergt automatisch.";
+      return "hello-orca merges automatically.";
     case "wait":
       return decision.until === "plan" && facts.plan !== undefined
-        ? `hello-orca mergt automatisch, sobald der Plan von #${String(facts.plan.coordinatorNumber)} fertig ist.`
-        : `hello-orca mergt automatisch, sobald es weitergeht: ${decision.reason}.`;
+        ? `hello-orca merges automatically as soon as the plan of #${String(facts.plan.coordinatorNumber)} is done.`
+        : `hello-orca merges automatically as soon as it can continue: ${decision.reason}.`;
     case "blocked":
-      return `Nicht automatisch gemergt: ${decision.reason}.`;
+      return `Not merged automatically: ${decision.reason}.`;
   }
 }

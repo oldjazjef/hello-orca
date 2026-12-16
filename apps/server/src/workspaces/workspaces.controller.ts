@@ -19,7 +19,7 @@ import { WorkspacesService } from "./workspaces.service.js";
 export class WorkspacesController {
   constructor(private readonly workspaces: WorkspacesService) {}
 
-  /** Workspaces, in denen der angemeldete Benutzer Mitglied ist. */
+  /** Workspaces in which the signed-in user is a member. */
   @Get()
   async list(@CurrentUser() user: AuthenticatedUser): Promise<WorkspaceListResponse> {
     return { workspaces: await this.workspaces.listFor(user.id) };

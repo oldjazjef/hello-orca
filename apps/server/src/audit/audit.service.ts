@@ -18,12 +18,12 @@ export interface AuditRecord {
 export class AuditService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
-  /** Schreibt einen Eintrag in der Transaktion der protokollierten Änderung, damit beides zusammen gilt oder nicht. */
+  /** Writes an entry in the transaction of the logged change, so that both apply together or not at all. */
   async record(tx: Transaction, entry: AuditRecord): Promise<void> {
     await tx.insert(auditLog).values(entry);
   }
 
-  /** Die neuesten Einträge eines Workspaces, neueste zuerst. */
+  /** The newest entries of a workspace, newest first. */
   async list(workspaceId: string): Promise<readonly AuditEntry[]> {
     const rows = await this.db
       .select({

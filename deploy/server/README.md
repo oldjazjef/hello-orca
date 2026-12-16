@@ -1,195 +1,195 @@
-# hello-orca-Server aus dem Release
+# hello-orca server from the release
 
-Dieses Bundle startet einen hello-orca-Server (Server, PostgreSQL 17, Caddy) aus einem Docker-Image, das als Datei am Release hängt, ohne Repository-Checkout und ohne Registry-Anmeldung. Zu jedem Release gehören unter _Assets_ des GitHub-Releases die Image-Datei `orca-server-image-<version>.tar.gz`, zwei Installer (empfohlen, siehe unten) und das Bundle als `orca-server-<version>.zip` bzw. `.tar.gz` für die manuelle Installation. Für Host-Maschinen gibt es zusätzlich `orca-host-images-<version>.tar.gz`. Die Datei `VERSION` nennt die Version des Bundles.
+This bundle starts a hello-orca server (server, PostgreSQL 17, Caddy) from a Docker image that is attached to the release as a file, without a repository checkout and without a registry login. Each release includes, under _Assets_ of the GitHub release, the image file `orca-server-image-<version>.tar.gz`, two installers (recommended, see below), and the bundle as `orca-server-<version>.zip` or `.tar.gz` for manual installation. For host machines there is additionally `orca-host-images-<version>.tar.gz`. The file `VERSION` names the bundle's version.
 
-## Installer (empfohlen)
+## Installers (recommended)
 
-Die Installer richten alles ein: Docker prüfen, Dateien ablegen, `.env` erzeugen, die Image-Datei laden (`docker load`) und den Server starten. Es braucht weder ein GitHub-Konto noch ein Token: **Vorher die Datei `orca-server-image-<version>.tar.gz` aus dem Release herunterladen** (am besten neben den Installer legen) und im Installer darauf verweisen (siehe «Image-Datei»). PostgreSQL (`postgres:17`) und Caddy (`caddy:2`) sind öffentliche Docker-Hub-Images, die Docker beim ersten Start selbst lädt.
+The installers set everything up: check Docker, place files, create `.env`, load the image file (`docker load`), and start the server. Neither a GitHub account nor a token is needed: **download the file `orca-server-image-<version>.tar.gz` from the release beforehand** (ideally next to the installer) and point the installer to it (see "Image file"). PostgreSQL (`postgres:17`) and Caddy (`caddy:2`) are public Docker Hub images that Docker pulls itself on first start.
 
-**Setup-Code (alle Installationswege):** `install` erzeugt zufällig `ORCA_SETUP_TOKEN` in `.env` und zeigt den Code am Ende an (auch `orca-server setup-code`). Das Setup-Formular im Browser verlangt ihn, damit nicht der erste Besucher einer frisch erreichbaren Instanz zum Admin wird.
+**Setup code (all installation methods):** `install` generates `ORCA_SETUP_TOKEN` randomly in `.env` and shows the code at the end (also `orca-server setup-code`). The setup form in the browser requires it so that the first visitor to a freshly reachable instance does not become admin.
 
 ### Windows: `Orca-Server-Setup-<version>.exe`
 
-Das Setup ist noch nicht signiert: Windows SmartScreen warnt beim Start, **Weitere Informationen** → **Trotzdem ausführen**. Es braucht Administratorrechte (UAC-Abfrage).
+The setup is not signed yet: Windows SmartScreen warns on start, **More info** → **Run anyway**. It needs administrator rights (UAC prompt).
 
-1. **Docker:** Das Setup prüft, ob eine Docker-kompatible Engine mit Compose v2 antwortet (Docker Desktop, Rancher Desktop im dockerd-Modus; die Docker-CLI wird im PATH und an den bekannten Orten gesucht, z. B. `%USERPROFILE%\.rd\bin`). Nur wenn gar keine Engine (auch kein Rancher Desktop oder Podman) gefunden wird, bietet es an, Docker Desktop mit `winget install -e --id Docker.DockerDesktop` zu installieren (oder die Download-Seite zu öffnen). Antwortet der Daemon nicht, startet das Setup die installierte Engine (Rancher Desktop hat Vorrang; Docker Desktop wird nie gestartet, wenn nur Rancher Desktop installiert ist) und wartet bis zu fünf Minuten. Klappt das nicht oder läuft Rancher Desktop im containerd-Modus, erscheint ein Dialog mit Grund, Fehlertext von `docker info` und Hinweisen; **Wiederholen** prüft erneut, **Abbrechen** beendet das Setup (bei `/S` ohne Dialog, mit Meldung im Protokoll).
-2. **Konfiguration:** Öffentliche Adresse (Standard `localhost`), TLS-Modus (`off`, `internal`, `auto`), HTTP- und HTTPS-Port (80 / 443).
-3. **Image-Datei und Start:** Dateiauswahl für `orca-server-image-<version>.tar.gz` (vorausgefüllt, wenn die Datei neben `Setup.exe` liegt) und die Wahl «Server nach der Installation starten». Ohne Datei lässt sich der Server nicht starten.
-4. Das Setup führt `orca-server.ps1 install -ImageFile <pfad> -Start` aus: Es lädt das Image (`docker load`), richtet ein und startet (die Ausgabe steht im Protokoll des Setups). Danach legt es die Startmenü-Einträge an und zeigt den **Setup-Code** für die Ersteinrichtung im Browser an (Protokoll und Meldung; später erneut mit `orca-server.ps1 setup-code`).
+1. **Docker:** The setup checks whether a Docker-compatible engine with Compose v2 responds (Docker Desktop, Rancher Desktop in dockerd mode; the Docker CLI is searched in PATH and at known locations, e.g. `%USERPROFILE%\.rd\bin`). Only if no engine at all is found (not even Rancher Desktop or Podman), it offers to install Docker Desktop with `winget install -e --id Docker.DockerDesktop` (or to open the download page). If the daemon does not respond, the setup starts the installed engine (Rancher Desktop takes precedence; Docker Desktop is never started if only Rancher Desktop is installed) and waits up to five minutes. If that does not work or Rancher Desktop runs in containerd mode, a dialog appears with the reason, the error text of `docker info`, and hints; **Retry** checks again, **Cancel** ends the setup (with `/S` without a dialog, with a message in the log).
+2. **Configuration:** Public address (default `localhost`), TLS mode (`off`, `internal`, `auto`), HTTP and HTTPS port (80 / 443).
+3. **Image file and start:** File selection for `orca-server-image-<version>.tar.gz` (prefilled if the file sits next to `Setup.exe`) and the choice "Start the server after installation". Without the file, the server cannot be started.
+4. The setup runs `orca-server.ps1 install -ImageFile <path> -Start`: it loads the image (`docker load`), sets up, and starts (the output is in the setup's log). Then it creates the Start menu entries and shows the **setup code** for the initial setup in the browser (log and message; later again with `orca-server.ps1 setup-code`).
 
-Wo was liegt:
+Where things are:
 
-| Ort | Inhalt |
+| Location | Contents |
 |---|---|
-| `C:\Program Files\Orca Server` | Uninstaller und Icon |
-| `C:\ProgramData\Orca Server` | Bundle (`docker-compose.yml`, `Caddyfile`, `.env.example`, `orca-server.ps1`, `orca-host.ps1`, `VERSION`, `README.md`) und `.env` mit der Konfiguration |
+| `C:\Program Files\Orca Server` | Uninstaller and icon |
+| `C:\ProgramData\Orca Server` | Bundle (`docker-compose.yml`, `Caddyfile`, `.env.example`, `orca-server.ps1`, `orca-host.ps1`, `VERSION`, `README.md`) and `.env` with the configuration |
 
-`.env` und Bundle liegen bewusst zusammen in `ProgramData`: Die Skripte und Compose erwarten sie im selben Ordner, und die Einträge im Startmenü laufen ohne Administratorrechte. Normale Benutzer dürfen den Ordner lesen (und damit auch das Datenbank-Passwort in `.env`), aber nicht ändern; `update` und `install` brauchen darum eine PowerShell als Administrator. Wer die Docker-Engine bedienen darf (bei Docker Desktop die Gruppe `docker-users`), hat ohnehin Zugriff auf alle Container.
+`.env` and bundle are deliberately kept together in `ProgramData`: the scripts and Compose expect them in the same folder, and the Start menu entries run without administrator rights. Normal users may read the folder (and thus also the database password in `.env`) but not change it; `update` and `install` therefore need a PowerShell as administrator. Whoever may operate the Docker engine (for Docker Desktop, the group `docker-users`) has access to all containers anyway.
 
-Startmenü, Ordner **Orca Server**: _hello-orca öffnen_ (die Adresse des Servers), _Server-Status_ (`<URL>/admin`), _Server starten_, _Server stoppen_, _Logs anzeigen_ und _Deinstallieren_.
+Start menu, folder **Orca Server**: _Open hello-orca_ (the server's address), _Server status_ (`<URL>/admin`), _Start server_, _Stop server_, _Show logs_, and _Uninstall_.
 
-**Autostart:** Die Container haben `restart: unless-stopped` und starten daher mit der Docker-Engine. Dafür muss die Engine bei der Anmeldung starten (Docker Desktop: **Settings → General → Start Docker Desktop when you sign in**; Rancher Desktop: **Preferences → Application → Behavior → Automatically start at login**); das Setup ändert diese Einstellung nicht.
+**Autostart:** The containers have `restart: unless-stopped` and therefore start with the Docker engine. For that, the engine must start at sign-in (Docker Desktop: **Settings → General → Start Docker Desktop when you sign in**; Rancher Desktop: **Preferences → Application → Behavior → Automatically start at login**); the setup does not change this setting.
 
-**Upgrade:** Ein neueres Setup über eine bestehende Installation ausführen. Die Konfigurationsseite entfällt: `.env` und alle Daten bleiben erhalten. Auf der Seite «Image-Datei» die Datei der neuen Version wählen; das Setup lädt sie, setzt `ORCA_VERSION` auf deren Version, aktualisiert die Dateien und startet neu.
+**Upgrade:** Run a newer setup over an existing installation. The configuration page is skipped: `.env` and all data are preserved. On the "Image file" page, choose the new version's file; the setup loads it, sets `ORCA_VERSION` to its version, updates the files, and restarts.
 
-**Deinstallieren:** Über _Apps & Features_ (Eintrag «Orca Server» mit Version) oder das Startmenü. Der Uninstaller entfernt die Container (`orca-server.ps1 uninstall`) und fragt, ob auch die Daten (Datenbank, Dateien, Zertifikate) gelöscht werden sollen; Standard ist «Nein». Bei «Nein» bleibt auch `.env` im Ordner `ProgramData\Orca Server` liegen (es enthält das Datenbank-Passwort), eine spätere Installation übernimmt beides.
+**Uninstall:** Via _Apps & Features_ (entry "Orca Server" with version) or the Start menu. The uninstaller removes the containers (`orca-server.ps1 uninstall`) and asks whether the data (database, files, certificates) should also be deleted; the default is "No". With "No", `.env` also stays in the folder `ProgramData\Orca Server` (it contains the database password); a later installation picks up both.
 
-**Stille Installation** (für Administratoren): `Orca-Server-Setup-<version>.exe /S /IMAGE=C:\Downloads\orca-server-image-<version>.tar.gz /URL=orca.example.ch /TLS=auto /HTTPPORT=80 /HTTPSPORT=443` (optional `/NOSTART`). Ohne `/IMAGE=` sucht das Setup `orca-server-image-*.tar.gz` neben `Setup.exe`. Ohne `/D=` wird nach `C:\Program Files\Orca Server` installiert.
+**Silent installation** (for administrators): `Orca-Server-Setup-<version>.exe /S /IMAGE=C:\Downloads\orca-server-image-<version>.tar.gz /URL=orca.example.com /TLS=auto /HTTPPORT=80 /HTTPSPORT=443` (optionally `/NOSTART`). Without `/IMAGE=`, the setup looks for `orca-server-image-*.tar.gz` next to `Setup.exe`. Without `/D=`, it installs to `C:\Program Files\Orca Server`.
 
-Der Host (`orca-host.ps1`) ist im Setup enthalten, wird aber nicht eingerichtet; siehe «Host auf Windows».
+The host (`orca-host.ps1`) is included in the setup but is not set up; see "Host on Windows".
 
 ### Linux: `orca-server-install.sh`
 
-Eine einzige Datei, das Bundle ist eingebettet (kein Zugriff auf das Repository nötig). Die Image-Datei `orca-server-image-<version>.tar.gz` vorher herunterladen. Als root ausführen:
+A single file with the bundle embedded (no access to the repository needed). Download the image file `orca-server-image-<version>.tar.gz` beforehand. Run as root:
 
 ```bash
-sudo bash orca-server-install.sh                                 # interaktiv, mit Rückfragen (auch nach dem Pfad der Image-Datei)
+sudo bash orca-server-install.sh                                 # interactive, with prompts (also for the path of the image file)
 sudo bash orca-server-install.sh --yes --image-file ./orca-server-image-<version>.tar.gz \
-  --url orca.example.ch --tls auto                                  # ohne Rückfragen
+  --url orca.example.com --tls auto                                 # without prompts
 ```
 
-| Option | Bedeutung |
+| Option | Meaning |
 |---|---|
-| `--image-file <pfad>` | Image-Datei `orca-server-image-<version>.tar.gz`; ohne Angabe sucht der Installer sie neben sich und im aktuellen Ordner, sonst fragt er (interaktiv) nach dem Pfad |
-| `--version <x.y.z>` | erwartete Version (Standard: die Version der Image-Datei); passt sie nicht zur Datei, bricht der Installer ab |
-| `--url`, `--tls`, `--http-port`, `--https-port` | wie bei `orca-server.sh install` (Standard: `localhost`, `off`, 80, 443) |
-| `--no-start` | nur einrichten, nicht starten |
-| `--yes` | keine Rückfragen; Docker wird bei Bedarf installiert |
-| `--uninstall [--purge]` | entfernen; `--purge` löscht auch die Daten |
+| `--image-file <path>` | Image file `orca-server-image-<version>.tar.gz`; if omitted, the installer looks for it next to itself and in the current folder, otherwise it asks (interactively) for the path |
+| `--version <x.y.z>` | expected version (default: the image file's version); if it does not match the file, the installer aborts |
+| `--url`, `--tls`, `--http-port`, `--https-port` | as for `orca-server.sh install` (default: `localhost`, `off`, 80, 443) |
+| `--no-start` | set up only, do not start |
+| `--yes` | no prompts; Docker is installed if needed |
+| `--uninstall [--purge]` | remove; `--purge` also deletes the data |
 
-Ablauf: Fehlt Docker (mit Compose v2), installiert der Installer es mit dem offiziellen Skript von `get.docker.com` (nach Rückfrage oder mit `--yes`). Er packt das Bundle nach `/opt/orca-server`, führt `orca-server.sh install --image-file <pfad> --start` aus (lädt das Image mit `docker load`), legt den systemd-Dienst `orca-server.service` an (`Type=oneshot`, `RemainAfterExit`, `After`/`Requires=docker.service`; `up -d` beim Start, `stop` beim Stoppen), aktiviert ihn und verlinkt `/usr/local/bin/orca-server` auf `orca-server.sh`. Danach genügt `sudo orca-server status` (auch `start`, `stop`, `logs`, `update`).
+Flow: If Docker (with Compose v2) is missing, the installer installs it with the official script from `get.docker.com` (after a prompt or with `--yes`). It unpacks the bundle to `/opt/orca-server`, runs `orca-server.sh install --image-file <path> --start` (loads the image with `docker load`), creates the systemd service `orca-server.service` (`Type=oneshot`, `RemainAfterExit`, `After`/`Requires=docker.service`; `up -d` on start, `stop` on stop), enables it, and links `/usr/local/bin/orca-server` to `orca-server.sh`. After that, `sudo orca-server status` is enough (also `start`, `stop`, `logs`, `update`).
 
-Ein erneuter Aufruf (z. B. mit dem Installer eines neueren Releases und dessen Image-Datei) ist ein Upgrade: `.env` und Volumes bleiben, Dateien und `ORCA_VERSION` werden aktualisiert, das neue Image geladen und der Stack neu gestartet. `--uninstall` entfernt Container, Dienst und Symlink sowie die Dateien in `/opt/orca-server`; `.env` und die Volumes bleiben, `--uninstall --purge` löscht alles (Rückfrage, `--yes` überspringt sie).
+Running it again (e.g. with the installer of a newer release and its image file) is an upgrade: `.env` and volumes stay, files and `ORCA_VERSION` are updated, the new image is loaded, and the stack is restarted. `--uninstall` removes containers, service, and symlink as well as the files in `/opt/orca-server`; `.env` and the volumes stay; `--uninstall --purge` deletes everything (with a prompt, `--yes` skips it).
 
-## Voraussetzungen
+## Requirements
 
-- Docker mit Compose v2 (`docker compose version`). Unterstützt wird jede Docker-kompatible Engine: unter Windows Docker Desktop oder Rancher Desktop (Container Engine **dockerd (moby)**, nicht containerd), Podman Desktop mit Docker-Kompatibilität; unter Linux Docker Engine mit dem Compose-Plugin (oder Podman mit Docker-Socket).
-- Die Ports 80 und 443 sind frei (oder in `.env` mit `ORCA_HTTP_PORT` / `ORCA_HTTPS_PORT` auf andere Ports gelegt, siehe unten).
-- Die Image-Datei `orca-server-image-<version>.tar.gz` des Releases (siehe nächster Abschnitt). Ein GitHub-Konto oder Token ist nicht nötig.
+- Docker with Compose v2 (`docker compose version`). Any Docker-compatible engine is supported: on Windows Docker Desktop or Rancher Desktop (container engine **dockerd (moby)**, not containerd), Podman Desktop with Docker compatibility; on Linux Docker Engine with the Compose plugin (or Podman with the Docker socket).
+- Ports 80 and 443 are free (or moved to other ports in `.env` with `ORCA_HTTP_PORT` / `ORCA_HTTPS_PORT`, see below).
+- The release's image file `orca-server-image-<version>.tar.gz` (see next section). A GitHub account or token is not needed.
 
-## Image-Datei
+## Image file
 
-Das Server-Image hängt als Datei am Release: `orca-server-image-<version>.tar.gz` (`docker save`, gzip; enthält `ghcr.io/<besitzer>/orca-server:<version>`). Sie wird von Hand heruntergeladen (Browser, `gh release download` oder `curl`) und mit `docker load` geladen. Eine Registry-Anmeldung entfällt, und die Compose-Datei zieht das Server-Image nie aus einer Registry (`pull_policy: never`); fehlt es, sagt `start` das klar. Das Entpacken ist nicht nötig, `docker load` liest `.tar.gz` und `.tar`.
+The server image is attached to the release as a file: `orca-server-image-<version>.tar.gz` (`docker save`, gzip; contains `ghcr.io/<owner>/orca-server:<version>`). It is downloaded by hand (browser, `gh release download`, or `curl`) and loaded with `docker load`. No registry login is needed, and the Compose file never pulls the server image from a registry (`pull_policy: never`); if it is missing, `start` says so clearly. Unpacking is not necessary; `docker load` reads `.tar.gz` and `.tar`.
 
 ```bash
-./orca-server.sh load ./orca-server-image-1.2.3.tar.gz      # nur laden
-./orca-server.sh install --image-file ./orca-server-image-1.2.3.tar.gz   # laden und einrichten
+./orca-server.sh load ./orca-server-image-1.2.3.tar.gz      # load only
+./orca-server.sh install --image-file ./orca-server-image-1.2.3.tar.gz   # load and set up
 ```
 
-Wo die Skripte die Datei nicht angegeben bekommen, suchen sie `orca-server-image-*.tar.gz` neben dem Skript und im aktuellen Ordner (bei mehreren gewinnt die höchste Version).
+Where the scripts are not given the file, they look for `orca-server-image-*.tar.gz` next to the script and in the current folder (with several, the highest version wins).
 
-## Manuelle Installation (ZIP)
+## Manual installation (ZIP)
 
-Die Installer machen dasselbe automatisch; hier die Schritte von Hand. Bundle entpacken und im entpackten Ordner ausführen:
+The installers do the same automatically; here are the steps by hand. Unpack the bundle and run in the unpacked folder:
 
 ```bash
-./orca-server.sh install --image-file ./orca-server-image-1.2.3.tar.gz                                   # lokal, nur HTTP
-./orca-server.sh install --image-file ./orca-server-image-1.2.3.tar.gz --url orca.example.ch --tls auto  # öffentlich, mit Let's Encrypt
+./orca-server.sh install --image-file ./orca-server-image-1.2.3.tar.gz                                   # local, HTTP only
+./orca-server.sh install --image-file ./orca-server-image-1.2.3.tar.gz --url orca.example.com --tls auto  # public, with Let's Encrypt
 ./orca-server.sh start
 ```
 
-Unter Windows (PowerShell, Docker Desktop oder Rancher Desktop mit dockerd):
+On Windows (PowerShell, Docker Desktop or Rancher Desktop with dockerd):
 
 ```powershell
 .\orca-server.ps1 install -ImageFile .\orca-server-image-1.2.3.tar.gz
-.\orca-server.ps1 install -ImageFile .\orca-server-image-1.2.3.tar.gz -Url orca.example.ch -Tls auto
+.\orca-server.ps1 install -ImageFile .\orca-server-image-1.2.3.tar.gz -Url orca.example.com -Tls auto
 .\orca-server.ps1 start
 ```
 
-`install` prüft Docker und Compose, erzeugt `.env` aus `.env.example` (mit zufälligem Datenbank-Passwort, passender `DATABASE_URL` und der Version des Bundles) und lädt dabei die Image-Datei (siehe oben). Parameter:
+`install` checks Docker and Compose, creates `.env` from `.env.example` (with a random database password, a matching `DATABASE_URL`, and the bundle's version), and loads the image file in the process (see above). Parameters:
 
-| Bash | PowerShell | Standard | Bedeutung |
+| Bash | PowerShell | Default | Meaning |
 |---|---|---|---|
-| `--url <hostname>` | `-Url` | `localhost` | Öffentlicher Hostname (ohne `https://`) |
-| `--tls <modus>` | `-Tls` | `off` | `off`: nur HTTP auf Port 80 (lokal oder hinter einem Reverse-Proxy), `auto`: Let's Encrypt (öffentlicher Hostname nötig), `internal`: selbstsigniertes Zertifikat |
-| `--http-port <n>` / `--https-port <n>` | `-HttpPort` / `-HttpsPort` | `80` / `443` | Host-Ports von Caddy (`ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`) |
-| `--image-file <pfad>` | `-ImageFile` | Suche neben dem Skript und im aktuellen Ordner | Image-Datei, die vor dem Einrichten geladen wird; `ORCA_VERSION` wird aus ihr gesetzt |
-| `--version <v>` | `-Version` | Version der Image-Datei (ohne Datei: des Bundles) | erwartete Version (`ORCA_VERSION`); muss zur Datei passen |
-| `--start` | `-Start` | | Nach dem Einrichten starten (das Server-Image muss geladen sein) |
-| `--force` | `-Force` | | Bestehende `.env` neu erzeugen (ändert das Datenbank-Passwort: die vorhandene Datenbank wäre dann nicht mehr erreichbar) |
+| `--url <hostname>` | `-Url` | `localhost` | Public hostname (without `https://`) |
+| `--tls <mode>` | `-Tls` | `off` | `off`: HTTP only on port 80 (local or behind a reverse proxy), `auto`: Let's Encrypt (public hostname required), `internal`: self-signed certificate |
+| `--http-port <n>` / `--https-port <n>` | `-HttpPort` / `-HttpsPort` | `80` / `443` | Caddy's host ports (`ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`) |
+| `--image-file <path>` | `-ImageFile` | search next to the script and in the current folder | Image file loaded before setup; `ORCA_VERSION` is set from it |
+| `--version <v>` | `-Version` | version of the image file (without a file: of the bundle) | expected version (`ORCA_VERSION`); must match the file |
+| `--start` | `-Start` | | Start after setup (the server image must be loaded) |
+| `--force` | `-Force` | | Regenerate an existing `.env` (changes the database password: the existing database would then be unreachable) |
 
-Eine bestehende `.env` bleibt ohne `--force` unverändert (nur `ORCA_VERSION` wird gesetzt). Weitere Einstellungen (z. B. `ORCA_ADMIN_EMAIL`) stehen kommentiert in `.env`. Die Host-Ports von Caddy lassen sich mit `ORCA_HTTP_PORT` und `ORCA_HTTPS_PORT` ändern (Standard 80 und 443); die Adresse lautet dann z. B. `http://localhost:8080`.
+An existing `.env` stays unchanged without `--force` (only `ORCA_VERSION` is set). Further settings (e.g. `ORCA_ADMIN_EMAIL`) are commented in `.env`. Caddy's host ports can be changed with `ORCA_HTTP_PORT` and `ORCA_HTTPS_PORT` (default 80 and 443); the address is then e.g. `http://localhost:8080`.
 
-Nach dem Start führt ein Setup-Assistent im Browser durch die Ersteinrichtung (`http://localhost`, bzw. die gewählte Adresse). Die Statusseite für den Instanz-Admin ist unter `<URL>/admin` erreichbar.
+After the start, a setup wizard in the browser guides you through the initial setup (`http://localhost`, or the chosen address). The status page for the instance admin is reachable at `<URL>/admin`.
 
-## Aus der Desktop-App
+## From the desktop app
 
-Die Desktop-App (`apps/desktop`) kann denselben Stack selbst einrichten und verwalten: **hello-orca → Lokaler Server…**. Das Server-Image lädt man dort mit **Image-Datei wählen** und **Image laden** aus `orca-server-image-<version>.tar.gz`. Sie legt die Dateien (`docker-compose.yml`, `.env.example`, `Caddyfile`) in ihren Datenordner (unter Windows `%APPDATA%\Orca Desktop\server`), erzeugt `.env` im selben Format wie `orca-server.ps1` und startet, stoppt und aktualisiert den Stack mit `docker compose`. Das Skript `orca-server.ps1`/`.sh` lässt sich auf diesen Ordner anwenden (Skript dorthin kopieren), und umgekehrt. Dabei gilt der Projektname `hello-orca`: zwei Installationen auf einer Maschine teilen sich Container und Volumes. Siehe `apps/desktop/README.md`.
+The desktop app (`apps/desktop`) can set up and manage the same stack itself: **hello-orca → Local server...**. There, load the server image with **Choose image file** and **Load image** from `orca-server-image-<version>.tar.gz`. It places the files (`docker-compose.yml`, `.env.example`, `Caddyfile`) in its data folder (on Windows `%APPDATA%\Orca Desktop\server`), creates `.env` in the same format as `orca-server.ps1`, and starts, stops, and updates the stack with `docker compose`. The script `orca-server.ps1`/`.sh` can be applied to this folder (copy the script there), and vice versa. The project name `hello-orca` applies: two installations on one machine share containers and volumes. See `apps/desktop/README.md`.
 
-## Befehle
+## Commands
 
-Die Befehle sind in beiden Skripten gleich:
+The commands are the same in both scripts:
 
-| Befehl | Wirkung |
+| Command | Effect |
 |---|---|
-| `install` | Einrichten, siehe oben |
-| `load <pfad>` | Image-Datei laden (`docker load`) und prüfen, dass das Image zu `ORCA_VERSION` passt (sonst Fehlermeldung mit beiden Versionen), siehe oben |
-| `check`, `url` (nur PowerShell) | Docker-Zustand prüfen (Exit-Code 0, 10 fehlt, 11 Compose fehlt, 12 Daemon antwortet nicht) bzw. die Adresse ausgeben; vom Windows-Installer genutzt |
-| `start` | Stack starten (`docker compose up -d --wait`) und die Adresse anzeigen |
-| `stop` | Stack anhalten (Container und Daten bleiben bestehen) |
-| `status` | Version, Adresse und Zustand der Container |
-| `logs [dienst]` | Logs verfolgen (`server`, `postgres`, `caddy`; ohne Angabe alle) |
-| `update [pfad]` | Neue Image-Datei laden, `ORCA_VERSION` auf deren Version setzen, Stack neu starten (ohne Pfad: Datei neben dem Skript bzw. im aktuellen Ordner) |
-| `uninstall` | Container entfernen, die Daten (Volumes) bleiben erhalten |
-| `uninstall --purge` / `-Purge` | Auch die Volumes löschen (Rückfrage; `--yes` / `-Yes` überspringt sie) |
+| `install` | Set up, see above |
+| `load <path>` | Load the image file (`docker load`) and check that the image matches `ORCA_VERSION` (otherwise an error message with both versions), see above |
+| `check`, `url` (PowerShell only) | Check Docker state (exit code 0, 10 missing, 11 Compose missing, 12 daemon not responding) or print the address; used by the Windows installer |
+| `start` | Start the stack (`docker compose up -d --wait`) and show the address |
+| `stop` | Stop the stack (containers and data remain) |
+| `status` | Version, address, and state of the containers |
+| `logs [service]` | Follow logs (`server`, `postgres`, `caddy`; all if omitted) |
+| `update [path]` | Load a new image file, set `ORCA_VERSION` to its version, restart the stack (without a path: file next to the script or in the current folder) |
+| `uninstall` | Remove containers, the data (volumes) remains |
+| `uninstall --purge` / `-Purge` | Also delete the volumes (with a prompt; `--yes` / `-Yes` skips it) |
 
-Der Compose-Projektname ist `hello-orca`; das Netz heisst deshalb `hello-orca_default` und die Volumes `hello-orca_pg-data`, `hello-orca_orca-data` und `hello-orca_caddy-data`.
+The Compose project name is `hello-orca`; the network is therefore called `hello-orca_default` and the volumes `hello-orca_pg-data`, `hello-orca_orca-data`, and `hello-orca_caddy-data`.
 
-## Aktualisieren
+## Updating
 
 ```bash
 ./orca-server.sh update ./orca-server-image-1.2.3.tar.gz
 ```
 
-Die Image-Datei der neuen Version aus dem Release herunterladen. `update` lädt sie, setzt `ORCA_VERSION` in `.env` auf die Version der Datei und startet neu. Die Datenbank-Migrationen laufen beim Start des Servers automatisch. Skripte, `docker-compose.yml` und `Caddyfile` ändern sich dadurch nicht: Den neueren Installer ausführen (er ersetzt die Dateien und behält `.env` und die Daten) oder das neue Bundle des Releases herunterladen und diese Dateien von Hand ersetzen. Das Release nennt Änderungen an diesen Dateien.
+Download the new version's image file from the release. `update` loads it, sets `ORCA_VERSION` in `.env` to the file's version, and restarts. The database migrations run automatically when the server starts. Scripts, `docker-compose.yml`, and `Caddyfile` do not change as a result: run the newer installer (it replaces the files and keeps `.env` and the data) or download the release's new bundle and replace these files by hand. The release notes mention changes to these files.
 
 ## Backup
 
-Alle Daten liegen in drei Docker-Volumes. Wichtig sind vor allem die Datenbank und die Dateien:
+All data lives in three Docker volumes. Above all, the database and the files matter:
 
 ```bash
-# Datenbank (SQL-Dump)
+# Database (SQL dump)
 docker compose --env-file .env exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > orca-backup.sql
 
-# Dateien des Servers (Volume orca-data)
+# Server files (volume orca-data)
 docker run --rm -v hello-orca_orca-data:/data:ro -v "$PWD":/backup alpine tar -czf /backup/orca-data.tar.gz -C /data .
 ```
 
-Zusätzlich `.env` sichern (enthält das Datenbank-Passwort). Das Volume `caddy-data` enthält Zertifikate; es lässt sich neu erzeugen. Wiederherstellen: Stack starten, den Dump mit `psql` einspielen (`docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"' < orca-backup.sql`) und die Dateien in das Volume entpacken. Ein Backup ist erst dann etwas wert, wenn die Wiederherstellung einmal geprobt wurde.
+Also back up `.env` (it contains the database password). The volume `caddy-data` contains certificates; it can be regenerated. Restoring: start the stack, import the dump with `psql` (`docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"' < orca-backup.sql`), and unpack the files into the volume. A backup is only worth something once the restore has been rehearsed.
 
-## Host auf Windows (orca-host)
+## Host on Windows (orca-host)
 
-Die Agenten laufen auf den Maschinen der Benutzer, nicht im Server. Unter Windows läuft `orca-host` als Container in der Docker-Engine (Docker Desktop oder Rancher Desktop mit dockerd) (Hintergrund: `apps/host/README.md` im Repository). Das Bundle enthält dafür `orca-host.ps1`, dessen Standardwerte auf die Images dieser Version zeigen (`ghcr.io/<besitzer>/orca-host:<version>` und `.../orca-runner:<version>`). Die Images kommen ebenfalls als Datei aus dem Release, `orca-host-images-<version>.tar.gz` (enthält beide); sie werden mit `docker load` geladen, die Namen stimmen dann mit den Standardwerten überein:
+The agents run on the users' machines, not in the server. On Windows, `orca-host` runs as a container in the Docker engine (Docker Desktop or Rancher Desktop with dockerd) (background: `apps/host/README.md` in the repository). The bundle contains `orca-host.ps1` for this, whose defaults point to this version's images (`ghcr.io/<owner>/orca-host:<version>` and `.../orca-runner:<version>`). The images also come as a file from the release, `orca-host-images-<version>.tar.gz` (contains both); they are loaded with `docker load`, and the names then match the defaults:
 
 ```powershell
-docker load -i .\orca-host-images-<version>.tar.gz   # einmalig je Version, keine Registry-Anmeldung nötig
-.\orca-host.ps1 join <link>     # Link aus «Hosts» im Web
-.\orca-host.ps1 run             # Container «orca-host», startet mit der Docker-Engine neu
-.\orca-host.ps1 status          # oder: logs, stop
+docker load -i .\orca-host-images-<version>.tar.gz   # once per version, no registry login needed
+.\orca-host.ps1 join <link>     # link from "Hosts" in the web app
+.\orca-host.ps1 run             # container "orca-host", restarts with the Docker engine
+.\orca-host.ps1 status          # or: logs, stop
 ```
 
-- Läuft der Server auf derselben Maschine, hängt das Skript den Host in das Netz `hello-orca_default`. Der Link muss dann auf `http://server:3000/hosts/join/<token>` zeigen (den Host-Teil des Links ersetzen), weil `localhost` im Container der Container selbst ist.
-- Mit `-Image` und `-RunnerImage` lassen sich andere Images angeben. Das Runner-Image speichert `join` in der Host-Konfiguration; nach einem Update `join` mit dem neuen Bundle erneut ausführen.
-- Die Images müssen lokal geladen sein; `orca-host.ps1` zieht nichts aus einer Registry. Nach einem Update `docker load` mit der neuen Datei ausführen und `join` erneut.
+- If the server runs on the same machine, the script attaches the host to the network `hello-orca_default`. The link must then point to `http://server:3000/hosts/join/<token>` (replace the host part of the link), because `localhost` inside the container is the container itself.
+- With `-Image` and `-RunnerImage`, other images can be specified. `join` stores the runner image in the host configuration; after an update, run `join` again with the new bundle.
+- The images must be loaded locally; `orca-host.ps1` pulls nothing from a registry. After an update, run `docker load` with the new file and `join` again.
 
-## Fehlerbehebung
+## Troubleshooting
 
-### Setup wartet auf den Docker-Daemon
+### Setup is waiting for the Docker daemon
 
-Das Setup zeigt «Warte auf … (n/60)» und bricht nach fünf Minuten ab. Prüfen, in dieser Reihenfolge:
+The setup shows "Waiting for ... (n/60)" and aborts after five minutes. Check, in this order:
 
-1. Diagnose von Hand: `.\orca-server.ps1 check` (Ordner `%ProgramData%\Orca Server`) nennt Engine, Kontext und den Fehlertext von `docker info`. Exit-Codes: 0 bereit, 10 keine Engine gefunden, 11 Compose v2 fehlt, 12 Daemon antwortet nicht, 13 Rancher Desktop im containerd-Modus (bzw. Engine ohne Docker-CLI).
-2. **Rancher Desktop:** Unter **Preferences → Container Engine** **dockerd (moby)** wählen (nicht containerd) und warten, bis Rancher Desktop «bereit» meldet; danach im Setup **Wiederholen**. Rancher Desktop nicht als Administrator starten.
-3. **Docker Desktop:** Lizenz akzeptieren und warten, bis **Engine running** erscheint. Hilft das nicht: `wsl --update` ausführen oder neu starten. Bei «permission denied» den Benutzer in die Gruppe `docker-users` aufnehmen und neu anmelden.
-4. Engine von Hand starten und das Setup erneut ausführen; `docker info` muss ohne Fehler laufen.
+1. Manual diagnosis: `.\orca-server.ps1 check` (folder `%ProgramData%\Orca Server`) names the engine, context, and the error text of `docker info`. Exit codes: 0 ready, 10 no engine found, 11 Compose v2 missing, 12 daemon not responding, 13 Rancher Desktop in containerd mode (or engine without Docker CLI).
+2. **Rancher Desktop:** Under **Preferences → Container Engine** choose **dockerd (moby)** (not containerd) and wait until Rancher Desktop reports "ready"; then click **Retry** in the setup. Do not start Rancher Desktop as administrator.
+3. **Docker Desktop:** Accept the license and wait until **Engine running** appears. If that does not help: run `wsl --update` or restart. On "permission denied", add the user to the group `docker-users` and sign in again.
+4. Start the engine by hand and run the setup again; `docker info` must run without errors.
 
-Unter Linux zeigt der Installer den Fehlertext von `docker info`: Daemon starten (`sudo systemctl start docker`), bei «permission denied» Benutzer zur Gruppe `docker` hinzufügen (`sudo usermod -aG docker $USER`, neu anmelden); bei rootless Docker oder Podman muss `DOCKER_HOST` auf den Socket zeigen.
+On Linux, the installer shows the error text of `docker info`: start the daemon (`sudo systemctl start docker`); on "permission denied", add the user to the group `docker` (`sudo usermod -aG docker $USER`, sign in again); with rootless Docker or Podman, `DOCKER_HOST` must point to the socket.
 
-## Deinstallieren
+## Uninstalling
 
-Mit einem Installer: Windows über _Apps & Features_ oder das Startmenü, Linux mit `sudo bash orca-server-install.sh --uninstall [--purge]` (siehe oben). Mit den Skripten:
+With an installer: on Windows via _Apps & Features_ or the Start menu, on Linux with `sudo bash orca-server-install.sh --uninstall [--purge]` (see above). With the scripts:
 
 ```bash
-./orca-server.sh uninstall           # Container weg, Daten bleiben
-./orca-server.sh uninstall --purge   # alles inklusive Datenbank löschen
+./orca-server.sh uninstall           # containers gone, data remains
+./orca-server.sh uninstall --purge   # delete everything including the database
 ```

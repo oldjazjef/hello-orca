@@ -1,10 +1,10 @@
 import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
 
-/** Fehlversuche je E-Mail-Adresse, die innerhalb des Fensters zur Sperre führen. */
+/** Failed attempts per email address within the window that lead to a lockout. */
 export const MAX_FAILED_LOGINS = 10;
-/** Das Fenster beginnt mit dem ersten Fehlversuch; danach gilt die Sperre bis zu seinem Ende. */
+/** The window starts with the first failed attempt; after that the lockout applies until its end. */
 export const FAILED_LOGIN_WINDOW_MS = 15 * 60 * 1000;
-/** Obergrenze der gemerkten Adressen, damit Angreifer mit erfundenen Adressen den Speicher nicht füllen können. */
+/** Upper limit of remembered addresses, so attackers with made-up addresses cannot fill the memory. */
 const MAX_TRACKED_ADDRESSES = 10_000;
 
 interface Window {
@@ -13,17 +13,17 @@ interface Window {
 }
 
 /**
- * Sperre pro Konto gegen das Durchprobieren von Passwörtern (zusätzlich zum Rate-Limit pro IP): nach
- * {@link MAX_FAILED_LOGINS} Fehlversuchen für eine E-Mail-Adresse antwortet der Server für den Rest des Fensters mit 429,
- * auch bei richtigem Passwort. Gezählt wird die Adresse, nicht das Konto, damit die Antwort nicht verrät, ob es existiert.
- * Der Zähler liegt im Arbeitsspeicher des Prozesses und ist damit bei mehreren Replikas nicht gemeinsam und geht beim
- * Neustart verloren (wie beim Rate-Limit pro IP); für die Einzel-Instanz genügt das vorerst.
+ * Lockout per account against password guessing (in addition to the rate limit per IP): after
+ * {@link MAX_FAILED_LOGINS} failed attempts for an email address, the server answers with 429 for the rest of the window,
+ * even with the right password. The address is counted, not the account, so the response does not reveal whether it exists.
+ * The counter lives in the process's memory, so it is not shared across multiple replicas and is lost on
+ * restart (as with the rate limit per IP); for the single instance that is enough for now.
  */
 @Injectable()
 export class LoginAttempts {
   private readonly windows = new Map<string, Window>();
 
-  /** Wirft 429, wenn die Adresse im aktuellen Fenster gesperrt ist. */
+  /** Throws 429 if the address is locked out in the current window. */
   assertAllowed(email: string, now = Date.now()): void {
     const window = this.windows.get(email);
     if (window === undefined) {
@@ -34,7 +34,7 @@ export class LoginAttempts {
       return;
     }
     if (window.failures >= MAX_FAILED_LOGINS) {
-      throw new HttpException("Zu viele fehlgeschlagene Anmeldungen. Bitte später erneut versuchen.", HttpStatus.TOO_MANY_REQUESTS);
+      throw new HttpException("Too many failed sign-ins. Please try again later.", HttpStatus.TOO_MANY_REQUESTS);
     }
   }
 
@@ -48,7 +48,7 @@ export class LoginAttempts {
     }
   }
 
-  /** Nach erfolgreicher Anmeldung beginnt die Zählung neu. */
+  /** After a successful sign-in the count starts over. */
   reset(email: string): void {
     this.windows.delete(email);
   }
@@ -63,7 +63,7 @@ export class LoginAttempts {
       }
     }
     if (this.windows.size >= MAX_TRACKED_ADDRESSES) {
-      // Alles belegt und noch gültig: die älteste Adresse weicht (Map behält die Einfügereihenfolge).
+      // Everything is occupied and still valid: the oldest address yields (Map keeps insertion order).
       const oldest = this.windows.keys().next().value;
       if (oldest !== undefined) {
         this.windows.delete(oldest);

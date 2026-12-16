@@ -1,66 +1,66 @@
 # @orca/runner-mcp
 
-hello-orca-MCP-Server im Runner-Container: Er stellt Claude Code die Werkzeuge bereit, mit denen ein Agent in den hello-orca-Chat schreibt, einen Menschen fragt und den Chatverlauf liest (FR-MCP-01 bis 05). Der Server spricht MCP über **stdio** und leitet jeden Werkzeugaufruf über einen **Unix-Socket** an den Host weiter; der Host gibt ihn an den Server weiter. Node 22, ESM, TypeScript strict, Zod für alle Nachrichten.
+The hello-orca MCP server in the runner container: it provides Claude Code with the tools an agent uses to write to the hello-orca chat, ask a human, and read the chat history (FR-MCP-01 to 05). The server speaks MCP over **stdio** and forwards every tool call over a **Unix socket** to the host; the host passes it on to the server. Node 22, ESM, TypeScript strict, Zod for all messages.
 
-Nicht enthalten (noch offen): `report_artifact` (FR-MCP-06). Die Koordinator-Werkzeuge `request_job` und `propose_plan` (Schritt 7c) sind dabei.
+Not included (still open): `report_artifact` (FR-MCP-06). The Coordinator tools `request_job` and `propose_plan` (step 7c) are included.
 
-## Werkzeuge
+## Tools
 
-| Werkzeug | Eingabe | Ergebnis |
+| Tool | Input | Result |
 |---|---|---|
-| `post_message` | `text` | Nachricht im Thread des Jobs (Zwischenstände, Ergebnisse) |
-| `ask_human` | `question`, optional `mention`, `options` (2–4 × `label`, `description`), `recommended` | stellt die Frage im Thread und im Hauptchat und wartet, bis ein Mensch an einer der beiden Stellen antwortet (Option wählen und/oder frei schreiben); die Antwort kommt als Ergebnis zurück |
-| `read_messages` | `scope` (`thread` oder `main`), optional `limit` (Standard 20, höchstens 100), `before` (Cursor für ältere Seiten), `mentionsMe` (nur Erwähnungen des Agenten) | Nachrichten und `nextCursor` |
-| `post_image` | `path` (absolut oder relativ zum Arbeitsverzeichnis), optional `caption` | zeigt ein Bild (PNG, JPEG, GIF, WebP, höchstens 4 MB) im Thread; der Typ wird an den Magic Bytes erkannt, andere Dateien werden abgelehnt |
-| `request_job` | `target` (Handle ohne @), `instruction`, optional `repositories` (Aliasse), `dependsOnCurrent` (Standard `false`) | stellt einen Auftrag an ein anderes Team oder einen anderen Agent des Projekts; Ergebnis mit Job-Nummer und Id (FR-MCP-04) |
-| `propose_plan` | `summary`, `tasks` (je `key`, `target`, `instruction`, optional `repositories` und `dependsOn`) | legt einen Plan mit Teilaufgaben und Abhängigkeiten vor; Zyklen und doppelte Schlüssel werden abgelehnt (FR-KOOR-03) |
-| `list_files` | optional `prefix` (z. B. `entwuerfe/`) | Dateien der Ablage des Projekts (Pfad, Grösse, Typ, wer zuletzt geschrieben hat) |
-| `read_file` | `path`, optional `target` (Ziel im Container, Standard `/tmp/orca-ablage/<path>`) | holt eine Datei der Ablage in den Container |
-| `write_file` | `path` (Pfad in der Ablage), `source` (Datei im Container, absolut oder relativ zum Arbeitsverzeichnis) | legt die Datei in der Ablage ab; ein bestehender Pfad wird ersetzt |
+| `post_message` | `text` | Message in the job's thread (progress, results) |
+| `ask_human` | `question`, optional `mention`, `options` (2–4 × `label`, `description`), `recommended` | asks the question in the thread and in the main chat and waits until a human answers in either place (choose an option and/or write freely); the answer comes back as the result |
+| `read_messages` | `scope` (`thread` or `main`), optional `limit` (default 20, at most 100), `before` (cursor for older pages), `mentionsMe` (only mentions of the agent) | Messages and `nextCursor` |
+| `post_image` | `path` (absolute or relative to the working directory), optional `caption` | shows an image (PNG, JPEG, GIF, WebP, at most 4 MB) in the thread; the type is detected from the magic bytes, other files are rejected |
+| `request_job` | `target` (handle without @), `instruction`, optional `repositories` (aliases), `dependsOnCurrent` (default `false`) | issues a task to another team or agent of the project; result with job number and ID (FR-MCP-04) |
+| `propose_plan` | `summary`, `tasks` (each `key`, `target`, `instruction`, optional `repositories` and `dependsOn`) | submits a plan with subtasks and dependencies; cycles and duplicate keys are rejected (FR-KOOR-03) |
+| `list_files` | optional `prefix` (e.g. `drafts/`) | Files in the project's Files area (path, size, type, who wrote last) |
+| `read_file` | `path`, optional `target` (target in the container, default `/tmp/orca-ablage/<path>`) | fetches a file from Files into the container |
+| `write_file` | `path` (path in Files), `source` (file in the container, absolute or relative to the working directory) | stores the file in Files; an existing path is replaced |
 
-Claude sieht die Werkzeuge als `mcp__orca__post_message`, `mcp__orca__post_image`, `mcp__orca__ask_human`, `mcp__orca__read_messages`, `mcp__orca__request_job`, `mcp__orca__propose_plan`, `mcp__orca__list_files`, `mcp__orca__read_file` und `mcp__orca__write_file`. Der Host erlaubt genau diese Werkzeuge per `--allowedTools` und startet den Server mit `--strict-mcp-config`, sodass keine weiteren MCP-Server dazukommen.
+Claude sees the tools as `mcp__orca__post_message`, `mcp__orca__post_image`, `mcp__orca__ask_human`, `mcp__orca__read_messages`, `mcp__orca__request_job`, `mcp__orca__propose_plan`, `mcp__orca__list_files`, `mcp__orca__read_file`, and `mcp__orca__write_file`. The host allows exactly these tools via `--allowedTools` and starts the server with `--strict-mcp-config`, so no further MCP servers are added.
 
-Fehler des Servers oder Ablehnungen durch hello-orca kommen als Werkzeugergebnis mit `isError` und einer deutschen Meldung für Claude zurück, zum Beispiel «Der hello-orca-Host ist nicht erreichbar. Der Werkzeugaufruf wurde nicht ausgeführt.» oder bei einer zweiten offenen Frage im selben Job eine Meldung, dass schon eine Frage auf Antwort wartet. `request_job` und `propose_plan` prüft der Server: Nur der Koordinator darf einen Plan vorlegen, und ein Job darf höchstens 10 Aufträge stellen (Tiefe höchstens 3); Verstösse kommen als deutsche Meldung zurück.
+Errors of the server or rejections by hello-orca come back to Claude as a tool result with `isError` and a message, for example "The hello-orca host is unreachable. The tool call was not executed.", or, for a second open question in the same job, a message that a question is already waiting for an answer. The server checks `request_job` and `propose_plan`: only the Coordinator may submit a plan, and a job may issue at most 10 tasks (depth at most 3); violations come back as a message.
 
-### Ablage
+### Files
 
-Die Ablage ist ein gemeinsamer Dateispeicher je Projekt auf dem hello-orca-Server: Alle Agents des Projekts (auch auf verschiedenen Hosts) und die Menschen (Reiter «Ablage» im Projekt) sehen dieselben Dateien. Die Bytes gehen nicht durch den Socket. Der MCP-Server kopiert die Datei in den Bereitstellungsordner `ORCA_MCP_FILES_DIR` (`/orca/files`, ein eigener Bind-Mount des Hosts je Runner) und schickt über den Socket nur den zufälligen Namen. Der Host lädt sie per HTTP mit seinem Host-Token hoch (`PUT /api/host/jobs/:jobId/files/content?path=…`) bzw. legt eine gelesene Datei dort ab; der MCP-Server kopiert sie ans Ziel. Der Host öffnet bereitgelegte Dateien ohne Symlinks zu folgen. Runner, die vor dieser Version gestartet wurden, haben den Mount nicht; die Werkzeuge melden dann, dass der Runner neu gestartet werden muss.
+Files is a shared file store per project on the hello-orca server: all agents of the project (also on different hosts) and the humans ("Files" tab in the project) see the same files. The bytes do not go through the socket. The MCP server copies the file into the staging folder `ORCA_MCP_FILES_DIR` (`/orca/files`, a separate bind mount of the host per runner) and sends only the random name over the socket. The host uploads it via HTTP with its host token (`PUT /api/host/jobs/:jobId/files/content?path=...`) or, for a read file, places it there; the MCP server copies it to the target. The host opens staged files without following symlinks. Runners started before this version do not have the mount; the tools then report that the runner must be restarted.
 
 ## Start
 
-Der Host setzt die Umgebungsvariable `ORCA_MCP_SOCKET` auf den Socket des Jobs im Container (`/orca/jobs/<zufällig>/agent.sock`), `ORCA_MCP_FILES_DIR` auf den Bereitstellungsordner der Ablage und startet den Server über die von ihm geschriebene `mcp.json`:
+The host sets the environment variable `ORCA_MCP_SOCKET` to the job's socket in the container (`/orca/jobs/<random>/agent.sock`) and `ORCA_MCP_FILES_DIR` to Files' staging folder, and starts the server via the `mcp.json` it wrote:
 
 ```bash
 ORCA_MCP_SOCKET=/orca/jobs/<token>/agent.sock node /opt/orca/runner-mcp/dist/index.js
 ```
 
-Fehlt `ORCA_MCP_SOCKET`, beendet sich der Prozess mit Code 2 und einer Meldung auf stderr. stdout gehört ausschliesslich dem MCP-Protokoll; Meldungen gehen nach stderr.
+If `ORCA_MCP_SOCKET` is missing, the process exits with code 2 and a message on stderr. stdout belongs exclusively to the MCP protocol; messages go to stderr.
 
-Das Image baut den Server in der Build-Stufe von `images/runner/Dockerfile` (`pnpm deploy --prod` nach `/opt/orca/runner-mcp`). Der Pfad dorthin steht in `apps/host/src/job-plan.ts` (`ORCA_MCP_ENTRY`).
+The image builds the server in the build stage of `images/runner/Dockerfile` (`pnpm deploy --prod` to `/opt/orca/runner-mcp`). The path to it is in `apps/host/src/job-plan.ts` (`ORCA_MCP_ENTRY`).
 
-## Socket-Protokoll
+## Socket protocol
 
-Der Socket nimmt JSON-Zeilen entgegen. Der Client schickt `AgentSocketRequest` (`requestId`, `call{tool, input}`) und bekommt eine `AgentSocketResponse` (`requestId`, `outcome`) mit derselben `requestId` zurück. Die Schemas stehen in `packages/protocol/src/agent.ts`. Die `requestId` erzeugt der Client je Aufruf neu. Sendet der Host eine offene Anfrage erneut (etwa nach einem Verbindungsabbruch zwischen Host und Server), nutzt der Server das gespeicherte Ergebnis, sodass nichts doppelt im Chat steht.
+The socket accepts JSON lines. The client sends `AgentSocketRequest` (`requestId`, `call{tool, input}`) and gets an `AgentSocketResponse` (`requestId`, `outcome`) with the same `requestId` back. The schemas are in `packages/protocol/src/agent.ts`. The client generates the `requestId` anew for each call. If the host resends an open request (e.g. after a connection drop between host and server), the server uses the stored result, so nothing appears twice in the chat.
 
-Bricht die Verbindung zum Host ab, bevor eine Antwort kommt, meldet der Client einen Fehler. Einen eigenen Zeitlimit-Timer im Client gibt es nicht: Wartet ein Aufruf auf die Antwort eines Menschen, begrenzt der Lauf der Zeit (Watchdog des Servers) und die Werkzeug-Zeitgrenze der CLI `MCP_TOOL_TIMEOUT` (eine Stunde, siehe `apps/host`) das Warten.
+If the connection to the host drops before a response arrives, the client reports an error. There is no timeout timer in the client: if a call is waiting for a human's answer, the waiting is bounded by the passage of time (the server's watchdog) and the CLI's tool time limit `MCP_TOOL_TIMEOUT` (one hour, see `apps/host`).
 
-## Prüfung
+## Checks
 
-| Skript | Beschreibung |
+| Script | Description |
 |---|---|
-| `build` | baut `@orca/protocol` und kompiliert nach `dist/` |
+| `build` | builds `@orca/protocol` and compiles to `dist/` |
 | `typecheck`, `lint` | `tsc --noEmit`, ESLint (`strictTypeChecked`) |
-| `test` | baut zuerst (der Stdio-Test startet `dist/index.js`) und führt Vitest aus: Socket-Client gegen einen Fake-Host, Werkzeuge und Schemas über ein In-Memory-Transport, Start über stdio mit der MCP-SDK-Client-Bibliothek |
+| `test` | builds first (the stdio test starts `dist/index.js`) and runs Vitest: socket client against a fake host, tools and schemas over an in-memory transport, start over stdio with the MCP SDK client library |
 
-## Aufbau
+## Layout
 
 ```
 src/
-├── index.ts          Einstieg (Shebang, ORCA_MCP_SOCKET prüfen, stdio)
-├── server.ts         MCP-Server: die drei Werkzeuge, Schemas, Umwandlung der Ergebnisse
-└── socket-client.ts  Unix-Socket: JSON-Zeilen, Zuordnung nach requestId, Fehlermeldungen
+├── index.ts          Entry point (shebang, check ORCA_MCP_SOCKET, stdio)
+├── server.ts         MCP server: the tools, schemas, conversion of results
+└── socket-client.ts  Unix socket: JSON lines, matching by requestId, error messages
 test/
-├── fake-host.ts      Fake-Host auf einem Unix-Socket für die Tests
+├── fake-host.ts      Fake host on a Unix socket for the tests
 ├── socket-client.test.ts
 ├── server.test.ts
 └── stdio.test.ts

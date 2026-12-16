@@ -1,17 +1,17 @@
-# Sicherheit
+# Security
 
-## Lücke melden
+## Reporting a vulnerability
 
-Bitte melde Sicherheitslücken **nicht** als öffentliches Issue, Pull Request oder Diskussion.
+Please do **not** report security vulnerabilities as a public issue, pull request, or discussion.
 
-Nutze stattdessen die vertrauliche Meldung von GitHub: **Security → Report a vulnerability** in diesem Repository. Beschreibe kurz, was betroffen ist, wie es sich zeigt und welche Version (Release-Tag oder Commit) du verwendest. Du bekommst eine Rückmeldung, sobald die Meldung gelesen wurde.
+Use GitHub's confidential reporting instead: **Security → Report a vulnerability** in this repository. Briefly describe what is affected, how it shows up, and which version (release tag or commit) you use. You will get a reply as soon as the report has been read.
 
-## Unterstützte Versionen
+## Supported versions
 
-Sicherheitskorrekturen gibt es nur für den aktuellen Stand von `main` und das neueste Release.
+Security fixes are provided only for the current state of `main` and the latest release.
 
-## Hinweise für den Betrieb
+## Operational notes
 
-- Der Server gehört hinter HTTPS (Caddy im Release-Bundle oder Coolify). Eine frisch installierte, öffentlich erreichbare Instanz mit `ORCA_SETUP_TOKEN` schützen, bis die Einrichtung abgeschlossen ist.
-- Agents laufen in Runner-Containern auf den Hosts der Mitglieder. Das Plugin «Netzwerk» begrenzt ihren Netzzugang standardmässig auf eine Allowlist; Details und Grenzen stehen in [apps/host/README.md](apps/host/README.md).
-- Zugangsdaten (Admin-Notizen, `.env`) nie einchecken; `.gitignore` schliesst `.env` und `*.local.txt` aus.
+- The server belongs behind HTTPS (Caddy in the release bundle, or Coolify). Protect a freshly installed, publicly reachable instance with `ORCA_SETUP_TOKEN` until setup is complete.
+- Agents run in runner containers on the members' hosts. The "Network" plugin limits their network access to an allowlist by default; details and limits are in [apps/host/README.md](apps/host/README.md).
+- Never check in credentials (admin notes, `.env`); `.gitignore` excludes `.env` and `*.local.txt`.

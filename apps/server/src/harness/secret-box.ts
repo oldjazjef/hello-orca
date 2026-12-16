@@ -5,12 +5,12 @@ import { dirname, join } from "node:path";
 const PREFIX = "enc:v1:";
 const KEY_FILE = "secret.key";
 
-/** Liest den Schlüssel aus `ORCA_SECRET_KEY` (32 Byte, base64) oder legt ihn im Datenordner an (`secret.key`, nur für den Server lesbar). */
+/** Reads the key from `ORCA_SECRET_KEY` (32 bytes, base64) or creates it in the data folder (`secret.key`, readable only by the server). */
 export function loadSecretKey(dataDir: string, fromEnv: string | undefined): Buffer {
   if (fromEnv !== undefined && fromEnv !== "") {
     const key = Buffer.from(fromEnv, "base64");
     if (key.length !== 32) {
-      throw new Error("ORCA_SECRET_KEY muss 32 Byte in base64 sein (z. B. `openssl rand -base64 32`).");
+      throw new Error("ORCA_SECRET_KEY must be 32 bytes in base64 (e.g. `openssl rand -base64 32`).");
     }
     return key;
   }
@@ -25,7 +25,7 @@ export function loadSecretKey(dataDir: string, fromEnv: string | undefined): Buf
   return key;
 }
 
-/** Verschlüsselt Geheimnisse (AES-256-GCM) für die Datenbank. Werte ohne Präfix gelten als alt und werden unverändert gelesen. */
+/** Encrypts secrets (AES-256-GCM) for the database. Values without a prefix count as old and are read unchanged. */
 export class SecretBox {
   constructor(private readonly key: Buffer) {}
 
@@ -49,7 +49,7 @@ export class SecretBox {
     }
     const [iv, tag, data] = stored.slice(PREFIX.length).split(".").map((part) => Buffer.from(part, "base64"));
     if (iv === undefined || tag === undefined || data === undefined) {
-      throw new Error("Geheimnis beschädigt.");
+      throw new Error("Secret corrupted.");
     }
     const decipher = createDecipheriv("aes-256-gcm", this.key, iv);
     decipher.setAuthTag(tag);

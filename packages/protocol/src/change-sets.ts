@@ -1,63 +1,63 @@
 import { z } from "zod";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Change Sets und Merge (FR-MERGE-01..05): Zustand, Merge-Reihenfolge, Merge-Methode und Einstellungen des Projekts.
-// Das Drahtprotokoll zum Host (mergeChangeSet, refreshChangeSet, prStatus, mergeResult) steht in `host.ts`.
+// Change sets and merge (FR-MERGE-01..05): state, merge order, merge method and project settings.
+// The wire protocol to the host (mergeChangeSet, refreshChangeSet, prStatus, mergeResult) is in `host.ts`.
 
-/** Alias eines Repositories (wie `RepositorySpec.alias`). */
+/** Alias of a repository (like `RepositorySpec.alias`). */
 const RepositoryAlias = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
 
 /**
- * Zustand eines Change Sets (FR-MERGE-03/04):
- * `open` (wartet auf Freigabe), `approved` (freigegeben), `merging` (Merge läuft im Runner), `merged` (alle gemergt),
- * `partially_merged` (einige gemergt, Rest nicht), `conflict` (Merge-Konflikt, Konfliktjob möglich), `failed` (Merge
- * scheiterte ohne Änderung), `closed` (ein PR wurde geschlossen, ohne Merge).
+ * State of a change set (FR-MERGE-03/04):
+ * `open` (waiting for approval), `approved` (approved), `merging` (merge running in the runner), `merged` (all merged),
+ * `partially_merged` (some merged, rest not), `conflict` (merge conflict, conflict job possible), `failed` (merge
+ * failed without change), `closed` (a PR was closed without merge).
  */
 export const ChangeSetStatus = z.enum(["open", "approved", "merging", "merged", "partially_merged", "conflict", "failed", "closed"]);
 export type ChangeSetStatus = z.infer<typeof ChangeSetStatus>;
 
-/** Zustand eines Pull Requests je Repository; `null` im Change Set bedeutet: kein PR (nur Vergleichslink). */
+/** State of a pull request per repository; `null` in the change set means: no PR (comparison link only). */
 export const PullRequestState = z.enum(["open", "merged", "closed", "conflict", "unknown"]);
 export type PullRequestState = z.infer<typeof PullRequestState>;
 
-/** Merge-Methode der Projekteinstellung (`gh pr merge --<methode>`). */
+/** Merge method of the project setting (`gh pr merge --<method>`). */
 export const MergeMethod = z.enum(["merge", "squash", "rebase"]);
 export type MergeMethod = z.infer<typeof MergeMethod>;
 
 export const DEFAULT_MERGE_METHOD: MergeMethod = "squash";
 
-/** Ergebnis eines Merge-Laufs (Host → Server); `merged`, `partially_merged`, `conflict` oder `failed`. */
+/** Result of a merge run (host → server); `merged`, `partially_merged`, `conflict` or `failed`. */
 export const MergeOutcomeStatus = z.enum(["merged", "partially_merged", "conflict", "failed"]);
 export type MergeOutcomeStatus = z.infer<typeof MergeOutcomeStatus>;
 
-/** Höchstzahl der Repositories je Projekt, die eine Merge-Reihenfolge festlegen. */
+/** Maximum number of repositories per project that define a merge order. */
 export const MERGE_ORDER_MAX = 100;
 
-/** Merge-Einstellungen eines Projekts (FR-MERGE-04, FR-MERGE-03): Reihenfolge, Methode, ob Mitglieder mergen dürfen und ob hello-orca selbst mergt. */
+/** Merge settings of a project (FR-MERGE-04, FR-MERGE-03): order, method, whether members may merge and whether hello-orca merges itself. */
 export const MergeSettings = z.object({
-  /** Aliasse in der Reihenfolge, in der gemergt wird; nicht genannte Repositories folgen alphabetisch. */
+  /** Aliases in the order in which merging happens; repositories not named follow alphabetically. */
   mergeOrder: z.array(RepositoryAlias).max(MERGE_ORDER_MAX),
   mergeMethod: MergeMethod,
-  /** Erlaubt Mitgliedern, Change Sets ihrer eigenen Jobs freizugeben und zu mergen (Standard: nein). */
+  /** Allows members to approve and merge change sets of their own jobs (default: no). */
   membersMayMerge: z.boolean(),
   /**
-   * hello-orca mergt fertige Change Sets selbst, sobald alle PRs mergebar und die Checks grün sind (oder es keine gibt);
-   * bei Plänen erst, wenn der Plan abgeschlossen ist. Konflikte und rote Checks meldet hello-orca im Chat (Standard: aus).
+   * hello-orca merges finished change sets itself as soon as all PRs are mergeable and the checks are green (or there are none);
+   * for plans only once the plan is complete. hello-orca reports conflicts and red checks in the chat (default: off).
    */
   autoMerge: z.boolean(),
 });
 export type MergeSettings = z.infer<typeof MergeSettings>;
 
 export const UpdateMergeSettingsRequest = MergeSettings.refine((settings) => new Set(settings.mergeOrder).size === settings.mergeOrder.length, {
-    error: "Jeder Alias darf in der Merge-Reihenfolge nur einmal vorkommen.",
+    error: "Each alias may appear only once in the merge order.",
     path: ["mergeOrder"],
   });
 export type UpdateMergeSettingsRequest = z.output<typeof UpdateMergeSettingsRequest>;
 export type UpdateMergeSettingsRequestInput = z.input<typeof UpdateMergeSettingsRequest>;
 
 /**
- * Change Set eines Jobs (`GET .../jobs/:jobId` liefert es mit). `canApprove` und `canResolveConflicts` gelten für den
- * anfragenden Benutzer; der Server prüft beim Ausführen erneut.
+ * Change set of a job (`GET .../jobs/:jobId` returns it). `canApprove` and `canResolveConflicts` apply to the
+ * requesting user; the server checks again on execution.
  */
 export const ChangeSet = z.object({
   id: z.uuid(),
@@ -68,17 +68,17 @@ export const ChangeSet = z.object({
   approvedByName: z.string().nullable(),
   approvedAt: IsoTimestamp.nullable(),
   mergedAt: IsoTimestamp.nullable(),
-  /** Fehler oder Hinweis zum letzten Merge-Lauf (deutsch). */
+  /** Error or note about the last merge run (English). */
   error: z.string().nullable(),
-  /** Ob hello-orca das Change Set mergen kann: jedes geänderte Repository hat einen Pull Request (sonst „manuell mergen“). */
+  /** Whether hello-orca can merge the change set: every changed repository has a pull request (otherwise "merge manually"). */
   mergeableByOrca: z.boolean(),
-  /** Ob der anfragende Benutzer freigeben und mergen darf (FR-MERGE-03); Agents nie. */
+  /** Whether the requesting user may approve and merge (FR-MERGE-03); never agents. */
   canApprove: z.boolean(),
-  /** Ob der anfragende Benutzer einen Konfliktjob starten darf (wie erneut starten, FR-JOB-10). */
+  /** Whether the requesting user may start a conflict job (like restart, FR-JOB-10). */
   canResolveConflicts: z.boolean(),
   /**
-   * Worauf das Change Set wartet bzw. wer entscheidet, als Satz für Menschen: «hello-orca mergt automatisch, sobald der Plan
-   * von #35 fertig ist», «Der Koordinator prüft die Freigabe (#52).». `null`, wenn es nichts zu sagen gibt.
+   * What the change set is waiting for or who decides, as a sentence for humans: "hello-orca merges automatically as soon as the plan
+   * of #35 is done", "The coordinator is reviewing the approval (#52).". `null` if there is nothing to say.
    */
   autoMergeNote: z.string().nullable(),
 });

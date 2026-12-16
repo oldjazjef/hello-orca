@@ -5,47 +5,47 @@ import { AgentPermissions, DEFAULT_AGENT_PERMISSIONS } from "./permissions.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 import { IsoTimestamp, RepositoryAlias } from "./workspaces.js";
 
-// Team-Vorlagen und Projekt-Teams mit Agents (FR-TEAM-01..05).
+// Team templates and project teams with agents (FR-TEAM-01..05).
 
 export const Handle = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(HANDLE_PATTERN, { error: "Nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 32 Zeichen, nicht mit Bindestrich beginnen." });
+  .regex(HANDLE_PATTERN, { error: "Lowercase letters, digits and hyphens only, at most 32 characters, must not start with a hyphen." });
 
 const name = (label: string) =>
   z
     .string()
     .trim()
-    .min(1, { error: `Bitte ${label} eingeben.` })
-    .max(100, { error: "Höchstens 100 Zeichen erlaubt." });
+    .min(1, { error: `Please enter ${label}.` })
+    .max(100, { error: "At most 100 characters allowed." });
 
-/** Ein Prompt-Feld (Aufgabe, Ziel, Beschreibung, Arbeitsweise); darf leer sein. */
-const PromptText = z.string().trim().max(5000, { error: "Höchstens 5000 Zeichen erlaubt." }).default("");
+/** A prompt field (task, goal, description, way of working); may be empty. */
+const PromptText = z.string().trim().max(5000, { error: "At most 5000 characters allowed." }).default("");
 
-/** Ein Agent einer Vorlage bzw. eines Projekt-Teams (FR-TEAM-02). `id` nur beim Bearbeiten eines bestehenden Projekt-Agents. */
+/** An agent of a template or a project team (FR-TEAM-02). `id` only when editing an existing project agent. */
 export const AgentInput = z.object({
   id: z.uuid().optional(),
-  name: name("einen Agent-Namen"),
+  name: name("an agent name"),
   handle: Handle,
-  /** Rolle bzw. Prompt-Ergänzung des Agents. */
-  rolePrompt: z.string().trim().max(10_000, { error: "Höchstens 10000 Zeichen erlaubt." }).default(""),
-  /** Benötigte Capability, frei definierbar (z. B. `claude`, `codex`, `gpu`); das Scheduling matcht über diesen Namen. */
+  /** Role or prompt addition of the agent. */
+  rolePrompt: z.string().trim().max(10_000, { error: "At most 10000 characters allowed." }).default(""),
+  /** Required capability, freely definable (e.g. `claude`, `codex`, `gpu`); scheduling matches on this name. */
   capability: CapabilityName,
-  /** Erlaubte Repository-Aliasse; leer bedeutet alle Repositories des Projekts. */
+  /** Allowed repository aliases; empty means all repositories of the project. */
   repositoryAliases: z.array(RepositoryAlias).max(100).default([]),
-  /** Berechtigungsmodus und freigegebene Befehle (FR-TEAM-02); ohne Angabe `edit`. */
+  /** Permission mode and approved commands (FR-TEAM-02); `edit` when not given. */
   permissions: AgentPermissions.default(DEFAULT_AGENT_PERMISSIONS),
-  /** Modell der CLI (z. B. `sonnet`); leer oder `null` = Standard der CLI. */
+  /** Model of the CLI (e.g. `sonnet`); empty or `null` = CLI default. */
   model: OptionalAgentModel,
 });
 export type AgentInput = z.output<typeof AgentInput>;
 export type AgentInputInput = z.input<typeof AgentInput>;
 
-/** Team-Definition, wie sie Vorlagen und Projekt-Teams beim Anlegen und Ändern erhalten. */
+/** Team definition as templates and project teams receive it on creation and change. */
 export const TeamInput = z
   .object({
-    name: name("einen Team-Namen"),
+    name: name("a team name"),
     handle: Handle,
     task: PromptText,
     goal: PromptText,
@@ -57,14 +57,14 @@ export const TeamInput = z
     const seen = new Set<string>();
     team.agents.forEach((agent, index) => {
       if (seen.has(agent.handle) || agent.handle === team.handle) {
-        context.addIssue({ code: "custom", path: ["agents", index, "handle"], message: `Der Handle «${agent.handle}» wird mehrfach verwendet.` });
+        context.addIssue({ code: "custom", path: ["agents", index, "handle"], message: `The handle "${agent.handle}" is used more than once.` });
       }
       seen.add(agent.handle);
       if (agent.capability === "codex" && agent.permissions.mode === "edit_and_run") {
         context.addIssue({
           code: "custom",
           path: ["agents", index, "permissions", "mode"],
-          message: "Der Modus «Dateien ändern und freigegebene Befehle ausführen» ist für Codex-Agents noch nicht verfügbar.",
+          message: "The mode \"Change files and run approved commands\" is not yet available for Codex agents.",
         });
       }
     });
@@ -80,7 +80,7 @@ export const Agent = z.object({
   capability: z.string(),
   repositoryAliases: z.array(z.string()),
   permissions: AgentPermissions,
-  /** Modell der CLI; `null` = Standard der CLI. */
+  /** Model of the CLI; `null` = CLI default. */
   model: z.string().nullable(),
 });
 export type Agent = z.infer<typeof Agent>;
@@ -110,7 +110,7 @@ export type TeamTemplateListResponse = z.infer<typeof TeamTemplateListResponse>;
 export const ProjectTeam = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
-  /** Vorlage, aus der das Team instanziiert wurde; `null` bei gelöschter Vorlage. */
+  /** Template from which the team was instantiated; `null` if the template was deleted. */
   templateId: z.uuid().nullable(),
   ...teamFields,
   createdAt: IsoTimestamp,
@@ -120,10 +120,10 @@ export type ProjectTeam = z.infer<typeof ProjectTeam>;
 export const ProjectTeamListResponse = z.object({ teams: z.array(ProjectTeam) });
 export type ProjectTeamListResponse = z.infer<typeof ProjectTeamListResponse>;
 
-/** Body von `POST /api/workspaces/:id/projects/:projectId/teams` (FR-TEAM-03): kopiert die Vorlage ins Projekt. */
+/** Body of `POST /api/workspaces/:id/projects/:projectId/teams` (FR-TEAM-03): copies the template into the project. */
 export const InstantiateTemplateRequest = z.object({
   templateId: z.uuid(),
-  /** Anderer Handle für das Team, falls der der Vorlage im Projekt schon vergeben ist. */
+  /** Different handle for the team, in case the template's is already taken in the project. */
   handle: Handle.optional(),
 });
 export type InstantiateTemplateRequest = z.infer<typeof InstantiateTemplateRequest>;

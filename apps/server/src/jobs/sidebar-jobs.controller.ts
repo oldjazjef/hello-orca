@@ -3,7 +3,7 @@ import type { SidebarJobListResponse } from "@orca/protocol";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { JobsService } from "./jobs.service.js";
 
-/** Jobs aller Projekte eines Workspaces für die Seitenleiste «Läufe»; sichtbar für alle Mitglieder wie die Job-Listen. */
+/** Jobs of all projects of a workspace for the "Runs" sidebar; visible to all members like the job lists. */
 @Controller("workspaces/:workspaceId/sidebar-jobs")
 @UseGuards(WorkspaceAccessGuard)
 export class SidebarJobsController {

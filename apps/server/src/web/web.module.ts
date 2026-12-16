@@ -4,16 +4,16 @@ import { Logger, Module } from "@nestjs/common";
 import { ServeStaticModule } from "@nestjs/serve-static";
 import { type AppConfig, loadConfig } from "../config/env.js";
 
-/** Pfadmuster (Express 5), das alles unter `/api` vom statischen Ausliefern und vom SPA-Fallback ausnimmt. */
+/** Path pattern (Express 5), which exempts everything under `/api` from static serving and from the SPA fallback. */
 export const API_EXCLUDE_PATTERN = "/api{/*path}";
 
-/** Liefert den Angular-Build aus `WEB_DIST_DIR` aus; fehlt der Ordner, läuft der Server nur als API (Warnung). */
+/** Serves the Angular build from `WEB_DIST_DIR`; if the folder is missing, the server runs as an API only (warning). */
 export function webStaticOptions(config: AppConfig, logger: Pick<Logger, "warn" | "log"> = new Logger("Web")) {
   if (!existsSync(join(config.webDistDir, "index.html"))) {
-    logger.warn(`Kein Web-Build in ${config.webDistDir} gefunden, der Server läuft nur als API (WEB_DIST_DIR setzen oder apps/web bauen).`);
+    logger.warn(`No web build found in ${config.webDistDir}, the server runs as an API only (set WEB_DIST_DIR or build apps/web).`);
     return [];
   }
-  logger.log(`Web-Oberfläche wird aus ${config.webDistDir} ausgeliefert.`);
+  logger.log(`Web UI is served from ${config.webDistDir}.`);
   return [{ rootPath: config.webDistDir, exclude: [API_EXCLUDE_PATTERN] }];
 }
 

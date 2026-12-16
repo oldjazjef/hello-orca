@@ -1,6 +1,6 @@
 import { type AgentLoginStatus, type HostCapability, LOGIN_PROVIDER_LABELS, type LoginProvider, loginProviderOfCapability, type RunnerPolicy } from "@orca/protocol";
 
-/** Ein laufender Runner, wie ihn das Scheduling für eine Entscheidung braucht. */
+/** A running runner as the scheduling needs it for a decision. */
 export interface SchedulingRunner {
   readonly id: string;
   readonly hostId: string;
@@ -9,19 +9,19 @@ export interface SchedulingRunner {
   readonly ownerName: string;
   readonly policy: RunnerPolicy;
   readonly capabilities: readonly HostCapability[];
-  /** Anmeldestatus der CLIs auf dem Host; `null`, wenn der Host keinen meldet (älterer Host). */
+  /** Sign-in status of the CLIs on the host; `null` if the host reports none (older host). */
   readonly logins?: readonly AgentLoginStatus[] | null;
 }
 
-/** Ist der Login für die Capability auf dem Host des Runners abgelaufen (vom Anbieter abgewiesen)? */
+/** Has the login for the capability on the runner's host expired (rejected by the provider)? */
 export function loginExpired(runner: Pick<SchedulingRunner, "logins">, capability: string): boolean {
   const provider = loginProviderOfCapability(capability);
   return provider !== undefined && (runner.logins ?? []).some((login) => login.provider === provider && login.state === "expired");
 }
 
 /**
- * Wartet ein Job nur deshalb, weil die passenden Hosts abgemeldet sind? Dann der Grund und der Host, auf dem sich jemand
- * anmelden muss (bevorzugt einer, dessen Policy den Ersteller zulässt). `undefined`, wenn es an etwas anderem liegt.
+ * Does a job wait only because the matching hosts are signed out? Then the reason and the host where someone has to
+ * sign in (preferably one whose policy allows the creator). `undefined` if it is due to something else.
  */
 export function loginBlock(
   capability: string,
@@ -39,7 +39,7 @@ export function loginBlock(
     return undefined;
   }
   return {
-    reason: `Wartet auf Anmeldung: ${LOGIN_PROVIDER_LABELS[provider]} auf Host ${host.hostName}`,
+    reason: `Waiting for sign-in: ${LOGIN_PROVIDER_LABELS[provider]} on host ${host.hostName}`,
     waiting: { hostId: host.hostId, hostName: host.hostName, provider },
   };
 }
@@ -49,8 +49,8 @@ export function hostHasCapability(runner: Pick<SchedulingRunner, "capabilities">
 }
 
 /**
- * FR-RUN-05: `own_only` erlaubt nur den Besitzer des Runners, `everyone` jedem Projektmitglied (der Ersteller ist
- * immer Mitglied). `approval` ist noch nicht unterstützt und erlaubt vorerst niemandem.
+ * FR-RUN-05: `own_only` allows only the runner's owner, `everyone` any project member (the creator is
+ * always a member). `approval` is not supported yet and allows nobody for now.
  */
 export function policyAllows(runner: Pick<SchedulingRunner, "policy" | "ownerUserId">, creatorUserId: string | null): boolean {
   switch (runner.policy) {
@@ -64,22 +64,22 @@ export function policyAllows(runner: Pick<SchedulingRunner, "policy" | "ownerUse
 }
 
 /**
- * Der Grund, warum ein Job in der Queue bleibt (FR-JOB-04), auf Deutsch. `capable`: Runner mit passender Capability;
- * `allowed`: davon die, deren Policy den Ersteller zulässt.
+ * The reason why a job stays in the queue (FR-JOB-04), in English. `capable`: runners with a matching capability;
+ * `allowed`: of those, the ones whose policy allows the creator.
  */
 export function reasonFor(capability: string, capable: readonly SchedulingRunner[], allowed: readonly SchedulingRunner[]): string {
   if (capable.length === 0) {
-    return `Kein Runner mit Capability ${capability} verfügbar.`;
+    return `No runner with capability ${capability} available.`;
   }
   if (allowed.length === 0) {
     return capable.some((runner) => runner.policy === "approval")
-      ? "Freigabe durch Besitzer nötig (noch nicht unterstützt)."
-      : `Kein Runner mit Capability ${capability} verfügbar, der dem Ersteller gehört (Policy „nur eigene Jobs“).`;
+      ? "Approval by the owner required (not supported yet)."
+      : `No runner with capability ${capability} available that belongs to the creator (policy "own jobs only").`;
   }
-  return `Alle Runner mit Capability ${capability} sind ausgelastet.`;
+  return `All runners with capability ${capability} are busy.`;
 }
 
-/** Anzeigename einer CLI-Capability in Meldungen. */
+/** Display name of a CLI capability in messages. */
 export function capabilityLabel(capability: string): string {
   switch (capability) {
     case "claude":
@@ -91,22 +91,22 @@ export function capabilityLabel(capability: string): string {
   }
 }
 
-/** Aktive Nutzungslimits: Schlüssel aus `usageLimitKey`, Wert ist der Zeitpunkt der Rücksetzung. */
+/** Active usage limits: key from `usageLimitKey`, value is the reset time. */
 export type ActiveUsageLimits = ReadonlyMap<string, Date>;
 
 export function usageLimitKey(hostId: string, capability: string): string {
   return `${hostId}\0${capability}`;
 }
 
-/** Der Grund, warum ein Job auf Nutzungsvolumen wartet; `until` steht dabei schon als Uhrzeit («15:04 UTC»). */
+/** The reason why a job waits for usage allowance; `until` is already given as a time ("15:04 UTC"). */
 export function usageLimitReason(capability: string, until: string): string {
-  return `Wartet auf Nutzungsvolumen (${capabilityLabel(capability)}) bis ca. ${until}`;
+  return `Waiting for usage allowance (${capabilityLabel(capability)}) until approx. ${until}`;
 }
 
 /**
- * Trennt die erlaubten Runner nach Nutzungslimit ihres Hosts für die Capability des Jobs. `usable` sind die Runner ohne
- * aktives Limit; `resetsAt` ist, wenn es keinen gibt (aber erlaubte Runner), der früheste Zeitpunkt, an dem einer wieder
- * frei wird.
+ * Splits the allowed runners by the usage limit of their host for the job's capability. `usable` are the runners without an
+ * active limit; `resetsAt` is, if there is none (but allowed runners), the earliest time at which one becomes
+ * free again.
  */
 export function splitByUsageLimit<T extends Pick<SchedulingRunner, "hostId">>(
   allowed: readonly T[],

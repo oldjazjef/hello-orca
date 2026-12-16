@@ -9,7 +9,7 @@ import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.j
 import { autoMergeNote, type ReviewPlan, type ReviewRun } from "./change-set-review.js";
 import { changeSetMembers, mergeableByOrca } from "./change-set-rules.js";
 
-/** Der Runner eines Jobs mit Host und Besitzer; `undefined`, wenn der Job keinen Runner (mehr) hat. */
+/** A job's runner with host and owner; `undefined` if the job has no (longer a) runner. */
 export interface RunnerContext {
   readonly runnerId: string;
   readonly hostId: string;
@@ -20,23 +20,23 @@ export interface RunnerContext {
   readonly ownerName: string | null;
 }
 
-/** Alles, was Change-Set-Aktionen über einen Job wissen müssen. */
+/** Everything that change set actions need to know about a job. */
 export interface ChangeSetContext {
   readonly workspaceId: string;
   readonly project: Project;
   readonly job: JobRow;
   readonly changeSet: ChangeSetRow | undefined;
-  /** Alle Repositories des Jobs, nach Alias sortiert (auch die ohne Änderungen). */
+  /** All repositories of the job, sorted by alias (including those without changes). */
   readonly repositories: JobRepositoryRow[];
   readonly runner: RunnerContext | undefined;
   readonly approverName: string | null;
-  /** Der Plan, zu dem der Job als Teilaufgabe gehört; `undefined` ausserhalb von Plänen. */
+  /** The plan the job belongs to as a subtask; `undefined` outside of plans. */
   readonly plan: ReviewPlan | undefined;
-  /** Der neueste Freigabe-Lauf des Koordinators für dieses Change Set, sofern es einen gab. */
+  /** The coordinator's latest approval run for this change set, if there was one. */
   readonly review: ReviewRun | undefined;
 }
 
-/** Lädt den Job mit Change Set, Repositories, Runner und Namen; `undefined`, wenn es den Job nicht gibt. */
+/** Loads the job with change set, repositories, runner and names; `undefined` if the job does not exist. */
 export async function loadChangeSetContext(db: Database | Transaction, jobId: string): Promise<ChangeSetContext | undefined> {
   const [row] = await db
     .select({ job: jobs, project: projects, changeSet: changeSets })
@@ -71,7 +71,7 @@ export async function loadChangeSetContext(db: Database | Transaction, jobId: st
   };
 }
 
-/** Das Change Set in der Form der API, aus Sicht des anfragenden Benutzers; `null`, wenn der Job keines hat. */
+/** The change set in the API's form, from the requesting user's point of view; `null` if the job has none. */
 export function changeSetViewOf(context: ChangeSetContext, membership: WorkspaceMembership): ChangeSet | null {
   const changeSet = context.changeSet;
   if (changeSet === undefined) {
@@ -101,14 +101,14 @@ export function changeSetViewOf(context: ChangeSetContext, membership: Workspace
   };
 }
 
-/** Der Runner ist bereit, Merge- und Abfrage-Befehle anzunehmen: läuft, und der Host ist verbunden (nicht offline oder entfernt). */
+/** The runner is ready to accept merge and query commands: running, and the host is connected (not offline or removed). */
 export function runnerReady(runner: RunnerContext | undefined): runner is RunnerContext {
   return runner?.state === "running" && runner.hostStatus !== "offline" && !runner.hostRevoked;
 }
 
-/** Die Meldung, wenn der Runner für Merge oder Abfrage nicht erreichbar ist (FR-MERGE-03). */
+/** The message if the runner is not reachable for merge or query (FR-MERGE-03). */
 export function runnerOfflineText(runner: RunnerContext | undefined): string {
-  return `Runner von ${runner?.ownerName ?? "dem Runner-Besitzer"} ist offline.`;
+  return `The runner of ${runner?.ownerName ?? "the runner owner"} is offline.`;
 }
 
 async function runnerContextOf(db: Database | Transaction, runnerId: string): Promise<RunnerContext | undefined> {
@@ -138,7 +138,7 @@ async function nameOf(db: Database | Transaction, userId: string): Promise<strin
   return row?.displayName ?? null;
 }
 
-/** Stand des Plans, zu dem der Job als Teilaufgabe gehört; `null`, wenn der Job zu keinem Plan gehört. */
+/** State of the plan the job belongs to as a subtask; `null` if the job belongs to no plan. */
 export async function planStatusOfJob(db: Database | Transaction, jobId: string): Promise<PlanStatus | null> {
   const [row] = await db
     .select({ status: plans.status })
@@ -150,8 +150,8 @@ export async function planStatusOfJob(db: Database | Transaction, jobId: string)
 }
 
 /**
- * Der Plan, zu dem der Job als Teilaufgabe gehört, mit allen Teilaufgaben und dem Stand ihrer Jobs; `undefined`, wenn der
- * Job zu keinem Plan gehört.
+ * The plan the job belongs to as a subtask, with all subtasks and the state of their jobs; `undefined` if the
+ * job belongs to no plan.
  */
 export async function planOfJob(db: Database | Transaction, jobId: string): Promise<ReviewPlan | undefined> {
   const coordinators = alias(jobs, "plan_coordinators");

@@ -10,14 +10,14 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe("KeyedMutex", () => {
-  it("führt Aufgaben mit demselben Schlüssel nacheinander aus", async () => {
+  it("runs tasks with the same key one after another", async () => {
     const mutex = new KeyedMutex();
     const events: string[] = [];
     const gate = deferred();
     const first = mutex.run("repo", async () => {
       events.push("a start");
       await gate.promise;
-      events.push("a ende");
+      events.push("a end");
     });
     const second = mutex.run("repo", () => {
       events.push("b start");
@@ -28,10 +28,10 @@ describe("KeyedMutex", () => {
     expect(events).toEqual(["a start"]);
     gate.resolve();
     await Promise.all([first, second]);
-    expect(events).toEqual(["a start", "a ende", "b start"]);
+    expect(events).toEqual(["a start", "a end", "b start"]);
   });
 
-  it("lässt verschiedene Schlüssel parallel laufen", async () => {
+  it("lets different keys run in parallel", async () => {
     const mutex = new KeyedMutex();
     const gate = deferred();
     const events: string[] = [];
@@ -49,9 +49,9 @@ describe("KeyedMutex", () => {
     await first;
   });
 
-  it("gibt die Sperre auch nach einem Fehler frei und liefert Ergebnisse durch", async () => {
+  it("releases the lock after an error too and passes results through", async () => {
     const mutex = new KeyedMutex();
-    await expect(mutex.run("k", () => Promise.reject(new Error("kaputt")))).rejects.toThrow("kaputt");
+    await expect(mutex.run("k", () => Promise.reject(new Error("broken")))).rejects.toThrow("broken");
     await expect(mutex.run("k", () => Promise.resolve(42))).resolves.toBe(42);
   });
 });

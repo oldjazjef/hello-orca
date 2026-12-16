@@ -1,40 +1,40 @@
 import { BlockList, isIP } from "node:net";
 
-// Adressen, zu denen der Proxy nie verbindet, auch wenn der Name erlaubt ist: Loopback, private Netze, Link-Local
-// (inklusive Cloud-Metadaten 169.254.169.254), CGNAT, Multicast und reservierte Bereiche. So führt ein erlaubter Name,
-// der per DNS auf eine interne Adresse zeigt (DNS-Rebinding), nicht ins interne Netz.
+// Addresses the proxy never connects to, even if the name is allowed: loopback, private networks, link-local
+// (including cloud metadata 169.254.169.254), CGNAT, multicast and reserved ranges. This way an allowed name
+// that points to an internal address via DNS (DNS rebinding) does not lead into the internal network.
 
 const forbidden = new BlockList();
 const V4: readonly (readonly [string, number])[] = [
-  ["0.0.0.0", 8], // «dieses Netz», inklusive 0.0.0.0
+  ["0.0.0.0", 8], // "this network", including 0.0.0.0
   ["10.0.0.0", 8],
   ["100.64.0.0", 10], // CGNAT
   ["127.0.0.0", 8],
-  ["169.254.0.0", 16], // Link-Local, Cloud-Metadaten
+  ["169.254.0.0", 16], // link-local, cloud metadata
   ["172.16.0.0", 12],
-  ["192.0.0.0", 24], // IETF-Protokollzuweisungen
+  ["192.0.0.0", 24], // IETF protocol assignments
   ["192.168.0.0", 16],
   ["198.18.0.0", 15], // Benchmarks
   ["224.0.0.0", 4], // Multicast
-  ["240.0.0.0", 4], // reserviert, inklusive 255.255.255.255
+  ["240.0.0.0", 4], // reserved, including 255.255.255.255
 ];
 for (const [network, prefix] of V4) {
   forbidden.addSubnet(network, prefix, "ipv4");
 }
 const V6: readonly (readonly [string, number])[] = [
-  ["::", 128], // nicht angegeben
+  ["::", 128], // unspecified
   ["::1", 128], // Loopback
   ["fc00::", 7], // Unique Local
   ["fe80::", 10], // Link-Local
-  ["fec0::", 10], // Site-Local (veraltet)
+  ["fec0::", 10], // site-local (deprecated)
   ["ff00::", 8], // Multicast
-  ["100::", 64], // Discard-Präfix
+  ["100::", 64], // discard prefix
 ];
 for (const [network, prefix] of V6) {
   forbidden.addSubnet(network, prefix, "ipv6");
 }
 
-/** Die IPv4-Adresse, die eine IPv6-Adresse einbettet (`::ffff:a.b.c.d`, `64:ff9b::/96`, `::a.b.c.d`), sonst `undefined`. */
+/** The IPv4 address that an IPv6 address embeds (`::ffff:a.b.c.d`, `64:ff9b::/96`, `::a.b.c.d`), otherwise `undefined`. */
 function embeddedV4(address: string): string | undefined {
   const groups = expandV6(address);
   if (groups === undefined) {
@@ -51,7 +51,7 @@ function embeddedV4(address: string): string | undefined {
   return `${String(high >> 8)}.${String(high & 0xff)}.${String(low >> 8)}.${String(low & 0xff)}`;
 }
 
-/** Zerlegt eine IPv6-Adresse in acht 16-Bit-Gruppen; `undefined` bei ungültiger Eingabe. */
+/** Splits an IPv6 address into eight 16-bit groups; `undefined` on invalid input. */
 function expandV6(address: string): number[] | undefined {
   let text = address.split("%")[0] ?? address;
   const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
@@ -78,7 +78,7 @@ function expandV6(address: string): number[] | undefined {
   return numbers.length === 8 && numbers.every((value) => !Number.isNaN(value)) ? numbers : undefined;
 }
 
-/** `true`, wenn der Proxy zu dieser Adresse nicht verbinden darf. Unlesbare Adressen gelten als verboten. */
+/** `true` if the proxy must not connect to this address. Unreadable addresses count as forbidden. */
 export function isForbiddenAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) {

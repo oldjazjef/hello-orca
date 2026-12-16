@@ -23,41 +23,41 @@ const sha = "a".repeat(40);
 
 const spec = { alias: "game-client", prNumber: 7, url: "https://github.com/o/game-client/pull/7", mergeOrder: 0 };
 
-describe("Change Sets im Protokoll (FR-MERGE-01..04)", () => {
-  it("MergeChangeSetMessage trägt Reihenfolge und Methode; unbekannte Methoden werden abgelehnt", () => {
+describe("Change sets in the protocol (FR-MERGE-01..04)", () => {
+  it("MergeChangeSetMessage carries order and method; unknown methods are rejected", () => {
     const message = { type: "mergeChangeSet", jobId, changeSetId, runnerId, repositories: [spec], method: "squash" };
     expect(ServerToHostMessage.safeParse(message).success).toBe(true);
     expect(MergeChangeSetMessage.parse(message).method).toBe("squash");
     expect(ServerToHostMessage.safeParse({ ...message, method: "fast-forward" }).success).toBe(false);
     expect(ServerToHostMessage.safeParse({ ...message, repositories: [] }).success).toBe(false);
     expect(ServerToHostMessage.safeParse({ ...message, repositories: [{ ...spec, prNumber: 0 }] }).success).toBe(false);
-    expect(ServerToHostMessage.safeParse({ ...message, repositories: [{ ...spec, url: "keine url" }] }).success).toBe(false);
+    expect(ServerToHostMessage.safeParse({ ...message, repositories: [{ ...spec, url: "no url" }] }).success).toBe(false);
   });
 
-  it("RefreshChangeSetMessage ist ein Server-Befehl mit denselben Repositories", () => {
+  it("RefreshChangeSetMessage is a server command with the same repositories", () => {
     const message = { type: "refreshChangeSet", jobId, changeSetId, runnerId, repositories: [spec] };
     expect(RefreshChangeSetMessage.parse(message).repositories).toHaveLength(1);
     expect(ServerToHostMessage.safeParse(message).success).toBe(true);
     expect(HostToServerMessage.safeParse(message).success).toBe(false);
   });
 
-  it("PrStatusMessage und MergeResultMessage kommen vom Host; SHAs müssen 40 Hex-Zeichen haben", () => {
+  it("PrStatusMessage and MergeResultMessage come from the host; SHAs must have 40 hex characters", () => {
     const status = {
       type: "prStatus",
       jobId,
       changeSetId,
-      repositories: [{ alias: "game-client", prState: "open", mergeable: true }, { alias: "assets", prState: "unknown", error: "gh fehlt" }],
+      repositories: [{ alias: "game-client", prState: "open", mergeable: true }, { alias: "assets", prState: "unknown", error: "gh missing" }],
     };
     expect(HostToServerMessage.safeParse(status).success).toBe(true);
-    expect(PrStatusMessage.parse(status).repositories[1]?.error).toBe("gh fehlt");
-    expect(HostToServerMessage.safeParse({ ...status, repositories: [{ alias: "assets", prState: "gemergt" }] }).success).toBe(false);
+    expect(PrStatusMessage.parse(status).repositories[1]?.error).toBe("gh missing");
+    expect(HostToServerMessage.safeParse({ ...status, repositories: [{ alias: "assets", prState: "merged-ish" }] }).success).toBe(false);
 
     const result = {
       type: "mergeResult",
       jobId,
       changeSetId,
       status: "partially_merged",
-      error: "Merge von «assets» fehlgeschlagen",
+      error: "Merge of \"assets\" failed",
       repositories: [{ alias: "game-client", prState: "merged", mergeable: null, mergeCommitSha: sha }],
     };
     expect(HostToServerMessage.safeParse(result).success).toBe(true);
@@ -66,7 +66,7 @@ describe("Change Sets im Protokoll (FR-MERGE-01..04)", () => {
     expect(HostToServerMessage.safeParse({ ...result, repositories: [{ alias: "game-client", prState: "merged", mergeCommitSha: "xyz" }] }).success).toBe(false);
   });
 
-  it("assignJob trägt den optionalen Schalter existingBranch für Konfliktjobs", () => {
+  it("assignJob carries the optional switch existingBranch for conflict jobs", () => {
     const base = {
       type: "assignJob",
       jobId,
@@ -75,7 +75,7 @@ describe("Change Sets im Protokoll (FR-MERGE-01..04)", () => {
       runnerId,
       branch: "orca/job-7",
       repositories: [{ alias: "hello", url: "https://example.com/hello.git", defaultBranch: "main" }],
-      prompt: { team: "", agent: "", instruction: "Konflikt lösen" },
+      prompt: { team: "", agent: "", instruction: "Resolve conflict" },
       limits: { timeoutMs: 60_000, maxTurns: 5 },
       capability: "claude",
       permissions: { mode: "edit", allowedCommands: [] },
@@ -86,7 +86,7 @@ describe("Change Sets im Protokoll (FR-MERGE-01..04)", () => {
     expect(AssignJobMessage.safeParse({ ...base, existingBranch: "ja" }).success).toBe(false);
   });
 
-  it("assignJob trägt optional die Branches der Vorgänger-Jobs (baseBranches)", () => {
+  it("assignJob optionally carries the branches of the predecessor jobs (baseBranches)", () => {
     const base = {
       type: "assignJob",
       jobId,
@@ -106,19 +106,19 @@ describe("Change Sets im Protokoll (FR-MERGE-01..04)", () => {
     expect(AssignJobMessage.safeParse({ ...base, baseBranches: [""] }).success).toBe(false);
   });
 
-  it("Pub/Sub kennt die Merge- und Abfrage-Ereignisse für die Replika mit dem Host-Socket", () => {
+  it("pub/sub knows the merge and query events for the replica with the host socket", () => {
     expect(PubSubEvent.safeParse({ type: "hostMergeChangeSet", hostId: runnerId, jobId, changeSetId }).success).toBe(true);
     expect(PubSubEvent.safeParse({ type: "hostRefreshChangeSet", hostId: runnerId, jobId, changeSetId }).success).toBe(true);
   });
 
-  it("Prüft Audit-Aktionen des Change Sets (FR-AUD-01/03)", () => {
+  it("Checks audit actions of the change set (FR-AUD-01/03)", () => {
     for (const action of ["change_set.approved", "change_set.merged", "change_set.merge_failed"]) {
       expect(AuditAction.safeParse(action).success).toBe(true);
     }
   });
 });
 
-describe("Change-Set-Antworten und Merge-Einstellungen (FR-MERGE-03/04)", () => {
+describe("Change set responses and merge settings (FR-MERGE-03/04)", () => {
   const changeSet = {
     id: changeSetId,
     jobId,
@@ -135,7 +135,7 @@ describe("Change-Set-Antworten und Merge-Einstellungen (FR-MERGE-03/04)", () => 
     autoMergeNote: null,
   };
 
-  it("ChangeSet und JobRepository beschreiben PR-Stand, Reihenfolge und Fehler", () => {
+  it("ChangeSet and JobRepository describe PR state, order and error", () => {
     expect(ChangeSet.parse(changeSet).status).toBe("open");
     expect(ChangeSet.safeParse({ ...changeSet, status: "done" }).success).toBe(false);
     const repository = {
@@ -150,14 +150,14 @@ describe("Change-Set-Antworten und Merge-Einstellungen (FR-MERGE-03/04)", () => 
       prState: "conflict",
       mergeable: false,
       mergeCommitSha: null,
-      mergeError: "Konflikt",
+      mergeError: "Conflict",
       mergeOrder: 1,
     };
     expect(JobRepository.parse(repository).prState).toBe("conflict");
     expect(JobDetail.safeParse({ ...repository, repositories: [], summaryLength: null, changeSet: null }).success).toBe(false);
   });
 
-  it("MergeSettings: Standard-Methode squash; Reihenfolge ohne doppelte Aliasse", () => {
+  it("MergeSettings: default method squash; order without duplicate aliases", () => {
     expect(MergeSettings.parse({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false, autoMerge: false }).membersMayMerge).toBe(false);
     expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["assets", "game-client"], mergeMethod: "rebase", membersMayMerge: true, autoMerge: false }).success).toBe(true);
     expect(UpdateMergeSettingsRequest.safeParse({ mergeOrder: ["assets", "assets"], mergeMethod: "squash", membersMayMerge: false, autoMerge: false }).success).toBe(false);

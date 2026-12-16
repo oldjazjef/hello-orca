@@ -3,18 +3,18 @@ import { isIP, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { hostAllowed, isHostname, normalizeHost } from "./allowlist.js";
 
-// Egress-Proxy eines Runners: HTTP-Forward-Proxy für `http://`-Anfragen (Port 80) und `CONNECT host:443` (Tunnel ohne
-// TLS-Abfangen). Der Runner hängt nur in einem internen Docker-Netzwerk und erreicht das Netz allein über diesen Proxy.
+// Egress proxy of a runner: HTTP forward proxy for `http://` requests (port 80) and `CONNECT host:443` (tunnel without
+// TLS interception). The runner is attached only to an internal Docker network and reaches the network solely through this proxy.
 //
-// Regeln je Anfrage: Der Host muss auf der Allowlist stehen (Name aus der Anfrage); IP-Literale sind verboten; der Name
-// wird im Proxy aufgelöst, und ist eine der Adressen intern (Loopback, privat, Link-Local, CGNAT, Multicast …), wird die
-// Anfrage abgelehnt. Verbunden wird mit der geprüften Adresse, nicht erneut mit dem Namen (kein DNS-Rebinding zwischen
-// Prüfung und Verbindung). Jede Entscheidung ergibt eine JSON-Zeile.
+// Rules per request: the host must be on the allowlist (name from the request); IP literals are forbidden; the name
+// is resolved in the proxy, and if one of the addresses is internal (loopback, private, link-local, CGNAT, multicast …), the
+// request is rejected. The connection is made to the checked address, not again to the name (no DNS rebinding between
+// check and connection). Every decision produces a JSON line.
 
-/** Grund einer Ablehnung (Teil der Logzeile). */
+/** Reason for a rejection (part of the log line). */
 export type DenyReason = "not_allowed" | "ip_literal" | "bad_host" | "bad_port" | "private_address" | "dns_failed";
 
-/** Eine Logzeile je Entscheidung; `event: "deny"` zählt der Host für den Hinweis am Jobende. */
+/** One log line per decision; the host counts `event: "deny"` for the note at the end of the job. */
 export interface Decision {
   readonly ts: string;
   readonly event: "allow" | "deny";
@@ -25,26 +25,26 @@ export interface Decision {
 }
 
 export interface ProxyDeps {
-  /** Erlaubte Hosts (Namen und `*.suffix`). */
+  /** Allowed hosts (names and `*.suffix`). */
   readonly allow: readonly string[];
-  /** Löst einen Namen zu allen Adressen auf. */
+  /** Resolves a name to all addresses. */
   readonly lookup: (host: string) => Promise<readonly string[]>;
-  /** Ob zu einer Adresse nie verbunden wird. In Tests austauschbar; im Betrieb `isForbiddenAddress`. */
+  /** Whether a connection to an address is never made. Replaceable in tests; in operation `isForbiddenAddress`. */
   readonly isForbidden: (address: string) => boolean;
-  /** Verbindet mit einer bereits geprüften Adresse. */
+  /** Connects to an already checked address. */
   readonly connect: (address: string, port: number) => Promise<Socket>;
   readonly log: (decision: Decision) => void;
-  /** Ports, die der Proxy zulässt (Vorgabe 80 für `http://`, 443 für CONNECT). */
+  /** Ports the proxy permits (default 80 for `http://`, 443 for CONNECT). */
   readonly ports?: { readonly http: number; readonly tunnel: number };
   readonly now?: () => Date;
-  /** Verbindungen ohne Datenverkehr werden nach dieser Zeit getrennt. */
+  /** Connections without traffic are closed after this time. */
   readonly idleTimeoutMs?: number;
 }
 
 const DEFAULT_PORTS = { http: 80, tunnel: 443 } as const;
 const DEFAULT_IDLE_MS = 5 * 60 * 1000;
 const MAX_CONNECTIONS = 512;
-/** Header, die nur zwischen Client und Proxy gelten (RFC 9110) oder dem Proxy gehören. */
+/** Headers that apply only between client and proxy (RFC 9110) or belong to the proxy. */
 const HOP_BY_HOP = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
 
 interface Target {
@@ -57,21 +57,21 @@ type Verdict = { readonly ok: true; readonly addresses: readonly string[] } | { 
 function denyText(host: string, reason: DenyReason): string {
   switch (reason) {
     case "not_allowed":
-      return `hello-orca Netzwerk: Der Host «${host}» ist für diesen Runner nicht freigegeben. Freigeben im Plugin «Netzwerk» des Projekts.\n`;
+      return `hello-orca network: The host "${host}" is not approved for this runner. Approve it in the project's "Network" plugin.\n`;
     case "ip_literal":
-      return "hello-orca Netzwerk: Verbindungen zu IP-Adressen sind gesperrt; bitte einen Hostnamen verwenden.\n";
+      return "hello-orca network: Connections to IP addresses are blocked; please use a hostname.\n";
     case "bad_port":
-      return "hello-orca Netzwerk: Erlaubt sind nur http (Port 80) und https (Port 443).\n";
+      return "hello-orca network: Only http (port 80) and https (port 443) are allowed.\n";
     case "private_address":
-      return `hello-orca Netzwerk: Der Host «${host}» zeigt auf eine interne Adresse und ist gesperrt.\n`;
+      return `hello-orca network: The host "${host}" points to an internal address and is blocked.\n`;
     case "dns_failed":
-      return `hello-orca Netzwerk: Der Host «${host}» konnte nicht aufgelöst werden.\n`;
+      return `hello-orca network: The host "${host}" could not be resolved.\n`;
     case "bad_host":
-      return "hello-orca Netzwerk: Ungültiger Hostname.\n";
+      return "hello-orca network: Invalid hostname.\n";
   }
 }
 
-/** Zerlegt das Ziel einer CONNECT-Anfrage (`host:port`, IPv6 in eckigen Klammern). */
+/** Splits the target of a CONNECT request (`host:port`, IPv6 in square brackets). */
 export function parseConnectTarget(text: string): Target | undefined {
   const match = /^(?:\[([^\]]+)\]|([^:[\]]+)):(\d{1,5})$/.exec(text);
   const host = match?.[1] ?? match?.[2];
@@ -81,7 +81,7 @@ export function parseConnectTarget(text: string): Target | undefined {
   return { host: normalizeHost(host), port: Number(match[3]) };
 }
 
-/** Zerlegt die Adresse einer Proxy-Anfrage (`http://host[:port]/pfad`); `undefined`, wenn sie nicht von dieser Form ist. */
+/** Splits the address of a proxy request (`http://host[:port]/path`); `undefined` if it is not of this form. */
 function parseProxyUrl(text: string): { readonly target: Target; readonly path: string; readonly scheme: string } | undefined {
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
     return undefined;
@@ -94,14 +94,14 @@ function parseProxyUrl(text: string): { readonly target: Target; readonly path: 
   }
   const scheme = url.protocol.slice(0, -1);
   const defaultPort = scheme === "http" ? 80 : scheme === "https" ? 443 : 0;
-  // `URL` wandelt Dezimal- und Hex-Schreibweisen von IPv4 in die Punktform um; IPv6 steht in eckigen Klammern.
+  // `URL` converts decimal and hex notations of IPv4 into dotted form; IPv6 is in square brackets.
   const host = normalizeHost(url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname);
   return { target: { host, port: url.port === "" ? defaultPort : Number(url.port) }, path: `${url.pathname}${url.search}`, scheme };
 }
 
 function forwardHeaders(headers: IncomingHttpHeaders, host: string, port: number): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = {};
-  // Zusätzlich die in `Connection` genannten Header entfernen.
+  // Additionally remove the headers named in `Connection`.
   const named = new Set((headers.connection ?? "").split(",").map((name) => name.trim().toLowerCase()));
   for (const [name, value] of Object.entries(headers)) {
     if (value !== undefined && !HOP_BY_HOP.has(name) && !named.has(name) && name !== "host") {
@@ -113,7 +113,7 @@ function forwardHeaders(headers: IncomingHttpHeaders, host: string, port: number
   return out;
 }
 
-/** Agent für genau eine Anfrage, die über einen schon verbundenen (und geprüften) Socket läuft. */
+/** Agent for exactly one request that runs over an already connected (and checked) socket. */
 class FixedSocketAgent extends Agent {
   constructor(private readonly fixed: Socket) {
     super({ keepAlive: false });
@@ -124,7 +124,7 @@ class FixedSocketAgent extends Agent {
   }
 }
 
-/** Erzeugt den Proxy-Server (ohne ihn zu starten). */
+/** Creates the proxy server (without starting it). */
 export function createProxy(deps: ProxyDeps): Server {
   const ports = deps.ports ?? DEFAULT_PORTS;
   const now = deps.now ?? (() => new Date());
@@ -134,7 +134,7 @@ export function createProxy(deps: ProxyDeps): Server {
     deps.log({ ts: now().toISOString(), event, method, host: host.slice(0, 253), port, ...(reason === undefined ? {} : { reason }) });
   };
 
-  /** Prüft Host und Adresse; liefert die geprüften Adressen oder den Ablehnungsgrund. */
+  /** Checks host and address; returns the checked addresses or the rejection reason. */
   const vet = async (target: Target, expectedPort: number): Promise<Verdict> => {
     if (isIP(target.host) !== 0) {
       return { ok: false, reason: "ip_literal" };
@@ -157,14 +157,14 @@ export function createProxy(deps: ProxyDeps): Server {
     if (addresses.length === 0) {
       return { ok: false, reason: "dns_failed" };
     }
-    // Eine einzige interne Adresse genügt zur Ablehnung: Der Name soll nicht zwischen öffentlich und intern wechseln können.
+    // A single internal address suffices for rejection: the name must not be able to switch between public and internal.
     if (addresses.some((address) => deps.isForbidden(address))) {
       return { ok: false, reason: "private_address" };
     }
     return { ok: true, addresses };
   };
 
-  /** Verbindet der Reihe nach mit den geprüften Adressen. */
+  /** Connects to the checked addresses in turn. */
   const dial = async (addresses: readonly string[], port: number): Promise<Socket> => {
     let last: unknown;
     for (const address of addresses) {
@@ -174,7 +174,7 @@ export function createProxy(deps: ProxyDeps): Server {
         last = error;
       }
     }
-    throw last instanceof Error ? last : new Error("Verbindung fehlgeschlagen");
+    throw last instanceof Error ? last : new Error("Connection failed");
   };
 
   const refuse = (response: ServerResponse, status: number, text: string): void => {
@@ -196,7 +196,7 @@ export function createProxy(deps: ProxyDeps): Server {
     const method = req.method ?? "GET";
     const parsed = parseProxyUrl(req.url ?? "");
     if (parsed === undefined) {
-      refuse(res, 400, "hello-orca Netzwerk: Das ist ein Proxy für Runner; Anfragen brauchen eine absolute http://-Adresse.\n");
+      refuse(res, 400, "hello-orca network: This is a proxy for runners; requests need an absolute http:// address.\n");
       return;
     }
     const { target, path, scheme } = parsed;
@@ -216,7 +216,7 @@ export function createProxy(deps: ProxyDeps): Server {
       socket = await dial(verdict.addresses, target.port);
     } catch {
       record("allow", method, target.host, target.port);
-      refuse(res, 502, `hello-orca Netzwerk: Keine Verbindung zu «${target.host}».\n`);
+      refuse(res, 502, `hello-orca network: No connection to "${target.host}".\n`);
       return;
     }
     record("allow", method, target.host, target.port);
@@ -232,7 +232,7 @@ export function createProxy(deps: ProxyDeps): Server {
       },
     );
     upstream.on("error", () => {
-      refuse(res, 502, `hello-orca Netzwerk: Fehler bei der Verbindung zu «${target.host}».\n`);
+      refuse(res, 502, `hello-orca network: Error connecting to "${target.host}".\n`);
     });
     res.on("close", () => {
       upstream.destroy();
@@ -268,7 +268,7 @@ export function createProxy(deps: ProxyDeps): Server {
       upstream = await dial(verdict.addresses, target.port);
     } catch {
       record("allow", "CONNECT", target.host, target.port);
-      reject("502 Bad Gateway", `hello-orca Netzwerk: Keine Verbindung zu «${target.host}».\n`);
+      reject("502 Bad Gateway", `hello-orca network: No connection to "${target.host}".\n`);
       return;
     }
     record("allow", "CONNECT", target.host, target.port);

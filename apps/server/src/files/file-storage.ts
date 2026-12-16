@@ -5,22 +5,22 @@ import { join } from "node:path";
 import { Transform, type TransformCallback } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-/** Ergebnis eines gespeicherten Uploads. */
+/** Result of a stored upload. */
 export interface StoredBlob {
   readonly storageKey: string;
   readonly sizeBytes: number;
   readonly sha256: string;
 }
 
-/** Der Upload ist grösser als erlaubt. */
+/** The upload is larger than allowed. */
 export class BlobTooLargeError extends Error {
   constructor(readonly maxBytes: number) {
-    super(`Die Datei ist zu gross (höchstens ${String(maxBytes)} Byte).`);
+    super(`The file is too large (at most ${String(maxBytes)} bytes).`);
     this.name = "BlobTooLargeError";
   }
 }
 
-/** Zählt Bytes und bildet den SHA-256; bricht ab, sobald `maxBytes` überschritten ist. */
+/** Counts bytes and computes the SHA-256; aborts as soon as `maxBytes` is exceeded. */
 class Measure extends Transform {
   readonly hash = createHash("sha256");
   size = 0;
@@ -41,8 +41,8 @@ class Measure extends Transform {
 }
 
 /**
- * Bytes der Ablage auf dem Datenträger: `<root>/<projectId>/<storageKey>`. Ein Upload geht zuerst in eine temporäre Datei
- * und wird erst nach vollständigem Empfang umbenannt; ein abgebrochener Upload hinterlässt nichts.
+ * Bytes of Files on disk: `<root>/<projectId>/<storageKey>`. An upload goes into a temporary file first
+ * and is only renamed after complete receipt; an aborted upload leaves nothing behind.
  */
 export class FileStorage {
   constructor(private readonly root: string) {}
@@ -71,7 +71,7 @@ export class FileStorage {
     await rm(this.pathOf(projectId, storageKey), { force: true });
   }
 
-  /** Entfernt alle Bytes eines Projekts (beim Löschen des Projekts). */
+  /** Removes all bytes of a project (when the project is deleted). */
   async removeProject(projectId: string): Promise<void> {
     await rm(join(this.root, projectId), { recursive: true, force: true });
   }

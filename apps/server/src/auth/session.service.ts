@@ -7,21 +7,21 @@ import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { AuthenticatedUser } from "./request-user.js";
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
-/** `last_seen_at` und Ablaufdatum werden höchstens in diesem Abstand verlängert (spart Schreibzugriffe). */
+/** `last_seen_at` and the expiry date are extended at most at this interval (saves writes). */
 export const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 
-/** Datenbankzugriff, den auch eine Transaktion bietet. */
+/** Database access that a transaction also offers. */
 export type SessionWriter = Pick<Database, "insert">;
 
 export interface IssuedSession {
-  /** Klartext-Token für das Cookie; wird nirgends gespeichert. */
+  /** Plaintext token for the cookie; stored nowhere. */
   readonly token: string;
   readonly expiresAt: Date;
 }
 
 export interface AuthenticatedSession {
   readonly user: AuthenticatedUser;
-  /** Gesetzt, wenn die Session verlängert wurde und das Cookie erneuert werden soll. */
+  /** Set if the session was extended and the cookie should be renewed. */
   readonly renewedUntil: Date | undefined;
 }
 
@@ -36,7 +36,7 @@ export class SessionService {
     @Inject(PUBSUB) private readonly pubsub: PubSub,
   ) {}
 
-  /** Legt eine Session an; `writer` erlaubt, das innerhalb einer Transaktion zu tun. */
+  /** Creates a session; `writer` allows doing that within a transaction. */
   async create(userId: string, writer: SessionWriter = this.db): Promise<IssuedSession> {
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + SESSION_LIFETIME_MS);
@@ -44,7 +44,7 @@ export class SessionService {
     return { token, expiresAt };
   }
 
-  /** Prüft ein Token und verlängert die Session bei Aktivität (gleitendes Ablaufdatum). */
+  /** Checks a token and extends the session on activity (sliding expiry). */
   async authenticate(token: string): Promise<AuthenticatedSession | undefined> {
     const id = hashToken(token);
     const now = new Date();
@@ -83,23 +83,23 @@ export class SessionService {
 
   async revoke(sessionId: string): Promise<void> {
     await this.db.delete(sessions).where(eq(sessions.id, sessionId));
-    // Offene Browser-Streams dieser Session enden (auf allen Replikas).
+    // Open browser streams of this session end (on all replicas).
     await this.pubsub.publish({ type: "sessionRevoked", sessionId });
   }
 
-  /** Beendet alle Sessions eines Benutzers (FR-AUTH-03). */
+  /** Ends all sessions of a user (FR-AUTH-03). */
   async revokeAll(userId: string): Promise<void> {
     await this.db.delete(sessions).where(eq(sessions.userId, userId));
     await this.pubsub.publish({ type: "userSessionsRevoked", userId });
   }
 
-  /** Beendet alle Sessions eines Benutzers ausser der angegebenen (Passwortwechsel). */
+  /** Ends all sessions of a user except the given one (password change). */
   async revokeOthers(userId: string, keepSessionId: string): Promise<void> {
     await this.db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, keepSessionId)));
     await this.pubsub.publish({ type: "userSessionsRevoked", userId, exceptSessionId: keepSessionId });
   }
 
-  /** Räumt abgelaufene Sessions auf; wird bei jedem Login aufgerufen. */
+  /** Cleans up expired sessions; called on every login. */
   async deleteExpired(): Promise<void> {
     await this.db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   }

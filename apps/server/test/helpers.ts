@@ -6,19 +6,19 @@ import postgres from "postgres";
 export const databaseUrl = process.env["DATABASE_URL"];
 
 export const validSetup: SetupRequestInput = {
-  instanceName: "Test-Instanz",
+  instanceName: "Test instance",
   adminEmail: "Admin@Example.com ",
   adminDisplayName: "Ada Admin",
-  password: "ein-langes-passwort",
+  password: "a-long-password",
   publicUrl: "http://localhost:3000/",
-  workspaceName: "Erster Workspace",
+  workspaceName: "First workspace",
 };
 
 export interface TestResponse {
   readonly status: number;
   readonly body: unknown;
   readonly setCookies: readonly string[];
-  /** `name=wert` des ersten gesetzten Cookies, bereit für den `Cookie`-Header. */
+  /** `name=value` of the first set cookie, ready for the `Cookie` header. */
   readonly cookie: string | undefined;
 }
 
@@ -30,10 +30,10 @@ export interface TestServer {
   close(): Promise<void>;
 }
 
-/** Startet die echte App (inkl. Migrationen) gegen `DATABASE_URL`. Env-Variablen müssen vorher gesetzt sein. */
+/** Starts the real app (including migrations) against `DATABASE_URL`. Env variables must be set beforehand. */
 export async function startServer(): Promise<TestServer> {
   if (databaseUrl === undefined) {
-    throw new Error("DATABASE_URL fehlt");
+    throw new Error("DATABASE_URL is missing");
   }
   Logger.overrideLogger(false);
   const { createApp } = await import("../src/app.js");
@@ -70,8 +70,8 @@ export async function startServer(): Promise<TestServer> {
       };
     },
     async truncate() {
-      // Hintergrundarbeit des vorigen Tests (Scheduler, Koordinator-Läufe) kann kurz Sperren halten; ein Deadlock beim
-      // Leeren ist dann kein Fehler des Tests, sondern wird wiederholt.
+      // Background work of the previous test (scheduler, coordinator runs) may briefly hold locks; a deadlock on
+      // truncating is then not a test failure but is retried.
       for (let attempt = 1; ; attempt += 1) {
         try {
           await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
@@ -92,21 +92,21 @@ export async function startServer(): Promise<TestServer> {
   };
 }
 
-/** Führt das Setup aus und liefert Cookie und ID des ersten Workspace (Admin ist dort Owner). */
+/** Runs the setup and returns the cookie and ID of the first workspace (admin is owner there). */
 export async function setupAdmin(server: TestServer): Promise<{ cookie: string; workspaceId: string }> {
   const res = await server.request("POST", "/api/setup", { body: validSetup });
   if (res.status !== 201 || res.cookie === undefined) {
-    throw new Error(`Setup fehlgeschlagen: ${String(res.status)}`);
+    throw new Error(`Setup failed: ${String(res.status)}`);
   }
   const list = await server.request("GET", "/api/workspaces", { cookie: res.cookie });
   const workspace = WorkspaceListResponse.parse(list.body).workspaces[0];
   if (workspace === undefined) {
-    throw new Error("Kein Workspace nach dem Setup");
+    throw new Error("No workspace after the setup");
   }
   return { cookie: res.cookie, workspaceId: workspace.id };
 }
 
-/** Erstellt eine Einladung und liefert Token (aus dem Link) und ID. */
+/** Creates an invitation and returns the token (from the link) and ID. */
 export async function createInvite(
   server: TestServer,
   cookie: string,
@@ -115,17 +115,17 @@ export async function createInvite(
 ): Promise<{ token: string; id: string; link: string }> {
   const res = await server.request("POST", `/api/workspaces/${workspaceId}/invitations`, { body, cookie });
   if (res.status !== 201) {
-    throw new Error(`Einladung fehlgeschlagen: ${String(res.status)}`);
+    throw new Error(`Invitation failed: ${String(res.status)}`);
   }
   const parsed = CreateInvitationResponse.parse(res.body);
   const token = parsed.link.split("/invite/")[1];
   if (token === undefined) {
-    throw new Error("Link ohne Token");
+    throw new Error("Link without a token");
   }
   return { token, id: parsed.invitation.id, link: parsed.link };
 }
 
-/** Legt per Einladung ein neues Konto mit der Rolle an und liefert dessen Cookie und Benutzer-ID. */
+/** Creates a new account with the role via an invitation and returns its cookie and user ID. */
 export async function registerMember(
   server: TestServer,
   ownerCookie: string,
@@ -135,10 +135,10 @@ export async function registerMember(
 ): Promise<{ cookie: string; userId: string }> {
   const invite = await createInvite(server, ownerCookie, workspaceId, { role });
   const res = await server.request("POST", `/api/invitations/${invite.token}/accept`, {
-    body: { email, displayName: email.split("@")[0], password: "ein-langes-passwort" },
+    body: { email, displayName: email.split("@")[0], password: "a-long-password" },
   });
   if (res.status !== 200 || res.cookie === undefined) {
-    throw new Error(`Beitritt fehlgeschlagen: ${String(res.status)}`);
+    throw new Error(`Joining failed: ${String(res.status)}`);
   }
   return { cookie: res.cookie, userId: AcceptInvitationResponse.parse(res.body).user.id };
 }

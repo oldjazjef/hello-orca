@@ -18,7 +18,7 @@ import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../w
 import { HostLoginsService } from "./host-logins.service.js";
 import { HostsService } from "./hosts.service.js";
 
-/** Hosts eines Workspaces; jedes Mitglied darf einen Token erzeugen und die Liste sehen, ändern nur der Besitzer; widerrufen dürfen ihn auch Owner und Admins. */
+/** Hosts of a workspace; any member may create a token and see the list, only the owner may change; owners and admins may also revoke it. */
 @Controller("workspaces/:workspaceId/hosts")
 @UseGuards(WorkspaceAccessGuard)
 export class HostsController {
@@ -46,7 +46,7 @@ export class HostsController {
     return this.hosts.update(membership, hostId, body);
   }
 
-  /** Anmeldung einer CLI auf dem Host starten (nur Besitzer). */
+  /** Start a sign-in of a CLI on the host (owner only). */
   @Post(":hostId/logins")
   startLogin(
     @Membership() membership: WorkspaceMembership,
@@ -56,7 +56,7 @@ export class HostsController {
     return this.logins.start(membership, hostId, body.provider);
   }
 
-  /** Anmeldungen neu prüfen, z. B. nach einer Anmeldung im Terminal (nur Besitzer). */
+  /** Re-check sign-ins, e.g. after a sign-in in the terminal (owner only). */
   @Post(":hostId/logins/recheck")
   @HttpCode(200)
   recheckLogins(@Membership() membership: WorkspaceMembership, @Param("hostId", UuidPipe) hostId: string): Promise<OkResponse> {
@@ -92,7 +92,7 @@ export class HostsController {
   }
 }
 
-/** Öffentlicher Beitritt: `orca-host join` hat keine Session, der einmalige Registrierungs-Token ist die Berechtigung. */
+/** Public join: `orca-host join` has no session, the one-time registration token is the authorization. */
 @Controller("hosts")
 export class HostEnrollmentController {
   constructor(private readonly hosts: HostsService) {}

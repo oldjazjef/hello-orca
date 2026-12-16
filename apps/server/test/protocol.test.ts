@@ -16,41 +16,41 @@ import {
 import { describe, expect, it } from "vitest";
 import { validSetup } from "./helpers.js";
 
-describe("Zod-Schemas aus @orca/protocol", () => {
-  it("normalisiert E-Mail-Adressen", () => {
+describe("Zod schemas from @orca/protocol", () => {
+  it("normalizes email addresses", () => {
     expect(Email.parse("  Ada@Example.COM ")).toBe("ada@example.com");
-    expect(Email.safeParse("keine-mail").success).toBe(false);
+    expect(Email.safeParse("not-an-email").success).toBe(false);
   });
 
-  it("verlangt mindestens 10 Zeichen für Passwörter", () => {
+  it("requires at least 10 characters for passwords", () => {
     expect(PASSWORD_MIN_LENGTH).toBe(10);
     expect(Password.safeParse("123456789").success).toBe(false);
     expect(Password.safeParse("1234567890").success).toBe(true);
     expect(Password.safeParse("x".repeat(201)).success).toBe(false);
   });
 
-  it("akzeptiert beim Login auch kurze Passwörter, aber keine leeren", () => {
-    expect(LoginRequest.safeParse({ email: "a@b.ch", password: "kurz" }).success).toBe(true);
+  it("also accepts short passwords at login, but not empty ones", () => {
+    expect(LoginRequest.safeParse({ email: "a@b.ch", password: "short" }).success).toBe(true);
     expect(LoginRequest.safeParse({ email: "a@b.ch", password: "" }).success).toBe(false);
   });
 
-  it("normalisiert die öffentliche URL und erlaubt nur http(s)", () => {
+  it("normalizes the public URL and allows only http(s)", () => {
     expect(PublicUrl.parse("https://orca.example.com/")).toBe("https://orca.example.com");
     expect(PublicUrl.parse(" http://localhost:3000 ")).toBe("http://localhost:3000");
     expect(PublicUrl.safeParse("ftp://example.com").success).toBe(false);
     expect(PublicUrl.safeParse("orca.example.com").success).toBe(false);
   });
 
-  it("parst eine vollständige Setup-Anfrage und meldet jedes fehlerhafte Feld", () => {
+  it("parses a complete setup request and reports every faulty field", () => {
     expect(SetupRequest.parse(validSetup)).toEqual({
-      instanceName: "Test-Instanz",
+      instanceName: "Test instance",
       adminEmail: "admin@example.com",
       adminDisplayName: "Ada Admin",
-      password: "ein-langes-passwort",
+      password: "a-long-password",
       publicUrl: "http://localhost:3000",
-      workspaceName: "Erster Workspace",
+      workspaceName: "First workspace",
     });
-    const result = SetupRequest.safeParse({ instanceName: " ", adminEmail: "x", adminDisplayName: "", password: "kurz", publicUrl: "x", workspaceName: "" });
+    const result = SetupRequest.safeParse({ instanceName: " ", adminEmail: "x", adminDisplayName: "", password: "short", publicUrl: "x", workspaceName: "" });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((i) => i.path.join(".")).sort()).toEqual([
       "adminDisplayName",
@@ -63,8 +63,8 @@ describe("Zod-Schemas aus @orca/protocol", () => {
   });
 });
 
-describe("Zod-Schemas für Workspaces, Projekte und Repositories", () => {
-  it("setzt bei Einladungen die Standardwerte (Member, 7 Tage, 1 Nutzung)", () => {
+describe("Zod schemas for workspaces, projects and repositories", () => {
+  it("sets the defaults for invitations (member, 7 days, 1 use)", () => {
     expect(CreateInvitationRequest.parse({})).toEqual({ role: "member", expiresInDays: 7, maxUses: 1 });
     expect(CreateInvitationRequest.parse({ role: "admin", maxUses: 5 })).toEqual({ role: "admin", expiresInDays: 7, maxUses: 5 });
     expect(CreateInvitationRequest.safeParse({ role: "owner" }).success).toBe(false);
@@ -72,27 +72,27 @@ describe("Zod-Schemas für Workspaces, Projekte und Repositories", () => {
     expect(CreateInvitationRequest.safeParse({ expiresInDays: 1.5 }).success).toBe(false);
   });
 
-  it("verlangt für die Registrierung per Einladung gültige Konto-Angaben", () => {
-    expect(InvitationRegistration.parse({ email: " Neu@Example.com", displayName: " Nora ", password: "ein-langes-passwort" })).toEqual({
-      email: "neu@example.com",
+  it("requires valid account details for registration by invitation", () => {
+    expect(InvitationRegistration.parse({ email: " New@Example.com", displayName: " Nora ", password: "a-long-password" })).toEqual({
+      email: "new@example.com",
       displayName: "Nora",
-      password: "ein-langes-passwort",
+      password: "a-long-password",
     });
-    expect(InvitationRegistration.safeParse({ email: "x", displayName: "", password: "kurz" }).success).toBe(false);
+    expect(InvitationRegistration.safeParse({ email: "x", displayName: "", password: "short" }).success).toBe(false);
   });
 
-  it("akzeptiert nur bekannte Rollen beim Rollenwechsel", () => {
+  it("accepts only known roles when changing roles", () => {
     expect(UpdateMemberRoleRequest.parse({ role: "owner" })).toEqual({ role: "owner" });
-    expect(UpdateMemberRoleRequest.safeParse({ role: "gast" }).success).toBe(false);
+    expect(UpdateMemberRoleRequest.safeParse({ role: "guest" }).success).toBe(false);
   });
 
-  it("normalisiert Projekte: Name getrimmt, Beschreibung optional", () => {
-    expect(CreateProjectRequest.parse({ name: "  Spiel " })).toEqual({ name: "Spiel", description: "" });
+  it("normalizes projects: name trimmed, description optional", () => {
+    expect(CreateProjectRequest.parse({ name: "  Game " })).toEqual({ name: "Game", description: "" });
     expect(CreateProjectRequest.safeParse({ name: "" }).success).toBe(false);
     expect(CreateProjectRequest.safeParse({ name: "x".repeat(101) }).success).toBe(false);
   });
 
-  it("prüft Repository-Aliasse (Ordnername)", () => {
+  it("checks repository aliases (folder name)", () => {
     for (const ok of ["a", "game-client", "0abc", "a".repeat(63)]) {
       expect(RepositoryAlias.safeParse(ok).success, ok).toBe(true);
     }
@@ -101,19 +101,19 @@ describe("Zod-Schemas für Workspaces, Projekte und Repositories", () => {
     }
   });
 
-  it("akzeptiert https-, ssh://- und git@-URLs ohne Zugangsdaten", () => {
+  it("accepts https, ssh:// and git@ URLs without credentials", () => {
     for (const ok of [
-      "https://github.com/firma/repo.git",
+      "https://github.com/acme/repo.git",
       "https://git.example.com:8443/team/sub/repo",
-      "ssh://git@github.com/firma/repo.git",
+      "ssh://git@github.com/acme/repo.git",
       "ssh://git@host.example:2222/team/repo.git",
-      "git@github.com:firma/repo.git",
+      "git@github.com:acme/repo.git",
     ]) {
       expect(isValidGitUrl(ok), ok).toBe(true);
     }
   });
 
-  it("lehnt andere Schemata, Zugangsdaten und Verdächtiges ab", () => {
+  it("rejects other schemes, credentials and suspicious input", () => {
     for (const bad of [
       "",
       "http://github.com/a/b.git",
@@ -135,7 +135,7 @@ describe("Zod-Schemas für Workspaces, Projekte und Repositories", () => {
     }
   });
 
-  it("setzt main als Default-Branch und prüft Branch-Namen", () => {
+  it("sets main as the default branch and checks branch names", () => {
     const parsed = AddRepositoryRequest.parse({ url: " https://github.com/a/b.git ", alias: "r" });
     expect(parsed).toEqual({ url: "https://github.com/a/b.git", alias: "r", defaultBranch: "main" });
     expect(AddRepositoryRequest.parse({ url: "git@h.example:a/b.git", alias: "r", defaultBranch: "release/1.0" }).defaultBranch).toBe("release/1.0");

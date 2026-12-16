@@ -1,7 +1,7 @@
 import { NotFoundException, type PipeTransform } from "@nestjs/common";
 import { z } from "zod";
 
-/** Pfad-Parameter, die eine UUID sein müssen; alles andere kann nichts finden und ergibt 404 (statt eines Datenbankfehlers). */
+/** Path parameters that must be a UUID; anything else can find nothing and yields 404 (instead of a database error). */
 export class UuidPipe implements PipeTransform<unknown, string> {
   transform(value: unknown): string {
     const result = z.uuid().safeParse(value);

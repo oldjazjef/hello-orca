@@ -6,34 +6,34 @@ import { errorText } from "./errors.js";
 import { CLAUDE_TOKEN_LIFETIME_MS, codexAccount, githubAccount, type LoginStore } from "./login-store.js";
 import type { Logger } from "./runner-manager.js";
 
-// Anmelden direkt aus hello-orca (ohne Terminal): Der Host startet die Anmeldung der CLI in einem kurzlebigen Container aus dem
-// Runner-Image und meldet Link und Gerätecode an den Server; die Person meldet sich im eigenen Browser an.
+// Signing in directly from hello-orca (without a terminal): the host starts the CLI's sign-in in a short-lived container from the
+// runner image and reports link and device code to the server; the person signs in in their own browser.
 //
-// Geprüft an den gepinnten Versionen (Claude Code 2.1.337, Codex 0.174.0, gh 2.89):
-// - Claude: `claude setup-token` erzeugt ein Token für ein Jahr (ohne Refresh-Token, das sich gegenseitig entwerten
-//   könnte). Es braucht ein Terminal (`script`), zeigt einen Link auf claude.ai und wartet auf den Code, den claude.ai nach
-//   der Anmeldung anzeigt («Paste code here»). Bei einem falschen Code: «OAuth error: …».
-// - Codex: `codex login --device-auth` zeigt einen Link (auth.openai.com) und einen Gerätecode und wartet selbst.
-// - GitHub: `gh auth login --web` ohne Terminal zeigt «one-time code» und Link (github.com/login/device) und wartet selbst.
-// Nach Erfolg gibt das Skript die Zugangsdaten zwischen Markierungen base64-kodiert aus; nur der Host liest sie.
+// Checked against the pinned versions (Claude Code 2.1.337, Codex 0.174.0, gh 2.89):
+// - Claude: `claude setup-token` generates a token for one year (without a refresh token, which could invalidate each other).
+//   It needs a terminal (`script`), shows a link on claude.ai and waits for the code that claude.ai shows after
+//   signing in ("Paste code here"). On a wrong code: "OAuth error: …".
+// - Codex: `codex login --device-auth` shows a link (auth.openai.com) and a device code and waits by itself.
+// - GitHub: `gh auth login --web` without a terminal shows "one-time code" and link (github.com/login/device) and waits by itself.
+// On success the script outputs the credentials base64-encoded between markers; only the host reads them.
 
 const RESULT_START = "@@ORCA-LOGIN-RESULT@@";
 const RESULT_END = "@@ORCA-LOGIN-END@@";
-/** Wie lange ein Ablauf höchstens offen bleibt (Codex-Gerätecodes gelten 15 Minuten). */
+/** How long a flow stays open at most (Codex device codes are valid for 15 minutes). */
 export const LOGIN_FLOW_TIMEOUT_MS = 15 * 60 * 1000;
-/** Höchstens so viel Ausgabe wird für die Auswertung behalten. */
+/** At most this much output is kept for evaluation. */
 const MAX_BUFFER = 256 * 1024;
 
-/** Shell-Skripte im Login-Container; `$HOME` ist ein frischer Ordner im kurzlebigen Container. */
+/** Shell scripts in the login container; `$HOME` is a fresh folder in the short-lived container. */
 export const LOGIN_SCRIPTS: Readonly<Record<LoginProvider, string>> = {
   claude: 'cd "$HOME" && exec script -qfec "stty cols 4000 rows 50 2>/dev/null; exec claude setup-token" /dev/null',
   codex: `set -e; cd "$HOME"; codex login --device-auth; printf '\\n${RESULT_START}'; base64 -w0 "$HOME/.codex/auth.json"; printf '${RESULT_END}\\n'`,
   github: `set -e; cd "$HOME"; export GH_CONFIG_DIR="$HOME/.gh"; gh auth login --web --hostname github.com --git-protocol https --skip-ssh-key --insecure-storage --scopes workflow </dev/null; printf '\\n${RESULT_START}'; base64 -w0 "$GH_CONFIG_DIR/hosts.yml"; printf '${RESULT_END}\\n'`,
 };
 
-/* eslint-disable no-control-regex -- Hier werden gerade die Steuerzeichen eines Terminals (ESC, BEL) erkannt. */
+/* eslint-disable no-control-regex -- Here the control characters of a terminal (ESC, BEL) are detected. */
 
-/** Entfernt Steuersequenzen eines Terminals; Cursor-Sprünge nach rechts werden zu Leerzeichen. */
+/** Removes control sequences of a terminal; cursor jumps to the right become spaces. */
 export function stripTerminal(text: string): string {
   return text
     .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
@@ -46,13 +46,13 @@ export function stripTerminal(text: string): string {
 
 /* eslint-enable no-control-regex */
 
-/** Was aus der bisherigen Ausgabe eines Ablaufs hervorgeht. */
+/** What emerges from a flow's output so far. */
 export interface ParsedLoginOutput {
   readonly url: string | undefined;
   readonly userCode: string | undefined;
-  /** Zugangsdaten, sobald sie vollständig in der Ausgabe stehen. */
+  /** Credentials, as soon as they are completely in the output. */
   readonly secret: string | undefined;
-  /** Fehlermeldung der CLI (z. B. falscher Code). */
+  /** Error message of the CLI (e.g. wrong code). */
   readonly error: string | undefined;
 }
 
@@ -79,17 +79,17 @@ function resultOf(text: string): string | undefined {
   return /^[A-Za-z0-9+/=]+$/.test(encoded) ? Buffer.from(encoded, "base64").toString("utf8") : undefined;
 }
 
-/** Wertet die (bereinigte) Ausgabe eines Ablaufs aus. Rein, damit es ohne Docker testbar ist. */
+/** Evaluates the (cleaned) output of a flow. Pure so that it is testable without Docker. */
 export function parseLoginOutput(provider: LoginProvider, raw: string, final = false): ParsedLoginOutput {
   const text = stripTerminal(raw);
   switch (provider) {
     case "claude": {
       const token = CLAUDE_TOKEN.exec(text);
-      // Das Token gilt erst als vollständig, wenn danach noch etwas kommt (sonst ist es evtl. erst teilweise gelesen).
+      // The token only counts as complete if something follows it (otherwise it may only have been read partially).
       const complete = token !== null && (final || token.index + token[0].length < text.length);
       const error =
         /OAuth error:\s*([^\n]+)/.exec(text)?.[1]?.trim() ??
-        (/doesn't\s*look\s*like\s*the\s*full\s*code/i.test(text) ? "Der Code ist unvollständig. Bitte den ganzen Code kopieren, auch den Teil nach dem #." : undefined);
+        (/doesn't\s*look\s*like\s*the\s*full\s*code/i.test(text) ? "The code is incomplete. Please copy the whole code, including the part after the #." : undefined);
       return { url: firstUrl(text, /(^|\.)claude\.(ai|com)$|(^|\.)anthropic\.com$/), userCode: undefined, secret: complete ? token[0] : undefined, error };
     }
     case "codex":
@@ -109,7 +109,7 @@ export function parseLoginOutput(provider: LoginProvider, raw: string, final = f
   }
 }
 
-/** Ein laufender Login-Container; als Schnittstelle, damit Tests ohne Docker auskommen. */
+/** A running login container; as an interface so that tests manage without Docker. */
 export interface LoginProcess {
   write(text: string): void;
   onOutput(listener: (text: string) => void): void;
@@ -121,11 +121,11 @@ export type LoginProcessFactory = (provider: LoginProvider, flowId: string) => L
 
 export interface LoginContainerOptions {
   readonly image: string;
-  /** `uid:gid` wie bei den Runnern; `undefined` unter Windows. */
+  /** `uid:gid` as with the runners; `undefined` on Windows. */
   readonly user: string | undefined;
 }
 
-/** Startet den Login-Container mit `docker run --rm -i` (ohne Shell auf dem Host, Argumente als Liste). */
+/** Starts the login container with `docker run --rm -i` (without a shell on the host, arguments as a list). */
 export function dockerLoginProcess(options: LoginContainerOptions): LoginProcessFactory {
   return (provider, flowId) => {
     const name = `orca-login-${flowId}`;
@@ -197,26 +197,26 @@ export interface LoginFlowManagerOptions {
   readonly logger: Logger;
   readonly timeoutMs?: number;
   readonly now?: () => Date;
-  /** Pause zwischen Code und Enter (Standard `SUBMIT_DELAY_MS`). */
+  /** Pause between code and Enter (default `SUBMIT_DELAY_MS`). */
   readonly submitDelayMs?: number;
 }
 
 /**
- * Claude Code erkennt schnelle Eingaben als Einfügen: Kommt ein langer Code samt `\r` in einem Stück, landet das `\r`
- * im Eingabefeld und die Eingabe wird nie abgeschickt («Wird geprüft …» ohne Ende). Darum Enter getrennt und etwas später.
+ * Claude Code treats fast input as a paste: if a long code arrives together with `\r` in one piece, the `\r` ends up
+ * in the input field and the input is never submitted ("Checking ..." without end). So Enter is sent separately and a bit later.
  */
 export const SUBMIT_DELAY_MS = 500;
 
-/** Hinweise je Anbieter, wenn die CLI ohne verständliche Meldung endet. */
+/** Hints per provider if the CLI ends without an understandable message. */
 const FAILURE_HINTS: Readonly<Record<LoginProvider, string>> = {
-  claude: "Die Anmeldung bei Claude ist nicht zustande gekommen.",
-  codex: "Die Anmeldung bei Codex ist nicht zustande gekommen. Ist in den ChatGPT-Einstellungen die Anmeldung per Gerätecode für Codex erlaubt?",
-  github: "Die Anmeldung bei GitHub ist nicht zustande gekommen.",
+  claude: "Signing in to Claude did not succeed.",
+  codex: "Signing in to Codex did not succeed. Is signing in with a device code for Codex allowed in the ChatGPT settings?",
+  github: "Signing in to GitHub did not succeed.",
 };
 
 /**
- * Führt Anmeldeabläufe aus: höchstens einer je Anbieter gleichzeitig. Meldet jeden Zwischenstand über `report`. Die
- * Zugangsdaten landen nur im `LoginStore`; in Meldungen und Protokoll stehen sie nie.
+ * Runs sign-in flows: at most one per provider at a time. Reports every interim state via `report`. The
+ * credentials end up only in the `LoginStore`; they never appear in messages or logs.
  */
 export class LoginFlowManager {
   private readonly flows = new Map<string, ActiveFlow>();
@@ -236,17 +236,17 @@ export class LoginFlowManager {
     try {
       process = this.options.processes(provider, flowId);
     } catch (error) {
-      report({ type: "loginFlow", flowId, provider, state: "failed", needsCode: false, error: `Die Anmeldung liess sich nicht starten: ${errorText(error)}` });
+      report({ type: "loginFlow", flowId, provider, state: "failed", needsCode: false, error: `Sign-in could not be started: ${errorText(error)}` });
       return;
     }
     const timer = setTimeout(() => {
-      void this.finish(flowId, { state: "failed", needsCode: false, error: "Die Anmeldung hat zu lange gedauert. Bitte neu starten." }, report);
+      void this.finish(flowId, { state: "failed", needsCode: false, error: "Signing in took too long. Please start again." }, report);
     }, this.options.timeoutMs ?? LOGIN_FLOW_TIMEOUT_MS);
     timer.unref();
     const flow: ActiveFlow = { provider, process, timer, fields: { state: "starting", needsCode: provider === "claude" }, output: "", finished: false };
     this.flows.set(flowId, flow);
     report(this.message(flowId, flow));
-    this.options.logger.info(`Anmeldung bei ${provider} gestartet.`);
+    this.options.logger.info(`Sign-in to ${provider} started.`);
     process.onOutput((text) => {
       flow.output = (flow.output + text).slice(-MAX_BUFFER);
       this.evaluate(flowId, flow, report);
@@ -265,13 +265,13 @@ export class LoginFlowManager {
     });
   }
 
-  /** Bestätigungscode der Person (Claude); wird in die CLI getippt und nirgends gespeichert. */
+  /** Confirmation code of the person (Claude); typed into the CLI and stored nowhere. */
   submitCode(flowId: string, code: string, report: (message: LoginFlowMessage) => void): void {
     const flow = this.flows.get(flowId);
     if (flow === undefined || flow.finished || !flow.fields.needsCode) {
       return;
     }
-    // Frühere Ausgabe (inkl. einer Fehlermeldung zu einem vorherigen Code) gilt nicht mehr.
+    // Earlier output (incl. an error message about a previous code) no longer counts.
     flow.output = "";
     flow.process.write(code);
     flow.fields = { ...flow.fields, state: "verifying" };
@@ -288,7 +288,7 @@ export class LoginFlowManager {
     void this.finish(flowId, { state: "cancelled", needsCode: false }, report);
   }
 
-  /** Bricht alle Abläufe ab (Daemon wird beendet). */
+  /** Cancels all flows (daemon is being stopped). */
   async stopAll(): Promise<void> {
     await Promise.all([...this.flows.keys()].map((flowId) => this.finish(flowId, { state: "cancelled", needsCode: false }, () => undefined)));
   }
@@ -303,8 +303,8 @@ export class LoginFlowManager {
       return;
     }
     if (flow.provider === "claude" && parsed.error !== undefined && flow.fields.state === "verifying") {
-      // Falscher oder abgelaufener Code: Claude bietet einen neuen Versuch an; hello-orca startet den Ablauf sauber neu.
-      void this.finish(flowId, { state: "failed", needsCode: false, error: `Claude hat den Code nicht angenommen: ${parsed.error}` }, report);
+      // Wrong or expired code: Claude offers a new attempt; hello-orca restarts the flow cleanly.
+      void this.finish(flowId, { state: "failed", needsCode: false, error: `Claude did not accept the code: ${parsed.error}` }, report);
       return;
     }
     if (flow.fields.state === "starting" && parsed.url !== undefined && (flow.provider === "claude" || parsed.userCode !== undefined)) {
@@ -337,10 +337,10 @@ export class LoginFlowManager {
         }
       }
     } catch (error) {
-      void this.finish(flowId, { state: "failed", needsCode: false, error: `Der Login konnte nicht gespeichert werden: ${errorText(error)}` }, report);
+      void this.finish(flowId, { state: "failed", needsCode: false, error: `The login could not be saved: ${errorText(error)}` }, report);
       return;
     }
-    this.options.logger.info(`Anmeldung bei ${flow.provider} erfolgreich; der Login gilt ab dem nächsten Job.`);
+    this.options.logger.info(`Sign-in to ${flow.provider} successful; the login applies from the next job.`);
     void this.finish(flowId, { state: "succeeded", needsCode: false }, report);
   }
 
@@ -355,7 +355,7 @@ export class LoginFlowManager {
     this.flows.delete(flowId);
     report(this.message(flowId, flow));
     if (fields.state === "failed") {
-      this.options.logger.warn(`Anmeldung bei ${flow.provider} fehlgeschlagen: ${fields.error ?? "unbekannt"}`);
+      this.options.logger.warn(`Sign-in to ${flow.provider} failed: ${fields.error ?? "unknown"}`);
     }
     await flow.process.stop().catch(() => undefined);
   }

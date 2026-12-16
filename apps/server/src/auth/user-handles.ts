@@ -4,13 +4,13 @@ import type { Transaction } from "../db/database.module.js";
 import { users } from "../db/schema.js";
 import { handleCandidate, slugifyHandle } from "../common/handles.js";
 
-/** Schlüssel des Advisory-Locks, der die Vergabe von Handles instanzweit serialisiert. */
+/** Key of the advisory lock that serializes the allocation of handles instance-wide. */
 const HANDLE_LOCK_KEY = 7_041_002;
 
 /**
- * Vergibt die Handles für @mentions von Benutzern. Der Handle wird einmal aus dem Anzeigenamen abgeleitet
- * (`Ada Müller` → `ada-muller`) und ist pro Instanz eindeutig; bei Doppelten kommt ein Zähler dazu (`ada-2`).
- * Ein transaktionaler Advisory-Lock serialisiert parallele Kontoanlagen; der Unique-Index bleibt als letzte Absicherung.
+ * Allocates the handles for user @mentions. The handle is derived once from the display name
+ * (`Ada Mueller` → `ada-mueller`) and is unique per instance; duplicates get a counter (`ada-2`).
+ * A transactional advisory lock serializes parallel account creation; the unique index remains as a last safeguard.
  */
 @Injectable()
 export class UserHandleService {

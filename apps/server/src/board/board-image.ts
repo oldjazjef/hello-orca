@@ -13,7 +13,7 @@ import {
   unionBounds,
 } from "@orca/protocol";
 
-/** Bilddaten eines Board-Bilds (`data:`-URL) je Datei-ID; fehlt ein Eintrag, zeichnet das Bild einen Platzhalter. */
+/** Image data of a board image (`data:` URL) per file ID; if an entry is missing, the image draws a placeholder. */
 export type ImageSources = ReadonlyMap<string, string>;
 
 const MARGIN = 40;
@@ -27,7 +27,7 @@ function num(value: number): string {
   return (Math.round(value * 100) / 100).toString();
 }
 
-/** Ausschnitt für das Bild: der angegebene, die Umgebung von Elementen oder das ganze Board, mit Rand. */
+/** Region for the image: the given one, the surroundings of elements or the whole board, with a margin. */
 export function viewRegion(elements: readonly BoardElement[], region: BoardRegion | undefined, elementIds: readonly string[] | undefined): BoardRegion {
   if (region !== undefined) {
     return region;
@@ -40,7 +40,7 @@ export function viewRegion(elements: readonly BoardElement[], region: BoardRegio
   return { x: bounds.x - MARGIN, y: bounds.y - MARGIN, w: Math.max(bounds.w + MARGIN * 2, 200), h: Math.max(bounds.h + MARGIN * 2, 150) };
 }
 
-/** Zeilen eines Texts mit einfachem Umbruch nach geschätzter Zeichenbreite. */
+/** Lines of a text with simple wrapping by estimated character width. */
 function wrapLines(text: string, fontSize: number, width: number | null): string[] {
   const lines = text.split("\n");
   if (width === null) {
@@ -98,7 +98,7 @@ function elementSvg(data: BoardElementData, images: ImageSources, commentNumber:
     case "image": {
       const source = images.get(data.fileId);
       if (source === undefined) {
-        return `<rect x="${num(data.x)}" y="${num(data.y)}" width="${num(data.w)}" height="${num(data.h)}" fill="#e9ecef" stroke="#adb5bd" stroke-dasharray="6 4"/>${textBlock([data.path ?? "Bild"], data.x + 8, data.y + 4, 14, "#495057")}`;
+        return `<rect x="${num(data.x)}" y="${num(data.y)}" width="${num(data.w)}" height="${num(data.h)}" fill="#e9ecef" stroke="#adb5bd" stroke-dasharray="6 4"/>${textBlock([data.path ?? "Image"], data.x + 8, data.y + 4, 14, "#495057")}`;
       }
       return `<image href="${source}" x="${num(data.x)}" y="${num(data.y)}" width="${num(data.w)}" height="${num(data.h)}" preserveAspectRatio="none"/>`;
     }
@@ -114,7 +114,7 @@ function elementSvg(data: BoardElementData, images: ImageSources, commentNumber:
   }
 }
 
-/** SVG des Boards im Ausschnitt (heller Hintergrund, Kommentare als Nadeln «K1», «K2» … mit Anfang des Texts). */
+/** SVG of the board in the region (light background, comments as pins "K1", "K2" … with the start of the text). */
 export function boardSvg(elements: readonly BoardElement[], region: BoardRegion, images: ImageSources): string {
   let comments = 0;
   const visible = elements.filter((element) => {
@@ -135,7 +135,7 @@ export function boardSvg(elements: readonly BoardElement[], region: BoardRegion,
   );
 }
 
-/** Rendert das SVG als PNG mit höchstens `BOARD_VIEW_MAX_PIXELS` an der längeren Kante. */
+/** Renders the SVG as PNG with at most `BOARD_VIEW_MAX_PIXELS` on the longer edge. */
 export function renderPng(svg: string, region: BoardRegion): { png: Buffer; width: number; height: number } {
   const scale = Math.min(2, BOARD_VIEW_MAX_PIXELS / Math.max(region.w, region.h));
   const resvg = new Resvg(svg, {

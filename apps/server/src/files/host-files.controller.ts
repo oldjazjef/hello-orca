@@ -10,8 +10,8 @@ import { AuthenticatedHost, HostAuthGuard } from "./host-auth.guard.js";
 import { sendFile } from "./send-file.js";
 
 /**
- * Ablage für die Agents eines Hosts: Der Host führt die MCP-Werkzeuge `list_files`, `read_file` und `write_file` eines
- * Jobs über diese Endpunkte aus. Nur für Jobs, die auf einem Runner dieses Hosts laufen.
+ * Files for a host's agents: the host executes a job's MCP tools `list_files`, `read_file` and `write_file`
+ * via these endpoints. Only for jobs that run on a runner of this host.
  */
 @Controller("host/jobs/:jobId/files")
 @Public()

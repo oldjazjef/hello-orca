@@ -10,12 +10,12 @@ import { type ChatMessageRow, chatMessages, jobs, plans, type ProjectChatRow, pr
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
-/** Titel eines neuen Chats, bis die erste Nachricht ihm einen gibt. */
-export const NEW_CHAT_TITLE = "Neuer Chat";
+/** Title of a new chat until the first message gives it one. */
+export const NEW_CHAT_TITLE = "New chat";
 
 /**
- * Eigene Chats eines Projekts neben dem Hauptchat: anlegen, forken, umbenennen, archivieren. Jeder Chat hat seinen
- * eigenen Verlauf; der Koordinator liest in einem Chat nur dessen Verlauf (bei einem Fork samt übernommenem Teil).
+ * A project's separate chats besides the main chat: create, fork, rename, archive. Every chat has its own
+ * history; the coordinator reads only a chat's own history (for a fork including the inherited part).
  */
 @Injectable()
 export class ChatsService {
@@ -36,8 +36,8 @@ export class ChatsService {
   }
 
   /**
-   * Was in den Chats aller Projekte des Workspaces los ist: «attention», wenn ein Job auf eine Antwort oder eine
-   * Anmeldung wartet oder ein Plan auf Freigabe; sonst «working», solange ein Job offen ist.
+   * What is going on in the chats of all projects of the workspace: "attention" if a job is waiting for an answer or a
+   * sign-in, or a plan for approval; otherwise "working" as long as a job is open.
    */
   async activity(workspaceId: string): Promise<ChatActivityResponse> {
     const workspaceProjects = this.db.select({ id: projects.id }).from(projects).where(eq(projects.workspaceId, workspaceId));
@@ -66,7 +66,7 @@ export class ChatsService {
     return { activity: [...byChat.values()] };
   }
 
-  /** Neuer, leerer Chat oder Fork eines Chats ab einer Nachricht seines Hauptkanals (einschliesslich übernommener). */
+  /** New, empty chat or fork of a chat from a message of its main channel (including inherited ones). */
   async create(membership: WorkspaceMembership, projectId: string, request: CreateChatRequest): Promise<ProjectChat> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const fork = request.forkFrom === undefined ? undefined : await this.forkPoint(projectId, request.forkFrom.chatId, request.forkFrom.messageId);
@@ -83,7 +83,7 @@ export class ChatsService {
       })
       .returning();
     if (row === undefined) {
-      throw new Error("Chat nicht angelegt.");
+      throw new Error("Chat not created.");
     }
     await this.changed(projectId);
     return toProjectChat(row);
@@ -101,22 +101,22 @@ export class ChatsService {
       .where(and(eq(projectChats.id, chatId), eq(projectChats.projectId, projectId)))
       .returning();
     if (row === undefined) {
-      throw new NotFoundException("Chat nicht gefunden.");
+      throw new NotFoundException("Chat not found.");
     }
     await this.changed(projectId);
     return toProjectChat(row);
   }
 
   /**
-   * Löscht einen Chat samt Nachrichten und den Jobs, die aus ihm kamen. Solange dort Jobs laufen oder warten, geht das
-   * nicht. Forks des Chats behalten den Verlauf, der übrig bleibt: Sie zeigen danach auf seinen Ursprung. Löschen
-   * dürfen nur, wer den Chat angelegt hat, und Owner/Admins des Workspaces, weil Jobs und Pläne anderer mitgehen.
+   * Deletes a chat including messages and the jobs that came from it. While jobs are running or waiting there, this
+   * is not possible. Forks of the chat keep the history that remains: afterwards they point to its origin. Only the
+   * person who created the chat and owners/admins of the workspace may delete it, because others' jobs and plans go with it.
    */
   async remove(membership: WorkspaceMembership, projectId: string, chatId: string): Promise<void> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const chat = await this.chat.requireChat(projectId, chatId);
     if (!mayDeleteChat(membership, chat)) {
-      throw new ForbiddenException("Diesen Chat dürfen nur die Person, die ihn angelegt hat, und Owner oder Admins löschen.");
+      throw new ForbiddenException("Only the person who created this chat, and owners or admins, may delete it.");
     }
     await this.db.transaction(async (tx) => {
       const [active] = await tx
@@ -125,11 +125,11 @@ export class ChatsService {
         .where(and(eq(jobs.chatId, chatId), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
         .limit(1);
       if (active !== undefined) {
-        throw new ConflictException(`Im Chat läuft noch Job #${String(active.number)}. Brich ihn ab oder warte, bis er fertig ist.`);
+        throw new ConflictException(`Job #${String(active.number)} is still running in the chat. Cancel it or wait until it is done.`);
       }
       const forks = await tx.select().from(projectChats).where(eq(projectChats.forkedFromChatId, chatId));
       for (const fork of forks) {
-        // Übrig bleibt nur der Verlauf, den der gelöschte Chat selbst übernommen hatte.
+        // Only the history that the deleted chat itself had inherited remains.
         const keeps = chat.forkedFromSeq !== null && fork.forkedFromSeq !== null;
         await tx
           .update(projectChats)
@@ -140,7 +140,7 @@ export class ChatsService {
           })
           .where(eq(projectChats.id, fork.id));
       }
-      // Nachrichten zuerst: mit ihnen gehen die Jobs (über die Thread-Wurzel), Pläne und Fragen.
+      // Messages first: with them go the jobs (via the thread root), plans and questions.
       await tx.delete(chatMessages).where(eq(chatMessages.chatId, chatId));
       await tx.delete(projectChats).where(eq(projectChats.id, chatId));
     });
@@ -148,8 +148,8 @@ export class ChatsService {
   }
 
   /**
-   * Nach einer Nachricht in einem eigenen Chat: Die erste Nachricht eines Menschen gibt einem Chat mit vorgegebenem
-   * Titel seinen Titel. Die Liste der Chats ändert sich so oder so (Reihenfolge nach letzter Nachricht).
+   * After a message in a separate chat: a human's first message gives a chat with the default title
+   * its title. The list of chats changes either way (ordered by last message).
    */
   async afterMessage(projectId: string, message: ChatMessageRow): Promise<void> {
     if (message.chatId === null) {
@@ -164,7 +164,7 @@ export class ChatsService {
     await this.changed(projectId);
   }
 
-  /** Prüft die Nachricht, ab der geforkt wird: im Hauptkanal und im Verlauf des Ursprungs sichtbar. */
+  /** Checks the message to fork from: visible in the main channel and in the history of the origin. */
   private async forkPoint(projectId: string, chatId: string | null, messageId: string): Promise<{ readonly chatId: string | null; readonly message: ChatMessageRow }> {
     if (chatId !== null) {
       await this.chat.requireChat(projectId, chatId);
@@ -175,15 +175,15 @@ export class ChatsService {
       .where(and(eq(chatMessages.id, messageId), eq(chatMessages.projectId, projectId)))
       .limit(1);
     if (message === undefined) {
-      throw new NotFoundException("Nachricht nicht gefunden.");
+      throw new NotFoundException("Message not found.");
     }
     if (message.threadId !== null) {
-      throw new ConflictException("Forken geht nur ab einer Nachricht im Chat, nicht im Thread eines Jobs.");
+      throw new ConflictException("Forking is only possible from a message in the chat, not in a job's thread.");
     }
     const history = await this.chat.historyOf(projectId, chatId);
     const visible = history.some((segment) => segment.chatId === message.chatId && (segment.maxSeq === null || message.seq <= segment.maxSeq));
     if (!visible) {
-      throw new ConflictException("Die Nachricht gehört nicht zu diesem Chat.");
+      throw new ConflictException("The message does not belong to this chat.");
     }
     return { chatId, message };
   }
@@ -193,7 +193,7 @@ export class ChatsService {
   }
 }
 
-/** Chat löschen: wer ihn angelegt hat, sowie Owner und Admins des Workspaces. */
+/** Delete a chat: whoever created it, as well as owners and admins of the workspace. */
 export function mayDeleteChat(membership: Pick<WorkspaceMembership, "userId" | "role">, chat: Pick<ProjectChatRow, "createdByUserId">): boolean {
   return membership.role === "owner" || membership.role === "admin" || chat.createdByUserId === membership.userId;
 }
@@ -211,7 +211,7 @@ function toProjectChat(row: ProjectChatRow): ProjectChat {
   };
 }
 
-/** Titel aus dem Text einer Nachricht: erste Zeile ohne Erwähnungen am Anfang, gekürzt. */
+/** Title from a message's text: first line without leading mentions, shortened. */
 export function titleFrom(body: string, maxLength = 48): string {
   const line = (body.split("\n").find((candidate) => candidate.trim() !== "") ?? "").replace(/^(\s*@[\w-]+[,:]?\s*)+/, "").trim();
   if (line === "") {

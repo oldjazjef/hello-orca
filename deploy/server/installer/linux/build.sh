@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Baut orca-server-install.sh: der Installer mit eingebettetem Bundle (base64-kodiertes tar.gz hinter __ORCA_PAYLOAD__).
+# Builds orca-server-install.sh: the installer with an embedded bundle (base64-encoded tar.gz after __ORCA_PAYLOAD__).
 #
-#   build.sh <bundle-ordner> <version> <ausgabedatei>
+#   build.sh <bundle-folder> <version> <output-file>
 #
-# <bundle-ordner> ist der fertig zusammengestellte Inhalt (docker-compose.yml, Caddyfile, orca-server.sh, ...);
-# er wird ohne den Ordnernamen archiviert. Die Version (1.2.3) wird in den Installer geschrieben.
+# <bundle-folder> is the fully assembled content (docker-compose.yml, Caddyfile, orca-server.sh, ...);
+# it is archived without the folder name. The version (1.2.3) is written into the installer.
 set -euo pipefail
 
-bundle="${1:?Bundle-Ordner fehlt}"
-version="${2:?Version fehlt}"
-out="${3:?Ausgabedatei fehlt}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Version: $version" >&2; exit 1; }
-[ -f "$bundle/orca-server.sh" ] || { echo "Kein Bundle in $bundle" >&2; exit 1; }
+bundle="${1:?Bundle folder missing}"
+version="${2:?Version missing}"
+out="${3:?Output file missing}"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version: $version" >&2; exit 1; }
+[ -f "$bundle/orca-server.sh" ] || { echo "No bundle in $bundle" >&2; exit 1; }
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 {
@@ -19,5 +19,5 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   echo "__ORCA_PAYLOAD__"
   tar -czf - -C "$bundle" --exclude=.env . | base64
 } > "$out"
-grep -q "^ORCA_INSTALLER_VERSION=\"$version\"$" "$out" || { echo "Version nicht eingetragen." >&2; exit 1; }
+grep -q "^ORCA_INSTALLER_VERSION=\"$version\"$" "$out" || { echo "Version not entered." >&2; exit 1; }
 chmod +x "$out"

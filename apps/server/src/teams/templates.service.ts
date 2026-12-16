@@ -8,7 +8,7 @@ import { teamTemplateAgents, teamTemplates } from "../db/schema.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { toTemplate } from "./team-views.js";
 
-/** Workspace-weite Team-Vorlagen (FR-TEAM-01/02). Lesen dürfen alle Mitglieder, ändern nur Owner und Admins (Controller). */
+/** Workspace-wide team templates (FR-TEAM-01/02). All members may read, only owners and admins change (controller). */
 @Injectable()
 export class TemplatesService {
   constructor(
@@ -25,7 +25,7 @@ export class TemplatesService {
   async get(workspaceId: string, templateId: string): Promise<TeamTemplate> {
     const found = (await this.list(workspaceId)).find((template) => template.id === templateId);
     if (found === undefined) {
-      throw new NotFoundException("Team-Vorlage nicht gefunden.");
+      throw new NotFoundException("Team template not found.");
     }
     return found;
   }
@@ -38,7 +38,7 @@ export class TemplatesService {
           .values({ workspaceId: membership.workspaceId, name: input.name, handle: input.handle, task: input.task, goal: input.goal, description: input.description, workingMode: input.workingMode })
           .returning({ id: teamTemplates.id });
         if (row === undefined) {
-          throw new Error("Vorlage nicht angelegt.");
+          throw new Error("Template not created.");
         }
         await this.insertAgents(tx, row.id, input);
         await this.audit.record(tx, { workspaceId: membership.workspaceId, actorUserId: membership.userId, action: "team_template.created", target: { templateId: row.id, name: input.name } });
@@ -50,7 +50,7 @@ export class TemplatesService {
     }
   }
 
-  /** Ersetzt die Vorlage samt Agents. Bestehende Projekt-Teams sind Kopien und bleiben unverändert (FR-TEAM-06 ist optional). */
+  /** Replaces the template including agents. Existing project teams are copies and stay unchanged (FR-TEAM-06 is optional). */
   async update(membership: WorkspaceMembership, templateId: string, input: TeamInput): Promise<TeamTemplate> {
     try {
       await this.db.transaction(async (tx) => {
@@ -60,7 +60,7 @@ export class TemplatesService {
           .where(and(eq(teamTemplates.id, templateId), eq(teamTemplates.workspaceId, membership.workspaceId)))
           .returning({ id: teamTemplates.id });
         if (updated.length === 0) {
-          throw new NotFoundException("Team-Vorlage nicht gefunden.");
+          throw new NotFoundException("Team template not found.");
         }
         await tx.delete(teamTemplateAgents).where(eq(teamTemplateAgents.templateId, templateId));
         await this.insertAgents(tx, templateId, input);
@@ -80,7 +80,7 @@ export class TemplatesService {
         .returning({ id: teamTemplates.id, name: teamTemplates.name });
       const [row] = removed;
       if (row === undefined) {
-        throw new NotFoundException("Team-Vorlage nicht gefunden.");
+        throw new NotFoundException("Team template not found.");
       }
       await this.audit.record(tx, { workspaceId: membership.workspaceId, actorUserId: membership.userId, action: "team_template.deleted", target: { templateId, name: row.name } });
     });
@@ -109,5 +109,5 @@ export class TemplatesService {
 }
 
 function conflictOrRethrow(error: unknown): unknown {
-  return isUniqueViolation(error) ? new ConflictException("Der Handle ist in dieser Vorlage bereits vergeben.") : error;
+  return isUniqueViolation(error) ? new ConflictException("The handle is already taken in this template.") : error;
 }

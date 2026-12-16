@@ -1,19 +1,19 @@
 import { HostCapability } from "@orca/protocol";
 import { CommandNotFoundError, type CommandRunner, runCommand } from "./exec.js";
 
-/** CLIs, die automatisch erkannt werden (FR-HOST-03). */
+/** CLIs that are detected automatically (FR-HOST-03). */
 export const AUTO_DETECTED_CLIS = ["claude", "codex"] as const;
 
 const VERSION_PATTERN = /\d+\.\d+\.\d+(?:[-+][\w.]+)?/;
 
-/** Ermittelt die Version einer CLI über `--version`; `undefined`, wenn sie fehlt oder nicht antwortet. */
+/** Determines the version of a CLI via `--version`; `undefined` if it is missing or does not respond. */
 export async function detectCliVersion(command: string, run: CommandRunner = runCommand): Promise<string | undefined> {
   try {
     const result = await run(command, ["--version"], { timeoutMs: 15_000 });
     if (result.exitCode !== 0) {
       return undefined;
     }
-    return VERSION_PATTERN.exec(result.stdout)?.[0] ?? "unbekannt";
+    return VERSION_PATTERN.exec(result.stdout)?.[0] ?? "unknown";
   } catch (error) {
     if (error instanceof CommandNotFoundError) {
       return undefined;
@@ -23,8 +23,8 @@ export async function detectCliVersion(command: string, run: CommandRunner = run
 }
 
 /**
- * Automatisch erkannte Capabilities (`claude`, `codex`) plus die frei definierten aus der Konfiguration (FR-HOST-03b).
- * Bei gleichem Namen gewinnt die konfigurierte Capability.
+ * Automatically detected capabilities (`claude`, `codex`) plus the freely defined ones from the configuration (FR-HOST-03b).
+ * On the same name the configured capability wins.
  */
 export async function collectCapabilities(custom: readonly HostCapability[], run: CommandRunner = runCommand): Promise<HostCapability[]> {
   const detected: HostCapability[] = [];
@@ -38,7 +38,7 @@ export async function collectCapabilities(custom: readonly HostCapability[], run
   return [...detected.filter((capability) => !customNames.has(capability.name)), ...custom];
 }
 
-/** `name` oder `name=version` (Wert von `--capability`); `undefined`, wenn der Name ungültig ist. */
+/** `name` or `name=version` (value of `--capability`); `undefined` if the name is invalid. */
 export function parseCapabilityOption(value: string): HostCapability | undefined {
   const separator = value.indexOf("=");
   const name = separator === -1 ? value : value.slice(0, separator);

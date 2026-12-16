@@ -2,7 +2,7 @@ import type { Response } from "express";
 import type { FileDownload } from "./files.service.js";
 import { isInlineSafe } from "./mime-types.js";
 
-/** Dateiname für `Content-Disposition` (RFC 6266/5987), ASCII-Fallback plus UTF-8-Variante. */
+/** File name for `Content-Disposition` (RFC 6266/5987), ASCII fallback plus UTF-8 variant. */
 function contentDisposition(kind: "inline" | "attachment", path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
@@ -10,8 +10,8 @@ function contentDisposition(kind: "inline" | "attachment", path: string): string
 }
 
 /**
- * Liefert eine Datei der Ablage aus. Nur Bilder und PDF dürfen im Browser angezeigt werden; alles andere (auch SVG und
- * HTML) kommt als Download. `nosniff` und eine Sandbox-CSP verhindern, dass ein Inhalt als Seite der Instanz läuft.
+ * Delivers a file from Files. Only images and PDF may be displayed in the browser; everything else (including SVG and
+ * HTML) comes as a download. `nosniff` and a sandbox CSP prevent content from running as a page of the instance.
  */
 export function sendFile(response: Response, download: FileDownload, forceDownload: boolean): void {
   const { file, stream } = download;

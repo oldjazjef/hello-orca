@@ -5,7 +5,7 @@ import { agentBody, createProject, createTemplate, instantiate, teamBody } from 
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
-describe.skipIf(databaseUrl === undefined)("Handles im Projekt teilen sich einen Namensraum (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Handles in a project share one namespace (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -28,32 +28,32 @@ describe.skipIf(databaseUrl === undefined)("Handles im Projekt teilen sich einen
   const teamsPath = () => `/api/workspaces/${workspaceId}/projects/${projectId}/teams`;
   const candidatesPath = () => `/api/workspaces/${workspaceId}/projects/${projectId}/mention-candidates`;
 
-  /** Die Fehlermeldung eines Fehlers als Text, ohne den Body zu typisieren. */
+  /** The error message of an error as text, without typing the body. */
   function messageOf(body: unknown): string {
-    return JSON.stringify(body);
+    return typeof body === "object" && body !== null && "message" in body ? String(body.message) : JSON.stringify(body);
   }
 
-  it("weist ein Team-Handle ab, das einem Agent eines anderen Teams gehört (409)", async () => {
+  it("rejects a team handle that belongs to an agent of another team (409)", async () => {
     const code = await createTemplate(server, owner, workspaceId, teamBody({ name: "Code", handle: "code", agents: [agentBody("code-reviewer")] }));
     const docs = await createTemplate(server, owner, workspaceId, teamBody({ name: "Docs", handle: "docs", agents: [agentBody("tester")] }));
     await instantiate(server, owner, workspaceId, projectId, code.id);
 
     const clash = await server.request("POST", teamsPath(), { body: { templateId: docs.id, handle: "code-reviewer" }, cookie: owner });
     expect(clash.status).toBe(409);
-    expect(messageOf(clash.body)).toContain("«code-reviewer» ist in diesem Projekt schon vergeben");
+    expect(messageOf(clash.body)).toContain("The handle \"code-reviewer\" is already taken in this project");
   });
 
-  it("weist einen Agent-Handle ab, der schon als Team-Handle im Projekt steht (409)", async () => {
+  it("rejects an agent handle that is already a team handle in the project (409)", async () => {
     const code = await createTemplate(server, owner, workspaceId, teamBody({ name: "Code", handle: "code", agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, code.id);
-    const neu = await createTemplate(server, owner, workspaceId, teamBody({ name: "Neu", handle: "neu", agents: [agentBody("code")] }));
+    const other = await createTemplate(server, owner, workspaceId, teamBody({ name: "Other", handle: "other", agents: [agentBody("code")] }));
 
-    const clash = await server.request("POST", teamsPath(), { body: { templateId: neu.id }, cookie: owner });
+    const clash = await server.request("POST", teamsPath(), { body: { templateId: other.id }, cookie: owner });
     expect(clash.status).toBe(409);
-    expect(messageOf(clash.body)).toContain("«code»");
+    expect(messageOf(clash.body)).toContain("\"code\"");
   });
 
-  it("weist beim Ändern eines Teams Handles ab, die ein anderes Team im Projekt hat (409)", async () => {
+  it("rejects handles on changing a team that another team in the project has (409)", async () => {
     const code = await createTemplate(server, owner, workspaceId, teamBody({ name: "Code", handle: "code", agents: [agentBody("code-reviewer")] }));
     const docs = await createTemplate(server, owner, workspaceId, teamBody({ name: "Docs", handle: "docs", agents: [agentBody("tester")] }));
     await instantiate(server, owner, workspaceId, projectId, code.id);
@@ -66,37 +66,37 @@ describe.skipIf(databaseUrl === undefined)("Handles im Projekt teilen sich einen
     expect(renamed.status).toBe(409);
   });
 
-  it("weist ein Team-Handle ab, das dem Koordinator-Agent gehört (409)", async () => {
+  it("rejects a team handle that belongs to the coordinator agent (409)", async () => {
     const docs = await createTemplate(server, owner, workspaceId, teamBody({ name: "Docs", handle: "docs", agents: [agentBody("tester")] }));
     const clash = await server.request("POST", teamsPath(), { body: { templateId: docs.id, handle: "koordinator" }, cookie: owner });
     expect(clash.status).toBe(409);
   });
 
-  it("weist Handles ab, die einem Mitglied des Workspace gehören (409)", async () => {
-    await registerMember(server, owner, workspaceId, "member", "grafik@example.com");
-    const grafik = await createTemplate(server, owner, workspaceId, teamBody({ name: "Grafik", handle: "grafik", agents: [agentBody("sprite")] }));
-    const clash = await server.request("POST", teamsPath(), { body: { templateId: grafik.id }, cookie: owner });
+  it("rejects handles that belong to a member of the workspace (409)", async () => {
+    await registerMember(server, owner, workspaceId, "member", "graphics@example.com");
+    const graphics = await createTemplate(server, owner, workspaceId, teamBody({ name: "Graphics", handle: "graphics", agents: [agentBody("sprite")] }));
+    const clash = await server.request("POST", teamsPath(), { body: { templateId: graphics.id }, cookie: owner });
     expect(clash.status).toBe(409);
-    expect(messageOf(clash.body)).toContain("Mitglied");
+    expect(messageOf(clash.body)).toContain("member");
   });
 
-  it("gibt dem Koordinator-Team ein eigenes Handle (koordination) neben dem Agent (koordinator)", async () => {
+  it("gives the coordinator team its own handle (koordination) next to the agent (koordinator)", async () => {
     const teams = ProjectTeamListResponse.parse((await server.request("GET", teamsPath(), { cookie: owner })).body).teams;
     const coordinator = teams.find((team) => team.agents.some((agent) => agent.handle === "koordinator"));
-    expect(coordinator).toMatchObject({ handle: "koordination", name: "Koordination" });
+    expect(coordinator).toMatchObject({ handle: "koordination", name: "Coordination" });
   });
 
-  it("weicht beim Koordinator-Team aus, wenn koordination schon einem Mitglied gehört", async () => {
+  it("yields for the coordinator team if koordination already belongs to a member", async () => {
     await registerMember(server, owner, workspaceId, "member", "koordination@example.com");
-    const second = await createProject(server, owner, workspaceId, "Zweites Projekt");
+    const second = await createProject(server, owner, workspaceId, "Second project");
     const teams = ProjectTeamListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${second}/teams`, { cookie: owner })).body).teams;
     const coordinator = teams.find((team) => team.agents.some((agent) => agent.handle === "koordinator"));
     expect(coordinator?.handle).toMatch(/^koordination-[0-9a-f]{6}$/);
   });
 
-  it("liefert jedes Handle in den @mention-Vorschlägen nur einmal, Teams und Agents mit gleichem Namen eingeschlossen", async () => {
-    const grafik = await createTemplate(server, owner, workspaceId, teamBody({ name: "Grafik", handle: "grafik-team", agents: [agentBody("grafik")] }));
-    await instantiate(server, owner, workspaceId, projectId, grafik.id);
+  it("returns every handle in the @mention suggestions only once, including teams and agents with the same name", async () => {
+    const graphics = await createTemplate(server, owner, workspaceId, teamBody({ name: "Graphics", handle: "graphics-team", agents: [agentBody("graphics")] }));
+    await instantiate(server, owner, workspaceId, projectId, graphics.id);
     await registerMember(server, owner, workspaceId, "member", "mia@example.com");
 
     const { candidates } = MentionCandidateListResponse.parse((await server.request("GET", candidatesPath(), { cookie: owner })).body);
