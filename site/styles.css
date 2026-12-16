@@ -175,3 +175,5 @@ html:not([lang="de"]) [data-lang-only="de"], html[lang="de"] [data-lang-only="en
 .footer-links { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; }
 .footer-links a { color: var(--muted); text-decoration: none; }
 .footer-links a:hover { color: var(--brand); text-decoration: underline; }
+.contact [data-config] { display: block; }
+.contact [data-config][hidden] { display: none; }
