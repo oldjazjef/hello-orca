@@ -1,0 +1,203 @@
+:host {
+  /* Die Seitenleiste ist in beiden Erscheinungsbildern dunkel: «wartet auf dich» braucht ein helles Violett. */
+  --attention: oklch(0.8 0.11 295);
+
+  display: block;
+}
+
+.head {
+  padding: calc(var(--spacing) * 4) calc(var(--spacing) * 1.5) calc(var(--spacing) * 1);
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  inline-size: 100%;
+  padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1);
+  border: 0;
+  border-radius: calc(var(--radius) * 0.7);
+  background: transparent;
+  color: var(--sidebar-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle:hover {
+  color: var(--sidebar-accent-foreground);
+}
+
+.toggle:focus-visible,
+.job:focus-visible {
+  outline-color: var(--sidebar-ring);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.group {
+  color: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.total {
+  color: var(--sidebar-muted);
+  font-size: var(--text-xs);
+}
+
+.attention-count {
+  margin-inline-start: auto;
+  min-inline-size: 1.25rem;
+  padding: 0 calc(var(--spacing) * 1.5);
+  border-radius: var(--pill-radius);
+  background: var(--attention);
+  color: var(--sidebar);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.list {
+  display: grid;
+  gap: calc(var(--spacing) * 0.5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--spacing) * 2.5);
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+  border-radius: calc(var(--radius) * 0.8);
+  color: var(--sidebar-foreground);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.job:hover {
+  background: var(--sidebar-hover);
+  text-decoration: none;
+}
+
+.job--attention {
+  background: color-mix(in oklch, var(--attention) 18%, transparent);
+  box-shadow: inset 0.1875rem 0 0 var(--attention);
+}
+
+.job--attention:hover {
+  background: color-mix(in oklch, var(--attention) 26%, transparent);
+}
+
+.dot {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  margin-block-start: 0.4rem;
+  border-radius: 50%;
+  background: var(--dot-offline);
+}
+
+.dot--running {
+  background: var(--dot-online);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.dot--attention {
+  background: var(--attention);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot--running {
+    animation: none;
+  }
+}
+
+.text {
+  display: grid;
+  gap: 0.0625rem;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--spacing) * 1.5);
+  min-inline-size: 0;
+}
+
+.coord {
+  flex: none;
+  align-self: center;
+  color: var(--brand-cyan);
+}
+
+.agent {
+  color: var(--sidebar-accent-foreground);
+  font-weight: 500;
+}
+
+.num,
+.dur {
+  flex: none;
+  color: var(--sidebar-muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.dur {
+  margin-inline-start: auto;
+}
+
+.line--sub {
+  color: var(--sidebar-muted);
+  font-size: var(--text-xs);
+}
+
+.project {
+  flex: none;
+  max-inline-size: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--sidebar-foreground);
+}
+
+.detail {
+  flex: 1;
+}
+
+.badge {
+  justify-self: start;
+  margin-block-start: calc(var(--spacing) * 1);
+  padding: 0 calc(var(--spacing) * 2);
+  border-radius: var(--pill-radius);
+  background: var(--attention);
+  color: var(--sidebar);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.truncate {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+  color: var(--sidebar-muted);
+  font-size: var(--text-sm);
+}

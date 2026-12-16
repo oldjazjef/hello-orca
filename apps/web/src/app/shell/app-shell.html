@@ -36,6 +36,8 @@
           </li>
         </ul>
 
+        <orca-active-jobs-nav [workspaceId]="current.id" [projects]="projects()" />
+
         <div class="group-head">
           <h2 class="group" id="nav-projects">Projekte</h2>
           <button type="button" class="icon-btn" aria-label="Neues Projekt" data-testid="sidebar-new-project" (click)="openCreateProject()">

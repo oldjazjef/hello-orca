@@ -5,6 +5,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { AuthState } from "../auth/auth-state";
+import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { THEME_STORAGE_KEY } from "../ui/theme";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { AppShell } from "./app-shell";
@@ -50,6 +51,7 @@ describe("AppShell", () => {
     document.documentElement.classList.remove("dark");
     TestBed.configureTestingModule({
       providers: [
+        ...fakeStreamProviders().providers,
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([
@@ -83,6 +85,9 @@ describe("AppShell", () => {
     harness.detectChanges();
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects`).flush({ projects: [project(PROJECT_ID, "Spiel"), project(PROJECT_TWO, "Webseite")] });
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [host("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Mini", "online"), host("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Build", "offline")] });
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/active-jobs`)) {
+      request.flush({ jobs: [] });
+    }
     harness.detectChanges();
     const element: unknown = harness.fixture.nativeElement;
     if (!(element instanceof HTMLElement)) {
