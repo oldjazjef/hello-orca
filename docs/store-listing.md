@@ -54,5 +54,34 @@ the user, not used for tracking. No tracking, so no App Tracking Transparency pr
 - **Account deletion in the app (Apple 5.1.1(v), Play):** both stores expect it when the app lets users
   *create* accounts. The mobile app does not, so the deletion page is enough for now. hello-orca has no
   self-service or admin account deletion yet; the deletion page sends users to their server's admin.
-- **Review access (both):** reviewers need a reachable demo server and a test account (Play: "App access",
-  App Store: "Sign-in required" with demo credentials).
+- **Review access (both):** the app has a built-in demo mode for reviewers, so no demo server is needed. See
+  [Review login](#review-login-demo-mode) below.
+
+## Review login (demo mode)
+
+Signing in with the review login starts the demo mode: a simulated hello-orca with sample projects, a coordinator plan
+waiting for approval, running and finished tasks, a question with answer options, a change set to merge, images and job
+output. Everything runs in memory on the device; the app connects to no server and sends nothing. Sending messages,
+answering questions, approving plans and merging work and get simulated replies. A banner "Demo mode" stays on top of
+every screen; "Leave" (or signing out) ends it and discards the data.
+
+- The login comes from the GitHub Actions secrets `ORCA_REVIEW_EMAIL` and `ORCA_REVIEW_PASSWORD`. The release workflow
+  (`_mobile.yml`) passes them to `flutter build` as `--dart-define`; they are never in the repository. Without the
+  secrets the demo mode is off. Use a password without commas.
+- The values are compiled into the app and can be extracted from the APK. That is harmless: they unlock only the
+  simulation on the device, no server and no account.
+- The server address field may stay empty; the email ignores case.
+
+**Google Play Console** → App content → App access → "All or some functionality is restricted" → Add instructions:
+
+- Name: `Demo mode`
+- Username / email: the value of `ORCA_REVIEW_EMAIL`
+- Password: the value of `ORCA_REVIEW_PASSWORD`
+- Any other information: "hello-orca connects to the user's own self-hosted server. With this login the app starts a
+  built-in demo mode with sample data and needs no server: leave the server address empty, enter the email and
+  password, tap Sign in."
+
+**App Store Connect** (when iOS ships) → App Review Information → Sign-in required: the same email and password, with
+the same note.
+
+Change the secrets and build a new release to rotate the login; old builds keep the old one.

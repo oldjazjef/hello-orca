@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/session/language_preference.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
+import 'package:orca_mobile/src/ui/demo_mode_frame.dart';
 import 'package:orca_mobile/src/ui/home_screen.dart';
 import 'package:orca_mobile/src/ui/login_screen.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
@@ -28,6 +29,10 @@ class OrcaApp extends StatelessWidget {
         locale: state.locale,
         supportedLocales: supportedAppLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
+        // In demo mode a banner on top of every screen says that nothing is real.
+        builder: (context, child) => state.isDemo
+            ? DemoModeFrame(state: state, child: child ?? const SizedBox())
+            : child ?? const SizedBox(),
         home: _homeFor(state),
       ),
     );
