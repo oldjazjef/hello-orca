@@ -17,9 +17,9 @@ import { ProjectSettings } from "./project-settings";
 type PanelKey = "job" | "boardChat" | "boardSide";
 
 /**
- * Inhalt der Projektseite unter der Kopfleiste: Chat, Jobs, Ablage oder Einstellungen, dazu rechts der geöffnete Auftrag als
- * Seitenbereich (auf schmalen Bildschirmen als Vollbild). Hier lebt der Chat-Zustand, damit Chat, Jobliste und
- * Seitenbereich ihn teilen. Der geöffnete Auftrag steht in der URL (`?job=<Job-ID>`), damit Neuladen ihn behält.
+ * Content of the project page below the header: chat, jobs, files or settings, plus the opened task on the right as a
+ * side panel (full screen on narrow screens). The chat state lives here so chat, job list and side panel share it.
+ * The opened task is in the URL (`?job=<job id>`) so reloading keeps it.
  */
 @Component({
   selector: "orca-project-body",
@@ -178,24 +178,24 @@ export class ProjectBody implements OnInit {
   readonly project = input.required<ProjectDetail>();
   readonly location = input.required<ProjectLocation>();
   readonly canAdmin = input(true);
-  /** Board als Seitenbereich neben dem Chat. */
+  /** Board as a side panel next to the chat. */
   readonly boardSide = input(false);
   readonly closeBoardSide = output();
   protected readonly closeBoard = (): void => {
     this.closeBoardSide.emit();
   };
 
-  /** Chat (oder geöffneter Auftrag) neben dem Board-Reiter; auf breiten Bildschirmen anfangs offen. */
+  /** Chat (or opened task) next to the board tab; initially open on wide screens. */
   protected readonly boardChatOpen = signal(typeof matchMedia === "function" && matchMedia("(min-width: 80rem)").matches);
 
-  /** Vom Nutzer gezogene Breiten der Seitenbereiche in Pixeln; `null` heisst Standardbreite. */
+  /** Panel widths dragged by the user, in pixels; `null` means default width. */
   private readonly widths = signal<Record<PanelKey, number | null>>({
     job: loadWidth("job"),
     boardChat: loadWidth("boardChat"),
     boardSide: loadWidth("boardSide"),
   });
 
-  /** Mindest- und Höchstbreite: der Hauptbereich behält mindestens 22 rem. */
+  /** Minimum and maximum width: the main area keeps at least 22 rem. */
   protected limits(key: PanelKey): PanelWidthLimits {
     const viewport = typeof window === "undefined" ? 1280 : window.innerWidth;
     return { min: key === "boardSide" ? 320 : 280, max: Math.max(320, viewport - 352) };
@@ -227,9 +227,9 @@ export class ProjectBody implements OnInit {
   }
 
   private readonly jobParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("job"))), { initialValue: null });
-  /** Der gewählte Chat (`?chat=<ID>`); ohne Parameter der Hauptchat. */
+  /** The selected chat (`?chat=<id>`); without the parameter, the main chat. */
   private readonly chatParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("chat"))), { initialValue: this.route.snapshot.queryParamMap.get("chat") });
-  /** Die Job-ID, die zuletzt zwischen URL und Zustand abgeglichen wurde. */
+  /** The job ID last synced between URL and state. */
   private applied: string | null = null;
 
   constructor() {
@@ -239,7 +239,7 @@ export class ProjectBody implements OnInit {
         this.store.selectChat(chatId);
       });
     });
-    // URL → Zustand: `?job=` öffnet den Auftrag, sobald die Jobs geladen sind; ohne Parameter schliesst der Bereich.
+    // URL → state: `?job=` opens the task once the jobs are loaded; without the parameter the panel closes.
     effect(() => {
       const param = this.jobParam();
       const jobs = this.store.jobs();
@@ -261,7 +261,7 @@ export class ProjectBody implements OnInit {
         }
       });
     });
-    // Zustand → URL: ein geöffneter oder geschlossener Auftrag landet im Parameter `job`.
+    // State → URL: an opened or closed task ends up in the `job` parameter.
     effect(() => {
       const openId = this.store.openJob()?.id ?? null;
       const threadOpen = this.store.openThreadId() !== null;

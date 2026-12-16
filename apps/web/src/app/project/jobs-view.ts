@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, signal } from "@angular/core";
+import { t } from "../i18n/i18n";
 import { JobGraph } from "./job-graph";
 import { JobsList } from "./jobs-list";
 
-/** Darstellung im Reiter «Jobs»: Ablauf-Graph oder Tabelle. */
+/** View in the "Jobs" tab: flow graph or table. */
 export type JobsViewMode = "graph" | "list";
 
 const STORAGE_KEY = "orca.jobs.view";
 
-/** Die zuletzt gewählte Darstellung; ohne Speicher oder Wert der Ablauf. */
+/** The last chosen view; without storage or a value, the flow. */
 export function storedJobsView(storage: Pick<Storage, "getItem"> | undefined): JobsViewMode {
   try {
     return storage?.getItem(STORAGE_KEY) === "list" ? "list" : "graph";
@@ -24,19 +25,19 @@ function browserStorage(): Storage | undefined {
   }
 }
 
-/** Reiter «Jobs»: oben die Umschaltung Ablauf/Liste, darunter die gewählte Darstellung. Die Wahl bleibt im Browser. */
+/** "Jobs" tab: the flow/list switch on top, the chosen view below. The choice stays in the browser. */
 @Component({
   selector: "orca-jobs-view",
   imports: [JobGraph, JobsList],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="toolbar">
-      <div class="switch" role="radiogroup" aria-label="Darstellung der Jobs">
+      <div class="switch" role="radiogroup" [attr.aria-label]="t('project.jobsView.label')">
         <button type="button" role="radio" [attr.aria-checked]="mode() === 'graph'" [class.on]="mode() === 'graph'" (click)="select('graph')" data-testid="jobs-view-graph">
-          Ablauf
+          {{ t("project.jobsView.graph") }}
         </button>
         <button type="button" role="radio" [attr.aria-checked]="mode() === 'list'" [class.on]="mode() === 'list'" (click)="select('list')" data-testid="jobs-view-list">
-          Liste
+          {{ t("project.jobsView.list") }}
         </button>
       </div>
     </div>
@@ -86,6 +87,7 @@ function browserStorage(): Storage | undefined {
   `,
 })
 export class JobsView {
+  protected readonly t = t;
   protected readonly mode = signal<JobsViewMode>(storedJobsView(browserStorage()));
 
   protected select(mode: JobsViewMode): void {
@@ -93,7 +95,7 @@ export class JobsView {
     try {
       browserStorage()?.setItem(STORAGE_KEY, mode);
     } catch {
-      // Ohne Speicher gilt die Wahl nur bis zum Neuladen.
+      // Without storage the choice lasts until the next reload.
     }
   }
 }

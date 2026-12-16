@@ -1,6 +1,7 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
+import { setLocale } from "../i18n/i18n";
 import { hostElement } from "../test-dom";
 import { RepositoriesSection } from "./repositories-section";
 
@@ -10,13 +11,13 @@ const PROJECT_URL = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}`;
 const repository = {
   id: "9a8b7c6d-1111-4222-8333-444455556666",
   projectId: PROJECT_ID,
-  url: "https://github.com/firma/spiel.git",
+  url: "https://github.com/company/game.git",
   defaultBranch: "main",
   alias: "game-client",
   createdAt: "2026-12-05T10:01:00.000Z",
 };
 
-describe("RepositoriesSection (Repository-Formular)", () => {
+describe("RepositoriesSection (repository form)", () => {
   let http: HttpTestingController;
   let fixture: ComponentFixture<RepositoriesSection>;
   let section: RepositoriesSection;
@@ -32,6 +33,7 @@ describe("RepositoriesSection (Repository-Formular)", () => {
   });
 
   afterEach(() => {
+    setLocale("en");
     http.verify();
   });
 
@@ -39,17 +41,17 @@ describe("RepositoriesSection (Repository-Formular)", () => {
     return hostElement(fixture).querySelector<HTMLElement>(selector);
   }
 
-  it("füllt den Default-Branch mit «main» vor und verlangt Alias und URL", () => {
+  it("prefills the default branch with \"main\" and requires alias and URL", () => {
     expect(section.form.controls.defaultBranch.value).toBe("main");
     section.form.markAllAsTouched();
     expect(section.form.controls.alias.invalid).toBe(true);
     expect(section.form.controls.url.invalid).toBe(true);
     section.form.controls.alias.setValue("game-client");
-    section.form.controls.url.setValue("https://github.com/firma/spiel.git");
+    section.form.controls.url.setValue("https://github.com/company/game.git");
     expect(section.form.valid).toBe(true);
   });
 
-  it("prüft Aliasse wie der Server (Ordnername)", () => {
+  it("checks aliases like the server (folder name)", () => {
     const { alias } = section.form.controls;
     for (const bad of ["", "Game", "-client", "a b", "a/b", "a_b", "x".repeat(64)]) {
       alias.setValue(bad);
@@ -61,7 +63,7 @@ describe("RepositoriesSection (Repository-Formular)", () => {
     }
   });
 
-  it("akzeptiert https-, ssh- und git@-URLs, lehnt andere und URLs mit Zugangsdaten ab", () => {
+  it("accepts https, ssh and git@ URLs, rejects others and URLs with credentials", () => {
     const { url } = section.form.controls;
     for (const ok of ["https://github.com/a/b.git", "ssh://git@host.example/a/b.git", "git@github.com:a/b.git"]) {
       url.setValue(ok);
@@ -73,40 +75,48 @@ describe("RepositoriesSection (Repository-Formular)", () => {
     }
   });
 
-  it("zeigt die Fehlermeldung im Template, sobald das Feld berührt wurde", () => {
+  it("shows the error message in the template once the field was touched", () => {
+    section.form.controls.url.setValue("http://x");
+    section.form.markAllAsTouched();
+    fixture.detectChanges();
+    expect(query("form")?.textContent).toContain("https:// or ssh address");
+  });
+
+  it("shows the error message in German when the language is German", () => {
+    setLocale("de");
     section.form.controls.url.setValue("http://x");
     section.form.markAllAsTouched();
     fixture.detectChanges();
     expect(query("form")?.textContent).toContain("https://- oder ssh-Adresse");
   });
 
-  it("sendet bei ungültigen Eingaben nichts", () => {
+  it("sends nothing for invalid input", () => {
     section.add();
     http.expectNone(`${PROJECT_URL}/repositories`);
   });
 
-  it("fügt ein Repository mit normalisierten Werten hinzu und zeigt es in der Liste", () => {
-    section.form.setValue({ alias: " game-client ", url: " https://github.com/firma/spiel.git ", defaultBranch: "develop" });
+  it("adds a repository with normalized values and shows it in the list", () => {
+    section.form.setValue({ alias: " game-client ", url: " https://github.com/company/game.git ", defaultBranch: "develop" });
     section.add();
     const request = http.expectOne(`${PROJECT_URL}/repositories`);
     expect(request.request.method).toBe("POST");
-    expect(request.request.body).toEqual({ alias: "game-client", url: "https://github.com/firma/spiel.git", defaultBranch: "develop" });
+    expect(request.request.body).toEqual({ alias: "game-client", url: "https://github.com/company/game.git", defaultBranch: "develop" });
     request.flush({ ...repository, defaultBranch: "develop" });
     fixture.detectChanges();
     expect(query("[data-testid=repo-list]")?.textContent).toContain("game-client");
     expect(section.form.controls.defaultBranch.value).toBe("main");
   });
 
-  it("zeigt bei doppeltem Alias (409) die Meldung des Servers", () => {
-    section.form.setValue({ alias: "game-client", url: "https://github.com/firma/spiel.git", defaultBranch: "main" });
+  it("shows the server message for a duplicate alias (409)", () => {
+    section.form.setValue({ alias: "game-client", url: "https://github.com/company/game.git", defaultBranch: "main" });
     section.add();
-    http.expectOne(`${PROJECT_URL}/repositories`).flush({ message: "Der Alias «game-client» wird in diesem Projekt schon verwendet." }, { status: 409, statusText: "Conflict" });
+    http.expectOne(`${PROJECT_URL}/repositories`).flush({ message: "The alias \"game-client\" is already used in this project." }, { status: 409, statusText: "Conflict" });
     fixture.detectChanges();
-    expect(query("[data-testid=repo-error]")?.textContent).toContain("schon verwendet");
+    expect(query("[data-testid=repo-error]")?.textContent).toContain("already used");
   });
 
-  it("entfernt ein Repository", () => {
-    section.form.setValue({ alias: "game-client", url: "https://github.com/firma/spiel.git", defaultBranch: "main" });
+  it("removes a repository", () => {
+    section.form.setValue({ alias: "game-client", url: "https://github.com/company/game.git", defaultBranch: "main" });
     section.add();
     http.expectOne(`${PROJECT_URL}/repositories`).flush(repository);
     fixture.detectChanges();
@@ -121,7 +131,7 @@ describe("RepositoriesSection (Repository-Formular)", () => {
     expect(query("[data-testid=repo-list]")).toBeNull();
   });
 
-  it("zeigt Members nur die Liste, ohne Formular und ohne «Entfernen»", () => {
+  it("shows members only the list, without form and without \"Remove\"", () => {
     fixture.componentRef.setInput("initial", [repository]);
     fixture.componentRef.setInput("canManage", false);
     section.ngOnInit();
@@ -129,10 +139,10 @@ describe("RepositoriesSection (Repository-Formular)", () => {
     expect(query("[data-testid=repo-list]")?.textContent).toContain("game-client");
     expect(query("[data-testid=repo-list] button")).toBeNull();
     expect(query("form")).toBeNull();
-    expect(query("[data-testid=repo-readonly-hint]")?.textContent).toContain("Owner und Admins");
+    expect(query("[data-testid=repo-readonly-hint]")?.textContent).toContain("owners and admins");
   });
 
-  it("zeigt Owner und Admins Formular und «Entfernen»", () => {
+  it("shows owners and admins the form and \"Remove\"", () => {
     fixture.componentRef.setInput("initial", [repository]);
     section.ngOnInit();
     fixture.detectChanges();

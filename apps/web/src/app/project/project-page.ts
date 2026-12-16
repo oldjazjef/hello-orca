@@ -4,9 +4,10 @@ import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import type { ProjectDetail } from "@orca/protocol";
 import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
+import { t } from "../i18n/i18n";
 import { ProjectStream } from "../realtime/project-stream";
 import { WorkspaceState } from "../workspace/workspace-state";
-import { PROJECT_TABS, resolveLocation, visibleTabs } from "./project-location";
+import { projectTabs, resolveLocation, visibleTabs } from "./project-location";
 import { ProjectBody } from "./project-body";
 import { ProjectHeader } from "./project-header";
 
@@ -17,10 +18,10 @@ type PageState =
   | { readonly kind: "loaded"; readonly workspaceId: string; readonly project: ProjectDetail };
 
 /**
- * Projektseite: Kopfleiste mit Reitern (Chat, Jobs, Einstellungen) und darunter der Inhalt. Reiter und Abschnitt
- * stehen in der URL (`?tab=…&section=…`), damit Neuladen und Zurück funktionieren; alte Werte (`teams`, `runner`,
- * `repositories`, `settings`) führen in den passenden Abschnitt der Einstellungen. Die Seite füllt den Inhaltsbereich:
- * sie selbst scrollt nicht, nur Nachrichtenliste, Tabellen und Einstellungen.
+ * Project page: header bar with tabs (chat, jobs, settings) and the content below. Tab and section are in the URL
+ * (`?tab=…&section=…`) so reload and back keep working; old values (`teams`, `runner`, `repositories`, `settings`)
+ * lead to the matching settings section. The page fills the content area: it does not scroll itself, only the
+ * message list, tables and settings do.
  */
 @Component({
   selector: "orca-project-page",
@@ -43,18 +44,18 @@ type PageState =
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p class="message" role="status">Projekt wird geladen …</p>
+        <p class="message" role="status">{{ t("project.page.loading") }}</p>
       }
       @case ("error") {
         <div class="message stack">
-          <p role="alert" class="error">Das Projekt wurde nicht gefunden oder konnte nicht geladen werden.</p>
-          <a routerLink="/">Zur Startseite</a>
+          <p role="alert" class="error">{{ t("project.page.notFound") }}</p>
+          <a routerLink="/">{{ t("project.page.home") }}</a>
         </div>
       }
       @case ("deleted") {
         <div class="message stack" data-testid="project-deleted">
-          <p role="alert">Das Projekt «{{ current.name }}» wurde gelöscht.</p>
-          <a [routerLink]="['/w', current.workspaceId]">Zur Übersicht</a>
+          <p role="alert">{{ t("project.page.deleted", { name: current.name }) }}</p>
+          <a [routerLink]="['/w', current.workspaceId]">{{ t("project.page.overview") }}</a>
         </div>
       }
       @case ("loaded") {
@@ -90,8 +91,9 @@ export class ProjectPage {
   private readonly workspaceState = inject(WorkspaceState);
   private readonly stream = inject(ProjectStream);
 
+  protected readonly t = t;
   protected readonly state = signal<PageState>({ kind: "loading" });
-  /** Die eingeschalteten Plugins des Projekts (Harness); bestimmen die Reiter «Ablage» und «Board». */
+  /** The project's enabled plugins (harness); they decide the "Files" and "Board" tabs. */
   private readonly plugins = computed(() => {
     const current = this.state();
     return current.kind === "loaded" ? current.project.plugins : undefined;
@@ -103,7 +105,7 @@ export class ProjectPage {
     { initialValue: { tab: null, section: null, board: null } },
   );
 
-  /** Merge und Koordinator sehen Owner und Admins; ist die Rolle nicht bekannt, zeigt die Seite sie und der Server prüft. */
+  /** Owners and admins see merge and coordinator; if the role is unknown the page shows them and the server checks. */
   protected readonly canAdmin = computed(() => {
     const current = this.state();
     if (current.kind !== "loaded") {
@@ -113,10 +115,10 @@ export class ProjectPage {
     return role === undefined || role === "owner" || role === "admin";
   });
 
-  /** Reiter und Abschnitt aus der URL (alte Werte abgebildet, Unbekanntes auf den Standard). */
+  /** Tab and section from the URL (old values mapped, unknown ones fall back to the default). */
   protected readonly location = computed(() => resolveLocation(this.params().tab, this.params().section, this.canAdmin(), this.plugins()));
 
-  /** Board als Seitenbereich neben dem Chat (`?board=side`). */
+  /** Board as a side panel next to the chat (`?board=side`). */
   protected readonly boardSide = computed(() => this.params().board === "side" && this.location().tab === "chat" && this.boardAvailable());
 
   constructor() {
@@ -139,7 +141,7 @@ export class ProjectPage {
         this.state.set(next);
       });
 
-    // Hat jemand anderes das Projekt gelöscht, zeigt die Seite das statt veralteter Inhalte.
+    // If someone else deleted the project, the page shows that instead of stale content.
     this.stream.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
       const current = this.state();
       if (event.type === "projectDeleted" && current.kind === "loaded" && current.project.id === event.projectId) {
@@ -153,9 +155,9 @@ export class ProjectPage {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { board: this.boardSide() ? null : "side" }, queryParamsHandling: "merge" });
   }
 
-  /** Wechselt den Reiter über die URL, damit Zurück und Neuladen den Reiter behalten. */
+  /** Switches the tab through the URL so back and reload keep the tab. */
   protected selectTab(tab: string): void {
-    const target = PROJECT_TABS.find((candidate) => candidate.id === tab);
+    const target = projectTabs().find((candidate) => candidate.id === tab);
     if (target === undefined) {
       return;
     }
