@@ -488,15 +488,24 @@ button.project-link {
   flex: none;
   display: inline-grid;
   place-items: center;
-  inline-size: 1rem;
-  block-size: 1rem;
-  color: var(--sidebar-muted);
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  margin-inline-start: auto;
 }
 
-.activity--working ng-icon {
-  animation: activity-spin 1s linear infinite;
+/* Gearbeitet wird: ein sauberer Kreisbogen in der Akzentfarbe auf einer leisen Spur, so gross wie der gelbe Punkt. */
+.activity--working::before {
+  content: "";
+  box-sizing: border-box;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 50%;
+  border: 2px solid color-mix(in oklab, var(--sidebar-ring) 22%, transparent);
+  border-block-start-color: var(--sidebar-ring);
+  animation: activity-spin 0.8s linear infinite;
 }
 
+/* Deine Eingabe ist gefragt: gelber Punkt. */
 .activity--attention::before {
   content: "";
   inline-size: 0.625rem;
@@ -513,8 +522,8 @@ button.project-link {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .activity--working ng-icon {
-    animation-duration: 3s;
+  .activity--working::before {
+    animation-duration: 2.4s;
   }
 }
 
