@@ -2,15 +2,18 @@ import { describe, expect, it } from "vitest";
 import { expandVariableRefs, HARNESS_PLUGINS, isEnvReference, isReservedEnvName, NETWORK_DEFAULT_ALLOW, NetworkConfig, networkHostProblem, networkPolicyOf, parseHarnessState } from "@orca/protocol";
 
 describe("Harness protocol", () => {
-  it("knows all eleven plugins with defaults", () => {
+  it("knows all twelve plugins with defaults", () => {
     expect(HARNESS_PLUGINS.map((plugin) => plugin.id).sort()).toEqual(
-      ["board", "browser", "environment", "mcp-servers", "memory", "network", "sandbox", "scratchpad", "session", "usage", "verify"],
+      ["board", "browser", "environment", "limits", "mcp-servers", "memory", "network", "sandbox", "scratchpad", "session", "usage", "verify"],
     );
-    expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
+    expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "limits", "network", "scratchpad", "session", "usage", "verify"]);
   });
 
   it("checks configurations and blocks reserved variables", () => {
     expect(parseHarnessState("verify", true, { command: "pnpm test", maxRepairRounds: 9 }).ok).toBe(false);
+    expect(parseHarnessState("verify", true, {})).toMatchObject({ ok: true, state: { config: { command: null, autoDetect: true, maxRepairRounds: 2 } } });
+    expect(parseHarnessState("limits", true, {})).toMatchObject({ ok: true, state: { config: { maxJobs: 25, maxRuntimeMinutes: 360, maxCostUsd: null, maxTokens: null } } });
+    expect(parseHarnessState("limits", true, { maxJobs: 1 }).ok).toBe(false);
     expect(parseHarnessState("verify", true, { command: "pnpm test", maxRepairRounds: 2 }).ok).toBe(true);
     expect(isReservedEnvName("PATH")).toBe(true);
     expect(isReservedEnvName("MY_TOKEN")).toBe(false);

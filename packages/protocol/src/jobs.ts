@@ -24,6 +24,14 @@ export const JobReply = z.object({
 });
 export type JobReply = z.infer<typeof JobReply>;
 
+/** Result of the verify loop of a job. */
+export const JobVerify = z.object({
+  ok: z.boolean(),
+  repairRounds: z.number().int().min(0),
+  command: z.string().nullable(),
+});
+export type JobVerify = z.infer<typeof JobVerify>;
+
 export const Job = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -67,6 +75,16 @@ export const Job = z.object({
   requestedByJobId: z.uuid().nullable(),
   /** Coordinator run (FR-KOOR-02): it delivers a plan instead of code; cannot be reassigned. */
   coordinator: z.boolean(),
+  /**
+   * Verify loop of the job (tests, lint, build before the PR): green or red, after how many repair rounds and with which
+   * command. `null` if nothing was checked (plugin off, no changes, nothing detected, older host).
+   */
+  verify: JobVerify.nullable(),
+  /**
+   * Loop protection: the job waits because its automatic chain has reached a limit ("Limits" plugin). `queueReason`
+   * names the limit; a human continues or stops the chain (`POST …/jobs/:id/chain`).
+   */
+  chainHeld: z.boolean(),
   /** What the job is currently working on ("Reading README.md"), from the live output; `null` before the first output. */
   activity: z.string().nullable(),
   /** Costs and tokens of the job ("Costs and tokens" plugin); `null` as long as the CLI has not reported anything. */
@@ -227,3 +245,7 @@ export const DEFAULT_JOB_LIMITS: JobLimits = { timeoutMs: 60 * 60 * 1000, maxTur
 
 /** Default for `GET .../jobs`: the newest jobs first. */
 export const JOB_LIST_LIMIT = 100;
+
+/** Decision on a chain stopped by the loop protection: continue (the limits apply once more) or stop (cancel waiting jobs). */
+export const ChainDecisionRequest = z.object({ action: z.enum(["continue", "stop"]) });
+export type ChainDecisionRequest = z.infer<typeof ChainDecisionRequest>;

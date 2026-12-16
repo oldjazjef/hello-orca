@@ -1,5 +1,5 @@
 import type { ChangeSet, HostStatus, PlanStatus, RunnerState } from "@orca/protocol";
-import { asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { toIso } from "../common/time.js";
 import type { Database, Transaction } from "../db/database.module.js";
@@ -7,7 +7,7 @@ import { type ChangeSetRow, changeSets, hosts, type JobRepositoryRow, type JobRo
 import { mayApproveChangeSet, mayManageJob } from "../jobs/job-permissions.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { autoMergeNote, type ReviewPlan, type ReviewRun } from "./change-set-review.js";
-import { changeSetMembers, mergeableByOrca } from "./change-set-rules.js";
+import { type BranchVerify, changeSetMembers, mergeableByOrca } from "./change-set-rules.js";
 
 /** A job's runner with host and owner; `undefined` if the job has no (longer a) runner. */
 export interface RunnerContext {
@@ -34,6 +34,8 @@ export interface ChangeSetContext {
   readonly plan: ReviewPlan | undefined;
   /** The coordinator's latest approval run for this change set, if there was one. */
   readonly review: ReviewRun | undefined;
+  /** Latest result of the verify loop on the job's branch (any job of the branch); `null` if nothing was checked. */
+  readonly verify: BranchVerify | null;
 }
 
 /** Loads the job with change set, repositories, runner and names; `undefined` if the job does not exist. */
@@ -58,6 +60,12 @@ export async function loadChangeSetContext(db: Database | Transaction, jobId: st
     .where(eq(jobs.reviewsJobId, jobId))
     .orderBy(desc(jobs.createdAt))
     .limit(1);
+  const [checked] = await db
+    .select({ ok: jobs.verifyOk, command: jobs.verifyCommand })
+    .from(jobs)
+    .where(and(eq(jobs.projectId, row.job.projectId), eq(jobs.branch, row.job.branch), isNotNull(jobs.verifyOk)))
+    .orderBy(desc(jobs.finishedAt))
+    .limit(1);
   return {
     workspaceId: row.project.workspaceId,
     project: row.project,
@@ -68,6 +76,7 @@ export async function loadChangeSetContext(db: Database | Transaction, jobId: st
     approverName,
     plan,
     review,
+    verify: checked?.ok === null || checked === undefined ? null : { ok: checked.ok, command: checked.command },
   };
 }
 
@@ -97,6 +106,7 @@ export function changeSetViewOf(context: ChangeSetContext, membership: Workspace
       plan: context.plan,
       notice: changeSet.autoMergeNotice,
       review: context.review,
+      verify: context.verify,
     }),
   };
 }

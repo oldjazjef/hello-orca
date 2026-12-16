@@ -45,13 +45,24 @@ interface Scenario {
   readonly openPrs?: string;
   /** Responses of the push attempts in order; after that every push succeeds. */
   readonly pushSequence?: readonly Script[];
+  /** Responses of the checks (verify loop) in order; after that every check is green. */
+  readonly verifySequence?: readonly Script[];
+  /** Output of the probe that detects the checks of a repository. */
+  readonly probe?: string;
 }
 
 const START = "1".repeat(40);
 
 function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
   const pushes = [...(scenario.pushSequence ?? [])];
+  const checks = [...(scenario.verifySequence ?? [])];
   return (argv) => {
+    if (argv[0] === "timeout") {
+      return checks.shift() ?? { exitCode: 0 };
+    }
+    if (argv[0] === "sh" && (argv[2] ?? "").includes("file:$f")) {
+      return { stdout: scenario.probe ?? "" };
+    }
     if (argv.includes("claude")) {
       return scenario.claude ?? { lines: SUCCESS_LINES };
     }
@@ -673,5 +684,52 @@ describe("DockerJobExecutor: network allowlist", () => {
     const claude = env.exec.callsWith("claude")[0];
     expect(claude?.argv.join("\n")).toContain("--proxy-server");
     expect(claude?.argv.join("\n")).toContain("http://orca-proxy-x:3128");
+  });
+});
+
+describe("DockerJobExecutor: verify loop", () => {
+  const VERIFY = { maxRepairRounds: 2, failIfRed: false, timeoutSec: 60 };
+  const harness = (command: string | null, extra: Partial<typeof VERIFY> = {}) => ({
+    harness: { scratchpad: true, board: true, browser: true, mcpServers: [], env: [], verify: { command, ...VERIFY, ...extra } },
+  });
+  const claudeRuns = (exec: FakeExec): number => exec.calls.filter((call) => call.argv.includes("claude")).length;
+
+  it("detects the checks from package.json and reports them green", async () => {
+    const probe = 'file:package.json\nfile:pnpm-lock.yaml\ntool:corepack\ntool:npm\n---package.json---\n{"scripts":{"test":"vitest run","lint":"eslint ."}}';
+    const { exec, sent } = await runJob({ probe }, harness(null));
+    const result = resultOf(sent);
+    expect(result.status).toBe("succeeded");
+    expect(result.verify).toEqual({ ok: true, repairRounds: 0, output: "", command: "corepack pnpm install --frozen-lockfile && corepack pnpm run lint && corepack pnpm run test" });
+    expect(result.summary).toContain("are green");
+    expect(claudeRuns(exec)).toBe(1);
+  });
+
+  it("lets the agent repair red checks and reports green after one round", async () => {
+    const { exec, sent } = await runJob({ verifySequence: [{ exitCode: 1, stdout: "1 test failed" }] }, harness("pnpm test"));
+    const result = resultOf(sent);
+    expect(result.verify).toEqual({ ok: true, repairRounds: 1, output: "", command: "pnpm test" });
+    expect(claudeRuns(exec)).toBe(2);
+    const repair = exec.calls.filter((call) => call.argv.includes("claude"))[1];
+    expect(repair?.argv.join(" ")).toContain("1 test failed");
+  });
+
+  it("stops after the maximum of repair rounds and fails only with failIfRed", async () => {
+    const red = { exitCode: 1, stdout: "still red" };
+    const published = await runJob({ verifySequence: [red, red, red] }, harness("pnpm test"));
+    expect(resultOf(published.sent).status).toBe("succeeded");
+    expect(resultOf(published.sent).verify).toMatchObject({ ok: false, repairRounds: 2, command: "pnpm test" });
+    expect(claudeRuns(published.exec)).toBe(3);
+
+    const strict = await runJob({ verifySequence: [red, red, red] }, harness("pnpm test", { failIfRed: true }));
+    const result = resultOf(strict.sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("stayed red");
+  });
+
+  it("checks nothing if no checks are detected", async () => {
+    const { sent } = await runJob({ probe: "file:README.md\n" }, harness(null));
+    const result = resultOf(sent);
+    expect(result.status).toBe("succeeded");
+    expect(result.verify).toBeUndefined();
   });
 });

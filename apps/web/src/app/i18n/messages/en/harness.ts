@@ -39,8 +39,8 @@ export const harness = {
       summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.",
     },
     verify: {
-      title: "Verify command",
-      summary: "A command (e.g. pnpm test) runs before the pull request. If it is red, the agent fixes it first.",
+      title: "Verify loop",
+      summary: "Tests, lint and build run before the pull request (detected from the repository or your own command). If they are red, the agent repairs them first.",
     },
     session: {
       title: "Resume session",
@@ -62,6 +62,10 @@ export const harness = {
       title: "Sandbox",
       summary: "Limits for the runner container: CPU, memory and processes.",
     },
+    limits: {
+      title: "Loop protection",
+      summary: "Upper limits per automatic chain (jobs, run time, costs, tokens) so that follow-up tasks, retries and conflict jobs cannot trigger each other endlessly.",
+    },
   },
   form: {
     save: "Save",
@@ -81,11 +85,22 @@ export const harness = {
     hint: "Claude only. If the session is no longer in the runner (e.g. after a new runner), the job starts fresh.",
   },
   verify: {
-    command: "Verify command (empty = check nothing)",
-    rounds: "Repair rounds (0 to 3)",
+    command: "Own command (empty = detect from the repository)",
+    commandPlaceholder: "e.g. pnpm lint && pnpm test",
+    autoDetect: "Without an own command: detect the checks from the repository",
+    rounds: "Repair rounds (0 to 5)",
     timeout: "Time limit in seconds",
-    failIfRed: "Fail the job if the command stays red (otherwise it is published and the warning is noted in the report)",
-    hint: "The command runs in the runner in every repository the job changed something in. If it is red, the agent gets the output and repairs before the pull request is created.",
+    failIfRed: "Fail the job if the checks stay red (otherwise it is published, the warning is noted in the report and auto-merge does not merge)",
+    hint: "The checks run in the runner in every repository the job changed something in. If they are red, the same agent gets the output and repairs before the pull request is created. Red checks block auto-merge, even in repositories without CI.",
+    detected: "Detected: package.json scripts (typecheck, lint, test; build only without them) with pnpm, yarn, bun or npm, installing dependencies first; cargo test; go vet and go test; pytest; flutter or dart analyze and test; otherwise make check or make test. Only tools installed in the runner are used.",
+  },
+  limits: {
+    jobs: "Jobs per chain",
+    runtime: "Run time per chain in minutes",
+    cost: "Costs per chain in US dollars",
+    tokens: "Tokens per chain",
+    empty: "empty = no limit",
+    hint: "A chain starts with a job that a human started and contains everything hello-orca or the coordinator starts from it on its own: plan steps, tasks for other agents, failure analyses, new attempts, conflict jobs and approval runs. When a limit is reached, further jobs of the chain wait and the main chat asks. Continue gives the chain the limits once more; Stop cancels the waiting jobs. Run time counts only the time the agents worked; costs only as far as the CLI reports them (Claude).",
   },
   sandbox: {
     cpus: "CPU cores (empty = unlimited)",

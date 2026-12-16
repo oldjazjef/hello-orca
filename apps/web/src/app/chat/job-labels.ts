@@ -198,11 +198,14 @@ export function jobStartedLabel(job: Pick<Job, "startedAt" | "createdAt">, now: 
  * agent is working on. `undefined` for finished jobs.
  */
 export function jobProgressText(
-  job: Pick<Job, "status" | "queueReason" | "hostName" | "activity" | "agentName" | "usageLimitUntil">,
+  job: Pick<Job, "status" | "queueReason" | "hostName" | "activity" | "agentName" | "usageLimitUntil"> & Partial<Pick<Job, "chainHeld">>,
   now: number = Date.now(),
 ): string | undefined {
   switch (job.status) {
     case "queued": {
+      if (job.chainHeld === true) {
+        return t("chat.job.progress.chainHeld");
+      }
       // For the usage limit the local resume time counts, not the reason with the server's UTC time.
       const resume = usageLimitText(job, now);
       if (resume !== undefined) {

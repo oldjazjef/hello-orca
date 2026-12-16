@@ -8,6 +8,7 @@ import { apiErrorMessage } from "../api/error-message";
 import { formatTime, t } from "../i18n/i18n";
 import { ChatStore } from "./chat-store";
 import { LoginRequired } from "./login-required";
+import { ChainLimit } from "./chain-limit";
 import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
 import { PlanCard } from "./plan-card";
 import { QuestionCard } from "./question-card";
@@ -75,7 +76,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, QuestionCard],
+  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard],
   providers: [provideIcons({ lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -183,6 +184,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
               @if (current.waitingForLogin !== null) {
                 <orca-login-required [job]="current" [workspaceId]="workspaceId()" />
               }
+              <orca-chain-limit [job]="current" />
               @if (current.latestReply; as reply) {
                 <span class="job-reply" data-testid="job-reply">
                   <strong class="reply-author">{{ current.agentName }}</strong>
@@ -245,6 +247,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           @if (current.waitingForLogin !== null) {
             <orca-login-required [job]="current" [workspaceId]="workspaceId()" />
           }
+          <orca-chain-limit [job]="current" />
           @if (current.status === "failed" && current.error; as error) {
             <p class="answer-error">{{ error }}</p>
           }

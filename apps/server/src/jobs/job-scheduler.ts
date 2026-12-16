@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { type JobStatus } from "@orca/protocol";
-import { and, asc, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { type ChainLimitsConfig, type JobStatus } from "@orca/protocol";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, ne } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
@@ -8,6 +8,8 @@ import { DATABASE, type Database, type Transaction } from "../db/database.module
 import { hosts, type JobRow, jobDependencies, jobs, projects, runners, usageLimits, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { formatUtcClock } from "../common/time.js";
+import { HarnessService } from "../harness/harness.service.js";
+import { chainHoldReason, chainLimitReached, chainMembers, chainUsageOf } from "./chain-guard.js";
 import {
   type ActiveUsageLimits,
   hostHasCapability,
@@ -50,6 +52,8 @@ interface PassOutcome {
   readonly assignments: Assignment[];
   /** Job status messages after the commit (reason for waiting, assignment). */
   readonly notices: { readonly job: JobRow; readonly body: string }[];
+  /** Notices for the main chat (loop protection: a chain has reached its limit). */
+  readonly chatNotices: { readonly job: JobRow; readonly body: string }[];
 }
 
 /**
@@ -67,12 +71,18 @@ export class JobScheduler {
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly chat: ChatService,
+    private readonly harness: HarnessService,
   ) {}
 
   /** Schedules the project's waiting jobs. Called after every trigger (schedule trigger, see module). */
   async schedule(projectId: string): Promise<void> {
     for (;;) {
-      const outcome = await this.db.transaction((tx) => this.pass(tx, projectId));
+      const limits = await this.harness.chainLimits(projectId);
+      const outcome = await this.db.transaction((tx) => this.pass(tx, projectId, limits));
+      for (const notice of outcome.chatNotices) {
+        // Without a job: the held job's card (with the decision) is already in the chat.
+        await this.chat.post({ projectId, threadId: null, chatId: notice.job.chatId, kind: "system", body: notice.body });
+      }
       for (const notice of outcome.notices) {
         await this.chat.post({ projectId, threadId: notice.job.threadRootMessageId, kind: "job_status", body: notice.body, jobId: notice.job.id });
         await this.pubsub.publish({ type: "jobUpdated", projectId, jobId: notice.job.id });
@@ -89,7 +99,7 @@ export class JobScheduler {
   }
 
   /** One pass: assign waiting jobs to the runners or record the reason for waiting. */
-  private async pass(tx: Transaction, projectId: string): Promise<PassOutcome> {
+  private async pass(tx: Transaction, projectId: string, chainLimits: ChainLimitsConfig | undefined): Promise<PassOutcome> {
     const queued = await tx
       .select()
       .from(jobs)
@@ -98,7 +108,7 @@ export class JobScheduler {
       .limit(PASS_LIMIT)
       .for("update", { skipLocked: true });
     if (queued.length === 0) {
-      return { scanned: 0, assignments: [], notices: [] };
+      return { scanned: 0, assignments: [], notices: [], chatNotices: [] };
     }
     // Dependencies (FR-JOB-12): a job waits until all predecessors have succeeded; a failed predecessor
     // keeps it in the queue permanently until the predecessor is restarted or the job is redistributed.
@@ -163,6 +173,9 @@ export class JobScheduler {
 
     const assignments: Assignment[] = [];
     const notices: { job: JobRow; body: string }[] = [];
+    const chatNotices: { job: JobRow; body: string }[] = [];
+    // Chains already reported as held in this pass (one main chat notice per chain).
+    const reportedChains = new Set<string>();
     for (const job of queued) {
       const waitingFor = blockers.filter((blocker) => blocker.jobId === job.id && blocker.status !== "succeeded");
       const firstWaiting = waitingFor[0];
@@ -174,6 +187,23 @@ export class JobScheduler {
           await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
             notices.push({ job, body: `Job #${String(job.number)}: ${reason}.` });
+          }
+        }
+        continue;
+      }
+      // Loop protection: a job that hello-orca or the coordinator started on its own waits once its chain has reached a limit.
+      const held = chainLimits === undefined || job.chainRootJobId === null ? undefined : await this.chainHold(tx, job, chainLimits, now);
+      if (held !== undefined) {
+        const reason = chainHoldReason(held.limit);
+        if (job.queueReason !== reason || job.chainHeldAt === null) {
+          await tx.update(jobs).set({ queueReason: reason, chainHeldAt: job.chainHeldAt ?? now, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
+          notices.push({ job, body: `Job #${String(job.number)} is waiting: ${reason}. A human decides whether the chain continues.` });
+          if (!held.alreadyHeld && !reportedChains.has(held.rootId)) {
+            reportedChains.add(held.rootId);
+            chatNotices.push({
+              job,
+              body: `Loop protection: the automatic chain started by #${String(held.rootNumber)} has reached its limit (${held.limit}). #${String(job.number)} and further jobs of the chain wait. Continue or stop the chain at job #${String(job.number)}.`,
+            });
           }
         }
         continue;
@@ -212,7 +242,7 @@ export class JobScheduler {
       }
       const updated = await tx
         .update(jobs)
-        .set({ status: "assigned", runnerId: target.id, queueReason: null, waitingForLogin: null, usageLimitUntil: null, assignedAt: new Date() })
+        .set({ status: "assigned", runnerId: target.id, queueReason: null, waitingForLogin: null, usageLimitUntil: null, chainHeldAt: null, assignedAt: new Date() })
         .where(and(eq(jobs.id, job.id), eq(jobs.status, "queued")))
         .returning({ id: jobs.id });
       if (updated.length === 0) {
@@ -222,6 +252,30 @@ export class JobScheduler {
       assignments.push({ jobId: job.id, hostId: target.hostId });
       notices.push({ job, body: `Job #${String(job.number)} assigned to the runner of ${target.ownerName} on host ${target.hostName}.` });
     }
-    return { scanned: queued.length, assignments, notices };
+    return { scanned: queued.length, assignments, notices, chatNotices };
+  }
+
+  /**
+   * Whether `job` (part of a chain) must wait because its chain has reached a limit: the limit, the chain's root and
+   * whether another job of the chain was already held (then the main chat already knows). `undefined` if it may start.
+   */
+  private async chainHold(
+    tx: Transaction,
+    job: JobRow,
+    limits: ChainLimitsConfig,
+    now: Date,
+  ): Promise<{ readonly limit: string; readonly rootId: string; readonly rootNumber: number; readonly alreadyHeld: boolean } | undefined> {
+    const rootId = job.chainRootJobId ?? job.id;
+    const [root] = await tx.select({ number: jobs.number, extensions: jobs.chainExtensions }).from(jobs).where(eq(jobs.id, rootId)).limit(1);
+    const limit = chainLimitReached(await chainUsageOf(tx, job, now), limits, root?.extensions ?? 0);
+    if (limit === undefined) {
+      return undefined;
+    }
+    const [other] = await tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(chainMembers(rootId), eq(jobs.status, "queued"), isNotNull(jobs.chainHeldAt), ne(jobs.id, job.id)))
+      .limit(1);
+    return { limit, rootId, rootNumber: root?.number ?? job.number, alreadyHeld: other !== undefined };
   }
 }

@@ -11,9 +11,11 @@ import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
+import { verifyText } from "./verify-text";
 import { canRetargetJob, canRetryJob, continuesOnReply, jobDuration, latestThreadJob, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "./job-labels";
 import { JobOutputView } from "./job-output-view";
 import { LoginRequired } from "./login-required";
+import { ChainLimit } from "./chain-limit";
 
 /**
  * Thread of a job (FR-CHAT-04) as a side panel: status, title, agent, duration and repositories in the header, below
@@ -23,7 +25,7 @@ import { LoginRequired } from "./login-required";
  */
 @Component({
   selector: "orca-thread-panel",
-  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule, Pill, NgIcon, LoginRequired],
+  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule, Pill, NgIcon, LoginRequired, ChainLimit],
   providers: [provideIcons({ lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(keydown)": "onKeydown($event)" },
@@ -51,8 +53,9 @@ import { LoginRequired } from "./login-required";
           @if (job.waitingForLogin !== null) {
             <orca-login-required [job]="job" [workspaceId]="store.projectScope.workspaceId" />
           }
+          <orca-chain-limit [job]="job" />
           <dl class="facts" data-testid="job-facts">
-            @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null) {
+            @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null && !job.chainHeld) {
               <dt>{{ t("chat.thread.queue") }}</dt>
               <dd data-testid="queue-reason">{{ job.queueReason }}</dd>
             }
@@ -70,6 +73,10 @@ import { LoginRequired } from "./login-required";
             <dd data-testid="job-model">{{ job.model ?? t("chat.thread.defaultModel") }}</dd>
             <dt>Host</dt>
             <dd data-testid="job-host">{{ job.hostName ?? t("chat.thread.noHost") }}</dd>
+            @if (checksText(job); as text) {
+              <dt>{{ t("chat.thread.checks") }}</dt>
+              <dd [class.field-error]="job.verify?.ok === false" data-testid="job-checks">{{ text }}</dd>
+            }
             @if (job.usage !== null) {
               <dt>{{ t("chat.thread.consumption") }}</dt>
               <dd data-testid="job-usage">{{ usageText(job.usage) }}</dd>
@@ -330,6 +337,11 @@ export class ThreadPanel {
 
   protected usageText(usage: JobUsage): string {
     return formatUsage(usage);
+  }
+
+  /** Result of the verify loop ("green after 1 repair round: pnpm run test"); `undefined` if nothing was checked. */
+  protected checksText(job: Job): string | undefined {
+    return verifyText(job.verify);
   }
 
   protected usageLimit(job: Job): string | undefined {

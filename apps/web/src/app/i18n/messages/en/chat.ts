@@ -32,6 +32,7 @@ export const chat = {
     durationHoursMinutes: "{hours} h {minutes} min",
     progress: {
       waitingForUsage: "{resume} · {agent} is waiting for usage",
+      chainHeld: "Waiting for your decision (loop protection)",
       waitingForRunner: "{agent} received the message and is waiting for a free runner",
       waitingReason: "Waiting: {reason}",
       starting: "{agent} is starting",
@@ -77,6 +78,18 @@ export const chat = {
       conflict: "conflict",
       unknown: "unknown",
     },
+  },
+  chainLimit: {
+    message: "Loop protection: this automatic chain has reached its limit ({limit}). Further jobs wait for your decision.",
+    limits: {
+      jobs: "{value} jobs",
+      runtime: "{value} run time",
+      cost: "{value} costs",
+      tokens: "{value} tokens",
+    },
+    continue: "Continue chain",
+    stop: "Stop chain",
+    failed: "The decision could not be saved.",
   },
   loginRequired: {
     message: "{provider} is signed out on {host}. The job continues after sign-in.",
@@ -276,6 +289,10 @@ export const chat = {
     defaultModel: "CLI default",
     noHost: "No host assigned yet",
     consumption: "Consumption",
+    checks: "Checks",
+    checksGreen: "green: {command}",
+    checksGreenRounds: "green after {rounds} repair rounds: {command}",
+    checksRed: "red after {rounds} repair rounds: {command}",
     runnerOwner: "Runner owner",
     error: "Error",
     cancel: "Cancel",

@@ -396,6 +396,8 @@ export class PlansService {
         dependsOn,
         // All tasks of a plan publish to one branch: one pull request per plan.
         branch: planBranchName(coordinator.number),
+        // Loop protection: the plan's steps belong to the chain of the coordinator run that proposed it.
+        chainFromJobId: coordinator.id,
       });
       jobIdByKey.set(key, job.id);
       jobIds.push(job.id);

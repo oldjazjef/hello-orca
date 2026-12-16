@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Directive, effect, input, output, signal, untracked } from "@angular/core";
-import { type CustomMcpServer, type EnvVariable, MEMORY_MAX_CHARS, NETWORK_ALLOW_MAX, NETWORK_DEFAULT_ALLOW } from "@orca/protocol";
+import { type CustomMcpServer, type EnvVariable, MEMORY_MAX_CHARS, NETWORK_ALLOW_MAX, NETWORK_DEFAULT_ALLOW, VERIFY_MAX_REPAIR_ROUNDS } from "@orca/protocol";
 import type { HarnessConfigInputs, HarnessConfigs } from "@orca/protocol";
 import { t } from "../i18n/i18n";
 import { checkedOf, linesOf, numberOrNull, textOf } from "./form-helpers";
@@ -148,12 +148,13 @@ export class SessionPluginForm extends PluginForm {
     <form class="stack" (submit)="submit($event)">
       <label>
         {{ t("harness.verify.command") }}
-        <input type="text" [value]="command()" (input)="command.set(text($event))" placeholder="pnpm test" autocomplete="off" data-testid="verify-command" />
+        <input type="text" [value]="command()" (input)="command.set(text($event))" [placeholder]="t('harness.verify.commandPlaceholder')" autocomplete="off" data-testid="verify-command" />
       </label>
+      <label class="checkbox"><input type="checkbox" [checked]="autoDetect()" (change)="autoDetect.set(checked($event))" data-testid="verify-auto" /> {{ t("harness.verify.autoDetect") }}</label>
       <div class="row">
         <label>
           {{ t("harness.verify.rounds") }}
-          <input type="number" min="0" max="3" [value]="rounds()" (input)="rounds.set(text($event))" data-testid="verify-rounds" />
+          <input type="number" min="0" [max]="maxRounds" [value]="rounds()" (input)="rounds.set(text($event))" data-testid="verify-rounds" />
         </label>
         <label>
           {{ t("harness.verify.timeout") }}
@@ -162,6 +163,7 @@ export class SessionPluginForm extends PluginForm {
       </div>
       <label class="checkbox"><input type="checkbox" [checked]="failIfRed()" (change)="failIfRed.set(checked($event))" data-testid="verify-fail" /> {{ t("harness.verify.failIfRed") }}</label>
       <p class="hint">{{ t("harness.verify.hint") }}</p>
+      <p class="hint">{{ t("harness.verify.detected") }}</p>
       <div class="actions">
         <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
@@ -175,8 +177,10 @@ export class SessionPluginForm extends PluginForm {
 export class VerifyPluginForm extends PluginForm {
   readonly config = input.required<HarnessConfigs["verify"]>();
   readonly saved = output<HarnessConfigInputs["verify"]>();
+  protected readonly maxRounds = VERIFY_MAX_REPAIR_ROUNDS;
   protected readonly command = signal("");
-  protected readonly rounds = signal("1");
+  protected readonly autoDetect = signal(true);
+  protected readonly rounds = signal("2");
   protected readonly timeout = signal("600");
   protected readonly failIfRed = signal(false);
   protected readonly text = textOf;
@@ -188,6 +192,7 @@ export class VerifyPluginForm extends PluginForm {
       const value = this.config();
       untracked(() => {
         this.command.set(value.command ?? "");
+        this.autoDetect.set(value.autoDetect);
         this.rounds.set(String(value.maxRepairRounds));
         this.timeout.set(String(value.timeoutSec));
         this.failIfRed.set(value.failIfRed);
@@ -200,9 +205,77 @@ export class VerifyPluginForm extends PluginForm {
     const command = this.command().trim();
     this.saved.emit({
       command: command === "" ? null : command,
+      autoDetect: this.autoDetect(),
       maxRepairRounds: numberOrNull(this.rounds()) ?? 0,
       timeoutSec: numberOrNull(this.timeout()) ?? 600,
       failIfRed: this.failIfRed(),
+    });
+  }
+}
+
+@Component({
+  selector: "orca-limits-form",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <form class="stack" (submit)="submit($event)">
+      <div class="row">
+        <label>
+          {{ t("harness.limits.jobs") }}
+          <input type="text" inputmode="numeric" [value]="jobs()" (input)="jobs.set(text($event))" [placeholder]="t('harness.limits.empty')" data-testid="limits-jobs" />
+        </label>
+        <label>
+          {{ t("harness.limits.runtime") }}
+          <input type="text" inputmode="numeric" [value]="runtime()" (input)="runtime.set(text($event))" [placeholder]="t('harness.limits.empty')" data-testid="limits-runtime" />
+        </label>
+        <label>
+          {{ t("harness.limits.cost") }}
+          <input type="text" inputmode="decimal" [value]="cost()" (input)="cost.set(text($event))" [placeholder]="t('harness.limits.empty')" data-testid="limits-cost" />
+        </label>
+        <label>
+          {{ t("harness.limits.tokens") }}
+          <input type="text" inputmode="numeric" [value]="tokens()" (input)="tokens.set(text($event))" [placeholder]="t('harness.limits.empty')" data-testid="limits-tokens" />
+        </label>
+      </div>
+      <p class="hint">{{ t("harness.limits.hint") }}</p>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
+        @if (error(); as message) {
+          <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
+        }
+      </div>
+    </form>
+  `,
+  styles: FORM_STYLES,
+})
+export class LimitsPluginForm extends PluginForm {
+  readonly config = input.required<HarnessConfigs["limits"]>();
+  readonly saved = output<HarnessConfigInputs["limits"]>();
+  protected readonly jobs = signal("");
+  protected readonly runtime = signal("");
+  protected readonly cost = signal("");
+  protected readonly tokens = signal("");
+  protected readonly text = textOf;
+
+  constructor() {
+    super();
+    effect(() => {
+      const value = this.config();
+      untracked(() => {
+        this.jobs.set(value.maxJobs === null ? "" : String(value.maxJobs));
+        this.runtime.set(value.maxRuntimeMinutes === null ? "" : String(value.maxRuntimeMinutes));
+        this.cost.set(value.maxCostUsd === null ? "" : String(value.maxCostUsd));
+        this.tokens.set(value.maxTokens === null ? "" : String(value.maxTokens));
+      });
+    });
+  }
+
+  protected submit(event: Event): void {
+    event.preventDefault();
+    this.saved.emit({
+      maxJobs: numberOrNull(this.jobs()),
+      maxRuntimeMinutes: numberOrNull(this.runtime()),
+      maxCostUsd: numberOrNull(this.cost()),
+      maxTokens: numberOrNull(this.tokens()),
     });
   }
 }

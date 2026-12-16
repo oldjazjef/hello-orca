@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { claudeArgv, mcpConfigText, toolGroupsOf, buildPrompt, customMcpServers } from "../src/job-plan.js";
-import { claudeProjectDirName, claudeSessionCopyArgv, isSessionId, maskSecrets, UsageTally, verifyArgv } from "../src/harness-plan.js";
+import { claudeProjectDirName, claudeSessionCopyArgv, detectVerifyCommand, isSessionId, maskSecrets, parseVerifyProbe, UsageTally, verifyArgv, verifyCommandLabel } from "../src/harness-plan.js";
 import { assignment } from "./fakes-job.js";
 
 const HARNESS = { scratchpad: true, board: true, browser: true, mcpServers: [], env: [] };
@@ -60,5 +60,39 @@ describe("harness-plan", () => {
     tally.add({ usage: { costUsd: 0.5, inputTokens: 10, outputTokens: 5, cacheTokens: 1 }, sessionId: "s1" });
     tally.add({ usage: { costUsd: 0.25, inputTokens: 4, outputTokens: 2, cacheTokens: 0 }, sessionId: "s2" });
     expect(tally.facts()).toEqual({ usage: { costUsd: 0.75, inputTokens: 14, outputTokens: 7, cacheTokens: 1 }, sessionId: "s2" });
+  });
+});
+
+describe("Detecting the checks of a repository", () => {
+  const detect = (probe: string): string | undefined => {
+    const command = detectVerifyCommand(parseVerifyProbe(probe));
+    return command === undefined ? undefined : verifyCommandLabel(command);
+  };
+
+  it("runs type check, lint and tests from package.json (build only without them), installing first", () => {
+    const scripts = JSON.stringify({ scripts: { build: "tsc", typecheck: "tsc --noEmit", lint: "eslint .", test: "vitest run" } });
+    expect(detect(`file:package.json\nfile:package-lock.json\ntool:npm\n---package.json---\n${scripts}`)).toBe("npm ci && npm run typecheck && npm run lint && npm run test");
+    expect(detect(`file:package.json\ntool:npm\ndir:node_modules\n---package.json---\n${JSON.stringify({ scripts: { build: "vite build" } })}`)).toBe("npm run build");
+  });
+
+  it("ignores npm's placeholder test and uses pnpm via Corepack if pnpm is missing", () => {
+    const scripts = JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1' } });
+    expect(detect(`file:package.json\ntool:npm\n---package.json---\n${scripts}`)).toBeUndefined();
+    const pnpm = JSON.stringify({ scripts: { test: "vitest run" } });
+    expect(detect(`file:package.json\nfile:pnpm-lock.yaml\ntool:corepack\n---package.json---\n${pnpm}`)).toBe("corepack pnpm install --frozen-lockfile && corepack pnpm run test");
+  });
+
+  it("uses only installed tools for other ecosystems and make as a fallback", () => {
+    expect(detect("file:Cargo.toml\ntool:cargo\n")).toBe("cargo test --quiet");
+    expect(detect("file:Cargo.toml\n")).toBeUndefined();
+    expect(detect("file:go.mod\ntool:go\n")).toBe("go vet ./... && go test ./...");
+    expect(detect("file:pyproject.toml\ntool:python3\ntool:pytest\n")).toBe("pytest -q");
+    expect(detect("file:pubspec.yaml\ntool:flutter\n")).toBe("flutter analyze && flutter test");
+    expect(detect("file:Makefile\ntool:make\nmake:build\nmake:test\n")).toBe("make test");
+  });
+
+  it("sets CI=1 so that test runners do not watch", () => {
+    expect(detectVerifyCommand(parseVerifyProbe("file:go.mod\ntool:go\n"))).toMatch(/^export CI=1 /);
+    expect(parseVerifyProbe("file:package.json\n---package.json---\n{broken").scripts.size).toBe(0);
   });
 });
