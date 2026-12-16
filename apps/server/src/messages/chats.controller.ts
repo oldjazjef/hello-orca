@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { CreateChatRequest, ListChatsQuery, type ProjectChat, type ProjectChatListResponse, UpdateChatRequest } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
@@ -33,5 +33,12 @@ export class ChatsController {
     @ZodBody(UpdateChatRequest) body: UpdateChatRequest,
   ): Promise<ProjectChat> {
     return this.chats.update(membership, projectId, chatId, body);
+  }
+
+  /** Löscht den Chat samt Nachrichten und Jobs (nicht, solange dort Jobs laufen). */
+  @Delete(":chatId")
+  @HttpCode(204)
+  remove(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("chatId", UuidPipe) chatId: string): Promise<void> {
+    return this.chats.remove(membership, projectId, chatId);
   }
 }

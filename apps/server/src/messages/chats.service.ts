@@ -1,12 +1,12 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { CreateChatRequest, ListChatsQuery, ProjectChat, ProjectChatListResponse, UpdateChatRequest } from "@orca/protocol";
-import { CHAT_TITLE_MAX_LENGTH } from "@orca/protocol";
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import type { ChatActivity, ChatActivityResponse, ChatActivityState, CreateChatRequest, ListChatsQuery, ProjectChat, ProjectChatListResponse, UpdateChatRequest } from "@orca/protocol";
+import { ACTIVE_JOB_STATUSES, CHAT_TITLE_MAX_LENGTH } from "@orca/protocol";
+import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { type ChatMessageRow, chatMessages, type ProjectChatRow, projectChats } from "../db/schema.js";
+import { type ChatMessageRow, chatMessages, jobs, plans, type ProjectChatRow, projectChats, projects } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
@@ -33,6 +33,37 @@ export class ChatsService {
       .where(and(eq(projectChats.projectId, projectId), query.archived ? isNotNull(projectChats.archivedAt) : isNull(projectChats.archivedAt)))
       .orderBy(desc(projectChats.lastMessageAt), desc(projectChats.createdAt));
     return { chats: rows.map(toProjectChat) };
+  }
+
+  /**
+   * Was in den Chats aller Projekte des Workspaces los ist: «attention», wenn ein Job auf eine Antwort oder eine
+   * Anmeldung wartet oder ein Plan auf Freigabe; sonst «working», solange ein Job offen ist.
+   */
+  async activity(workspaceId: string): Promise<ChatActivityResponse> {
+    const workspaceProjects = this.db.select({ id: projects.id }).from(projects).where(eq(projects.workspaceId, workspaceId));
+    const openJobs = await this.db
+      .select({ projectId: jobs.projectId, chatId: jobs.chatId, status: jobs.status, waitingForLogin: jobs.waitingForLogin })
+      .from(jobs)
+      .where(and(inArray(jobs.projectId, workspaceProjects), inArray(jobs.status, [...ACTIVE_JOB_STATUSES]), isNull(jobs.closedAt)));
+    const proposed = await this.db
+      .select({ projectId: plans.projectId, chatId: jobs.chatId })
+      .from(plans)
+      .innerJoin(jobs, eq(jobs.id, plans.coordinatorJobId))
+      .where(and(inArray(plans.projectId, workspaceProjects), eq(plans.status, "proposed"), isNull(jobs.closedAt)));
+    const byChat = new Map<string, ChatActivity>();
+    const note = (projectId: string, chatId: string | null, state: ChatActivityState): void => {
+      const key = `${projectId}/${chatId ?? ""}`;
+      if (byChat.get(key)?.state !== "attention") {
+        byChat.set(key, { projectId, chatId, state });
+      }
+    };
+    for (const job of openJobs) {
+      note(job.projectId, job.chatId, job.status === "waiting_for_input" || job.waitingForLogin !== null ? "attention" : "working");
+    }
+    for (const plan of proposed) {
+      note(plan.projectId, plan.chatId, "attention");
+    }
+    return { activity: [...byChat.values()] };
   }
 
   /** Neuer, leerer Chat oder Fork eines Chats ab einer Nachricht seines Hauptkanals (einschliesslich übernommener). */
@@ -74,6 +105,42 @@ export class ChatsService {
     }
     await this.changed(projectId);
     return toProjectChat(row);
+  }
+
+  /**
+   * Löscht einen Chat samt Nachrichten und den Jobs, die aus ihm kamen. Solange dort Jobs laufen oder warten, geht das
+   * nicht. Forks des Chats behalten den Verlauf, der übrig bleibt: Sie zeigen danach auf seinen Ursprung.
+   */
+  async remove(membership: WorkspaceMembership, projectId: string, chatId: string): Promise<void> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const chat = await this.chat.requireChat(projectId, chatId);
+    await this.db.transaction(async (tx) => {
+      const [active] = await tx
+        .select({ number: jobs.number })
+        .from(jobs)
+        .where(and(eq(jobs.chatId, chatId), inArray(jobs.status, [...ACTIVE_JOB_STATUSES])))
+        .limit(1);
+      if (active !== undefined) {
+        throw new ConflictException(`Im Chat läuft noch Job #${String(active.number)}. Brich ihn ab oder warte, bis er fertig ist.`);
+      }
+      const forks = await tx.select().from(projectChats).where(eq(projectChats.forkedFromChatId, chatId));
+      for (const fork of forks) {
+        // Übrig bleibt nur der Verlauf, den der gelöschte Chat selbst übernommen hatte.
+        const keeps = chat.forkedFromSeq !== null && fork.forkedFromSeq !== null;
+        await tx
+          .update(projectChats)
+          .set({
+            forkedFromChatId: keeps ? chat.forkedFromChatId : null,
+            forkedFromMessageId: keeps ? chat.forkedFromMessageId : null,
+            forkedFromSeq: keeps && fork.forkedFromSeq !== null && chat.forkedFromSeq !== null ? Math.min(fork.forkedFromSeq, chat.forkedFromSeq) : null,
+          })
+          .where(eq(projectChats.id, fork.id));
+      }
+      // Nachrichten zuerst: mit ihnen gehen die Jobs (über die Thread-Wurzel), Pläne und Fragen.
+      await tx.delete(chatMessages).where(eq(chatMessages.chatId, chatId));
+      await tx.delete(projectChats).where(eq(projectChats.id, chatId));
+    });
+    await this.changed(projectId);
   }
 
   /**
