@@ -121,6 +121,24 @@ export const ArchiveJobFlowRequest = z.object({
 });
 export type ArchiveJobFlowRequest = z.infer<typeof ArchiveJobFlowRequest>;
 
+/** Wie lange abgeschlossene Jobs in der Seitenleiste «Läufe» (unter «Gelöst») bleiben. */
+export const SIDEBAR_JOBS_RECENT_DAYS = 7;
+
+/** Ein Pull Request eines Jobs, wie ihn die Seitenleiste verlinkt. */
+export const SidebarPullRequest = z.object({
+  number: z.number().int().min(1),
+  url: z.url().max(500),
+  state: PullRequestState.nullable(),
+});
+export type SidebarPullRequest = z.infer<typeof SidebarPullRequest>;
+
+/** Ein Job für die Seitenleiste «Läufe» (`GET /api/workspaces/:id/sidebar-jobs`): mit seinen Pull Requests. */
+export const SidebarJob = Job.extend({ pullRequests: z.array(SidebarPullRequest) });
+export type SidebarJob = z.infer<typeof SidebarJob>;
+
+export const SidebarJobListResponse = z.object({ jobs: z.array(SidebarJob) });
+export type SidebarJobListResponse = z.infer<typeof SidebarJobListResponse>;
+
 /** Ein Repository des Change Sets eines Jobs (FR-MERGE-01/02): Branch, Commits, PR bzw. Vergleichslink oder Fehler. */
 export const JobRepository = z.object({
   alias: z.string(),
