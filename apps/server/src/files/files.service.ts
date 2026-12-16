@@ -2,6 +2,7 @@ import { HarnessService } from "../harness/harness.service.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
 import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, type FileAuthor, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
 import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
@@ -168,6 +169,31 @@ export class FilesService {
   }
 
   // ---------------------------------------------------------------- Shared
+
+  /** All files under a prefix (for other modules, e.g. references); at most `FILE_LIST_MAX`. */
+  async listByPrefix(projectId: string, prefix: string): Promise<ProjectFile[]> {
+    return (await this.listResponse(projectId, prefix)).files;
+  }
+
+  /** Writes bytes from memory (small files such as a reference sheet). */
+  async writeBytes(projectId: string, path: string, bytes: Buffer, writer: FileWriter): Promise<ProjectFile> {
+    return this.write(projectId, path, Readable.from([bytes]), writer);
+  }
+
+  /** Deletes all files under a prefix (e.g. a reference folder); returns how many were deleted. */
+  async removeByPrefix(projectId: string, prefix: string): Promise<number> {
+    if (prefix === "" || !prefix.endsWith("/")) {
+      throw new Error("A folder prefix must end with \"/\".");
+    }
+    const rows = await this.db
+      .delete(projectFiles)
+      .where(and(eq(projectFiles.projectId, projectId), like(projectFiles.path, likePrefix(prefix))))
+      .returning();
+    for (const row of rows) {
+      await this.removeBlob(projectId, row.storageKey);
+    }
+    return rows.length;
+  }
 
   /** A file of the project (for other modules, e.g. images in the chat); `undefined` if it does not exist. */
   async find(projectId: string, fileId: string): Promise<ProjectFile | undefined> {

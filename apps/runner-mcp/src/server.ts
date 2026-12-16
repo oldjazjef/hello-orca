@@ -35,8 +35,12 @@ import {
   RetryJobInput,
   ListPullRequestsInput,
   ClosePullRequestInput,
+  ReadReferenceToolInput,
+  RequestReviewInput,
+  reviewTextForAgent,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
+import { listReferences, readReference } from "./references.js";
 import { z } from "zod";
 
 /** Name of the server as Claude sees it in `mcp__<name>__<tool>` (see `ORCA_MCP_SERVER` in the host). */
@@ -53,6 +57,9 @@ const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
   list_files: "scratchpad",
   read_file: "scratchpad",
   write_file: "scratchpad",
+  list_references: "scratchpad",
+  read_reference: "scratchpad",
+  request_review: "scratchpad",
   board_read: "board",
   board_view: "board",
   board_edit: "board",
@@ -397,6 +404,53 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
   ),
   );
 
+  tools.set(
+    "list_references",
+    server.registerTool(
+      "list_references",
+      {
+        title: "List references",
+        description:
+          "Lists the project's references: character sheets, style guides and places (folders references/<slug>/ in Files) that keep images consistent. Read one with read_reference before you create an image about it.",
+        inputSchema: {},
+      },
+      async () => listReferences(caller, options.filesDir, FILES_UNAVAILABLE),
+    ),
+  );
+
+  tools.set(
+    "read_reference",
+    server.registerTool(
+      "read_reference",
+      {
+        title: "Read reference",
+        description: `Shows a reference (character sheet, style guide, place): description, fixed traits, palette, the prompt template filled with values, and the reference images. The images are also copied to ${DEFAULT_READ_DIR}/references/<slug>/ for image tools. Follow it strictly for every image about this reference.`,
+        inputSchema: ReadReferenceToolInput.shape,
+      },
+      async (input) => readReference(caller, options.filesDir, DEFAULT_READ_DIR, FILES_UNAVAILABLE, input),
+    ),
+  );
+
+  tools.set(
+    "request_review",
+    server.registerTool(
+      "request_review",
+      {
+        title: "Ask a human to review images",
+        description:
+          "Shows images from Files (put them there with write_file first) to a human as a review card in the thread and the main chat, next to the reference's images if you name one. The human approves or rejects each image with a comment and marks; you wait for the verdicts, which come back as the result. Rework rejected images and request a new review; do not present unreviewed images as final when they show a reference.",
+        inputSchema: RequestReviewInput.shape,
+      },
+      async (input) => {
+        const parsed = RequestReviewInput.safeParse(input);
+        if (!parsed.success) {
+          return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+        }
+        return toToolResult(await caller.call({ tool: "request_review", input: parsed.data }));
+      },
+    ),
+  );
+
   const enabled = new Set<ToolGroup>(options.groups ?? ["scratchpad", "board"]);
   for (const [name, tool] of tools) {
     const group = TOOL_GROUPS[name];
@@ -581,6 +635,10 @@ export function describeResult(result: AgentSocketResult): string {
       return `Image saved (message ${result.messageId}).`;
     case "ask_human":
       return `Answer from ${result.author ?? "a human"}:\n${result.answer}`;
+    case "request_review":
+      return result.images === null
+        ? `Answer from ${result.author ?? "a human"} (no verdicts per image):\n${result.comment ?? ""}`
+        : `Verdicts from ${result.author ?? "a human"}:\n${reviewTextForAgent(result.images, result.comment)}`;
     case "read_messages":
       return JSON.stringify({ messages: result.messages.map(compactMessage), nextCursor: result.nextCursor }, null, 2);
     case "request_job":

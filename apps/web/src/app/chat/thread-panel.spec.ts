@@ -292,6 +292,7 @@ describe("ThreadPanel (states of a task)", () => {
           answeredBy: null,
           threadId: ROOT_ID,
           mirror: false,
+          review: null,
         },
         planId: null,
         attachments: [],

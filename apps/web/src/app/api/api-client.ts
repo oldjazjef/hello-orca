@@ -54,6 +54,11 @@ import {
   ProjectDetail,
   ProjectFile,
   ProjectFileListResponse,
+  ProjectReference,
+  ProjectReferenceListResponse,
+  type ReferenceSheetInput,
+  type ReviewAnswerRequestInput,
+  type ReferenceSlug,
   ProjectListResponse,
   UPLOAD_HEADER,
   ProjectTeam,
@@ -276,6 +281,35 @@ export class ApiClient {
       .pipe(map((body) => OkResponse.parse(body)));
   }
 
+  // ---------------------------------------------------------------- Project references
+
+  listReferences(workspaceId: string, projectId: string): Observable<ProjectReferenceListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references`)
+      .pipe(map((body) => ProjectReferenceListResponse.parse(body)));
+  }
+
+  /** Creates or replaces the sheet of a reference (`references/<slug>/reference.json`). */
+  saveReference(workspaceId: string, projectId: string, slug: ReferenceSlug, sheet: ReferenceSheetInput): Observable<ProjectReference> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references/${slug}`, sheet)
+      .pipe(map((body) => ProjectReference.parse(body)));
+  }
+
+  /** Copies an image from Files into a reference (e.g. an approved review image). */
+  addReferenceImage(workspaceId: string, projectId: string, slug: ReferenceSlug, fileId: string): Observable<ProjectReference> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references/${slug}/images`, { fileId })
+      .pipe(map((body) => ProjectReference.parse(body)));
+  }
+
+  /** Deletes a reference with its sheet and all images. */
+  removeReference(workspaceId: string, projectId: string, slug: ReferenceSlug): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references/${slug}`, { body: {} })
+      .pipe(map((body) => OkResponse.parse(body)));
+  }
+
   // ---------------------------------------------------------------- Project board
 
   private boardPath(workspaceId: string, projectId: string): string {
@@ -469,6 +503,13 @@ export class ApiClient {
   postMessage(workspaceId: string, projectId: string, request: PostMessageRequestInput): Observable<ChatMessage> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/messages`, request)
+      .pipe(map((body) => ChatMessage.parse(body)));
+  }
+
+  /** Answers an image review: one verdict per image and an optional overall comment. */
+  answerReview(workspaceId: string, projectId: string, questionId: string, request: ReviewAnswerRequestInput): Observable<ChatMessage> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/questions/${questionId}/review`, request)
       .pipe(map((body) => ChatMessage.parse(body)));
   }
 
