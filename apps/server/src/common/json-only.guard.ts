@@ -9,15 +9,15 @@ const OCTET_STREAM = /^application\/octet-stream\s*(;|$)/i;
 const BINARY_UPLOAD_KEY = "orca:binaryUpload";
 
 /**
- * Erlaubt einem Endpunkt Uploads mit `Content-Type: application/octet-stream`, wenn der Header `x-orca-upload` gesetzt
- * ist. Ein eigener Header erzwingt bei Cross-Site-Anfragen einen CORS-Preflight; der CSRF-Schutz bleibt also bestehen.
+ * Allows an endpoint uploads with `Content-Type: application/octet-stream` if the header `x-orca-upload` is set.
+ * A custom header forces a CORS preflight on cross-site requests; the CSRF protection therefore remains.
  */
 export const BinaryUpload = (): MethodDecorator => SetMetadata(BINARY_UPLOAD_KEY, true);
 
 /**
- * CSRF-Schutz (zusammen mit `SameSite=Lax`-Cookies): Verändernde Anfragen müssen `Content-Type: application/json`
- * senden. Browser dürfen diesen Typ bei Cross-Site-Formularen nicht setzen, und für `fetch` wäre ein CORS-Preflight
- * nötig, den der Server nie freigibt.
+ * CSRF protection (together with `SameSite=Lax` cookies): modifying requests must send `Content-Type: application/json`.
+ * Browsers may not set this type on cross-site forms, and for `fetch` a CORS preflight would be
+ * needed, which the server never allows.
  */
 @Injectable()
 export class JsonOnlyGuard implements CanActivate {
@@ -39,6 +39,6 @@ export class JsonOnlyGuard implements CanActivate {
     ) {
       return true;
     }
-    throw new UnsupportedMediaTypeException("Verändernde Anfragen müssen Content-Type application/json verwenden.");
+    throw new UnsupportedMediaTypeException("Modifying requests must use Content-Type application/json.");
   }
 }

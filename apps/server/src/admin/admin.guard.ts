@@ -2,16 +2,16 @@ import { type CanActivate, type ExecutionContext, ForbiddenException, Injectable
 import type { Request } from "express";
 import { getRequestUser } from "../auth/request-user.js";
 
-/** Lässt nur Instanz-Admins durch (sonst 403). Setzt den globalen `AuthGuard` voraus, der den Benutzer der Anfrage bestimmt. */
+/** Lets only instance admins through (otherwise 403). Requires the global `AuthGuard`, which determines the request's user. */
 @Injectable()
 export class InstanceAdminGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const user = getRequestUser(context.switchToHttp().getRequest<Request>());
     if (user === undefined) {
-      throw new UnauthorizedException("Nicht angemeldet.");
+      throw new UnauthorizedException("Not signed in.");
     }
     if (!user.isInstanceAdmin) {
-      throw new ForbiddenException("Dafür sind Instanz-Adminrechte nötig.");
+      throw new ForbiddenException("Instance admin rights are required for this.");
     }
     return true;
   }

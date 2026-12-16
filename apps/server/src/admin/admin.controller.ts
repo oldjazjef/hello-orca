@@ -3,7 +3,7 @@ import type { ServerStatus } from "@orca/protocol";
 import { InstanceAdminGuard } from "./admin.guard.js";
 import { AdminService } from "./admin.service.js";
 
-/** Verwaltungsendpunkte der Instanz; nur für Instanz-Admins. */
+/** Administration endpoints of the instance; for instance admins only. */
 @Controller("admin")
 @UseGuards(InstanceAdminGuard)
 export class AdminController {

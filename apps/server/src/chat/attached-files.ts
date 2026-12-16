@@ -1,9 +1,9 @@
 import type { ChatFile, ProjectFile } from "@orca/protocol";
 
-/** Datei in der Form, die ein Agent braucht: Pfad in der Ablage, Typ und Grösse. */
+/** File in the form an agent needs: path in Files, type and size. */
 type AttachedFile = Pick<ChatFile, "path" | "mimeType" | "sizeBytes"> | Pick<ProjectFile, "path" | "mimeType" | "sizeBytes">;
 
-/** Lesbare Grösse («12 KB», «3.4 MB»). */
+/** Readable size ("12 KB", "3.4 MB"). */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
     return `${String(bytes)} Byte`;
@@ -15,8 +15,8 @@ export function formatBytes(bytes: number): string {
 }
 
 /**
- * Hinweis für Agents auf angehängte Dateien: Pfade in der Ablage und wie sie zu lesen sind. Agents (Koordinator, Claude,
- * Codex) bekommen die Bytes nicht im Prompt, sondern holen sie mit `read_file` in ihren Container. Leer ohne Dateien.
+ * Hint for agents about attached files: paths in Files and how to read them. Agents (coordinator, Claude,
+ * Codex) do not get the bytes in the prompt but fetch them into their container with `read_file`. Empty without files.
  */
 export function attachedFilesNote(files: readonly AttachedFile[]): string {
   if (files.length === 0) {
@@ -24,13 +24,13 @@ export function attachedFilesNote(files: readonly AttachedFile[]): string {
   }
   const lines = files.map((file) => `- ${file.path} (${file.mimeType.split(";")[0] ?? file.mimeType}, ${formatBytes(file.sizeBytes)})`);
   return [
-    `Angehängte Dateien (${String(files.length)}), in der Ablage des Projekts:`,
+    `Attached files (${String(files.length)}), in the project's Files:`,
     ...lines,
-    "Hol sie mit dem Werkzeug read_file (path wie oben) in deinen Container und lies sie dann mit deinen normalen Werkzeugen; Bilder und PDFs kannst du so ansehen. Brauchen andere Agents sie, gib ihnen den Pfad weiter.",
+    "Fetch them into your container with the tool read_file (path as above) and then read them with your normal tools; you can look at images and PDFs this way. If other agents need them, pass them the path.",
   ].join("\n");
 }
 
-/** Text einer Nachricht samt Hinweis auf ihre Dateien, so wie ein Agent ihn als Auftrag oder Antwort bekommt. */
+/** Text of a message together with the hint about its files, as an agent receives it as a task or answer. */
 export function textWithFiles(body: string, files: readonly AttachedFile[]): string {
   const note = attachedFilesNote(files);
   if (note === "") {

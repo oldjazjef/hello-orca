@@ -12,8 +12,8 @@ import { dueSlot } from "./schedule-slots.js";
 const TICK_MS = 30_000;
 
 /**
- * Startet die geplanten Jobs (Plugin «Geplante Jobs»). Alle 30 Sekunden prüft jeder Server, welche Einträge fällig sind;
- * ein bedingtes Schreiben in `harness_schedule_state` sorgt dafür, dass bei mehreren Servern genau einer startet.
+ * Starts the scheduled jobs (plugin "Scheduled jobs"). Every 30 seconds each server checks which entries are due;
+ * a conditional write in `harness_schedule_state` ensures that with several servers exactly one starts.
  */
 @Injectable()
 export class HarnessScheduleService implements OnModuleInit, OnModuleDestroy {
@@ -30,7 +30,7 @@ export class HarnessScheduleService implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     this.timer = setInterval(() => {
       this.tick().catch((error: unknown) => {
-        this.logger.error(`Prüfung der geplanten Jobs fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.error(`Check of the scheduled jobs failed: ${error instanceof Error ? error.message : String(error)}`);
       });
     }, TICK_MS);
     this.timer.unref();
@@ -42,7 +42,7 @@ export class HarnessScheduleService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Startet alle jetzt fälligen Einträge; liefert die Zahl der gestarteten Jobs. */
+  /** Starts all entries that are due now; returns the number of started jobs. */
   async tick(now: Date = new Date()): Promise<number> {
     const rows = await this.db.select().from(projectHarnessPlugins).where(and(eq(projectHarnessPlugins.pluginId, "schedule"), eq(projectHarnessPlugins.enabled, true)));
     let started = 0;
@@ -65,8 +65,8 @@ export class HarnessScheduleService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Beansprucht das Zeitfenster. Ein Eintrag, den es noch nie gab, wird nur vermerkt und startet erst im nächsten Fenster:
-   * Wer um 15 Uhr «täglich 3 Uhr» einrichtet, will keinen sofortigen Lauf.
+   * Claims the time window. An entry that never existed before is only noted and starts in the next window:
+   * someone who sets up "daily at 3 am" at 3 pm does not want an immediate run.
    */
   private async claim(projectId: string, entryId: string, slot: string): Promise<boolean> {
     const [existing] = await this.db
@@ -91,15 +91,15 @@ export class HarnessScheduleService implements OnModuleInit, OnModuleDestroy {
       const created = await this.db.transaction(async (tx) => {
         const target = await resolveTarget(tx, projectId, entry.target);
         if (target === undefined) {
-          this.logger.warn(`Geplanter Job «${entry.title}»: Das Ziel @${entry.target} gibt es nicht mehr.`);
+          this.logger.warn(`Scheduled job "${entry.title}": the target @${entry.target} no longer exists.`);
           return undefined;
         }
-        const root = await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Geplanter Job «${entry.title}» an @${target.agent.handle}.` });
+        const root = await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Scheduled job "${entry.title}" for @${target.agent.handle}.` });
         const job = await this.jobs.insertJob(tx, {
           projectId,
           agent: target.agent,
           team: target.team,
-          instruction: `${entry.instruction}\n\n(Geplanter Job «${entry.title}»: hello-orca hat ihn automatisch gestartet.)`,
+          instruction: `${entry.instruction}\n\n(Scheduled job "${entry.title}": hello-orca started it automatically.)`,
           repositoryAliases: await this.jobs.repositoryAliasesFor(tx, projectId, target.agent),
           createdByUserId: null,
           threadRoot: root,
@@ -114,7 +114,7 @@ export class HarnessScheduleService implements OnModuleInit, OnModuleDestroy {
       await this.scheduler.schedule(projectId);
       return true;
     } catch (error: unknown) {
-      this.logger.error(`Geplanter Job «${entry.title}» nicht gestartet: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Scheduled job "${entry.title}" not started: ${error instanceof Error ? error.message : String(error)}`);
       return false;
     }
   }

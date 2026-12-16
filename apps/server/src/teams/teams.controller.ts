@@ -6,7 +6,7 @@ import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type Work
 import { ProjectTeamsService } from "./project-teams.service.js";
 import { TemplatesService } from "./templates.service.js";
 
-/** Team-Vorlagen eines Workspaces: alle Mitglieder lesen, Owner und Admins ändern (FR-TEAM-01). */
+/** Team templates of a workspace: all members read, owners and admins change (FR-TEAM-01). */
 @Controller("workspaces/:workspaceId/team-templates")
 @UseGuards(WorkspaceAccessGuard)
 export class TemplatesController {
@@ -46,7 +46,7 @@ export class TemplatesController {
   }
 }
 
-/** Teams eines Projekts: Vorlagen instanziieren und anpassen (FR-TEAM-03); für alle Mitglieder. */
+/** Teams of a project: instantiate and adapt templates (FR-TEAM-03); for all members. */
 @Controller("workspaces/:workspaceId/projects/:projectId/teams")
 @UseGuards(WorkspaceAccessGuard)
 export class ProjectTeamsController {

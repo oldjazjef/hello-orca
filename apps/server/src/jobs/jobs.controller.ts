@@ -5,7 +5,7 @@ import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { JobsService } from "./jobs.service.js";
 
-/** Jobs eines Projekts: für alle Mitglieder sichtbar (FR-JOB-11), abbrechen nach FR-JOB-08 (im Dienst geprüft). */
+/** Jobs of a project: visible to all members (FR-JOB-11), cancel per FR-JOB-08 (checked in the service). */
 @Controller("workspaces/:workspaceId/projects/:projectId/jobs")
 @UseGuards(WorkspaceAccessGuard)
 export class JobsController {
@@ -21,7 +21,7 @@ export class JobsController {
     return this.jobs.get(membership, projectId, jobId);
   }
 
-  /** Live-Ausgabe ab `afterSeq` (FR-JOB-06); der Browser lädt nach `jobOutput`-Ereignissen hier nach. */
+  /** Live output from `afterSeq` (FR-JOB-06); the browser reloads here after `jobOutput` events. */
   @Get(":jobId/output")
   output(
     @Membership() membership: WorkspaceMembership,
@@ -38,13 +38,13 @@ export class JobsController {
     return this.jobs.cancel(membership, projectId, jobId);
   }
 
-  /** Erneuter Versuch eines fehlgeschlagenen oder abgebrochenen Jobs (FR-JOB-10); liefert den neuen Job. */
+  /** Retry of a failed or cancelled job (FR-JOB-10); returns the new job. */
   @Post(":jobId/retry")
   retry(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("jobId", UuidPipe) jobId: string): Promise<Job> {
     return this.jobs.retry(membership, projectId, jobId);
   }
 
-  /** Umverteilen eines wartenden Jobs auf ein anderes Team oder einen anderen Agent (FR-KOOR-04). */
+  /** Redistribute a waiting job to another team or agent (FR-KOOR-04). */
   @Post(":jobId/retarget")
   @HttpCode(200)
   retarget(

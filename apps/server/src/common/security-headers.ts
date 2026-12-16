@@ -1,9 +1,9 @@
 import type { NextFunction, Request, Response } from "express";
 
 /**
- * Content-Security-Policy für die ausgelieferte Angular-Oberfläche: nur eigene Skripte, Inline-Styles (Angular setzt
- * Komponentenstile), `data:`/`blob:`-Bilder, WebSockets für die Streams. Dateien der Ablage setzen ihre eigene,
- * strengere Policy (`files/send-file.ts`) und überschreiben diese.
+ * Content security policy for the served Angular UI: only own scripts, inline styles (Angular sets
+ * component styles), `data:`/`blob:` images, WebSockets for the streams. Files in Files set their own,
+ * stricter policy (`files/send-file.ts`) and override this one.
  */
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
@@ -18,12 +18,12 @@ export const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
 ].join("; ");
 
-/** Der Header `Strict-Transport-Security` gilt ein Jahr; er wird nur über HTTPS gesetzt. */
+/** The `Strict-Transport-Security` header applies for one year; it is only set over HTTPS. */
 const HSTS = "max-age=31536000; includeSubDomains";
 
 /**
- * Setzt Sicherheits-Header auf jede Antwort (SPA und API) und entfernt `X-Powered-By`. HSTS nur, wenn die Anfrage
- * HTTPS war (`req.secure`, hinter dem Reverse-Proxy über `trust proxy` aus `X-Forwarded-Proto`).
+ * Sets security headers on every response (SPA and API) and removes `X-Powered-By`. HSTS only if the request
+ * was HTTPS (`req.secure`, behind the reverse proxy via `trust proxy` from `X-Forwarded-Proto`).
  */
 export function securityHeaders(request: Request, response: Response, next: NextFunction): void {
   response.removeHeader("X-Powered-By");

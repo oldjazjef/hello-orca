@@ -18,15 +18,15 @@ import { getRequestUser } from "../auth/request-user.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { workspaceMembers } from "../db/schema.js";
 
-/** Name des Pfad-Parameters mit der Workspace-ID (`workspaces/:workspaceId/...`). */
+/** Name of the path parameter with the workspace ID (`workspaces/:workspaceId/...`). */
 export const WORKSPACE_PARAM = "workspaceId";
 
 const REQUIRED_ROLES_KEY = "orca:requiredWorkspaceRoles";
 
-/** Rollen, die Mitglieder, Einladungen und das Audit-Log verwalten dürfen. */
+/** Roles that may manage members, invitations and the audit log. */
 export const MANAGER_ROLES: readonly WorkspaceRole[] = ["owner", "admin"];
 
-/** Die geprüfte Mitgliedschaft des angemeldeten Benutzers im Workspace der Anfrage. */
+/** The checked membership of the signed-in user in the workspace of the request. */
 export interface WorkspaceMembership {
   readonly workspaceId: string;
   readonly userId: string;
@@ -36,12 +36,12 @@ export interface WorkspaceMembership {
 const memberships = new WeakMap<Request, WorkspaceMembership>();
 
 /**
- * Beschränkt einen Endpunkt auf die angegebenen Rollen. Ohne diesen Decorator genügt jede Mitgliedschaft.
- * Wirkt nur zusammen mit `@UseGuards(WorkspaceAccessGuard)`.
+ * Restricts an endpoint to the given roles. Without this decorator any membership suffices.
+ * Only works together with `@UseGuards(WorkspaceAccessGuard)`.
  */
 export const RequireRole = (...roles: readonly WorkspaceRole[]): MethodDecorator & ClassDecorator => SetMetadata(REQUIRED_ROLES_KEY, roles);
 
-/** Die vom `WorkspaceAccessGuard` geprüfte Mitgliedschaft als typisierter Parameter. */
+/** The workspace membership checked by the `WorkspaceAccessGuard` as a typed parameter. */
 export const Membership = createParamDecorator((_data: unknown, context: ExecutionContext): WorkspaceMembership => {
   const membership = memberships.get(context.switchToHttp().getRequest<Request>());
   if (membership === undefined) {
@@ -51,8 +51,8 @@ export const Membership = createParamDecorator((_data: unknown, context: Executi
 });
 
 /**
- * Prüft die Workspace-Mitgliedschaft aus `:workspaceId`. Nicht-Mitglieder (und unbekannte IDs) bekommen 404, damit die
- * Existenz fremder Workspaces nicht verraten wird; Mitglieder mit zu geringer Rolle bekommen 403.
+ * Checks the workspace membership from `:workspaceId`. Non-members (and unknown IDs) get 404 so that the
+ * existence of foreign workspaces is not revealed; members with too low a role get 403.
  */
 @Injectable()
 export class WorkspaceAccessGuard implements CanActivate {
@@ -65,7 +65,7 @@ export class WorkspaceAccessGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const user = getRequestUser(request);
     if (user === undefined) {
-      throw new UnauthorizedException("Nicht angemeldet.");
+      throw new UnauthorizedException("Not signed in.");
     }
     const workspaceId = z.uuid().safeParse(request.params[WORKSPACE_PARAM]);
     if (!workspaceId.success) {
@@ -84,7 +84,7 @@ export class WorkspaceAccessGuard implements CanActivate {
       context.getClass(),
     ]);
     if (required !== undefined && !required.includes(member.role)) {
-      throw new ForbiddenException("Dafür fehlt Ihnen die Berechtigung in diesem Workspace.");
+      throw new ForbiddenException("You lack the permission for this in this workspace.");
     }
     memberships.set(request, { workspaceId: workspaceId.data, userId: user.id, role: member.role });
     return true;

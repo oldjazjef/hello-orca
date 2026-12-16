@@ -18,10 +18,10 @@ export interface NewChatMessage {
   readonly jobId?: string | undefined;
 }
 
-/** Was eine Seite Nachrichten auswählt: Hauptkanal oder Thread, optional nur Erwähnungen eines Agents (FR-MCP-05). */
+/** What a page of messages selects: main channel or thread, optionally only mentions of an agent (FR-MCP-05). */
 export interface MessageScope {
   readonly projectId: string;
-  /** `null` = Hauptkanal; sonst die Thread-Wurzel. */
+  /** `null` = main channel; otherwise the thread root. */
   readonly threadId: string | null;
   readonly mentionsAgentId?: string | undefined;
 }
@@ -31,7 +31,7 @@ export interface MessagePageQuery {
   readonly limit: number;
 }
 
-/** Nachrichten des Projekt-Chats (FR-CHAT-01..04): speichern, laden, paginieren und Ereignisse senden. */
+/** Messages of the project chat (FR-CHAT-01..04): store, load, paginate and send events. */
 @Injectable()
 export class ChatService {
   constructor(
@@ -39,7 +39,7 @@ export class ChatService {
     @Inject(PUBSUB) private readonly pubsub: PubSub,
   ) {}
 
-  /** Speichert eine Nachricht; in einer Transaktion aufrufbar. Das Ereignis folgt mit `announce` nach dem Commit. */
+  /** Stores a message; callable in a transaction. The event follows with `announce` after the commit. */
   async insert(executor: Database | Transaction, message: NewChatMessage): Promise<ChatMessageRow> {
     const [row] = await executor
       .insert(chatMessages)
@@ -55,26 +55,26 @@ export class ChatService {
       })
       .returning();
     if (row === undefined) {
-      throw new Error("Nachricht nicht gespeichert.");
+      throw new Error("Message not stored.");
     }
     return row;
   }
 
-  /** Meldet neue Nachrichten allen Replikas (und damit den abonnierten Browsern). */
+  /** Announces new messages to all replicas (and thus to the subscribed browsers). */
   async announce(rows: readonly Pick<ChatMessageRow, "id" | "projectId">[]): Promise<void> {
     for (const row of rows) {
       await this.pubsub.publish({ type: "messageCreated", projectId: row.projectId, messageId: row.id });
     }
   }
 
-  /** Meldet eine geänderte Nachricht (z. B. eine beantwortete Frage) allen Replikas. */
+  /** Announces a changed message (e.g. an answered question) to all replicas. */
   async announceUpdated(rows: readonly Pick<ChatMessageRow, "id" | "projectId">[]): Promise<void> {
     for (const row of rows) {
       await this.pubsub.publish({ type: "messageUpdated", projectId: row.projectId, messageId: row.id });
     }
   }
 
-  /** Speichert und meldet eine einzelne Nachricht (z. B. Status- und Systemnachrichten). */
+  /** Stores and announces a single message (e.g. status and system messages). */
   async post(message: NewChatMessage): Promise<ChatMessageRow> {
     const row = await this.insert(this.db, message);
     await this.announce([row]);
@@ -92,8 +92,8 @@ export class ChatService {
   }
 
   /**
-   * Hauptkanal (ohne `threadId`) oder Thread eines Jobs. Cursor-Paginierung über die fortlaufende `seq`:
-   * die neueste Seite zuerst, `before` holt ältere Nachrichten.
+   * Main channel (without `threadId`) or a job's thread. Cursor pagination over the running `seq`:
+   * the newest page first, `before` fetches older messages.
    */
   async list(workspaceId: string, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
     await requireProject(this.db, workspaceId, projectId);
@@ -104,11 +104,11 @@ export class ChatService {
   }
 
   /**
-   * Eine Seite Nachrichten eines Projekts, ohne Prüfung der Berechtigung (der Aufrufer prüft sie). Die neueste Seite
-   * zuerst gelesen, aufsteigend geliefert; `nextCursor` holt die davor liegenden Nachrichten.
+   * A page of messages of a project, without a permission check (the caller checks it). The newest page is
+   * read first, delivered ascending; `nextCursor` fetches the messages before it.
    */
   async page(scope: MessageScope, query: MessagePageQuery): Promise<ChatMessageListResponse> {
-    // Im Thread gehört die Wurzelnachricht selbst dazu (sie ist die auslösende Nachricht des Jobs).
+    // In a thread the root message itself belongs to it (it is the job's triggering message).
     const threadScope = scope.threadId === null ? isNull(chatMessages.threadId) : or(eq(chatMessages.threadId, scope.threadId), eq(chatMessages.id, scope.threadId));
     const mentionScope =
       scope.mentionsAgentId === undefined
@@ -137,8 +137,8 @@ export class ChatService {
   }
 
   /**
-   * Die neuesten Bilder aus Job-Threads des Projekts (ohne Bytes), aufsteigend nach Zeit. Der Hauptkanal zeigt sie als
-   * Vorschau an der Job-Karte, damit Ergebnisse wie generierte Bilder nicht nur im Thread zu finden sind.
+   * The newest images from the project's job threads (without bytes), ascending by time. The main channel shows them as a
+   * preview on the job card so that results like generated images are not only found in the thread.
    */
   async threadImages(workspaceId: string, projectId: string): Promise<ThreadImageListResponse> {
     await requireProject(this.db, workspaceId, projectId);
@@ -165,7 +165,7 @@ export class ChatService {
     return { images };
   }
 
-  /** Ein Bild samt Bytes; 404, wenn es nicht zu einer Nachricht dieses Projekts gehört. */
+  /** An image with its bytes; 404 if it does not belong to a message of this project. */
   async attachment(workspaceId: string, projectId: string, attachmentId: string): Promise<MessageAttachmentRow> {
     await requireProject(this.db, workspaceId, projectId);
     const [row] = await this.db
@@ -175,12 +175,12 @@ export class ChatService {
       .where(and(eq(messageAttachments.id, attachmentId), eq(chatMessages.projectId, projectId)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Bild nicht gefunden.");
+      throw new NotFoundException("Image not found.");
     }
     return row.attachment;
   }
 
-  /** Thread-Wurzel prüfen: eine Hauptkanal-Nachricht dieses Projekts. */
+  /** Check the thread root: a main channel message of this project. */
   async requireThreadRoot(projectId: string, threadId: string): Promise<void> {
     const [root] = await this.db
       .select({ id: chatMessages.id })
@@ -188,11 +188,11 @@ export class ChatService {
       .where(and(eq(chatMessages.id, threadId), eq(chatMessages.projectId, projectId), isNull(chatMessages.threadId)))
       .limit(1);
     if (root === undefined) {
-      throw new NotFoundException("Thread nicht gefunden.");
+      throw new NotFoundException("Thread not found.");
     }
   }
 
-  /** Hängt Dateien der Ablage an eine Nachricht (in der Transaktion, die sie speichert); Reihenfolge wie übergeben. */
+  /** Attaches files from Files to a message (in the transaction that stores it); order as passed. */
   async insertFiles(executor: Database | Transaction, messageId: string, files: readonly ProjectFile[]): Promise<void> {
     if (files.length === 0) {
       return;
@@ -210,7 +210,7 @@ export class ChatService {
     );
   }
 
-  /** Angehängte Dateien je Nachricht, in der Reihenfolge beim Senden. */
+  /** Attached files per message, in the order they were sent. */
   async filesOf(messageIds: readonly string[]): Promise<Map<string, ChatFile[]>> {
     const byMessage = new Map<string, ChatFile[]>();
     if (messageIds.length === 0) {
@@ -234,7 +234,7 @@ export class ChatService {
     return byMessage;
   }
 
-  /** Metadaten der Bilder (ohne Bytes) je Nachricht; eine eigene Abfrage, damit kein Join die Zeilen vervielfacht. */
+  /** Metadata of the images (without bytes) per message; a separate query so that no join multiplies the rows. */
   private async attachmentsOf(messageIds: readonly string[]): Promise<Map<string, ChatAttachment[]>> {
     const byMessage = new Map<string, ChatAttachment[]>();
     if (messageIds.length === 0) {
@@ -268,13 +268,13 @@ export class ChatService {
   }
 }
 
-/** Anzeigename einer angehängten Datei: der letzte Pfadteil, bei Chat-Uploads ohne die vorangestellte Kurz-ID. */
+/** Display name of an attached file: the last path part, for chat uploads without the leading short ID. */
 export function displayNameOf(path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1);
   return path.startsWith(`${CHAT_UPLOAD_PREFIX}/`) ? name.replace(/^[0-9a-f]{8}-/, "") : name;
 }
 
-/** Der Zustand einer Frage aus ihrer Zeile: beantwortet, geschlossen oder offen. */
+/** The state of a question from its row: answered, closed or open. */
 export function questionStateOf(row: Pick<AgentQuestionRow, "answeredAt" | "closedAt" | "answeredMessageId">): ChatQuestion {
   const status: QuestionStatus = row.answeredAt !== null ? "answered" : row.closedAt !== null ? "closed" : "pending";
   return { status, answerMessageId: row.answeredMessageId };
@@ -306,8 +306,8 @@ function toChatMessage(
 }
 
 /**
- * Threads haben eine Ebene: Ist das Ziel selbst eine Antwort in einem Thread (z. B. die Wurzel eines Koordinator-Laufs,
- * der im Thread eines Jobs antwortet), landet die Nachricht im Thread dieser Antwort.
+ * Threads have one level: if the target is itself a reply in a thread (e.g. the root of a coordinator run
+ * that answers in a job's thread), the message lands in that reply's thread.
  */
 async function threadRootOf(executor: Database | Transaction, threadId: string | null): Promise<string | null> {
   if (threadId === null) {

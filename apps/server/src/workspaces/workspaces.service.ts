@@ -26,12 +26,12 @@ export class WorkspacesService {
       .orderBy(asc(workspaces.name), asc(workspaces.id));
   }
 
-  /** FR-WS-01: Der Ersteller wird Owner. */
+  /** FR-WS-01: the creator becomes owner. */
   async create(userId: string, name: string): Promise<WorkspaceSummary> {
     return this.db.transaction(async (tx) => {
       const [workspace] = await tx.insert(workspaces).values({ name }).returning();
       if (workspace === undefined) {
-        throw new Error("Workspace nicht angelegt.");
+        throw new Error("Workspace not created.");
       }
       await tx.insert(workspaceMembers).values({ workspaceId: workspace.id, userId, role: "owner" });
       return { id: workspace.id, name: workspace.name, role: "owner" };
@@ -53,8 +53,8 @@ export class WorkspacesService {
   }
 
   /**
-   * FR-WS-04: Rolle ändern. Nur Owner dürfen Owner ernennen oder ändern; der letzte Owner bleibt Owner.
-   * Die Sperre auf der Workspace-Zeile serialisiert parallele Änderungen, damit der Schutz nicht umgangen werden kann.
+   * FR-WS-04: change role. Only owners may appoint or change owners; the last owner stays owner.
+   * The lock on the workspace row serializes parallel changes so that the protection cannot be bypassed.
    */
   async changeRole(actor: WorkspaceMembership, targetUserId: string, role: WorkspaceRole): Promise<WorkspaceMember> {
     return this.db.transaction(async (tx) => {
@@ -62,10 +62,10 @@ export class WorkspacesService {
       const target = await this.findMember(tx, actor.workspaceId, targetUserId);
       if (target.role !== role) {
         if (actor.role !== "owner" && (target.role === "owner" || role === "owner")) {
-          throw new ForbiddenException("Nur Owner dürfen Owner-Rollen vergeben oder ändern.");
+          throw new ForbiddenException("Only owners may grant or change owner roles.");
         }
         if (target.role === "owner") {
-          await this.assertAnotherOwner(tx, actor.workspaceId, "Der letzte Owner kann nicht herabgestuft werden.");
+          await this.assertAnotherOwner(tx, actor.workspaceId, "The last owner cannot be demoted.");
         }
         await tx
           .update(workspaceMembers)
@@ -82,16 +82,16 @@ export class WorkspacesService {
     });
   }
 
-  /** FR-WS-04: Mitglied entfernen (auch sich selbst); der letzte Owner kann nicht entfernt werden. */
+  /** FR-WS-04: remove member (also yourself); the last owner cannot be removed. */
   async removeMember(actor: WorkspaceMembership, targetUserId: string): Promise<OkResponse> {
     const revoked = await this.db.transaction(async (tx): Promise<RevokedHosts> => {
       await this.lockWorkspace(tx, actor.workspaceId);
       const target = await this.findMember(tx, actor.workspaceId, targetUserId);
       if (target.role === "owner") {
         if (actor.role !== "owner") {
-          throw new ForbiddenException("Nur Owner dürfen Owner entfernen.");
+          throw new ForbiddenException("Only owners may remove owners.");
         }
-        await this.assertAnotherOwner(tx, actor.workspaceId, "Der letzte Owner kann nicht entfernt werden.");
+        await this.assertAnotherOwner(tx, actor.workspaceId, "The last owner cannot be removed.");
       }
       await tx
         .delete(workspaceMembers)
@@ -102,11 +102,11 @@ export class WorkspacesService {
         action: "member.removed",
         target: { userId: targetUserId, role: target.role },
       });
-      // Die Hosts des Mitglieds verlieren mit der Mitgliedschaft ihren Zugriff (Token, Runner, Jobs).
+      // The hosts of the member lose their access with the membership (token, runner, jobs).
       return this.hosts.revokeAllOfUser(tx, actor.workspaceId, targetUserId, actor.userId);
     });
     await this.hosts.finishRevocation(revoked);
-    // Live-Streams des Mitglieds auf Projekte dieses Workspace enden (auf allen Replikas).
+    // Live streams of the member on projects of this workspace end (on all replicas).
     await this.pubsub.publish({ type: "workspaceMemberRemoved", workspaceId: actor.workspaceId, userId: targetUserId });
     return { ok: true };
   }
@@ -123,12 +123,12 @@ export class WorkspacesService {
       .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
       .limit(1);
     if (member === undefined) {
-      throw new NotFoundException("Mitglied nicht gefunden.");
+      throw new NotFoundException("Member not found.");
     }
     return member;
   }
 
-  /** Wirft 409, wenn der Workspace nur einen Owner hat (der gerade geändert werden soll). */
+  /** Throws 409 if the workspace has only one owner (the one who is currently being changed). */
   private async assertAnotherOwner(tx: Transaction, workspaceId: string, message: string): Promise<void> {
     const [owners] = await tx
       .select({ total: count() })

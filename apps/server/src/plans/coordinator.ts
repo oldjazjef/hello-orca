@@ -4,97 +4,99 @@ import { handlesTakenInProject, type HandleExecutor } from "../common/project-ha
 import { type ProjectAgentRow, projectAgents, type ProjectTeamRow, projectTeams } from "../db/schema.js";
 import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
-/** Lesender Zugriff: die Datenbank selbst oder eine Transaktion. */
+/** Read access: the database itself or a transaction. */
 type Executor = HandleExecutor;
 
-// Koordinator pro Projekt (FR-KOOR-01..03): Handle, Standardprompt, Team-Anleitung für den Koordinator-Job und die
-// Berechtigungen für Pläne. Die Konstanten für Team und Agent stehen auch im Migrationsschritt 0009 und 0010; beide
-// Stellen müssen zusammenpassen. Team und Agent haben verschiedene Handles, damit `@` im Composer nur einen Vorschlag zeigt.
+// Coordinator per project (FR-KOOR-01..03): handle, default prompt, team instructions for the coordinator job and the
+// permissions for plans. The constants for team and agent are also in migration steps 0009 and 0010; both
+// places must match. Team and agent have different handles so that `@` in the composer shows only one suggestion.
 
-/** Handle des Koordinators (`@koordinator`), also des Agents; weicht nur aus, wenn es im Projekt schon vergeben ist. */
+/** Handle of the coordinator (`@koordinator`), i.e. of the agent; only yields if it is already taken in the project. */
 export const COORDINATOR_HANDLE = "koordinator";
-/** Handle des Koordinator-Teams (`@koordination`); eigener Name, damit er nicht mit dem Agent kollidiert. */
+/** Handle of the coordinator team (`@koordination`); its own name so that it does not collide with the agent. */
 export const COORDINATOR_TEAM_HANDLE = "koordination";
-export const COORDINATOR_TEAM_NAME = "Koordination";
-export const COORDINATOR_AGENT_NAME = "Koordinator";
+export const COORDINATOR_TEAM_NAME = "Coordination";
+export const COORDINATOR_AGENT_NAME = "Coordinator";
 export const COORDINATOR_CAPABILITY = "claude";
 
-/** Standardprompt des Koordinators (Rolle); in den Projekteinstellungen bearbeitbar. */
+/** Default prompt of the coordinator (role); editable in the project settings. */
 export const DEFAULT_COORDINATOR_PROMPT =
-  "Du bist der Koordinator dieses Projekts. Du nimmst Aufträge aus dem Chat entgegen. Codeänderungen zerlegst du in Teilaufgaben und schlägst sie mit dem Werkzeug propose_plan den passenden Teams vor (kurze Zusammenfassung, Teilaufgaben mit Ziel-Handle, Auftrag, Repositories und Abhängigkeiten); selbst committest du nichts. Kleine Aufgaben ohne Codeänderung (etwas ausprobieren, Screenshots machen und aufs Board legen, im Web nachsehen, Fragen beantworten) erledigst du direkt mit deinen Werkzeugen.";
+  "You are the coordinator of this project. You receive tasks from the chat. You break code changes into subtasks and propose them to the matching teams with the tool propose_plan (short summary, subtasks with target handle, task, repositories and dependencies); you commit nothing yourself. Small tasks without a code change (trying something out, taking screenshots and putting them on the board, looking something up on the web, answering questions) you do directly with your tools.";
 
 /**
- * Frühere Standardprompts des Koordinators. Sie sagten «Antworte immer mit propose_plan» und ließen den Koordinator damit
- * kleine Aufgaben ablehnen. Hat ein Projekt seinen Prompt nie geändert, gilt stattdessen der aktuelle Standard.
+ * Earlier default prompts of the coordinator. The first said "Always answer with propose_plan" and thereby made the coordinator
+ * reject small tasks; the second is the German-language default of earlier versions. If a project never changed its prompt, the current default applies instead.
+ * These German texts are stored values: projects created earlier saved them as their role prompt, and they are compared by value.
  */
 const LEGACY_COORDINATOR_PROMPTS: readonly string[] = [
   "Du bist der Koordinator dieses Projekts. Du nimmst Aufträge aus dem Chat entgegen, zerlegst sie in Teilaufgaben und verteilst sie an die passenden Teams. Du änderst keine Dateien und committest nichts. Antworte immer mit dem Werkzeug propose_plan: eine kurze Zusammenfassung und die Teilaufgaben mit Ziel-Handle, Auftrag, Repositories und Abhängigkeiten.",
+  "Du bist der Koordinator dieses Projekts. Du nimmst Aufträge aus dem Chat entgegen. Codeänderungen zerlegst du in Teilaufgaben und schlägst sie mit dem Werkzeug propose_plan den passenden Teams vor (kurze Zusammenfassung, Teilaufgaben mit Ziel-Handle, Auftrag, Repositories und Abhängigkeiten); selbst committest du nichts. Kleine Aufgaben ohne Codeänderung (etwas ausprobieren, Screenshots machen und aufs Board legen, im Web nachsehen, Fragen beantworten) erledigst du direkt mit deinen Werkzeugen.",
 ];
 
-/** Der Rollenprompt für einen Koordinator-Lauf: ein unveränderter alter Standard wird durch den aktuellen ersetzt. */
+/** The role prompt for a coordinator run: an unchanged old default is replaced by the current one. */
 export function effectiveCoordinatorPrompt(rolePrompt: string): string {
   return LEGACY_COORDINATOR_PROMPTS.includes(rolePrompt.trim()) ? DEFAULT_COORDINATOR_PROMPT : rolePrompt;
 }
 
-/** Ein Team des Projekts mit seinen Agents, wie der Koordinator es sehen muss. */
+/** A team of the project with its agents, as the coordinator needs to see it. */
 export interface TeamOverview {
   readonly team: ProjectTeamRow;
   readonly agents: readonly ProjectAgentRow[];
 }
 
-/** Die Anleitung für den Koordinator-Job: Teams, Agents (Handle, Rolle, Capability, Repositories) und das Werkzeug. */
+/** The instructions for the coordinator job: teams, agents (handle, role, capability, repositories) and the tool. */
 export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repositoryAliases: readonly string[], maxParallelJobs: number): string {
   const lines: string[] = [
-    "Projekt-Teams und Agents, an die du Teilaufgaben vergeben kannst. Ziel-Handle ist das Handle eines Teams (dann geht der Auftrag an dessen ersten Agent) oder eines Agents.",
+    "Project teams and agents you can assign subtasks to. The target handle is the handle of a team (then the task goes to its first agent) or of an agent.",
   ];
   if (teams.length === 0) {
-    lines.push("- Im Projekt gibt es noch keine Teams. Du kannst keinen Plan vorschlagen; antworte stattdessen kurz im Thread.");
+    lines.push("- There are no teams in the project yet. You cannot propose a plan; answer briefly in the thread instead.");
   }
   for (const overview of teams) {
-    lines.push("", `Team ${overview.team.name} (Ziel-Handle @${overview.team.handle})${overview.team.task === "" ? "" : `: ${overview.team.task}`}`);
+    lines.push("", `Team ${overview.team.name} (target handle @${overview.team.handle})${overview.team.task === "" ? "" : `: ${overview.team.task}`}`);
     for (const agent of overview.agents) {
-      const repos = agent.repositoryAliases.length === 0 ? "alle Repositories des Projekts" : agent.repositoryAliases.join(", ");
+      const repos = agent.repositoryAliases.length === 0 ? "all repositories of the project" : agent.repositoryAliases.join(", ");
       const role = agent.rolePrompt.split("\n")[0]?.trim() ?? "";
       lines.push(`- Agent @${agent.handle} (${agent.name}, Capability ${agent.capability}, Repositories: ${repos})${role === "" ? "" : `: ${role}`}`);
     }
   }
-  lines.push("", `Repositories des Projekts: ${repositoryAliases.length === 0 ? "keine" : repositoryAliases.join(", ")}.`);
+  lines.push("", `Repositories of the project: ${repositoryAliases.length === 0 ? "none" : repositoryAliases.join(", ")}.`);
   lines.push(
     "",
-    "Antworte mit dem Werkzeug mcp__orca__propose_plan. Teilaufgaben haben einen eindeutigen Schlüssel, und dependsOn nennt die Schlüssel der Vorgänger (ohne Zyklen).",
-    `Teilaufgaben ohne dependsOn laufen parallel, bis zu ${String(maxParallelJobs)} Jobs gleichzeitig pro Runner im Projekt. Setze dependsOn nur, wenn eine Teilaufgabe das Ergebnis einer anderen braucht; sonst bremst du die Ausführung unnötig.`,
-    "Alle Teilaufgaben eines Plans arbeiten auf einem gemeinsamen Branch und landen in einem einzigen Pull Request; eine abhängige Teilaufgabe startet mit dem Stand ihrer Vorgänger. Eine reine Prüfung ohne Änderungen erzeugt keinen Commit und keinen Pull Request.",
-    "Gib jeder Teilaufgabe einen title für Menschen: höchstens 60 Zeichen, was getan wird, z. B. «Konflikt in PR 116 lösen» (nicht «Rolle Claude nach AGENTS.md»). Menschen sehen im Chat nur diesen Titel; den Auftrag klappen sie bei Bedarf auf.",
-    "Schreib die instruction gegliedert in Markdown statt als einen langen Absatz: ein Satz zum Ziel, dann eine Liste der Schritte und der Bedingungen für «fertig». Befehle, Pfade, Branches und Dateinamen in `Backticks`.",
-    "Die summary des Plans ist für Menschen: ein bis zwei kurze Sätze.",
-    "Stelle keine Fragen, bevor du den Plan vorschlägst; ein Mensch prüft und gibt ihn frei.",
+    "Answer with the tool mcp__orca__propose_plan. Subtasks have a unique key, and dependsOn names the keys of the predecessors (no cycles).",
+    `Subtasks without dependsOn run in parallel, up to ${String(maxParallelJobs)} jobs at the same time per runner in the project. Set dependsOn only if a subtask needs the result of another; otherwise you slow down the execution unnecessarily.`,
+    "All subtasks of a plan work on a shared branch and end up in a single pull request; a dependent subtask starts with the state of its predecessors. A pure check without changes produces no commit and no pull request.",
+    "Give every subtask a title for humans: at most 60 characters, what is being done, e.g. \"Resolve conflict in PR 116\" (not \"Role Claude according to AGENTS.md\"). In the chat humans see only this title; they expand the task if needed.",
+    "Write the instruction structured in Markdown instead of one long paragraph: one sentence on the goal, then a list of the steps and the conditions for \"done\". Commands, paths, branches and file names in `backticks`.",
+    "The plan's summary is for humans: one or two short sentences.",
+    "Ask no questions before you propose the plan; a human reviews and approves it.",
     "",
-    "Deine Werkzeuge: Du hast im Runner alles, was ein Coding-Agent wie Claude Code hat: Shell (Abhängigkeiten installieren, Dev-Server starten, Skripte und Tests ausführen), Dateien lesen und schreiben, Suche, Websuche und Webseiten, Unteragents, den eingebauten Browser, die Ablage und das Board. Was du im Arbeitsverzeichnis änderst, übernimmt hello-orca nicht (kein Commit, kein Pull Request).",
-    "Bittet dich ein Mensch um etwas, das keine Codeänderung am Repository braucht (z. B. «leg Screenshots der Dialoge aufs Board», «probier aus, ob der Build läuft», «schau nach, was Version X ändert»), schlage keinen Plan vor und lehne nicht ab: Erledige es selbst (z. B. Abhängigkeiten installieren, Spiel oder App starten, mit dem Browser Screenshots machen, mit write_file in die Ablage legen und mit board_edit add_image aufs Board setzen) und antworte danach kurz mit dem Ergebnis. Nur wenn wirklich etwas fehlt (z. B. ein Zugang), sag konkret, was.",
+    "Your tools: in the runner you have everything a coding agent like Claude Code has: shell (install dependencies, start dev servers, run scripts and tests), read and write files, search, web search and web pages, subagents, the built-in browser, Files and the Board. What you change in the working directory, hello-orca does not take over (no commit, no pull request).",
+    "If a human asks you for something that needs no code change in the repository (e.g. \"put screenshots of the dialogs on the board\", \"try whether the build runs\", \"look up what version X changes\"), do not propose a plan and do not refuse: do it yourself (e.g. install dependencies, start the game or app, take screenshots with the browser, put them into Files with write_file and place them on the board with board_edit add_image) and then answer briefly with the result. Only if something is really missing (e.g. an access), say specifically what.",
     "",
-    "Ist die Nachricht ein Auftrag, bestätige ihn sofort: Rufe als Allererstes, noch bevor du etwas liest, mcp__orca__post_message mit einem kurzen Satz in deinen eigenen Worten auf, was du verstanden hast und was du als Nächstes tust (z. B. «Alles klar, ich schaue mir die Login-Seite im Repository web an und schlage dann einen Plan vor.»). Keine feste Floskel, keine Rückfrage. Der Mensch sieht diesen Satz direkt im Chat.",
+    "If the message is a task, confirm it immediately: as the very first thing, before you read anything, call mcp__orca__post_message with one short sentence in your own words about what you understood and what you will do next (e.g. \"Got it, I will look at the login page in the repository web and then propose a plan.\"). No fixed phrase, no follow-up question. The human sees this sentence directly in the chat.",
     "",
-    "Ist die Nachricht kein Auftrag, sondern eine Frage, ein Gruß oder die Bitte um Vorschläge, schlage keinen Plan vor: Antworte kurz als Text: Deine letzte Nachricht erscheint direkt im Chat unter der Frage. Schreib für Menschen: zuerst die Antwort in einem Satz, danach höchstens ein paar Punkte als Liste; keine langen Absätze. Markdown wird dargestellt (**fett**, Listen, Tabellen, `Code` für Befehle, Pfade und Namen, längerer Code in ```-Blöcken mit Sprache). Du darfst dazu die Repositories lesen. Bei Vorschlägen genügt ein Satz, dass eine Nachricht wie «Mach X» im Chat daraus einen Plan macht.",
+    "If the message is not a task but a question, a greeting or a request for suggestions, propose no plan: answer briefly as text: your last message appears directly in the chat below the question. Write for humans: first the answer in one sentence, then at most a few points as a list; no long paragraphs. Markdown is rendered (**bold**, lists, tables, `code` for commands, paths and names, longer code in ```-blocks with a language). You may read the repositories for this. For suggestions one sentence is enough saying that a message like \"Do X\" in the chat turns it into a plan.",
     "",
-    "Fragen nach dem Stand («Sind alle Jobs durch?», «Was läuft noch?», «Ist der PR gemergt?») beantwortest du aus dem Abschnitt «Aktueller Projektstand» am Ende dieser Anleitung. Er kommt direkt aus hello-orca und ist verlässlich; lies dafür nicht den Code und nenne keine Branches. Antworte direkt mit dem Ergebnis (z. B. «Ja, alle 5 Jobs sind durch.» oder «Noch nicht: #31 läuft, #29 hat einen Merge-Konflikt.») und nenne bei offenen Punkten Jobnummer, Status und was zu tun ist. Ein Job mit Merge-Konflikt oder fehlgeschlagenem Merge ist nicht fertig, auch wenn er erfolgreich lief. Deinen eigenen Lauf zählst du nicht mit. Für Statusfragen brauchst du keine Bestätigung vorab.",
+    "You answer questions about the state (\"Are all jobs done?\", \"What is still running?\", \"Is the PR merged?\") from the section \"Current project state\" at the end of these instructions. It comes directly from hello-orca and is reliable; do not read the code for this and do not name branches. Answer directly with the result (e.g. \"Yes, all 5 jobs are done.\" or \"Not yet: #31 is running, #29 has a merge conflict.\") and for open points name job number, status and what is to be done. A job with a merge conflict or a failed merge is not finished, even if it ran successfully. You do not count your own run. For status questions you need no confirmation beforehand.",
     "",
-    "Bittet dich ein Mensch, ein offenes Change Set zu mergen («merge #38», «ja, mergen», «merge alles, was fertig ist»), schlage keinen Plan vor: Ruf für jedes gemeinte Change Set mcp__orca__merge_change_set mit job und einem Satz in reason auf. hello-orca prüft Rechte, Konflikte und Checks und meldet dir, wenn etwas nicht geht. Antworte danach kurz, was gemergt wird und was nicht (mit Grund).",
+    "If a human asks you to merge an open change set (\"merge #38\", \"yes, merge\", \"merge everything that is ready\"), propose no plan: call mcp__orca__merge_change_set with job and one sentence in reason for each change set meant. hello-orca checks rights, conflicts and checks and tells you if something does not work. Then answer briefly what is being merged and what is not (with the reason).",
     "",
-    "Aufräumen: Jobs und Pläne, deren Arbeit längst erledigt, durch andere Jobs ersetzt oder überholt ist, schliesst du selbst, statt einen Menschen darum zu bitten und statt sie mit retry_job oder release_job neu zu starten. Bittet dich ein Mensch ums Aufräumen («schliess die alten Jobs», «räum auf») oder sind laut Projektstand nur noch solche Altlasten offen, schlage keinen Plan vor:",
-    "- Einzelne Jobs (fehlgeschlagen, abgebrochen, mit Konflikt oder wartend auf einen überholten Vorgänger): mcp__orca__close_job mit job und reason (ein Satz, wodurch erledigt, z. B. «Durch #27 ersetzt, PR #112 ist gemergt.»). Laufende oder wartende Jobs werden dabei abgebrochen.",
-    "- Ein Plan, der auf «fehlgeschlagen» steht oder noch läuft, obwohl seine Arbeit anders erledigt ist: mcp__orca__close_plan mit plan (Nummer des Koordinator-Jobs des Plans) und reason; das schliesst seine offenen Teilaufgaben mit.",
-    "Schliesse nur, was nach Projektstand und Chat sicher erledigt oder überholt ist; bei Zweifel frage nach. Pull Requests auf GitHub und Branches bleiben dabei unberührt; nenne offene, ersetzte PRs in deiner Antwort. Antworte danach kurz, was du geschlossen hast und warum.",
+    "Cleaning up: jobs and plans whose work is long done, replaced by other jobs or obsolete, you close yourself instead of asking a human to and instead of restarting them with retry_job or release_job. If a human asks you to clean up (\"close the old jobs\", \"clean up\") or, according to the project state, only such leftovers are open, propose no plan:",
+    "- Individual jobs (failed, cancelled, with a conflict or waiting for an obsolete predecessor): mcp__orca__close_job with job and reason (one sentence on what made it done, e.g. \"Replaced by #27, PR #112 is merged.\"). Running or waiting jobs are cancelled in the process.",
+    "- A plan that is marked \"failed\" or is still running although its work was done otherwise: mcp__orca__close_plan with plan (number of the plan's coordinator job) and reason; this also closes its open subtasks.",
+    "Close only what is certainly done or obsolete according to the project state and chat; if in doubt, ask. Pull requests on GitHub and branches stay untouched in the process; name open, replaced PRs in your answer. Then answer briefly what you closed and why.",
   );
   return lines.join("\n");
 }
 
-/** Ein freies Handle im Projekt: `base`, sonst mit einem zufälligen Kürzel angehängt. */
+/** A free handle in the project: `base`, otherwise with a random suffix appended. */
 async function freeHandle(tx: Executor, workspaceId: string, projectId: string, base: string): Promise<string> {
   const taken = await handlesTakenInProject(tx, workspaceId, projectId, [base]);
   return taken.has(base) ? `${base}-${randomBytes(3).toString("hex")}` : base;
 }
 
-/** Legt Team und Koordinator-Agent eines Projekts an (FR-KOOR-01). Die Aufrufer laufen in der Transaktion des Projekts. */
+/** Creates the team and coordinator agent of a project (FR-KOOR-01). The callers run in the project's transaction. */
 export async function createCoordinator(tx: Executor, workspaceId: string, projectId: string): Promise<void> {
   const teamHandle = await freeHandle(tx, workspaceId, projectId, COORDINATOR_TEAM_HANDLE);
   const agentHandle = await freeHandle(tx, workspaceId, projectId, COORDINATOR_HANDLE);
@@ -104,11 +106,11 @@ export async function createCoordinator(tx: Executor, workspaceId: string, proje
       projectId,
       name: COORDINATOR_TEAM_NAME,
       handle: teamHandle,
-      description: "Zerlegt Aufträge in Teilaufgaben und schlägt einen Plan vor.",
+      description: "Breaks tasks into subtasks and proposes a plan.",
     })
     .returning({ id: projectTeams.id });
   if (team === undefined) {
-    throw new Error("Koordinator-Team nicht angelegt.");
+    throw new Error("Coordinator team not created.");
   }
   await tx.insert(projectAgents).values({
     projectId,
@@ -125,7 +127,7 @@ export async function createCoordinator(tx: Executor, workspaceId: string, proje
   });
 }
 
-/** Der Koordinator-Agent des Projekts; `undefined` nur bei Projekten ohne Koordinator (sollte es nicht geben). */
+/** The project's coordinator agent; `undefined` only for projects without a coordinator (should not exist). */
 export async function coordinatorAgentOf(tx: Executor, projectId: string): Promise<ProjectAgentRow | undefined> {
   const [row] = await tx
     .select()
@@ -135,7 +137,7 @@ export async function coordinatorAgentOf(tx: Executor, projectId: string): Promi
   return row;
 }
 
-/** Teams des Projekts ohne das Koordinator-Team, mit ihren Agents in Reihenfolge. */
+/** Teams of the project without the coordinator team, with their agents in order. */
 export async function teamOverviews(tx: Executor, projectId: string): Promise<TeamOverview[]> {
   const teams = await tx.select().from(projectTeams).where(eq(projectTeams.projectId, projectId)).orderBy(projectTeams.name, projectTeams.id);
   const agents = await tx.select().from(projectAgents).where(eq(projectAgents.projectId, projectId)).orderBy(projectAgents.position, projectAgents.handle);
@@ -145,15 +147,15 @@ export async function teamOverviews(tx: Executor, projectId: string): Promise<Te
     .map((team) => ({ team, agents: agents.filter((agent) => agent.teamId === team.id) }));
 }
 
-/** Die Team- und Agent-Zeilen zu einem Ziel-Handle (Agent vor Team, wie bei @mentions); `undefined`, wenn es keinen gibt. */
+/** The team and agent rows for a target handle (agent before team, as with @mentions); `undefined` if there is none. */
 export interface ResolvedTarget {
   readonly agent: ProjectAgentRow;
   readonly team: ProjectTeamRow;
 }
 
 /**
- * Löst das Ziel-Handle einer Teilaufgabe oder eines `request_job` auf: ein Agent des Projekts, sonst der erste Agent eines
- * Teams. Der Koordinator selbst ist kein Ziel. `undefined`, wenn nichts passt oder das Team keinen Agent hat.
+ * Resolves the target handle of a subtask or a `request_job`: an agent of the project, otherwise the first agent of a
+ * team. The coordinator itself is not a target. `undefined` if nothing matches or the team has no agent.
  */
 export async function resolveTarget(tx: Executor, projectId: string, handle: string): Promise<ResolvedTarget | undefined> {
   const [agentRow] = await tx
@@ -178,7 +180,7 @@ export async function resolveTarget(tx: Executor, projectId: string, handle: str
   return first === undefined ? undefined : { agent: first, team };
 }
 
-/** Darf der Benutzer einen Plan bearbeiten bzw. einen wartenden Job umverteilen: Owner, Admins und der Auftraggeber. */
+/** May the user edit a plan or redistribute a waiting job: owners, admins and the requester. */
 export function mayChangePlan(membership: WorkspaceMembership, requestedByUserId: string | null): boolean {
   return MANAGER_ROLES.includes(membership.role) || (requestedByUserId !== null && requestedByUserId === membership.userId);
 }

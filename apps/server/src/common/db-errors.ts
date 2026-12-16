@@ -1,9 +1,9 @@
 import postgres from "postgres";
 
-/** PostgreSQL-Fehlercode für verletzte Unique-Constraints. */
+/** PostgreSQL error code for violated unique constraints. */
 const UNIQUE_VIOLATION = "23505";
 
-/** `true`, wenn der Fehler (oder seine Ursache, Drizzle verpackt Treiberfehler) ein Unique-Verstoss ist. */
+/** `true` if the error (or its cause, Drizzle wraps driver errors) is a unique violation. */
 export function isUniqueViolation(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {

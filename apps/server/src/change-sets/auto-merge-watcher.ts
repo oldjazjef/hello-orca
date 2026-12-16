@@ -4,11 +4,11 @@ import type { AppConfig } from "../config/env.js";
 import { ChangeSetsService } from "./change-sets.service.js";
 
 /**
- * Wächter für den Auto-Merge: Checks und Mergeability ändern sich auf GitHub ohne Zutun von hello-orca. Periodisch
- * (`ORCA_AUTO_MERGE_INTERVAL_MS`, Standard 30 s) lässt er offene Change Sets, die warten, beim Runner neu abfragen;
- * greift die Entscheidung dann, mergt `ChangeSetsService.applyPrStatus`. Läuft über die Datenbank und ist damit auch
- * mit mehreren Replikas harmlos. Der Timer ist `unref`, damit er den Prozess nicht hält; Tests setzen das Intervall
- * über die Umgebungsvariable.
+ * Watcher for auto-merge: checks and mergeability change on GitHub without hello-orca's involvement. Periodically
+ * (`ORCA_AUTO_MERGE_INTERVAL_MS`, default 30 s) it has open change sets that are waiting re-queried at the runner;
+ * if the decision then applies, `ChangeSetsService.applyPrStatus` merges. Works via the database and is therefore harmless
+ * even with multiple replicas. The timer is `unref`'d so it does not hold the process; tests set the interval
+ * via the environment variable.
  */
 @Injectable()
 export class AutoMergeWatcher implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -23,7 +23,7 @@ export class AutoMergeWatcher implements OnApplicationBootstrap, BeforeApplicati
 
   onApplicationBootstrap(): void {
     this.timer = setInterval(() => {
-      // Ein langsamer Durchlauf wird nicht überholt.
+      // A slow pass is not overtaken.
       if (this.running) {
         return;
       }
@@ -31,7 +31,7 @@ export class AutoMergeWatcher implements OnApplicationBootstrap, BeforeApplicati
       this.changeSets
         .autoMergeSweep()
         .catch((error: unknown) => {
-          this.logger.error(`Auto-Merge-Prüfung fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+          this.logger.error(`Auto-merge check failed: ${error instanceof Error ? error.message : String(error)}`);
         })
         .finally(() => {
           this.running = false;

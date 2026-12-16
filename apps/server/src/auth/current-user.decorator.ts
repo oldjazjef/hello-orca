@@ -2,7 +2,7 @@ import { createParamDecorator, type ExecutionContext, UnauthorizedException } fr
 import type { Request } from "express";
 import { type AuthenticatedUser, getRequestUser } from "./request-user.js";
 
-/** Der vom `AuthGuard` gesetzte Benutzer; nur auf nicht-öffentlichen Endpunkten verwenden. */
+/** The user set by the `AuthGuard`; only use on non-public endpoints. */
 export const CurrentUser = createParamDecorator((_data: unknown, context: ExecutionContext): AuthenticatedUser => {
   const user = getRequestUser(context.switchToHttp().getRequest<Request>());
   if (user === undefined) {

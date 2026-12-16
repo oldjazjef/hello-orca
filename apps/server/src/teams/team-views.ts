@@ -53,13 +53,13 @@ export function toProjectTeam(row: ProjectTeamRow, agents: readonly ProjectAgent
   };
 }
 
-/** Der Team-Prompt, den der Host dem Agent mitgibt (FR-JOB-05): die gefüllten Felder als Abschnitte. */
+/** The team prompt that the host passes to the agent (FR-JOB-05): the filled fields as sections. */
 export function teamPromptText(team: Pick<ProjectTeamRow, "name" | "task" | "goal" | "description" | "workingMode">): string {
   const sections: [string, string][] = [
-    ["Aufgabe", team.task],
-    ["Ziel", team.goal],
-    ["Beschreibung", team.description],
-    ["Arbeitsweise", team.workingMode],
+    ["Task", team.task],
+    ["Goal", team.goal],
+    ["Description", team.description],
+    ["Working mode", team.workingMode],
   ];
   const filled = sections.filter(([, text]) => text.trim() !== "").map(([title, text]) => `${title}: ${text.trim()}`);
   return [`Team: ${team.name}`, ...filled].join("\n\n");

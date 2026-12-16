@@ -17,12 +17,12 @@ import { PUBSUB, type PubSub } from "./pubsub.js";
 import { rejectUpgrade, UpgradeRouter } from "./upgrade-router.js";
 import { WebSocket, WebSocketServer } from "ws";
 
-/** Grösste Client-Nachricht (Abo-Listen sind klein). */
+/** Largest client message (subscription lists are small). */
 const MAX_PAYLOAD_BYTES = 64 * 1024;
-/** Close-Code, wenn die Session des Streams nicht mehr gilt (Abmeldung, Ablauf). */
+/** Close code when the stream's session is no longer valid (sign-out, expiry). */
 export const STREAM_SESSION_ENDED_CODE = 4401;
 
-/** Zustand eines Browser-Streams: wem er gehört, mit welcher Session, was er abonniert hat und wann zuletzt geprüft wurde. */
+/** State of a browser stream: whom it belongs to, with which session, what it subscribed to and when it was last checked. */
 interface StreamState {
   readonly userId: string;
   readonly sessionId: string;
@@ -31,19 +31,19 @@ interface StreamState {
 }
 
 /**
- * Browser-Stream `/api/projects/stream` (FR-CHAT-01, FR-SRV-04b). Die Verbindung braucht eine gültige Session
- * (Cookie) und einen erlaubten Origin. Abonniert werden nur Projekte, in deren Workspace der Benutzer Mitglied ist.
+ * Browser stream `/api/projects/stream` (FR-CHAT-01, FR-SRV-04b). The connection needs a valid session
+ * (cookie) and an allowed origin. Only projects in whose workspace the user is a member can be subscribed to.
  *
- * Ereignisse kommen als IDs über Pub/Sub; dieser Server lädt die Daten aus der Datenbank und sendet sie nur an die
- * lokal abonnierten Sockets.
+ * Events arrive as IDs via pub/sub; this server loads the data from the database and sends it only to the
+ * locally subscribed sockets.
  */
 @Injectable()
 export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger("ProjectStream");
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
-  /** Zustand je Socket (u. a. die abonnierten Projekte). */
+  /** State per socket (including the subscribed projects). */
   private readonly subscriptions = new Map<WebSocket, StreamState>();
-  /** Kette der laufenden Neuprüfungen (siehe `revalidateDue`). */
+  /** Chain of the running re-checks (see `revalidateDue`). */
   private revalidation: Promise<void> = Promise.resolve();
   private unsubscribe: (() => void) | undefined;
 
@@ -61,7 +61,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
   onApplicationBootstrap(): void {
     this.upgrades.register(PROJECT_STREAM_PATH, (request, socket, head) => {
       this.handleUpgrade(request, socket, head).catch((error: unknown) => {
-        this.logger.error(`Upgrade fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.error(`Upgrade failed: ${error instanceof Error ? error.message : String(error)}`);
         socket.destroy();
       });
     });
@@ -71,13 +71,13 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
   beforeApplicationShutdown(): void {
     this.unsubscribe?.();
     for (const ws of this.subscriptions.keys()) {
-      ws.close(1001, "Server wird beendet.");
+      ws.close(1001, "Server is shutting down.");
     }
     this.subscriptions.clear();
     this.wss.close();
   }
 
-  /** Origin und Session prüfen, bevor der WebSocket entsteht; sonst HTTP 403 bzw. 401. */
+  /** Check origin and session before the WebSocket is created; otherwise HTTP 403 or 401. */
   private async handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const [settings] = await this.db.select({ publicUrl: instanceSettings.publicUrl }).from(instanceSettings).limit(1);
     if (!isAllowedOrigin(request.headers.origin, request.headers.host, originsOf(settings?.publicUrl))) {
@@ -98,17 +98,17 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
 
   private accept(ws: WebSocket, userId: string, sessionId: string): void {
     this.subscriptions.set(ws, { userId, sessionId, projectIds: new Set(), checkedAt: Date.now() });
-    // Nachrichten eines Sockets nacheinander verarbeiten, damit Abo und Abmeldung in Reihenfolge wirken.
+    // Process a socket's messages one after another so that subscription and sign-out take effect in order.
     let queue: Promise<void> = Promise.resolve();
     ws.on("error", (error) => {
-      this.logger.warn(`Socket-Fehler: ${error.message}`);
+      this.logger.warn(`Socket error: ${error.message}`);
     });
     ws.on("message", (data, isBinary) => {
       queue = queue
         .then(() => this.onClientMessage(ws, userId, data, isBinary))
         .catch((error: unknown) => {
-          this.logger.error(`Nachricht nicht verarbeitet: ${error instanceof Error ? error.message : String(error)}`);
-          ws.close(1011, "Interner Fehler.");
+          this.logger.error(`Message not processed: ${error instanceof Error ? error.message : String(error)}`);
+          ws.close(1011, "Internal error.");
         });
     });
     ws.on("close", () => {
@@ -124,7 +124,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
     const subscribed = state.projectIds;
     const message = isBinary || !Buffer.isBuffer(data) ? undefined : parseWireMessage(ProjectClientMessage, data.toString("utf8"));
     if (message === undefined) {
-      this.send(ws, { type: "error", code: "invalid_message", message: "Ungültige Nachricht." });
+      this.send(ws, { type: "error", code: "invalid_message", message: "Invalid message." });
       return;
     }
     if (message.type === "unsubscribe") {
@@ -138,13 +138,13 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         subscribed.add(projectId);
       }
       if (denied.length > 0) {
-        this.send(ws, { type: "error", code: "forbidden", message: "Kein Zugriff auf diese Projekte.", projectIds: denied });
+        this.send(ws, { type: "error", code: "forbidden", message: "No access to these projects.", projectIds: denied });
       }
     }
     this.send(ws, { type: "subscribed", projectIds: [...subscribed] });
   }
 
-  /** Die Projekte aus der Liste, in deren Workspace der Benutzer Mitglied ist. */
+  /** The projects from the list in whose workspace the user is a member. */
   private async memberProjects(userId: string, projectIds: readonly string[]): Promise<Set<string>> {
     const rows = await this.db
       .select({ id: projects.id })
@@ -154,7 +154,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
     return new Set(rows.map((row) => row.id));
   }
 
-  /** Zustellung eines Pub/Sub-Ereignisses an die lokal abonnierten Sockets (Daten frisch aus der Datenbank). */
+  /** Delivery of a pub/sub event to the locally subscribed sockets (data fresh from the database). */
   private async deliver(event: PubSubEvent): Promise<void> {
     switch (event.type) {
       case "sessionRevoked":
@@ -182,8 +182,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       default:
         break;
     }
-    // Vor der Zustellung Session und Mitgliedschaft der Sockets prüfen, deren letzte Prüfung zu lange her ist
-    // (deckt Ablauf der Session und Entfernen aus dem Workspace ab, auch wenn ein Ereignis verloren ging).
+    // Before delivery, check session and membership of the sockets whose last check was too long ago
+    // (covers session expiry and removal from the workspace, even if an event was lost).
     await this.revalidateDue();
     const targets = [...this.subscriptions].filter(([, state]) => state.projectIds.has(event.projectId)).map(([ws]) => ws);
     if (targets.length === 0) {
@@ -199,23 +199,23 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         ws.send(text);
       }
       if (event.type === "projectDeleted") {
-        // Das Projekt gibt es nicht mehr: Abo beenden, damit nichts Verwaistes mehr zugestellt wird.
+        // The project no longer exists: end the subscription so that nothing orphaned is delivered any more.
         this.subscriptions.get(ws)?.projectIds.delete(event.projectId);
       }
     }
   }
 
-  /** Schliesst alle Sockets, auf die der Filter zutrifft (Session beendet). */
+  /** Closes all sockets matched by the filter (session ended). */
   private closeWhere(matches: (state: StreamState) => boolean): void {
     for (const [ws, state] of this.subscriptions) {
       if (matches(state)) {
         this.subscriptions.delete(ws);
-        ws.close(STREAM_SESSION_ENDED_CODE, "Die Sitzung ist beendet.");
+        ws.close(STREAM_SESSION_ENDED_CODE, "The session has ended.");
       }
     }
   }
 
-  /** Beendet die Abos des Benutzers auf Projekte des Workspace, aus dem er entfernt wurde. */
+  /** Ends the user's subscriptions to projects of the workspace they were removed from. */
   private async dropWorkspaceSubscriptions(workspaceId: string, userId: string): Promise<void> {
     for (const [ws, state] of this.subscriptions) {
       if (state.userId !== userId || state.projectIds.size === 0) {
@@ -235,8 +235,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
   }
 
   /**
-   * Prüft Sockets, deren letzte Prüfung älter als `streamRevalidateMs` ist. Zustellungen laufen parallel; die Prüfungen
-   * werden deshalb hintereinander ausgeführt, damit keine Zustellung an einer noch laufenden Prüfung vorbei geht.
+   * Checks sockets whose last check is older than `streamRevalidateMs`. Deliveries run in parallel; the checks
+   * are therefore run one after another so that no delivery slips past a check that is still running.
    */
   private revalidateDue(): Promise<void> {
     const next = this.revalidation.then(() => this.revalidateNow());
@@ -244,7 +244,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
     return next;
   }
 
-  /** Session beendet: Socket schliessen; sonst Abos ohne Mitgliedschaft löschen. */
+  /** Session ended: close the socket; otherwise delete subscriptions without membership. */
   private async revalidateNow(): Promise<void> {
     const now = Date.now();
     for (const [ws, state] of this.subscriptions) {
@@ -259,7 +259,7 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         .limit(1);
       if (session === undefined) {
         this.subscriptions.delete(ws);
-        ws.close(STREAM_SESSION_ENDED_CODE, "Die Sitzung ist beendet.");
+        ws.close(STREAM_SESSION_ENDED_CODE, "The session has ended.");
         continue;
       }
       if (state.projectIds.size > 0) {
@@ -296,10 +296,10 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       case "projectDeleted":
         return { type: "projectDeleted", projectId: event.projectId };
       case "boardChanged":
-        // Nur die Version: der Browser lädt die Änderungen über die REST-Schnittstelle nach.
+        // Only the version: the browser reloads the changes via the REST interface.
         return { type: "boardChanged", projectId: event.projectId, version: event.version };
       case "jobOutput":
-        // Nur IDs: der Browser lädt die Blöcke ab seinem letzten `seq` über die REST-Schnittstelle nach.
+        // Only IDs: the browser reloads the blocks from its last `seq` via the REST interface.
         return { type: "jobOutput", projectId: event.projectId, jobId: event.jobId, seq: event.seq };
     }
   }

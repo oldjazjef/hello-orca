@@ -1,7 +1,7 @@
 import { BadRequestException, Body, type PipeTransform } from "@nestjs/common";
 import type { z } from "zod";
 
-/** Validiert einen Wert mit einem Zod-Schema und liefert die geparste (normalisierte) Ausgabe; sonst 400. */
+/** Validates a value with a Zod schema and returns the parsed (normalized) output; otherwise 400. */
 export function parseOrBadRequest<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value);
   if (result.success) {
@@ -10,7 +10,7 @@ export function parseOrBadRequest<S extends z.ZodType>(schema: S, value: unknown
   throw new BadRequestException({
     statusCode: 400,
     error: "Bad Request",
-    message: "Ungültige Anfrage.",
+    message: "Invalid request.",
     issues: result.error.issues.map((issue) => ({ path: issue.path.map(String).join("."), message: issue.message })),
   });
 }
@@ -23,7 +23,7 @@ export class ZodValidationPipe<S extends z.ZodType> implements PipeTransform<unk
   }
 }
 
-/** Request-Body, der vor dem Controller mit dem Schema aus `@orca/protocol` geprüft wird. */
+/** Request body that is checked before the controller with the schema from `@orca/protocol`. */
 export function ZodBody(schema: z.ZodType): ParameterDecorator {
   return Body(new ZodValidationPipe(schema));
 }

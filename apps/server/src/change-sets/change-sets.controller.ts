@@ -7,8 +7,8 @@ import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type Work
 import { ChangeSetsService } from "./change-sets.service.js";
 
 /**
- * Change Sets eines Jobs und Merge-Einstellungen des Projekts (FR-MERGE-01..05, FR-CHAT-06). Freigabe und Merge prüft der
- * Dienst (Owner, Admins oder Ersteller bei `members_may_merge`); Agents haben keinen Zugang.
+ * Change sets of a job and merge settings of the project (FR-MERGE-01..05, FR-CHAT-06). The service checks approval and merge
+ * (owner, admins or creator with `members_may_merge`); agents have no access.
  */
 @Controller("workspaces/:workspaceId/projects/:projectId")
 @UseGuards(WorkspaceAccessGuard)
@@ -28,14 +28,14 @@ export class ChangeSetsController {
     return this.changeSets.approveAndMerge(membership, projectId, jobId);
   }
 
-  /** Stand der PRs neu abfragen (FR-CHAT-06); das Ergebnis kommt danach als `jobUpdated`. */
+  /** Re-query the state of the PRs (FR-CHAT-06); the result then arrives as `jobUpdated`. */
   @Post("jobs/:jobId/change-set/refresh")
   @HttpCode(200)
   refresh(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("jobId", UuidPipe) jobId: string): Promise<ChangeSet> {
     return this.changeSets.refresh(membership, projectId, jobId);
   }
 
-  /** Konfliktjob (FR-MERGE-05): derselbe Agent löst den Konflikt auf dem bestehenden Branch. */
+  /** Conflict job (FR-MERGE-05): the same agent resolves the conflict on the existing branch. */
   @Post("jobs/:jobId/change-set/conflict-job")
   conflictJob(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("jobId", UuidPipe) jobId: string): Promise<Job> {
     return this.jobs.resolveConflicts(membership, projectId, jobId);

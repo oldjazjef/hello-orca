@@ -7,7 +7,7 @@ import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { HarnessService } from "./harness.service.js";
 
-/** Plugins des Harness eines Projekts: alle Mitglieder lesen (Geheimnisse bleiben leer), Owner und Admins ändern. */
+/** Plugins of a project's harness: all members read (secrets stay empty), owners and admins change. */
 @Controller("workspaces/:workspaceId/projects/:projectId/harness")
 @UseGuards(WorkspaceAccessGuard)
 export class HarnessController {
@@ -33,7 +33,7 @@ export class HarnessController {
     await requireProject(this.db, membership.workspaceId, projectId);
     const id = HarnessPluginId.safeParse(pluginId);
     if (!id.success) {
-      throw new BadRequestException("Unbekanntes Plugin.");
+      throw new BadRequestException("Unknown plugin.");
     }
     return this.harness.update(membership, projectId, id.data, body);
   }

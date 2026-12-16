@@ -24,12 +24,12 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { hosts, jobs, projects, runners, users, workspaces } from "../db/schema.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Job-Status, in denen ein Runner den Job gerade bearbeitet. */
+/** Job statuses in which a runner is currently working on the job. */
 const RUNNING_JOB_STATUSES = ["assigned", "running", "waiting_for_input"] as const satisfies readonly JobStatus[];
 const FINISHED_JOB_STATUSES = ["succeeded", "failed", "cancelled"] as const satisfies readonly JobStatus[];
 const ACTIVE_RUNNER_STATES = ["starting", "running"] as const satisfies readonly RunnerState[];
 
-/** Server-Status für Instanz-Admins (Info, Zähler, Hosts mit Runnern, Jobs); alles per Aggregat-Abfragen, ohne N+1. */
+/** Server status for instance admins (info, counters, hosts with runners, jobs); all via aggregate queries, without N+1. */
 @Injectable()
 export class AdminService {
   constructor(
@@ -59,7 +59,7 @@ export class AdminService {
     };
   }
 
-  /** Latenz einer einfachen Abfrage und Datenbankgrösse; eine nicht erreichbare Datenbank ergibt `ok: false` statt eines Fehlers. */
+  /** Latency of a simple query and database size; an unreachable database yields `ok: false` instead of an error. */
   private async databaseStatus(): Promise<ServerDatabaseStatus> {
     const started = performance.now();
     try {
@@ -125,7 +125,7 @@ export class AdminService {
     };
   }
 
-  /** Hosts (ohne widerrufene) mit ihren aktiven Runnern: drei Abfragen, unabhängig von der Anzahl. */
+  /** Hosts (without revoked ones) with their active runners: three queries, independent of the count. */
   private async hosts(): Promise<AdminHost[]> {
     const hostRows = await this.db
       .select({
@@ -213,7 +213,7 @@ export class AdminService {
     return this.jobList(and(inArray(jobs.status, FINISHED_JOB_STATUSES), isNotNull(jobs.finishedAt)), desc(jobs.finishedAt), ADMIN_RECENT_JOBS_LIMIT);
   }
 
-  /** Jobs mit Projekt-, Workspace-, Runner- und Hostnamen in einer einzigen Abfrage. */
+  /** Jobs with project, workspace, runner and host names in a single query. */
   private async jobList(where: SQL | undefined, orderBy: SQL, limit: number | undefined): Promise<AdminJob[]> {
     const query = this.db
       .select({

@@ -6,7 +6,7 @@ import { CoordinatorToolsService } from "./coordinator-tools.service.js";
 import { PlansController } from "./plans.controller.js";
 import { PlansService } from "./plans.service.js";
 
-/** Koordinator-Pläne und Werkzeuge `propose_plan`/`request_job` (FR-KOOR-01..05, FR-MCP-04). */
+/** Coordinator plans and tools `propose_plan`/`request_job` (FR-KOOR-01..05, FR-MCP-04). */
 @Module({
   imports: [ChatModule, JobsModule, ChangeSetsModule],
   controllers: [PlansController],

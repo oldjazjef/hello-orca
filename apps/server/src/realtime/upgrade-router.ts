@@ -10,8 +10,8 @@ function isHttpServer(value: unknown): value is Server {
 }
 
 /**
- * Verteilt `upgrade`-Anfragen des HTTP-Servers nach Pfad auf die WebSocket-Endpunkte (Hosts, Browser-Stream).
- * Alles andere wird geschlossen, damit nichts offen hängen bleibt.
+ * Routes `upgrade` requests of the HTTP server by path to the WebSocket endpoints (hosts, browser stream).
+ * Everything else is closed so that nothing stays hanging open.
  */
 @Injectable()
 export class UpgradeRouter implements BeforeApplicationShutdown {
@@ -29,12 +29,12 @@ export class UpgradeRouter implements BeforeApplicationShutdown {
 
   constructor(private readonly adapterHost: HttpAdapterHost) {}
 
-  /** Registriert den Handler für einen Pfad; nach `app.init()` aufrufen (der HTTP-Server muss existieren). */
+  /** Registers the handler for a path; call after `app.init()` (the HTTP server must exist). */
   register(path: string, handler: UpgradeHandler): void {
     if (this.server === undefined) {
       const server: unknown = this.adapterHost.httpAdapter.getHttpServer();
       if (!isHttpServer(server)) {
-        throw new Error("Der HTTP-Server unterstützt keine Upgrades.");
+        throw new Error("The HTTP server does not support upgrades.");
       }
       this.server = server;
       server.on("upgrade", this.onUpgrade);
@@ -48,7 +48,7 @@ export class UpgradeRouter implements BeforeApplicationShutdown {
   }
 }
 
-/** Beendet eine abgelehnte Upgrade-Anfrage mit einer HTTP-Antwort. */
+/** Ends a rejected upgrade request with an HTTP response. */
 export function rejectUpgrade(socket: Duplex, status: 400 | 401 | 403, reason: string): void {
   socket.end(`HTTP/1.1 ${String(status)} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }

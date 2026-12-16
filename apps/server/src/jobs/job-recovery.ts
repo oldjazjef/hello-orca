@@ -1,116 +1,116 @@
 import { RECOVERY_MAX_ATTEMPTS } from "@orca/protocol";
 import { type TeamOverview } from "../plans/coordinator.js";
 
-// Fehlerbehandlung durch den Koordinator: Schlägt ein Job fehl, auf den andere Jobs oder ein Plan warten, startet der
-// Server einen Koordinator-Lauf («Fehleranalyse»). Er schaut sich die Ursache an und startet den Job per `retry_job` neu,
-// mit angepasstem Auftrag oder an ein anderes Team. Höchstens `RECOVERY_MAX_ATTEMPTS` Mal je Aufgabe; danach fragt hello-orca
-// einen Menschen. Hier stehen die reinen Regeln und Texte, damit sie ohne Datenbank testbar sind.
+// Error handling by the coordinator: if a job fails that other jobs or a plan are waiting for, the
+// server starts a coordinator run ("failure analysis"). It looks at the cause and restarts the job via `retry_job`,
+// with an adjusted task or to another team. At most `RECOVERY_MAX_ATTEMPTS` times per task; after that hello-orca asks
+// a human. This holds the pure rules and texts so that they can be tested without a database.
 
-/** Höchstlänge von Fehlermeldung und letzter Ausgabe im Auftrag der Fehleranalyse. */
+/** Maximum length of the error message and last output in the failure analysis task. */
 const EXCERPT_MAX_LENGTH = 3000;
 
-/** Was die Entscheidung über eine Fehleranalyse braucht. */
+/** What the decision about a failure analysis needs. */
 export interface RecoveryCandidate {
   readonly status: string;
   readonly coordinator: boolean;
   readonly error: string | null;
-  /** Wie oft die Aufgabe schon neu versucht wurde (Länge der Kette über `retryOfJobId`). */
+  /** How often the task has already been retried (length of the chain via `retryOfJobId`). */
   readonly attempts: number;
-  /** Gehört der Job zu einem laufenden Plan oder warten Jobs auf ihn? */
+  /** Does the job belong to a running plan, or are jobs waiting for it? */
   readonly awaited: boolean;
-  /** Läuft schon eine Fehleranalyse für diesen Job? */
+  /** Is a failure analysis already running for this job? */
   readonly recovering: boolean;
 }
 
-/** `start`: Fehleranalyse starten; `give_up`: Grenze erreicht, Mensch fragen; `skip`: nichts tun. */
+/** `start`: start a failure analysis; `give_up`: limit reached, ask a human; `skip`: do nothing. */
 export type RecoveryDecision = "start" | "give_up" | "skip";
 
 /**
- * Ob der Koordinator sich um einen beendeten Job kümmert. Nur fehlgeschlagene (nicht abgebrochene) gewöhnliche Jobs, auf
- * die etwas wartet. Ein Nutzungslimit behebt kein neuer Versuch; die Meldung dazu steht schon im Chat.
+ * Whether the coordinator takes care of a finished job. Only failed (not cancelled) ordinary jobs that
+ * something is waiting for. A retry does not fix a usage limit; the message about it is already in the chat.
  */
 export function recoveryDecision(candidate: RecoveryCandidate): RecoveryDecision {
   if (candidate.status !== "failed" || candidate.coordinator || !candidate.awaited || candidate.recovering) {
     return "skip";
   }
-  if (/nutzungslimit/i.test(candidate.error ?? "")) {
+  if (/usage limit|nutzungslimit/i.test(candidate.error ?? "")) {
     return "skip";
   }
   return candidate.attempts >= RECOVERY_MAX_ATTEMPTS ? "give_up" : "start";
 }
 
-/** Kürzt einen langen Text auf sein Ende (bei Ausgaben steht das Wichtige meist zuletzt). */
+/** Shortens a long text to its end (for outputs the important part is usually last). */
 export function tail(text: string, max: number = EXCERPT_MAX_LENGTH): string {
   const trimmed = text.trim();
   return trimmed.length > max ? `…${trimmed.slice(trimmed.length - max + 1)}` : trimmed;
 }
 
-/** Der fehlgeschlagene Job, wie die Fehleranalyse ihn sieht. */
+/** The failed job as the failure analysis sees it. */
 export interface FailedJobFacts {
   readonly number: number;
   readonly agentHandle: string;
   readonly instruction: string;
   readonly error: string | null;
   readonly lastOutput: string | undefined;
-  /** Schlüssel der Plan-Teilaufgabe, sofern der Job zu einem Plan gehört. */
+  /** Key of the plan subtask, if the job belongs to a plan. */
   readonly planTaskKey: string | undefined;
-  /** Nummern der Jobs, die auf ihn warten. */
+  /** Numbers of the jobs waiting for it. */
   readonly waitingJobNumbers: readonly number[];
-  /** Der wievielte Reparaturversuch das ist (ab 1). */
+  /** Which repair attempt this is (from 1). */
   readonly attempt: number;
 }
 
-/** Erste Nachricht im Hauptchat: der Koordinator kündigt an, dass er sich kümmert. */
+/** First message in the main chat: the coordinator announces that it takes care of it. */
 export function recoveryRootText(facts: Pick<FailedJobFacts, "number" | "agentHandle" | "planTaskKey">): string {
-  const step = facts.planTaskKey === undefined ? "" : `, Plan-Schritt ${facts.planTaskKey}`;
-  return `Job #${String(facts.number)} (@${facts.agentHandle}${step}) ist fehlgeschlagen. Ich schaue mir die Ursache an und kümmere mich darum, damit es weitergeht.`;
+  const step = facts.planTaskKey === undefined ? "" : `, plan step ${facts.planTaskKey}`;
+  return `Job #${String(facts.number)} (@${facts.agentHandle}${step}) failed. I will look at the cause and take care of it so that things keep moving.`;
 }
 
-/** Meldung im Hauptchat, wenn die automatischen Versuche aufgebraucht sind. */
+/** Message in the main chat when the automatic attempts are used up. */
 export function giveUpText(facts: Pick<FailedJobFacts, "number" | "agentHandle" | "waitingJobNumbers">): string {
   const waiting =
-    facts.waitingJobNumbers.length === 0 ? "" : ` Darauf warten: ${facts.waitingJobNumbers.map((number) => `#${String(number)}`).join(", ")}.`;
-  return `Job #${String(facts.number)} (@${facts.agentHandle}) ist auch nach ${String(RECOVERY_MAX_ATTEMPTS)} automatischen Reparaturversuchen fehlgeschlagen. Bitte schau ihn dir an und starte ihn mit «Erneut versuchen» oder einem angepassten Auftrag neu.${waiting}`;
+    facts.waitingJobNumbers.length === 0 ? "" : ` Waiting for it: ${facts.waitingJobNumbers.map((number) => `#${String(number)}`).join(", ")}.`;
+  return `Job #${String(facts.number)} (@${facts.agentHandle}) failed even after ${String(RECOVERY_MAX_ATTEMPTS)} automatic repair attempts. Please look at it and restart it with "Try again" or an adjusted task.${waiting}`;
 }
 
-/** Meldung im Hauptchat, wenn die Fehleranalyse selbst fehlschlägt (z. B. kein Runner, Zeitlimit). */
+/** Message in the main chat when the failure analysis itself fails (e.g. no runner, time limit). */
 export function recoveryFailedText(recoveryNumber: number, failedNumber: number): string {
-  return `Die Fehleranalyse #${String(recoveryNumber)} für Job #${String(failedNumber)} ist selbst fehlgeschlagen. Bitte schau dir #${String(failedNumber)} an und starte ihn mit «Erneut versuchen» oder einem angepassten Auftrag neu.`;
+  return `The failure analysis #${String(recoveryNumber)} for job #${String(failedNumber)} itself failed. Please look at #${String(failedNumber)} and restart it with "Try again" or an adjusted task.`;
 }
 
-/** Der Auftrag der Fehleranalyse: Fehler, letzte Ausgabe, ursprünglicher Auftrag und wer wartet. */
+/** The failure analysis task: error, last output, original task and who is waiting. */
 export function recoveryInstruction(facts: FailedJobFacts): string {
   const lines = [
-    `Job #${String(facts.number)} (@${facts.agentHandle}${facts.planTaskKey === undefined ? "" : `, Plan-Schritt ${facts.planTaskKey}`}) ist fehlgeschlagen. Kümmere dich darum, dass es weitergeht.`,
-    `Das ist Reparaturversuch ${String(facts.attempt)} von höchstens ${String(RECOVERY_MAX_ATTEMPTS)}.`,
+    `Job #${String(facts.number)} (@${facts.agentHandle}${facts.planTaskKey === undefined ? "" : `, plan step ${facts.planTaskKey}`}) failed. Make sure things keep moving.`,
+    `This is repair attempt ${String(facts.attempt)} of at most ${String(RECOVERY_MAX_ATTEMPTS)}.`,
   ];
   if (facts.waitingJobNumbers.length > 0) {
-    lines.push(`Auf diesen Job warten: ${facts.waitingJobNumbers.map((number) => `#${String(number)}`).join(", ")}.`);
+    lines.push(`Waiting for this job: ${facts.waitingJobNumbers.map((number) => `#${String(number)}`).join(", ")}.`);
   }
-  lines.push("", "Fehlermeldung:", tail(facts.error ?? "(keine Fehlermeldung)"));
+  lines.push("", "Error message:", tail(facts.error ?? "(no error message)"));
   if (facts.lastOutput !== undefined && facts.lastOutput.trim() !== "") {
-    lines.push("", "Letzte Ausgabe des Agents:", tail(facts.lastOutput));
+    lines.push("", "Last output of the agent:", tail(facts.lastOutput));
   }
-  lines.push("", "Ursprünglicher Auftrag des Jobs:", tail(facts.instruction));
+  lines.push("", "Original task of the job:", tail(facts.instruction));
   return lines.join("\n");
 }
 
-/** Anleitung für die Fehleranalyse (Team-Prompt des Koordinator-Laufs): Vorgehen, Werkzeug, Teams. */
+/** Instructions for the failure analysis (team prompt of the coordinator run): procedure, tool, teams. */
 export function recoveryTeamPrompt(teams: readonly TeamOverview[], failedJobNumber: number): string {
   const lines = [
-    "Du bist der Koordinator dieses Projekts und kümmerst dich um einen fehlgeschlagenen Job, damit der Plan bzw. die wartenden Jobs weiterlaufen. Du änderst keine Dateien und committest nichts. Schlage keinen Plan vor.",
+    "You are the coordinator of this project and take care of a failed job so that the plan or the waiting jobs keep running. You change no files and commit nothing. Do not propose a plan.",
     "",
-    "Vorgehen:",
-    "1. Rufe als Allererstes mcp__orca__post_message mit einem kurzen Satz auf, was du tust.",
-    "2. Finde die Ursache: Fehlermeldung und letzte Ausgabe stehen im Auftrag. Du darfst die Repositories lesen und mit mcp__orca__read_messages den Chat lesen.",
-    `3. Handle selbst mit mcp__orca__retry_job (job: ${String(failedJobNumber)}), höchstens ein Aufruf:`,
-    "   - Vorübergehender Fehler (Zeitlimit, Netzwerk, abgebrochene Verbindung, Runner neu gestartet): ohne instruction neu starten.",
-    "   - Lag es am Auftrag (unklar, zu groß, falscher Ansatz, Test schlägt fehl, Merge-Konflikt mit Vorgängern): neu starten mit instruction, einem vollständigen, angepassten Auftrag, der die Ursache nennt und den Weg vorgibt.",
-    "   - Passt ein anderes Team besser: zusätzlich target angeben.",
-    "   - Hat ein anderer Job die Arbeit inzwischen erledigt: kein neuer Versuch, sondern mcp__orca__release_job für jeden wartenden Job (from: der fehlgeschlagene Job, replaceWith: der andere Job). Danach schliesst du den fehlgeschlagenen Job mit mcp__orca__close_job (job, reason: wodurch er erledigt ist).",
-    "4. Lässt sich der Fehler nicht ohne einen Menschen beheben (fehlende Zugangsdaten oder Rechte, Nutzungslimit, eine Entscheidung ist nötig), starte nichts neu.",
+    "Procedure:",
+    "1. As the very first thing, call mcp__orca__post_message with one short sentence saying what you are doing.",
+    "2. Find the cause: the error message and last output are in the task. You may read the repositories and read the chat with mcp__orca__read_messages.",
+    `3. Act yourself with mcp__orca__retry_job (job: ${String(failedJobNumber)}), at most one call:`,
+    "   - Temporary error (time limit, network, dropped connection, runner restarted): restart without instruction.",
+    "   - If the task was the cause (unclear, too big, wrong approach, test fails, merge conflict with predecessors): restart with instruction, a complete, adjusted task that names the cause and sets out the way.",
+    "   - If another team fits better: additionally specify target.",
+    "   - If another job has meanwhile done the work: no new attempt, but mcp__orca__release_job for each waiting job (from: the failed job, replaceWith: the other job). After that you close the failed job with mcp__orca__close_job (job, reason: what made it done).",
+    "4. If the error cannot be fixed without a human (missing credentials or rights, usage limit, a decision is needed), restart nothing.",
     "",
-    "Deine letzte Nachricht erscheint im Chat: ein bis zwei Sätze, was die Ursache war und was du getan hast; im Fall 4, was ein Mensch tun muss.",
+    "Your last message appears in the chat: one or two sentences on what the cause was and what you did; in case 4, what a human has to do.",
     "",
     "Teams und Agents für target:",
   ];
@@ -121,7 +121,7 @@ export function recoveryTeamPrompt(teams: readonly TeamOverview[], failedJobNumb
   return lines.join("\n");
 }
 
-/** Ein Job, in dessen Thread ein Mensch schreibt, während der Job nicht läuft. */
+/** A job in whose thread a human writes while the job is not running. */
 export interface ThreadJobFacts {
   readonly number: number;
   readonly attempt: number;
@@ -130,53 +130,53 @@ export interface ThreadJobFacts {
   readonly queueReason: string | null;
   readonly error: string | null;
   readonly instruction: string;
-  /** Direkte Vorgänger mit Status. */
+  /** Direct predecessors with status. */
   readonly predecessors: readonly { readonly number: number; readonly status: string }[];
-  /** Die letzten Nachrichten des Threads, älteste zuerst («Autor: Text»). */
+  /** The thread's latest messages, oldest first ("author: text"). */
   readonly recentMessages: readonly string[];
 }
 
-/** Erste Nachricht des Koordinators im Thread eines Jobs, wenn dort ein Mensch schreibt. */
+/** The coordinator's first message in a job's thread when a human writes there. */
 export function threadReplyRootText(number: number): string {
-  return `Der Koordinator schaut sich Job #${String(number)} und deine Nachricht an.`;
+  return `The coordinator is looking at job #${String(number)} and your message.`;
 }
 
-/** Der Auftrag des Koordinators: die Nachricht des Menschen und der Stand des Jobs. */
+/** The coordinator's task: the human's message and the job's state. */
 export function threadReplyInstruction(message: string, facts: ThreadJobFacts): string {
   const lines = [
-    `Ein Mensch schreibt im Thread von Job #${String(facts.number)} (@${facts.agentHandle}${facts.attempt > 1 ? `, Versuch ${String(facts.attempt)}` : ""}):`,
+    `A human writes in the thread of job #${String(facts.number)} (@${facts.agentHandle}${facts.attempt > 1 ? `, attempt ${String(facts.attempt)}` : ""}):`,
     message,
     "",
     `Stand von #${String(facts.number)}: ${facts.status}${facts.queueReason === null ? "" : ` (${facts.queueReason})`}.`,
   ];
   if (facts.error !== null && facts.error !== "") {
-    lines.push(`Fehler: ${tail(facts.error, 1500)}`);
+    lines.push(`Error: ${tail(facts.error, 1500)}`);
   }
   if (facts.predecessors.length > 0) {
-    lines.push(`Vorgänger: ${facts.predecessors.map((row) => `#${String(row.number)} (${row.status})`).join(", ")}.`);
+    lines.push(`Predecessors: ${facts.predecessors.map((row) => `#${String(row.number)} (${row.status})`).join(", ")}.`);
   }
-  lines.push("", "Auftrag des Jobs:", tail(facts.instruction, 1500));
+  lines.push("", "Task of the job:", tail(facts.instruction, 1500));
   if (facts.recentMessages.length > 0) {
-    lines.push("", "Letzte Nachrichten im Thread:", ...facts.recentMessages.map((entry) => `- ${tail(entry, 500)}`));
+    lines.push("", "Latest messages in the thread:", ...facts.recentMessages.map((entry) => `- ${tail(entry, 500)}`));
   }
   return lines.join("\n");
 }
 
-/** Anleitung für den Koordinator, der im Thread eines Jobs antwortet und Hänger selbst löst. */
+/** Instructions for the coordinator that answers in a job's thread and resolves stalls itself. */
 export function threadReplyTeamPrompt(teams: readonly TeamOverview[]): string {
   const lines = [
-    "Du bist der Koordinator dieses Projekts. Ein Mensch hat im Thread eines Jobs geschrieben, der gerade nicht läuft. Du antwortest dort. Du änderst keine Dateien und schlägst keinen Plan vor.",
+    "You are the coordinator of this project. A human wrote in the thread of a job that is currently not running. You answer there. You change no files and propose no plan.",
     "",
-    "Vorgehen:",
-    "1. Beantworte Fragen zum Stand kurz und konkret (Stand, Grund, was als Nächstes passiert).",
-    "2. Hängt der Job, löse es selbst, statt nur zu berichten:",
-    "   - Wartet er auf einen fehlgeschlagenen Vorgänger, dessen Arbeit ein anderer Job erledigt hat (z. B. «#19 wurde durch #31 behoben»): mcp__orca__release_job mit job, from (der fehlgeschlagene Vorgänger) und replaceWith (der Job, der es behoben hat).",
-    "   - Ist der Vorgänger nicht mehr nötig: mcp__orca__release_job mit job und from, ohne replaceWith.",
-    "   - Ist ein Job fehlgeschlagen und soll neu laufen: mcp__orca__retry_job (job, optional ein angepasster Auftrag in instruction). Der neue Versuch behält die Nummer.",
-    "   - Ist die Arbeit eines Jobs erledigt, durch einen anderen Job ersetzt oder nicht mehr nötig (fehlgeschlagen, Konflikt, wartet auf einen überholten Vorgänger): nicht neu starten, sondern mcp__orca__close_job mit job und reason (ein Satz, wodurch erledigt). Ist ein ganzer Plan überholt: mcp__orca__close_plan (plan: Nummer des Koordinator-Jobs des Plans).",
-    "3. Ist unklar, was der Mensch will, oder braucht es eine Entscheidung, frage in deiner Antwort kurz nach und ändere nichts.",
+    "Procedure:",
+    "1. Answer questions about the state briefly and concretely (state, reason, what happens next).",
+    "2. If the job is stuck, resolve it yourself instead of just reporting:",
+    "   - If it waits for a failed predecessor whose work another job has done (e.g. \"#19 was fixed by #31\"): mcp__orca__release_job with job, from (the failed predecessor) and replaceWith (the job that fixed it).",
+    "   - If the predecessor is no longer needed: mcp__orca__release_job with job and from, without replaceWith.",
+    "   - If a job failed and should run again: mcp__orca__retry_job (job, optionally an adjusted task in instruction). The new attempt keeps the number.",
+    "   - If a job's work is done, replaced by another job or no longer needed (failed, conflict, waiting for an obsolete predecessor): do not restart it, but use mcp__orca__close_job with job and reason (one sentence on what made it done). If a whole plan is obsolete: mcp__orca__close_plan (plan: number of the plan's coordinator job).",
+    "3. If it is unclear what the human wants, or a decision is needed, ask briefly in your answer and change nothing.",
     "",
-    "Deine letzte Nachricht erscheint im Thread: ein bis drei Sätze, was der Stand ist und was du getan hast.",
+    "Your last message appears in the thread: one to three sentences on what the state is and what you did.",
     "",
     "Teams und Agents:",
   ];

@@ -6,7 +6,7 @@ import { SessionCookieService } from "../auth/session-cookie.service.js";
 import { ZodBody } from "../common/zod-validation.pipe.js";
 import { SetupService } from "./setup.service.js";
 
-/** Öffentliche Endpunkte des Setup-Assistenten (FR-SRV-02); `POST` funktioniert nur, solange keine Einrichtung abgeschlossen ist. */
+/** Public endpoints of the setup wizard (FR-SRV-02); `POST` only works as long as no setup is completed. */
 @Public()
 @Controller("setup")
 export class SetupController {

@@ -1,12 +1,12 @@
 import type { Request } from "express";
 
-/** Der angemeldete Benutzer einer Anfrage. */
+/** The signed-in user of a request. */
 export interface AuthenticatedUser {
   readonly id: string;
   readonly email: string;
   readonly displayName: string;
   readonly isInstanceAdmin: boolean;
-  /** SHA-256 des Session-Tokens (Primärschlüssel in `sessions`). */
+  /** SHA-256 of the session token (primary key in `sessions`). */
   readonly sessionId: string;
 }
 

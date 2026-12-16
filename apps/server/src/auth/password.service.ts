@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { hash, verify } from "@node-rs/argon2";
 
-/** Argon2id mit den OWASP-Mindestwerten (19 MiB, 2 Durchläufe, 1 Thread). */
+/** Argon2id with the OWASP minimum values (19 MiB, 2 passes, 1 thread). */
 const ARGON2_OPTIONS = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const;
 
 @Injectable()
@@ -12,7 +12,7 @@ export class PasswordService {
     return hash(password, ARGON2_OPTIONS);
   }
 
-  /** `false` bei falschem Passwort und bei unlesbarem Hash. */
+  /** `false` for a wrong password and for an unreadable hash. */
   async verify(passwordHash: string, password: string): Promise<boolean> {
     try {
       return await verify(passwordHash, password);
@@ -21,7 +21,7 @@ export class PasswordService {
     }
   }
 
-  /** Verhindert, dass die Antwortzeit verrät, ob eine E-Mail-Adresse existiert: auch für unbekannte Konten wird gehasht. */
+  /** Prevents the response time from revealing whether an email address exists: unknown accounts are hashed too. */
   async verifyAgainstDummy(password: string): Promise<void> {
     this.dummyHash ??= this.hash("orca-dummy-password");
     await this.verify(await this.dummyHash, password);

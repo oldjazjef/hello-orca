@@ -26,26 +26,26 @@ import { resolveTarget } from "../plans/coordinator.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
-/** Der Stand eines bestimmten Plugins aus der Liste aller Zustände (ohne Typzusicherung über das Diskriminanten-Feld). */
+/** The state of a specific plugin from the list of all states (without a type assertion on the discriminant field). */
 function stateOf<K extends HarnessPluginId>(states: readonly HarnessPluginState[], id: K): Extract<HarnessPluginState, { id: K }> {
   const found = states.find((state): state is Extract<HarnessPluginState, { id: K }> => state.id === id);
   if (found === undefined) {
-    throw new Error(`Plugin ${id} fehlt im Katalog.`);
+    throw new Error(`Plugin ${id} is missing from the catalog.`);
   }
   return found;
 }
 
-/** Der Zustand eines Plugins ohne gespeicherte Einstellung: Vorgabe des Katalogs mit den Vorgaben der Schemas. */
+/** The state of a plugin without a stored setting: the catalog's default with the schemas' defaults. */
 function defaultState(id: HarnessPluginId): HarnessPluginState {
   const info = HARNESS_PLUGINS.find((plugin) => plugin.id === id);
   const parsed = parseHarnessState(id, info?.defaultEnabled ?? false, {});
   if (!parsed.ok) {
-    throw new Error(`Vorgabe von ${id} ist ungültig: ${parsed.error}`);
+    throw new Error(`Default of ${id} is invalid: ${parsed.error}`);
   }
   return parsed.state;
 }
 
-/** Wendet `apply` auf die festen (nicht als `${NAME}` verwiesenen) Werte der `env`-Einträge eigener MCP-Server an; sie gelten als Geheimnisse. */
+/** Applies `apply` to the fixed values (not referenced as `${NAME}`) of the `env` entries of custom MCP servers; they count as secrets. */
 function mapMcpEnv(servers: readonly CustomMcpServer[], apply: (value: string, server: CustomMcpServer, name: string) => string): CustomMcpServer[] {
   return servers.map((server) => ({
     ...server,
@@ -53,7 +53,7 @@ function mapMcpEnv(servers: readonly CustomMcpServer[], apply: (value: string, s
   }));
 }
 
-/** Ersetzt die Werte geheimer Variablen und fester MCP-Umgebungswerte durch einen leeren Text: Geheimnisse verlassen den Server nie. */
+/** Replaces the values of secret variables and fixed MCP environment values with an empty text: secrets never leave the server. */
 function maskSecrets(state: HarnessPluginState): HarnessPluginState {
   if (state.id === "mcp-servers") {
     return { ...state, config: { servers: mapMcpEnv(state.config.servers, () => "") } };
@@ -65,8 +65,8 @@ function maskSecrets(state: HarnessPluginState): HarnessPluginState {
 }
 
 /**
- * Plugin-System des Harness: Zustand und Konfiguration der Plugins je Projekt und ihre Auflösung für einen Job. Die
- * Plugins des Katalogs (`HARNESS_PLUGINS`) sind fest; je Projekt steht nur, ob sie an sind und wie sie eingestellt sind.
+ * Plugin system of the harness: state and configuration of the plugins per project and their resolution for a job. The
+ * plugins of the catalog (`HARNESS_PLUGINS`) are fixed; per project only whether they are on and how they are configured is stored.
  */
 @Injectable()
 export class HarnessService implements OnModuleInit {
@@ -81,7 +81,7 @@ export class HarnessService implements OnModuleInit {
     this.secrets = new SecretBox(loadSecretKey(config.dataDir, config.secretKey));
   }
 
-  /** Verschlüsselt Geheimnisse, die ein früherer Stand im Klartext gespeichert hat. */
+  /** Encrypts secrets that an earlier state stored in plaintext. */
   async onModuleInit(): Promise<void> {
     const rows = await this.db.select().from(projectHarnessPlugins).where(inArray(projectHarnessPlugins.pluginId, ["environment", "mcp-servers"]));
     for (const row of rows) {
@@ -110,12 +110,12 @@ export class HarnessService implements OnModuleInit {
     return { ...state, config: { variables: state.config.variables.map((variable): EnvVariable => (variable.secret && variable.value !== "" ? { ...variable, value: apply(variable.value) } : variable)) } };
   }
 
-  /** Für die Datenbank: geheime Werte verschlüsselt. */
+  /** For the database: secret values encrypted. */
   private sealed(state: HarnessPluginState): HarnessPluginState {
     return this.mapSecrets(state, (value) => this.secrets.encrypt(value));
   }
 
-  /** Alle Plugins eines Projekts: gespeicherte Einstellungen, sonst die Vorgaben. Ungültige gespeicherte Werte fallen auf die Vorgabe zurück. */
+  /** All plugins of a project: stored settings, otherwise the defaults. Invalid stored values fall back to the default. */
   async load(projectId: string): Promise<HarnessPluginState[]> {
     const rows = await this.db.select().from(projectHarnessPlugins).where(eq(projectHarnessPlugins.projectId, projectId));
     return HARNESS_PLUGINS.map((info) => {
@@ -128,7 +128,7 @@ export class HarnessService implements OnModuleInit {
     });
   }
 
-  /** Antwort der API: Geheimnisse sind leer. */
+  /** Response of the API: secrets are empty. */
   async list(projectId: string): Promise<HarnessResponse> {
     const states = await this.load(projectId);
     return { plugins: states.map(maskSecrets), enabled: states.filter((state) => state.enabled).map((state) => state.id) };
@@ -142,15 +142,15 @@ export class HarnessService implements OnModuleInit {
     return (await this.enabledIds(projectId)).includes(id);
   }
 
-  /** Wirft 403 mit deutscher Meldung, wenn das Plugin im Projekt ausgeschaltet ist (für die Endpunkte der Agents). */
+  /** Throws 403 with an English message if the plugin is switched off in the project (for the agents' endpoints). */
   async requireEnabled(projectId: string, id: HarnessPluginId): Promise<void> {
     if (!(await this.isEnabled(projectId, id))) {
       const title = HARNESS_PLUGINS.find((plugin) => plugin.id === id)?.title ?? id;
-      throw new ForbiddenException(`Das Plugin «${title}» ist in diesem Projekt ausgeschaltet (Einstellungen → Harness).`);
+      throw new ForbiddenException(`The plugin "${title}" is switched off in this project (Settings → Harness).`);
     }
   }
 
-  /** Ändert Schalter und/oder Konfiguration eines Plugins (Owner und Admins, geprüft im Controller). */
+  /** Changes the switch and/or configuration of a plugin (owners and admins, checked in the controller). */
   async update(membership: WorkspaceMembership, projectId: string, id: HarnessPluginId, request: UpdateHarnessPluginRequest): Promise<HarnessResponse> {
     const current = stateOf(await this.load(projectId), id);
     const enabled = request.enabled ?? current.enabled;
@@ -188,10 +188,10 @@ export class HarnessService implements OnModuleInit {
     return this.list(projectId);
   }
 
-  /** Ein geheimer Wert, der leer ankommt, behält den gespeicherten (die API gibt Geheimnisse nie zurück). */
+  /** A secret value that arrives empty keeps the stored one (the API never returns secrets). */
   private withKeptSecrets(next: HarnessPluginState, current: HarnessPluginState): HarnessPluginState {
     if (next.id === "mcp-servers") {
-      // Feste MCP-Umgebungswerte kommen leer zurück (maskiert): den gespeicherten Wert desselben Servers und Namens behalten.
+      // Fixed MCP environment values come back empty (masked): keep the stored value of the same server and name.
       const stored = current.id === "mcp-servers" ? current.config.servers : [];
       const servers = next.config.servers.map((server): CustomMcpServer => {
         const before = stored.find((candidate) => candidate.name === server.name);
@@ -209,26 +209,26 @@ export class HarnessService implements OnModuleInit {
       }
       const kept = stored.find((candidate) => candidate.name === variable.name && candidate.secret);
       if (kept === undefined || kept.value === "") {
-        throw new BadRequestException(`Für das Geheimnis ${variable.name} fehlt der Wert.`);
+        throw new BadRequestException(`The value is missing for the secret ${variable.name}.`);
       }
       return { ...variable, value: kept.value };
     });
     return { ...next, config: { variables } };
   }
 
-  /** Geplante Jobs dürfen nur auf Agents und Teams des Projekts zeigen. */
+  /** Scheduled jobs may only point to agents and teams of the project. */
   private async checkReferences(projectId: string, state: HarnessPluginState): Promise<void> {
     if (state.id !== "schedule") {
       return;
     }
     for (const entry of state.config.entries) {
       if ((await resolveTarget(this.db, projectId, entry.target)) === undefined) {
-        throw new BadRequestException(`Das Ziel @${entry.target} von «${entry.title}» gibt es im Projekt nicht (oder das Team hat keinen Agent).`);
+        throw new BadRequestException(`The target @${entry.target} of "${entry.title}" does not exist in the project (or the team has no agent).`);
       }
     }
   }
 
-  /** Grenzen aus dem Plugin «Sandbox»; leer, wenn es aus ist oder nichts eingestellt ist. */
+  /** Limits from the plugin "Sandbox"; empty if it is off or nothing is set. */
   async runnerLimits(projectId: string): Promise<RunnerLimits> {
     const sandbox = stateOf(await this.load(projectId), "sandbox");
     if (!sandbox.enabled) {
@@ -239,15 +239,15 @@ export class HarnessService implements OnModuleInit {
   }
 
   /**
-   * Netzwerkrichtlinie eines Runners aus dem Plugin «Netzwerk»: eingeschaltet die Allowlist (eingebaute Liste plus Hosts des
-   * Projekts), ausgeschaltet offen. Sie gilt ab dem nächsten Start des Runners.
+   * Network policy of a runner from the plugin "Network": when on, the allowlist (built-in list plus the project's
+   * hosts), when off, open. It applies from the runner's next start.
    */
   async networkPolicy(projectId: string): Promise<NetworkPolicy> {
     const network = stateOf(await this.load(projectId), "network");
     return networkPolicyOf(network.enabled, network.config);
   }
 
-  /** Schickt die neuen Grenzen an die Hosts der laufenden Runner des Projekts (`docker update`). */
+  /** Sends the new limits to the hosts of the project's running runners (`docker update`). */
   private async announceRunnerLimits(projectId: string): Promise<void> {
     const active = await this.db
       .select({ id: runners.id, hostId: runners.hostId })
@@ -258,7 +258,7 @@ export class HarnessService implements OnModuleInit {
     }
   }
 
-  /** Ersetzt den Text des Projektgedächtnisses (Werkzeug `memory_write` und Editor). */
+  /** Replaces the text of the project memory (tool `memory_write` and editor). */
   async writeMemory(projectId: string, text: string, userId: string | null): Promise<void> {
     const current = stateOf(await this.load(projectId), "memory");
     await this.db
@@ -270,14 +270,14 @@ export class HarnessService implements OnModuleInit {
       });
   }
 
-  /** Ob das Projektgedächtnis an ist (für `memory_write`). */
+  /** Whether the project memory is on (for `memory_write`). */
   async memoryEnabled(projectId: string): Promise<boolean> {
     return stateOf(await this.load(projectId), "memory").enabled;
   }
 
   /**
-   * Der Harness eines Jobs für den Host: die eingeschalteten Plugins aufgelöst zu dem, was der Host im Runner einrichtet.
-   * Wird erst beim Zuweisen gebaut, damit Änderungen am Projekt auch für wartende Jobs gelten.
+   * A job's harness for the host: the switched-on plugins resolved to what the host sets up in the runner.
+   * Only built on assignment so that changes to the project also apply to waiting jobs.
    */
   async resolveForJob(job: JobRow): Promise<JobHarness> {
     const states = await this.load(job.projectId);
@@ -308,7 +308,7 @@ export class HarnessService implements OnModuleInit {
     };
   }
 
-  /** Die Sitzung des Vorgängers (neuer Versuch oder Folgeauftrag), wenn das Plugin an ist, beide dieselbe CLI (Claude) nutzen und die Sitzung bekannt ist. */
+  /** The predecessor's session (new attempt or follow-up task) if the plugin is on, both use the same CLI (Claude) and the session is known. */
   private async sessionToResume(job: JobRow, session: Extract<HarnessPluginState, { id: "session" }>): Promise<string | undefined> {
     if (!session.enabled || job.continuesJobId === null || job.capability !== "claude") {
       return undefined;

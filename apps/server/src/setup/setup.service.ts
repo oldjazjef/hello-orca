@@ -10,24 +10,24 @@ import { UserHandleService } from "../auth/user-handles.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { instanceSettings, users, workspaceMembers, workspaces } from "../db/schema.js";
 
-/** Vergleicht zwei Strings in konstanter Zeit und unabhängig von der Länge (über SHA-256-Digests). */
+/** Compares two strings in constant time and independent of length (via SHA-256 digests). */
 function secretsMatch(expected: string, given: string): boolean {
   const digest = (value: string) => createHash("sha256").update(value, "utf8").digest();
   return timingSafeEqual(digest(expected), digest(given));
 }
 
 /**
- * Warnung für den Start: Im Produktionsbetrieb ohne Setup-Code kann sich der erste Besucher einer frischen Instanz zum
- * Admin machen. `undefined`, wenn nichts zu warnen ist.
+ * Warning for startup: in production without a setup code, the first visitor to a fresh instance can make themselves
+ * admin. `undefined` if there is nothing to warn about.
  */
 export function setupWarning(config: Pick<AppConfig, "nodeEnv" | "setupToken">, setupRequired: boolean): string | undefined {
   if (config.nodeEnv !== "production" || config.setupToken !== undefined || !setupRequired) {
     return undefined;
   }
-  return "Die Ersteinrichtung ist noch offen und ORCA_SETUP_TOKEN ist nicht gesetzt: Wer die Instanz zuerst aufruft, kann sich zum Admin machen. Bitte ORCA_SETUP_TOKEN (mindestens 16 Zeichen) setzen oder die Einrichtung sofort abschliessen.";
+  return "The initial setup is still open and ORCA_SETUP_TOKEN is not set: whoever opens the instance first can make themselves admin. Please set ORCA_SETUP_TOKEN (at least 16 characters) or complete the setup right away.";
 }
 
-/** Schlüssel des Advisory-Locks, der parallele Setup-Aufrufe serialisiert. */
+/** Key of the advisory lock that serializes parallel setup calls. */
 const SETUP_LOCK_KEY = 7_041_001;
 
 export interface SetupResult {
@@ -64,15 +64,15 @@ export class SetupService implements OnApplicationBootstrap {
   }
 
   /**
-   * Führt die Ersteinrichtung genau einmal aus. Ein transaktionaler Advisory-Lock serialisiert parallele Aufrufe;
-   * wer den Lock als Zweiter erhält, sieht die abgeschlossene Einrichtung und bekommt 409.
+   * Runs the initial setup exactly once. A transactional advisory lock serializes parallel calls;
+   * whoever gets the lock second sees the completed setup and gets 409.
    */
   async complete(input: SetupRequest): Promise<SetupResult> {
     const { setupToken } = this.config;
     if (setupToken !== undefined && (input.setupToken === undefined || !secretsMatch(setupToken, input.setupToken))) {
-      throw new ForbiddenException("Der Setup-Code stimmt nicht.");
+      throw new ForbiddenException("The setup code is incorrect.");
     }
-    const passwordHash = await this.passwords.hash(input.password); // teuer, daher ausserhalb der Transaktion
+    const passwordHash = await this.passwords.hash(input.password); // expensive, therefore outside the transaction
     return this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${SETUP_LOCK_KEY})`);
       const [completed] = await tx
@@ -81,7 +81,7 @@ export class SetupService implements OnApplicationBootstrap {
         .where(isNotNull(instanceSettings.setupCompletedAt))
         .limit(1);
       if (completed !== undefined) {
-        throw new ConflictException("Die Einrichtung wurde bereits abgeschlossen.");
+        throw new ConflictException("The setup has already been completed.");
       }
       await tx.insert(instanceSettings).values({
         instanceName: input.instanceName,
@@ -101,7 +101,7 @@ export class SetupService implements OnApplicationBootstrap {
         .returning();
       const [workspace] = await tx.insert(workspaces).values({ name: input.workspaceName }).returning();
       if (user === undefined || workspace === undefined) {
-        throw new Error("Einrichtung fehlgeschlagen: Datensatz nicht angelegt.");
+        throw new Error("Setup failed: record not created.");
       }
       await tx.insert(workspaceMembers).values({ workspaceId: workspace.id, userId: user.id, role: "owner" });
       const session = await this.sessions.create(user.id, tx);

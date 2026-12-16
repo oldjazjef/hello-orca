@@ -2,7 +2,7 @@ import { Global, Module } from "@nestjs/common";
 import { HarnessController } from "./harness.controller.js";
 import { HarnessService } from "./harness.service.js";
 
-/** Plugin-System des Harness. Global, weil Jobs, Ablage, Board, Runner und Werkzeuge der Agents es abfragen. */
+/** Plugin system of the harness. Global because jobs, Files, Board, runners and the agents' tools query it. */
 @Global()
 @Module({ controllers: [HarnessController], providers: [HarnessService], exports: [HarnessService] })
 export class HarnessModule {}

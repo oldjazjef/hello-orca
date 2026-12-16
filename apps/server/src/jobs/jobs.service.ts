@@ -77,16 +77,16 @@ import { PlanProgressService, planMessageIds } from "../plans/plan-progress.serv
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 const RUNNER_BOUND_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
-/** Meldung älterer Hosts, die ein Nutzungslimit nur im Fehlertext melden (ohne `usageLimit`). */
-const USAGE_LIMIT_ERROR = /^Nutzungslimit erreicht/i;
-/** Zuschlag auf den gemeldeten Zeitpunkt der Rücksetzung, damit der Job nicht auf die Sekunde genau startet. */
+/** Message from older hosts that report a usage limit only in the error text (without `usageLimit`). */
+const USAGE_LIMIT_ERROR = /^(?:Usage limit reached|Nutzungslimit erreicht)/i;
+/** Surcharge on the reported reset time so that the job does not start exactly on the second. */
 const USAGE_LIMIT_GRACE_MS = 60_000;
 /**
- * Status, in denen das Zeitlimit greift (FR-JOB-09): der Job liegt beim Host und hat noch kein Ergebnis. Auch während
- * einer Frage an einen Menschen (`waiting_for_input`) läuft die Zeit weiter: Das Zeitlimit zählt ab der Zuweisung.
+ * Statuses in which the time limit applies (FR-JOB-09): the job is at the host and has no result yet. Also during
+ * a question to a human (`waiting_for_input`) the time keeps running: the time limit counts from the assignment.
  */
 const WATCHED_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
-/** Wie viele Blöcke rückwärts nach dem letzten Text gesucht werden, wenn der Host keine Zusammenfassung meldet. */
+/** How many blocks backwards are searched for the last text when the host reports no summary. */
 const TEXT_LOOKBACK_ROWS = 50;
 
 export interface NewJobFromMention {
@@ -94,23 +94,23 @@ export interface NewJobFromMention {
   readonly message: ChatMessageRow;
   readonly target: MentionTarget;
   readonly createdByUserId: string;
-  /** Auftragstext; ohne Angabe der Text der Nachricht (mit angehängten Dateien ergänzt um deren Pfade). */
+  /** Task text; without a value the message's text (with attached files, supplemented by their paths). */
   readonly instruction?: string | undefined;
 }
 
-/** Ein Folgeauftrag aus einer Thread-Antwort, die ein Team oder einen Agent erwähnt. */
+/** A follow-up task from a thread reply that mentions a team or an agent. */
 export interface NewFollowUp {
   readonly projectId: string;
-  /** Wurzel des Threads, in dem die Antwort steht (die Thread-Wurzel des ursprünglichen Jobs). */
+  /** Root of the thread in which the reply is (the thread root of the original job). */
   readonly threadRootId: string;
   readonly message: ChatMessageRow;
   readonly target: MentionTarget;
   readonly createdByUserId: string;
-  /** Auftragstext; ohne Angabe der Text der Nachricht. */
+  /** Task text; without a value the message's text. */
   readonly instruction?: string | undefined;
 }
 
-/** Alles, was ein neuer Job braucht; die Wurzelnachricht ist schon gespeichert (`insertJob`). */
+/** Everything a new job needs; the root message is already stored (`insertJob`). */
 export interface NewJobSpec {
   readonly projectId: string;
   readonly agent: ProjectAgentRow;
@@ -119,48 +119,48 @@ export interface NewJobSpec {
   readonly repositoryAliases: readonly string[];
   readonly createdByUserId: string | null;
   readonly threadRoot: ChatMessageRow;
-  /** Team-Prompt; ohne Angabe der Prompt des Teams. */
+  /** Team prompt; without a value the team's prompt. */
   readonly teamPrompt?: string | undefined;
   readonly coordinator?: boolean | undefined;
   readonly requestedByJobId?: string | undefined;
   readonly requestDepth?: number | undefined;
-  /** Vorgänger-Jobs, die erfolgreich sein müssen (FR-JOB-12). */
+  /** Predecessor jobs that must succeed (FR-JOB-12). */
   readonly dependsOn?: readonly string[] | undefined;
   /**
-   * Branch, auf den der Job veröffentlicht; ohne Angabe ein eigener (`orca/job-<n>`). Jobs mit demselben Branch teilen
-   * sich einen Pull Request (Plan, abhängiger Auftrag, Folgeauftrag).
+   * Branch the job publishes to; without a value its own (`orca/job-<n>`). Jobs with the same branch share
+   * a pull request (plan, dependent task, follow-up task).
    */
   readonly branch?: string | undefined;
-  /** Fehleranalyse des Koordinators: der fehlgeschlagene Job, um den sich der Lauf kümmert. */
+  /** Failure analysis of the coordinator: the failed job the run takes care of. */
   readonly recoversJobId?: string | undefined;
-  /** Freigabe durch den Koordinator: der Job, dessen Change Set der Lauf beurteilt. */
+  /** Approval by the coordinator: the job whose change set the run assesses. */
   readonly reviewsJobId?: string | undefined;
-  /** Folgeauftrag: der Job, an dessen Sitzung dieser anknüpft (Plugin «Sitzung fortsetzen»). */
+  /** Follow-up task: the job whose session this one continues (plugin "Resume session"). */
   readonly continuesJobId?: string | undefined;
 }
 
-/** Ein Freigabe-Lauf des Koordinators für das Change Set eines Jobs (`startChangeSetReview`). */
+/** An approval run of the coordinator for a job's change set (`startChangeSetReview`). */
 export interface NewChangeSetReview {
-  /** Der Job, dessen Change Set beurteilt wird. */
+  /** The job whose change set is assessed. */
   readonly jobId: string;
   readonly facts: ReviewFacts;
-  /** Der Mensch, der im Hauptchat erwähnt wird (Ersteller des Jobs); `undefined` ohne Erwähnung. */
+  /** The human mentioned in the main chat (the job's creator); `undefined` without a mention. */
   readonly mention?: { readonly id: string; readonly handle: string } | undefined;
 }
 
-/** Was sich bei einem neuen Versuch ändern darf (`createRetry`). */
+/** What may change on a new attempt (`createRetry`). */
 export interface RetryOptions {
-  /** Wem der neue Job gehört (Ersteller). */
+  /** Who owns the new job (creator). */
   readonly createdByUserId: string | null;
-  /** Angepasster Auftrag; ohne Angabe der ursprüngliche. */
+  /** Adjusted task; without a value the original. */
   readonly instruction?: string | undefined;
-  /** Anderer Agent bzw. anderes Team; ohne Angabe derselbe Agent. */
+  /** Other agent or team; without a value the same agent. */
   readonly target?: ResolvedTarget | undefined;
-  /** Der Koordinator-Lauf, der den Versuch gestartet hat. */
+  /** The coordinator run that started the attempt. */
   readonly requestedByJobId?: string | undefined;
 }
 
-/** Die Job-Zeile mit dem Host und dem Besitzer des Runners (sofern noch zugeordnet). */
+/** The job row with the host and the owner of the runner (if still assigned). */
 interface JobAccessRow {
   readonly job: JobRow;
   readonly hostId: string | null;
@@ -168,9 +168,9 @@ interface JobAccessRow {
 }
 
 /**
- * Jobs (FR-JOB-01..04, 06, 07, 08, 09, 10, 11, MERGE-01/02): anlegen aus Chat-Nachrichten, Ausgabe und Ergebnis
- * vom Host, Abbruch, erneuter Versuch, Zeitlimit und Anzeige. Die Zuweisung selbst macht der `JobScheduler`;
- * dieser Dienst löst sie aus und hält die Statusübergänge fest.
+ * Jobs (FR-JOB-01..04, 06, 07, 08, 09, 10, 11, MERGE-01/02): creation from chat messages, output and result
+ * from the host, cancellation, retry, time limit and display. The assignment itself is done by the `JobScheduler`;
+ * this service triggers it and records the status transitions.
  */
 @Injectable()
 export class JobsService {
@@ -189,8 +189,8 @@ export class JobsService {
   ) {}
 
   /**
-   * Legt den Job zu einer Hauptkanal-Nachricht an (FR-CHAT-03). Bei einem Team ist der erste Agent des Teams der
-   * Ziel-Agent. Die Nachricht wird Wurzel des Job-Threads. `undefined`, wenn das Team keinen Agent hat.
+   * Creates the job for a main channel message (FR-CHAT-03). For a team, the team's first agent is the
+   * target agent. The message becomes the root of the job thread. `undefined` if the team has no agent.
    */
   async createFromMention(tx: Transaction, input: NewJobFromMention): Promise<JobRow | undefined> {
     const agent: ProjectAgentRow | undefined = input.target.kind === "agent" ? input.target.agent : input.target.agents[0];
@@ -210,10 +210,10 @@ export class JobsService {
   }
 
   /**
-   * Folgeauftrag (Erwähnung eines Agents oder Teams im Thread eines Jobs): Der neue Job setzt den Branch des Jobs fort,
-   * sein Ergebnis landet also im selben Pull Request. Er bekommt eine eigene Wurzelnachricht im Hauptkanal, im alten
-   * Thread steht ein Hinweis. `undefined`, wenn der Thread keinem gewöhnlichen Job gehört (z. B. dem Koordinator) oder
-   * das Team keinen Agent hat.
+   * Follow-up task (mention of an agent or team in a job's thread): the new job continues the job's branch,
+   * so its result ends up in the same pull request. It gets its own root message in the main channel, in the old
+   * thread there is a note. `undefined` if the thread does not belong to an ordinary job (e.g. the coordinator) or
+   * the team has no agent.
    */
   async createFollowUp(tx: Transaction, input: NewFollowUp): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
     const agent: ProjectAgentRow | undefined = input.target.kind === "agent" ? input.target.agent : input.target.agents[0];
@@ -234,14 +234,14 @@ export class JobsService {
       projectId: input.projectId,
       threadId: null,
       kind: "system",
-      body: `Folgeauftrag zu #${String(origin.number)} an @${agent.handle}: ${headline}`,
+      body: `Follow-up task to #${String(origin.number)} for @${agent.handle}: ${headline}`,
     });
     const aliases = origin.repositoryAliases.length > 0 ? origin.repositoryAliases : await this.repositoryAliasesFor(tx, input.projectId, agent);
     const job = await this.insertJob(tx, {
       projectId: input.projectId,
       agent,
       team: input.target.team,
-      instruction: `${text}\n\n(Folgeauftrag zu Job #${String(origin.number)}: «${firstLineOf(origin.instruction)}». Dein Branch enthält dessen Stand; dein Ergebnis landet im selben Pull Request.)`,
+      instruction: `${text}\n\n(Follow-up task to job #${String(origin.number)}: "${firstLineOf(origin.instruction)}". Your branch contains its state; your result ends up in the same pull request.)`,
       repositoryAliases: aliases,
       createdByUserId: input.createdByUserId,
       threadRoot: root,
@@ -252,15 +252,15 @@ export class JobsService {
       projectId: input.projectId,
       threadId: origin.threadRootMessageId,
       kind: "system",
-      body: `Folgeauftrag: #${String(job.number)} (@${agent.handle}, gleicher Branch «${origin.branch}»)`,
+      body: `Follow-up task: #${String(job.number)} (@${agent.handle}, same branch "${origin.branch}")`,
     });
     return { job, notes: [root, note] };
   }
 
   /**
-   * Legt einen Job mit Nummer, Branch und Prompt an (gemeinsame Stelle für Chat, `request_job`, Pläne und den Koordinator).
-   * Die Wurzelnachricht ist bereits gespeichert; sie bekommt den Job als `jobId`. Abhängigkeiten (FR-JOB-12) sind vorher
-   * geprüft: `dependsOn` nennt Jobs desselben Projekts. Läuft in der Transaktion des Aufrufers.
+   * Creates a job with number, branch and prompt (shared place for chat, `request_job`, plans and the coordinator).
+   * The root message is already stored; it gets the job as `jobId`. Dependencies (FR-JOB-12) are checked beforehand:
+   * `dependsOn` names jobs of the same project. Runs in the caller's transaction.
    */
   async insertJob(tx: Transaction, spec: NewJobSpec): Promise<JobRow> {
     const [counter] = await tx
@@ -269,7 +269,7 @@ export class JobsService {
       .where(eq(projects.id, spec.projectId))
       .returning({ jobCounter: projects.jobCounter });
     if (counter === undefined) {
-      throw new NotFoundException("Projekt nicht gefunden.");
+      throw new NotFoundException("Project not found.");
     }
     const number = counter.jobCounter;
     const [job] = await tx
@@ -304,7 +304,7 @@ export class JobsService {
       })
       .returning();
     if (job === undefined) {
-      throw new Error("Job nicht angelegt.");
+      throw new Error("Job not created.");
     }
     await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, spec.threadRoot.id));
     if (spec.dependsOn !== undefined && spec.dependsOn.length > 0) {
@@ -313,7 +313,7 @@ export class JobsService {
     return job;
   }
 
-  /** Repositories eines Agents; ohne eigene Liste alle Repositories des Projekts. */
+  /** Repositories of an agent; without its own list all repositories of the project. */
   async repositoryAliasesFor(tx: Database | Transaction, projectId: string, agent: Pick<ProjectAgentRow, "repositoryAliases">): Promise<string[]> {
     if (agent.repositoryAliases.length > 0) {
       return agent.repositoryAliases;
@@ -323,24 +323,24 @@ export class JobsService {
   }
 
   /**
-   * Umverteilen eines wartenden Jobs (FR-KOOR-04): der Job geht an ein anderes Team bzw. einen anderen Agent. Nur
-   * Jobs in der Queue, nicht Koordinator-Jobs. Berechtigt sind Owner, Admins und der Ersteller des Jobs.
+   * Redistribute a waiting job (FR-KOOR-04): the job goes to another team or agent. Only
+   * jobs in the queue, not coordinator jobs. Owners, admins and the job's creator are authorized.
    */
   async retarget(membership: WorkspaceMembership, projectId: string, jobId: string, handle: string): Promise<Job> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const row = await this.accessRow(projectId, jobId);
     if (!mayChangePlan(membership, row.job.createdByUserId)) {
-      throw new ForbiddenException("Nur Owner, Admins oder der Ersteller des Jobs können ihn einem anderen Agent zuweisen.");
+      throw new ForbiddenException("Only owners, admins or the job's creator can assign it to another agent.");
     }
     if (row.job.coordinator) {
-      throw new ConflictException("Der Koordinator-Lauf kann nicht umverteilt werden.");
+      throw new ConflictException("The coordinator run cannot be redistributed.");
     }
     if (row.job.status !== "queued") {
-      throw new ConflictException("Nur wartende Jobs können einem anderen Agent zugewiesen werden.");
+      throw new ConflictException("Only waiting jobs can be assigned to another agent.");
     }
     const target = await resolveTarget(this.db, projectId, handle);
     if (target === undefined) {
-      throw new BadRequestException(`Kein Team oder Agent mit dem Handle @${handle} im Projekt.`);
+      throw new BadRequestException(`No team or agent with the handle @${handle} in the project.`);
     }
     const aliases = await this.repositoryAliasesFor(this.db, projectId, target.agent);
     const updated = await this.db.transaction(async (tx) => {
@@ -363,7 +363,7 @@ export class JobsService {
         .where(and(eq(jobs.id, jobId), eq(jobs.status, "queued")))
         .returning({ id: jobs.id });
       if (rows.length === 0) {
-        throw new ConflictException("Der Job hat sich inzwischen geändert; bitte neu laden.");
+        throw new ConflictException("The job has changed in the meantime; please reload.");
       }
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
@@ -378,7 +378,7 @@ export class JobsService {
         projectId,
         threadId: row.job.threadRootMessageId,
         kind: "job_status",
-        body: `Job #${String(row.job.number)} wurde @${target.agent.handle} zugewiesen.`,
+        body: `Job #${String(row.job.number)} was assigned to @${target.agent.handle}.`,
         jobId,
       });
       await this.announce(projectId, jobId);
@@ -393,18 +393,18 @@ export class JobsService {
     return { jobs: rows.map(toJob) };
   }
 
-  /** Ein Job mit Runner, Host und Besitzer (FR-JOB-11); `undefined`, wenn es ihn nicht gibt. */
+  /** A job with runner, host and owner (FR-JOB-11); `undefined` if it does not exist. */
   async view(jobId: string): Promise<Job | undefined> {
     const [row] = await this.selectViews(eq(jobs.id, jobId)).limit(1);
     return row === undefined ? undefined : toJob(row);
   }
 
-  /** Wie `view`, aber nur für Jobs des angegebenen Projekts im Workspace (sonst 404), mit Change Set (FR-MERGE-02). */
+  /** Like `view`, but only for jobs of the given project in the workspace (otherwise 404), with change set (FR-MERGE-02). */
   async get(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<JobDetail> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const [row] = await this.selectViews(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId))).limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Job nicht gefunden.");
+      throw new NotFoundException("Job not found.");
     }
     const context = await loadChangeSetContext(this.db, jobId);
     return {
@@ -415,7 +415,7 @@ export class JobsService {
     };
   }
 
-  /** Ausgabe eines Jobs ab `afterSeq` (FR-JOB-06), Cursor-Paginierung über `seq` (FR-SRV-09). */
+  /** Output of a job from `afterSeq` (FR-JOB-06), cursor pagination over `seq` (FR-SRV-09). */
   async output(workspaceId: string, projectId: string, jobId: string, query: JobOutputQuery): Promise<JobOutputPage> {
     await requireProject(this.db, workspaceId, projectId);
     const [job] = await this.db
@@ -424,7 +424,7 @@ export class JobsService {
       .where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId)))
       .limit(1);
     if (job === undefined) {
-      throw new NotFoundException("Job nicht gefunden.");
+      throw new NotFoundException("Job not found.");
     }
     const rows = await this.db
       .select()
@@ -440,15 +440,15 @@ export class JobsService {
     };
   }
 
-  /** Abbruch (FR-JOB-08): Ersteller, Runner-Besitzer, Workspace-Owner und -Admins. Der Host bekommt `cancelJob`. */
+  /** Cancellation (FR-JOB-08): creator, runner owner, workspace owners and admins. The host gets `cancelJob`. */
   async cancel(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<Job> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const row = await this.accessRow(projectId, jobId);
     if (!mayAct(membership, row)) {
-      throw new ForbiddenException("Nur der Ersteller, der Besitzer des Runners oder ein Admin kann diesen Job abbrechen.");
+      throw new ForbiddenException("Only the creator, the runner's owner or an admin can cancel this job.");
     }
     if (!ACTIVE_JOB_STATUSES.includes(row.job.status)) {
-      throw new ConflictException("Der Job ist bereits abgeschlossen.");
+      throw new ConflictException("The job is already finished.");
     }
     const now = new Date();
     await this.db.transaction(async (tx) => {
@@ -458,7 +458,7 @@ export class JobsService {
         .where(and(eq(jobs.id, jobId), inArray(jobs.status, ACTIVE_JOB_STATUSES)))
         .returning({ id: jobs.id });
       if (updated.length === 0) {
-        throw new ConflictException("Der Job hat sich inzwischen geändert; bitte neu laden.");
+        throw new ConflictException("The job has changed in the meantime; please reload.");
       }
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
@@ -467,7 +467,7 @@ export class JobsService {
         target: { jobId, projectId, number: row.job.number },
       });
     });
-    await this.agents.closeOpenQuestions(jobId, "Der Job wurde abgebrochen.");
+    await this.agents.closeOpenQuestions(jobId, "The job was cancelled.");
     if (row.hostId !== null && row.job.runnerId !== null) {
       await this.pubsub.publish({ type: "hostCancelJob", hostId: row.hostId, jobId });
     }
@@ -475,7 +475,7 @@ export class JobsService {
       projectId,
       threadId: row.job.threadRootMessageId,
       kind: "job_status",
-      body: `Job #${String(row.job.number)} wurde abgebrochen.`,
+      body: `Job #${String(row.job.number)} was cancelled.`,
       jobId,
     });
     await this.announce(projectId, jobId);
@@ -485,10 +485,10 @@ export class JobsService {
   }
 
   /**
-   * Schliesst einen Job im Auftrag des Koordinators (`close_job`, `close_plan`), in dessen Transaktion: Die Arbeit ist
-   * erledigt, ersetzt oder nicht mehr nötig. Läuft oder wartet der Job noch, wird er abgebrochen; was danach ausserhalb
-   * der Datenbank zu tun ist (Host, offene Fragen, Plan, Scheduler), erledigt `afterCoordinatorClose`. Im Thread des Jobs
-   * steht der Grund.
+   * Closes a job on the coordinator's behalf (`close_job`, `close_plan`), in its transaction: the work is
+   * done, replaced or no longer needed. If the job is still running or waiting, it is cancelled; what then has to be done outside
+   * the database (host, open questions, plan, scheduler) is handled by `afterCoordinatorClose`. The reason is
+   * in the job's thread.
    */
   async closeForCoordinator(tx: Transaction, row: JobRow, input: { readonly reason: string; readonly coordinatorNumber: number; readonly now: Date }): Promise<{ readonly cancelled: boolean; readonly note: ChatMessageRow }> {
     const cancelled = ACTIVE_JOB_STATUSES.includes(row.status);
@@ -502,20 +502,20 @@ export class JobsService {
       .where(and(eq(jobs.id, row.id), eq(jobs.status, row.status), isNull(jobs.closedAt)))
       .returning({ id: jobs.id });
     if (updated.length === 0) {
-      throw new ConflictException(`Job #${String(row.number)} hat sich inzwischen geändert.`);
+      throw new ConflictException(`Job #${String(row.number)} has changed in the meantime.`);
     }
-    const what = cancelled ? "abgebrochen und geschlossen" : "geschlossen";
+    const what = cancelled ? "cancelled and closed" : "closed";
     const note = await this.chat.insert(tx, {
       projectId: row.projectId,
       threadId: row.threadRootMessageId,
       kind: "system",
-      body: `Job #${String(row.number)} wurde vom Koordinator (#${String(input.coordinatorNumber)}) ${what}: ${input.reason}`,
+      body: `Job #${String(row.number)} was ${what} by the coordinator (#${String(input.coordinatorNumber)}): ${input.reason}`,
       jobId: row.id,
     });
     return { cancelled, note };
   }
 
-  /** Folgen von `closeForCoordinator` nach der Transaktion für die abgebrochenen Jobs: Host, offene Fragen, Plan, Scheduler. */
+  /** Consequences of `closeForCoordinator` after the transaction for the cancelled jobs: host, open questions, plan, scheduler. */
   async afterCoordinatorClose(projectId: string, cancelledJobIds: readonly string[]): Promise<void> {
     if (cancelledJobIds.length === 0) {
       return;
@@ -526,7 +526,7 @@ export class JobsService {
       .leftJoin(runners, eq(runners.id, jobs.runnerId))
       .where(inArray(jobs.id, [...cancelledJobIds]));
     for (const row of rows) {
-      await this.agents.closeOpenQuestions(row.id, "Der Job wurde vom Koordinator geschlossen.");
+      await this.agents.closeOpenQuestions(row.id, "The job was closed by the coordinator.");
       if (row.hostId !== null && row.runnerId !== null) {
         await this.pubsub.publish({ type: "hostCancelJob", hostId: row.hostId, jobId: row.id });
       }
@@ -536,23 +536,23 @@ export class JobsService {
   }
 
   /**
-   * Erneuter Versuch (FR-JOB-10) für fehlgeschlagene oder abgebrochene Jobs. Der neue Job übernimmt Agent, Auftrag,
-   * Repositories und Limits, bekommt eine neue Nummer und Branch und verweist auf den ursprünglichen Job.
-   * Thread-Entscheidung: Die Thread-Wurzel ist je Job eindeutig. Im alten Thread steht ein Hinweis, der neue Job
-   * bekommt eine eigene Systemnachricht im Hauptkanal als Wurzel. Berechtigt sind dieselben Rollen wie beim Abbruch.
+   * Retry (FR-JOB-10) for failed or cancelled jobs. The new job takes over agent, task,
+   * repositories and limits, gets a new number and branch and refers to the original job.
+   * Thread decision: the thread root is unique per job. In the old thread there is a note, the new job
+   * gets its own system message in the main channel as root. The same roles are authorized as for cancellation.
    */
   async retry(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<Job> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const row = await this.accessRow(projectId, jobId);
     if (!mayAct(membership, row)) {
-      throw new ForbiddenException("Nur der Ersteller, der Besitzer des Runners oder ein Admin kann diesen Job erneut starten.");
+      throw new ForbiddenException("Only the creator, the runner's owner or an admin can restart this job.");
     }
     const origin = row.job;
     if (origin.status !== "failed" && origin.status !== "cancelled") {
-      throw new ConflictException("Nur fehlgeschlagene oder abgebrochene Jobs können erneut gestartet werden.");
+      throw new ConflictException("Only failed or cancelled jobs can be restarted.");
     }
     if (origin.coordinator) {
-      throw new ConflictException("Ein Koordinator-Lauf wird nicht erneut gestartet; bitte den Auftrag erneut im Chat stellen.");
+      throw new ConflictException("A coordinator run is not restarted; please post the task in the chat again.");
     }
     const created = await this.db.transaction((tx) => this.createRetry(tx, origin, { createdByUserId: membership.userId }));
     await this.chat.announce(created.notes);
@@ -563,14 +563,14 @@ export class JobsService {
   }
 
   /**
-   * Legt den neuen Versuch eines fehlgeschlagenen oder abgebrochenen Jobs an (Mensch per «Erneut versuchen» oder der
-   * Koordinator per `retry_job`). Er übernimmt Branch, Limits und Repositories; Agent und Auftrag können sich ändern.
-   * Wer auf den alten Job wartet (Abhängigkeiten, Plan-Teilaufgabe), wartet danach auf den neuen: So laufen die übrigen
-   * Jobs weiter, sobald der neue Versuch erfolgreich ist. Ein schon als fehlgeschlagen gemeldeter Plan läuft wieder.
+   * Creates the new attempt of a failed or cancelled job (a human via "Try again" or the
+   * coordinator via `retry_job`). It takes over branch, limits and repositories; agent and task may change.
+   * Whoever waits for the old job (dependencies, plan subtask) then waits for the new one: that way the other
+   * jobs continue as soon as the new attempt succeeds. A plan already reported as failed runs again.
    */
   async createRetry(tx: Transaction, origin: JobRow, options: RetryOptions): Promise<{ job: JobRow; notes: ChatMessageRow[]; updatedMessageIds: string[] }> {
     const projectId = origin.projectId;
-    // Der neue Versuch behält die Nummer; nur der Versuch zählt hoch (Sperre auf dem Projekt gegen doppelte Versuche).
+    // The new attempt keeps the number; only the attempt counts up (lock on the project against duplicate attempts).
     await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for("update");
     const [latest] = await tx
       .select({ attempt: sql<number>`max(${jobs.attempt})` })
@@ -581,18 +581,18 @@ export class JobsService {
     const agent = options.target?.agent;
     const team = options.target?.team;
     const agentHandle = agent?.handle ?? origin.agentHandle;
-    const details = [options.instruction === undefined ? undefined : "angepasster Auftrag", agent === undefined ? undefined : `an @${agentHandle}`].filter((part): part is string => part !== undefined);
+    const details = [options.instruction === undefined ? undefined : "adjusted task", agent === undefined ? undefined : `to @${agentHandle}`].filter((part): part is string => part !== undefined);
     const note = await this.chat.insert(tx, {
       projectId,
       threadId: origin.threadRootMessageId,
       kind: "system",
-      body: `Neuer Versuch gestartet: #${String(number)}, Versuch ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
+      body: `New attempt started: #${String(number)}, attempt ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
     });
     const root = await this.chat.insert(tx, {
       projectId,
       threadId: null,
       kind: "system",
-      body: `Job #${String(number)}, Versuch ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
+      body: `Job #${String(number)}, attempt ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
     });
     const [job] = await tx
       .insert(jobs)
@@ -615,7 +615,7 @@ export class JobsService {
         repositoryAliases: origin.repositoryAliases,
         createdByUserId: options.createdByUserId,
         threadRootMessageId: root.id,
-        // Derselbe Branch: Was der erste Versuch schon veröffentlicht hat, bleibt im selben Pull Request.
+        // Same branch: what the first attempt has already published stays in the same pull request.
         branch: origin.branch,
         existingBranch: origin.existingBranch,
         timeoutMs: origin.timeoutMs,
@@ -627,10 +627,10 @@ export class JobsService {
       })
       .returning();
     if (job === undefined) {
-      throw new Error("Job nicht angelegt.");
+      throw new Error("Job not created.");
     }
     await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, root.id));
-    // Vorgänger des alten Jobs gelten auch für den neuen; wer auf den alten wartete, wartet jetzt auf den neuen.
+    // Predecessors of the old job also apply to the new one; whoever waited for the old one now waits for the new one.
     const predecessors = await tx.select({ dependsOnJobId: jobDependencies.dependsOnJobId }).from(jobDependencies).where(eq(jobDependencies.jobId, origin.id));
     if (predecessors.length > 0) {
       await tx.insert(jobDependencies).values(predecessors.map((row) => ({ jobId: job.id, dependsOnJobId: row.dependsOnJobId }))).onConflictDoNothing();
@@ -652,17 +652,17 @@ export class JobsService {
   }
 
   /**
-   * Fehlerbehandlung durch den Koordinator: Ist ein Job fehlgeschlagen, auf den ein laufender Plan oder andere Jobs
-   * warten, startet hier ein Koordinator-Lauf «Fehleranalyse» (`recoversJobId`). Er sieht Fehler, letzte Ausgabe und
-   * Auftrag und startet den Job per `retry_job` neu. Nach `RECOVERY_MAX_ATTEMPTS` neuen Versuchen fragt hello-orca im
-   * Hauptchat einen Menschen. Läuft vor der Bewertung des Plans, damit der Plan während der Analyse nicht als
-   * fehlgeschlagen endet. Fehler hier dürfen das Ergebnis des Jobs nicht verhindern; sie landen im Log.
+   * Error handling by the coordinator: if a job fails that a running plan or other jobs
+   * are waiting for, a coordinator run "failure analysis" (`recoversJobId`) starts here. It sees error, last output and
+   * task and restarts the job via `retry_job`. After `RECOVERY_MAX_ATTEMPTS` new attempts hello-orca asks a
+   * human in the main chat. Runs before the plan is assessed so that the plan does not end as
+   * failed during the analysis. Errors here must not prevent the job's result; they go to the log.
    */
   async startRecovery(jobId: string): Promise<void> {
     try {
       await this.tryStartRecovery(jobId);
     } catch (error: unknown) {
-      this.logger.error(`Fehleranalyse für Job ${jobId} nicht gestartet: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.error(`Failure analysis for job ${jobId} not started: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -672,7 +672,7 @@ export class JobsService {
       return;
     }
     if (job.coordinator) {
-      // Die Fehleranalyse selbst ist fehlgeschlagen: kein weiterer Lauf, ein Mensch muss ran.
+      // The failure analysis itself failed: no further run, a human has to step in.
       if (job.reviewsJobId !== null) {
         const [reviewed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.reviewsJobId)).limit(1);
         if (reviewed !== undefined) {
@@ -700,7 +700,7 @@ export class JobsService {
       .where(and(eq(jobDependencies.dependsOnJobId, job.id), eq(jobs.status, "queued")))
       .orderBy(asc(jobs.number));
     const [running] = await this.db.select({ id: jobs.id }).from(jobs).where(eq(jobs.recoversJobId, job.id)).limit(1);
-    // Wie oft die Aufgabe schon neu versucht wurde: Versuch 1 ist der erste Lauf.
+    // How often the task has already been retried: attempt 1 is the first run.
     const attempts = job.attempt - 1;
     const decision = recoveryDecision({
       status: job.status,
@@ -733,7 +733,7 @@ export class JobsService {
       if (team === undefined) {
         return undefined;
       }
-      // Gegen doppelten Start (zwei Replikas, Ergebnis und Zeitwächter gleichzeitig): der Job wird gesperrt.
+      // Against a double start (two replicas, result and time watchdog at the same time): the job is locked.
       const [locked] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, job.id)).for("update");
       const [again] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.recoversJobId, job.id)).limit(1);
       if (locked === undefined || again !== undefined) {
@@ -753,7 +753,7 @@ export class JobsService {
         coordinator: true,
         recoversJobId: job.id,
       });
-      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `Der Koordinator kümmert sich: Fehleranalyse #${String(recovery.number)}` });
+      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `The coordinator is taking care of it: failure analysis #${String(recovery.number)}` });
       return { recovery, notes: [root, note] };
     });
     if (created === undefined) {
@@ -765,10 +765,10 @@ export class JobsService {
   }
 
   /**
-   * Freigabe über den Koordinator: Braucht ein fertiges Change Set eine Entscheidung, startet hier ein Koordinator-Lauf
-   * «Freigabe» (`reviewsJobId`). Er mergt per `merge_change_set`, wenn die Projekt-Einstellungen das decken, sonst fragt
-   * er im Hauptchat nach. Höchstens ein offener Lauf je Change Set. `false`, wenn kein Lauf gestartet wurde (kein
-   * Koordinator, schon einer offen); der Aufrufer meldet dann selbst im Chat.
+   * Approval via the coordinator: if a finished change set needs a decision, a coordinator run
+   * "approval" (`reviewsJobId`) starts here. It merges via `merge_change_set` if the project settings cover it, otherwise it asks
+   * in the main chat. At most one open run per change set. `false` if no run was started (no
+   * coordinator, one already open); the caller then reports itself in the chat.
    */
   async startChangeSetReview(input: NewChangeSetReview): Promise<boolean> {
     const created = await this.db.transaction(async (tx) => {
@@ -812,7 +812,7 @@ export class JobsService {
         coordinator: true,
         reviewsJobId: job.id,
       });
-      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `Der Koordinator prüft die Freigabe: #${String(review.number)}` });
+      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `The coordinator is checking the approval: #${String(review.number)}` });
       return { projectId: job.projectId, review, notes: [root, note] };
     });
     if (created === undefined) {
@@ -826,10 +826,10 @@ export class JobsService {
   }
 
   /**
-   * Ein Mensch schreibt ohne Erwähnung im Thread eines Jobs, der gerade nicht läuft (wartet, fehlgeschlagen, fertig): Die
-   * Nachricht ginge sonst ins Leere. Der Koordinator antwortet im selben Thread und kann Hänger selbst lösen
-   * (`release_job`, `retry_job`). Seine Wurzel ist eine Systemnachricht im Thread; alles, was er schreibt, landet dort.
-   * `undefined`, wenn der Thread keinem passenden Job gehört oder der Job läuft (dann liest der Agent selbst mit).
+   * A human writes without a mention in the thread of a job that is currently not running (waiting, failed, done): the
+   * message would otherwise go nowhere. The coordinator answers in the same thread and can resolve stalls itself
+   * (`release_job`, `retry_job`). Its root is a system message in the thread; everything it writes ends up there.
+   * `undefined` if the thread does not belong to a matching job or the job is running (the agent then reads along itself).
    */
   async createThreadReply(tx: Transaction, input: { readonly projectId: string; readonly threadRootId: string; readonly message: ChatMessageRow; readonly createdByUserId: string }): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
     const [origin] = await tx.select().from(jobs).where(and(eq(jobs.projectId, input.projectId), eq(jobs.threadRootMessageId, input.threadRootId))).limit(1);
@@ -884,28 +884,28 @@ export class JobsService {
   }
 
   /**
-   * Konfliktjob (FR-MERGE-05): Derselbe Agent arbeitet auf dem bestehenden Branch des Jobs (`existingBranch`), merged die
-   * Basis-Branches hinein und löst die Konflikte. Der Job bekommt eine neue Nummer und einen Thread; berechtigt sind die
-   * Rollen wie beim erneuten Versuch. Nur möglich, wenn das Change Set im Zustand `conflict` ist.
+   * Conflict job (FR-MERGE-05): the same agent works on the job's existing branch (`existingBranch`), merges the
+   * base branches into it and resolves the conflicts. The job gets a new number and a thread; the roles as for
+   * a retry are authorized. Only possible if the change set is in the `conflict` state.
    */
   async resolveConflicts(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<Job> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const row = await this.accessRow(projectId, jobId);
     if (!mayAct(membership, row)) {
-      throw new ForbiddenException("Nur der Ersteller, der Besitzer des Runners oder ein Admin kann den Konflikt lösen lassen.");
+      throw new ForbiddenException("Only the creator, the runner's owner or an admin can have the conflict resolved.");
     }
     const [changeSet] = await this.db.select({ status: changeSets.status }).from(changeSets).where(eq(changeSets.jobId, jobId)).limit(1);
     if (changeSet?.status !== "conflict") {
-      throw new ConflictException("Konfliktlösung ist nur bei einem Merge-Konflikt möglich.");
+      throw new ConflictException("Conflict resolution is only possible with a merge conflict.");
     }
     return this.startConflictJob(projectId, row.job, membership.userId);
   }
 
   /**
-   * Auto-Merge (Projekteinstellung): hello-orca startet bei einem Merge-Konflikt selbst einen Konfliktjob, ohne Klick.
-   * Höchstens ein Versuch je Kette: Ist der Job selbst schon ein Konfliktjob oder läuft für den Branch bereits einer,
-   * startet nichts (`undefined`), damit ein ungelöster Konflikt keine Endlosschleife auslöst. Der Konfliktjob läuft im
-   * Namen des Erstellers des ursprünglichen Jobs.
+   * Auto-merge (project setting): on a merge conflict hello-orca starts a conflict job itself, without a click.
+   * At most one attempt per chain: if the job itself is already a conflict job or one is already running for the branch,
+   * nothing starts (`undefined`), so that an unresolved conflict does not trigger an endless loop. The conflict job runs in the
+   * name of the creator of the original job.
    */
   async autoResolveConflicts(projectId: string, jobId: string): Promise<Job | undefined> {
     const [origin] = await this.db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId))).limit(1);
@@ -927,7 +927,7 @@ export class JobsService {
     return this.startConflictJob(projectId, origin, origin.createdByUserId);
   }
 
-  /** Legt den Konfliktjob für `origin` an (Thread-Hinweis, Hauptkanal, Queue). */
+  /** Creates the conflict job for `origin` (thread note, main channel, queue). */
   private async startConflictJob(projectId: string, origin: JobRow, createdByUserId: string | null): Promise<Job> {
     const jobId = origin.id;
     const members = await this.db
@@ -948,15 +948,15 @@ export class JobsService {
         .where(eq(projects.id, projectId))
         .returning({ jobCounter: projects.jobCounter });
       if (counter === undefined) {
-        throw new NotFoundException("Projekt nicht gefunden.");
+        throw new NotFoundException("Project not found.");
       }
       const number = counter.jobCounter;
-      const note = await this.chat.insert(tx, { projectId, threadId: origin.threadRootMessageId, kind: "system", body: `Konfliktlösung: #${String(number)}` });
+      const note = await this.chat.insert(tx, { projectId, threadId: origin.threadRootMessageId, kind: "system", body: `Conflict resolution: #${String(number)}` });
       const root = await this.chat.insert(tx, {
         projectId,
         threadId: null,
         kind: "system",
-        body: `Job #${String(number)} (Konfliktlösung für #${String(origin.number)}).`,
+        body: `Job #${String(number)} (conflict resolution for #${String(origin.number)}).`,
       });
       const [job] = await tx
         .insert(jobs)
@@ -985,7 +985,7 @@ export class JobsService {
         })
         .returning();
       if (job === undefined) {
-        throw new Error("Job nicht angelegt.");
+        throw new Error("Job not created.");
       }
       await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, root.id));
       return { job, notes: [note, root] };
@@ -996,7 +996,7 @@ export class JobsService {
     return this.requireView(created.job.id);
   }
 
-  /** Die `assignJob`-Nachricht für einen dem Host zugewiesenen Job; `undefined`, wenn der Job nicht (mehr) auf diesem Host liegt. */
+  /** The `assignJob` message for a job assigned to the host; `undefined` if the job is not (or no longer) on this host. */
   async assignMessage(hostId: string, jobId: string): Promise<AssignJobMessage | undefined> {
     const [row] = await this.db
       .select({ job: jobs, runnerId: runners.id })
@@ -1008,7 +1008,7 @@ export class JobsService {
       return undefined;
     }
     const repositories = await this.repositoriesFor(row.job.projectId, row.job.repositoryAliases);
-    // Branches erfolgreicher Vorgänger: Der Host führt sie in den Branch dieses Jobs zusammen.
+    // Branches of successful predecessors: the host merges them into this job's branch.
     const predecessors = await this.db
       .select({ branch: jobs.branch })
       .from(jobDependencies)
@@ -1038,9 +1038,9 @@ export class JobsService {
   }
 
   /**
-   * Der Team-Prompt beim Start: Ein Koordinator-Lauf bekommt zusätzlich den aktuellen Projektstand (Jobs, Pull Requests,
-   * Change Sets, Pläne), damit er Fragen nach dem Stand aus den Daten beantwortet statt im Code zu raten. Er wird erst
-   * hier gebaut, damit er nach einer Wartezeit in der Queue noch stimmt.
+   * The team prompt at start: a coordinator run additionally gets the current project state (jobs, pull requests,
+   * change sets, plans) so that it answers questions about the state from the data instead of guessing in the code. It is only built
+   * here so that it is still correct after a wait in the queue.
    */
   private async teamPromptFor(job: JobRow): Promise<string> {
     if (!job.coordinator) {
@@ -1050,7 +1050,7 @@ export class JobsService {
     return `${job.teamPrompt}\n\n${projectStatusText(status)}`;
   }
 
-  /** Die `cancelJob`-Nachricht für den Host, wenn der Job noch auf diesem Host liegt. */
+  /** The `cancelJob` message for the host if the job is still on this host. */
   async cancelMessage(hostId: string, jobId: string): Promise<CancelJobMessage | undefined> {
     const [row] = await this.db
       .select({ runnerId: runners.id })
@@ -1062,8 +1062,8 @@ export class JobsService {
   }
 
   /**
-   * Übernimmt einen Statusbericht des Hosts (FR-JOB-07). Ungültige Übergänge und Meldungen zu fremden Jobs werden
-   * ignoriert; der Übergang ist eine bedingte Aktualisierung, damit ein paralleler Abbruch nicht überschrieben wird.
+   * Takes over a status report from the host (FR-JOB-07). Invalid transitions and messages about foreign jobs are
+   * ignored; the transition is a conditional update so that a parallel cancellation is not overwritten.
    */
   async applyHostStatus(hostId: string, message: JobStatusMessage): Promise<void> {
     const [row] = await this.db
@@ -1109,8 +1109,8 @@ export class JobsService {
   }
 
   /**
-   * Übernimmt die Live-Ausgabe eines Jobs (FR-JOB-06). Jeder Block ist eine Zeile mit `seq`; ein bereits bekannter
-   * `seq` (Wiederholung nach einem Reconnect, FR-SRV-09) wird ignoriert und nicht erneut gemeldet.
+   * Takes over a job's live output (FR-JOB-06). Every block is a row with `seq`; an already known
+   * `seq` (retry after a reconnect, FR-SRV-09) is ignored and not reported again.
    */
   async applyOutput(hostId: string, message: JobOutputMessage): Promise<void> {
     const [row] = await this.db
@@ -1131,7 +1131,7 @@ export class JobsService {
       return;
     }
     await this.pubsub.publish({ type: "jobOutput", projectId: row.projectId, jobId: row.jobId, seq: message.seq });
-    // Woran der Job gerade arbeitet: nur bei einer Änderung speichern und melden, damit die Karte im Chat mitläuft.
+    // What the job is currently working on: only store and report on a change, so that the card in the chat keeps up.
     const activity = activityOf(message.chunks);
     if (activity !== undefined) {
       const changed = await this.db
@@ -1146,9 +1146,9 @@ export class JobsService {
   }
 
   /**
-   * Endergebnis des Hosts (FR-JOB-07, FR-MERGE-01/02): Status, Zusammenfassung und Change Set werden übernommen; im
-   * Thread stehen die Zusammenfassung des Agents und der Stand je Repository. Ergebnisse zu abgebrochenen oder schon
-   * abgeschlossenen Jobs bleiben wirkungslos. Bei einem Nutzungslimit (FR-RUN-09) folgt eine Systemnachricht.
+   * Final result from the host (FR-JOB-07, FR-MERGE-01/02): status, summary and change set are taken over; in the
+   * thread appear the agent's summary and the state per repository. Results for cancelled or already
+   * finished jobs have no effect. On a usage limit (FR-RUN-09) a system message follows.
    */
   async applyResult(hostId: string, message: JobResultMessage): Promise<void> {
     const [row] = await this.db
@@ -1212,7 +1212,7 @@ export class JobsService {
     if (!applied) {
       return;
     }
-    await this.agents.closeOpenQuestions(job.id, "Der Job ist beendet.");
+    await this.agents.closeOpenQuestions(job.id, "The job has ended.");
 
     const summary = message.summary?.trim() ?? "";
     const text = summary !== "" ? summary : await this.lastTextOutput(job.id);
@@ -1234,16 +1234,16 @@ export class JobsService {
   }
 
   /**
-   * Die CLI wurde auf dem Host abgewiesen (Login abgelaufen): Der Job schlägt nicht fehl, sondern geht mit derselben Nummer
-   * zurück in die Queue. Der Scheduler gibt ihn keinem Runner dieses Hosts, solange dort der Login als abgelaufen gilt;
-   * nach der neuen Anmeldung (oder auf einem anderen Host) läuft er weiter. Ein abgewiesener Login verbraucht keinen
-   * Reparaturversuch des Koordinators. Im Hauptchat steht einmal je Host und Anbieter, wer sich wo anmelden muss.
+   * The CLI was rejected on the host (login expired): the job does not fail but goes back into the queue with the same number.
+   * The scheduler does not give it to any runner of this host as long as the login counts as expired there;
+   * after the new sign-in (or on another host) it continues. A rejected login does not use up a repair
+   * attempt of the coordinator. The main chat says once per host and provider who has to sign in where.
    */
   private async waitForLogin(hostId: string, job: JobRow, provider: LoginProvider): Promise<void> {
     const [host] = await this.db.select({ name: hosts.name, agentLogins: hosts.agentLogins }).from(hosts).where(eq(hosts.id, hostId)).limit(1);
-    const hostName = host?.name ?? "unbekannt";
+    const hostName = host?.name ?? "unknown";
     const label = LOGIN_PROVIDER_LABELS[provider];
-    const reason = `Wartet auf Anmeldung: ${label} auf Host ${hostName}`;
+    const reason = `Waiting for sign-in: ${label} on host ${hostName}`;
     const requeued = await this.db.transaction(async (tx) => {
       const updated = await tx
         .update(jobs)
@@ -1264,29 +1264,29 @@ export class JobsService {
       if (updated.length === 0) {
         return false;
       }
-      // Der neue Lauf zählt seine Ausgabe wieder ab 1; die alten Blöcke würden sie sonst als Wiederholung verwerfen.
+      // The new run counts its output from 1 again; the old blocks would otherwise discard it as a retry.
       await tx.delete(jobOutput).where(eq(jobOutput.jobId, job.id));
       return true;
     });
     if (!requeued) {
       return;
     }
-    // Der Host meldet den Status selbst (meist schon vor dem Ergebnis); sonst wird er hier als abgelaufen vermerkt.
+    // The host reports the status itself (usually before the result); otherwise it is noted as expired here.
     const logins = host?.agentLogins ?? null;
     const alreadyExpired = logins?.some((login) => login.provider === provider && login.state === "expired") === true;
     if (logins !== null && !alreadyExpired) {
       const next = logins.map((login) => (login.provider === provider ? { ...login, state: "expired" as const } : login));
       await this.db.update(hosts).set({ agentLogins: next }).where(eq(hosts.id, hostId));
     }
-    await this.agents.closeOpenQuestions(job.id, "Der Job wartet auf eine neue Anmeldung.");
+    await this.agents.closeOpenQuestions(job.id, "The job is waiting for a new sign-in.");
     await this.chat.post({
       projectId: job.projectId,
       threadId: job.threadRootMessageId,
       kind: "job_status",
-      body: `${label} ist auf Host ${hostName} nicht mehr angemeldet. Job #${String(job.number)} wartet und läuft nach der neuen Anmeldung automatisch weiter.`,
+      body: `${label} is no longer signed in on host ${hostName}. Job #${String(job.number)} is waiting and continues automatically after the new sign-in.`,
       jobId: job.id,
     });
-    // Eine Meldung im Hauptchat je Projekt, Host und Anbieter: nur, wenn nicht schon ein anderer Job darauf wartet.
+    // One message in the main chat per project, host and provider: only if no other job is already waiting for it.
     const [otherWaiting] = await this.db
       .select({ id: jobs.id })
       .from(jobs)
@@ -1305,7 +1305,7 @@ export class JobsService {
         projectId: job.projectId,
         threadId: null,
         kind: "system",
-        body: `${label} ist auf Host ${hostName} abgemeldet. Jobs warten, bis sich der Besitzer des Hosts neu anmeldet: Hosts › Anmeldungen › «${label} anmelden».`,
+        body: `${label} is signed out on host ${hostName}. Jobs wait until the host's owner signs in again: Hosts › Sign-ins › "Sign in to ${label}".`,
       });
     }
     await this.announce(job.projectId, job.id);
@@ -1313,9 +1313,9 @@ export class JobsService {
   }
 
   /**
-   * Die CLI eines Jobs hat ihr Nutzungslimit erreicht (FR-RUN-09): Der Job schlägt nicht fehl, sondern geht mit
-   * derselben Nummer zurück in die Queue und läuft nach der Rücksetzung automatisch weiter. Das Limit gilt für alle
-   * Jobs derselben Capability auf diesem Host (Tabelle `usage_limits`); der Scheduler startet sie dort nicht.
+   * A job's CLI has reached its usage limit (FR-RUN-09): the job does not fail but goes back into the queue with
+   * the same number and continues automatically after the reset. The limit applies to all
+   * jobs of the same capability on this host (table `usage_limits`); the scheduler does not start them there.
    */
   private async requeueForUsageLimit(hostId: string, job: JobRow, reportedResetsAt: string | null): Promise<void> {
     const now = new Date();
@@ -1356,7 +1356,7 @@ export class JobsService {
       if (updated.length === 0) {
         return undefined;
       }
-      // Der neue Lauf zählt seine Ausgabe wieder ab 1; die alten Blöcke würden sie sonst als Wiederholung verwerfen.
+      // The new run counts its output from 1 again; the old blocks would otherwise discard it as a retry.
       await tx.delete(jobOutput).where(eq(jobOutput.jobId, job.id));
       return { until, first: existing === undefined };
     });
@@ -1364,12 +1364,12 @@ export class JobsService {
       return;
     }
     const label = capabilityLabel(job.capability);
-    await this.agents.closeOpenQuestions(job.id, "Das Nutzungsvolumen ist aufgebraucht; der Job läuft später von vorn.");
+    await this.agents.closeOpenQuestions(job.id, "The usage allowance is used up; the job will run again from the start later.");
     await this.chat.post({
       projectId: job.projectId,
       threadId: job.threadRootMessageId,
       kind: "job_status",
-      body: `Nutzungsvolumen von ${label} aufgebraucht. Job #${String(job.number)} wartet und läuft automatisch weiter, sobald es wieder verfügbar ist.`,
+      body: `Usage allowance of ${label} used up. Job #${String(job.number)} is waiting and continues automatically as soon as it is available again.`,
       jobId: job.id,
     });
     if (outcome.first) {
@@ -1377,14 +1377,14 @@ export class JobsService {
         projectId: job.projectId,
         threadId: null,
         kind: "system",
-        body: `${label} hat das Nutzungsvolumen aufgebraucht. Betroffene Jobs warten und laufen automatisch weiter, sobald es wieder verfügbar ist; die Uhrzeit steht an den Jobs.`,
+        body: `${label} has used up its usage allowance. Affected jobs wait and continue automatically as soon as it is available again; the time is shown on the jobs.`,
       });
     }
     await this.announce(job.projectId, job.id);
     await this.scheduler.schedule(job.projectId);
   }
 
-  /** Projekte mit laufenden Runnern auf dem Host neu einplanen (z. B. nach einer neuen Anmeldung). */
+  /** Reschedule projects with running runners on the host (e.g. after a new sign-in). */
   async scheduleHostProjects(hostId: string): Promise<void> {
     const projectRows = await this.db
       .selectDistinct({ projectId: runners.projectId })
@@ -1396,9 +1396,9 @@ export class JobsService {
   }
 
   /**
-   * Zeitwächter, zweiter Teil: Abgelaufene Nutzungslimits werden gelöscht; die Projekte der Runner auf diesen Hosts
-   * werden neu eingeplant, damit wartende Jobs wieder starten. `delete … returning` macht das mit mehreren Replikas
-   * idempotent: Jede Zeile wird nur von einer Replika abgeholt.
+   * Time watchdog, second part: expired usage limits are deleted; the projects of the runners on these hosts
+   * are rescheduled so that waiting jobs start again. `delete … returning` makes this idempotent with multiple replicas:
+   * each row is picked up by only one replica.
    */
   async releaseUsageLimits(now: Date = new Date()): Promise<void> {
     const released = await this.db.delete(usageLimits).where(lte(usageLimits.resetsAt, now)).returning({ hostId: usageLimits.hostId });
@@ -1415,8 +1415,8 @@ export class JobsService {
   }
 
   /**
-   * Zeitwächter (FR-JOB-09): Ein Job in `assigned` oder `running`, der länger als Zeitlimit plus Nachfrist ohne
-   * Ergebnis des Hosts ist, wird `failed`; der Host bekommt `cancelJob`, damit der Prozess beendet wird.
+   * Time watchdog (FR-JOB-09): a job in `assigned` or `running` that has been without a result from the host for longer than the time limit plus grace period
+   * becomes `failed`; the host gets `cancelJob` so that the process is ended.
    */
   async expireOverdue(now: Date = new Date()): Promise<void> {
     const candidates = await this.db
@@ -1430,7 +1430,7 @@ export class JobsService {
       if (job.assignedAt === null || now.getTime() < job.assignedAt.getTime() + job.timeoutMs + this.config.jobWatchdogGraceMs) {
         continue;
       }
-      const reason = `Zeitlimit von ${String(Math.round(job.timeoutMs / 1000))} Sekunden überschritten; der Host hat kein Ergebnis gemeldet.`;
+      const reason = `Time limit of ${String(Math.round(job.timeoutMs / 1000))} seconds exceeded; the host reported no result.`;
       const updated = await this.db
         .update(jobs)
         .set({ status: "failed", finishedAt: now, error: reason })
@@ -1439,7 +1439,7 @@ export class JobsService {
       if (updated.length === 0) {
         continue;
       }
-      await this.agents.closeOpenQuestions(job.id, "Das Zeitlimit des Jobs wurde überschritten.");
+      await this.agents.closeOpenQuestions(job.id, "The job's time limit was exceeded.");
       if (candidate.hostId !== null && job.runnerId !== null) {
         await this.pubsub.publish({ type: "hostCancelJob", hostId: candidate.hostId, jobId: job.id });
       }
@@ -1452,7 +1452,7 @@ export class JobsService {
   }
 
   /**
-   * Runner sind weg (gestoppt, ausgefallen, Host offline): ihre laufenden Jobs gehen zurück in die Queue (FR-RUN-06).
+   * Runners are gone (stopped, failed, host offline): their running jobs go back into the queue (FR-RUN-06).
    */
   async releaseRunners(runnerIds: readonly string[], reason: string): Promise<void> {
     if (runnerIds.length === 0) {
@@ -1466,12 +1466,12 @@ export class JobsService {
     const projectIds = new Set<string>();
     for (const job of released) {
       projectIds.add(job.projectId);
-      await this.agents.closeOpenQuestions(job.id, "Der Runner ist nicht mehr verfügbar.");
+      await this.agents.closeOpenQuestions(job.id, "The runner is no longer available.");
       await this.chat.post({
         projectId: job.projectId,
         threadId: job.threadRootMessageId,
         kind: "job_status",
-        body: `Runner nicht mehr verfügbar (${reason}): Job #${String(job.number)} wird neu eingeplant.`,
+        body: `Runner no longer available (${reason}): job #${String(job.number)} will be rescheduled.`,
         jobId: job.id,
       });
       await this.announce(job.projectId, job.id);
@@ -1482,8 +1482,8 @@ export class JobsService {
   }
 
   /**
-   * Ein Host ist (wieder) verbunden: Zuweisungen, die er nicht bestätigt hat, nochmals senden und die Projekte
-   * seiner Runner neu einplanen.
+   * A host is (again) connected: resend assignments that it has not confirmed and reschedule the projects
+   * of its runners.
    */
   async onHostOnline(hostId: string): Promise<void> {
     const assigned = await this.db
@@ -1503,12 +1503,12 @@ export class JobsService {
     }
   }
 
-  /** Meldet einen Job als geändert (Stream-Abonnenten laden ihn neu). */
+  /** Reports a job as changed (stream subscribers reload it). */
   async announce(projectId: string, jobId: string): Promise<void> {
     await this.pubsub.publish({ type: "jobUpdated", projectId, jobId });
   }
 
-  /** Der Job mit Host und Besitzer des Runners; 404, wenn er im Projekt nicht existiert. */
+  /** The job with host and owner of the runner; 404 if it does not exist in the project. */
   private async accessRow(projectId: string, jobId: string): Promise<JobAccessRow> {
     const [row] = await this.db
       .select({ job: jobs, hostId: hosts.id, runnerOwnerId: runners.ownerUserId })
@@ -1518,7 +1518,7 @@ export class JobsService {
       .where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Job nicht gefunden.");
+      throw new NotFoundException("Job not found.");
     }
     return row;
   }
@@ -1526,7 +1526,7 @@ export class JobsService {
   private async requireView(jobId: string): Promise<Job> {
     const view = await this.view(jobId);
     if (view === undefined) {
-      throw new NotFoundException("Job nicht gefunden.");
+      throw new NotFoundException("Job not found.");
     }
     return view;
   }
@@ -1536,7 +1536,7 @@ export class JobsService {
     return rows.map(toRepository);
   }
 
-  /** Der letzte Text-Block der Ausgabe; Grundlage der Agent-Nachricht, wenn der Host keine Zusammenfassung meldet. */
+  /** The last text block of the output; basis of the agent message if the host reports no summary. */
   private async lastTextOutput(jobId: string): Promise<string | undefined> {
     const rows = await this.db.select({ chunks: jobOutput.chunks }).from(jobOutput).where(eq(jobOutput.jobId, jobId)).orderBy(desc(jobOutput.seq)).limit(TEXT_LOOKBACK_ROWS);
     for (const row of rows) {
@@ -1583,18 +1583,18 @@ export class JobsService {
   }
 }
 
-/** Darf der Benutzer den Job abbrechen bzw. erneut starten (FR-JOB-08): Ersteller, Runner-Besitzer, Admins. */
+/** May the user cancel or restart the job (FR-JOB-08): creator, runner owner, admins. */
 function mayAct(membership: WorkspaceMembership, row: JobAccessRow): boolean {
   return mayManageJob(membership, row.job.createdByUserId, row.runnerOwnerId);
 }
 
-/** Auftrag des Konfliktjobs: Basis-Branches der Repositories in den bestehenden Branch mergen und Konflikte lösen. */
+/** Task of the conflict job: merge the base branches of the repositories into the existing branch and resolve conflicts. */
 function conflictInstruction(branch: string, defaults: readonly { readonly alias: string; readonly defaultBranch: string }[]): string {
   const bases = defaults.map((repository) => `- ${repository.alias}: origin/${repository.defaultBranch}`).join("\n");
   return [
-    `Der Branch ${branch} hat Merge-Konflikte mit den Basis-Branches. Arbeite auf dem bestehenden Branch ${branch}, nicht auf einem neuen.`,
-    'Hole mit "git fetch origin" den Stand der Basis-Branches, merge sie in den Branch und löse alle Konflikte sinnvoll auf.',
-    "Führe danach die Tests aus, soweit möglich, und schliesse den Merge mit einem Commit ab. hello-orca committet und pusht den Branch danach selbst, du musst nicht pushen.",
+    `The branch ${branch} has merge conflicts with the base branches. Work on the existing branch ${branch}, not on a new one.`,
+    'Fetch the state of the base branches with "git fetch origin", merge them into the branch and resolve all conflicts sensibly.',
+    "Afterwards run the tests as far as possible and finish the merge with a commit. hello-orca commits and pushes the branch itself afterwards, you do not need to push.",
     "Basis-Branches je Repository:",
     bases,
   ].join("\n");
@@ -1622,12 +1622,12 @@ function toRepository(row: JobRepositoryRow): JobRepository {
   };
 }
 
-/** Die neueste Agent-Nachricht im Thread eines Jobs, wie sie die Datenbank als JSON liefert (`created_at` in ms). */
+/** The newest agent message in a job's thread, as the database delivers it as JSON (`created_at` in ms). */
 const LatestReplyRow = z.object({ id: z.uuid(), body: z.string(), createdAt: z.number() }).nullable();
 
 /**
- * Unterabfrage: die neueste Agent-Nachricht des Jobs in seinem Thread, ohne Plan-Nachrichten (die zeigt die Plan-Karte).
- * Index `chat_messages_thread_id_idx` deckt die Suche über den Thread ab.
+ * Subquery: the job's newest agent message in its thread, without plan messages (the plan card shows those).
+ * Index `chat_messages_thread_id_idx` covers the lookup over the thread.
  */
 function latestReplyColumn(): SQL {
   return sql`(
@@ -1640,12 +1640,12 @@ function latestReplyColumn(): SQL {
   )`;
 }
 
-/** Unterabfrage: IDs der direkten Vorgänger (FR-JOB-12) als JSON-Liste; Index `job_dependencies_pk` deckt die Suche ab. */
+/** Subquery: IDs of the direct predecessors (FR-JOB-12) as a JSON list; index `job_dependencies_pk` covers the lookup. */
 function dependsOnColumn(): SQL {
   return sql`coalesce((select json_agg(d.depends_on_job_id order by d.depends_on_job_id) from ${jobDependencies} d where d.job_id = ${jobs.id}), '[]'::json)`;
 }
 
-/** Unterabfrage: der Koordinator-Lauf, dessen Plan den Job angelegt hat (über `plan_tasks.job_id`). */
+/** Subquery: the coordinator run whose plan created the job (via `plan_tasks.job_id`). */
 function plannedByColumn(): SQL {
   return sql`(select p.coordinator_job_id from ${planTasks} t inner join ${plans} p on p.id = t.plan_id where t.job_id = ${jobs.id} limit 1)`;
 }
@@ -1657,7 +1657,7 @@ function toReply(value: unknown): JobReply | null {
   return row === null ? null : { messageId: row.id, body: row.body, createdAt: toIso(new Date(row.createdAt)) };
 }
 
-/** Die Message-Projektion des Jobs für die Anzeige (FR-JOB-11). */
+/** The job's message projection for display (FR-JOB-11). */
 export function toJob(row: {
   job: JobRow;
   hostName: string | null;
@@ -1720,7 +1720,7 @@ export function isTerminal(status: JobStatus): boolean {
   return status === "succeeded" || status === "failed" || status === "cancelled";
 }
 
-/** Erlaubte Statuswechsel, die der Host meldet. `undefined`: der Wechsel ist unzulässig. */
+/** Allowed status changes that the host reports. `undefined`: the change is not allowed. */
 export function nextStatus(current: JobStatus, reported: HostJobStatus): JobStatus | undefined {
   switch (reported) {
     case "running":
@@ -1738,22 +1738,22 @@ function statusText(number: number, status: JobStatus, error: string | undefined
   const label = `Job #${String(number)}`;
   switch (status) {
     case "running":
-      return `${label} läuft.`;
+      return `${label} is running.`;
     case "waiting_for_input":
-      return `${label} wartet auf eine Antwort.`;
+      return `${label} is waiting for an answer.`;
     case "succeeded":
-      return `${label} ist erfolgreich abgeschlossen.`;
+      return `${label} finished successfully.`;
     case "failed":
-      return error === undefined ? `${label} ist fehlgeschlagen.` : `${label} ist fehlgeschlagen: ${error}`;
+      return error === undefined ? `${label} failed.` : `${label} failed: ${error}`;
     case "cancelled":
-      return `${label} wurde abgebrochen.`;
+      return `${label} was cancelled.`;
     case "queued":
     case "assigned":
       return `${label}: ${status}.`;
   }
 }
 
-/** Der Chat-Text eines Ergebnisses: Status plus je Repository der Stand (PR, Vergleich, keine Änderungen, Fehler). */
+/** The chat text of a result: status plus per repository the state (PR, comparison, no changes, error). */
 function resultText(number: number, status: JobStatus, error: string | undefined, repositories: readonly JobRepository[]): string {
   const lines = [statusText(number, status, error)];
   for (const repository of repositories) {
@@ -1767,18 +1767,18 @@ function repositoryText(repository: JobRepository): string {
   if (repository.pullRequestUrl !== null) {
     parts.push(`PR: ${repository.pullRequestUrl}`);
   } else if (repository.compareUrl !== null) {
-    parts.push(`Vergleich: ${repository.compareUrl}`);
+    parts.push(`Comparison: ${repository.compareUrl}`);
   }
   if (repository.error !== null) {
-    parts.push(`Fehler: ${repository.error}`);
+    parts.push(`Error: ${repository.error}`);
   }
   if (parts.length === 0) {
-    parts.push(repository.commitCount === 0 ? "keine Änderungen" : `${String(repository.commitCount)} Commits, nicht gepusht`);
+    parts.push(repository.commitCount === 0 ? "no changes" : `${String(repository.commitCount)} commits, not pushed`);
   }
   return parts.join(" · ");
 }
 
-/** Erste Zeile eines Textes, auf 120 Zeichen gekürzt (für Hinweise im Chat). */
+/** First line of a text, shortened to 120 characters (for notes in the chat). */
 function firstLineOf(text: string): string {
   const line = text.split("\n")[0]?.trim() ?? "";
   return line.length > 120 ? `${line.slice(0, 119)}…` : line;

@@ -40,20 +40,20 @@ import {
 import { type ReviewTrigger } from "./change-set-review.js";
 import { type ChangeSetContext, changeSetViewOf, loadChangeSetContext, planStatusOfJob, type RunnerContext, runnerOfflineText, runnerReady } from "./change-set-loader.js";
 
-/** Zustände, in denen ein Merge-Lauf läuft oder vorbereitet wird; Abfragen und Freigaben sind dann gesperrt. */
+/** States in which a merge run is running or being prepared; queries and approvals are blocked then. */
 const MERGE_BUSY: readonly ChangeSet["status"][] = ["approved", "merging"];
-/** Zustände, in denen ein älteres Change Set desselben Pull Requests durch ein neueres ersetzt wird. */
+/** States in which an older change set of the same pull request is replaced by a newer one. */
 const REPLACEABLE: ChangeSet["status"][] = ["open", "conflict", "failed"];
 /**
- * Zustände vor einer Abfrage, in denen der Auto-Merge das Change Set bewertet. `failed` und `partially_merged` fehlen
- * absichtlich: nach einem fehlgeschlagenen Merge versucht hello-orca es nicht von selbst erneut.
+ * States before a query in which auto-merge evaluates the change set. `failed` and `partially_merged` are missing
+ * on purpose: after a failed merge, hello-orca does not try again by itself.
  */
 const AUTO_MERGE_FROM: readonly ChangeSet["status"][] = ["open", "conflict", "closed"];
 
 /**
- * Change Sets (FR-MERGE-01..04, FR-CHAT-06, FR-NOTI-01): Freigabe und Merge über den Runner des Jobs, Abfrage des
- * PR-Stands, Antworten des Hosts und die Meldungen im Chat. hello-orca speichert keine Repo-Secrets; GitHub-Befehle laufen
- * im Runner des Job-Besitzers (FR-REPO-03).
+ * Change sets (FR-MERGE-01..04, FR-CHAT-06, FR-NOTI-01): approval and merge via the job's runner, query of the
+ * PR state, answers from the host and the messages in the chat. hello-orca stores no repo secrets; GitHub commands run
+ * in the job owner's runner (FR-REPO-03).
  */
 @Injectable()
 export class ChangeSetsService {
@@ -65,7 +65,7 @@ export class ChangeSetsService {
     private readonly jobs: JobsService,
   ) {}
 
-  /** Nach einem Endergebnis (FR-MERGE-02): Change Set anlegen, wenn ein gepushtes Repository einen PR hat; danach einmal den PR-Stand abfragen. */
+  /** After a final result (FR-MERGE-02): create a change set if a pushed repository has a PR; then query the PR state once. */
   async onJobResult(hostId: string, jobId: string): Promise<void> {
     const context = await loadChangeSetContext(this.db, jobId);
     if (context === undefined || context.runner?.hostId !== hostId) {
@@ -91,9 +91,9 @@ export class ChangeSetsService {
   }
 
   /**
-   * Ein Pull Request hat ein Change Set: Haben frühere Jobs (desselben Plans, Folgeaufträge) auf denselben PR gepusht,
-   * ersetzt das Change Set dieses Jobs ihre noch offenen. Freigegebene, laufende oder abgeschlossene bleiben. Liefert die
-   * Jobs, deren Change Set entfernt wurde.
+   * A pull request has one change set: if earlier jobs (of the same plan, follow-up tasks) pushed to the same PR,
+   * this job's change set replaces their still-open ones. Approved, running or finished ones stay. Returns the
+   * jobs whose change set was removed.
    */
   private async replaceOlder(tx: Transaction, projectId: string, jobId: string, members: readonly JobRepositoryRow[]): Promise<string[]> {
     const urls = members.map((member) => member.pullRequestUrl).filter((url): url is string => url !== null);
@@ -120,7 +120,7 @@ export class ChangeSetsService {
     return older.map((row) => row.jobId);
   }
 
-  /** Stand der PRs vom Host (FR-CHAT-06): Zeilen aktualisieren, Zustand neu bestimmen, bei neuer Bereitschaft benachrichtigen. */
+  /** PR state from the host (FR-CHAT-06): update rows, determine the state anew, notify on new readiness. */
   async applyPrStatus(hostId: string, message: PrStatusMessage): Promise<void> {
     const context = await this.contextOfHost(hostId, message.jobId, message.changeSetId);
     if (context?.changeSet === undefined || MERGE_BUSY.includes(context.changeSet.status)) {
@@ -140,7 +140,7 @@ export class ChangeSetsService {
           .set({
             prState: report.prState,
             mergeable: report.mergeable ?? repository.mergeable,
-            // Ein älterer Host meldet keine Checks: der bisherige Stand (oder `null` = unbekannt) bleibt.
+            // An older host reports no checks: the previous state (or `null` = unknown) stays.
             checks: report.checks ?? repository.checks,
             mergeError: report.error ?? null,
           })
@@ -160,9 +160,9 @@ export class ChangeSetsService {
       return { members: next, status: nextStatus };
     });
     const decision = await this.autoMergeAfterRefresh(context, changeSet, members, status);
-    // Ohne Auto-Merge entscheidet der Koordinator: er empfiehlt und fragt im Hauptchat. Mit Auto-Merge mergt hello-orca selbst
-    // oder hat den Koordinator schon wegen der Blockade gefragt (`noticeAutoMerge`); ein zweites «bereit zur Freigabe»
-    // daneben wäre widersprüchlich.
+    // Without auto-merge the coordinator decides: it recommends and asks in the main chat. With auto-merge hello-orca merges itself
+    // or has already asked the coordinator because of the block (`noticeAutoMerge`); a second "ready for approval"
+    // next to it would be contradictory.
     if (!wasReady && isReadyForApproval(members) && decision === undefined && !context.project.autoMerge && context.job.closedAt === null) {
       if (!(await this.startReview(context, { kind: "ready" }))) {
         await this.notifyReady(context);
@@ -172,9 +172,9 @@ export class ChangeSetsService {
   }
 
   /**
-   * Auto-Merge nach einer PR-Abfrage (Projekteinstellung `autoMerge`): bewertet das Change Set, startet bei `merge` den
-   * Merge ohne Benutzer und meldet `blocked` einmal im Hauptchat (nur wenn sich der Grund ändert). `undefined`, wenn der
-   * Auto-Merge hier nicht gilt (aus, anderer Zustand, Merge läuft schon).
+   * Auto-merge after a PR query (project setting `autoMerge`): evaluates the change set, on `merge` starts the
+   * merge without a user and reports `blocked` once in the main chat (only if the reason changes). `undefined` if
+   * auto-merge does not apply here (off, other state, merge already running).
    */
   private async autoMergeAfterRefresh(
     context: ChangeSetContext,
@@ -182,7 +182,7 @@ export class ChangeSetsService {
     members: readonly JobRepositoryRow[],
     status: ChangeSetRow["status"],
   ): Promise<AutoMergeDecision | undefined> {
-    // Ein geschlossener Job (vom Koordinator per `close_job`) wird nicht mehr automatisch gemergt.
+    // A closed job (by the coordinator via `close_job`) is no longer merged automatically.
     if (!context.project.autoMerge || context.job.closedAt !== null || !AUTO_MERGE_FROM.includes(previous.status) || !AUTO_MERGE_FROM.includes(status)) {
       return undefined;
     }
@@ -214,8 +214,8 @@ export class ChangeSetsService {
   }
 
   /**
-   * Meldet im Hauptchat, warum hello-orca ein Change Set nicht automatisch mergt. Der Grund wird am Change Set gespeichert und
-   * nur gemeldet, wenn er sich ändert (atomar, damit zwei Replikas nicht doppelt melden).
+   * Reports in the main chat why hello-orca does not merge a change set automatically. The reason is stored on the change set and
+   * only reported if it changes (atomic, so that two replicas do not report twice).
    */
   private async noticeAutoMerge(context: ChangeSetContext, changeSet: Pick<ChangeSetRow, "id">, reason: string, conflict = false): Promise<void> {
     const updated = await this.db
@@ -226,29 +226,29 @@ export class ChangeSetsService {
     if (updated.length === 0) {
       return;
     }
-    // Konflikt: einmal selbst einen Agenten lösen lassen; dessen Change Set ersetzt dieses und wird wieder automatisch gemergt.
+    // Conflict: let an agent resolve it once; its change set replaces this one and is merged automatically again.
     const resolver = conflict ? await this.jobs.autoResolveConflicts(context.project.id, context.job.id) : undefined;
-    // Sonst entscheidet der Koordinator: Er mergt selbst, wenn es vertretbar ist, oder fragt im Hauptchat gezielt nach.
+    // Otherwise the coordinator decides: it merges itself if justifiable, or asks specifically in the main chat.
     if (resolver === undefined && (await this.startReview(context, { kind: "blocked", reason }))) {
       return;
     }
     const next =
       resolver === undefined
         ? ""
-        : ` hello-orca lässt den Konflikt von @${resolver.agentHandle} lösen (Job #${String(resolver.number)}) und mergt danach automatisch.`;
+        : ` hello-orca has @${resolver.agentHandle} resolve the conflict (job #${String(resolver.number)}) and then merges automatically.`;
     await this.chat.post({
       projectId: context.project.id,
       threadId: null,
       kind: "system",
-      body: `Change Set #${String(context.job.number)} wird nicht automatisch gemergt: ${reason}.${next}`,
+      body: `Change set #${String(context.job.number)} is not merged automatically: ${reason}.${next}`,
       jobId: context.job.id,
     });
   }
 
   /**
-   * Regelmässige Prüfung des Auto-Merges (vom `AutoMergeWatcher` aufgerufen): offene Change Sets in Projekten mit
-   * Auto-Merge, die auf GitHub warten (Checks, Mergeability), werden beim Runner neu abgefragt; nach zwei Stunden seit
-   * der Erstellung gibt hello-orca auf und meldet es einmal. Läuft über die Datenbank und ist mit mehreren Replikas harmlos.
+   * Regular auto-merge check (called by the `AutoMergeWatcher`): open change sets in projects with
+   * auto-merge that are waiting on GitHub (checks, mergeability) are re-queried at the runner; after two hours since
+   * creation hello-orca gives up and reports it once. Works via the database and is harmless with multiple replicas.
    */
   async autoMergeSweep(now: Date = new Date()): Promise<void> {
     const candidates = await this.db
@@ -277,7 +277,7 @@ export class ChangeSetsService {
     }
   }
 
-  /** Ergebnis eines Merge-Laufs vom Host: Zeilen, Zustand und Audit-Eintrag; der Thread bekommt je Repository und zum Schluss den Stand. */
+  /** Result of a merge run from the host: rows, state and audit entry; the thread gets the state per repository and at the end. */
   async applyMergeResult(hostId: string, message: MergeResultMessage): Promise<void> {
     const context = await this.contextOfHost(hostId, message.jobId, message.changeSetId);
     if (context?.changeSet?.status !== "merging") {
@@ -347,7 +347,7 @@ export class ChangeSetsService {
     await this.jobs.announce(context.project.id, context.job.id);
   }
 
-  /** Die Nachricht `mergeChangeSet` für den Host; `undefined`, wenn das Change Set nicht (mehr) gemergt werden soll. */
+  /** The `mergeChangeSet` message for the host; `undefined` if the change set should not (or no longer) be merged. */
   async mergeMessage(hostId: string, jobId: string, changeSetId: string): Promise<MergeChangeSetMessage | undefined> {
     const context = await this.contextOfHost(hostId, jobId, changeSetId);
     if (context === undefined || context.changeSet?.status !== "merging" || context.runner === undefined) {
@@ -367,7 +367,7 @@ export class ChangeSetsService {
     };
   }
 
-  /** Die Nachricht `refreshChangeSet` für den Host; `undefined`, wenn es keine PRs gibt oder gerade gemergt wird. */
+  /** The `refreshChangeSet` message for the host; `undefined` if there are no PRs or a merge is running. */
   async refreshMessage(hostId: string, jobId: string, changeSetId: string): Promise<RefreshChangeSetMessage | undefined> {
     const context = await this.contextOfHost(hostId, jobId, changeSetId);
     if (context?.changeSet === undefined || MERGE_BUSY.includes(context.changeSet.status) || context.runner === undefined) {
@@ -380,15 +380,15 @@ export class ChangeSetsService {
     return { type: "refreshChangeSet", jobId, changeSetId, runnerId: context.runner.runnerId, repositories };
   }
 
-  /** Freigabe und Merge (FR-MERGE-03/04): prüft Recht, Zustand und Runner, setzt die Reihenfolge und schickt `mergeChangeSet`. */
+  /** Approval and merge (FR-MERGE-03/04): checks permission, state and runner, sets the order and sends `mergeChangeSet`. */
   async approveAndMerge(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<ChangeSet> {
     const context = await this.contextInProject(membership, projectId, jobId);
     if (!mayApproveChangeSet(membership, context.project.membersMayMerge, context.job.createdByUserId)) {
-      throw new ForbiddenException("Freigeben und Mergen ist nur für Owner, Admins oder den Ersteller des Jobs erlaubt, sofern Mitglieder das dürfen.");
+      throw new ForbiddenException("Approving and merging is only allowed for owners, admins or the job's creator, if members may do that.");
     }
     const changeSet = context.changeSet;
     if (changeSet === undefined) {
-      throw new ConflictException("Dieser Job hat kein Change Set.");
+      throw new ConflictException("This job has no change set.");
     }
     const blocker = approvalBlocker(context);
     if (blocker !== undefined) {
@@ -399,19 +399,19 @@ export class ChangeSetsService {
     }
     const runner = context.runner;
     const started = await this.startMerge(context, runner, changeSetMembers(context.repositories), membership.userId, (approved) =>
-      `Change Set #${String(context.job.number)} freigegeben von ${approved.approverName ?? "einem Mitglied"}. Merge-Methode: ${context.project.mergeMethod}.`,
+      `Change set #${String(context.job.number)} approved by ${approved.approverName ?? "a member"}. Merge method: ${context.project.mergeMethod}.`,
     );
     if (!started) {
-      throw new ConflictException("Das Change Set hat sich inzwischen geändert; bitte neu laden.");
+      throw new ConflictException("The change set has changed in the meantime; please reload.");
     }
     return viewOrThrow(await this.contextInProject(membership, projectId, jobId), membership);
   }
 
   /**
-   * Der gemeinsame Teil von Freigabe und Auto-Merge: Zustand `open` → `approved` (mit `approvedBy`, bei Auto-Merge
-   * `null`), Merge-Reihenfolge setzen, Meldungen im Job-Thread, dann `merging` und `hostMergeChangeSet` an den Runner.
-   * Audit-Eintrag `change_set.approved` nur für Menschen: der Auto-Merge hat keinen Benutzer, den `audit_log` verlangt;
-   * er steht im Job-Thread. `false`, wenn das Change Set nicht mehr `open` war (z. B. von einer anderen Replika gestartet).
+   * The shared part of approval and auto-merge: state `open` → `approved` (with `approvedBy`, `null` for
+   * auto-merge), set the merge order, messages in the job thread, then `merging` and `hostMergeChangeSet` to the runner.
+   * Audit entry `change_set.approved` only for humans: auto-merge has no user, which `audit_log` requires;
+   * it appears in the job thread. `false` if the change set was no longer `open` (e.g. started by another replica).
    */
   private async startMerge(
     context: ChangeSetContext,
@@ -464,7 +464,7 @@ export class ChangeSetsService {
       projectId,
       threadId: context.job.threadRootMessageId,
       kind: "job_status",
-      body: `Merge von Change Set #${String(context.job.number)} startet in dieser Reihenfolge: ${members.map((member) => member.alias).join(" → ")}.`,
+      body: `Merge of change set #${String(context.job.number)} starts in this order: ${members.map((member) => member.alias).join(" → ")}.`,
       jobId,
     });
     await this.db
@@ -477,8 +477,8 @@ export class ChangeSetsService {
   }
 
   /**
-   * Übergibt die Entscheidung über ein Change Set an den Koordinator (Freigabe-Lauf). `false`, wenn kein Lauf startet
-   * (kein Koordinator, schon einer offen); dann meldet der Aufrufer wie bisher selbst.
+   * Hands the decision about a change set to the coordinator (approval run). `false` if no run starts
+   * (no coordinator, one already open); the caller then reports itself as before.
    */
   private async startReview(context: ChangeSetContext, trigger: ReviewTrigger): Promise<boolean> {
     const creator = await this.creatorOf(context.job.createdByUserId);
@@ -508,14 +508,14 @@ export class ChangeSetsService {
   }
 
   /**
-   * `merge_change_set`: Der Koordinator gibt das Change Set eines Jobs frei. Erlaubt, wenn «Automatisch mergen» an ist
-   * oder ein Mensch, der freigeben darf, den Koordinator-Lauf selbst ausgelöst hat (dann zählt die Freigabe als seine).
-   * Abgelehnt werden alles, was auch eine Freigabe von Hand verhindert, rote oder laufende Checks und ohne Menschen ein
-   * noch laufender Plan.
+   * `merge_change_set`: the coordinator approves a job's change set. Allowed if "Auto-merge" is on
+   * or a human who may approve triggered the coordinator run themselves (then the approval counts as theirs).
+   * Rejected is everything that also prevents a manual approval, red or running checks and, without a human, a
+   * plan that is still running.
    */
   async mergeForCoordinator(coordinator: Pick<JobRow, "projectId" | "number" | "coordinator" | "createdByUserId" | "recoversJobId" | "reviewsJobId">, input: MergeChangeSetInput): Promise<AgentOutcome> {
     if (!coordinator.coordinator) {
-      return failed("Nur der Koordinator kann Change Sets mergen.");
+      return failed("Only the coordinator can merge change sets.");
     }
     const [target] = await this.db
       .select({ id: jobs.id })
@@ -525,11 +525,11 @@ export class ChangeSetsService {
       .limit(1);
     const context = target === undefined ? undefined : await loadChangeSetContext(this.db, target.id);
     if (context?.changeSet === undefined) {
-      return failed(`Job #${String(input.job)} hat kein Change Set. Ein späterer Versuch oder Schritt auf demselben Branch kann es übernommen haben.`);
+      return failed(`Job #${String(input.job)} has no change set. A later attempt or step on the same branch may have taken it over.`);
     }
     const approver = await this.humanApprover(context, coordinator);
     if (!context.project.autoMerge && approver === undefined) {
-      return failed("«Automatisch mergen» ist in diesem Projekt aus. Frag einen Menschen, ob er das Change Set freigibt.");
+      return failed("\"Auto-merge\" is off in this project. Ask a human whether they approve the change set.");
     }
     const blocker = approvalBlocker(context);
     if (blocker !== undefined) {
@@ -538,12 +538,12 @@ export class ChangeSetsService {
     const members = changeSetMembers(context.repositories);
     const planStatus = context.plan?.status ?? null;
     if (approver === undefined && planStatus === "executing") {
-      return failed(`Der Plan von #${String(context.plan?.coordinatorNumber ?? 0)} läuft noch; hello-orca mergt automatisch, sobald er fertig ist.`);
+      return failed(`The plan of #${String(context.plan?.coordinatorNumber ?? 0)} is still running; hello-orca merges automatically as soon as it is done.`);
     }
-    // Den Plan hat der Koordinator selbst beurteilt; hier zählen nur noch PRs und Checks.
+    // The coordinator itself assessed the plan; only PRs and checks count here.
     const decision = autoMergeDecision(members, null);
     if (decision.kind !== "merge") {
-      return failed(`Nicht mergebar: ${decision.reason}.`);
+      return failed(`Not mergeable: ${decision.reason}.`);
     }
     if (!runnerReady(context.runner)) {
       return failed(runnerOfflineText(context.runner));
@@ -552,18 +552,18 @@ export class ChangeSetsService {
     const reason = input.reason;
     const started = await this.startMerge(context, runner, members, approver?.id ?? null, () =>
       approver === undefined
-        ? `Change Set #${String(context.job.number)} vom Koordinator freigegeben (#${String(coordinator.number)}): ${reason} Merge-Methode: ${context.project.mergeMethod}.`
-        : `Change Set #${String(context.job.number)} vom Koordinator im Auftrag von ${approver.name} freigegeben (#${String(coordinator.number)}): ${reason} Merge-Methode: ${context.project.mergeMethod}.`,
+        ? `Change set #${String(context.job.number)} approved by the coordinator (#${String(coordinator.number)}): ${reason} Merge method: ${context.project.mergeMethod}.`
+        : `Change set #${String(context.job.number)} approved by the coordinator on behalf of ${approver.name} (#${String(coordinator.number)}): ${reason} Merge method: ${context.project.mergeMethod}.`,
     );
     if (!started) {
-      return failed("Das Change Set hat sich inzwischen geändert (z. B. schon freigegeben).");
+      return failed("The change set has changed in the meantime (e.g. already approved).");
     }
     return { ok: true, result: { tool: "merge_change_set", jobNumber: context.job.number } };
   }
 
   /**
-   * Der Mensch, in dessen Auftrag der Koordinator freigeben darf: nur bei einem Lauf, den ein Mensch selbst ausgelöst hat
-   * (nicht Fehleranalyse oder Freigabe-Lauf), und nur, wenn dieser Mensch das Change Set auch von Hand freigeben dürfte.
+   * The human on whose behalf the coordinator may approve: only for a run that a human triggered themselves
+   * (not failure analysis or approval run), and only if that human could also approve the change set by hand.
    */
   private async humanApprover(
     context: ChangeSetContext,
@@ -588,15 +588,15 @@ export class ChangeSetsService {
     return { id: coordinator.createdByUserId, name: member.name };
   }
 
-  /** Stand der PRs neu abfragen (FR-CHAT-06): der Host antwortet mit `prStatus`, das Ergebnis kommt als `jobUpdated`. */
+  /** Re-query the PR state (FR-CHAT-06): the host answers with `prStatus`, the result arrives as `jobUpdated`. */
   async refresh(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<ChangeSet> {
     const context = await this.contextInProject(membership, projectId, jobId);
     const changeSet = context.changeSet;
     if (changeSet === undefined) {
-      throw new ConflictException("Dieser Job hat kein Change Set.");
+      throw new ConflictException("This job has no change set.");
     }
     if (MERGE_BUSY.includes(changeSet.status)) {
-      throw new ConflictException("Der Merge läuft gerade; der Status wird danach aktualisiert.");
+      throw new ConflictException("The merge is running right now; the status is updated afterwards.");
     }
     if (!runnerReady(context.runner)) {
       throw new ConflictException(runnerOfflineText(context.runner));
@@ -605,20 +605,20 @@ export class ChangeSetsService {
     return viewOrThrow(context, membership);
   }
 
-  /** Merge-Einstellungen des Projekts (FR-MERGE-04); für alle Mitglieder lesbar. */
+  /** Merge settings of the project (FR-MERGE-04); readable by all members. */
   async settings(workspaceId: string, projectId: string): Promise<MergeSettings> {
     const project = await requireProject(this.db, workspaceId, projectId);
     return { mergeOrder: project.mergeOrder, mergeMethod: project.mergeMethod, membersMayMerge: project.membersMayMerge, autoMerge: project.autoMerge };
   }
 
-  /** Speichert die Merge-Einstellungen (Owner und Admins, im Controller geprüft). Aliasse müssen Repositories des Projekts sein. */
+  /** Stores the merge settings (owners and admins, checked in the controller). Aliases must be repositories of the project. */
   async updateSettings(workspaceId: string, projectId: string, request: UpdateMergeSettingsRequest): Promise<MergeSettings> {
     await requireProject(this.db, workspaceId, projectId);
     const known = await this.db.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, projectId));
     const knownAliases = new Set(known.map((row) => row.alias));
     const unknown = request.mergeOrder.find((alias) => !knownAliases.has(alias));
     if (unknown !== undefined) {
-      throw new BadRequestException(`Der Alias «${unknown}» gehört nicht zu diesem Projekt.`);
+      throw new BadRequestException(`The alias "${unknown}" does not belong to this project.`);
     }
     const [row] = await this.db
       .update(projects)
@@ -626,22 +626,22 @@ export class ChangeSetsService {
       .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
       .returning();
     if (row === undefined) {
-      throw new NotFoundException("Projekt nicht gefunden.");
+      throw new NotFoundException("Project not found.");
     }
     return { mergeOrder: row.mergeOrder, mergeMethod: row.mergeMethod, membersMayMerge: row.membersMayMerge, autoMerge: row.autoMerge };
   }
 
-  /** Der Job eines Projekts mit Change Set; 404, wenn der Job nicht zu diesem Projekt gehört. */
+  /** The job of a project with a change set; 404 if the job does not belong to this project. */
   private async contextInProject(membership: WorkspaceMembership, projectId: string, jobId: string): Promise<ChangeSetContext> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const context = await loadChangeSetContext(this.db, jobId);
     if (context?.job.projectId !== projectId) {
-      throw new NotFoundException("Job nicht gefunden.");
+      throw new NotFoundException("Job not found.");
     }
     return context;
   }
 
-  /** Der Job, wenn er auf dem Runner dieses Hosts liegt und das angegebene Change Set hat. */
+  /** The job if it is on this host's runner and has the given change set. */
   private async contextOfHost(hostId: string, jobId: string, changeSetId: string): Promise<ChangeSetContext | undefined> {
     const context = await loadChangeSetContext(this.db, jobId);
     if (context === undefined || context.runner?.hostId !== hostId || context.changeSet?.id !== changeSetId) {
@@ -650,7 +650,7 @@ export class ChangeSetsService {
     return context;
   }
 
-  /** Die Benachrichtigung „bereit zur Freigabe“ im Hauptkanal, mit Erwähnung des Job-Erstellers (FR-NOTI-01). */
+  /** The "ready for approval" notification in the main channel, mentioning the job's creator (FR-NOTI-01). */
   private async notifyReady(context: ChangeSetContext): Promise<void> {
     const number = String(context.job.number);
     const creator = await this.creatorOf(context.job.createdByUserId);
@@ -659,13 +659,13 @@ export class ChangeSetsService {
       projectId: context.project.id,
       threadId: null,
       kind: "system",
-      body: `${prefix}Change Set #${number} ist bereit zur Freigabe`,
+      body: `${prefix}Change set #${number} is ready for approval`,
       mentions: creator === undefined ? [] : [{ kind: "user", id: creator.id, handle: creator.handle }],
       jobId: context.job.id,
     });
   }
 
-  /** Der Ersteller des Jobs (für die Erwähnung); `undefined`, wenn es ihn nicht mehr gibt. */
+  /** The job's creator (for the mention); `undefined` if they no longer exist. */
   private async creatorOf(userId: string | null): Promise<{ id: string; handle: string } | undefined> {
     if (userId === null) {
       return undefined;
@@ -675,36 +675,36 @@ export class ChangeSetsService {
   }
 }
 
-/** Grund, warum das Change Set jetzt nicht freigegeben werden kann; `undefined`, wenn es passt. */
+/** Reason why the change set cannot be approved now; `undefined` if it fits. */
 export function approvalBlocker(context: ChangeSetContext): string | undefined {
   const changeSet = context.changeSet;
   if (changeSet?.status !== "open") {
-    return `Das Change Set ist ${changeSetStatusLabel(changeSet?.status ?? "open")} und kann nicht freigegeben werden.`;
+    return `The change set is ${changeSetStatusLabel(changeSet?.status ?? "open")} and cannot be approved.`;
   }
   const members = changeSetMembers(context.repositories);
   if (members.length === 0) {
-    return "Dieses Change Set enthält keine Änderungen.";
+    return "This change set contains no changes.";
   }
   const withoutPr = members.find((member) => member.prNumber === null);
   if (withoutPr !== undefined) {
-    return `Dieses Change Set kann nicht von hello-orca gemergt werden: «${withoutPr.alias}» hat keinen Pull Request. Bitte manuell mergen.`;
+    return `This change set cannot be merged by hello-orca: "${withoutPr.alias}" has no pull request. Please merge manually.`;
   }
   const conflict = members.find((member) => member.prState === "conflict" || member.mergeable === false);
   if (conflict !== undefined) {
-    return `«${conflict.alias}» hat einen Merge-Konflikt. Konfliktlösung starten oder manuell lösen.`;
+    return `"${conflict.alias}" has a merge conflict. Start conflict resolution or resolve it manually.`;
   }
   const notOpen = members.find((member) => member.prState !== "open");
   if (notOpen !== undefined) {
-    return `«${notOpen.alias}»: Der Pull Request ist ${prStateLabel(notOpen.prState)}. Bitte Status aktualisieren.`;
+    return `"${notOpen.alias}": the pull request is ${prStateLabel(notOpen.prState)}. Please refresh the status.`;
   }
   const unknown = members.find((member) => member.mergeable !== true);
   if (unknown !== undefined) {
-    return `Der Merge-Status von «${unknown.alias}» ist noch unbekannt. Bitte Status aktualisieren.`;
+    return `The merge status of "${unknown.alias}" is still unknown. Please refresh the status.`;
   }
   return undefined;
 }
 
-/** Die Repositories in Merge-Reihenfolge als Nachrichtenteil; `undefined`, wenn eines keinen PR hat. */
+/** The repositories in merge order as a message part; `undefined` if one has no PR. */
 function orderedSpecs(context: ChangeSetContext): MergeRepositorySpec[] | undefined {
   const specs: MergeRepositorySpec[] = [];
   for (const [index, member] of inMergeOrder(changeSetMembers(context.repositories), context.project.mergeOrder).entries()) {
@@ -723,15 +723,15 @@ function failed(error: string): AgentOutcome {
   return { ok: false, error };
 }
 
-/** Meldung im Job-Thread, wenn hello-orca den Merge von selbst startet. */
+/** Message in the job thread when hello-orca starts the merge by itself. */
 function autoMergeStartText(context: ChangeSetContext): string {
-  return `Change Set #${String(context.job.number)} wird automatisch gemergt (Projekteinstellung). Merge-Methode: ${context.project.mergeMethod}.`;
+  return `Change set #${String(context.job.number)} is merged automatically (project setting). Merge method: ${context.project.mergeMethod}.`;
 }
 
 function viewOrThrow(context: ChangeSetContext, membership: WorkspaceMembership): ChangeSet {
   const view = changeSetViewOf(context, membership);
   if (view === null) {
-    throw new ConflictException("Dieser Job hat kein Change Set.");
+    throw new ConflictException("This job has no change set.");
   }
   return view;
 }
@@ -740,13 +740,13 @@ function targetOf(context: ChangeSetContext, changeSetId: string, status: string
   return { jobId: context.job.id, changeSetId, projectId: context.project.id, number: context.job.number, status };
 }
 
-/** Fehlertext des Change Sets nach einer Aktualisierung; `null`, wenn alles in Ordnung ist. */
+/** Error text of the change set after an update; `null` if everything is fine. */
 function errorAfterRefresh(status: ChangeSetRow["status"], members: readonly JobRepositoryRow[]): string | null {
   if (status === "conflict") {
-    return `Merge-Konflikt in: ${members.filter((member) => member.prState === "conflict").map((member) => member.alias).join(", ")}`;
+    return `Merge conflict in: ${members.filter((member) => member.prState === "conflict").map((member) => member.alias).join(", ")}`;
   }
   if (status === "closed") {
-    return "Ein Pull Request wurde geschlossen, ohne gemergt zu werden.";
+    return "A pull request was closed without being merged.";
   }
   return null;
 }
@@ -766,12 +766,12 @@ function finalMergeText(number: number, message: MergeResultMessage): string {
   const label = `Change Set #${String(number)}`;
   switch (message.status) {
     case "merged":
-      return `${label}: vollständig gemergt.`;
+      return `${label}: fully merged.`;
     case "partially_merged":
-      return `${label}: teilweise gemergt. GitHub kann Merges über mehrere Repositories nicht gemeinsam ausführen; die übrigen Pull Requests bitte prüfen.${message.error === undefined ? "" : ` ${message.error}`}`;
+      return `${label}: partly merged. GitHub cannot execute merges across several repositories together; please check the remaining pull requests.${message.error === undefined ? "" : ` ${message.error}`}`;
     case "conflict":
-      return `${label}: Merge-Konflikt, nichts wurde gemergt.${message.error === undefined ? "" : ` ${message.error}`}`;
+      return `${label}: merge conflict, nothing was merged.${message.error === undefined ? "" : ` ${message.error}`}`;
     case "failed":
-      return `${label}: Merge fehlgeschlagen, nichts wurde gemergt.${message.error === undefined ? "" : ` ${message.error}`}`;
+      return `${label}: merge failed, nothing was merged.${message.error === undefined ? "" : ` ${message.error}`}`;
   }
 }

@@ -17,9 +17,9 @@ import { PlansService } from "../plans/plans.service.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
 /**
- * Chat-Nachrichten von Menschen (FR-CHAT-01..03). Eine Nachricht im Hauptkanal, die einen Agent oder ein Team
- * erwähnt, legt einen Job an (FR-CHAT-03); ohne jede Erwähnung beantwortet sie der Koordinator. Die Nachricht wird
- * Wurzel des Job-Threads (FR-CHAT-04).
+ * Chat messages from humans (FR-CHAT-01..03). A message in the main channel that mentions an agent or a team
+ * creates a job (FR-CHAT-03); without any mention the coordinator answers it. The message becomes
+ * the root of the job thread (FR-CHAT-04).
  */
 @Injectable()
 export class MessagesService {
@@ -41,7 +41,7 @@ export class MessagesService {
 
   async attachment(membership: WorkspaceMembership, projectId: string, attachmentId: string): Promise<StreamableFile> {
     const row = await this.chat.attachment(membership.workspaceId, projectId, attachmentId);
-    // encodeURIComponent lässt ' ( ) * stehen; im Header-Parameter müssen sie kodiert sein.
+    // encodeURIComponent leaves ' ( ) * alone; in the header parameter they must be encoded.
     const encoded = encodeURIComponent(row.fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
     return new StreamableFile(row.data, { type: row.mimeType, disposition: `inline; filename*=UTF-8''${encoded}`, length: row.sizeBytes });
   }
@@ -56,27 +56,27 @@ export class MessagesService {
   }
 
   /**
-   * Speichert die Nachricht. Erwähnt sie im Hauptkanal einen Agent oder ein Team, entsteht im selben Commit ein Job
-   * (erster erwähnter Agent bzw. erster Agent des erwähnten Teams). Mehr als ein Auftrag pro Nachricht ist nicht
-   * vorgesehen: der Unique-Index auf der Thread-Wurzel erlaubt nur einen Job; weitere Erwähnungen bekommen einen Hinweis.
+   * Stores the message. If it mentions an agent or a team in the main channel, a job is created in the same commit
+   * (first mentioned agent or first agent of the mentioned team). More than one task per message is not
+   * intended: the unique index on the thread root allows only one job; further mentions get a note.
    */
   async post(membership: WorkspaceMembership, projectId: string, request: PostMessageRequest): Promise<ChatMessage> {
     await requireProject(this.db, membership.workspaceId, projectId);
     if (request.threadId !== null) {
       await this.chat.requireThreadRoot(projectId, request.threadId);
     }
-    // Angehängte Dateien liegen schon in der Ablage (Upload vorher); Agents bekommen ihre Pfade im Auftrag bzw. in der Antwort.
+    // Attached files are already in Files (uploaded beforehand); agents get their paths in the task or in the answer.
     const files = await this.files.requireFiles(projectId, request.fileIds);
     const board = await this.board.selectionContext(projectId, request.boardElementIds);
     const withBoard = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\n${board.agentNote}`;
     const agentText = textWithFiles(withBoard, files);
-    // Menschen sehen im Chat, dass der Auftrag vom Board kommt; die Liste für den Agent stünde dort nur im Weg.
-    const body = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\nKontext vom Board: ${board.summary}`;
+    // Humans see in the chat that the task comes from the board; the list for the agent would only be in the way there.
+    const body = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\nContext from the board: ${board.summary}`;
     const resolved = await this.mentions.resolve(membership.workspaceId, projectId, request.body);
     const primary = request.threadId === null ? resolved.targets[0] : undefined;
     const extraTargets = request.threadId === null ? resolved.targets.slice(1) : [];
 
-    // Eine Antwort im Thread beantwortet eine offene Frage des Agents (FR-MCP-03); dazu wird der Anzeigename gebraucht.
+    // A reply in the thread answers an open question of the agent (FR-MCP-03); the display name is needed for that.
     const author = request.threadId === null ? undefined : await this.displayNameOf(membership.userId);
     const result = await this.db.transaction(async (tx) => {
       const message = await this.chat.insert(tx, {
@@ -91,8 +91,8 @@ export class MessagesService {
       const answer: AnswerEffects | undefined =
         request.threadId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId: request.threadId, answer: message, authorName: author ?? null, answerText: agentText });
       const notes: ChatMessageRow[] = [];
-      // Erwähnt eine Antwort im Thread eines Jobs ein Team oder einen Agent (und beantwortet keine offene Frage), ist sie
-      // ein Folgeauftrag: Er setzt den Branch des Jobs fort und landet im selben Pull Request.
+      // If a reply in a job's thread mentions a team or an agent (and does not answer an open question), it is
+      // a follow-up task: it continues the job's branch and ends up in the same pull request.
       const threadTarget = request.threadId !== null && answer === undefined ? resolved.targets[0] : undefined;
       const followUp =
         threadTarget === undefined || request.threadId === null
@@ -101,7 +101,7 @@ export class MessagesService {
       if (followUp !== undefined) {
         notes.push(...followUp.notes);
       }
-      // Eine Antwort ohne Erwähnung im Thread eines Jobs, der nicht läuft, ginge ins Leere: Der Koordinator antwortet dort.
+      // A reply without a mention in the thread of a job that is not running would go nowhere: the coordinator answers there.
       const threadReply =
         request.threadId !== null && answer === undefined && followUp === undefined && resolved.mentions.length === 0
           ? await this.jobs.createThreadReply(tx, { projectId, threadRootId: request.threadId, message, createdByUserId: membership.userId })
@@ -109,9 +109,9 @@ export class MessagesService {
       if (threadReply !== undefined) {
         notes.push(...threadReply.notes);
       }
-      // Eine Erwähnung des Koordinators legt einen Koordinator-Job an (FR-KOOR-02); sonst ein gewöhnlicher Auftrag.
-      // Eine Nachricht im Hauptkanal ganz ohne Erwähnung geht ebenfalls an den Koordinator: sonst bliebe sie ohne jede
-      // Antwort. Wer nur Menschen erwähnt, spricht mit ihnen; dann entsteht kein Job.
+      // A mention of the coordinator creates a coordinator job (FR-KOOR-02); otherwise an ordinary task.
+      // A message in the main channel without any mention also goes to the coordinator: otherwise it would stay without any
+      // answer. Whoever mentions only humans is talking to them; then no job is created.
       const coordinatorTarget = primary?.kind === "agent" && primary.agent.coordinator ? primary : undefined;
       const toCoordinatorByDefault = request.threadId === null && resolved.mentions.length === 0 && (await coordinatorAgentOf(tx, projectId)) !== undefined;
       const job =
@@ -121,11 +121,11 @@ export class MessagesService {
             ? undefined
             : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId, instruction: agentText });
       if (primary !== undefined && job === undefined) {
-        notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team ohne Agents: kein Auftrag für die Erwähnung ${primary.team.handle} angelegt.` }));
+        notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team without agents: no task created for the mention ${primary.team.handle}.` }));
       }
       for (const extra of extraTargets) {
         const handle = extra.kind === "agent" ? extra.agent.handle : extra.team.handle;
-        notes.push(await this.chat.insert(tx, { projectId, threadId: message.id, kind: "system", body: `Pro Nachricht wird nur ein Auftrag erstellt; @${handle} wurde nicht beauftragt.` }));
+        notes.push(await this.chat.insert(tx, { projectId, threadId: message.id, kind: "system", body: `Only one task is created per message; @${handle} was not assigned.` }));
       }
       return { message, job: job ?? followUp?.job ?? threadReply?.job, notes, answer };
     });
@@ -140,7 +140,7 @@ export class MessagesService {
     }
     const stored = await this.chat.get(result.message.id);
     if (stored === undefined) {
-      throw new NotFoundException("Nachricht nicht gefunden.");
+      throw new NotFoundException("Message not found.");
     }
     return stored;
   }

@@ -7,22 +7,22 @@ import { changeSets, jobs, type PlanRow, planTasks, plans, projects } from "../d
 import { loadChangeSetContext, runnerReady } from "../change-sets/change-set-loader.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
-/** Stand einer Teilaufgabe für die Bewertung des Plans. */
+/** State of a subtask for assessing the plan. */
 export type TaskState = "succeeded" | "failed" | "cancelled" | "blocked" | "pending";
 
-/** Eine Teilaufgabe mit dem Status ihres Jobs; `jobStatus` ist `null`, solange kein Job existiert. */
+/** A subtask with the status of its job; `jobStatus` is `null` as long as no job exists. */
 export interface TaskFact {
   readonly key: string;
   readonly dependsOn: readonly string[];
   readonly jobStatus: JobStatus | null;
-  /** Der Job ist fehlgeschlagen, aber der Koordinator kümmert sich gerade darum (Fehleranalyse läuft). */
+  /** The job failed, but the coordinator is currently taking care of it (failure analysis running). */
   readonly recovering?: boolean | undefined;
 }
 
 /**
- * Der Stand aller Teilaufgaben. Eine wartende Aufgabe ist `blocked`, wenn ein Vorgänger fehlgeschlagen, abgebrochen oder
- * selbst blockiert ist (sie startet dann nie); sonst `pending`. Ein fehlgeschlagener Job, um den sich der Koordinator gerade
- * kümmert, zählt als `pending`: Der Plan bleibt offen, bis die Fehleranalyse entschieden hat. Die Abhängigkeiten sind azyklisch (geprüft beim Vorschlag).
+ * The state of all subtasks. A waiting task is `blocked` if a predecessor failed, was cancelled or
+ * is itself blocked (it then never starts); otherwise `pending`. A failed job that the coordinator is currently
+ * taking care of counts as `pending`: the plan stays open until the failure analysis has decided. The dependencies are acyclic (checked at proposal).
  */
 export function planTaskStates(tasks: readonly TaskFact[]): Map<string, TaskState> {
   const byKey = new Map(tasks.map((task) => [task.key, task]));
@@ -66,7 +66,7 @@ export function planTaskStates(tasks: readonly TaskFact[]): Map<string, TaskStat
   return memo;
 }
 
-/** Eine Teilaufgabe mit Ziel und Job für den Fortschrittstext. */
+/** A subtask with target and job for the progress text. */
 export interface ProgressTask {
   readonly key: string;
   readonly target: string;
@@ -79,35 +79,35 @@ const RUNNING_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "wait
 const OPEN_JOB_STATUSES: JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 
 /**
- * Kurzer Zwischenstand eines laufenden Plans: erledigte Teilaufgaben, laufende (Job Assigned/Running/Waiting) und
- * wartende (Job in der Queue oder noch ohne Job). Reine Funktion, damit sie ohne Datenbank testbar ist.
+ * Short interim state of a running plan: finished subtasks, running ones (job assigned/running/waiting) and
+ * waiting ones (job in the queue or still without a job). Pure function so that it is testable without a database.
  */
 export function planProgressText(tasks: readonly ProgressTask[], states: ReadonlyMap<string, TaskState>): string {
   const done = tasks.filter((task) => states.get(task.key) === "succeeded").length;
   const running = tasks.filter((task) => task.jobStatus !== null && RUNNING_JOB_STATUSES.includes(task.jobStatus));
   const recovering = tasks.filter((task) => task.recovering === true && task.jobStatus === "failed");
   const waiting = tasks.filter((task) => states.get(task.key) === "pending" && !running.includes(task) && !recovering.includes(task));
-  const parts = [`Fortschritt: ${String(done)} von ${String(tasks.length)} Teilaufgaben fertig.`];
+  const parts = [`Progress: ${String(done)} of ${String(tasks.length)} subtasks done.`];
   if (running.length > 0) {
     const list = running.map((task) => `${task.key} (@${task.target}${task.number === null ? "" : `, Job #${String(task.number)}`})`);
-    parts.push(`Läuft gerade: ${list.join(", ")}.`);
+    parts.push(`Running now: ${list.join(", ")}.`);
   }
   if (recovering.length > 0) {
     const list = recovering.map((task) => `${task.key}${task.number === null ? "" : ` (Job #${String(task.number)})`}`);
-    parts.push(`Fehlgeschlagen, der Koordinator kümmert sich: ${list.join(", ")}.`);
+    parts.push(`Failed, the coordinator is taking care of it: ${list.join(", ")}.`);
   }
   if (waiting.length > 0) {
-    parts.push(`Wartet: ${waiting.map((task) => task.key).join(", ")}.`);
+    parts.push(`Waiting: ${waiting.map((task) => task.key).join(", ")}.`);
   }
   return parts.join(" ");
 }
 
 /**
- * Fortschritt eines Plans (FR-KOOR-05): Endet ein Job eines Plans, wird geprüft, ob alle Teilaufgaben abgeschlossen oder
- * blockiert sind. Dann wird der Plan `done` (alles erfolgreich) bzw. `failed` und die Zusammenfassung steht im Thread des
- * Koordinators; Change Sets, die auf Review warten, sind dort genannt.
+ * Progress of a plan (FR-KOOR-05): when a job of a plan ends, it is checked whether all subtasks are finished or
+ * blocked. Then the plan becomes `done` (all successful) or `failed` and the summary appears in the coordinator's
+ * thread; change sets waiting for review are named there.
  *
- * Kein Abhängigkeit zum Jobs-Dienst, damit `JobsService` diesen Dienst für Abschlüsse nutzen kann.
+ * No dependency on the jobs service so that `JobsService` can use this service for completions.
  */
 @Injectable()
 export class PlanProgressService {
@@ -117,14 +117,14 @@ export class PlanProgressService {
     private readonly chat: ChatService,
   ) {}
 
-  /** Nach dem Ende eines Jobs (nach dem Commit): gehört er zu einem Plan, wird der Plan bewertet. */
+  /** After a job ends (after the commit): if it belongs to a plan, the plan is assessed. */
   async jobFinished(jobId: string): Promise<void> {
     const [link] = await this.db.select({ planId: planTasks.planId }).from(planTasks).where(eq(planTasks.jobId, jobId)).limit(1);
     if (link !== undefined) {
       await this.evaluate(link.planId);
       return;
     }
-    // Eine Fehleranalyse ist zu Ende: Der Plan des fehlgeschlagenen Jobs (oder seines neuen Versuchs) wird neu bewertet.
+    // A failure analysis has ended: the plan of the failed job (or its new attempt) is assessed anew.
     const [job] = await this.db.select({ recoversJobId: jobs.recoversJobId }).from(jobs).where(eq(jobs.id, jobId)).limit(1);
     const recovered = job?.recoversJobId ?? null;
     if (recovered === null) {
@@ -138,7 +138,7 @@ export class PlanProgressService {
     }
   }
 
-  /** Bewertet einen laufenden Plan; ist er abgeschlossen, wird er gesetzt und gemeldet. Mehrfacher Aufruf ist harmlos. */
+  /** Assesses a running plan; if it is finished, it is set and reported. Calling it repeatedly is harmless. */
   async evaluate(planId: string): Promise<void> {
     const [plan] = await this.db.select().from(plans).where(and(eq(plans.id, planId), eq(plans.status, "executing"))).limit(1);
     if (plan === undefined) {
@@ -187,11 +187,11 @@ export class PlanProgressService {
 
     const jobIds = rows.flatMap((row) => (row.jobId === null ? [] : [row.jobId]));
     const sets = jobIds.length === 0 ? [] : await this.db.select({ jobId: changeSets.jobId, status: changeSets.status }).from(changeSets).where(inArray(changeSets.jobId, jobIds));
-    const lines = [succeeded ? "Plan abgeschlossen: alle Teilaufgaben sind erfolgreich." : "Plan abgeschlossen: nicht alle Teilaufgaben sind erfolgreich."];
+    const lines = [succeeded ? "Plan finished: all subtasks succeeded." : "Plan finished: not all subtasks succeeded."];
     for (const row of rows) {
       const state = states.get(row.key) ?? "pending";
       const set = sets.find((candidate) => candidate.jobId === row.jobId);
-      const review = set?.status === "open" ? " · Change Set bereit zum Review" : set === undefined ? "" : ` · Change Set: ${set.status}`;
+      const review = set?.status === "open" ? " · change set ready for review" : set === undefined ? "" : ` · change set: ${set.status}`;
       lines.push(`- ${row.key} (@${row.target}): ${stateText(state, row.number)}${review}`);
     }
     const coordinator = await this.coordinatorThread(plan.coordinatorJobId);
@@ -203,9 +203,9 @@ export class PlanProgressService {
   }
 
   /**
-   * Der Plan ist `done` oder `failed`: Für offene Change Sets seiner Jobs wird der PR-Stand neu abgefragt, wenn das
-   * Projekt Auto-Merge hat. Die Antwort des Hosts (`prStatus`) löst dann den Merge oder die Meldung aus. Nutzt den Bus
-   * statt `JobsService`/`ChangeSetsService`, um keine Abhängigkeit im Kreis zu erzeugen.
+   * The plan is `done` or `failed`: for open change sets of its jobs the PR state is queried again if the
+   * project has auto-merge. The host's answer (`prStatus`) then triggers the merge or the message. Uses the bus
+   * instead of `JobsService`/`ChangeSetsService` to avoid creating a circular dependency.
    */
   private async refreshChangeSets(projectId: string, jobIds: readonly string[]): Promise<void> {
     const [project] = await this.db.select({ autoMerge: projects.autoMerge }).from(projects).where(eq(projects.id, projectId)).limit(1);
@@ -230,19 +230,19 @@ function stateText(state: TaskState, number: number | null): string {
   const label = number === null ? "" : `Job #${String(number)} `;
   switch (state) {
     case "succeeded":
-      return `${label}erfolgreich`;
+      return `${label}succeeded`;
     case "failed":
-      return `${label}fehlgeschlagen`;
+      return `${label}failed`;
     case "cancelled":
-      return `${label}abgebrochen`;
+      return `${label}cancelled`;
     case "blocked":
-      return "nicht gestartet (ein Vorgänger ist fehlgeschlagen)";
+      return "not started (a predecessor failed)";
     case "pending":
-      return `${label}offen`;
+      return `${label}open`;
   }
 }
 
-/** Die Nachrichten, die die Plan-Karte zeigen (Thread des Koordinators, Hinweis im Hauptkanal). */
+/** The messages that show the plan card (coordinator's thread, note in the main channel). */
 export function planMessageIds(plan: Pick<PlanRow, "messageId" | "pointerMessageId">): string[] {
   return [plan.messageId, plan.pointerMessageId].filter((id): id is string => id !== null);
 }
