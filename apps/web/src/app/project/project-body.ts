@@ -54,14 +54,14 @@ type PanelKey = "job" | "boardChat" | "boardSide";
       }
 
       @if (location().tab === "files") {
-        <section id="panel-files" class="panel scroll" role="tabpanel" aria-labelledby="tab-files">
+        <section id="panel-files" class="panel files-panel" role="tabpanel" aria-labelledby="tab-files">
           <orca-tab-bar class="files-tabs" [tabs]="filesTabs()" [active]="'files-' + filesView()" [label]="t('project.filesViews.label')" (selected)="selectFilesView($event)" />
           @if (filesView() === "references") {
-            <div id="panel-files-references" role="tabpanel" aria-labelledby="tab-files-references">
+            <div id="panel-files-references" class="files-view" role="tabpanel" aria-labelledby="tab-files-references">
               <orca-references [workspaceId]="workspaceId()" [projectId]="project().id" />
             </div>
           } @else {
-            <div id="panel-files-list" role="tabpanel" aria-labelledby="tab-files-list">
+            <div id="panel-files-list" class="files-view" role="tabpanel" aria-labelledby="tab-files-list">
               <orca-project-files [workspaceId]="workspaceId()" [projectId]="project().id" />
             </div>
           }
@@ -153,9 +153,20 @@ type PanelKey = "job" | "boardChat" | "boardSide";
       overflow-y: auto;
       padding: calc(var(--spacing) * 6);
     }
+    /* Files: the tabs and the head of each view stay put, only the list below scrolls. */
+    .files-panel {
+      padding: calc(var(--spacing) * 6) calc(var(--spacing) * 6) 0;
+    }
     .files-tabs {
       display: block;
+      flex: none;
       margin-block-end: calc(var(--spacing) * 5);
+    }
+    .files-view {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-block-size: 0;
     }
     .side {
       position: relative;
@@ -182,6 +193,9 @@ type PanelKey = "job" | "boardChat" | "boardSide";
       }
       .panel.scroll {
         padding: calc(var(--spacing) * 3);
+      }
+      .files-panel {
+        padding: calc(var(--spacing) * 3) calc(var(--spacing) * 3) 0;
       }
     }
   `,

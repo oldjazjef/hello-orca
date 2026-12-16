@@ -68,6 +68,8 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
         <button type="button" class="btn" (click)="startNew()" [disabled]="busy()" data-testid="references-add">{{ t("references.add") }}</button>
       </div>
 
+      <div class="ref-body" data-testid="references-body">
+
       @if (loadError(); as message) {
         <p class="field-error" role="alert">{{ message }}</p>
       }
@@ -296,12 +298,31 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
           }
         </form>
       }
+      </div>
     </section>
   `,
   styles: `
     :host {
-      display: block;
-      margin-block-end: var(--section-gap);
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-block-size: 0;
+    }
+    .section {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-block-size: 0;
+    }
+    /* Heading stays put; cards and editor scroll below it. */
+    .ref-body {
+      display: grid;
+      gap: var(--stack-gap);
+      align-content: start;
+      flex: 1;
+      min-block-size: 0;
+      overflow-y: auto;
+      padding-block-end: var(--section-gap);
     }
     .ref-grid {
       list-style: none;

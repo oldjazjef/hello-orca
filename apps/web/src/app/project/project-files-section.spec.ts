@@ -2,7 +2,7 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import type { ProjectFile, ProjectFileListResponse } from "@orca/protocol";
-import { formatBytes, ProjectFilesSection } from "./project-files-section";
+import { FILES_CHUNK, formatBytes, ProjectFilesSection } from "./project-files-section";
 import { hostElement } from "../test-dom";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -10,9 +10,9 @@ const PROJECT_ID = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
 const FILES_URL = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}/files`;
 const FILE_ID = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
-function file(path: string): ProjectFile {
+function file(path: string, id = FILE_ID): ProjectFile {
   return {
-    id: FILE_ID,
+    id,
     projectId: PROJECT_ID,
     path,
     mimeType: "image/png",
@@ -24,6 +24,11 @@ function file(path: string): ProjectFile {
   };
 }
 
+/** A valid UUID that differs per number. */
+function uuid(n: number): string {
+  return `8a1b2c3d-4e5f-4a6b-8c7d-${n.toString(16).padStart(12, "0")}`;
+}
+
 function listBody(files: ProjectFile[]): ProjectFileListResponse {
   return { files, usedBytes: 2048, quotaBytes: 1024 * 1024, fileMaxBytes: 4096 };
 }
@@ -33,6 +38,7 @@ describe("ProjectFilesSection (files)", () => {
   let fixture: ComponentFixture<ProjectFilesSection>;
 
   beforeEach(() => {
+    localStorage.removeItem("orca.files.layout");
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(ProjectFilesSection);
@@ -53,17 +59,63 @@ describe("ProjectFilesSection (files)", () => {
     Object.defineProperty(input, "files", { value: files, configurable: true });
   }
 
-  it("shows the files with author, size and download link", () => {
+  it("shows the files with author, size and download link in the flat view", () => {
     fixture.detectChanges();
     http.expectOne(FILES_URL).flush(listBody([file("drafts/logo.png")]));
     fixture.detectChanges();
     const element = hostElement(fixture);
+    element.querySelector<HTMLButtonElement>("[data-testid=files-layout-flat]")?.click();
+    fixture.detectChanges();
+    expect(localStorage.getItem("orca.files.layout")).toBe("flat");
     const rows = element.querySelectorAll("[data-testid=files-row]");
     expect(rows.length).toBe(1);
     expect(rows[0]?.textContent).toContain("drafts/logo.png");
     expect(rows[0]?.textContent).toContain("Agent art-director (#7)");
     expect(rows[0]?.textContent).toContain("2.0 KB");
     expect(rows[0]?.querySelector(".path a")?.getAttribute("href")).toBe(`${FILES_URL}/${FILE_ID}/content`);
+  });
+
+  it("opens folders one level at a time and uploads into the open folder", () => {
+    fixture.detectChanges();
+    http.expectOne(FILES_URL).flush(
+      listBody([file("board/2026-12-16/a.png", uuid(1)), file("board/2026-12-16/b.png", uuid(2)), file("board/c.png", uuid(3)), file("notes.md", uuid(4))]),
+    );
+    fixture.detectChanges();
+    const element = hostElement(fixture);
+    expect(element.querySelectorAll("[data-testid=files-folder-row]").length).toBe(1);
+    expect(element.querySelectorAll("[data-testid=files-row]").length).toBe(1);
+    expect(element.querySelector("[data-testid=files-folder-row]")?.textContent).toContain("3 files");
+
+    element.querySelector<HTMLButtonElement>("[aria-label='Open folder board']")?.click();
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=files-crumbs]")?.textContent).toContain("board");
+    expect(element.querySelectorAll("[data-testid=files-folder-row]").length).toBe(1);
+    expect(element.querySelector("[data-testid=files-row]")?.textContent).toContain("c.png");
+    expect(element.querySelector<HTMLInputElement>("[data-testid=files-folder-input]")?.value).toBe("board");
+
+    element.querySelector<HTMLButtonElement>("[data-testid=files-up] button")?.click();
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=files-up]")).toBeNull();
+  });
+
+  it("renders more rows when the table is scrolled to its end", () => {
+    fixture.detectChanges();
+    const many = Array.from({ length: FILES_CHUNK + 5 }, (_, index) => file(`f${String(index).padStart(3, "0")}.txt`, uuid(index + 10)));
+    http.expectOne(FILES_URL).flush(listBody(many));
+    fixture.detectChanges();
+    const element = hostElement(fixture);
+    expect(element.querySelectorAll("[data-testid=files-row]").length).toBe(FILES_CHUNK);
+    const scroller = element.querySelector<HTMLElement>("[data-testid=files-scroller]");
+    if (scroller === null) {
+      throw new Error("Scroller is missing");
+    }
+    Object.defineProperty(scroller, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(scroller, "clientHeight", { value: 400, configurable: true });
+    scroller.scrollTop = 600;
+    scroller.dispatchEvent(new Event("scroll"));
+    fixture.detectChanges();
+    expect(element.querySelectorAll("[data-testid=files-row]").length).toBe(FILES_CHUNK + 5);
+    expect(element.querySelector("[data-testid=files-more]")).toBeNull();
   });
 
   it("uploads into a folder and reloads the list", () => {
@@ -88,7 +140,7 @@ describe("ProjectFilesSection (files)", () => {
     upload.flush(file("drafts/sketch.png"));
     http.expectOne(FILES_URL).flush(listBody([file("drafts/sketch.png")]));
     fixture.detectChanges();
-    expect(element.querySelectorAll("[data-testid=files-row]").length).toBe(1);
+    expect(element.querySelector("[data-testid=files-folder-row]")?.textContent).toContain("drafts");
   });
 
   it("checks path and size before the upload", () => {
