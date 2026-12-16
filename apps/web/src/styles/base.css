@@ -256,6 +256,39 @@ button:not([class]):disabled {
   inline-size: var(--size-target);
 }
 
+/* Loading state for any button: set aria-busy="true" (and disabled) while the action runs. */
+.btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+.btn[aria-busy="true"]:disabled {
+  opacity: 0.85;
+}
+
+.btn[aria-busy="true"]::before {
+  content: "";
+  box-sizing: border-box;
+  flex: none;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 50%;
+  border: 2px solid color-mix(in oklab, var(--ring) 22%, transparent);
+  border-block-start-color: var(--ring);
+  animation: orca-spin 0.8s linear infinite;
+}
+
+@keyframes orca-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn[aria-busy="true"]::before {
+    animation-duration: 2.4s;
+  }
+}
+
 /* ---------------------------------------------------------------- Messages and hints */
 
 .field-error,

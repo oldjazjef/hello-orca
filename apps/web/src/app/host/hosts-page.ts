@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { type AgentLoginStatus, type CreateRegistrationTokenResponse, type Host, LOGIN_PROVIDER_LABELS, type LoginProvider, LoginProvider as LoginProviderSchema, MAX_RUNNERS_LIMIT } from "@orca/protocol";
-import { catchError, filter, map, of, startWith, switchMap, tap, timer } from "rxjs";
+import { catchError, filter, finalize, map, of, startWith, switchMap, tap, timer } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
@@ -28,6 +28,8 @@ type PageState =
   | { readonly kind: "loaded"; readonly workspaceId: string; readonly hosts: readonly Host[] };
 
 const REFRESH_MS = 5000;
+/** Time the host gets to report its sign-ins after «Check again» before the page reloads them. */
+const RECHECK_SETTLE_MS = 1500;
 
 /** Hosts of a workspace: create the join command (FR-HOST-01), status and owner (FR-HOST-04), manage own hosts (FR-HOST-05/06). */
 @Component({
@@ -121,7 +123,14 @@ const REFRESH_MS = 5000;
                   <span class="host-name"><span class="status-dot" [class]="'status-dot ' + dot(host)" aria-hidden="true"></span>{{ host.name }}</span>
                   <span class="muted">{{ host.ownerName }}</span>
                   @if (isOwn(host) && host.logins !== null) {
-                    <button type="button" class="btn btn-sm recheck" (click)="recheck(current.workspaceId, host)" [title]="t('host.page.recheckTitle')">{{ t("host.page.recheck") }}</button>
+                    <button
+                      type="button"
+                      class="btn btn-sm recheck"
+                      [disabled]="rechecking().has(host.id)"
+                      [attr.aria-busy]="rechecking().has(host.id)"
+                      (click)="recheck(current.workspaceId, host)"
+                      [title]="t('host.page.recheckTitle')"
+                    >{{ t("host.page.recheck") }}</button>
                   }
                 </div>
                 @if (host.logins === null) {
@@ -293,6 +302,8 @@ export class HostsPage {
   protected readonly copied = signal(false);
   protected readonly actionError = signal<string | null>(null);
   protected readonly openedLogin = signal<OpenLogin | null>(null);
+  /** Hosts whose sign-ins are being checked again: their button shows a spinner. */
+  protected readonly rechecking = signal<ReadonlySet<string>>(new Set());
   /** Sign-in from a link («Sign in now» on a waiting job): opens as soon as the hosts are loaded. */
   private pendingLogin: { readonly hostId: string; readonly provider: LoginProvider } | undefined;
 
@@ -366,14 +377,41 @@ export class HostsPage {
 
   protected recheck(workspaceId: string, host: Host): void {
     this.actionError.set(null);
+    this.setRechecking(host.id, true);
     this.api
       .recheckLogins(workspaceId, host.id)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        // The host reports the new state shortly after; reload then so the result is visible right away.
+        switchMap(() => timer(RECHECK_SETTLE_MS)),
+        switchMap(() => this.api.listHosts(workspaceId)),
+        finalize(() => {
+          this.setRechecking(host.id, false);
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe({
+        next: (list) => {
+          const current = this.state();
+          if (current.kind === "loaded" && current.workspaceId === workspaceId) {
+            this.state.set({ kind: "loaded", workspaceId, hosts: list.hosts });
+          }
+        },
         error: (error: unknown) => {
           this.actionError.set(apiErrorMessage(error, t("host.page.recheckFailed")));
         },
       });
+  }
+
+  private setRechecking(hostId: string, active: boolean): void {
+    this.rechecking.update((current) => {
+      const next = new Set(current);
+      if (active) {
+        next.add(hostId);
+      } else {
+        next.delete(hostId);
+      }
+      return next;
+    });
   }
 
   private openPendingLogin(state: PageState): void {

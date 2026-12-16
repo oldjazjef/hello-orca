@@ -230,11 +230,30 @@ describe("HostsPage", () => {
       cancel.flush(flow({ provider: "codex", state: "cancelled", needsCode: false }));
     });
 
-    it("checks the sign-ins again on request", () => {
-      query(`[data-testid=logins-${MINE}] .recheck`)?.click();
-      const request = http.expectOne(`${HOSTS_URL}/${MINE}/logins/recheck`);
-      expect(request.request.method).toBe("POST");
-      request.flush({ ok: true });
+    it("checks the sign-ins again on request, with a spinner in the button until the new state is loaded", () => {
+      vi.useFakeTimers();
+      try {
+        const button = (): HTMLButtonElement | null => {
+          const element = query(`[data-testid=logins-${MINE}] .recheck`);
+          return element instanceof HTMLButtonElement ? element : null;
+        };
+        button()?.click();
+        harness.detectChanges();
+        expect(button()?.getAttribute("aria-busy")).toBe("true");
+        expect(button()?.disabled).toBe(true);
+        const request = http.expectOne(`${HOSTS_URL}/${MINE}/logins/recheck`);
+        expect(request.request.method).toBe("POST");
+        request.flush({ ok: true });
+        harness.detectChanges();
+        expect(button()?.getAttribute("aria-busy")).toBe("true");
+        vi.advanceTimersByTime(1500);
+        http.expectOne(HOSTS_URL).flush({ hosts: [host(MINE, ME, { logins: LOGINS })] });
+        harness.detectChanges();
+        expect(button()?.getAttribute("aria-busy")).toBe("false");
+        expect(button()?.disabled).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
