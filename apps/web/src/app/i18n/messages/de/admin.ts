@@ -2,6 +2,27 @@ import type { Messages } from "../en";
 
 export const admin: Messages["admin"] = {
   unit: { days: "{count} Tg.", hours: "{count} Std.", minutes: "{count} Min.", seconds: "{count} Sek." },
+  update: {
+    heading: "Updates",
+    available: "hello-orca {latest} ist verfügbar",
+    availableDetail: "Dieser Server läuft mit Version {current}. Veröffentlicht {published}.",
+    current: "Dieser Server ist aktuell (Version {current}).",
+    pending: "Kurz nach dem Serverstart wird nach einer neuen Version gesucht …",
+    development: "Dieser Server hat keine Release-Version ({current}) und lässt sich nicht vergleichen. Neuestes Release: {latest}.",
+    developmentNoRelease: "Dieser Server hat keine Release-Version ({current}) und lässt sich nicht vergleichen.",
+    failed: "Die Update-Prüfung ist fehlgeschlagen: {error}",
+    disabled: "Die Update-Prüfung ist ausgeschaltet (ORCA_UPDATE_CHECK=off).",
+    checkedAt: "Zuletzt geprüft {time}.",
+    checkNow: "Jetzt prüfen",
+    checking: "Wird geprüft …",
+    releaseNotes: "Versionshinweise",
+    guide: "Anleitung zum Aktualisieren",
+    stepsHeading: "In dieser Reihenfolge aktualisieren:",
+    stepServer: "Server aktualisieren: unter Windows mit dem neuen Orca-Server-Setup, unter Linux und macOS mit dem neuen Installer oder orca-server.sh (siehe Anleitung). Die Datenbank wird beim Start migriert.",
+    stepHosts: "Danach orca-host und das Runner-Image auf jedem Host auf dieselbe Version bringen. Hosts mit älterem Protokoll werden abgewiesen und bleiben offline, bis sie aktualisiert sind.",
+    stepClients: "Die Desktop-App aktualisiert sich unter Windows selbst; unter macOS und Android zeigt sie einen Hinweis mit dem Download.",
+    privacy: "Der Server fragt alle paar Stunden die öffentliche Releases-API von GitHub ab. Über diese Instanz sendet er nichts.",
+  },
   page: {
     heading: "Server-Status",
     eyebrow: "Instanz",

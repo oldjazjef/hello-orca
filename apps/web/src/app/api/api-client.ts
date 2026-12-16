@@ -26,6 +26,7 @@ import {
   type CreateProjectRequestInput,
   HealthResponse,
   ServerStatus,
+  ServerUpdateStatus,
   Host,
   LoginFlow,
   type LoginProvider,
@@ -97,6 +98,16 @@ export class ApiClient {
   /** `GET /api/admin/status`: instance admins only (otherwise 403). */
   getServerStatus(): Observable<ServerStatus> {
     return this.http.get<unknown>("/api/admin/status").pipe(map((body) => ServerStatus.parse(body)));
+  }
+
+  /** `GET /api/admin/update`: update notice (instance admins only). */
+  getServerUpdate(): Observable<ServerUpdateStatus> {
+    return this.http.get<unknown>("/api/admin/update").pipe(map((body) => ServerUpdateStatus.parse(body)));
+  }
+
+  /** `POST /api/admin/update/check`: checks for a new release right away. */
+  checkServerUpdate(): Observable<ServerUpdateStatus> {
+    return this.http.post<unknown>("/api/admin/update/check", {}).pipe(map((body) => ServerUpdateStatus.parse(body)));
   }
 
   getSetupStatus(): Observable<SetupStatus> {

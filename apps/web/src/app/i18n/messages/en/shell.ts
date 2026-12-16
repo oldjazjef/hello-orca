@@ -38,6 +38,8 @@ export const shell = {
     connectHost: "Connect host",
     members: "Members",
     serverStatus: "Server status",
+    updateBadge: "Update",
+    updateAvailable: "hello-orca {version} is available",
     instance: "Instance",
     openNavigation: "Open navigation",
     toggleRuns: "Show or hide runs",

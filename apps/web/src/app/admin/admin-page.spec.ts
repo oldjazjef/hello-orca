@@ -7,6 +7,21 @@ import { JOB_STATUS_LABELS } from "../chat/job-labels";
 import { AdminPage } from "./admin-page";
 
 const STATUS_URL = "/api/admin/status";
+const UPDATE_URL = "/api/admin/update";
+
+function update(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    state: "current",
+    currentVersion: "1.2.3",
+    latestVersion: "1.2.3",
+    releaseUrl: "https://github.com/oldjazjef/hello-orca/releases/tag/v1.2.3",
+    publishedAt: "2026-12-16T10:00:00.000Z",
+    checkedAt: "2026-12-16T12:00:00.000Z",
+    error: null,
+    guideUrl: "https://github.com/oldjazjef/hello-orca/blob/main/deploy/server/README.md#updating",
+    ...overrides,
+  };
+}
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
 const PROJECT_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b02";
 const HOST_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b03";
@@ -99,6 +114,12 @@ describe("AdminPage", () => {
   });
 
   afterEach(() => {
+    // The update card asks for the update notice (once and then every 30 minutes).
+    for (const request of http.match(UPDATE_URL)) {
+      if (!request.cancelled) {
+        request.flush(update());
+      }
+    }
     http.verify();
     vi.useRealTimers();
   });
@@ -180,5 +201,34 @@ describe("AdminPage", () => {
     harness.detectChanges();
     expect(text("[data-testid=admin-refresh-error]")).toContain("could not be loaded");
     expect(text("[data-testid=tile-version]")).toBe("1.2.3");
+  });
+  it("shows a newer release with the update order and checks again on request", async () => {
+    await open();
+    http.expectOne(STATUS_URL).flush(status());
+    harness.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(UPDATE_URL).flush(update({ state: "available", latestVersion: "1.3.0", releaseUrl: "https://github.com/oldjazjef/hello-orca/releases/tag/v1.3.0" }));
+    harness.detectChanges();
+    expect(text("[data-testid=update-title]")).toBe("hello-orca 1.3.0 is available");
+    expect(text("[data-testid=update-card]")).toContain("orca-host and the runner image");
+    const release = harness.routeNativeElement?.querySelector("[data-testid=update-release]");
+    expect(release?.getAttribute("href")).toBe("https://github.com/oldjazjef/hello-orca/releases/tag/v1.3.0");
+
+    harness.routeNativeElement?.querySelector<HTMLButtonElement>("[data-testid=update-check]")?.click();
+    const check = http.expectOne("/api/admin/update/check");
+    expect(check.request.method).toBe("POST");
+    check.flush(update({ state: "current", currentVersion: "1.3.0", latestVersion: "1.3.0" }));
+    harness.detectChanges();
+    expect(text("[data-testid=update-text]")).toBe("This server is up to date (version 1.3.0).");
+  });
+
+  it("explains a switched-off or failed check", async () => {
+    await open();
+    http.expectOne(STATUS_URL).flush(status());
+    harness.detectChanges();
+    await vi.advanceTimersByTimeAsync(0);
+    http.expectOne(UPDATE_URL).flush(update({ state: "failed", latestVersion: null, error: "GitHub answered 403" }));
+    harness.detectChanges();
+    expect(text("[data-testid=update-text]")).toBe("The update check failed: GitHub answered 403");
   });
 });

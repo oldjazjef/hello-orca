@@ -117,6 +117,9 @@ jobs:
           The app is **not signed yet**. Windows SmartScreen warns on the first start:
           **More info** → **Run anyway**.
 
+          **Updates:** the Windows app looks for new releases and installs them itself (it asks for a restart). The macOS
+          app shows a notice with the download of the new disk image.
+
           **macOS:** open the DMG and drag **hello-orca** into _Applications_. The app is not notarized by Apple, so
           macOS blocks the first start. Open it once, close the message, then go to **System Settings → Privacy &
           Security** and click **Open Anyway** (on macOS 14 or older: right-click the app → **Open**). Alternatively in the

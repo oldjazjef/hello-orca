@@ -12,6 +12,7 @@ import 'package:orca_mobile/src/ui/instance_sheet.dart';
 import 'package:orca_mobile/src/ui/language_sheet.dart';
 import 'package:orca_mobile/src/ui/project_chat_screen.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
+import 'package:orca_mobile/src/ui/update_banner.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
 /// Overview after sign-in: workspace (FR-MOB-03) and its projects (FR-MOB-04), like the home page of the web app.
@@ -166,44 +167,48 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-              children: workspace == null
-                  ? [
-                      _Greeting(name: widget.state.user?.displayName),
-                      const SizedBox(height: 16),
-                      Text(l10n.noWorkspace),
-                    ]
-                  : [
-                      _WorkspaceLabel(
-                        workspace: workspace,
-                        onTap: overview.workspaces.length > 1
-                            ? () => _pickWorkspace(overview.workspaces)
-                            : null,
-                      ),
-                      const SizedBox(height: 4),
-                      _Greeting(name: widget.state.user?.displayName),
-                      const SizedBox(height: 4),
-                      Text(
-                        l10n.yourRole(roleLabel(l10n, workspace.role)),
-                        style: TextStyle(
-                          color: OrcaColors.of(context).mutedForeground,
+              children: [
+                if (widget.state.updateChecker case final checker?)
+                  UpdateBanner(checker: checker),
+                ...workspace == null
+                    ? [
+                        _Greeting(name: widget.state.user?.displayName),
+                        const SizedBox(height: 16),
+                        Text(l10n.noWorkspace),
+                      ]
+                    : [
+                        _WorkspaceLabel(
+                          workspace: workspace,
+                          onTap: overview.workspaces.length > 1
+                              ? () => _pickWorkspace(overview.workspaces)
+                              : null,
                         ),
-                      ),
-                      const SizedBox(height: 28),
-                      Text(
-                        l10n.projectsTitle,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 12),
-                      if (overview.projects.isEmpty) Text(l10n.noProjects),
-                      for (final project in overview.projects)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: ProjectCard(
-                            project: project,
-                            onTap: () => _openProject(workspace, project),
+                        const SizedBox(height: 4),
+                        _Greeting(name: widget.state.user?.displayName),
+                        const SizedBox(height: 4),
+                        Text(
+                          l10n.yourRole(roleLabel(l10n, workspace.role)),
+                          style: TextStyle(
+                            color: OrcaColors.of(context).mutedForeground,
                           ),
                         ),
-                    ],
+                        const SizedBox(height: 28),
+                        Text(
+                          l10n.projectsTitle,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 12),
+                        if (overview.projects.isEmpty) Text(l10n.noProjects),
+                        for (final project in overview.projects)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: ProjectCard(
+                              project: project,
+                              onTap: () => _openProject(workspace, project),
+                            ),
+                          ),
+                      ],
+              ],
             ),
           );
         },

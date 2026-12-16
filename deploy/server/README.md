@@ -155,6 +155,8 @@ The Compose project name is `hello-orca`; the network is therefore called `hello
 ./orca-server.sh update ./orca-server-image-1.2.3.tar.gz
 ```
 
+Instance admins see on the server status page (and as **Update** next to it in the sidebar) when a newer release exists; `ORCA_UPDATE_CHECK=off` in `.env` switches that check off. After the server, update `orca-host` and the runner image on every host to the same version: hosts with an older protocol version are rejected until then.
+
 Download the new version's image file from the release. `update` loads it, sets `ORCA_VERSION` in `.env` to the file's version, and restarts. The database migrations run automatically when the server starts. Scripts, `docker-compose.yml`, and `Caddyfile` do not change as a result: run the newer installer (it replaces the files and keeps `.env` and the data) or download the release's new bundle and replace these files by hand. The release notes mention changes to these files.
 
 ## Backup
