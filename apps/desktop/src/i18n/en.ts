@@ -143,8 +143,8 @@ export const en = {
     installed: "Set up (version {version}, address {url}).",
     settingsSavedNextStart: "Settings saved. They apply from the next start.",
     settingsSavedApplied: "Settings saved and applied.",
-    serverImageMissing:
-      "The server image {image} is not loaded. Load the image file (orca-server-image-<version>.tar.gz from the release) with “Choose image file” and “Load image”.",
+    serverImageOffline:
+      "Without internet access load the image file instead (orca-server-image-<version>.tar.gz from the release) with “Choose image file” and “Load image”.",
     pullingImage: "Pulling missing image: {image}",
     startingContainers: "Starting containers …",
     started: "Started.",
@@ -202,7 +202,7 @@ export const en = {
     folderLabel: "Folder:",
     start: "Start",
     stop: "Stop",
-    update: "Update (choose a new image file) …",
+    update: "Update from an image file …",
     connect: "Connect to this server",
     settingsHeading: "Settings",
     hostLabel: "Host name",
@@ -213,7 +213,8 @@ export const en = {
     tlsAuto: "auto: Let's Encrypt",
     tlsHint: "For local use: off.",
     versionLabel: "Server image version",
-    versionHint: "e.g. `1.2.3`; set automatically when an image file is loaded.",
+    versionHint:
+      "e.g. `1.2.3`; the image of this version is downloaded when starting (or taken from a loaded image file). Change it to update.",
     httpPortLabel: "HTTP port",
     httpsPortLabel: "HTTPS port",
     autostartLabel: "Start together with the app",
@@ -221,9 +222,9 @@ export const en = {
     saveSettings: "Save settings",
     uninstall: "Remove containers",
     purge: "Delete containers and data …",
-    imageHeading: "Load server image",
+    imageHeading: "Offline: load the server image from a file",
     imageHint:
-      "The server image is a file attached to the release (`orca-server-image-<version>.tar.gz`). No registry sign-in is needed: download the file manually, choose it here and load it. The file does not need to be unpacked.",
+      "Only needed without internet access: on start hello-orca downloads the server image itself (ghcr.io, no sign-in). Otherwise choose the release file `orca-server-image-<version>.tar.gz` here and load it; it does not need to be unpacked.",
     imageFileLabel: "Image file",
     imageFilePlaceholder: "No file chosen",
     imagePick: "Choose image file …",

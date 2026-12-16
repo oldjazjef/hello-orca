@@ -17,8 +17,10 @@ fail() {
 }
 
 mkdir "$tmp/stub"
-# systemctl: only log. docker: log and imitate "load", "image inspect" and "compose config --images";
-# the version of a loaded image is in the file name (orca-server-image-<version>.tar.gz).
+# systemctl: only log. docker: log and imitate "load", "pull", "image inspect" and "compose config --images";
+# the version of a loaded image is in the file name (orca-server-image-<version>.tar.gz). "pull" fails with
+# STUB_PULL_FAIL=1 (no internet). curl: serves the bundle tarballs from $STUBDL (release download) and answers the
+# redirect of /releases/latest with $STUB_LATEST.
 cat > "$tmp/stub/systemctl" << 'STUB'
 #!/bin/sh
 echo "systemctl $*" >> "$STUBLOG"
@@ -39,6 +41,10 @@ case "$1" in
     if [ -z "$v" ]; then echo "Loaded image: ghcr.io/test/orca-host:9.9.9"; exit 0; fi
     echo "ghcr.io/test/orca-server:$v" >> "$STUBLOG.images"
     echo "Loaded image: ghcr.io/test/orca-server:$v"
+    ;;
+  pull)
+    [ "${STUB_PULL_FAIL:-0}" = 1 ] && exit 1
+    echo "$2" >> "$STUBLOG.images"
     ;;
   volume)
     # volume inspect: no existing database (fresh installation)
@@ -61,8 +67,27 @@ case "$1" in
 esac
 exit 0
 STUB
-chmod +x "$tmp/stub/docker" "$tmp/stub/systemctl" "$tmp/stub/launchctl"
+cat > "$tmp/stub/curl" << 'STUB'
+#!/bin/sh
+echo "curl $*" >> "$STUBLOG"
+out="" url="" head=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -w) shift 2 ;;
+    -I | -fsSLI) head=1; shift ;;
+    http*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+if [ "$head" = 1 ]; then printf '%s' "https://github.com/test/releases/tag/v$STUB_LATEST"; exit 0; fi
+file="$STUBDL/$(basename "$url")"
+[ -f "$file" ] || exit 22
+if [ -n "$out" ] && [ "$out" != /dev/null ]; then cp "$file" "$out"; else cat "$file"; fi
+STUB
+chmod +x "$tmp/stub/docker" "$tmp/stub/systemctl" "$tmp/stub/launchctl" "$tmp/stub/curl"
 export STUBLOG="$tmp/log" ORCA_INSTALL_DIR="$tmp/opt" ORCA_BIN_DIR="$tmp/bin" ORCA_SYSTEMD_DIR="$tmp/sd" ORCA_SKIP_ROOT_CHECK=1
+export ORCA_NO_TTY=1 ORCA_RELEASE_BASE="https://github.com/test/releases" STUBDL="$tmp/release" STUB_LATEST=2.0.0
 # The first part tests the Linux mode, also when the test runs on a Mac.
 export ORCA_OS=Linux
 export PATH="$tmp/stub:$PATH"
@@ -75,6 +100,14 @@ img2="$tmp/dl/orca-server-image-1.9.9.tar.gz"
 echo "stub" > "$img"
 echo "stub" > "$img2"
 echo "stub" > "$tmp/dl/orca-host-images-$version.tar.gz"
+# Release bundles as the release has them (folder orca-server-<version>/ in the archive).
+mkdir -p "$STUBDL"
+for v in "$version" 2.0.0; do
+  mkdir -p "$tmp/b/orca-server-$v"
+  cp -a "$bundle"/. "$tmp/b/orca-server-$v/"
+  echo "$v" > "$tmp/b/orca-server-$v/VERSION"
+  tar -czf "$STUBDL/orca-server-$v.tar.gz" -C "$tmp/b" "orca-server-$v"
+done
 
 echo "--- Fresh installation with --image-file"
 bash "$installer" --yes --url orca.example.com --tls auto --http-port 8080 --image-file "$img" < /dev/null
@@ -85,7 +118,7 @@ grep -q "^ORCA_HTTP_PORT=8080$" "$tmp/opt/.env" || fail "ORCA_HTTP_PORT"
 grep -q "^docker load -i $img$" "$tmp/log" || fail "docker load with the image file"
 if grep -q "docker pull\|compose.* pull\|docker login" "$tmp/log"; then fail "Registry access in the flow"; fi
 [ ! -e "$tmp/log.fail" ] || fail "docker login called"
-grep -q "^    pull_policy: never$" "$tmp/opt/docker-compose.yml" || fail "pull_policy: never missing in the compose file"
+grep -q "^    pull_policy: missing$" "$tmp/opt/docker-compose.yml" || fail "pull_policy: missing not in the compose file"
 grep -q "systemctl enable --now orca-server.service" "$tmp/log" || fail "systemctl enable"
 grep -q "^Type=oneshot$" "$tmp/sd/orca-server.service" || fail "Unit"
 grep -q "^RemainAfterExit=yes$" "$tmp/sd/orca-server.service" || fail "Unit RemainAfterExit"
@@ -109,14 +142,30 @@ echo "--- Script: update <path>, load and start"
 grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "update <path>: ORCA_VERSION"
 out="$("$tmp/bin/orca-server" load "$img2" 2>&1 || true)"
 grep -q "The file contains version 1.9.9, the installed one (ORCA_VERSION) is $version" <<< "$out" || fail "load: version conflict not reported ($out)"
-if "$tmp/bin/orca-server" update 2> /dev/null < /dev/null; then fail "update without a path accepted in a folder without an image file"; fi
 if "$tmp/bin/orca-server" load "$tmp/dl/orca-host-images-$version.tar.gz" 2> /dev/null; then fail "host image file accepted as a server image"; fi
 if "$tmp/bin/orca-server" load "$tmp/does-not-exist.tar.gz" 2> /dev/null; then fail "missing file accepted"; fi
 : > "$tmp/log.images"
-out="$("$tmp/bin/orca-server" start 2>&1 || true)"
-grep -q "The server image ghcr.io/test/orca-server:$version is missing" <<< "$out" || fail "start without an image: no clear message ($out)"
+out="$(STUB_PULL_FAIL=1 "$tmp/bin/orca-server" start 2>&1 || true)"
+grep -q "The server image ghcr.io/test/orca-server:$version could not be pulled" <<< "$out" || fail "start without an image and without internet: no clear message ($out)"
 grep -q "orca-server.sh load <path>" <<< "$out" || fail "start without an image: no hint about load"
 if grep -q "up -d" <(tail -n 3 "$tmp/log"); then fail "start without an image called compose up"; fi
+"$tmp/bin/orca-server" start > /dev/null || fail "start: pull of the missing image"
+grep -q "^docker pull ghcr.io/test/orca-server:$version$" "$tmp/log" || fail "start did not pull the missing image"
+
+echo "--- Script: update (online) to the newest release"
+"$tmp/bin/orca-server" update > /dev/null || fail "update to the newest release failed"
+grep -q "^ORCA_VERSION=2.0.0$" "$tmp/opt/.env" || fail "update: ORCA_VERSION not 2.0.0"
+grep -qx "2.0.0" "$tmp/opt/VERSION" || fail "update: bundle files not refreshed"
+grep -q "^docker pull ghcr.io/test/orca-server:2.0.0$" "$tmp/log" || fail "update: image not pulled"
+[ "$pw_before" = "$(grep '^POSTGRES_PASSWORD=' "$tmp/opt/.env")" ] || fail "update: password changed"
+"$tmp/bin/orca-server" update | grep -q "Already on the newest version 2.0.0" || fail "update: second run not a no-op"
+: > "$tmp/log.images"
+out="$(STUB_PULL_FAIL=1 "$tmp/bin/orca-server" update "$version" 2>&1 || true)"
+grep -q "ORCA_VERSION stays 2.0.0" <<< "$out" || fail "update without internet: version not kept ($out)"
+grep -qx "2.0.0" "$tmp/opt/VERSION" || fail "update without internet: bundle files changed"
+grep -q "^ORCA_VERSION=2.0.0$" "$tmp/opt/.env" || fail "update without internet changed ORCA_VERSION"
+"$tmp/bin/orca-server" update "$version" > /dev/null || fail "update <x.y.z> failed"
+grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "update <x.y.z>: ORCA_VERSION"
 
 echo "--- Automatic detection next to the installer"
 cp "$installer" "$tmp/dl/install.sh"
@@ -132,6 +181,23 @@ if bash "$installer" --yes --http-port 70000 --image-file "$img" < /dev/null 2> 
 if bash "$installer" --yes --image-file "$tmp/does-not-exist.tar.gz" < /dev/null 2> /dev/null; then fail "missing image file accepted"; fi
 if bash "$installer" --yes --image-file "$img" --version 4.5.6 < /dev/null 2> /dev/null; then fail "version conflict file/--version accepted"; fi
 if bash "$installer" --yes --ghcr-user bob < /dev/null 2> /dev/null; then fail "option --ghcr-user still exists"; fi
+
+echo "--- One-liner: curl ... | bash (no file, bundle and image from the release)"
+bash "$installer" --uninstall --purge --yes < /dev/null
+: > "$tmp/log"
+: > "$tmp/log.images"
+(cd "$tmp" && bash -s -- --yes --url pipe.example.com < "$installer")
+grep -q "^ORCA_VERSION=$version$" "$tmp/opt/.env" || fail "pipe: ORCA_VERSION"
+grep -q "^ORCA_PUBLIC_URL=pipe.example.com$" "$tmp/opt/.env" || fail "pipe: options after bash -s --"
+grep -q "orca-server-$version.tar.gz" "$tmp/log" || fail "pipe: bundle not downloaded"
+grep -q "^docker pull ghcr.io/test/orca-server:$version$" "$tmp/log" || fail "pipe: image not pulled"
+if grep -q "^docker load" "$tmp/log"; then fail "pipe: docker load without an image file"; fi
+[ -x "$tmp/opt/orca-server.sh" ] || fail "pipe: bundle not unpacked"
+echo "--- Bare source file (no payload, no version): newest release"
+bash "$installer" --uninstall --purge --yes < /dev/null
+: > "$tmp/log"
+bash "$here/orca-server-install.sh" --yes < /dev/null
+grep -q "^ORCA_VERSION=2.0.0$" "$tmp/opt/.env" || fail "source file: newest version not installed"
 
 echo "--- Uninstall (keep data)"
 bash "$installer" --uninstall < /dev/null

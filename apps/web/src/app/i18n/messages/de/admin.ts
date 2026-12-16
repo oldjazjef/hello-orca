@@ -18,7 +18,7 @@ export const admin: Messages["admin"] = {
     releaseNotes: "Versionshinweise",
     guide: "Anleitung zum Aktualisieren",
     stepsHeading: "In dieser Reihenfolge aktualisieren:",
-    stepServer: "Server aktualisieren: unter Windows mit dem neuen Orca-Server-Setup, unter Linux und macOS mit dem neuen Installer oder orca-server.sh (siehe Anleitung). Die Datenbank wird beim Start migriert.",
+    stepServer: "Server mit orca-server update aktualisieren (Windows: orca-server.ps1 update als Administrator, siehe Anleitung). Die Datenbank wird beim Start migriert.",
     stepHosts: "Danach orca-host und das Runner-Image auf jedem Host auf dieselbe Version bringen. Hosts mit älterem Protokoll werden abgewiesen und bleiben offline, bis sie aktualisiert sind.",
     stepClients: "Die Desktop-App aktualisiert sich unter Windows selbst; unter macOS und Android zeigt sie einen Hinweis mit dem Download.",
     privacy: "Der Server fragt alle paar Stunden die öffentliche Releases-API von GitHub ab. Über diese Instanz sendet er nichts.",

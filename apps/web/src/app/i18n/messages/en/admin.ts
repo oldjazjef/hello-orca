@@ -19,7 +19,7 @@ export const admin = {
     releaseNotes: "Release notes",
     guide: "How to update",
     stepsHeading: "Update in this order:",
-    stepServer: "Update the server: Windows with the new Orca-Server-Setup, Linux and macOS with the new installer or orca-server.sh (see the guide). The database is migrated on start.",
+    stepServer: "Update the server with orca-server update (Windows: orca-server.ps1 update as administrator, see the guide). The database is migrated on start.",
     stepHosts: "Then update orca-host and the runner image on every host to the same version. Hosts with an older protocol are rejected and stay offline until they are updated.",
     stepClients: "The desktop app updates itself on Windows; on macOS and Android it shows a notice with the download.",
     privacy: "The server asks the public GitHub releases API every few hours. It sends nothing about this instance.",

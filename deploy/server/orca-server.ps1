@@ -2,18 +2,19 @@
 #
 #   .\orca-server.ps1 install [-ImageFile <path>] [-Url <hostname>] [-Tls off|auto|internal] [-HttpPort <n>]
 #                             [-HttpsPort <n>] [-Version <x.y.z>] [-Start] [-Force]
-#   .\orca-server.ps1 load <path>           (load the image file orca-server-image-<version>.tar.gz: docker load)
+#   .\orca-server.ps1 load <path>           (offline: load the image file orca-server-image-<version>.tar.gz)
 #   .\orca-server.ps1 check | engine-start | url
 #   .\orca-server.ps1 setup-code            (show the setup code for the initial setup in the browser)
 #   .\orca-server.ps1 start | stop | status | logs [service]
-#   .\orca-server.ps1 update [<path>]       (load a new image file, set ORCA_VERSION from it, restart)
+#   .\orca-server.ps1 update [<x.y.z>]      (newest or given release: new bundle files, pull the image, restart)
+#   .\orca-server.ps1 update <path>         (offline: load a new image file, set ORCA_VERSION from it, restart)
 #   .\orca-server.ps1 uninstall [-Purge] [-Yes]
 #
-# The server image comes as a file from the release (no registry login needed). Without -ImageFile or <path>
-# the script looks for orca-server-image-*.tar.gz next to itself and in the current folder.
+# The server image is pulled from GHCR (public, no sign-in). Offline, the image file from the release works too: give it
+# with -ImageFile or <path>, or put orca-server-image-*.tar.gz next to the script or into the current folder.
 param(
   [Parameter(Mandatory = $true, Position = 0)][ValidateSet("install", "load", "check", "engine-start", "url", "setup-code", "start", "stop", "status", "logs", "update", "uninstall")][string]$Command,
-  # load/update: path of the image file; logs: name of a service (server, postgres, caddy).
+  # load: path of the image file; update: version or path of the image file; logs: name of a service (server, postgres, caddy).
   [Parameter(Position = 1)][string]$Arg,
   # install: public hostname and TLS mode.
   [string]$Url = "localhost",
@@ -44,6 +45,11 @@ if (Test-Path "VERSION") {
   if ($v) { $bundleVersion = $v }
 }
 $envFile = Join-Path $PSScriptRoot ".env"
+# Where releases are downloaded from (overridable for tests).
+$releaseBase = if ($env:ORCA_RELEASE_BASE) { $env:ORCA_RELEASE_BASE } else { "https://github.com/oldjazjef/hello-orca/releases" }
+$releaseApi = if ($env:ORCA_RELEASE_API) { $env:ORCA_RELEASE_API } else { "https://api.github.com/repos/oldjazjef/hello-orca/releases/latest" }
+# Windows PowerShell 5.1 may still default to TLS 1.0; GitHub needs TLS 1.2.
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Invoke-Docker {
@@ -495,13 +501,54 @@ function Set-ExistingDbPassword([string]$Password) {
   }
 }
 
-# Aborts with a clear message if the server image is not loaded.
+# Pulls an image if it is not there yet; returns $true if it is there afterwards.
+function Get-ImageIfMissing([string]$Image) {
+  docker image inspect $Image *> $null
+  if ($LASTEXITCODE -eq 0) { return $true }
+  Write-Host "Pulling $Image ..."
+  # docker writes the progress to stderr; without "Continue" PowerShell would treat that as an error.
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try { & docker pull $Image 2>&1 | ForEach-Object { Write-Host "$_" } } finally { $ErrorActionPreference = $prev }
+  return ($LASTEXITCODE -eq 0)
+}
+
+# Makes sure the server image is there: pulls it from GHCR if missing (no sign-in), with a clear message if that fails.
 function Assert-Image {
   $image = Get-ExpectedImage
   if (-not $image) { throw "The compose file could not be read (is ORCA_VERSION set in .env?)." }
-  docker image inspect $image *> $null
-  if ($LASTEXITCODE -ne 0) {
-    throw "The server image $image is missing. Load the image file with `".\orca-server.ps1 load <path>`" (orca-server-image-$(Get-EnvValue 'ORCA_VERSION').tar.gz from the release)."
+  if (-not (Get-ImageIfMissing $image)) {
+    throw "The server image $image could not be pulled. Without internet access load the image file with `".\orca-server.ps1 load <path>`" (orca-server-image-$(Get-EnvValue 'ORCA_VERSION').tar.gz from the release)."
+  }
+}
+
+# Version of the newest release (1.2.3).
+function Get-LatestVersion {
+  try { $tag = "$((Invoke-RestMethod -Uri $releaseApi -UseBasicParsing -Headers @{ "User-Agent" = "hello-orca-server" }).tag_name)" } catch { $tag = "" }
+  $v = $tag -replace "^v", ""
+  if ($v -notmatch "^\d+\.\d+\.\d+$") { throw "The newest version could not be determined ($releaseApi). Give it: update <x.y.z>." }
+  return $v
+}
+
+# Replaces the bundle files (compose file, scripts, README, ...) with those of release <version>; .env stays.
+# PowerShell has read this script completely, so replacing it while it runs is safe.
+function Update-BundleFiles([string]$TargetVersion) {
+  $name = "orca-server-$TargetVersion"
+  $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("orca-" + [guid]::NewGuid().ToString("N"))
+  New-Item -ItemType Directory -Path $tmp | Out-Null
+  try {
+    $zip = Join-Path $tmp "bundle.zip"
+    Write-Host "Downloading $name.zip ..."
+    try { Invoke-WebRequest -Uri "$releaseBase/download/v$TargetVersion/$name.zip" -OutFile $zip -UseBasicParsing } catch { throw "Download of $releaseBase/download/v$TargetVersion/$name.zip failed: $($_.Exception.Message)" }
+    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $tmp "x") -Force
+    $src = Join-Path (Join-Path $tmp "x") $name
+    if (-not (Test-Path -LiteralPath (Join-Path $src "orca-server.ps1"))) { throw "The bundle $name.zip has an unexpected layout." }
+    foreach ($item in @(Get-ChildItem -LiteralPath $src -Force)) {
+      if ($item.Name -eq ".env") { continue }
+      Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $PSScriptRoot $item.Name) -Recurse -Force
+    }
+  } finally {
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 
@@ -562,10 +609,10 @@ switch ($Command) {
       $loaded = Import-ImageFile $ImageFile
       if ($Version -and $Version -ne $loaded) { throw "The image file contains version $loaded, but $Version was requested." }
       $bundleVersion = $loaded
-    } else {
-      Write-Host "No image file given or found (orca-server-image-*.tar.gz); an already loaded image is used."
-      if ($Version) { $bundleVersion = $Version }
+    } elseif ($Version) {
+      $bundleVersion = $Version
     }
+    if ($bundleVersion -eq "latest") { $bundleVersion = Get-LatestVersion }
     if ((Test-Path $envFile) -and -not $Force) {
       Write-Host ".env already exists and stays unchanged, only ORCA_VERSION is set (recreate it with -Force; that changes the database password)."
       Set-EnvValue "ORCA_VERSION" $bundleVersion
@@ -587,18 +634,13 @@ switch ($Command) {
     # Also with an existing .env: heals a database whose password does not match .env (e.g. after an earlier
     # run that created a new .env next to an old database). Without an existing database nothing happens.
     Set-ExistingDbPassword (Get-EnvValue "POSTGRES_PASSWORD")
+    Assert-Image
     if ($Start) {
-      Assert-Image
       Invoke-Compose up -d --wait
       Write-Host ""
       Write-Host "hello-orca is running: $(Get-PublicUrl)  (status for the instance admin: $(Get-PublicUrl)/admin)"
       Show-SetupCode
     } else {
-      if (-not $ImageFile) {
-        Write-Host ""
-        Write-Host "No server image loaded yet? Load the file orca-server-image-$bundleVersion.tar.gz from the release:"
-        Write-Host "  .\orca-server.ps1 load <path>"
-      }
       Write-Host ""
       Write-Host "Start: .\orca-server.ps1 start"
       Show-SetupCode
@@ -628,15 +670,29 @@ switch ($Command) {
   }
   "update" {
     Test-Docker; Assert-Env
-    $file = $Arg
-    if (-not $file) { $file = Find-ImageFile }
-    if (-not $file) { throw "Image file missing. Usage: .\orca-server.ps1 update <path to the file orca-server-image-<version>.tar.gz> (from the release)." }
-    $loaded = Import-ImageFile $file
-    Set-EnvValue "ORCA_VERSION" $loaded
-    Write-Host "ORCA_VERSION=$loaded"
+    $previous = Get-EnvValue "ORCA_VERSION"
+    $isVersion = ($Arg -replace "^v", "") -match "^\d+\.\d+\.\d+$"
+    $file = if ($Arg -and -not $isVersion) { $Arg } elseif (-not $Arg) { Find-ImageFile } else { "" }
+    if ($file) {
+      # Offline: image file given or lying next to the script.
+      $target = Import-ImageFile $file
+    } else {
+      $target = if ($isVersion) { $Arg -replace "^v", "" } else { Get-LatestVersion }
+      if ($target -eq $previous -and -not $Arg) { Write-Host "Already on the newest version $target."; break }
+      # Pull first: without the image nothing changes (bundle files and ORCA_VERSION stay).
+      $image = Get-ExpectedImage
+      if (-not $image) { throw "The compose file could not be read (is ORCA_VERSION set in .env?)." }
+      $image = $image.Substring(0, $image.LastIndexOf(":")) + ":" + $target
+      if (-not (Get-ImageIfMissing $image)) {
+        throw "The image $image could not be pulled; ORCA_VERSION stays $previous. Offline: update <path to orca-server-image-$target.tar.gz>."
+      }
+      Update-BundleFiles $target
+    }
+    Set-EnvValue "ORCA_VERSION" $target
+    Write-Host "ORCA_VERSION=$target"
     Assert-Image
     Invoke-Compose up -d --wait
-    Write-Host "Updated to $loaded."
+    Write-Host "Updated to $target."
   }
   "uninstall" {
     Test-Docker; Assert-Env

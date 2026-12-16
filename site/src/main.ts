@@ -193,9 +193,25 @@ function setupLightbox(): void {
   dialog.addEventListener('click', () => dialog.close());
 }
 
+/** Copy buttons next to the install commands. */
+function setupCopyButtons(): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('.cmd-copy')) {
+    button.addEventListener('click', () => {
+      const text = button.parentElement?.querySelector('code')?.textContent ?? '';
+      void navigator.clipboard.writeText(text).then(() => {
+        button.textContent = t('download.copied');
+        window.setTimeout(() => {
+          button.textContent = t('download.copy');
+        }, 1500);
+      });
+    });
+  }
+}
+
 document.getElementById('year')?.replaceChildren(String(new Date().getFullYear()));
 setupLanguageSwitch();
 applyLanguage(initialLanguage());
 setupStoreBadges();
 setupLightbox();
+setupCopyButtons();
 void loadLatestRelease();
