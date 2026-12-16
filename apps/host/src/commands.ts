@@ -6,6 +6,7 @@ import { z } from "zod";
 import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabilityOption } from "./capabilities.js";
 import { FileBridge } from "./file-bridge.js";
 import { AgentRelay } from "./agent-relay.js";
+import { PullRequestBridge } from "./pull-request-bridge.js";
 import { type ConnectionState, FatalHostError, HostClient, type StatusUpdate } from "./client.js";
 import { ConfigStore, DEFAULT_RUNNER_IMAGE, type InstanceConfig, stateFileName } from "./config.js";
 import { ChangeSetExecutor } from "./change-set-executor.js";
@@ -144,7 +145,10 @@ export async function runCommand(context: CommandContext, options: { readonly se
   // Tool channel of the jobs (FR-MCP-01): one folder per runner with the job sockets, mounted into the container.
   // Files (scratchpad) of the project: the jobs' tools run over HTTP against the server with the host token.
   const files = new FileBridge({ serverUrl: instance.serverUrl, hostId: instance.hostId, hostToken: instance.hostToken });
-  const agents = new AgentRelay({ runsDir: join(context.store.dir, "run"), logger, files });
+  // Pull requests of the agents (list, close): `gh` in the git sidecar, which is created further below.
+  const gitSidecarRef: { current: DockerGitSidecar | undefined } = { current: undefined };
+  const pullRequests = new PullRequestBridge({ git: () => gitSidecarRef.current });
+  const agents = new AgentRelay({ runsDir: join(context.store.dir, "run"), logger, files, pullRequests });
   let latest: StatusUpdate = { state: "connecting", detail: undefined, at: new Date() };
 
   const writeState = (): void => {
@@ -179,6 +183,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
     // The GitHub login signed in within hello-orca takes precedence over the login on the machine (gh configuration).
     ghHosts: () => (loginStore.source("github") === "orca" ? loginStore.secret("github") : undefined),
   });
+  gitSidecarRef.current = gitSidecar;
 
   const clientRef: { current: HostClient | undefined } = { current: undefined };
   const manager = new RunnerManager({

@@ -15,7 +15,7 @@ export interface AgentPaths {
  * and returns the paths in the container; `close` removes socket and folder when the job ends.
  */
 export interface AgentChannel {
-  open(jobId: string, runnerId: string, groups?: readonly ToolGroup[]): Promise<AgentPaths>;
+  open(jobId: string, runnerId: string, groups?: readonly ToolGroup[], repositories?: readonly { readonly alias: string; readonly url: string }[]): Promise<AgentPaths>;
   close(jobId: string): Promise<void>;
 }
 

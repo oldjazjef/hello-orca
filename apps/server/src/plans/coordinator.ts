@@ -86,6 +86,8 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
     "- Individual jobs (failed, cancelled, with a conflict or waiting for an obsolete predecessor): mcp__orca__close_job with job and reason (one sentence on what made it done, e.g. \"Replaced by #27, PR #112 is merged.\"). Running or waiting jobs are cancelled in the process.",
     "- A plan that is marked \"failed\" or is still running although its work was done otherwise: mcp__orca__close_plan with plan (number of the plan's coordinator job) and reason; this also closes its open subtasks.",
     "Close only what is certainly done or obsolete according to the project state and chat; if in doubt, ask. Pull requests on GitHub and branches stay untouched in the process; name open, replaced PRs in your answer. Then answer briefly what you closed and why.",
+    "",
+    "Pull requests on GitHub: the gh CLI has no GitHub login in your container, so do not use it. For the live state of PRs use mcp__orca__list_pull_requests (repository alias, state open/closed/merged/all). If a human asks you to close PRs, or a PR is certainly replaced or already contained in the default branch, close it with mcp__orca__close_pull_request (number, comment with one sentence why); branches stay. Merging stays with merge_change_set.",
   );
   return lines.join("\n");
 }
