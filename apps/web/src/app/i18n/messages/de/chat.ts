@@ -282,6 +282,7 @@ export const chat: Messages["chat"] = {
     retargetLabel: "Einem anderen Team oder Agent zuweisen (Handle, ohne @)",
     retarget: "Zuweisen",
     placeholderAnswer: "Antwort auf die Frage …",
+    placeholderContinue: "Antworten, um weiterzuarbeiten …",
     placeholderReply: "Im Thread antworten …",
     heading: "Thread",
     invalidHandle: "Ungültiges Handle.",

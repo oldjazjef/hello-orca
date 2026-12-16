@@ -16,6 +16,7 @@ import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
+import 'package:orca_mobile/src/chat/thread_work.dart';
 
 /// Job thread: status, runner and output of the job (read-only, FR-MOB-06) and the approval of the change set
 /// (FR-MOB-08).
@@ -203,6 +204,19 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final pendingQuestion = messages.any(
       (message) => message.question?.status == QuestionStatus.pending,
     );
+    // A reply to a finished job continues the work (same agent, same thread).
+    final continues =
+        job != null &&
+        continuesOnReply(
+          latestThreadJob(
+            job,
+            messages
+                .map((message) => message.jobId)
+                .whereType<String>()
+                .map(_chat.jobById)
+                .whereType<Job>(),
+          ),
+        );
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -289,6 +303,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
               candidates: _chat.candidates,
               hintText: pendingQuestion
                   ? l10n.replyToAgentHint
+                  : continues
+                  ? l10n.replyToContinueHint
                   : l10n.replyInThreadHint,
               // Nothing may be sent without a loaded thread ID: the message would land in the main channel.
               onSend: detail == null ? null : _send,

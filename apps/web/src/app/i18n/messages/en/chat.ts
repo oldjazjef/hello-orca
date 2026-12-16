@@ -283,6 +283,7 @@ export const chat = {
     retargetLabel: "Assign to another team or agent (handle, without @)",
     retarget: "Assign",
     placeholderAnswer: "Answer the question …",
+    placeholderContinue: "Reply to continue the work …",
     placeholderReply: "Reply in the thread …",
     heading: "Thread",
     invalidHandle: "Invalid handle.",

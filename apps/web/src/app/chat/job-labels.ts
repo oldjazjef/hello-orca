@@ -237,3 +237,16 @@ export function withLatestReply(job: Job, message: ChatMessage): Job {
   }
   return { ...job, latestReply: { messageId: message.id, body: message.body, createdAt: message.createdAt } };
 }
+
+/**
+ * The job that carries a thread's work: the thread's own job or its latest continuation (the same agent continuing in
+ * the thread after a reply). Status replies of the coordinator in a task's thread do not count.
+ */
+export function latestThreadJob(root: Job, threadJobs: readonly Job[]): Job {
+  return threadJobs.reduce((latest, job) => (job.agentHandle === root.agentHandle && job.number > latest.number ? job : latest), root);
+}
+
+/** A reply in the thread continues this job: it is done or stopped (a coordinator run whenever it is not active). */
+export function continuesOnReply(job: Job): boolean {
+  return job.coordinator ? !isActiveJobStatus(job.status) : job.status === "succeeded" || job.status === "cancelled";
+}

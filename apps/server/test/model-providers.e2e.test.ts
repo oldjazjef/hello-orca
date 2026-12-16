@@ -2,7 +2,7 @@ import { type AssignJobMessage, ModelProvider, ModelProviderListResponse, Projec
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
-import { agentBody, createProject, createTemplate, instantiate, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
+import { agentBody, createProject, createTemplate, idOf, instantiate, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
@@ -85,7 +85,7 @@ describe.skipIf(databaseUrl === undefined)("Model providers (with Postgres)", ()
     expect(switched.status).toBe(400);
 
     const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
-    const otherId = String((other.body as { id: string }).id);
+    const otherId = idOf(other.body);
     const foreign = await server.request("POST", `/api/workspaces/${otherId}/team-templates`, {
       body: teamBody({ agents: [agentBody("tester", "codex", { providerId: openai.id })] }),
       cookie: owner,
@@ -110,7 +110,7 @@ describe.skipIf(databaseUrl === undefined)("Model providers (with Postgres)", ()
     expect(start?.network.mode === "allowlist" ? start.network.allow : []).toContain("openrouter.ai");
 
     await postMessage(server, owner, workspaceId, projectId, "@coder build it");
-    const assigned = (await socket.waitFor("assignJob")) as AssignJobMessage;
+    const assigned: AssignJobMessage = await socket.waitFor("assignJob");
     expect(assigned.model).toBe("qwen3-coder");
     expect(assigned.provider).toEqual({ kind: "anthropic_compatible", baseUrl: "https://openrouter.ai/api", apiKey: "sk-or-v1-secret-key-1234" });
 
