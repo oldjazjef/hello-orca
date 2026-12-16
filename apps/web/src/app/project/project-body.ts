@@ -37,7 +37,7 @@ type PanelKey = "job" | "boardChat" | "boardSide";
 
       @if (location().tab === "jobs") {
         <section id="panel-jobs" class="panel scroll" role="tabpanel" aria-labelledby="tab-jobs">
-          <orca-jobs-view />
+          <orca-jobs-view [workspaceId]="workspaceId()" [projectId]="project().id" />
         </section>
       }
 

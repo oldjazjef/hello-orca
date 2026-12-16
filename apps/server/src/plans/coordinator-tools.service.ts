@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
   type AgentOutcome,
   type AgentRequestMessage,
+  type AgentToolCall,
   type AgentResponseMessage,
   type JobStatus,
   type ClosePlanInput,
@@ -21,6 +22,7 @@ import { DATABASE, type Database, type Transaction } from "../db/database.module
 import { agentRequests, type AgentRequestRow, changeSets, type ChatMessageRow, jobDependencies, type JobRow, jobs, planTasks, plans, projectRepositories, runners } from "../db/schema.js";
 import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { HarnessService } from "../harness/harness.service.js";
+import { SchedulesService } from "../schedules/schedules.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { resolveTarget } from "./coordinator.js";
 import { planMessageIds } from "./plan-progress.service.js";
@@ -63,6 +65,7 @@ export class CoordinatorToolsService {
     private readonly plans: PlansService,
     private readonly changeSets: ChangeSetsService,
     private readonly harness: HarnessService,
+    private readonly schedules: SchedulesService,
   ) {}
 
   /** Processes one of the tool calls; the answer goes to the host immediately. */
@@ -84,6 +87,9 @@ export class CoordinatorToolsService {
     }
     if (call.tool === "memory_write") {
       return reply(job.id, request.requestId, await this.memoryWrite(job, call.input));
+    }
+    if (call.tool === "save_schedule" || call.tool === "delete_schedule") {
+      return reply(job.id, request.requestId, await this.scheduleTool(job, request.requestId, call));
     }
     try {
       const outcome = await this.db.transaction(async (tx): Promise<ActionEffects | undefined> => {
@@ -122,6 +128,25 @@ export class CoordinatorToolsService {
       return outcome;
     } catch (error: unknown) {
       this.logger.error(`Tool merge_change_set failed: ${errorText(error)}`);
+      return failure("The hello-orca server could not execute the call. Please try again.");
+    }
+  }
+
+  /**
+   * `save_schedule` and `delete_schedule`: the call is claimed first so that a retry of the same request does not
+   * create a schedule twice; the schedules service writes in its own transaction.
+   */
+  private async scheduleTool(job: OwnedJob, requestId: string, call: Extract<AgentToolCall, { tool: "save_schedule" | "delete_schedule" }>): Promise<AgentOutcome | undefined> {
+    try {
+      const claimed = await this.db.transaction(async (tx) => this.claim(tx, job.id, requestId, call.tool));
+      if (!claimed) {
+        return await this.storedOutcome(job.id, requestId);
+      }
+      const outcome = call.tool === "save_schedule" ? await this.schedules.saveForCoordinator(job, call.input) : await this.schedules.deleteForCoordinator(job, call.input);
+      await this.db.transaction(async (tx) => this.complete(tx, job.id, requestId, outcome));
+      return outcome;
+    } catch (error: unknown) {
+      this.logger.error(`Tool ${call.tool} failed: ${errorText(error)}`);
       return failure("The hello-orca server could not execute the call. Please try again.");
     }
   }

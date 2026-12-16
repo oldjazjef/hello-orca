@@ -41,6 +41,7 @@ function job(overrides: Partial<Job>): Job {
     pendingDecision: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
+    schedule: null,
     reviewsJobId: null,
     closedAt: null,
     closeReason: null,

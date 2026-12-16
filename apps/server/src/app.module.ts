@@ -7,7 +7,7 @@ import { ConfigModule } from "./config/config.module.js";
 import { DatabaseModule } from "./db/database.module.js";
 import { FilesModule } from "./files/files.module.js";
 import { HarnessModule } from "./harness/harness.module.js";
-import { HarnessScheduleModule } from "./harness/harness-schedule.module.js";
+import { SchedulesModule } from "./schedules/schedules.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { HostsModule } from "./hosts/hosts.module.js";
 import { InvitationsModule } from "./invitations/invitations.module.js";
@@ -29,7 +29,7 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     AuditModule,
     HarnessModule,
     ModelProvidersModule,
-    HarnessScheduleModule,
+    SchedulesModule,
     SetupModule,
     WorkspacesModule,
     InvitationsModule,

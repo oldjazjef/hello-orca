@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, input, signal } from "@angular/core";
 import { t } from "../i18n/i18n";
 import { JobGraph } from "./job-graph";
 import { JobsList } from "./jobs-list";
+import { ScheduleStrip } from "../schedules/schedule-strip";
 
 /** View in the "Jobs" tab: flow graph or table. */
 export type JobsViewMode = "graph" | "list";
@@ -25,12 +26,15 @@ function browserStorage(): Storage | undefined {
   }
 }
 
-/** "Jobs" tab: the flow/list switch on top, the chosen view below. The choice stays in the browser. */
+/** "Jobs" tab: upcoming recurring jobs and the flow/list switch on top, the chosen view below. The choice stays in the browser. */
 @Component({
   selector: "orca-jobs-view",
-  imports: [JobGraph, JobsList],
+  imports: [JobGraph, JobsList, ScheduleStrip],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (workspaceId() !== "" && projectId() !== "") {
+      <orca-schedule-strip [workspaceId]="workspaceId()" [projectId]="projectId()" />
+    }
     <div class="toolbar">
       <div class="switch" role="radiogroup" [attr.aria-label]="t('project.jobsView.label')">
         <button type="button" role="radio" [attr.aria-checked]="mode() === 'graph'" [class.on]="mode() === 'graph'" (click)="select('graph')" data-testid="jobs-view-graph">
@@ -88,6 +92,8 @@ function browserStorage(): Storage | undefined {
 })
 export class JobsView {
   protected readonly t = t;
+  readonly workspaceId = input("");
+  readonly projectId = input("");
   protected readonly mode = signal<JobsViewMode>(storedJobsView(browserStorage()));
 
   protected select(mode: JobsViewMode): void {

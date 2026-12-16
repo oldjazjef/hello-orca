@@ -27,6 +27,7 @@ export const project = {
       teams: "Teams & agents",
       repositories: "Repositories",
       runner: "Runner",
+      schedules: "Schedules",
       merge: "Merge",
       coordinator: "Coordinator",
       harness: "Harness",
@@ -53,6 +54,8 @@ export const project = {
     open: "Open task #{number}",
   },
   jobGraph: {
+    scheduled: "Scheduled: {title}",
+    scheduledTitle: "Started by a schedule (Settings → Schedules)",
     emptyHeading: "No tasks yet",
     emptyDescription: "Every chat message creates a task. Coordinator plans appear here as a tree with their dependencies.",
     runningOne: "{count} running",

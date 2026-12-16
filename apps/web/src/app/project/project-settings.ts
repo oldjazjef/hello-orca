@@ -11,6 +11,7 @@ import { MergeSettingsSection } from "./merge-settings-section";
 import { type SettingsSection, visibleSections } from "./project-location";
 import { RemoteWorkSection } from "./remote-work-section";
 import { RepositoriesSection } from "./repositories-section";
+import { SchedulesSection } from "../schedules/schedules-section";
 
 /**
  * Settings of a project: sub-navigation on the left, exactly one section on the right. The section is in the
@@ -18,7 +19,7 @@ import { RepositoriesSection } from "./repositories-section";
  */
 @Component({
   selector: "orca-project-settings",
-  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, DeleteProjectSection],
+  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, DeleteProjectSection, SchedulesSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="snav" [attr.aria-label]="t('project.settings.navLabel')">
@@ -47,6 +48,9 @@ import { RepositoriesSection } from "./repositories-section";
         }
         @case ("runner") {
           <orca-runner-section [workspaceId]="workspaceId()" [projectId]="projectId()" />
+        }
+        @case ("schedules") {
+          <orca-schedules-section [workspaceId]="workspaceId()" [projectId]="projectId()" [canEdit]="canAdmin()" />
         }
         @case ("merge") {
           <orca-merge-settings [workspaceId]="workspaceId()" [projectId]="projectId()" />

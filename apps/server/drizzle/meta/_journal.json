@@ -232,6 +232,13 @@
       "when": 1797441843564,
       "tag": "0032_model_providers",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797455345451,
+      "tag": "0033_schedules",
+      "breakpoints": true
     }
   ]
 }
