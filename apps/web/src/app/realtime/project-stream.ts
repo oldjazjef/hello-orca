@@ -9,8 +9,9 @@ import {
   parseWireMessage,
 } from "@orca/protocol";
 import { Observable, Subject } from "rxjs";
+import { t } from "../i18n/i18n";
 
-/** Der Teil eines WebSocket, den der Stream braucht. Die echte WebSocket-Klasse erfüllt ihn; Tests setzen ein Fake ein. */
+/** The part of a WebSocket the stream needs. The real WebSocket class satisfies it; tests plug in a fake. */
 export interface StreamSocket {
   onopen: ((event: Event) => void) | null;
   onmessage: ((event: MessageEvent) => void) | null;
@@ -21,7 +22,7 @@ export interface StreamSocket {
 
 export type StreamSocketFactory = (url: string) => StreamSocket;
 
-/** Erzeugt den Socket. In Tests wird hier ein Fake eingesetzt (siehe `stream-test-helpers.ts`). */
+/** Creates the socket. In tests a fake is plugged in here (see `stream-test-helpers.ts`). */
 export const STREAM_SOCKET_FACTORY = new InjectionToken<StreamSocketFactory>("STREAM_SOCKET_FACTORY", {
   providedIn: "root",
   factory: () => (url: string) => new WebSocket(url),
@@ -30,12 +31,12 @@ export const STREAM_SOCKET_FACTORY = new InjectionToken<StreamSocketFactory>("ST
 export const RECONNECT_BASE_MS = 500;
 export const RECONNECT_MAX_MS = 30_000;
 
-/** Wartezeit vor dem Versuch Nr. `attempt` (ab 0): 0,5 s, 1 s, 2 s … höchstens 30 s. */
+/** Wait before attempt no. `attempt` (from 0): 0.5 s, 1 s, 2 s … at most 30 s. */
 export function reconnectDelay(attempt: number): number {
   return Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt);
 }
 
-/** WebSocket-Adresse zur Seite: `wss` bei https, sonst `ws`, immer derselbe Host und Port (FR-SRV-04b). */
+/** WebSocket address for the page: `wss` for https, otherwise `ws`, always the same host and port (FR-SRV-04b). */
 export function projectStreamUrl(location: Pick<Location, "protocol" | "host">): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   return `${scheme}//${location.host}${PROJECT_STREAM_PATH}`;
@@ -44,10 +45,10 @@ export function projectStreamUrl(location: Pick<Location, "protocol" | "host">):
 export type StreamStatus = "idle" | "connecting" | "open" | "reconnecting";
 
 /**
- * Eine WebSocket-Verbindung für alle Projekte, die der Browser gerade beobachtet (`/api/projects/stream`).
- * `follow(projectId)` abonniert ein Projekt und liefert die Freigabe; mehrere Ansichten können dasselbe Projekt
- * verfolgen. Nach einem Abbruch verbindet der Dienst mit exponentiellem Backoff neu und abonniert alle Projekte
- * erneut. Eingehende Nachrichten werden mit dem Zod-Schema aus `@orca/protocol` geprüft; ungültige werden verworfen.
+ * One WebSocket connection for all projects the browser is currently watching (`/api/projects/stream`).
+ * `follow(projectId)` subscribes to a project and returns the release; several views can follow the same project.
+ * After a drop the service reconnects with exponential backoff and subscribes to all projects
+ * again. Incoming messages are checked with the Zod schema from `@orca/protocol`; invalid ones are discarded.
  */
 @Injectable({ providedIn: "root" })
 export class ProjectStream {
@@ -56,7 +57,7 @@ export class ProjectStream {
   private readonly destroyRef = inject(DestroyRef);
   private readonly eventsSubject = new Subject<ProjectEvent>();
   private readonly statusSignal = signal<StreamStatus>("idle");
-  /** Anzahl der Ansichten je Projekt; bei 0 wird das Abo beendet. */
+  /** Number of views per project; at 0 the subscription ends. */
   private readonly followers = new Map<string, number>();
   private socket: StreamSocket | undefined;
   private connected = false;
@@ -64,7 +65,7 @@ export class ProjectStream {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private destroyed = false;
 
-  /** Alle Ereignisse (`messageCreated`, `messageUpdated`, `jobUpdated`, `runnerUpdated`) der beobachteten Projekte. */
+  /** All events (`messageCreated`, `messageUpdated`, `jobUpdated`, `runnerUpdated`) of the watched projects. */
   readonly events: Observable<ProjectEvent> = this.eventsSubject.asObservable();
   readonly status = this.statusSignal.asReadonly();
   readonly connectionLabel = computed(() => connectionLabel(this.statusSignal()));
@@ -75,7 +76,7 @@ export class ProjectStream {
     });
   }
 
-  /** Beobachtet ein Projekt. Die zurückgegebene Funktion beendet diese Beobachtung (mehrfach aufrufbar). */
+  /** Watches a project. The returned function ends this watch (can be called repeatedly). */
   follow(projectId: string): () => void {
     const count = this.followers.get(projectId) ?? 0;
     this.followers.set(projectId, count + 1);
@@ -144,7 +145,7 @@ export class ProjectStream {
     }, delay);
   }
 
-  /** Nimmt eine Nachricht des Servers entgegen; nur gültige `ProjectEvent`s gehen an die Beobachter. */
+  /** Takes a message from the server; only valid `ProjectEvent`s go to the observers. */
   private receive(raw: unknown): void {
     if (typeof raw !== "string") {
       return;
@@ -166,7 +167,7 @@ export class ProjectStream {
         break;
       case "subscribed":
       case "error":
-        // Bestätigungen und Fehler zu Abos (z. B. kein Zugriff) betreffen nur die Abo-Liste; die Ansichten zeigen ihre eigenen Fehler.
+        // Acknowledgements and errors for subscriptions (e.g. no access) only concern the subscription list; the views show their own errors.
         break;
     }
   }
@@ -190,7 +191,7 @@ export class ProjectStream {
     this.socket = undefined;
     this.connected = false;
     this.followers.clear();
-    socket?.close(1000, "Seite wird geschlossen.");
+    socket?.close(1000, "Page is closing.");
     this.eventsSubject.complete();
   }
 }
@@ -198,13 +199,13 @@ export class ProjectStream {
 function connectionLabel(status: StreamStatus): string {
   switch (status) {
     case "idle":
-      return "Keine Live-Verbindung";
+      return t("ui.stream.idle");
     case "connecting":
-      return "Verbindung wird aufgebaut …";
+      return t("ui.stream.connecting");
     case "open":
-      return "Live verbunden";
+      return t("ui.stream.open");
     case "reconnecting":
-      return "Verbindung wird wiederhergestellt …";
+      return t("ui.stream.reconnecting");
   }
 }
 

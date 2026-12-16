@@ -12,7 +12,7 @@ function isThemeMode(value: unknown): value is ThemeMode {
   return value === "light" || value === "dark" || value === "system";
 }
 
-/** Helles oder dunkles Erscheinungsbild; die Wahl liegt im localStorage, «system» folgt dem Betriebssystem. */
+/** Light or dark appearance; the choice is kept in localStorage, «system» follows the operating system. */
 @Injectable({ providedIn: "root" })
 export class ThemeService {
   private readonly document = inject(DOCUMENT);
@@ -35,12 +35,12 @@ export class ThemeService {
     try {
       this.document.defaultView?.localStorage.setItem(THEME_STORAGE_KEY, mode);
     } catch {
-      // Ohne Speicher (privater Modus) gilt die Wahl nur bis zum Neuladen.
+      // Without storage (private mode) the choice only lasts until the next reload.
     }
     this.apply();
   }
 
-  /** Wechselt zwischen hell und dunkel (der Knopf in der Kopfzeile). */
+  /** Switches between light and dark (the button in the header). */
   toggle(): void {
     this.set(this.dark() ? "light" : "dark");
   }
@@ -60,7 +60,7 @@ export class ThemeService {
 
   private query(): MediaQueryList | undefined {
     const view = this.document.defaultView;
-    // Testumgebungen (jsdom) kennen matchMedia nicht.
+    // Test environments (jsdom) do not know matchMedia.
     return view !== null && typeof view.matchMedia === "function" ? view.matchMedia("(prefers-color-scheme: dark)") : undefined;
   }
 }

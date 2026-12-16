@@ -11,10 +11,11 @@ import { EmptyState } from "../ui/empty-state";
 import { PageHeader } from "../ui/page-header";
 import { Pill, type PillVariant } from "../ui/pill";
 import { capabilityText, hostStatusLabel, LOGIN_STATE_LABELS, LOGIN_STATE_VARIANTS, loginActionLabel, loginSourceText } from "./host-labels";
+import { formatTime, t } from "../i18n/i18n";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { LoginDialog } from "./login-dialog";
 
-/** Anmeldung, deren Dialog gerade offen ist. */
+/** Sign-in whose dialog is currently open. */
 interface OpenLogin {
   readonly hostId: string;
   readonly hostName: string;
@@ -28,7 +29,7 @@ type PageState =
 
 const REFRESH_MS = 5000;
 
-/** Hosts eines Workspaces: Join-Befehl erzeugen (FR-HOST-01), Status und Besitzer (FR-HOST-04), eigene Hosts verwalten (FR-HOST-05/06). */
+/** Hosts of a workspace: create the join command (FR-HOST-01), status and owner (FR-HOST-04), manage own hosts (FR-HOST-05/06). */
 @Component({
   selector: "orca-hosts-page",
   imports: [RouterLink, EmptyState, PageHeader, Pill, LoginDialog],
@@ -38,32 +39,32 @@ const REFRESH_MS = 5000;
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p role="status" class="muted">Hosts werden geladen …</p>
+        <p role="status" class="muted">{{ t("host.page.loading") }}</p>
       }
       @case ("error") {
         <div class="stack">
-          <p role="alert" class="error">Der Workspace wurde nicht gefunden oder die Hosts konnten nicht geladen werden.</p>
-          <a routerLink="/">Zur Startseite</a>
+          <p role="alert" class="error">{{ t("host.page.notFound") }}</p>
+          <a routerLink="/">{{ t("host.page.home") }}</a>
         </div>
       }
       @case ("loaded") {
         <orca-page-header
-          heading="Hosts"
-          description="Ein Host ist Ihre Maschine, auf der die Agenten laufen. Ihre CLI-Logins bleiben auf dieser Maschine und werden nie an hello-orca übertragen."
+          [heading]="t('host.page.heading')"
+          [description]="t('host.page.description')"
         />
 
         <section class="section" aria-labelledby="hosts-list-heading">
-          <h2 id="hosts-list-heading">Hosts im Workspace</h2>
+          <h2 id="hosts-list-heading">{{ t("host.page.listHeading") }}</h2>
           @if (actionError(); as message) {
             <p class="field-error" role="alert" data-testid="host-action-error">{{ message }}</p>
           }
           @if (current.hosts.length === 0) {
-            <orca-empty-state heading="Noch keine Hosts verbunden" description="Verbinden Sie Ihre Maschine mit dem Join-Befehl weiter unten, damit Agenten dort arbeiten können." />
+            <orca-empty-state [heading]="t('host.page.emptyHeading')" [description]="t('host.page.emptyDescription')" />
           } @else {
             <div class="table-wrap">
               <table data-testid="host-list">
                 <thead>
-                  <tr><th>Name</th><th>Besitzer</th><th>Status</th><th>Capabilities</th><th>Runner</th><th><span class="sr-only">Aktionen</span></th></tr>
+                  <tr><th>{{ t("host.page.columns.name") }}</th><th>{{ t("host.page.columns.owner") }}</th><th>{{ t("host.page.columns.status") }}</th><th>{{ t("host.page.columns.capabilities") }}</th><th>{{ t("host.page.columns.runners") }}</th><th><span class="sr-only">{{ t("host.page.columns.actions") }}</span></th></tr>
                 </thead>
                 <tbody>
                   @for (host of current.hosts; track host.id) {
@@ -79,9 +80,9 @@ const REFRESH_MS = 5000;
                         @if (isOwn(host)) {
                           <div class="inline-actions end">
                             <button type="button" class="btn btn-sm" (click)="togglePause(current.workspaceId, host)">
-                              {{ host.status === "paused" ? "Fortsetzen" : "Pausieren" }}
+                              {{ host.status === "paused" ? t("host.page.resume") : t("host.page.pause") }}
                             </button>
-                            <label [for]="'max-' + host.id" class="hint">Max.</label>
+                            <label [for]="'max-' + host.id" class="hint">{{ t("host.page.max") }}</label>
                             <input
                               #max
                               [id]="'max-' + host.id"
@@ -92,11 +93,11 @@ const REFRESH_MS = 5000;
                               (change)="setMax(current.workspaceId, host, max.value)"
                               class="number"
                             />
-                            <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspaceId, host)">Entfernen</button>
+                            <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspaceId, host)">{{ t("host.page.remove") }}</button>
                           </div>
                         } @else if (canManage(current.workspaceId)) {
                           <div class="inline-actions end">
-                            <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspaceId, host)">Entfernen</button>
+                            <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspaceId, host)">{{ t("host.page.remove") }}</button>
                           </div>
                         }
                       </td>
@@ -110,10 +111,9 @@ const REFRESH_MS = 5000;
 
         @if (current.hosts.length > 0) {
           <section class="section" aria-labelledby="logins-heading">
-            <h2 id="logins-heading">Anmeldungen der Agents</h2>
+            <h2 id="logins-heading">{{ t("host.page.loginsHeading") }}</h2>
             <p class="muted">
-              Damit Claude, Codex und GitHub in den Runnern arbeiten können, braucht jeder Host einen gültigen Login. Melden Sie sich hier an
-              oder erneuern Sie ihn; die Zugangsdaten bleiben auf dem Host.
+              {{ t("host.page.loginsIntro") }}
             </p>
             @for (host of current.hosts; track host.id) {
               <div class="card logins" [attr.data-testid]="'logins-' + host.id">
@@ -121,11 +121,11 @@ const REFRESH_MS = 5000;
                   <span class="host-name"><span class="status-dot" [class]="'status-dot ' + dot(host)" aria-hidden="true"></span>{{ host.name }}</span>
                   <span class="muted">{{ host.ownerName }}</span>
                   @if (isOwn(host) && host.logins !== null) {
-                    <button type="button" class="btn btn-sm recheck" (click)="recheck(current.workspaceId, host)" title="Nach einer Anmeldung im Terminal">Erneut prüfen</button>
+                    <button type="button" class="btn btn-sm recheck" (click)="recheck(current.workspaceId, host)" [title]="t('host.page.recheckTitle')">{{ t("host.page.recheck") }}</button>
                   }
                 </div>
                 @if (host.logins === null) {
-                  <p class="muted">Dieser Host meldet noch keinen Anmeldestatus. Bitte orca-host aktualisieren und neu starten.</p>
+                  <p class="muted">{{ t("host.page.noLoginStatus") }}</p>
                 } @else {
                   <ul class="login-list">
                     @for (login of host.logins; track login.provider) {
@@ -170,20 +170,19 @@ const REFRESH_MS = 5000;
         }
 
         <section class="card section" aria-labelledby="connect-heading">
-          <h2 id="connect-heading">Eigene Maschine verbinden</h2>
-          <p>Voraussetzungen auf der Maschine:</p>
+          <h2 id="connect-heading">{{ t("host.page.connectHeading") }}</h2>
+          <p>{{ t("host.page.requirementsIntro") }}</p>
           <ul class="requirements">
-            <li><strong>Docker</strong> ist installiert und läuft (Runner laufen immer als Docker-Container).</li>
+            <li><strong>Docker</strong> {{ t("host.page.requirementDocker") }}</li>
             <li>
-              Anmelden bei <strong>Claude</strong>, <strong>Codex</strong> und <strong>GitHub</strong> können Sie sich danach direkt hier unter
-              «Anmeldungen der Agents». Ein Login der CLIs im Terminal wird ebenfalls übernommen, vor jedem Job frisch.
+              {{ t("host.page.requirementLogins", { claude: "Claude", codex: "Codex", github: "GitHub" }) }}
             </li>
-            <li>Für private Repositories: Git-Zugang per SSH-Schlüssel oder <code>~/.git-credentials</code> auf der Maschine.</li>
-            <li><code>orca-host</code> ist installiert.</li>
+            <li>{{ t("host.page.requirementGit", { file: "~/.git-credentials" }) }}</li>
+            <li><code>orca-host</code> {{ t("host.page.requirementOrcaHost") }}</li>
           </ul>
           <div>
             <button type="button" class="btn btn-primary" (click)="createToken(current.workspaceId)" [disabled]="creating()" data-testid="create-token">
-              Join-Befehl erzeugen
+              {{ t("host.page.createToken") }}
             </button>
           </div>
           @if (tokenError(); as message) {
@@ -191,15 +190,15 @@ const REFRESH_MS = 5000;
           }
           @if (token(); as created) {
             <div class="notice stack" role="status">
-              <label for="join-command">Befehl (wird nur jetzt angezeigt, einmalig verwendbar, gültig bis {{ formatTime(created.expiresAt) }})</label>
+              <label for="join-command">{{ t("host.page.commandLabel", { time: formatTime(created.expiresAt) }) }}</label>
               <div class="inline-actions">
                 <input id="join-command" class="grow" readonly [value]="created.join" data-testid="join-command" />
-                <button type="button" (click)="copy(created.join)">Kopieren</button>
+                <button type="button" (click)="copy(created.join)">{{ t("host.page.copy") }}</button>
               </div>
               @if (copied()) {
-                <p>Befehl kopiert.</p>
+                <p>{{ t("host.page.copied") }}</p>
               }
-              <p>Danach auf der Maschine <code>orca-host run</code> ausführen, damit sie sich verbindet.</p>
+              <p>{{ t("host.page.runCommand", { command: "orca-host run" }) }}</p>
             </div>
           }
         </section>
@@ -285,6 +284,7 @@ export class HostsPage {
   private readonly authState = inject(AuthState);
   private readonly workspaceState = inject(WorkspaceState);
 
+  protected readonly t = t;
   protected readonly maxLimit = MAX_RUNNERS_LIMIT;
   protected readonly state = signal<PageState>({ kind: "loading" });
   protected readonly creating = signal(false);
@@ -293,7 +293,7 @@ export class HostsPage {
   protected readonly copied = signal(false);
   protected readonly actionError = signal<string | null>(null);
   protected readonly openedLogin = signal<OpenLogin | null>(null);
-  /** Anmeldung aus einem Link («Jetzt anmelden» an einem wartenden Job): öffnet sich, sobald die Hosts geladen sind. */
+  /** Sign-in from a link («Sign in now» on a waiting job): opens as soon as the hosts are loaded. */
   private pendingLogin: { readonly hostId: string; readonly provider: LoginProvider } | undefined;
 
   constructor() {
@@ -311,7 +311,7 @@ export class HostsPage {
           this.state.set({ kind: "loading" });
           this.token.set(null);
         }),
-        // Beim Öffnen und danach alle paar Sekunden, damit Statuswechsel (online/offline) sichtbar werden.
+        // On open and every few seconds afterwards, so status changes (online/offline) become visible.
         switchMap((id) =>
           timer(REFRESH_MS, REFRESH_MS).pipe(
             startWith(0),
@@ -371,7 +371,7 @@ export class HostsPage {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         error: (error: unknown) => {
-          this.actionError.set(apiErrorMessage(error, "Die Anmeldungen konnten nicht neu geprüft werden."));
+          this.actionError.set(apiErrorMessage(error, t("host.page.recheckFailed")));
         },
       });
   }
@@ -414,14 +414,14 @@ export class HostsPage {
     return host.ownerId === this.authState.user()?.id;
   }
 
-  /** Owner und Admins dürfen auch die Hosts anderer Mitglieder entfernen. */
+  /** Owners and admins may also remove other members' hosts. */
   protected canManage(workspaceId: string): boolean {
     const role = this.workspaceState.workspaces().find((workspace) => workspace.id === workspaceId)?.role;
     return role === "owner" || role === "admin";
   }
 
   protected formatTime(iso: string): string {
-    return new Date(iso).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+    return formatTime(iso);
   }
 
   protected createToken(workspaceId: string): void {
@@ -438,7 +438,7 @@ export class HostsPage {
         },
         error: (error: unknown) => {
           this.creating.set(false);
-          this.tokenError.set(apiErrorMessage(error, "Der Join-Befehl konnte nicht erzeugt werden."));
+          this.tokenError.set(apiErrorMessage(error, t("host.page.tokenFailed")));
         },
       });
   }
@@ -459,17 +459,17 @@ export class HostsPage {
   }
 
   protected togglePause(workspaceId: string, host: Host): void {
-    this.change(workspaceId, host, this.api.updateHost(workspaceId, host.id, { paused: host.status !== "paused" }), "Der Host konnte nicht geändert werden.");
+    this.change(workspaceId, host, this.api.updateHost(workspaceId, host.id, { paused: host.status !== "paused" }), t("host.page.changeFailed"));
   }
 
   protected setMax(workspaceId: string, host: Host, value: string): void {
     const maxRunners = Number(value);
     if (!Number.isInteger(maxRunners) || maxRunners < 1 || maxRunners > MAX_RUNNERS_LIMIT) {
-      this.actionError.set(`Das Maximum muss zwischen 1 und ${String(MAX_RUNNERS_LIMIT)} liegen.`);
+      this.actionError.set(t("host.page.maxRange", { max: MAX_RUNNERS_LIMIT }));
       return;
     }
     if (maxRunners !== host.maxRunners) {
-      this.change(workspaceId, host, this.api.updateHost(workspaceId, host.id, { maxRunners }), "Das Limit konnte nicht geändert werden.");
+      this.change(workspaceId, host, this.api.updateHost(workspaceId, host.id, { maxRunners }), t("host.page.limitFailed"));
     }
   }
 
@@ -483,7 +483,7 @@ export class HostsPage {
           this.replace(workspaceId, (hosts) => hosts.filter((h) => h.id !== host.id));
         },
         error: (error: unknown) => {
-          this.actionError.set(apiErrorMessage(error, "Der Host konnte nicht entfernt werden."));
+          this.actionError.set(apiErrorMessage(error, t("host.page.removeFailed")));
         },
       });
   }

@@ -1,7 +1,7 @@
 import type { Provider } from "@angular/core";
 import { STREAM_SOCKET_FACTORY, type StreamSocket } from "./project-stream";
 
-/** WebSocket-Fake für Tests: protokolliert Gesendetes und spielt Ereignisse ein. */
+/** WebSocket fake for tests: records what was sent and plays in events. */
 export class FakeStreamSocket implements StreamSocket {
   onopen: ((event: Event) => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -17,23 +17,23 @@ export class FakeStreamSocket implements StreamSocket {
     this.closed = true;
   }
 
-  /** Verbindung ist offen. */
+  /** Connection is open. */
   open(): void {
     this.onopen?.(new Event("open"));
   }
 
-  /** Der Server sendet eine Nachricht (als JSON). */
+  /** The server sends a message (as JSON). */
   receive(message: unknown): void {
     this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(message) }));
   }
 
-  /** Die Verbindung bricht ab (ohne `close` vom Client). */
+  /** The connection drops (without `close` from the client). */
   drop(): void {
     this.onclose?.(new CloseEvent("close", { code: 1006 }));
   }
 }
 
-/** Providers, die `ProjectStream` auf Fake-Sockets umleiten; `sockets` listet alle erzeugten Verbindungen. */
+/** Providers that redirect `ProjectStream` to fake sockets; `sockets` lists all created connections. */
 export function fakeStreamProviders(): { readonly providers: Provider[]; readonly sockets: FakeStreamSocket[] } {
   const sockets: FakeStreamSocket[] = [];
   return {

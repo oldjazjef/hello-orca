@@ -85,32 +85,32 @@ describe("HostsPage", () => {
     return element instanceof HTMLElement ? Array.from(element.querySelectorAll<HTMLElement>(selector)) : [];
   }
 
-  it("listet Hosts mit Status, Besitzer und Capabilities; voll ausgelastete Hosts heissen «ausgelastet»", () => {
+  it("lists hosts with status, owner and capabilities; fully loaded hosts read «at capacity»", () => {
     const list = query("[data-testid=host-list]")?.textContent ?? "";
     expect(list).toContain("Ada");
     expect(list).toContain("Ben");
     expect(list).toContain("claude 2.1.0, gpu");
-    expect(queryAll("[data-testid=host-status]").map((cell) => cell.textContent.trim())).toEqual(["ausgelastet", "offline"]);
+    expect(queryAll("[data-testid=host-status]").map((cell) => cell.textContent.trim())).toEqual(["at capacity", "offline"]);
   });
 
-  it("zeigt Verwaltungsknöpfe nur für eigene Hosts", () => {
+  it("shows management buttons for own hosts only", () => {
     const rows = queryAll("[data-testid=host-list] tbody tr");
-    expect(rows[0]?.querySelectorAll("button")).toHaveLength(2); // Pausieren, Entfernen
+    expect(rows[0]?.querySelectorAll("button")).toHaveLength(2); // Pause, Remove
     expect(rows[1]?.querySelectorAll("button")).toHaveLength(0);
   });
 
-  it("zeigt Admins zusätzlich den Entfernen-Knopf für Hosts anderer", () => {
+  it("shows admins the remove button for other people's hosts as well", () => {
     TestBed.inject(WorkspaceState).add({ id: WORKSPACE_ID, name: "Workspace", role: "admin" });
     harness.detectChanges();
     const rows = queryAll("[data-testid=host-list] tbody tr");
     expect(rows[1]?.querySelectorAll("button")).toHaveLength(1);
-    expect(rows[1]?.querySelector("button")?.textContent).toContain("Entfernen");
+    expect(rows[1]?.querySelector("button")?.textContent).toContain("Remove");
   });
 
-  it("erklärt die Voraussetzungen und erzeugt den Join-Befehl, der nur nach dem Klick erscheint", () => {
+  it("explains the requirements and creates the join command, which only appears after the click", () => {
     expect(query("[data-testid=join-command]")).toBeNull();
     expect(harness.routeNativeElement?.textContent).toContain("Docker");
-    expect(harness.routeNativeElement?.textContent).toContain("Anmeldungen der Agents");
+    expect(harness.routeNativeElement?.textContent).toContain("Agent sign-ins");
     query("[data-testid=create-token]")?.click();
     const request = http.expectOne(`${HOSTS_URL}/registration-tokens`);
     expect(request.request.method).toBe("POST");
@@ -121,33 +121,33 @@ describe("HostsPage", () => {
     expect(input instanceof HTMLInputElement ? input.value : "").toBe("orca-host join https://orca.example.com/hosts/join/abc");
   });
 
-  it("zeigt die Meldung des Servers, wenn der Token nicht erzeugt werden kann", () => {
+  it("shows the server's message when the token cannot be created", () => {
     query("[data-testid=create-token]")?.click();
-    http.expectOne(`${HOSTS_URL}/registration-tokens`).flush({ message: "Nicht erlaubt." }, { status: 403, statusText: "Forbidden" });
+    http.expectOne(`${HOSTS_URL}/registration-tokens`).flush({ message: "Not allowed." }, { status: 403, statusText: "Forbidden" });
     harness.detectChanges();
-    expect(query("[data-testid=token-error]")?.textContent).toContain("Nicht erlaubt.");
+    expect(query("[data-testid=token-error]")?.textContent).toContain("Not allowed.");
   });
 
-  it("pausiert den eigenen Host", () => {
+  it("pauses the own host", () => {
     queryAll("[data-testid=host-list] tbody tr")[0]?.querySelector("button")?.click();
     const request = http.expectOne(`${HOSTS_URL}/${MINE}`);
     expect(request.request.method).toBe("PATCH");
     expect(request.request.body).toEqual({ paused: true });
     request.flush(host(MINE, ME, { status: "paused", activeRunners: 2 }));
     harness.detectChanges();
-    expect(queryAll("[data-testid=host-status]")[0]?.textContent.trim()).toBe("pausiert");
-    expect(queryAll("[data-testid=host-list] tbody tr")[0]?.querySelector("button")?.textContent.trim()).toBe("Fortsetzen");
+    expect(queryAll("[data-testid=host-status]")[0]?.textContent.trim()).toBe("paused");
+    expect(queryAll("[data-testid=host-list] tbody tr")[0]?.querySelector("button")?.textContent.trim()).toBe("Resume");
   });
 
-  it("ändert das Runner-Limit und prüft den Wertebereich", () => {
+  it("changes the runner limit and checks the range", () => {
     const input = query(`#max-${MINE}`);
     if (!(input instanceof HTMLInputElement)) {
-      throw new Error("Limit-Feld fehlt");
+      throw new Error("Limit field missing");
     }
     input.value = "0";
     input.dispatchEvent(new Event("change"));
     harness.detectChanges();
-    expect(query("[data-testid=host-action-error]")?.textContent).toContain("zwischen 1 und 32");
+    expect(query("[data-testid=host-action-error]")?.textContent).toContain("between 1 and 32");
     input.value = "4";
     input.dispatchEvent(new Event("change"));
     const request = http.expectOne(`${HOSTS_URL}/${MINE}`);
@@ -157,7 +157,7 @@ describe("HostsPage", () => {
     expect(query("[data-testid=host-list]")?.textContent).toContain("2 / 4");
   });
 
-  it("entfernt den eigenen Host", () => {
+  it("removes the own host", () => {
     const buttons = queryAll("[data-testid=host-list] tbody tr")[0]?.querySelectorAll("button");
     buttons?.[1]?.click();
     const request = http.expectOne(`${HOSTS_URL}/${MINE}`);
@@ -167,25 +167,25 @@ describe("HostsPage", () => {
     expect(queryAll("[data-testid=host-list] tbody tr")).toHaveLength(1);
   });
 
-  it("weist ungültige Serverantworten ab (Zod) statt sie anzuzeigen", () => {
+  it("rejects invalid server responses (Zod) instead of showing them", () => {
     queryAll("[data-testid=host-list] tbody tr")[0]?.querySelector("button")?.click();
-    http.expectOne(`${HOSTS_URL}/${MINE}`).flush({ id: "kaputt" });
+    http.expectOne(`${HOSTS_URL}/${MINE}`).flush({ id: "broken" });
     harness.detectChanges();
-    expect(queryAll("[data-testid=host-status]")[0]?.textContent.trim()).toBe("ausgelastet");
+    expect(queryAll("[data-testid=host-status]")[0]?.textContent.trim()).toBe("at capacity");
   });
 
-  describe("Anmeldungen der Agents", () => {
-    it("zeigt den Status je Anbieter; Knöpfe nur am eigenen Host, ohne Status ein Hinweis zum Aktualisieren", () => {
+  describe("Agent sign-ins", () => {
+    it("shows the status per provider; buttons only on the own host, without a status a hint to update", () => {
       const mine = query(`[data-testid=logins-${MINE}]`);
-      expect(mine?.querySelector("[data-testid=login-claude]")?.textContent).toContain("Abgelaufen");
+      expect(mine?.querySelector("[data-testid=login-claude]")?.textContent).toContain("Expired");
       expect(mine?.querySelector("[data-testid=login-claude]")?.textContent).toContain("OAuth session expired");
-      expect(mine?.querySelector("[data-testid=login-codex]")?.textContent).toContain("In hello-orca angemeldet · ada@example.com");
-      expect(mine?.querySelector("[data-testid=login-action-codex]")?.textContent.trim()).toBe("Erneuern");
-      expect(mine?.querySelector("[data-testid=login-action-github]")?.textContent.trim()).toBe("Anmelden");
-      expect(query(`[data-testid=logins-${THEIRS}]`)?.textContent).toContain("orca-host aktualisieren");
+      expect(mine?.querySelector("[data-testid=login-codex]")?.textContent).toContain("Signed in with hello-orca · ada@example.com");
+      expect(mine?.querySelector("[data-testid=login-action-codex]")?.textContent.trim()).toBe("Renew");
+      expect(mine?.querySelector("[data-testid=login-action-github]")?.textContent.trim()).toBe("Sign in");
+      expect(query(`[data-testid=logins-${THEIRS}]`)?.textContent).toContain("update orca-host");
     });
 
-    it("meldet Claude über den Dialog an: Link öffnen, Code einfügen, Ergebnis zeigen", () => {
+    it("signs in Claude through the dialog: open the link, paste the code, show the result", () => {
       query("[data-testid=login-action-claude]")?.click();
       harness.detectChanges();
       const start = http.expectOne(`${HOSTS_URL}/${MINE}/logins`);
@@ -195,7 +195,7 @@ describe("HostsPage", () => {
       expect(query("[data-testid=login-starting]")).not.toBeNull();
     });
 
-    it("zeigt Link, Code-Feld und schickt den Code an den Host", () => {
+    it("shows link, code field and sends the code to the host", () => {
       query("[data-testid=login-action-claude]")?.click();
       harness.detectChanges();
       http.expectOne(`${HOSTS_URL}/${MINE}/logins`).flush(flow({ state: "waiting", url: "https://claude.ai/oauth/authorize?x" }));
@@ -203,7 +203,7 @@ describe("HostsPage", () => {
       expect(query("[data-testid=login-open]")?.getAttribute("href")).toBe("https://claude.ai/oauth/authorize?x");
       const input = query("[data-testid=login-code]");
       if (!(input instanceof HTMLInputElement)) {
-        throw new Error("Code-Feld fehlt");
+        throw new Error("Code field missing");
       }
       input.value = "  abc#def  ";
       input.closest("form")?.dispatchEvent(new Event("submit"));
@@ -211,13 +211,13 @@ describe("HostsPage", () => {
       expect(code.request.body).toEqual({ code: "abc#def" });
       code.flush(flow({ state: "succeeded", needsCode: false }));
       harness.detectChanges();
-      expect(query("[data-testid=login-succeeded]")?.textContent).toContain("Claude ist angemeldet.");
+      expect(query("[data-testid=login-succeeded]")?.textContent).toContain("Claude is signed in.");
       query("[data-testid=login-close]")?.click();
       harness.detectChanges();
       expect(query("[data-testid=login-succeeded]")).toBeNull();
     });
 
-    it("zeigt bei Codex den Gerätecode; Abbrechen bricht die Anmeldung auf dem Host ab", () => {
+    it("shows the device code for Codex; Cancel cancels the sign-in on the host", () => {
       query("[data-testid=login-action-codex]")?.click();
       harness.detectChanges();
       http.expectOne(`${HOSTS_URL}/${MINE}/logins`).flush(flow({ provider: "codex", needsCode: false, state: "waiting", url: "https://auth.openai.com/codex/device", userCode: "AB12-CD34E" }));
@@ -230,7 +230,7 @@ describe("HostsPage", () => {
       cancel.flush(flow({ provider: "codex", state: "cancelled", needsCode: false }));
     });
 
-    it("prüft die Anmeldungen auf Wunsch neu", () => {
+    it("checks the sign-ins again on request", () => {
       query(`[data-testid=logins-${MINE}] .recheck`)?.click();
       const request = http.expectOne(`${HOSTS_URL}/${MINE}/logins/recheck`);
       expect(request.request.method).toBe("POST");

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from "@angular/co
 
 const AVATAR_COLOURS = 8;
 
-/** Die Initialen (höchstens zwei) eines Namens: «Ada Lovelace» wird «AL», «orca» wird «O». */
+/** The initials (at most two) of a name: «Ada Lovelace» becomes «AL», «orca» becomes «O». */
 export function initials(name: string): string {
   const words = name
     .replace(/[@#]/g, "")
@@ -13,7 +13,7 @@ export function initials(name: string): string {
   return (first + second).toLocaleUpperCase("de");
 }
 
-/** Stabile Farbnummer (1 bis 8) für einen Namen: derselbe Name hat immer dieselbe Farbe. */
+/** Stable colour number (1 to 8) for a name: the same name always has the same colour. */
 export function avatarColourIndex(name: string): number {
   let hash = 0;
   for (const char of name.trim().toLowerCase()) {
@@ -22,7 +22,7 @@ export function avatarColourIndex(name: string): number {
   return (hash % AVATAR_COLOURS) + 1;
 }
 
-/** Runder Avatar mit Initialen; die Hintergrundfarbe ergibt sich stabil aus dem Namen. */
+/** Round avatar with initials; the background colour is derived stably from the name. */
 @Component({
   selector: "orca-avatar",
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -9,15 +9,15 @@ import { type RunGroupKey, applyRunUpdate, runGroups } from "./runs";
 
 export const RUNS_PANEL_OPEN_KEY = "hello-orca.runs-panel.open";
 export const RUNS_COLLAPSED_KEY = "hello-orca.runs-panel.collapsed";
-/** Ab dieser Breite steht die Seitenleiste neben dem Inhalt, darunter liegt sie als Schubfach darüber. */
+/** From this width the sidebar sits next to the content; below it, it overlays the content as a drawer. */
 export const RUNS_DOCKED_QUERY = "(min-width: 60.0625rem)";
-/** Nach Ereignissen, die Pull Requests ändern können, lädt die Liste nach dieser Pause neu. */
+/** After events that can change pull requests, the list reloads after this pause. */
 const RELOAD_DELAY_MS = 3000;
 
 /**
- * Stand der Seitenleiste «Läufe»: alle Jobs und Koordinator-Läufe des offenen Workspaces über alle Projekte, gruppiert in
- * Aktiv, Inaktiv und Gelöst. Lädt einmal, folgt danach dem Live-Stream aller Projekte und lädt nach einem
- * Verbindungsabbruch neu. Ob die Leiste offen ist und welche Gruppen eingeklappt sind, merkt sich der Browser.
+ * State of the «Runs» sidebar: all jobs and coordinator runs of the open workspace across all projects, grouped into
+ * Active, Inactive and Resolved. Loads once, then follows the live stream of all projects and reloads after a lost
+ * connection. The browser remembers whether the panel is open and which groups are collapsed.
  */
 @Injectable({ providedIn: "root" })
 export class RunsState {
@@ -49,7 +49,7 @@ export class RunsState {
 
   constructor() {
     const destroyRef = inject(DestroyRef);
-    // Nach einem Abbruch können Ereignisse fehlen: bei der Wiederverbindung neu laden.
+    // Events may be missing after a disconnect: reload on reconnect.
     effect(() => {
       const connected = this.stream.status() === "open";
       untracked(() => {
@@ -67,7 +67,7 @@ export class RunsState {
       if (event.type === "jobUpdated" && this.projectNames().has(event.projectId)) {
         const before = this.jobs().find((job) => job.id === event.job.id);
         this.jobs.update((list) => applyRunUpdate(list, event.job));
-        // Pull Requests kommen nicht mit dem Ereignis: nach Ende oder neuem Change-Set-Stand nachladen.
+        // Pull requests do not come with the event: reload after the end or a new change set state.
         if (before?.status !== event.job.status || before.changeSetStatus !== event.job.changeSetStatus) {
           this.scheduleReload();
         }
@@ -84,7 +84,7 @@ export class RunsState {
     });
   }
 
-  /** Beobachtet den Workspace mit seinen Projekten; neue Projekte kommen dazu, gelöschte fallen weg. */
+  /** Watches the workspace with its projects; new projects are added, deleted ones dropped. */
   watch(workspaceId: string, projects: readonly Project[]): void {
     this.projects.set(projects);
     if (workspaceId !== this.workspace()) {
@@ -115,7 +115,7 @@ export class RunsState {
     this.releaseAll();
   }
 
-  /** `true`, wenn die Leiste neben dem Inhalt steht (breiter Bildschirm), sonst als Schubfach darüber. */
+  /** `true` if the panel sits next to the content (wide screen), otherwise it overlays as a drawer. */
   docked(): boolean {
     const view = this.window;
     return view !== null && typeof view.matchMedia === "function" ? view.matchMedia(RUNS_DOCKED_QUERY).matches : true;
@@ -123,7 +123,7 @@ export class RunsState {
 
   setOpen(open: boolean): void {
     this.openSignal.set(open);
-    // Nur auf breiten Bildschirmen gemerkt; das Schubfach auf Mobil startet immer geschlossen.
+    // Only remembered on wide screens; the drawer on mobile always starts closed.
     if (this.docked()) {
       this.storage?.setItem(RUNS_PANEL_OPEN_KEY, open ? "1" : "0");
     }
@@ -155,7 +155,7 @@ export class RunsState {
         }
       },
       error: () => {
-        // Die Liste bleibt, wie sie ist; der Stream oder die nächste Wiederverbindung bringt sie wieder auf Stand.
+        // The list stays as it is; the stream or the next reconnect brings it up to date.
       },
     });
   }

@@ -1,9 +1,9 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, HostListener, inject, Injector, input, signal } from "@angular/core";
 
 /**
- * Aufklappmenü: der Auslöser kommt per `<… trigger>` hinein, die Einträge (`role="menuitem"` oder
- * `menuitemradio`) als normaler Inhalt. Pfeiltasten bewegen den Fokus, Escape schliesst und gibt den Fokus zurück,
- * ein Klick auf einen Eintrag oder ausserhalb schliesst ebenfalls.
+ * Dropdown menu: the trigger comes in via `<… trigger>`, the entries (`role="menuitem"` or
+ * `menuitemradio`) as normal content. Arrow keys move the focus, Escape closes and returns the focus,
+ * a click on an entry or outside closes it as well.
  */
 @Component({
   selector: "orca-dropdown",
@@ -83,7 +83,7 @@ export class Dropdown {
 
   readonly label = input.required<string>();
   readonly direction = input<"down" | "up">("down");
-  /** Ausrichtung des Menüs: bündig links (Standard) oder rechts am Auslöser, z. B. für «⋮»-Knöpfe am Zeilenende. */
+  /** Alignment of the menu: flush left (default) or right at the trigger, e.g. for «⋮» buttons at the end of a row. */
   readonly align = input<"start" | "end">("start");
   readonly testId = input<string | null>(null);
   protected readonly open = signal(false);
@@ -152,7 +152,7 @@ export class Dropdown {
     return Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>("[role^=menuitem]"));
   }
 
-  /** Fokussiert den Eintrag `index` (negativ: vom Ende her), sobald das Menü gerendert ist. */
+  /** Focuses the entry `index` (negative: from the end) once the menu is rendered. */
   private focusItem(index: number): void {
     afterNextRender(
       () => {

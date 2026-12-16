@@ -4,12 +4,13 @@ import { RouterLink } from "@angular/router";
 import type { Runner } from "@orca/protocol";
 import { filter } from "rxjs";
 import { ApiClient } from "../api/api-client";
+import { t } from "../i18n/i18n";
 import { ProjectStream } from "../realtime/project-stream";
 import { isActiveRunner } from "./host-labels";
 
 /**
- * Laufzeitstatus der Runner im Projektkopf: «Runner läuft auf <Host>» oder «Kein Runner». Beides verweist auf den
- * Abschnitt Runner in den Einstellungen. Der Stand kommt einmal per REST und danach live über den Stream.
+ * Runtime status of the runners in the project header: «Runner running on <host>» or «No runner». Both link to the
+ * Runner section in the settings. The state arrives once via REST and then live through the stream.
  */
 @Component({
   selector: "orca-runner-status",
@@ -74,7 +75,7 @@ export class RunnerStatus {
               this.runners.set(response.runners);
             },
             error: () => {
-              // Ohne Stand zeigt der Kopf «Kein Runner»; der Abschnitt Runner meldet den Fehler.
+              // Without a state the header shows «No runner»; the Runner section reports the error.
             },
           });
         onCleanup(() => {
@@ -93,8 +94,8 @@ export class RunnerStatus {
     const active = this.active();
     const first = active[0];
     if (first === undefined) {
-      return "Kein Runner";
+      return t("host.runnerStatus.none");
     }
-    return active.length === 1 ? `Runner läuft auf ${first.hostName}` : `${String(active.length)} Runner laufen`;
+    return active.length === 1 ? t("host.runnerStatus.onHost", { host: first.hostName }) : t("host.runnerStatus.many", { count: active.length });
   }
 }

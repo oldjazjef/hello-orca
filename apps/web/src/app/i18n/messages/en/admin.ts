@@ -1,4 +1,60 @@
 import type { MessageTree } from "../../types";
 
-/** Texts of the admin area. */
-export const admin = {} as const satisfies MessageTree;
+/** Texts of the admin area (server status). */
+export const admin = {
+  unit: { days: "{count} d", hours: "{count} h", minutes: "{count} min", seconds: "{count} s" },
+  page: {
+    heading: "Server status",
+    eyebrow: "Instance",
+    description: "State, jobs and hosts of this hello-orca instance.",
+    loading: "Loading status …",
+    forbidden: "The server status page is only available to instance admins. You lack the permission for it.",
+    refresh: "Refresh",
+    autoRefresh: "Refreshes every 5 seconds.",
+    loadFailed: "The server status could not be loaded.",
+    infoHeading: "Info and statistics",
+    tiles: {
+      version: "Version",
+      uptime: "Uptime",
+      started: "Started",
+      nodeJs: "Node.js",
+      database: "Database",
+      databaseSize: "Database size",
+      users: "Users",
+      workspaces: "Workspaces",
+      projects: "Projects",
+      hostsOnline: "Hosts online",
+      jobs24h: "Jobs (24 h)",
+    },
+    databaseOk: "ok ({latency} ms)",
+    databaseDown: "unreachable",
+    jobs24h: "{finished} finished, {failed} failed",
+    runnerCounts: "Runners: {running} running, {starting} starting, {stopped} stopped, {failed} failed.",
+    jobCounts:
+      "Jobs: {queued} queued, {assigned} assigned, {running} running, {waiting} waiting for a reply, {succeeded} succeeded, {failed} failed, {cancelled} cancelled.",
+    jobsHeading: "Jobs",
+    activeJobs: "Active jobs",
+    noActiveJobs: "No job is active at the moment.",
+    recentJobs: "Recently finished jobs",
+    noRecentJobs: "No jobs have finished yet.",
+    columns: {
+      job: "Job",
+      status: "Status",
+      agent: "Agent",
+      project: "Project",
+      hostRunner: "Host / runner",
+      created: "Created",
+      started: "Started",
+      finished: "Finished",
+      duration: "Duration",
+      state: "State",
+      policy: "Policy",
+      currentJob: "Current job",
+      lastHeartbeat: "Last heartbeat",
+    },
+    hostsHeading: "Hosts and runners",
+    noHosts: "No hosts are connected.",
+    hostInfo: "Workspace {workspace}, owner {owner}, last seen {lastSeen}, version {version}, runners {runners} / {max}",
+    noActiveRunner: "No active runner.",
+  },
+} as const satisfies MessageTree;

@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 
 /**
- * Formularfeld mit Beschriftung, Hinweis und Fehlermeldung. Das Eingabeelement wird hineinprojiziert und braucht
- * die ID aus `inputId`. Hinweis und Fehler haben die IDs `<inputId>-hint` und `<inputId>-error` für aria-describedby.
+ * Form field with label, hint and error message. The input element is projected in and needs
+ * the ID from `inputId`. Hint and error have the IDs `<inputId>-hint` and `<inputId>-error` for aria-describedby.
  */
 @Component({
   selector: "orca-form-field",

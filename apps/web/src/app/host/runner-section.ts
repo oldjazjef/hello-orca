@@ -8,6 +8,7 @@ import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
 import { ProjectStream } from "../realtime/project-stream";
 import { FormField } from "../ui/form-field";
+import { t } from "../i18n/i18n";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { Pill, type PillVariant } from "../ui/pill";
 import { ALL_POLICIES, isActiveRunner, POLICY_LABELS, RUNNER_STATE_LABELS, startableHosts } from "./host-labels";
@@ -19,7 +20,7 @@ interface Loaded {
 
 const REFRESH_MS = 5000;
 
-/** Runner eines Projekts (FR-RUN-01/05): für alle sichtbar mit Policy, starten/ändern nur auf eigenen Hosts und Runnern, stoppen auch Owner und Admins. */
+/** Runners of a project (FR-RUN-01/05): visible to everyone with their policy, start/change only on own hosts and runners, owners and admins may also stop. */
 @Component({
   selector: "orca-runner-section",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -27,23 +28,23 @@ const REFRESH_MS = 5000;
   template: `
     <section class="stack" aria-labelledby="runner-heading">
       <div>
-        <h2 id="runner-heading">Runner</h2>
-        <p class="hint">Runner führen die Aufträge dieses Projekts auf einem Host aus. Starten und ändern können Sie nur Ihre eigenen, stoppen als Owner oder Admin auch fremde.</p>
+        <h2 id="runner-heading">{{ t("host.runner.heading") }}</h2>
+        <p class="hint">{{ t("host.runner.intro") }}</p>
       </div>
       @if (actionError(); as message) {
         <p class="field-error" role="alert" data-testid="runner-error">{{ message }}</p>
       }
       @let current = data();
       @if (current === null) {
-        <p role="status" class="hint">Runner werden geladen …</p>
+        <p role="status" class="hint">{{ t("host.runner.loading") }}</p>
       } @else {
         @if (current.runners.length === 0) {
-          <p class="card card--dashed hint">Für dieses Projekt läuft noch kein Runner.</p>
+          <p class="card card--dashed hint">{{ t("host.runner.none") }}</p>
         } @else {
           <div class="table-wrap">
             <table data-testid="runner-list">
               <thead>
-                <tr><th scope="col">Host</th><th scope="col">Besitzer</th><th scope="col">Zustand</th><th scope="col">Wer darf ihn nutzen?</th><th scope="col"><span class="sr-only">Aktionen</span></th></tr>
+                <tr><th scope="col">{{ t("host.runner.columns.host") }}</th><th scope="col">{{ t("host.runner.columns.owner") }}</th><th scope="col">{{ t("host.runner.columns.state") }}</th><th scope="col">{{ t("host.runner.columns.policy") }}</th><th scope="col"><span class="sr-only">{{ t("host.runner.columns.actions") }}</span></th></tr>
               </thead>
               <tbody>
                 @for (runner of current.runners; track runner.id) {
@@ -58,7 +59,7 @@ const REFRESH_MS = 5000;
                     </td>
                     <td>
                       @if (isOwn(runner)) {
-                        <select #policy [attr.aria-label]="'Policy des Runners auf ' + runner.hostName" (change)="changePolicy(runner, policy.value)">
+                        <select #policy [attr.aria-label]="t('host.runner.policyOn', { host: runner.hostName })" (change)="changePolicy(runner, policy.value)">
                           @for (option of policies; track option) {
                             <option [value]="option" [selected]="option === runner.policy">{{ policyLabel(option) }}</option>
                           }
@@ -69,7 +70,7 @@ const REFRESH_MS = 5000;
                     </td>
                     <td class="end">
                       @if ((isOwn(runner) || canManage()) && isActive(runner)) {
-                        <button type="button" class="btn btn-sm" (click)="stop(runner)">Stoppen</button>
+                        <button type="button" class="btn btn-sm" (click)="stop(runner)">{{ t("host.runner.stop") }}</button>
                       }
                     </td>
                   </tr>
@@ -80,14 +81,14 @@ const REFRESH_MS = 5000;
         }
 
         <div class="card">
-          <h3>Runner hochfahren</h3>
+          <h3>{{ t("host.runner.startHeading") }}</h3>
           @if (startable().length === 0) {
             <p class="hint" data-testid="no-host">
-              Sie haben keinen verfügbaren Host: Er muss Ihnen gehören, online und nicht ausgelastet sein. Hosts verbinden Sie unter «Hosts» im Workspace.
+              {{ t("host.runner.noHost") }}
             </p>
           } @else {
             <form class="form" (submit)="start($event)">
-              <orca-form-field label="Host" inputId="runner-host">
+              <orca-form-field [label]="t('host.runner.hostLabel')" inputId="runner-host">
                 <select id="runner-host" [ngModel]="selectedHostId()" (ngModelChange)="selectedHostId.set($event)" name="host">
                   @for (host of startable(); track host.id) {
                     <option [value]="host.id">{{ host.name }} ({{ host.activeRunners }} / {{ host.maxRunners }})</option>
@@ -95,7 +96,7 @@ const REFRESH_MS = 5000;
                 </select>
               </orca-form-field>
               <div class="save-bar">
-                <button type="submit" class="btn btn-primary" [disabled]="starting()">Runner hochfahren</button>
+                <button type="submit" class="btn btn-primary" [disabled]="starting()">{{ t("host.runner.start") }}</button>
               </div>
             </form>
           }
@@ -123,6 +124,7 @@ export class RunnerSection {
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
 
+  protected readonly t = t;
   protected readonly policies = ALL_POLICIES;
   protected readonly data = signal<Loaded | null>(null);
   protected readonly actionError = signal<string | null>(null);
@@ -135,7 +137,7 @@ export class RunnerSection {
       const workspaceId = this.workspaceId();
       const projectId = this.projectId();
       untracked(() => {
-        // Runner-Änderungen kommen live über den Stream; die Hosts (ohne Ereignis) werden weiter abgefragt.
+        // Runner changes arrive live through the stream; the hosts (no event) keep being polled.
         const release = this.stream.follow(projectId);
         const live = this.stream.events
           .pipe(filter((event) => event.type === "runnerUpdated" && event.projectId === projectId))
@@ -161,7 +163,7 @@ export class RunnerSection {
             switchMap(() =>
               forkJoin([this.api.listHosts(workspaceId), this.api.listRunners(workspaceId, projectId)]).pipe(
                 catchError((error: unknown) => {
-                  this.actionError.set(apiErrorMessage(error, "Die Runner konnten nicht geladen werden."));
+                  this.actionError.set(apiErrorMessage(error, t("host.runner.loadFailed")));
                   return of(undefined);
                 }),
               ),
@@ -186,7 +188,7 @@ export class RunnerSection {
     return runner.ownerId === this.authState.user()?.id;
   }
 
-  /** Owner und Admins dürfen auch die Runner anderer Mitglieder stoppen. */
+  /** Owners and admins may also stop other members' runners. */
   protected canManage(): boolean {
     const role = this.workspaceState.workspaces().find((workspace) => workspace.id === this.workspaceId())?.role;
     return role === "owner" || role === "admin";
@@ -235,7 +237,7 @@ export class RunnerSection {
         },
         error: (error: unknown) => {
           this.starting.set(false);
-          this.actionError.set(apiErrorMessage(error, "Der Runner konnte nicht gestartet werden."));
+          this.actionError.set(apiErrorMessage(error, t("host.runner.startFailed")));
         },
       });
   }
@@ -254,7 +256,7 @@ export class RunnerSection {
           this.refresh((loaded) => ({ ...loaded, runners: loaded.runners.map((r) => (r.id === updated.id ? updated : r)) }));
         },
         error: (error: unknown) => {
-          this.actionError.set(apiErrorMessage(error, "Die Policy konnte nicht geändert werden."));
+          this.actionError.set(apiErrorMessage(error, t("host.runner.policyFailed")));
         },
       });
   }
@@ -269,7 +271,7 @@ export class RunnerSection {
           this.refresh((loaded) => ({ ...loaded, runners: loaded.runners.map((r) => (r.id === updated.id ? updated : r)) }));
         },
         error: (error: unknown) => {
-          this.actionError.set(apiErrorMessage(error, "Der Runner konnte nicht gestoppt werden."));
+          this.actionError.set(apiErrorMessage(error, t("host.runner.stopFailed")));
         },
       });
   }
@@ -282,7 +284,7 @@ export class RunnerSection {
     }
   }
 
-  /** Die Auswahl zeigt immer auf einen startbaren Host (oder ist leer). */
+  /** The selection always points to a startable host (or is empty). */
   private keepSelectionValid(): void {
     const options = this.startable();
     if (!options.some((host) => host.id === this.selectedHostId())) {

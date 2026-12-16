@@ -1,4 +1,5 @@
 import type { Routes } from "@angular/router";
+import { t } from "./i18n/i18n";
 import { authenticatedGuard, loginGuard, setupGuard } from "./auth/guards";
 import { AdminPage } from "./admin/admin-page";
 import { HostsPage } from "./host/hosts-page";
@@ -11,29 +12,29 @@ import { MembersPage } from "./workspace/members-page";
 import { WorkspacePage } from "./workspace/workspace-page";
 
 export const routes: Routes = [
-  // Alle angemeldeten Seiten liegen im Rahmen mit Seitenleiste.
+  // All signed-in pages live inside the frame with the sidebar.
   {
     path: "",
     component: AppShell,
     canActivate: [authenticatedGuard],
     children: [
-      { path: "", pathMatch: "full", component: StartPage, title: "hello-orca" },
-      { path: "admin", component: AdminPage, title: "Server-Status – hello-orca" },
-      { path: "w/:workspaceId", component: WorkspacePage, title: "Übersicht – hello-orca" },
-      { path: "w/:workspaceId/members", component: MembersPage, title: "Mitglieder – hello-orca" },
-      { path: "w/:workspaceId/hosts", component: HostsPage, title: "Hosts – hello-orca" },
-      // Projektseite mit Chat und Teams wird erst bei Bedarf geladen (Budget des Initial-Bundles).
+      { path: "", pathMatch: "full", component: StartPage, title: () => t("ui.routeTitle.home") },
+      { path: "admin", component: AdminPage, title: () => t("ui.routeTitle.serverStatus") },
+      { path: "w/:workspaceId", component: WorkspacePage, title: () => t("ui.routeTitle.overview") },
+      { path: "w/:workspaceId/members", component: MembersPage, title: () => t("ui.routeTitle.members") },
+      { path: "w/:workspaceId/hosts", component: HostsPage, title: () => t("ui.routeTitle.hosts") },
+      // The project page with chat and teams is only loaded on demand (initial bundle budget).
       {
         path: "w/:workspaceId/p/:projectId",
         loadComponent: () => import("./project/project-page").then((module) => module.ProjectPage),
-        title: "Projekt – hello-orca",
+        title: () => t("ui.routeTitle.project"),
       },
     ],
   },
-  // Ohne Rahmen: zentrierte Karten.
-  { path: "setup", component: SetupPage, title: "hello-orca einrichten", canActivate: [setupGuard] },
-  { path: "login", component: LoginPage, title: "Anmelden – hello-orca", canActivate: [loginGuard] },
-  // Bewusst ohne Guard: Eingeladene sind noch nicht angemeldet. Die Seite fragt die Session selbst über den Server ab.
-  { path: "invite/:token", component: InvitePage, title: "Einladung – hello-orca" },
+  // Without a frame: centred cards.
+  { path: "setup", component: SetupPage, title: () => t("ui.routeTitle.setup"), canActivate: [setupGuard] },
+  { path: "login", component: LoginPage, title: () => t("ui.routeTitle.login"), canActivate: [loginGuard] },
+  // Deliberately without a guard: invitees are not signed in yet. The page asks the server about the session itself.
+  { path: "invite/:token", component: InvitePage, title: () => t("ui.routeTitle.invite") },
   { path: "**", redirectTo: "" },
 ];

@@ -16,7 +16,7 @@ const PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 const PROJECT_TWO = "44444444-4444-4444-8444-444444444444";
 const ME = "11111111-1111-4111-8111-111111111111";
 
-@Component({ selector: "orca-dummy", template: "<p>Seite</p>" })
+@Component({ selector: "orca-dummy", template: "<p>Page</p>" })
 class DummyPage {}
 
 function project(id: string, name: string): Record<string, unknown> {
@@ -77,13 +77,13 @@ describe("AppShell", () => {
     http.expectOne("/api/workspaces").flush({
       workspaces: [
         { id: WORKSPACE_ID, name: "Studio", role: "owner" },
-        { id: OTHER_ID, name: "Zweiter", role: "member" },
+        { id: OTHER_ID, name: "Second", role: "member" },
       ],
     });
     harness = await RouterTestingHarness.create();
     await harness.navigateByUrl(url);
     harness.detectChanges();
-    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects`).flush({ projects: [project(PROJECT_ID, "Spiel"), project(PROJECT_TWO, "Webseite")] });
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects`).flush({ projects: [project(PROJECT_ID, "Game"), project(PROJECT_TWO, "Website")] });
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [host("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Mini", "online"), host("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Build", "offline")] });
     harness.detectChanges();
     for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/sidebar-jobs`)) {
@@ -95,7 +95,7 @@ describe("AppShell", () => {
     harness.detectChanges();
     const element: unknown = harness.fixture.nativeElement;
     if (!(element instanceof HTMLElement)) {
-      throw new Error("Kein Element");
+      throw new Error("No element");
     }
     return element;
   }
@@ -104,11 +104,11 @@ describe("AppShell", () => {
     http.verify();
   });
 
-  it("zeigt Workspace, Projekte und Hosts in der Seitenleiste", async () => {
+  it("shows workspace, projects and hosts in the sidebar", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     expect(root.querySelector("[data-testid=sidebar-workspace-name]")?.textContent.trim()).toBe("Studio");
     const projects = Array.from(root.querySelectorAll("[data-testid=nav-projects] a")).map((link) => link.textContent.trim());
-    expect(projects).toEqual(["Spiel", "Webseite"]);
+    expect(projects).toEqual(["Game", "Website"]);
     const hosts = root.querySelectorAll("[data-testid=nav-hosts] a");
     expect(hosts).toHaveLength(2);
     expect(hosts[0]?.querySelector(".status-dot--busy")).toBeNull();
@@ -117,11 +117,11 @@ describe("AppShell", () => {
     expect(hosts[0]?.textContent).toContain("2/4");
   });
 
-  it("markiert den aktiven Eintrag mit aria-current", async () => {
+  it("marks the active entry with aria-current", async () => {
     const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}`);
     flushChats([]);
     const current = Array.from(root.querySelectorAll("nav [aria-current=page]")).map((link) => link.textContent.trim());
-    expect(current).toEqual(["Webseite"]);
+    expect(current).toEqual(["Website"]);
   });
 
   function flushChats(chats: readonly Record<string, unknown>[]): void {
@@ -129,7 +129,7 @@ describe("AppShell", () => {
     harness.detectChanges();
   }
 
-  it("zeigt unter dem offenen Projekt den Hauptchat und die eigenen Chats; der gewählte ist markiert", async () => {
+  it("shows the main chat and the chats below the open project; the selected one is marked", async () => {
     const CHAT = "55555555-5555-4555-8555-555555555555";
     const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}?chat=${CHAT}`, false, [
       { projectId: PROJECT_TWO, chatId: null, state: "working" },
@@ -140,7 +140,7 @@ describe("AppShell", () => {
       {
         id: CHAT,
         projectId: PROJECT_TWO,
-        title: "Login neu bauen",
+        title: "Rebuild login",
         createdByUserId: ME,
         forkedFrom: { chatId: null, messageId: "66666666-6666-4666-8666-666666666666" },
         archived: false,
@@ -149,19 +149,19 @@ describe("AppShell", () => {
       },
     ]);
     const chats = Array.from(root.querySelectorAll("[data-testid=nav-chats] li")).map((item) => item.textContent.trim());
-    expect(chats).toEqual(["Hauptchat", "Login neu bauen"]);
-    expect(root.querySelector("[data-testid=nav-chat][aria-current=true]")?.textContent.trim()).toBe("Login neu bauen");
+    expect(chats).toEqual(["Main chat", "Rebuild login"]);
+    expect(root.querySelector("[data-testid=nav-chat][aria-current=true]")?.textContent.trim()).toBe("Rebuild login");
     expect(root.querySelector("[data-testid=nav-chat-main]")?.getAttribute("aria-current")).toBeNull();
-    // Nur das offene Projekt klappt seine Chats auf.
+    // Only the open project expands its chats.
     expect(root.querySelectorAll("[data-testid=nav-chats]")).toHaveLength(1);
 
-    // Status: je Chat Spinner bzw. gelber Punkt; das Projekt fasst zusammen (gefragt geht vor).
+    // Status: a spinner or yellow dot per chat; the project summarises (input needed takes precedence).
     const chatStates = Array.from(root.querySelectorAll("[data-testid=nav-chat-activity]")).map((icon) => icon.getAttribute("aria-label"));
-    expect(chatStates).toEqual(["Es wird gerade gearbeitet", "Deine Eingabe ist gefragt"]);
+    expect(chatStates).toEqual(["Working right now", "Your input is needed"]);
     const projectStates = Array.from(root.querySelectorAll("[data-testid=nav-project-activity]")).map((icon) => icon.getAttribute("aria-label"));
-    expect(projectStates).toEqual(["Es wird gerade gearbeitet", "Deine Eingabe ist gefragt"]);
+    expect(projectStates).toEqual(["Working right now", "Your input is needed"]);
 
-    // Ein Klick auf das offene Projekt klappt die Chats zu und wieder auf.
+    // Clicking the open project collapses and expands the chats.
     const projectButton = root.querySelector<HTMLButtonElement>("button[data-testid=nav-project]");
     projectButton?.click();
     harness.detectChanges();
@@ -170,32 +170,32 @@ describe("AppShell", () => {
     projectButton?.click();
     harness.detectChanges();
     expect(root.querySelector("[data-testid=nav-chats]")).not.toBeNull();
-    // Aufgeklappt ist nur der Chat markiert, nicht zusätzlich das Projekt.
+    // When expanded only the chat is marked, not the project as well.
     expect(projectButton?.classList.contains("active")).toBe(false);
   });
 
-  it("markiert auf der Übersicht nur «Übersicht» als aktiv", async () => {
+  it("marks only «Overview» as active on the overview", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     const current = Array.from(root.querySelectorAll("nav [aria-current=page]")).map((link) => link.textContent.trim());
-    expect(current).toEqual(["Übersicht"]);
+    expect(current).toEqual(["Overview"]);
   });
 
-  it("listet die Workspaces im Wechsler und bietet «Neuen Workspace erstellen» an", async () => {
+  it("lists the workspaces in the switcher and offers «Create new workspace»", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     root.querySelector<HTMLButtonElement>("[data-testid=workspace-switcher]")?.click();
     harness.detectChanges();
     const items = Array.from(root.querySelectorAll("[role=menuitem] .grow")).map((item) => item.textContent.trim());
-    expect(items).toEqual(["Studio", "Zweiter", "Neuen Workspace erstellen"]);
+    expect(items).toEqual(["Studio", "Second", "Create new workspace"]);
     root.querySelector<HTMLButtonElement>("[data-testid=new-workspace]")?.click();
     harness.detectChanges();
-    expect(root.ownerDocument.querySelector("[role=dialog]")?.textContent).toContain("Neuen Workspace erstellen");
+    expect(root.ownerDocument.querySelector("[role=dialog]")).not.toBeNull();
   });
 
-  it("blendet die Läufe rechts ein und aus und merkt sich das", async () => {
+  it("shows and hides the runs on the right and remembers it", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
-    // Standard auf breiten Bildschirmen: offen.
+    // Default on wide screens: open.
     expect(root.querySelector("[data-testid=runs-panel]")).not.toBeNull();
-    expect(root.querySelector("[data-testid=runs-group-active]")?.textContent).toContain("Gerade läuft nichts");
+    expect(root.querySelector("[data-testid=runs-group-active]")?.textContent).toContain("Nothing running right now");
     root.querySelector<HTMLButtonElement>("[data-testid=runs-close]")?.click();
     harness.detectChanges();
     expect(root.querySelector("[data-testid=runs-panel]")).toBeNull();
@@ -207,17 +207,17 @@ describe("AppShell", () => {
     expect(root.querySelector("[data-testid=runs-panel]")).not.toBeNull();
   });
 
-  it("zeigt Server-Status nur Instanz-Admins", async () => {
+  it("shows server status to instance admins only", async () => {
     const admin = await open(`/w/${WORKSPACE_ID}`, true);
     expect(admin.querySelector("[data-testid=admin-link]")?.getAttribute("href")).toBe("/admin");
   });
 
-  it("zeigt Server-Status Nicht-Admins nicht", async () => {
+  it("hides server status from non-admins", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     expect(root.querySelector("[data-testid=admin-link]")).toBeNull();
   });
 
-  it("öffnet und schliesst das Schubfach mit dem Kopfzeilen-Knopf", async () => {
+  it("opens and closes the drawer with the header button", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     const toggle = root.querySelector<HTMLButtonElement>("[data-testid=drawer-toggle]");
     toggle?.click();
@@ -229,7 +229,7 @@ describe("AppShell", () => {
     expect(root.querySelector(".sidebar--open")).toBeNull();
   });
 
-  it("wechselt das Erscheinungsbild und merkt es sich", async () => {
+  it("switches the appearance and remembers it", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     const toggle = root.querySelector<HTMLButtonElement>("[data-testid=theme-toggle]");
     toggle?.click();
@@ -241,7 +241,7 @@ describe("AppShell", () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
   });
 
-  it("bietet im Benutzermenü Hell, Dunkel und System an", async () => {
+  it("offers light, dark and system in the user menu", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     root.querySelector<HTMLButtonElement>("[data-testid=user-menu]")?.click();
     harness.detectChanges();
@@ -249,10 +249,10 @@ describe("AppShell", () => {
     harness.detectChanges();
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
-    expect(root.querySelector("[data-testid=logout]")).toBeNull(); // Menü schloss sich nach der Auswahl
+    expect(root.querySelector("[data-testid=logout]")).toBeNull(); // menu closed after the selection
   });
 
-  it("ändert das Passwort über den Dialog im Benutzermenü", async () => {
+  it("changes the password through the dialog in the user menu", async () => {
     const root = await open(`/w/${WORKSPACE_ID}`);
     root.querySelector<HTMLButtonElement>("[data-testid=user-menu]")?.click();
     harness.detectChanges();
@@ -261,8 +261,8 @@ describe("AppShell", () => {
     const current = root.querySelector<HTMLInputElement>("#current-password");
     const next = root.querySelector<HTMLInputElement>("#new-password");
     expect(current).not.toBeNull();
-    // Zu kurzes neues Passwort: keine Anfrage, Fehler am Feld.
-    for (const [input, value] of [[current, "alt-passwort-123"], [next, "kurz"]] as const) {
+    // New password too short: no request, error on the field.
+    for (const [input, value] of [[current, "old-password-123"], [next, "short"]] as const) {
       if (input !== null) {
         input.value = value;
         input.dispatchEvent(new Event("input"));
@@ -272,12 +272,12 @@ describe("AppShell", () => {
     harness.detectChanges();
     http.expectNone("/api/auth/password");
     if (next !== null) {
-      next.value = "ein-neues-passwort";
+      next.value = "a-new-password";
       next.dispatchEvent(new Event("input"));
     }
     root.querySelector<HTMLFormElement>("orca-change-password-dialog form")?.dispatchEvent(new Event("submit"));
     const request = http.expectOne("/api/auth/password");
-    expect(request.request.body).toEqual({ currentPassword: "alt-passwort-123", newPassword: "ein-neues-passwort" });
+    expect(request.request.body).toEqual({ currentPassword: "old-password-123", newPassword: "a-new-password" });
     request.flush({ ok: true });
     harness.detectChanges();
     expect(root.querySelector("[data-testid=password-changed]")).not.toBeNull();

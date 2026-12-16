@@ -1,5 +1,5 @@
 <orca-resize-handle
-  label="Breite der Läufe ändern"
+  [label]="t('shell.runs.resize')"
   [width]="width()"
   [min]="limits().min"
   [max]="limits().max"
@@ -8,8 +8,8 @@
   (resetWidth)="resetWidth()"
 />
 <header class="head">
-  <h2 class="title">Läufe</h2>
-  <button type="button" class="icon-btn" aria-label="Läufe ausblenden" data-testid="runs-close" (click)="state.setOpen(false)">
+  <h2 class="title">{{ t("shell.runs.title") }}</h2>
+  <button type="button" class="icon-btn" [attr.aria-label]="t('shell.runs.hide')" data-testid="runs-close" (click)="state.setOpen(false)">
     <ng-icon name="lucideX" size="16" aria-hidden="true" />
   </button>
 </header>
@@ -55,7 +55,7 @@
                       <span class="badge">{{ item.badge }}</span>
                     }
                     @for (pr of item.pullRequests; track pr.url) {
-                      <a class="pr" [href]="pr.url" target="_blank" rel="noopener" [attr.title]="'Pull Request #' + pr.number + ' öffnen'">
+                      <a class="pr" [href]="pr.url" target="_blank" rel="noopener" [attr.title]="t('shell.runs.openPullRequest', { number: pr.number })">
                         <ng-icon [name]="prIcon(pr)" size="13" aria-hidden="true" />#{{ pr.number }}
                       </a>
                     }
@@ -64,7 +64,7 @@
               </div>
             </li>
           } @empty {
-            <li class="empty">{{ group.key === "active" ? "Gerade läuft nichts" : "Keine Einträge" }}</li>
+            <li class="empty">{{ group.key === "active" ? t("shell.runs.emptyActive") : t("shell.runs.empty") }}</li>
           }
         </ul>
       }
