@@ -6,16 +6,16 @@
 ; orca-host.ps1, VERSION, README.md). The file must be UTF-8 with BOM (it still contains non-ASCII legacy shortcut names).
 ;
 ; Flow: files to %ProgramData%\Orca Server -> check Docker (install it with winget if needed and wait for the
-; daemon) -> orca-server.ps1 install -ImageFile <path> -Start (loads the image with docker load, sets up,
-; starts) -> Start menu. The logic lives in orca-server.ps1, this file is only the UI.
+; daemon) -> orca-server.ps1 install -Start (pulls the image of this version from GHCR, sets up, starts) -> Start
+; menu. The logic lives in orca-server.ps1, this file is only the UI.
 ;
-; No registry login: the image file orca-server-image-<version>.tar.gz from the release is chosen in the setup via
-; a file dialog (prefilled if it lies next to Setup.exe; $EXEDIR).
-; Upgrade: run a newer setup and choose the new image file; .env and data are kept.
+; The image is pulled from GHCR (public, no sign-in). Offline: choose the image file orca-server-image-<version>.tar.gz
+; from the release in the setup (prefilled if it lies next to Setup.exe; $EXEDIR); it is loaded with docker load.
+; Upgrade: run a newer setup (or orca-server.ps1 update); .env and data are kept.
 ;
 ; Folders: $PROGRAMFILES64\Orca Server (uninstaller, icon) and %ProgramData%\Orca Server (bundle and .env).
-; Silent installation (/S): /IMAGE=<path> /URL= /TLS=off|internal|auto /HTTPPORT= /HTTPSPORT= /NOSTART
-; (without /IMAGE, orca-server-image-*.tar.gz is searched next to Setup.exe).
+; Silent installation (/S): /URL= /TLS=off|internal|auto /HTTPPORT= /HTTPSPORT= /NOSTART [/IMAGE=<path> offline]
+; (without /IMAGE, orca-server-image-*.tar.gz is searched next to Setup.exe; if none, the image is pulled).
 
 Unicode true
 !ifndef VERSION
@@ -66,7 +66,7 @@ Var DockerOut
 !define MUI_UNICON "${ICON_FILE}"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Set up hello-orca server ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "This wizard sets up the hello-orca server (server, PostgreSQL and Caddy) with a Docker engine (Docker Desktop or Rancher Desktop with dockerd).$\r$\n$\r$\nIt checks Docker, asks for the address and the server's image file (orca-server-image-<version>.tar.gz from the release, no registry login needed), creates the files and starts the server.$\r$\n$\r$\nAn existing installation keeps its configuration (.env) and data; for an upgrade choose the new image file.$\r$\n$\r$\nWindows SmartScreen may warn about the unsigned setup: More info, then Run anyway."
+!define MUI_WELCOMEPAGE_TEXT "This wizard sets up the hello-orca server (server, PostgreSQL and Caddy) with a Docker engine (Docker Desktop or Rancher Desktop with dockerd).$\r$\n$\r$\nIt checks Docker, asks for the address, downloads the server image (no sign-in needed), creates the files and starts the server.$\r$\n$\r$\nAn existing installation keeps its configuration (.env) and data.$\r$\n$\r$\nWindows SmartScreen may warn about the unsigned setup: More info, then Run anyway."
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_TEXT "Open hello-orca in the browser"
 !define MUI_FINISHPAGE_RUN_FUNCTION OpenOrca
@@ -324,15 +324,15 @@ Function FindImageNextToSetup
 FunctionEnd
 
 Function ImagePageCreate
-  !insertmacro MUI_HEADER_TEXT "Image file and start" "The server image comes as a file from the release."
+  !insertmacro MUI_HEADER_TEXT "Server image and start" "The server image is downloaded automatically."
   nsDialogs::Create 1018
   Pop $R0
   ${If} $R0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 36u "The server's Docker image is a file on the release (orca-server-image-<version>.tar.gz). No registry sign-in is needed: download the file by hand and choose it here. The setup loads it with $\"docker load$\". For an upgrade choose the file of the new version."
+  ${NSD_CreateLabel} 0 0 100% 36u "The setup downloads the server's Docker image (version ${VERSION}) from ghcr.io; no sign-in is needed. Only without internet access: choose the image file orca-server-image-${VERSION}.tar.gz from the release, the setup then loads it with $\"docker load$\"."
   Pop $R0
-  ${NSD_CreateLabel} 0 40u 100% 10u "Image file (.tar.gz or .tar):"
+  ${NSD_CreateLabel} 0 40u 100% 10u "Offline only, optional: image file (.tar.gz or .tar)"
   Pop $R0
   ${NSD_CreateFileRequest} 0 51u 75% 12u "$ImageFile"
   Pop $ImageCtl
@@ -362,14 +362,10 @@ Function ImagePageLeave
   Call ValidateImage
 FunctionEnd
 
-; Checks $ImageFile: empty is allowed only if the server is not started (then an already loaded image
-; stays usable); otherwise the file must exist and end in .tar or .tar.gz, without quotation marks in the path.
+; Checks $ImageFile: empty means the image is pulled from GHCR; otherwise the file must exist and end in .tar or
+; .tar.gz, without quotation marks in the path.
 Function ValidateImage
   ${If} $ImageFile == ""
-    ${If} $StartAfter == 1
-      MessageBox MB_OK|MB_ICONEXCLAMATION "Please choose the server's image file (orca-server-image-<version>.tar.gz from the release). Without an image the server cannot be started; alternatively clear $\"Start the server after the installation$\" and load the image later with orca-server.ps1 load <path>." /SD IDOK
-      Abort
-    ${EndIf}
     Return
   ${EndIf}
   ${IfNot} ${FileExists} "$ImageFile"
@@ -579,8 +575,9 @@ Section "Orca Server" SecMain
   ; 2. Docker
   Call EnsureDocker
 
-  ; 3. Set up (and start). "install -ImageFile" first loads the image file (docker load) and sets ORCA_VERSION
-  ; to the version of the image; with an existing .env, configuration and data are kept (upgrade).
+  ; 3. Set up (and start). Without an image file "install" pulls the image of the bundle version; "install -ImageFile"
+  ; loads the file instead (docker load) and sets ORCA_VERSION to its version. With an existing .env, configuration and
+  ; data are kept (upgrade).
   DetailPrint "Setting up the hello-orca server ..."
   StrCpy $R5 "install -Url $Url -Tls $Tls -HttpPort $HttpPort -HttpsPort $HttpsPort"
   ${If} $ImageFile != ""
@@ -594,12 +591,12 @@ Section "Orca Server" SecMain
   Pop $R0
   ${If} $R0 != 0
     ${IfNot} ${FileExists} "$DataDir\.env"
-      Push "The setup failed (exit code $R0), the configuration could not be created. Is the image file completely downloaded? See the log for details."
+      Push "The setup failed (exit code $R0), the configuration could not be created. See the log for details."
       Call ShowError
       Abort
     ${EndIf}
     ; .env exists, but loading or starting failed (e.g. faulty image file, port in use).
-    Push "The image could not be loaded or the server could not be started (exit code $R0). Possible causes: incomplete or wrong image file (needed: orca-server-image-<version>.tar.gz), port in use or Docker not ready. See the log for details. The installation stays in place; after fixing it, load the image with $\"orca-server.ps1 load <path>$\" and run $\"Start server$\" from the Start menu."
+    Push "The image could not be downloaded or loaded, or the server could not be started (exit code $R0). Possible causes: no internet access to ghcr.io (then use the image file orca-server-image-${VERSION}.tar.gz from the release), port in use or Docker not ready. See the log for details. The installation stays in place; after fixing it, run $\"Start server$\" from the Start menu."
     Call ShowError
   ${EndIf}
 

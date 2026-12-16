@@ -178,3 +178,7 @@ html:not([lang="de"]) [data-lang-only="de"], html[lang="de"] [data-lang-only="en
 .contact [data-config] { display: block; }
 .contact [data-config][hidden] { display: none; }
 .small-note { margin-top: .9rem; font-size: .85rem; }
+.cmd-label { margin: .9rem 0 .35rem; font-size: .85rem; font-weight: 600; }
+.cmd { display: flex; align-items: flex-start; gap: .5rem; background: var(--bg-alt); border-radius: 8px; padding: .55rem .6rem .55rem .75rem; }
+.cmd code { flex: 1; min-width: 0; font-size: .78rem; line-height: 1.45; overflow-wrap: anywhere; }
+.cmd-copy { flex: none; font: inherit; font-size: .78rem; padding: .2rem .6rem; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }

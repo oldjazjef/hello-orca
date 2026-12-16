@@ -1,11 +1,17 @@
 # Run orca-host on Windows as a container (Docker Desktop, Rancher Desktop in dockerd mode or another
 # Docker-compatible engine). Background and limits: apps/host/README.md, the Windows (Docker Desktop) section.
 #
+# One command (the web app shows it with the link under Hosts; pulls the images, joins and starts the daemon):
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/oldjazjef/hello-orca/v<x.y.z>/docker/orca-host.ps1))) setup <link> -Version <x.y.z>
+#
+#   .\docker\orca-host.ps1 setup <link> [-Version <x.y.z>]   pull the images, join and run (also to update: new link)
 #   .\docker\orca-host.ps1 join <link> [-SecurityOpt seccomp=unconfined]   once: let the host join
 #   .\docker\orca-host.ps1 run             Start the daemon in the background (container "orca-host", restarts with Docker)
 #   .\docker\orca-host.ps1 status|logs|stop
 #
 # Images:
+#   Published (-Version <x.y.z>): ghcr.io/oldjazjef/orca-host:<x.y.z> and .../orca-runner:<x.y.z>, pulled without a
+#     sign-in (multi-arch). Use the version of the server (the web app puts it into the command).
 #   Development (repository checkout): build locally; the defaults -Image orca-host and runner image orca-runner fit.
 #     docker build -f images/runner/Dockerfile -t orca-runner .
 #     docker build -f docker/host.Dockerfile -t orca-host .
@@ -16,7 +22,7 @@
 #     `join` stores the runner image in the host configuration (orca-host join --image); a later `run`
 #     keeps using it. After updating the bundle, run `join` again to set a new runner image.
 param(
-  [Parameter(Mandatory = $true, Position = 0)][ValidateSet("join", "run", "status", "logs", "stop")][string]$Command,
+  [Parameter(Mandatory = $true, Position = 0)][ValidateSet("setup", "join", "run", "status", "logs", "stop")][string]$Command,
   [Parameter(Position = 1)][string]$Link,
   [string]$Name = $env:COMPUTERNAME,
   # Additional docker run --security-opt per runner, e.g. "seccomp=unconfined" for the Codex CLI sandbox.
@@ -26,9 +32,18 @@ param(
   # Image of the host container. In the bundle the default points to the published image.
   [string]$Image = "orca-host", # ORCA-BUNDLE-IMAGE
   # Runner image that `join` stores in the host configuration (empty: the host's default, "orca-runner").
-  [string]$RunnerImage = "" # ORCA-BUNDLE-RUNNER-IMAGE
+  [string]$RunnerImage = "", # ORCA-BUNDLE-RUNNER-IMAGE
+  # Published version (x.y.z or latest): sets -Image and -RunnerImage to the GHCR images of this version.
+  [string]$Version = ""
 )
 $ErrorActionPreference = "Stop"
+
+if ($Version) {
+  $v = $Version -replace "^v", ""
+  if ($v -ne "latest" -and $v -notmatch "^\d+\.\d+\.\d+$") { throw "Invalid version `"$Version`" (expected: 1.2.3 or latest)." }
+  if (-not $PSBoundParameters.ContainsKey("Image")) { $Image = "ghcr.io/oldjazjef/orca-host:$v" }
+  if (-not $PSBoundParameters.ContainsKey("RunnerImage")) { $RunnerImage = "ghcr.io/oldjazjef/orca-runner:$v" }
+}
 
 # Find the Docker CLI: PATH, otherwise prepend known locations (Rancher Desktop, Docker Desktop) to PATH.
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
@@ -134,23 +149,64 @@ function Get-OrcaHostArgs {
   return $list
 }
 
+# Pulls a published image (name with a registry/owner part); local development images (orca-host) are left alone.
+function Get-PublishedImage([string]$Name) {
+  if (-not $Name -or $Name -notmatch "/") { return }
+  # A versioned image that is already there (pulled before or loaded from the release file) is kept.
+  if ($Name -notmatch ":latest$") {
+    docker image inspect $Name *> $null
+    if ($LASTEXITCODE -eq 0) { return }
+  }
+  Write-Host "Pulling $Name ..."
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try { & docker pull $Name 2>&1 | ForEach-Object { Write-Host "$_" } } finally { $ErrorActionPreference = $prev }
+  if ($LASTEXITCODE -ne 0) { throw "$Name could not be pulled. Without internet access: docker load -i orca-host-images-<version>.tar.gz (from the release)." }
+}
+
+# If the instance runs on this machine (Compose network present), the host container reaches it as http://server:3000,
+# not via localhost (inside the container that is the container itself).
+function Convert-JoinLink([string]$JoinLink) {
+  if ($JoinLink -match "^https?://(localhost|127\.0\.0\.1)(:\d+)?/" -and ((docker network ls --format "{{.Name}}") -contains $Network)) {
+    $converted = $JoinLink -replace "^https?://(localhost|127\.0\.0\.1)(:\d+)?/", "http://server:3000/"
+    Write-Host "The instance runs on this machine: using $converted"
+    return $converted
+  }
+  return $JoinLink
+}
+
+function Invoke-Join([string]$JoinLink) {
+  Test-GhLogin
+  if (-not $JoinLink) { throw "Please give the join link (web: Workspace > Hosts > create the join command)." }
+  # The folder in the Docker VM belongs to root; orca-host runs as uid 1000.
+  docker run --rm --entrypoint sh -v "${configDir}:/d" $Image -c "chown 1000:1000 /d"
+  $hostArgs = Get-OrcaHostArgs
+  $optArgs = $SecurityOpt | ForEach-Object { "--security-opt"; $_ }
+  $imageArgs = if ($RunnerImage) { @("--image", $RunnerImage) } else { @() }
+  docker run --rm @hostArgs $Image join $JoinLink --name $Name @imageArgs @optArgs
+  if ($LASTEXITCODE -ne 0) { throw "orca-host join failed (exit code $LASTEXITCODE)." }
+}
+
+function Start-OrcaHost {
+  if ((docker ps -a --format "{{.Names}}") -contains "orca-host") { docker rm -f orca-host | Out-Null }
+  $hostArgs = Get-OrcaHostArgs
+  docker run -d --name orca-host --restart unless-stopped @hostArgs $Image run
+  if ($LASTEXITCODE -ne 0) { throw "orca-host could not be started (exit code $LASTEXITCODE)." }
+}
+
 switch ($Command) {
-  "join" {
-    Test-GhLogin
-    if (-not $Link) { throw "Please give the join link (web: Workspace > Hosts > create the join command)." }
-    # The folder in the Docker VM belongs to root; orca-host runs as uid 1000.
-    docker run --rm --entrypoint sh -v "${configDir}:/d" $Image -c "chown 1000:1000 /d"
-    $hostArgs = Get-OrcaHostArgs
-    $optArgs = $SecurityOpt | ForEach-Object { "--security-opt"; $_ }
-    $imageArgs = if ($RunnerImage) { @("--image", $RunnerImage) } else { @() }
-    docker run --rm @hostArgs $Image join $Link --name $Name @imageArgs @optArgs
+  "setup" {
+    # A link like "orca-host join <url>" copied completely also works.
+    $joinLink = "$Link" -replace "^\s*orca-host\s+join\s+", ""
+    Get-PublishedImage $Image
+    Get-PublishedImage $RunnerImage
+    Invoke-Join (Convert-JoinLink $joinLink)
+    Start-OrcaHost
+    Write-Host ""
+    Write-Host "orca-host is running (container orca-host, restarts with Docker). Status: docker exec orca-host orca-host status"
   }
-  "run" {
-    Test-GhLogin
-    if ((docker ps -a --format "{{.Names}}") -contains "orca-host") { docker rm -f orca-host | Out-Null }
-    $hostArgs = Get-OrcaHostArgs
-    docker run -d --name orca-host --restart unless-stopped @hostArgs $Image run
-  }
+  "join" { Invoke-Join (Convert-JoinLink $Link) }
+  "run" { Test-GhLogin; Start-OrcaHost }
   "status" { docker exec orca-host orca-host status }
   "logs" { docker logs -f orca-host }
   "stop" { docker rm -f orca-host }

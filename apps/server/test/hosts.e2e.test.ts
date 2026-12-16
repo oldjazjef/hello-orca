@@ -61,6 +61,13 @@ describe.skipIf(databaseUrl === undefined)("Hosts and runners (with Postgres)", 
       expect(res.status).toBe(201);
       const { join, expiresAt } = CreateRegistrationTokenResponse.parse(res.body);
       expect(join).toMatch(/^orca-host join http:\/\/localhost:3000\/hosts\/join\/[\w-]{20,}$/);
+      const { setup } = CreateRegistrationTokenResponse.parse(res.body);
+      const link = join.replace(/^orca-host join /, "");
+      // The test server runs as version "dev": script from main, images tagged latest.
+      expect(setup.unix).toBe(`curl -fsSL https://raw.githubusercontent.com/oldjazjef/hello-orca/main/docker/orca-host.sh | bash -s -- setup '${link}' --version latest`);
+      expect(setup.windows).toBe(
+        `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/oldjazjef/hello-orca/main/docker/orca-host.ps1))) setup '${link}' -Version latest`,
+      );
       expect(new Date(expiresAt).getTime() - Date.now()).toBeGreaterThan(55 * 60 * 1000);
       const token = registrationTokenOf(join);
       const stored = await server.sql`SELECT token_hash FROM host_registration_tokens`;

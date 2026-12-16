@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # hello-orca server installer for Linux and macOS (a single file, the bundle is embedded as an archive).
 #
+#   curl -fsSL https://github.com/oldjazjef/hello-orca/releases/latest/download/orca-server-install.sh | sudo bash
+#   curl -fsSL https://github.com/oldjazjef/hello-orca/releases/latest/download/orca-server-install.sh | bash   (macOS)
 #   sudo bash orca-server-install.sh [options]     (Linux: systemd service orca-server.service)
 #   bash orca-server-install.sh [options]          (macOS, without sudo: LaunchAgent, needs a running Docker engine)
+#   Options after a pipe: ... | sudo bash -s -- --url orca.example.com --tls auto
 #
-#   --image-file <path>        Image file orca-server-image-<version>.tar.gz from the release (loaded with docker load;
-#                              if omitted: searched next to the installer and in the current folder, otherwise asked for)
-#   --version <x.y.z>          expected version of the image (default: version of the image file or of this installer)
+#   --version <x.y.z>          version to install (default: the version of this installer)
+#   --image-file <path>        offline only: image file orca-server-image-<version>.tar.gz from the release (docker load;
+#                              also found next to the installer or in the current folder). Without it the image is
+#                              pulled from GHCR (public, no sign-in).
 #   --url <hostname>           public hostname (default: localhost)
 #   --tls off|internal|auto    TLS mode (default: off)
 #   --http-port <n>            HTTP port of Caddy (default: 80)
@@ -15,8 +19,8 @@
 #   --yes                      no questions (Linux: Docker is installed if needed)
 #   --uninstall [--purge]      Remove the server; with --purge also the data (database, files, certificates)
 #
-# No registry login needed: the server image comes as a file from the release.
-# Running it again with a newer version (and its image file) is an upgrade: .env and data are kept.
+# Run as a file, the installer uses the bundle embedded in it; run through a pipe, it downloads the bundle of its version
+# from the release. Running it again with a newer version is an upgrade: .env and data are kept (or: orca-server update).
 #
 # macOS: installs into ~/Library/Application Support/hello-orca-server, links orca-server into /usr/local/bin (or
 # ~/.local/bin if that is not writable) and starts the server at login with the LaunchAgent ch.orca.server. Docker is
@@ -52,6 +56,7 @@ version="" url="" tls="" http_port="" https_port="" image_file=""
 start_dir="$PWD"
 self_dir="$(cd "$(dirname "$(readlink -f "$0" 2> /dev/null || echo "$0")")" && pwd)"
 start=1 yes=0 uninstall=0 purge=0
+release_base="${ORCA_RELEASE_BASE:-https://github.com/oldjazjef/hello-orca/releases}"
 
 die() {
   echo "Error: $*" >&2
@@ -61,23 +66,29 @@ die() {
 info() { echo "==> $*"; }
 
 usage() {
-  sed -n '2,/^# Overridable for tests only/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+  if [ -f "$0" ]; then
+    sed -n '2,/^# Overridable for tests only/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+  else
+    echo "Options: --version <x.y.z> --url <hostname> --tls off|internal|auto --http-port <n> --https-port <n> --image-file <path> --no-start --yes --uninstall [--purge]"
+  fi
 }
 
-interactive() { [ "$yes" -eq 0 ] && [ -t 0 ]; }
+# Questions go to the terminal (/dev/tty): stdin is the script itself when it runs through "curl ... | bash".
+has_tty() { [ -z "${ORCA_NO_TTY:-}" ] && { : < /dev/tty; } 2> /dev/null; }
+interactive() { [ "$yes" -eq 0 ] && has_tty; }
 
 # Asks for a value (default in square brackets).
 ask() {
   local prompt="$1" default="$2" answer
-  read -r -p "$prompt [$default]: " answer
+  read -r -p "$prompt [$default]: " answer < /dev/tty
   echo "${answer:-$default}"
 }
 
 confirm() {
   local answer
   [ "$yes" -eq 1 ] && return 0
-  [ -t 0 ] || return 1
-  read -r -p "$1 [y/N]: " answer
+  has_tty || return 1
+  read -r -p "$1 [y/N]: " answer < /dev/tty
   [[ "$answer" =~ ^([jJyY]|[jJ][aA]|[yY][eE][sS])$ ]]
 }
 
@@ -101,10 +112,10 @@ done
 [ "$purge" -eq 0 ] || [ "$uninstall" -eq 1 ] || die "--purge belongs to --uninstall."
 if [ "${ORCA_SKIP_ROOT_CHECK:-0}" != 1 ]; then
   if [ "$is_mac" -eq 1 ] && [ "$(id -u)" -eq 0 ]; then
-    die "On macOS run the installer without sudo: Docker and the server belong to the signed-in user. Run: bash $0"
+    die "On macOS run the installer without sudo: Docker and the server belong to the signed-in user."
   fi
   if [ "$is_mac" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
-    die "Root privileges required. Run: sudo bash $0"
+    die "Root privileges required. Run it with sudo (\"... | sudo bash\" or \"sudo bash orca-server-install.sh\")."
   fi
 fi
 
@@ -165,11 +176,32 @@ decode_base64() {
   if printf 'YQ==' | base64 -d > /dev/null 2>&1; then base64 -d; else base64 -D; fi
 }
 
+# Version of the bundle to download: --version, else this installer's version, else the newest release.
+bundle_version() {
+  local v="${version:-}" url=""
+  if [ -z "$v" ] && [ "$ORCA_INSTALLER_VERSION" != "@VERSION@" ]; then v="$ORCA_INSTALLER_VERSION"; fi
+  if [ -z "$v" ] || [ "$v" = latest ]; then
+    url="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$release_base/latest" 2> /dev/null || true)"
+    v="${url##*/tag/v}"
+  fi
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "The version to install could not be determined; give it with --version <x.y.z>."
+  echo "$v"
+}
+
 extract_bundle() {
-  grep -q '^__ORCA_PAYLOAD__$' "$0" 2> /dev/null || die "This script contains no bundle (only the installer from the release works)."
-  local tmp
+  local tmp v
   tmp="$(mktemp -d)"
-  sed '1,/^__ORCA_PAYLOAD__$/d' "$0" | decode_base64 | tar -xz -C "$tmp" || { rm -rf "${tmp:?}"; die "The embedded bundle is damaged."; }
+  if [ -f "$0" ] && grep -q '^__ORCA_PAYLOAD__$' "$0" 2> /dev/null; then
+    sed '1,/^__ORCA_PAYLOAD__$/d' "$0" | decode_base64 | tar -xz -C "$tmp" || { rm -rf "${tmp:?}"; die "The embedded bundle is damaged."; }
+  else
+    # Through a pipe (or the bare source file): download the bundle of the release.
+    command -v curl > /dev/null 2>&1 || { rm -rf "${tmp:?}"; die "curl is missing (needed to download the bundle)."; }
+    v="$(bundle_version)"
+    info "Downloading the bundle orca-server-$v.tar.gz"
+    curl -fsSL --retry 3 "$release_base/download/v$v/orca-server-$v.tar.gz" | tar -xz -C "$tmp" --strip-components=1 \
+      || { rm -rf "${tmp:?}"; die "Download of $release_base/download/v$v/orca-server-$v.tar.gz failed."; }
+    [ -f "$tmp/orca-server.sh" ] || { rm -rf "${tmp:?}"; die "The downloaded bundle has an unexpected layout."; }
+  fi
   mkdir -p "$install_dir"
   # The archive does not contain .env: an existing .env and the volumes stay untouched.
   cp -a "$tmp"/. "$install_dir"/
@@ -314,10 +346,6 @@ if [ -z "$image_file" ]; then
       break
     fi
   done
-fi
-if [ -z "$image_file" ] && interactive; then
-  echo "The server image is a file on the release (orca-server-image-$ORCA_INSTALLER_VERSION.tar.gz); no registry sign-in is needed."
-  image_file="$(ask "Path of the image file (empty: skip if the image is already loaded)" "")"
 fi
 if [ -n "$image_file" ]; then
   case "$image_file" in /*) ;; *) image_file="$start_dir/$image_file" ;; esac

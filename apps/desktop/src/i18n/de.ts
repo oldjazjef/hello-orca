@@ -125,8 +125,8 @@ export const de: Messages = {
     installed: "Eingerichtet (Version {version}, Adresse {url}).",
     settingsSavedNextStart: "Einstellungen gespeichert. Sie gelten ab dem nächsten Start.",
     settingsSavedApplied: "Einstellungen gespeichert und angewendet.",
-    serverImageMissing:
-      "Das Server-Image {image} ist nicht geladen. Die Image-Datei (orca-server-image-<version>.tar.gz aus dem Release) mit «Image-Datei wählen» und «Image laden» laden.",
+    serverImageOffline:
+      "Ohne Internetzugang stattdessen die Image-Datei (orca-server-image-<version>.tar.gz aus dem Release) mit «Image-Datei wählen» und «Image laden» laden.",
     pullingImage: "Fehlendes Image wird gezogen: {image}",
     startingContainers: "Container werden gestartet …",
     started: "Gestartet.",
@@ -184,7 +184,7 @@ export const de: Messages = {
     folderLabel: "Ordner:",
     start: "Starten",
     stop: "Stoppen",
-    update: "Aktualisieren (neue Image-Datei wählen) …",
+    update: "Aktualisieren aus Image-Datei …",
     connect: "Mit diesem Server verbinden",
     settingsHeading: "Einstellungen",
     hostLabel: "Hostname",
@@ -195,7 +195,8 @@ export const de: Messages = {
     tlsAuto: "auto: Let's Encrypt",
     tlsHint: "Für lokal: off.",
     versionLabel: "Version des Server-Images",
-    versionHint: "z. B. `1.2.3`; wird beim Laden einer Image-Datei übernommen.",
+    versionHint:
+      "z. B. `1.2.3`; das Image dieser Version wird beim Start heruntergeladen (oder aus einer geladenen Image-Datei übernommen). Zum Aktualisieren ändern.",
     httpPortLabel: "HTTP-Port",
     httpsPortLabel: "HTTPS-Port",
     autostartLabel: "Beim Start der App mitstarten",
@@ -203,9 +204,9 @@ export const de: Messages = {
     saveSettings: "Einstellungen speichern",
     uninstall: "Container entfernen",
     purge: "Container und Daten löschen…",
-    imageHeading: "Server-Image laden",
+    imageHeading: "Offline: Server-Image aus Datei laden",
     imageHint:
-      "Das Server-Image liegt als Datei am Release (`orca-server-image-<version>.tar.gz`). Eine Anmeldung bei einer Registry ist nicht nötig: Datei von Hand herunterladen, hier wählen und laden. Die Datei muss nicht entpackt werden.",
+      "Nur ohne Internetzugang nötig: Beim Start lädt hello-orca das Server-Image selbst herunter (ghcr.io, ohne Anmeldung). Sonst hier die Release-Datei `orca-server-image-<version>.tar.gz` wählen und laden; sie muss nicht entpackt werden.",
     imageFileLabel: "Image-Datei",
     imageFilePlaceholder: "Keine Datei gewählt",
     imagePick: "Image-Datei wählen …",

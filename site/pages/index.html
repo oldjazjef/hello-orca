@@ -90,8 +90,13 @@
             <article class="card">
               <h3 data-i18n="download.server.title">Server</h3>
               <p data-i18n="download.server.text"></p>
+              <p class="cmd-label" data-i18n="download.server.unix">Linux (on macOS without sudo)</p>
+              <div class="cmd"><code>curl -fsSL https://github.com/oldjazjef/hello-orca/releases/latest/download/orca-server-install.sh | sudo bash</code><button type="button" class="cmd-copy" data-i18n="download.copy">Copy</button></div>
+              <p class="cmd-label" data-i18n="download.server.win">Windows (PowerShell)</p>
+              <div class="cmd"><code>irm https://raw.githubusercontent.com/oldjazjef/hello-orca/main/deploy/server/install.ps1 | iex</code><button type="button" class="cmd-copy" data-i18n="download.copy">Copy</button></div>
+              <p class="muted small-note" data-i18n="download.server.hosts"></p>
               <div class="card-actions">
-                <a class="btn btn-primary" data-asset="serverWindows" data-i18n="download.server.windows">Windows installer</a>
+                <a class="btn btn-ghost" data-asset="serverWindows" data-i18n="download.server.windows">Windows installer</a>
                 <a class="btn btn-ghost" data-asset="serverLinux" data-i18n="download.server.linux">Linux &amp; macOS script</a>
               </div>
             </article>
