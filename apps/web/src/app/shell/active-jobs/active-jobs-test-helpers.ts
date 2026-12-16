@@ -41,6 +41,7 @@ export function activeJob(overrides: Partial<Job>): Job {
     reviewsJobId: null,
     closedAt: null,
     closeReason: null,
+    flowArchivedAt: null,
     usage: null,
     createdAt: "2026-12-16T10:00:00.000Z",
     startedAt: "2026-12-16T10:05:00.000Z",

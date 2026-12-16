@@ -1,5 +1,5 @@
 {
-  "id": "f667f257-91d6-4e3f-8880-b2ef31a92d93",
+  "id": "d525917f-27de-4e67-835c-6e4c0acb37ef",
   "prevId": "32576c8e-aa2e-47eb-9218-c2baa799df98",
   "version": "7",
   "dialect": "postgresql",
@@ -57,43 +57,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "options": {
-          "name": "options",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "recommended": {
-          "name": "recommended",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "main_message_id": {
-          "name": "main_message_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "answer_choice": {
-          "name": "answer_choice",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "answer_text": {
-          "name": "answer_text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "answered_by_name": {
-          "name": "answered_by_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -123,21 +86,6 @@
           "columns": [
             {
               "expression": "message_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "agent_questions_main_message_unique": {
-          "name": "agent_questions_main_message_unique",
-          "columns": [
-            {
-              "expression": "main_message_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -209,19 +157,6 @@
           "tableTo": "chat_messages",
           "columnsFrom": [
             "answered_message_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "agent_questions_main_message_id_chat_messages_id_fk": {
-          "name": "agent_questions_main_message_id_chat_messages_id_fk",
-          "tableFrom": "agent_questions",
-          "tableTo": "chat_messages",
-          "columnsFrom": [
-            "main_message_id"
           ],
           "columnsTo": [
             "id"
@@ -2140,6 +2075,12 @@
         "close_reason": {
           "name": "close_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "flow_archived_at": {
+          "name": "flow_archived_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

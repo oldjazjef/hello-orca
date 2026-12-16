@@ -269,6 +269,35 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     });
   });
 
+  describe("Abläufe archivieren (nur Darstellung)", () => {
+    it("setzt flowArchivedAt der genannten Jobs und holt sie zurück; Status und Queue bleiben unverändert", async () => {
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erster");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer zweiter");
+      const first = await jobByNumber(1);
+      const second = await jobByNumber(2);
+      expect(first.flowArchivedAt).toBeNull();
+
+      const archivePath = `${jobsPath()}/archive-flow`;
+      const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      const archived = await server.request("POST", archivePath, { body: { jobIds: [first.id], archived: true }, cookie: mia.cookie });
+      expect(archived.status).toBe(200);
+      expect(JobListResponse.parse(archived.body).jobs.map((job) => job.id)).toEqual([first.id]);
+
+      const after = await jobByNumber(1);
+      expect(after.flowArchivedAt).not.toBeNull();
+      expect(after.status).toBe(first.status);
+      expect((await jobByNumber(2)).flowArchivedAt).toBeNull();
+
+      const restored = await server.request("POST", archivePath, { body: { jobIds: [first.id, second.id], archived: false }, cookie: owner });
+      expect(restored.status).toBe(200);
+      expect((await jobByNumber(1)).flowArchivedAt).toBeNull();
+
+      // Fremde Job-IDs und leere Listen lehnt der Server ab.
+      expect((await server.request("POST", archivePath, { body: { jobIds: ["00000000-0000-4000-8000-000000000000"], archived: true }, cookie: owner })).status).toBe(404);
+      expect((await server.request("POST", archivePath, { body: { jobIds: [], archived: true }, cookie: owner })).status).toBe(400);
+    });
+  });
+
   describe("Offene Jobs des Workspaces (Seitenleiste «Aktiv»)", () => {
     it("listet offene Jobs aller Projekte, ohne abgebrochene und geschlossene; nur für Mitglieder", async () => {
       const second = await createProject(server, owner, workspaceId, "zweites");

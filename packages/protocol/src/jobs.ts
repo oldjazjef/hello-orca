@@ -94,6 +94,11 @@ export const Job = z.object({
   closedAt: IsoTimestamp.nullable(),
   /** Begründung beim Schliessen, für Menschen. */
   closeReason: z.string().nullable(),
+  /**
+   * Ablauf archiviert (nur Darstellung): Die Ablauf-Ansicht im Reiter «Jobs» blendet einen Ablauf aus, wenn alle seine
+   * Jobs archiviert sind. Am Job selbst ändert das nichts; er läuft, wartet oder bleibt offen wie zuvor.
+   */
+  flowArchivedAt: IsoTimestamp.nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
@@ -102,6 +107,19 @@ export type Job = z.infer<typeof Job>;
 
 export const JobListResponse = z.object({ jobs: z.array(Job) });
 export type JobListResponse = z.infer<typeof JobListResponse>;
+
+/** Höchstzahl Jobs, die ein Archivieren auf einmal betrifft (ein Ablauf). */
+export const MAX_ARCHIVE_FLOW_JOBS = 500;
+
+/**
+ * Einen Ablauf archivieren oder zurückholen (nur Darstellung): setzt `flowArchivedAt` der genannten Jobs des Projekts.
+ * Die Weboberfläche schickt alle Jobs des Ablaufs.
+ */
+export const ArchiveJobFlowRequest = z.object({
+  jobIds: z.array(z.uuid()).min(1).max(MAX_ARCHIVE_FLOW_JOBS),
+  archived: z.boolean(),
+});
+export type ArchiveJobFlowRequest = z.infer<typeof ArchiveJobFlowRequest>;
 
 /** Ein Repository des Change Sets eines Jobs (FR-MERGE-01/02): Branch, Commits, PR bzw. Vergleichslink oder Fehler. */
 export const JobRepository = z.object({
