@@ -269,6 +269,39 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     });
   });
 
+  describe("Offene Jobs des Workspaces (Seitenleiste «Aktiv»)", () => {
+    it("listet offene Jobs aller Projekte, ohne abgebrochene und geschlossene; nur für Mitglieder", async () => {
+      const second = await createProject(server, owner, workspaceId, "zweites");
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Zweites Team", handle: "zweites", agents: [agentBody("writer")] }));
+      await instantiate(server, owner, workspaceId, second, template.id);
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erster");
+      await postMessage(server, owner, workspaceId, second, "@writer im zweiten Projekt");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wird abgebrochen");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wird geschlossen");
+      const cancelled = await jobByNumber(2);
+      expect((await server.request("POST", `${jobsPath()}/${cancelled.id}/cancel`, { body: {}, cookie: owner })).status).toBe(200);
+      const closed = await jobByNumber(3);
+      await server.sql`UPDATE jobs SET closed_at = now() WHERE id = ${closed.id}`;
+
+      const path = `/api/workspaces/${workspaceId}/active-jobs`;
+      const res = await server.request("GET", path, { cookie: owner });
+      expect(res.status).toBe(200);
+      const active = JobListResponse.parse(res.body).jobs;
+      expect(active.map((job) => [job.projectId, job.number, job.status])).toEqual([
+        [projectId, 1, "queued"],
+        [second, 1, "queued"],
+      ]);
+
+      // Ein Mitglied eines anderen Workspaces sieht die Jobs nicht; die Liste des anderen Workspaces ist leer.
+      const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
+      const otherId = Job.pick({ id: true }).parse(other.body).id;
+      const guest = await registerMember(server, owner, otherId, "member", "gast@example.com");
+      expect((await server.request("GET", path, { cookie: guest.cookie })).status).toBe(404);
+      const otherList = await server.request("GET", `/api/workspaces/${otherId}/active-jobs`, { cookie: owner });
+      expect(JobListResponse.parse(otherList.body).jobs).toEqual([]);
+    });
+  });
+
   describe("Abbruch (FR-JOB-08)", () => {
     it("erlaubt dem Ersteller, dem Runner-Besitzer und Admins; schickt cancelJob an den Host", async () => {
       const { socket, runnerId } = await hostWithRunner();

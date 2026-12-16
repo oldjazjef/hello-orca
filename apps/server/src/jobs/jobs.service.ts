@@ -393,6 +393,21 @@ export class JobsService {
     return { jobs: rows.map(toJob) };
   }
 
+  /**
+   * Alle offenen Jobs und Koordinator-Läufe des Workspaces (wartend, laufend, wartet auf Antwort), projektübergreifend
+   * für die Seitenleiste «Aktiv». Geschlossene Jobs und Jobs archivierter Projekte fehlen; älteste zuerst.
+   */
+  async listActive(workspaceId: string): Promise<JobListResponse> {
+    const workspaceProjects = this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, workspaceId), isNull(projects.archivedAt)));
+    const rows = await this.selectViews(and(inArray(jobs.projectId, workspaceProjects), inArray(jobs.status, [...ACTIVE_JOB_STATUSES]), isNull(jobs.closedAt)))
+      .orderBy(asc(jobs.createdAt), asc(jobs.id))
+      .limit(JOB_LIST_LIMIT);
+    return { jobs: rows.map(toJob) };
+  }
+
   /** Ein Job mit Runner, Host und Besitzer (FR-JOB-11); `undefined`, wenn es ihn nicht gibt. */
   async view(jobId: string): Promise<Job | undefined> {
     const [row] = await this.selectViews(eq(jobs.id, jobId)).limit(1);
