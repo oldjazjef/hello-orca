@@ -133,7 +133,8 @@ jobs:
           gh release upload "$TAG" "$RUNNER_TEMP/Orca-$NAME.aab" --clobber
 
       - name: Upload to Google Play
-        if: env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ORCA_ANDROID_KEYSTORE != ''
+        # Only as part of an approved Release run (github.workflow is the caller's name), never from a manual run of this file.
+        if: github.workflow == 'Release' && env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ORCA_ANDROID_KEYSTORE != ''
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.ORCA_PLAY_SERVICE_ACCOUNT_JSON }}
