@@ -1,5 +1,8 @@
-// Einstellungsseite (klassisches Skript, siehe orca-desktop.d.ts).
-(() => {
+// Settings page (classic script, see orca-desktop.d.ts).
+void (async () => {
+  await window.orcaI18n.init();
+  const t = window.orcaI18n.t;
+
   interface ActionResult {
     ok: boolean;
     error: string | null;
@@ -46,7 +49,7 @@
   function requireElement<T extends HTMLElement>(id: string, ctor: new () => T): T {
     const element = document.getElementById(id);
     if (!(element instanceof ctor)) {
-      throw new Error(`Element #${id} fehlt.`);
+      throw new Error(`Element #${id} is missing.`);
     }
     return element;
   }
@@ -69,19 +72,18 @@
   }
 
   function describeError(error: string | null): string {
-    return error ?? "Unbekannter Fehler.";
+    return error ?? t("errors.unknown");
   }
 
   async function runTest(): Promise<void> {
     setBusy(true);
-    setStatus("Prüfe Verbindung …", "neutral");
+    setStatus(t("settings.checking"), "neutral");
     try {
       const result = readActionResult(await api.testServer(input.value));
       if (result === null) {
-        setStatus("Unerwartete Antwort der App.", "error");
+        setStatus(t("errors.unexpectedResponse"), "error");
       } else if (result.ok) {
-        const version = result.version === null ? "" : ` (Version ${result.version})`;
-        setStatus(`Verbindung erfolgreich${version}.`, "ok");
+        setStatus(result.version === null ? t("settings.testOk") : t("settings.testOkVersion", { version: result.version }), "ok");
       } else {
         setStatus(describeError(result.error), "error");
       }
@@ -92,19 +94,19 @@
 
   async function runSave(): Promise<void> {
     setBusy(true);
-    setStatus("Speichere und verbinde …", "neutral");
+    setStatus(t("settings.saving"), "neutral");
     try {
       const result = readActionResult(await api.saveServerUrl(input.value));
       if (result === null) {
-        setStatus("Unerwartete Antwort der App.", "error");
+        setStatus(t("errors.unexpectedResponse"), "error");
         setBusy(false);
       } else if (!result.ok) {
         setStatus(describeError(result.error), "error");
         setBusy(false);
       }
-      // Bei Erfolg lädt die App den Server; diese Seite wird ersetzt.
+      // On success the app loads the server and this page is replaced.
     } catch {
-      setStatus("Speichern ist fehlgeschlagen.", "error");
+      setStatus(t("settings.saveFailed"), "error");
       setBusy(false);
     }
   }
@@ -126,7 +128,7 @@
   void api.getConfig().then((value: unknown) => {
     const config = readConfig(value);
     if (config === null) {
-      setStatus("Die gespeicherte Konfiguration konnte nicht gelesen werden.", "error");
+      setStatus(t("settings.configUnreadable"), "error");
       return;
     }
     input.value = config.serverUrl ?? "";

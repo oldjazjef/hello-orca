@@ -2,23 +2,23 @@ import { spawn } from "node:child_process";
 
 export interface RunOptions {
   cwd: string;
-  /** Wird auf stdin geschrieben (z. B. ein Passwort); nie in die Kommandozeile oder ins Log. */
+  /** Written to stdin (e.g. a password); never put on the command line or in the log. */
   input?: string;
   timeoutMs?: number;
-  /** Wird mit stdout/stderr-Zeilen aufgerufen, sobald sie ankommen (Fortschrittsanzeige). */
+  /** Called with stdout/stderr lines as they arrive (progress display). */
   onLine?: (line: string) => void;
 }
 
 export interface RunResult {
-  /** `null`, wenn der Prozess nicht gestartet werden konnte oder abgebrochen wurde. */
+  /** `null` if the process could not be started or was cancelled. */
   exitCode: number | null;
   stdout: string;
   stderr: string;
-  /** `not-found`: Programm nicht gefunden; `timeout`: Zeit überschritten; `spawn`: anderer Startfehler. */
+  /** `not-found`: program not found; `timeout`: time exceeded; `spawn`: other start error. */
   failure?: "not-found" | "timeout" | "spawn";
 }
 
-/** Führt Programme mit Argumentlisten aus (nie über eine Shell). Tests ersetzen die Implementierung. */
+/** Runs programs with argument lists (never through a shell). Tests replace the implementation. */
 export interface CommandRunner {
   run(command: string, args: readonly string[], options: RunOptions): Promise<RunResult>;
 }
@@ -30,7 +30,7 @@ function append(current: string, chunk: string): string {
   return next.length > MAX_CAPTURE ? next.slice(next.length - MAX_CAPTURE) : next;
 }
 
-/** Zerlegt eingehende Datenstücke in Zeilen. */
+/** Splits incoming chunks into lines. */
 function lineSplitter(onLine: ((line: string) => void) | undefined): { push: (chunk: string) => void; flush: () => void } {
   let rest = "";
   return {

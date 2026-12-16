@@ -15,55 +15,55 @@ function json(body: unknown, status = 200): Response {
 }
 
 describe("checkServer", () => {
-  it("prüft /api/health auf der Origin und liest die Version", async () => {
+  it("checks /api/health on the origin and reads the version", async () => {
     const { fn, calls } = fakeFetch(() => json({ status: "ok", version: "1.2.3", info: {}, details: {} }));
     const result = await checkServer("http://localhost/pfad?x=1", fn);
     expect(calls).toEqual(["http://localhost/api/health"]);
     expect(result).toEqual({ ok: true, version: "1.2.3" });
   });
 
-  it("akzeptiert eine gültige Antwort ohne Version", async () => {
+  it("accepts a valid response without a version", async () => {
     const { fn } = fakeFetch(() => json({ status: "ok", details: {} }));
     expect(await checkServer("http://localhost", fn)).toEqual({ ok: true });
   });
 
-  it("meldet HTTP-Fehler als nicht erreichbar", async () => {
+  it("reports HTTP errors as not reachable", async () => {
     const { fn } = fakeFetch(() => new Response("kaputt", { status: 500 }));
     expect(await checkServer("http://localhost", fn)).toEqual({
       ok: false,
-      error: "Server nicht erreichbar: HTTP 500.",
+      error: "Server not reachable: HTTP 500.",
     });
   });
 
-  it("meldet einen Status ungleich ok", async () => {
+  it("reports a status other than ok", async () => {
     const { fn } = fakeFetch(() => json({ status: "error", details: {} }, 503));
     const result = await checkServer("http://localhost", fn);
     expect(result.ok).toBe(false);
   });
 
-  it("meldet eine fremde Antwort als Fehler", async () => {
+  it("reports a foreign response as an error", async () => {
     const { fn } = fakeFetch(() => json({ hallo: "welt" }));
     const result = await checkServer("http://localhost", fn);
     expect(result.ok).toBe(false);
   });
 
-  it("meldet Netzwerkfehler mit Detail", async () => {
+  it("reports network errors with detail", async () => {
     const fn: FetchFn = () => Promise.reject(new Error("ECONNREFUSED"));
     expect(await checkServer("http://localhost", fn)).toEqual({
       ok: false,
-      error: "Server nicht erreichbar: ECONNREFUSED",
+      error: "Server not reachable: ECONNREFUSED",
     });
   });
 
-  it("nennt bei fetch failed die Ursache", async () => {
+  it("names the cause on fetch failed", async () => {
     const fn: FetchFn = () => Promise.reject(new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") }));
     expect(await checkServer("http://localhost", fn)).toEqual({
       ok: false,
-      error: "Server nicht erreichbar: connect ECONNREFUSED",
+      error: "Server not reachable: connect ECONNREFUSED",
     });
   });
 
-  it("bricht nach dem Timeout ab", async () => {
+  it("aborts after the timeout", async () => {
     const fn: FetchFn = (_url, init) =>
       new Promise<Response>((_resolve, reject) => {
         init.signal.addEventListener("abort", () => {
@@ -73,13 +73,13 @@ describe("checkServer", () => {
     const result = await checkServer("http://localhost", fn, 10);
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toContain("keine Antwort innerhalb von");
+      expect(result.error).toContain("no response within");
     }
   });
 
-  it("lehnt eine ungültige Adresse ohne Fetch ab", async () => {
+  it("rejects an invalid address without fetching", async () => {
     const { fn, calls } = fakeFetch(() => json({ status: "ok" }));
-    const result = await checkServer("nicht eine url", fn);
+    const result = await checkServer("not a url", fn);
     expect(result.ok).toBe(false);
     expect(calls).toEqual([]);
   });

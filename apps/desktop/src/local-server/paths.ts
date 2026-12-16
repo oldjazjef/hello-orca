@@ -2,16 +2,16 @@ import { join } from "node:path";
 
 export interface PathInputs {
   isPackaged: boolean;
-  /** `process.resourcesPath` (nur im installierten Paket sinnvoll). */
+  /** `process.resourcesPath` (only meaningful in the installed package). */
   resourcesPath: string;
-  /** Verzeichnis der kompilierten Dateien (`dist`). */
+  /** Directory of the compiled files (`dist`). */
   distDir: string;
   userDataDir: string;
 }
 
 /**
- * Das Paket enthält die Bundle-Dateien als extraResources unter `resources/server`; in der
- * Entwicklung kopiert `scripts/copy-static.mjs` sie nach `dist/server-bundle`.
+ * The package contains the bundle files as extraResources under `resources/server`; during
+ * development `scripts/copy-static.mjs` copies them to `dist/server-bundle`.
  */
 export function resolveServerPaths(input: PathInputs): { bundleDir: string; serverDir: string } {
   return {

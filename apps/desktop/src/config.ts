@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
+import { t } from "./i18n/index.js";
 
 export const DEFAULT_SERVER_URL = "http://localhost";
 
@@ -12,31 +13,31 @@ export type DesktopConfig = z.infer<typeof DesktopConfig>;
 export type NormalizeResult = { ok: true; url: string } | { ok: false; error: string };
 
 /**
- * Macht aus einer Eingabe eine Server-Origin wie `http://localhost` oder `https://orca.example.ch`.
- * Fehlt das Schema, wird `http://` ergänzt. Pfad, Query und Hash werden verworfen.
+ * Turns an input into a server origin such as `http://localhost` or `https://orca.example.com`.
+ * A missing scheme is completed with `http://`. Path, query and hash are discarded.
  */
 export function normalizeServerUrl(input: string): NormalizeResult {
   const trimmed = input.trim();
   if (trimmed === "") {
-    return { ok: false, error: "Bitte eine Server-Adresse eingeben." };
+    return { ok: false, error: t("serverUrl.empty") };
   }
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
   let parsed: URL;
   try {
     parsed = new URL(withScheme);
   } catch {
-    return { ok: false, error: "Die Server-Adresse ist ungültig." };
+    return { ok: false, error: t("serverUrl.invalid") };
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { ok: false, error: "Nur http- und https-Adressen sind erlaubt." };
+    return { ok: false, error: t("serverUrl.protocol") };
   }
   if (parsed.hostname === "") {
-    return { ok: false, error: "Die Server-Adresse enthält keinen Servernamen." };
+    return { ok: false, error: t("serverUrl.noHost") };
   }
   return { ok: true, url: parsed.origin };
 }
 
-/** Liest die Konfigurationsdatei. Fehlt sie oder ist sie ungültig, gibt es `null`. */
+/** Reads the config file. Returns `null` if it is missing or invalid. */
 export function loadConfig(file: string): DesktopConfig | null {
   let raw: string;
   try {
@@ -64,8 +65,8 @@ export function saveConfig(file: string, config: DesktopConfig): void {
 }
 
 /**
- * Die Adresse, mit der die App verbindet: die Umgebungsvariable `ORCA_SERVER_URL`, falls sie
- * gültig ist, sonst die gespeicherte Adresse.
+ * The address the app connects to: the environment variable `ORCA_SERVER_URL` if it is
+ * valid, otherwise the stored address.
  */
 export function resolveServerUrl(stored: string | null, envValue: string | undefined): string | null {
   if (envValue !== undefined && envValue.trim() !== "") {

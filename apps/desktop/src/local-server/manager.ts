@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { t } from "../i18n/index.js";
 import { parseComposePs, summarizeStack, type StackSummary } from "./compose-status.js";
 import {
   buildPublicUrl,
@@ -11,9 +12,9 @@ import {
 import { applyConfig, buildEnv, getEnvValue, readConfig, setEnvValue } from "./env-file.js";
 import type { CommandRunner, RunResult } from "./runner.js";
 
-/** Dateien des Server-Bundles, die in den Ordner des lokalen Servers kopiert werden. */
+/** Files of the server bundle that are copied into the local server folder. */
 export const BUNDLE_FILES = ["docker-compose.yml", ".env.example", "Caddyfile"] as const;
-/** Endungen der Image-Datei (`docker save`, ggf. gzip). */
+/** Extensions of the image file (`docker save`, possibly gzip). */
 export const IMAGE_FILE_PATTERN = /\.(tar\.gz|tgz|tar)$/i;
 
 const DOCKER = "docker";
@@ -29,16 +30,16 @@ export type ActionResult =
   | { ok: true; message: string }
   | { ok: false; error: string; hint?: string };
 
-/** Ergebnis von `loadImage`: die Version des geladenen Server-Images (1.2.3). */
+/** Result of `loadImage`: the version of the loaded server image (1.2.3). */
 export type LoadImageResult = { ok: true; message: string; version: string } | { ok: false; error: string };
 
 export type DockerCheck = { ok: true; version: string } | { ok: false; error: string };
 
 export interface ServerStatus extends StackSummary {
   installed: boolean;
-  /** Fehlt `installed`, gibt es keine Adresse. */
+  /** Without `installed` there is no address. */
   url: string | null;
-  /** Setup-Code für die Ersteinrichtung im Browser (`ORCA_SETUP_TOKEN` aus `.env`), oder `null`. */
+  /** Setup code for the first-time setup in the browser (`ORCA_SETUP_TOKEN` from `.env`), or `null`. */
   setupToken: string | null;
 }
 
@@ -47,38 +48,37 @@ export type LogsResult = { ok: true; text: string } | { ok: false; error: string
 
 export interface ManagerDeps {
   runner: CommandRunner;
-  /** Ordner mit den Bundle-Dateien (Ressourcen der App bzw. dist/server-bundle). */
+  /** Folder with the bundle files (app resources or dist/server-bundle). */
   bundleDir: string;
-  /** Arbeitsordner des Stacks (`<userData>/server`). */
+  /** Working folder of the stack (`<userData>/server`). */
   serverDir: string;
   /** `app.getVersion()` */
   appVersion: string;
-  /** Fortschrittszeilen (Ausgabe von docker). */
+  /** Progress lines (output of docker). */
   onOutput?: (line: string) => void;
-  /** Liefert das Datenbank-Passwort (Hex); austauschbar für Tests. */
+  /** Returns the database password (hex); replaceable in tests. */
   randomPassword?: () => string;
 }
 
-/** Meldet docker, dass der Daemon nicht läuft? */
+/** Does docker report that the daemon is not running? */
 export function isDaemonError(text: string): boolean {
   return /cannot connect to the docker daemon|error during connect|is the docker daemon running|docker daemon is not running|pipe\/docker_engine|docker\.sock/i.test(
     text,
   );
 }
 
-const DAEMON_MESSAGE = "Der Docker-Daemon antwortet nicht. Die Docker-Engine starten (Docker Desktop, Rancher Desktop oder dockerd) und warten, bis sie bereit ist.";
+/** Hint for Rancher Desktop: the app needs dockerd (moby); in containerd mode there is no Docker daemon. */
+export function rancherHint(): string {
+  return t("manager.rancherHint");
+}
 
-/** Hinweis für Rancher Desktop: Die App braucht dockerd (moby), im containerd-Modus gibt es keinen Docker-Daemon. */
-export const RANCHER_HINT =
-  "Rancher Desktop: unter Preferences > Container Engine «dockerd (moby)» wählen und warten, bis Rancher Desktop bereit ist (im containerd-Modus gibt es keinen Docker-Daemon).";
-
-/** Meldung bei nicht antwortendem Daemon, mit der Fehlerausgabe von «docker info» (falls vorhanden) und Hinweisen. */
+/** Message for an unresponsive daemon, with the error output of "docker info" (if any) and hints. */
 export function daemonMessage(infoError: string): string {
   const detail = tail(infoError, 400);
-  const hints = /permission denied|zugriff verweigert|access is denied/i.test(infoError)
-    ? " Keine Rechte auf den Docker-Socket bzw. die Pipe: Benutzer zur Gruppe docker (Linux) bzw. docker-users (Docker Desktop) hinzufügen und neu anmelden."
-    : "";
-  return `${DAEMON_MESSAGE}${detail === "" ? "" : ` Fehler von «docker info»: ${detail}`}${hints} ${RANCHER_HINT}`;
+  // "zugriff verweigert" matches the German output of a localized Docker/Windows; it is not UI text.
+  const hints = /permission denied|zugriff verweigert|access is denied/i.test(infoError) ? t("manager.daemonPermission") : "";
+  const info = detail === "" ? "" : t("manager.daemonInfoError", { detail });
+  return `${t("manager.daemonNotRunning")}${info}${hints} ${rancherHint()}`;
 }
 
 function tail(text: string, maxChars = 800): string {
@@ -89,16 +89,22 @@ function tail(text: string, maxChars = 800): string {
 function describeFailure(step: string, result: RunResult): ActionResult {
   const text = `${result.stderr}\n${result.stdout}`;
   if (result.failure === "not-found") {
-    return { ok: false, error: `Docker wurde nicht gefunden. Docker installieren: ${DOCKER_INSTALL_URL}` };
+    return { ok: false, error: t("manager.dockerNotFound", { url: DOCKER_INSTALL_URL }) };
   }
   if (result.failure === "timeout") {
-    return { ok: false, error: `${step} hat zu lange gedauert und wurde abgebrochen.` };
+    return { ok: false, error: t("manager.timedOut", { step }) };
   }
   if (isDaemonError(text)) {
     return { ok: false, error: daemonMessage(result.stderr) };
   }
   const detail = tail(result.stderr !== "" ? result.stderr : result.stdout);
-  const error = `${step} ist fehlgeschlagen${result.exitCode === null ? "" : ` (Exit-Code ${String(result.exitCode)})`}${detail === "" ? "." : `: ${detail}`}`;
+  const code = result.exitCode === null ? null : String(result.exitCode);
+  let error: string;
+  if (code === null) {
+    error = detail === "" ? t("manager.failed", { step }) : t("manager.failedDetail", { step, detail });
+  } else {
+    error = detail === "" ? t("manager.failedCode", { step, code }) : t("manager.failedCodeDetail", { step, code, detail });
+  }
   return { ok: false, error };
 }
 
@@ -123,7 +129,7 @@ export class LocalServerManager {
     return existsSync(this.envPath) && existsSync(join(this.deps.serverDir, "docker-compose.yml"));
   }
 
-  /** Die gespeicherten Einstellungen, oder `null`, wenn noch nichts eingerichtet ist. */
+  /** The saved settings, or `null` if nothing is set up yet. */
   readConfig(): LocalServerConfig | null {
     if (!this.isInstalled()) {
       return null;
@@ -153,10 +159,10 @@ export class LocalServerManager {
     this.deps.onOutput?.(line);
   }
 
-  /** Nur ein verändernder Vorgang gleichzeitig. */
+  /** Only one modifying operation at a time. */
   private async exclusive(action: () => Promise<ActionResult>): Promise<ActionResult> {
     if (this.busy) {
-      return { ok: false, error: "Es läuft bereits ein Vorgang. Bitte warten, bis er beendet ist." };
+      return { ok: false, error: t("manager.busy") };
     }
     this.busy = true;
     try {
@@ -166,18 +172,18 @@ export class LocalServerManager {
     }
   }
 
-  /** Prüft Docker, Compose v2 und den Daemon. */
+  /** Checks Docker, Compose v2 and the daemon. */
   async checkDocker(): Promise<DockerCheck> {
     const version = await this.docker(["--version"], SHORT_TIMEOUT_MS);
     if (version.failure === "not-found") {
-      return { ok: false, error: `Docker wurde nicht gefunden. Docker Desktop oder Rancher Desktop mit dockerd (Windows, macOS) bzw. Docker Engine (Linux) installieren: ${DOCKER_INSTALL_URL}` };
+      return { ok: false, error: t("manager.dockerNotFoundLong", { url: DOCKER_INSTALL_URL }) };
     }
     if (version.exitCode !== 0) {
-      return { ok: false, error: "Docker ist installiert, antwortet aber nicht auf «docker --version»." };
+      return { ok: false, error: t("manager.dockerNoVersion") };
     }
     const composeVersion = await this.docker(["compose", "version"], SHORT_TIMEOUT_MS);
     if (composeVersion.exitCode !== 0) {
-      return { ok: false, error: "«docker compose» (Compose v2) fehlt. Die Docker-Engine aktualisieren bzw. das Compose-Plugin installieren." };
+      return { ok: false, error: t("manager.composeMissing") };
     }
     const info = await this.docker(["info"], SHORT_TIMEOUT_MS);
     if (info.exitCode !== 0) {
@@ -191,13 +197,13 @@ export class LocalServerManager {
     return check.ok ? null : { ok: false, error: check.error };
   }
 
-  /** Kopiert die Bundle-Dateien in den Ordner des Servers (überschreibt vorhandene). */
+  /** Copies the bundle files into the server folder (overwrites existing ones). */
   private copyBundle(): ActionResult | null {
     mkdirSync(this.deps.serverDir, { recursive: true });
     for (const name of BUNDLE_FILES) {
       const source = join(this.deps.bundleDir, name);
       if (!existsSync(source)) {
-        return { ok: false, error: `Die Datei «${name}» fehlt in der App (${this.deps.bundleDir}). Bitte die App neu installieren.` };
+        return { ok: false, error: t("manager.bundleFileMissing", { name, dir: this.deps.bundleDir }) };
       }
       copyFileSync(source, join(this.deps.serverDir, name));
     }
@@ -208,7 +214,7 @@ export class LocalServerManager {
     return this.deps.randomPassword?.() ?? randomBytes(24).toString("hex");
   }
 
-  /** Der Setup-Code aus `.env`, falls eingerichtet und gesetzt. */
+  /** The setup code from `.env`, if set up and present. */
   setupToken(): string | null {
     if (!this.isInstalled()) {
       return null;
@@ -218,8 +224,8 @@ export class LocalServerManager {
   }
 
   /**
-   * Richtet den Server ein: kopiert die Dateien und erzeugt `.env` (mit zufälligem Passwort und Setup-Code). Eine
-   * vorhandene `.env` bleibt erhalten (Passwort!); nur die Einstellungen werden aktualisiert.
+   * Sets up the server: copies the files and creates `.env` (with a random password and setup code). An
+   * existing `.env` is kept (password!); only the settings are updated.
    */
   install(config: LocalServerConfig): Promise<ActionResult> {
     return this.exclusive(async () => {
@@ -233,23 +239,23 @@ export class LocalServerManager {
       }
       if (existsSync(this.envPath)) {
         writeFileSync(this.envPath, applyConfig(readFileSync(this.envPath, "utf8"), config), "utf8");
-        return { ok: true, message: "Einstellungen aktualisiert. Die vorhandene Datenbank-Konfiguration bleibt unverändert." };
+        return { ok: true, message: t("manager.settingsUpdated") };
       }
       const template = readFileSync(join(this.deps.serverDir, ".env.example"), "utf8");
       writeFileSync(this.envPath, buildEnv(template, config, this.newPassword(), this.newPassword()), { encoding: "utf8", mode: 0o600 });
-      return { ok: true, message: `Eingerichtet (Version ${config.version}, Adresse ${buildPublicUrl(config)}).` };
+      return { ok: true, message: t("manager.installed", { version: config.version, url: buildPublicUrl(config) }) };
     });
   }
 
-  /** Speichert geänderte Einstellungen; mit `apply` wird ein laufender Stack mit `up -d` neu angewendet. */
+  /** Saves changed settings; with `apply` a running stack is re-applied with `up -d`. */
   saveConfig(config: LocalServerConfig, apply: boolean): Promise<ActionResult> {
     return this.exclusive(async () => {
       if (!this.isInstalled()) {
-        return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet." };
+        return { ok: false, error: t("manager.notSetUpYet") };
       }
       writeFileSync(this.envPath, applyConfig(readFileSync(this.envPath, "utf8"), config), "utf8");
       if (!apply) {
-        return { ok: true, message: "Einstellungen gespeichert. Sie gelten ab dem nächsten Start." };
+        return { ok: true, message: t("manager.settingsSavedNextStart") };
       }
       const docker = await this.requireDocker();
       if (docker !== null) {
@@ -257,14 +263,14 @@ export class LocalServerManager {
       }
       const ps = await this.psSummary();
       if (ps === null || ps.phase === "stopped") {
-        return { ok: true, message: "Einstellungen gespeichert. Sie gelten ab dem nächsten Start." };
+        return { ok: true, message: t("manager.settingsSavedNextStart") };
       }
       const started = await this.bringUp();
-      return started.ok ? { ok: true, message: "Einstellungen gespeichert und angewendet." } : started;
+      return started.ok ? { ok: true, message: t("manager.settingsSavedApplied") } : started;
     });
   }
 
-  /** Images aus dem Compose-Projekt, die lokal fehlen. */
+  /** Images of the Compose project that are missing locally. */
   private async missingImages(): Promise<string[] | RunResult> {
     const list = await this.compose(["config", "--images"], STATUS_TIMEOUT_MS);
     if (list.exitCode !== 0) {
@@ -281,80 +287,76 @@ export class LocalServerManager {
   }
 
   /**
-   * `up -d`. Das Server-Image kommt nie aus einer Registry: Fehlt es, wird auf die Image-Datei verwiesen.
-   * Fehlende öffentliche Images (PostgreSQL, Caddy) werden vorher gezogen.
+   * `up -d`. The server image never comes from a registry: if it is missing, the user is pointed to the image file.
+   * Missing public images (PostgreSQL, Caddy) are pulled first.
    */
   private async bringUp(): Promise<ActionResult> {
     const missing = await this.missingImages();
     if (!Array.isArray(missing)) {
-      return describeFailure("Die Prüfung der Compose-Datei", missing);
+      return describeFailure(t("manager.stepComposeCheck"), missing);
     }
     const serverImage = missing.find((image) => SERVER_IMAGE_PATTERN.test(image));
     if (serverImage !== undefined) {
       return {
         ok: false,
-        error:
-          `Das Server-Image ${serverImage} ist nicht geladen. Die Image-Datei (orca-server-image-<version>.tar.gz aus dem Release) ` +
-          "mit «Image-Datei wählen» und «Image laden» laden.",
+        error: t("manager.serverImageMissing", { image: serverImage }),
       };
     }
     for (const image of missing) {
-      this.emit(`Fehlendes Image wird gezogen: ${image}`);
+      this.emit(t("manager.pullingImage", { image }));
       const pull = await this.docker(["pull", image], LONG_TIMEOUT_MS, true);
       if (pull.exitCode !== 0) {
-        return describeFailure(`Das Ziehen von ${image}`, pull);
+        return describeFailure(t("manager.stepPull", { image }), pull);
       }
     }
-    this.emit("Container werden gestartet …");
+    this.emit(t("manager.startingContainers"));
     const up = await this.compose(["up", "-d"], LONG_TIMEOUT_MS, true);
-    return up.exitCode === 0 ? { ok: true, message: "Gestartet." } : describeFailure("Der Start", up);
+    return up.exitCode === 0 ? { ok: true, message: t("manager.started") } : describeFailure(t("manager.stepStart"), up);
   }
 
-  /** Lädt die Image-Datei mit `docker load -i` und liefert die Version des darin enthaltenen Server-Images. */
+  /** Loads the image file with `docker load -i` and returns the version of the server image it contains. */
   private async importImage(file: string): Promise<LoadImageResult> {
     if (file.trim() === "") {
-      return { ok: false, error: "Bitte zuerst die Image-Datei wählen." };
+      return { ok: false, error: t("manager.imageChooseFirst") };
     }
     if (!IMAGE_FILE_PATTERN.test(file)) {
-      return { ok: false, error: "Die Datei muss auf .tar.gz oder .tar enden (orca-server-image-<version>.tar.gz aus dem Release)." };
+      return { ok: false, error: t("manager.imageBadExtension") };
     }
     if (!existsSync(file)) {
-      return { ok: false, error: `Die Image-Datei «${file}» wurde nicht gefunden.` };
+      return { ok: false, error: t("manager.imageNotFound", { file }) };
     }
-    this.emit("Image-Datei wird geladen (das kann einige Minuten dauern) …");
+    this.emit(t("manager.loadingImageFile"));
     const result = await this.docker(["load", "-i", file], LONG_TIMEOUT_MS, true);
     if (result.exitCode !== 0) {
-      const failure = describeFailure("Das Laden der Image-Datei", result);
-      return failure.ok ? { ok: false, error: "Unbekannter Fehler." } : { ok: false, error: failure.error };
+      const failure = describeFailure(t("manager.stepLoadImage"), result);
+      return failure.ok ? { ok: false, error: t("errors.unknown") } : { ok: false, error: failure.error };
     }
     const match = LOADED_SERVER_IMAGE.exec(`${result.stdout}\n${result.stderr}`);
     if (match === null) {
       return {
         ok: false,
-        error:
-          "Die Datei enthält kein orca-server-Image. Benötigt wird orca-server-image-<version>.tar.gz " +
-          "(orca-host-images-<version>.tar.gz gehört auf die Host-Maschinen).",
+        error: t("manager.imageNoServer"),
       };
     }
     const version = normalizeVersion(match[2] ?? "");
     if (!/^\d+\.\d+\.\d+$/.test(version)) {
-      return { ok: false, error: `Das Image trägt die Version «${match[2] ?? ""}» (erwartet: 1.2.3).` };
+      return { ok: false, error: t("manager.imageBadVersion", { version: match[2] ?? "" }) };
     }
-    return { ok: true, message: `Image geladen: ${match[1] ?? "orca-server"}:${version}.`, version };
+    return { ok: true, message: t("manager.imageLoaded", { name: match[1] ?? "orca-server", version }), version };
   }
 
-  /** Lädt die Image-Datei. Die Einstellungen ändern sich dabei nicht (dafür gibt es `update`). */
+  /** Loads the image file. The settings do not change (that is what `update` is for). */
   async loadImage(file: string): Promise<LoadImageResult> {
     if (this.busy) {
-      return { ok: false, error: "Es läuft bereits ein Vorgang. Bitte warten, bis er beendet ist." };
+      return { ok: false, error: t("manager.busy") };
     }
     this.busy = true;
     try {
-      // Der Arbeitsordner muss für den Start von docker existieren (das Laden ist schon vor der Einrichtung möglich).
+      // The working folder must exist to start docker (loading is possible before setup).
       mkdirSync(this.deps.serverDir, { recursive: true });
       const docker = await this.requireDocker();
       if (docker !== null) {
-        return docker.ok ? { ok: false, error: "Unbekannter Fehler." } : { ok: false, error: docker.error };
+        return docker.ok ? { ok: false, error: t("errors.unknown") } : { ok: false, error: docker.error };
       }
       const loaded = await this.importImage(file);
       if (!loaded.ok) {
@@ -364,7 +366,7 @@ export class LocalServerManager {
       if (config !== null && config.version !== loaded.version) {
         return {
           ...loaded,
-          message: `${loaded.message} Der Server ist auf Version ${config.version} eingestellt; mit «Aktualisieren» auf ${loaded.version} wechseln.`,
+          message: `${loaded.message} ${t("manager.imageVersionMismatch", { current: config.version, loaded: loaded.version })}`,
         };
       }
       return loaded;
@@ -380,12 +382,12 @@ export class LocalServerManager {
         return docker;
       }
       if (!this.isInstalled()) {
-        return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet. Zuerst «Installieren» wählen." };
+        return { ok: false, error: t("manager.notSetUpStart") };
       }
       const result = await this.bringUp();
       const url = this.publicUrl();
       return result.ok && url !== null
-        ? { ok: true, message: `Gestartet. Der Server ist nach kurzer Zeit unter ${url} erreichbar.` }
+        ? { ok: true, message: t("manager.startedAt", { url }) }
         : result;
     });
   }
@@ -397,10 +399,10 @@ export class LocalServerManager {
         return docker;
       }
       if (!this.isInstalled()) {
-        return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet." };
+        return { ok: false, error: t("manager.notSetUpYet") };
       }
       const stop = await this.compose(["stop"], LONG_TIMEOUT_MS, true);
-      return stop.exitCode === 0 ? { ok: true, message: "Gestoppt. Die Daten bleiben erhalten." } : describeFailure("Das Stoppen", stop);
+      return stop.exitCode === 0 ? { ok: true, message: t("manager.stopped") } : describeFailure(t("manager.stepStop"), stop);
     });
   }
 
@@ -422,8 +424,8 @@ export class LocalServerManager {
     }
     const ps = await this.compose(["ps", "--all", "--format", "json"], STATUS_TIMEOUT_MS);
     if (ps.exitCode !== 0) {
-      const failure = describeFailure("Die Statusabfrage", ps);
-      return { ok: false, error: failure.ok ? "Unbekannter Fehler." : failure.error };
+      const failure = describeFailure(t("manager.stepStatus"), ps);
+      return { ok: false, error: failure.ok ? t("errors.unknown") : failure.error };
     }
     const parsed = parseComposePs(ps.stdout);
     if (!parsed.ok) {
@@ -434,20 +436,20 @@ export class LocalServerManager {
 
   async logs(lines: number): Promise<LogsResult> {
     if (!this.isInstalled()) {
-      return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet." };
+      return { ok: false, error: t("manager.notSetUpYet") };
     }
     const count = Math.max(1, Math.min(2000, Math.trunc(lines)));
     const result = await this.compose(["logs", "--no-color", "--tail", String(count)], STATUS_TIMEOUT_MS);
     if (result.exitCode !== 0) {
-      const failure = describeFailure("Das Lesen der Logs", result);
-      return { ok: false, error: failure.ok ? "Unbekannter Fehler." : failure.error };
+      const failure = describeFailure(t("manager.stepLogs"), result);
+      return { ok: false, error: failure.ok ? t("errors.unknown") : failure.error };
     }
     return { ok: true, text: `${result.stdout}${result.stderr}`.trimEnd() };
   }
 
   /**
-   * Aktualisiert aus einer neuen Image-Datei: lädt sie, setzt `ORCA_VERSION` auf die Version des Images, erneuert
-   * die Bundle-Dateien und startet neu.
+   * Updates from a new image file: loads it, sets `ORCA_VERSION` to the image version, refreshes
+   * the bundle files and restarts.
    */
   update(file: string): Promise<ActionResult> {
     return this.exclusive(async () => {
@@ -456,7 +458,7 @@ export class LocalServerManager {
         return docker;
       }
       if (!this.isInstalled()) {
-        return { ok: false, error: "Der lokale Server ist noch nicht eingerichtet." };
+        return { ok: false, error: t("manager.notSetUpYet") };
       }
       const loaded = await this.importImage(file);
       if (!loaded.ok) {
@@ -470,18 +472,18 @@ export class LocalServerManager {
       writeFileSync(this.envPath, setEnvValue(before, "ORCA_VERSION", loaded.version), "utf8");
       const result = await this.bringUp();
       if (!result.ok) {
-        // Ein fehlgeschlagener Start soll die eingestellte Version nicht verstellen.
+        // A failed start must not change the configured version.
         const previous = getEnvValue(before, "ORCA_VERSION");
         if (previous !== null) {
           writeFileSync(this.envPath, setEnvValue(readFileSync(this.envPath, "utf8"), "ORCA_VERSION", previous), "utf8");
         }
         return result;
       }
-      return { ok: true, message: `Aktualisiert auf ${loaded.version}.` };
+      return { ok: true, message: t("manager.updated", { version: loaded.version }) };
     });
   }
 
-  /** `down`; mit `purge` auch die Volumes (Datenbank, Dateien, Zertifikate). Die Rückfrage stellt der Aufrufer. */
+  /** `down`; with `purge` also the volumes (database, files, certificates). The caller asks for confirmation. */
   uninstall(purge: boolean): Promise<ActionResult> {
     return this.exclusive(async () => {
       const docker = await this.requireDocker();
@@ -489,17 +491,17 @@ export class LocalServerManager {
         return docker;
       }
       if (!this.isInstalled()) {
-        return { ok: false, error: "Der lokale Server ist nicht eingerichtet." };
+        return { ok: false, error: t("manager.notSetUp") };
       }
       const down = await this.compose(purge ? ["down", "--volumes"] : ["down"], LONG_TIMEOUT_MS, true);
       if (down.exitCode !== 0) {
-        return describeFailure("Das Entfernen", down);
+        return describeFailure(t("manager.stepRemove"), down);
       }
       return {
         ok: true,
         message: purge
-          ? "Container und Volumes sind gelöscht."
-          : "Container sind entfernt, die Daten (Volumes) bleiben erhalten.",
+          ? t("manager.purged")
+          : t("manager.removed"),
       };
     });
   }

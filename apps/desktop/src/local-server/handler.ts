@@ -1,3 +1,4 @@
+import { t } from "../i18n/index.js";
 import type { LocalServerRequest, LocalServerResponse } from "../ipc.js";
 import type { ActionResult, LocalServerManager } from "./manager.js";
 import { loadSettings, saveSettings } from "./settings.js";
@@ -6,11 +7,11 @@ export interface HandlerContext {
   manager: LocalServerManager;
   settingsFile: string;
   appVersion: string;
-  /** Öffnet den Dateidialog für die Image-Datei (Hauptprozess); `null`, wenn abgebrochen. */
+  /** Opens the file dialog for the image file (main process); `null` if cancelled. */
   pickImageFile: () => Promise<string | null>;
-  /** Fragt vor dem Löschen der Daten nach (Dialog im Hauptprozess). */
+  /** Asks for confirmation before the data is deleted (dialog in the main process). */
   confirmPurge: () => Promise<boolean>;
-  /** Setzt die Server-Adresse der App und lädt sie. */
+  /** Sets the server address of the app and loads it. */
   connect: (url: string) => { ok: true } | { ok: false; error: string };
 }
 
@@ -23,7 +24,7 @@ function fromAction(result: ActionResult): LocalServerResponse {
     : { kind: "error", error: result.error, hint: result.hint };
 }
 
-/** Führt eine geprüfte Anfrage der Seite «Lokaler Server» aus. */
+/** Executes a validated request from the "Local server" page. */
 export async function handleLocalServerRequest(request: LocalServerRequest, ctx: HandlerContext): Promise<LocalServerResponse> {
   const { manager } = ctx;
   switch (request.action) {
@@ -48,7 +49,7 @@ export async function handleLocalServerRequest(request: LocalServerRequest, ctx:
         return { kind: "error", error: status.error };
       }
       const { installed, phase, url, services, setupToken } = status.status;
-      // «not installed» zeigt die Seite über `installed`; die Phase ist dann `stopped`.
+      // The page shows "not installed" via `installed`; the phase is then `stopped`.
       return { kind: "status", installed, phase, url, services, setupToken };
     }
     case "logs": {
@@ -73,20 +74,20 @@ export async function handleLocalServerRequest(request: LocalServerRequest, ctx:
     }
     case "uninstall": {
       if (request.purge && !(await ctx.confirmPurge())) {
-        return { kind: "error", error: "Abgebrochen. Es wurde nichts gelöscht." };
+        return { kind: "error", error: t("handler.purgeCancelled") };
       }
       return fromAction(await manager.uninstall(request.purge));
     }
     case "set-autostart":
       saveSettings(ctx.settingsFile, { autostart: request.enabled });
-      return { kind: "done", message: request.enabled ? "Der Server startet künftig mit der App." : "Der Server startet nicht mehr mit der App." };
+      return { kind: "done", message: request.enabled ? t("handler.autostartOn") : t("handler.autostartOff") };
     case "connect": {
       const url = manager.publicUrl();
       if (url === null) {
-        return { kind: "error", error: "Der lokale Server ist noch nicht eingerichtet." };
+        return { kind: "error", error: t("handler.notSetUp") };
       }
       const result = ctx.connect(url);
-      return result.ok ? { kind: "done", message: `Verbinde mit ${url} …` } : { kind: "error", error: result.error };
+      return result.ok ? { kind: "done", message: t("handler.connecting", { url }) } : { kind: "error", error: result.error };
     }
   }
 }
