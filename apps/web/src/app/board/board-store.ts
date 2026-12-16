@@ -14,9 +14,10 @@ import { filter } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
+import { t } from "../i18n/i18n";
 import { ProjectStream } from "../realtime/project-stream";
 
-/** Eine Aktion für Rückgängig/Wiederholen: die Operationen in beide Richtungen. */
+/** An action for undo/redo: the operations in both directions. */
 interface HistoryEntry {
   readonly redo: readonly BoardOp[];
   readonly undo: readonly BoardOp[];
@@ -24,13 +25,13 @@ interface HistoryEntry {
 
 const HISTORY_MAX = 100;
 
-/** Die Felder eines Patches, die zum Rückgängigmachen gemerkt werden (ohne `z`). */
+/** The fields of a patch that are remembered for undo (without `z`). */
 const PATCH_KEYS = ["x", "y", "w", "h", "text", "color", "fill", "size", "fontSize", "points", "shape", "resolved"] as const;
 
 /**
- * Zustand eines Boards im Browser: Elemente, Version und Verlauf. Änderungen wirken sofort (optimistisch) und gehen als
- * Operationen an den Server; die Antwort und Änderungen anderer (Live über `boardChanged`) ersetzen die lokale Fassung.
- * Rückgängig und Wiederholen gelten für die eigenen Aktionen dieser Ansicht.
+ * State of a board in the browser: elements, version and history. Changes take effect immediately (optimistic) and go as
+ * operations to the server; the response and changes by others (live via `boardChanged`) replace the local version.
+ * Undo and redo apply to the own actions of this view.
  */
 @Injectable()
 export class BoardStore {
@@ -41,7 +42,7 @@ export class BoardStore {
 
   private workspaceId = "";
   private projectId = "";
-  /** Version, bis zu der Änderungen anderer geladen sind. */
+  /** Version up to which changes by others are loaded. */
   private syncedVersion = 0;
   private syncing = false;
   private syncAgain = false;
@@ -52,10 +53,10 @@ export class BoardStore {
   readonly events = signal<readonly BoardEvent[]>([]);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
-  /** Hochgezählt bei jeder Änderung des Verlaufs von Rückgängig/Wiederholen (für Schaltflächen). */
+  /** Incremented on every change to the undo/redo history (for buttons). */
   private readonly historyTick = signal(0);
 
-  /** Alle Elemente in Zeichenreihenfolge (unten zuerst). */
+  /** All elements in drawing order (bottom first). */
   readonly elements = computed(() => [...this.elementMap().values()].sort((a, b) => a.z - b.z));
   readonly canUndo = computed(() => this.historyTick() >= 0 && this.undoStack.length > 0);
   readonly canRedo = computed(() => this.historyTick() >= 0 && this.redoStack.length > 0);
@@ -79,7 +80,7 @@ export class BoardStore {
           this.sync();
         }
       });
-    // Nach einem Abbruch des Streams können Ereignisse fehlen: beim Wiederverbinden nachladen.
+    // After the stream was interrupted, events may be missing: reload when reconnecting.
     this.reload();
   }
 
@@ -87,7 +88,7 @@ export class BoardStore {
     return this.elementMap().get(id);
   }
 
-  /** Lädt das ganze Board neu (Start, nach Fehlern). */
+  /** Reloads the whole board (start, after errors). */
   reload(): void {
     this.api
       .getBoard(this.workspaceId, this.projectId)
@@ -102,12 +103,12 @@ export class BoardStore {
         },
         error: (error: unknown) => {
           this.loading.set(false);
-          this.error.set(apiErrorMessage(error, "Das Board konnte nicht geladen werden."));
+          this.error.set(apiErrorMessage(error, t("board.store.loadFailed")));
         },
       });
   }
 
-  /** Lädt die Änderungen seit der letzten bekannten Version (gebündelt: höchstens eine Anfrage gleichzeitig). */
+  /** Loads the changes since the last known version (batched: at most one request at a time). */
   sync(): void {
     if (this.syncing) {
       this.syncAgain = true;
@@ -141,16 +142,16 @@ export class BoardStore {
       });
   }
 
-  // ---------------------------------------------------------------- Ändern
+  // ---------------------------------------------------------------- Changing
 
-  /** Neues Element; liefert seine ID. */
+  /** New element; returns its ID. */
   create(data: BoardElementData): string {
     const id = crypto.randomUUID();
     this.run([{ op: "create", id, element: data }], [{ op: "delete", id }]);
     return id;
   }
 
-  /** Ändert Elemente (z. B. Verschieben mehrerer). Elemente, die es nicht mehr gibt, werden übergangen. */
+  /** Changes elements (e.g. moving several). Elements that no longer exist are skipped. */
   update(changes: readonly { readonly id: string; readonly patch: BoardPatch }[]): void {
     const redo: BoardOp[] = [];
     const undo: BoardOp[] = [];
@@ -183,7 +184,7 @@ export class BoardStore {
     }
   }
 
-  /** Antwort auf einen Kommentar (nicht rückgängig zu machen). */
+  /** Reply to a comment (cannot be undone). */
   reply(id: string, text: string): void {
     this.send([{ op: "reply", id, text }]);
   }
@@ -218,7 +219,7 @@ export class BoardStore {
     this.send(redo);
   }
 
-  /** Wendet die Operationen lokal an und schickt sie an den Server. */
+  /** Applies the operations locally and sends them to the server. */
   private send(ops: readonly BoardOp[]): void {
     this.applyLocally(ops);
     this.api
@@ -229,12 +230,12 @@ export class BoardStore {
           this.merge(response.elements, response.deleted);
           this.error.set(null);
           if (response.version > this.syncedVersion) {
-            // Eigene Änderungen (und dazwischen liegende anderer) über die Änderungsliste nachziehen, damit der Verlauf stimmt.
+            // Catch up own changes (and others in between) via the change list so the history is correct.
             this.sync();
           }
         },
         error: (error: unknown) => {
-          this.error.set(apiErrorMessage(error, "Die Änderung wurde nicht gespeichert."));
+          this.error.set(apiErrorMessage(error, t("board.store.saveFailed")));
           this.reload();
         },
       });
@@ -278,7 +279,7 @@ export class BoardStore {
           next.delete(op.id);
           break;
         case "reply":
-          // Die Antwort zeigt die Antwort des Servers.
+          // The response shows the server response.
           break;
       }
     }
@@ -305,7 +306,7 @@ export class BoardStore {
   }
 }
 
-/** Die bisherigen Werte der Felder, die ein Patch ändert (zum Rückgängigmachen). */
+/** The previous values of the fields a patch changes (for undo). */
 function previousValues(data: BoardElementData, patch: BoardPatch): BoardPatch {
   const source: Record<string, unknown> = data;
   const result: Record<string, unknown> = {};

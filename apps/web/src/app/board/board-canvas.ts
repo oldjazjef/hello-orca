@@ -11,12 +11,13 @@ import {
   estimateTextSize,
   unionBounds,
 } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 import { BoardComment } from "./board-comment";
 import { displayColor, hits, intersects, moved, pathOf, type Point, rectFrom, shapeRect, toScreen, toWorld, topmostAt, zoomAt } from "./board-geometry";
 import { BoardStore } from "./board-store";
 import { BoardUi, clampZoom, TOOL_KEYS } from "./board-ui";
 
-/** Laufende Geste mit der Maus, dem Stift oder dem Finger. */
+/** Ongoing gesture with the mouse, pen or finger. */
 type Gesture =
   | { readonly kind: "pan"; readonly startScreen: Point; readonly startViewport: { x: number; y: number } }
   | { readonly kind: "draw"; readonly origin: Point; readonly points: BoardPoint[] }
@@ -26,7 +27,7 @@ type Gesture =
   | { readonly kind: "resize"; readonly id: string; readonly origin: Point; readonly start: BoardElementData }
   | { readonly kind: "marquee"; readonly origin: Point; current: Point; readonly additive: boolean };
 
-/** Text in Bearbeitung (neuer Text, neue Notiz oder bestehendes Element). */
+/** Text being edited (new text, new note or existing element). */
 interface Editing {
   readonly id: string | null;
   readonly kind: "text" | "note";
@@ -44,9 +45,9 @@ const TEXT_SIZE = 24;
 const NOTE_FONT_SIZE = 18;
 
 /**
- * Zeichenfläche des Boards (SVG): Elemente zeichnen, Werkzeuge bedienen, Auswahl, Verschieben, Grösse ändern, Zoom und
- * Verschieben der Ansicht. Texte und Notizen werden in einem Textfeld über der Fläche bearbeitet, Kommentare als Nadeln
- * über der Fläche gezeigt (gleich gross bei jedem Zoom).
+ * Drawing surface of the board (SVG): draws elements and handles tools, selection, moving, resizing, zoom and
+ * panning the view. Texts and notes are edited in a text field over the surface, comments are shown as pins
+ * over the surface (the same size at every zoom level).
  */
 @Component({
   selector: "orca-board-canvas",
@@ -60,7 +61,7 @@ const NOTE_FONT_SIZE = 18;
       class="surface"
       tabindex="0"
       role="application"
-      aria-label="Board-Zeichenfläche"
+      [attr.aria-label]="t('board.canvas.label')"
       data-testid="board-surface"
       [attr.data-tool]="activeTool()"
       (pointerdown)="onPointerDown($event)"
@@ -167,7 +168,7 @@ const NOTE_FONT_SIZE = 18;
           [class.selected]="ui.selection().has(pin.id)"
           [style.left.px]="pin.left"
           [style.top.px]="pin.top"
-          [attr.aria-label]="'Kommentar: ' + pin.text"
+          [attr.aria-label]="t('board.canvas.commentPin', { text: pin.text })"
           data-testid="board-pin"
           (pointerdown)="onPinDown($event, pin.id)"
         >
@@ -189,7 +190,7 @@ const NOTE_FONT_SIZE = 18;
           [style.color]="e.kind === 'note' ? null : displayColor(e.color)"
           [style.background]="e.kind === 'note' ? e.color : null"
           [value]="e.text"
-          aria-label="Text bearbeiten"
+          [attr.aria-label]="t('board.canvas.editText')"
           data-testid="board-editor"
           (pointerdown)="$event.stopPropagation()"
           (keydown)="onEditorKey($event, editor)"
@@ -209,6 +210,7 @@ const NOTE_FONT_SIZE = 18;
   styleUrl: "./board-canvas.css",
 })
 export class BoardCanvas {
+  protected readonly t = t;
   protected readonly ui = inject(BoardUi);
   protected readonly store = inject(BoardStore);
   private readonly destroyRef = inject(DestroyRef);
@@ -219,9 +221,9 @@ export class BoardCanvas {
   protected readonly displayColor = displayColor;
   protected readonly toScreen = toScreen;
 
-  /** Adresse eines Bilds aus der Ablage. */
+  /** URL of an image from the files area. */
   readonly imageUrl = input.required<(fileId: string) => string>();
-  /** Bilder (eingefügt oder hineingezogen) an einer Weltposition hochladen. */
+  /** Upload images (pasted or dropped) at a world position. */
   readonly imagesDropped = output<{ files: readonly File[]; at: Point }>();
 
   private readonly surface = viewChild.required<ElementRef<HTMLDivElement>>("surface");
@@ -229,7 +231,7 @@ export class BoardCanvas {
 
   private gesture: Gesture | undefined;
   private spaceHeld = signal(false);
-  /** Vorschau während einer Geste: geänderte Inhalte und ausgeblendete Elemente. */
+  /** Preview during a gesture: changed contents and hidden elements. */
   private readonly overrides = signal<ReadonlyMap<string, BoardElementData>>(new Map());
   private readonly hidden = signal<ReadonlySet<string>>(new Set());
   protected readonly draft = signal<BoardElementData | null>(null);
@@ -239,7 +241,7 @@ export class BoardCanvas {
 
   protected readonly activeTool = computed(() => (this.spaceHeld() ? "hand" : this.ui.tool()));
 
-  /** Elemente mit Vorschau (ohne Kommentare, die als Nadeln gezeigt werden). */
+  /** Elements with preview (without comments, which are shown as pins). */
   protected readonly rendered = computed<readonly BoardElement[]>(() => {
     const overrides = this.overrides();
     const hidden = this.hidden();
@@ -261,7 +263,7 @@ export class BoardCanvas {
     }),
   );
 
-  /** Anfasser zum Ändern der Grösse (nur bei genau einem Element, das eine Grösse hat). */
+  /** Handle for resizing (only for exactly one element that has a size). */
   protected readonly handle = computed<Point | null>(() => {
     const ids = [...this.ui.selection()];
     const only = ids.length === 1 && ids[0] !== undefined ? this.dataOf(ids[0]) : undefined;
@@ -288,7 +290,7 @@ export class BoardCanvas {
     });
   });
 
-  /** Kleine Marke an Elementen, die ein Agent zuletzt geändert hat (wer hat was gemacht). */
+  /** Small badge on elements an agent changed last (who did what). */
   protected readonly agentBadges = computed(() => {
     const vp = this.ui.viewport();
     return this.rendered().flatMap((element) => {
@@ -298,11 +300,11 @@ export class BoardCanvas {
       }
       const box = elementBounds(element.data);
       const pos = toScreen(vp, box);
-      return [{ id: element.id, left: pos.x, top: pos.y - 20, name: author.name, title: `Zuletzt geändert von ${boardAuthorLabel(author)}` }];
+      return [{ id: element.id, left: pos.x, top: pos.y - 20, name: author.name, title: t("board.canvas.lastChangedBy", { author: boardAuthorLabel(author) }) }];
     });
   });
 
-  /** Urheber des ausgewählten Elements. */
+  /** Authors of the selected element. */
   protected readonly selectionInfo = computed(() => {
     const ids = [...this.ui.selection()];
     const element = ids.length === 1 && ids[0] !== undefined ? this.store.element(ids[0]) : undefined;
@@ -313,7 +315,7 @@ export class BoardCanvas {
     const pos = toScreen(this.ui.viewport(), elementBounds(data));
     const created = boardAuthorLabel(element.createdBy);
     const updated = boardAuthorLabel(element.updatedBy);
-    return { left: pos.x - 4, top: pos.y - 30, text: created === updated ? `Von ${created}` : `Von ${created} · geändert von ${updated}` };
+    return { left: pos.x - 4, top: pos.y - 30, text: created === updated ? t("board.canvas.createdBy", { author: created }) : t("board.canvas.createdAndChangedBy", { created, updated }) };
   });
 
   protected readonly openCommentPin = computed(() => {
@@ -336,13 +338,13 @@ export class BoardCanvas {
     return { w: size.w + data.fontSize, h: size.h + data.fontSize * 0.5 };
   }
 
-  /** Breite und Höhe der Fläche in Pixeln. */
+  /** Width and height of the surface in pixels. */
   size(): { width: number; height: number } {
     const rect = this.surface().nativeElement.getBoundingClientRect();
     return { width: rect.width, height: rect.height };
   }
 
-  /** Weltpunkt in der Mitte der Ansicht. */
+  /** World point at the center of the view. */
   center(): Point {
     const { width, height } = this.size();
     return toWorld(this.ui.viewport(), { x: width / 2, y: height / 2 });
@@ -365,7 +367,7 @@ export class BoardCanvas {
     return 6 / this.ui.viewport().zoom;
   }
 
-  // ---------------------------------------------------------------- Zeiger
+  // ---------------------------------------------------------------- Pointer
 
   protected onPointerDown(event: PointerEvent): void {
     if (this.editing() !== null) {
@@ -654,7 +656,7 @@ export class BoardCanvas {
     }
   }
 
-  /** Öffnet das Textfeld für einen Text oder eine Notiz. */
+  /** Opens the text field for a text or a note. */
   startEditing(element: BoardElement): void {
     const data = element.data;
     if (data.kind === "text") {
@@ -688,7 +690,7 @@ export class BoardCanvas {
     }
   }
 
-  /** Übernimmt den Text: neuer Text wird angelegt, ein geleerter Text gelöscht (Notizen dürfen leer sein). */
+  /** Commits the text: new text is created, emptied text is deleted (notes may be empty). */
   commitEditing(value: string): void {
     const editing = this.editing();
     if (editing === null) {
@@ -718,7 +720,7 @@ export class BoardCanvas {
     this.ui.select([id]);
   }
 
-  // ---------------------------------------------------------------- Tastatur, Einfügen, Ablegen
+  // ---------------------------------------------------------------- Keyboard, paste, drop
 
   protected onKeyDown(event: KeyboardEvent): void {
     const mod = event.ctrlKey || event.metaKey;
@@ -824,7 +826,7 @@ export class BoardCanvas {
     }
   }
 
-  /** Zeigt ein Element (z. B. aus dem Verlauf) in der Mitte der Ansicht und wählt es aus. */
+  /** Shows an element (e.g. from the history) at the center of the view and selects it. */
   reveal(id: string): void {
     const element = this.store.element(id);
     if (element === undefined) {
@@ -840,7 +842,7 @@ export class BoardCanvas {
     }
   }
 
-  /** Umrandung aller Elemente (für «Alles zeigen»). */
+  /** Bounding box of all elements (for "Show all"). */
   contentBounds(): BoardBounds | undefined {
     return unionBounds(this.store.elements().map((element) => element.data));
   }
@@ -855,12 +857,12 @@ const ARROWS: Readonly<Record<string, Point>> = {
   ArrowDown: { x: 0, y: 1 },
 };
 
-/** Punkt eines Strichs; mit Stift samt Druck. */
+/** Point of a stroke; with a pen including pressure. */
 function pointOf(x: number, y: number, event: PointerEvent): BoardPoint {
   return event.pointerType === "pen" ? [x, y, Math.min(1, Math.max(0, event.pressure))] : [x, y];
 }
 
-/** Die Bilder einer Dateiliste (Einfügen, Ablegen). */
+/** The images of a file list (paste, drop). */
 function imageFiles(list: FileList | undefined): File[] {
   const files: File[] = [];
   for (const file of Array.from(list ?? [])) {
@@ -875,7 +877,7 @@ function round(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-/** Neue Grösse beim Ziehen am Anfasser; Bilder behalten ihr Seitenverhältnis (ausser mit Umschalt). */
+/** New size when dragging the handle; images keep their aspect ratio (except with Shift). */
 function resize(start: BoardElementData, dx: number, dy: number, free: boolean): BoardElementData {
   switch (start.kind) {
     case "note":
