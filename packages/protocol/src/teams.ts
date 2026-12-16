@@ -38,6 +38,8 @@ export const AgentInput = z.object({
   permissions: AgentPermissions.default(DEFAULT_AGENT_PERMISSIONS),
   /** Model of the CLI (e.g. `sonnet`); empty or `null` = CLI default. */
   model: OptionalAgentModel,
+  /** Model provider of the workspace (API key or compatible endpoint); `null` = the CLI's own login on the host. */
+  providerId: z.uuid().nullable().default(null),
 });
 export type AgentInput = z.output<typeof AgentInput>;
 export type AgentInputInput = z.input<typeof AgentInput>;
@@ -82,6 +84,8 @@ export const Agent = z.object({
   permissions: AgentPermissions,
   /** Model of the CLI; `null` = CLI default. */
   model: z.string().nullable(),
+  /** Model provider; `null` = the CLI's own login on the host. */
+  providerId: z.uuid().nullable(),
 });
 export type Agent = z.infer<typeof Agent>;
 

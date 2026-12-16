@@ -38,7 +38,7 @@ import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
             <button type="button" (click)="remove(template)" [attr.aria-label]="t('teams.templates.deleteAria', { name: template.name })">{{ t("teams.templates.delete") }}</button>
           </div>
           @if (editingId() === template.id) {
-            <orca-team-editor [submitLabel]="t('teams.templates.saveTemplate')" [initial]="sourceOf(template)" [busy]="saving()" (saved)="save(template.id, $event)" (cancelled)="editingId.set(null)" />
+            <orca-team-editor [workspaceId]="workspaceId()" [submitLabel]="t('teams.templates.saveTemplate')" [initial]="sourceOf(template)" [busy]="saving()" (saved)="save(template.id, $event)" (cancelled)="editingId.set(null)" />
           }
         </li>
       }
@@ -46,7 +46,7 @@ import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
 
     @if (editingId() === "new") {
       <h3>{{ t("teams.templates.newHeading") }}</h3>
-      <orca-team-editor [submitLabel]="t('teams.templates.createTemplate')" [initial]="emptyTeam" [busy]="saving()" (saved)="save(null, $event)" (cancelled)="editingId.set(null)" />
+      <orca-team-editor [workspaceId]="workspaceId()" [submitLabel]="t('teams.templates.createTemplate')" [initial]="emptyTeam" [busy]="saving()" (saved)="save(null, $event)" (cancelled)="editingId.set(null)" />
     } @else {
       <button type="button" (click)="editingId.set('new')">{{ t("teams.templates.newButton") }}</button>
     }

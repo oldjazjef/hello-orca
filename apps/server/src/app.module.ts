@@ -13,6 +13,7 @@ import { HostsModule } from "./hosts/hosts.module.js";
 import { InvitationsModule } from "./invitations/invitations.module.js";
 import { MessagesModule } from "./messages/messages.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
+import { ModelProvidersModule } from "./providers/model-providers.module.js";
 import { RealtimeModule } from "./realtime/realtime.module.js";
 import { ProjectStreamModule } from "./realtime/project-stream.module.js";
 import { SetupModule } from "./setup/setup.module.js";
@@ -27,6 +28,7 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     AuthModule,
     AuditModule,
     HarnessModule,
+    ModelProvidersModule,
     HarnessScheduleModule,
     SetupModule,
     WorkspacesModule,

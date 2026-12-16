@@ -19,6 +19,7 @@ import { ChatService } from "../chat/chat.service.js";
 import { planMessageIds } from "./plan-progress.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
+import { ModelProvidersService } from "../providers/model-providers.service.js";
 import {
   type ChatMessageRow,
   changeSets,
@@ -96,6 +97,7 @@ export class PlansService {
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
     private readonly audit: AuditService,
+    private readonly providers: ModelProvidersService,
   ) {}
 
   /**
@@ -316,7 +318,7 @@ export class PlansService {
     if (agent === undefined) {
       throw new ConflictException("The project has no coordinator.");
     }
-    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: effectiveCoordinatorPrompt(agent.rolePrompt), handle: agent.handle, capability: agent.capability, model: agent.model };
+    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: effectiveCoordinatorPrompt(agent.rolePrompt), handle: agent.handle, capability: agent.capability, model: agent.model, providerId: agent.providerId };
   }
 
   /** Stores the settings (owners and admins only, checked in the controller). */
@@ -328,7 +330,8 @@ export class PlansService {
       if (agent === undefined) {
         throw new ConflictException("The project has no coordinator.");
       }
-      await tx.update(projectAgents).set({ rolePrompt: request.prompt, model: request.model }).where(eq(projectAgents.id, agent.id));
+      await this.providers.assertAgentProviders(tx, membership.workspaceId, [{ capability: agent.capability, providerId: request.providerId }]);
+      await tx.update(projectAgents).set({ rolePrompt: request.prompt, model: request.model, providerId: request.providerId }).where(eq(projectAgents.id, agent.id));
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
         actorUserId: membership.userId,

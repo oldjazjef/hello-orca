@@ -67,6 +67,8 @@ export interface AgentFormSource {
   readonly permissions: AgentPermissions;
   /** Model of the CLI; `null` = CLI default. */
   readonly model: string | null;
+  /** Model provider; `null` = the CLI login on the host. */
+  readonly providerId: string | null;
 }
 
 /** A team as templates and project teams deliver it. */
@@ -91,6 +93,8 @@ export interface AgentFormRaw {
   readonly permissionMode: string;
   readonly allowedCommands: string;
   readonly model: string;
+  /** Provider ID; empty = the CLI login on the host. */
+  readonly providerId: string;
 }
 
 export interface TeamFormRaw {
@@ -113,6 +117,7 @@ export type AgentGroup = FormGroup<{
   permissionMode: FormControl<PermissionMode>;
   allowedCommands: FormControl<string>;
   model: FormControl<string>;
+  providerId: FormControl<string>;
 }>;
 
 export type TeamGroup = FormGroup<{
@@ -136,6 +141,7 @@ export const EMPTY_AGENT: AgentFormSource = {
   repositoryAliases: [],
   permissions: DEFAULT_AGENT_PERMISSIONS,
   model: null,
+  providerId: null,
 };
 
 /** Commands from the text field: one line per command; empty lines are dropped. */
@@ -176,6 +182,7 @@ export function teamSourceOf(team: Pick<TeamTemplate, "name" | "handle" | "task"
       repositoryAliases: agent.repositoryAliases,
       permissions: agent.permissions,
       model: agent.model,
+      providerId: agent.providerId,
     })),
   };
 }
@@ -191,6 +198,7 @@ export function newAgentGroup(agent: AgentFormSource = EMPTY_AGENT): AgentGroup 
     permissionMode: new FormControl<PermissionMode>(agent.permissions.mode, { nonNullable: true }),
     allowedCommands: new FormControl(agent.permissions.allowedCommands.join("\n"), { nonNullable: true }),
     model: new FormControl(agent.model ?? "", { nonNullable: true, validators: [AGENT_VALIDATORS.model] }),
+    providerId: new FormControl(agent.providerId ?? "", { nonNullable: true }),
   });
 }
 
@@ -229,6 +237,7 @@ export function buildTeamInput(raw: TeamFormRaw): TeamBuildResult {
       repositoryAliases: parseAliasList(agent.repositoryAliases),
       permissions: { mode: agent.permissionMode, allowedCommands: parseCommandLines(agent.allowedCommands) },
       model: agent.model,
+      providerId: agent.providerId === "" ? null : agent.providerId,
     })),
   };
   const result = TeamInputSchema.safeParse(candidate);

@@ -1,5 +1,6 @@
 import type { AssignJobMessage, CancelJobMessage, HostJobFinalStatus, JobResultMessage, JobResultRepository, JobUsage, LoginProvider, RepositorySpec } from "@orca/protocol";
 import { deniedHostsNote, type EgressView } from "./egress.js";
+import { providerSecrets } from "./provider-plan.js";
 import { type ContainerExec, type ExecOptions, type ExecProcess, type ExecResult } from "./container-exec.js";
 import { errorText } from "./errors.js";
 import type { GitSidecar } from "./git-sidecar.js";
@@ -197,7 +198,7 @@ export class DockerJobExecutor implements JobExecutor {
 
   private async execute(job: AssignJobMessage, send: JobSender, running: RunningJob): Promise<void> {
     const { config } = this.options;
-    const secrets = secretValues(job);
+    const secrets = [...secretValues(job), ...providerSecrets(job)];
     const batcher = new JobOutputBatcher({
       jobId: job.jobId,
       send,
@@ -323,7 +324,10 @@ export class DockerJobExecutor implements JobExecutor {
     // Only a run that did not end successfully counts as a usage limit: Claude also reports a rejected limit if it
     // then continues with another model or extra capacity.
     const unsuccessful = cli.exitCode !== 0 || cli.final?.isError !== false;
-    if (cli.usageLimit && unsuccessful) {
+    // On a model provider, limits and rejected keys concern the provider, not the host's subscription and login: the job
+    // simply fails with the CLI's message instead of blocking other jobs of the host.
+    const onProvider = ctx.job.provider !== undefined;
+    if (cli.usageLimit && unsuccessful && !onProvider) {
       // Still `failed` so that older servers treat the job as before; new servers put it back in the queue.
       return {
         status: "failed",
@@ -333,7 +337,7 @@ export class DockerJobExecutor implements JobExecutor {
       };
     }
     if (cli.exitCode !== 0 || cli.final?.isError === true) {
-      const loginFailure = detectLoginFailure(adapter.name, [cli.final?.text, cli.stderrTail]);
+      const loginFailure = onProvider ? undefined : detectLoginFailure(adapter.name, [cli.final?.text, cli.stderrTail]);
       if (loginFailure !== undefined) {
         this.options.logins?.reject(adapter.name, loginFailure);
         return {

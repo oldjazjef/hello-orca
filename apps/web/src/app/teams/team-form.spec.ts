@@ -16,6 +16,7 @@ const AGENT_ROW = {
   permissionMode: "edit",
   allowedCommands: "",
   model: "",
+  providerId: "",
 };
 
 function raw(overrides: Partial<TeamFormRaw> = {}): TeamFormRaw {
@@ -31,6 +32,7 @@ const CODER: AgentFormSource = {
   repositoryAliases: ["game-client"],
   permissions: { mode: "edit", allowedCommands: [] },
   model: null,
+  providerId: null,
 };
 
 const VALID_SOURCE: TeamFormSource = {
@@ -135,6 +137,16 @@ describe("Permissions per agent (step 7a)", () => {
   });
 });
 
+describe("Model provider per agent", () => {
+  it("empty means the CLI login on the host (null), otherwise the provider's ID", () => {
+    const login = buildTeamInput(raw());
+    expect(login.ok && login.value.agents[0]?.providerId).toBeNull();
+    const id = "1f0e2d3c-4b5a-4968-8776-655443322110";
+    const chosen = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, providerId: id, model: "qwen3-coder" }] }));
+    expect(chosen.ok && chosen.value.agents[0]).toMatchObject({ providerId: id, model: "qwen3-coder" });
+  });
+});
+
 describe("Model per agent", () => {
   it("empty means CLI default (null)", () => {
     const result = buildTeamInput(raw({ agents: [{ ...AGENT_ROW, model: "  " }] }));
@@ -234,7 +246,7 @@ describe("TeamEditor (agents editor and validation)", () => {
         goal: "",
         description: "",
         workingMode: "",
-        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"], permissions: { mode: "edit", allowedCommands: [] }, model: null }],
+        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"], permissions: { mode: "edit", allowedCommands: [] }, model: null, providerId: null }],
       },
     ]);
   });

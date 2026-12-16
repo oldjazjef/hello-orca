@@ -36,6 +36,7 @@ export const shell: Messages["shell"] = {
     hosts: "Hosts",
     connectHost: "Host verbinden",
     members: "Mitglieder",
+    modelProviders: "Modell-Anbieter",
     serverStatus: "Server-Status",
     updateBadge: "Update",
     updateAvailable: "hello-orca {version} ist verfügbar",

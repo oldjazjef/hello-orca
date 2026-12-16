@@ -24,6 +24,7 @@ import {
   lucideShieldCheck,
   lucideSun,
   lucideUsers,
+  lucideCpu,
 } from "@ng-icons/lucide";
 import type { ChatActivityState as ChatActivityKind, Host, ProjectChat } from "@orca/protocol";
 import { EMPTY, filter, map, switchMap, timer } from "rxjs";
@@ -80,6 +81,7 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
       lucideShieldCheck,
       lucideSun,
       lucideUsers,
+      lucideCpu,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,

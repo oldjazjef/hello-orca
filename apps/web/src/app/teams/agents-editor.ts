@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, input } from "@angular/core";
-import { modelSuggestionsFor } from "@orca/protocol";
+import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
+import { type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli } from "@orca/protocol";
 import { type AbstractControl, type FormArray, ReactiveFormsModule } from "@angular/forms";
 import { visibleError } from "../auth/zod-validator";
 import { t } from "../i18n/i18n";
+import { ModelProvidersStore } from "../providers/model-providers-store";
 import { FormField } from "../ui/form-field";
 import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup, permissionHelp, permissionModeOptions } from "./team-form";
 
@@ -37,19 +38,29 @@ import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup,
               <input [id]="'agent-' + index + '-repos'" formControlName="repositoryAliases" autocomplete="off" />
             </orca-form-field>
           </div>
-          <orca-form-field
-            [label]="t('teams.agents.model')"
-            [inputId]="'agent-' + index + '-model'"
-            [hint]="t('teams.agents.modelHint')"
-            [error]="error(agent.controls.model)"
-          >
-            <input [id]="'agent-' + index + '-model'" formControlName="model" autocomplete="off" [attr.placeholder]="t('teams.agents.modelPlaceholder')" [attr.list]="'agent-' + index + '-models'" />
-            <datalist [id]="'agent-' + index + '-models'">
-              @for (model of suggestions(agent.controls.capability.value); track model) {
-                <option [value]="model"></option>
-              }
-            </datalist>
-          </orca-form-field>
+          <div class="row">
+            <orca-form-field [label]="t('providers.agent.label')" [inputId]="'agent-' + index + '-provider'" [hint]="providerHint(agent.controls.providerId.value)">
+              <select [id]="'agent-' + index + '-provider'" formControlName="providerId" (change)="providerChanged(agent)" data-testid="agent-provider">
+                <option value="">{{ t("providers.agent.login") }}</option>
+                @for (provider of providerChoices(agent.controls.capability.value, agent.controls.providerId.value); track provider.id) {
+                  <option [value]="provider.id">{{ provider.name }} · {{ kindLabel(provider) }}</option>
+                }
+              </select>
+            </orca-form-field>
+            <orca-form-field
+              [label]="t('teams.agents.model')"
+              [inputId]="'agent-' + index + '-model'"
+              [hint]="agent.controls.providerId.value === '' ? t('teams.agents.modelHint') : t('providers.agent.modelHintProvider')"
+              [error]="error(agent.controls.model)"
+            >
+              <input [id]="'agent-' + index + '-model'" formControlName="model" autocomplete="off" [attr.placeholder]="t('teams.agents.modelPlaceholder')" [attr.list]="'agent-' + index + '-models'" />
+              <datalist [id]="'agent-' + index + '-models'">
+                @for (model of suggestions(agent.controls.capability.value, agent.controls.providerId.value); track model) {
+                  <option [value]="model"></option>
+                }
+              </datalist>
+            </orca-form-field>
+          </div>
           <orca-form-field [label]="t('teams.agents.role')" [inputId]="'agent-' + index + '-role'" [error]="error(agent.controls.rolePrompt)">
             <textarea [id]="'agent-' + index + '-role'" formControlName="rolePrompt" rows="3"></textarea>
           </orca-form-field>
@@ -116,6 +127,14 @@ import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup,
 export class AgentsEditor {
   protected readonly t = t;
   readonly agents = input.required<FormArray<AgentGroup>>();
+  /** Workspace whose model providers can be chosen; without it only the host login is offered. */
+  readonly workspaceId = input<string | null>(null);
+
+  private readonly store = inject(ModelProvidersStore);
+  protected readonly providers = computed<readonly ModelProvider[]>(() => {
+    const workspaceId = this.workspaceId();
+    return workspaceId === null ? [] : this.store.providers(workspaceId)();
+  });
 
   protected readonly permissionOptions = permissionModeOptions;
 
@@ -123,9 +142,43 @@ export class AgentsEditor {
     return visibleError(control);
   }
 
-  /** Model suggestions for the entered capability (e.g. Claude aliases or the Codex CLI models). */
-  protected suggestions(capability: string): readonly string[] {
-    return modelSuggestionsFor(capability.trim());
+  /** Model suggestions for the chosen provider or else the entered capability (e.g. Claude aliases or the Codex CLI models). */
+  protected suggestions(capability: string, providerId: string): readonly string[] {
+    const provider = this.providerById(providerId);
+    return provider === undefined ? modelSuggestionsFor(capability.trim()) : PROVIDER_MODEL_SUGGESTIONS[provider.kind];
+  }
+
+  /**
+   * Providers that fit the agent's CLI (claude or codex); any provider if the capability is neither, and always the
+   * chosen one so that the select shows it. Choosing one sets the capability (`providerChanged`).
+   */
+  protected providerChoices(capability: string, providerId: string): readonly ModelProvider[] {
+    const cli = capability.trim();
+    return this.providers().filter((provider) => provider.id === providerId || (cli !== "claude" && cli !== "codex") || providerCli(provider.kind) === cli);
+  }
+
+  protected kindLabel(provider: ModelProvider): string {
+    return t(`providers.kinds.${provider.kind}`);
+  }
+
+  protected providerHint(providerId: string): string {
+    const provider = this.providerById(providerId);
+    if (provider === undefined) {
+      return t("providers.agent.hintLogin");
+    }
+    return t("providers.agent.hintProvider", { name: provider.name, kind: this.kindLabel(provider), cli: providerCli(provider.kind) });
+  }
+
+  /** A provider runs with exactly one CLI: the agent's capability follows it. */
+  protected providerChanged(agent: AgentGroup): void {
+    const provider = this.providerById(agent.controls.providerId.value);
+    if (provider !== undefined) {
+      agent.controls.capability.setValue(providerCli(provider.kind));
+    }
+  }
+
+  private providerById(providerId: string): ModelProvider | undefined {
+    return providerId === "" ? undefined : this.providers().find((provider) => provider.id === providerId);
   }
 
   protected help(mode: string): string {

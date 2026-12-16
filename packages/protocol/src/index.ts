@@ -17,6 +17,7 @@ export * from "./logins.js";
 export * from "./models.js";
 export * from "./permissions.js";
 export * from "./plans.js";
+export * from "./providers.js";
 export * from "./pull-request-tools.js";
 export * from "./realtime.js";
 export * from "./references.js";

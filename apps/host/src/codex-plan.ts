@@ -14,6 +14,7 @@ import {
   workingDirectory,
 } from "./job-plan.js";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
+import { codexProviderArgs, codexWebSearchAvailable } from "./provider-plan.js";
 
 // Arguments for `codex exec` (Codex CLI 0.174.0, checked with `codex exec --help` and the trial run in
 // `apps/host/test/codex-plan.test.ts`). As with Claude there is no shell string: every element is one argument.
@@ -54,6 +55,9 @@ export function codexPermissionArgs(job: AssignJobMessage): string[] {
  * It changes nothing in the repository and corresponds to WebSearch in Claude.
  */
 export const CODEX_WEB_SEARCH_ARGS: readonly string[] = ["-c", 'web_search="live"'];
+
+/** Web search off: for compatible endpoints, which usually do not offer OpenAI's hosted search tool. */
+export const CODEX_NO_WEB_SEARCH_ARGS: readonly string[] = ["-c", 'web_search="disabled"'];
 
 /** `--add-dir` for the `.git` of every repository so that commits in the worktree are possible in the sandbox. */
 export function gitDirectoryArgs(job: Pick<AssignJobMessage, "repositories">): string[] {
@@ -141,7 +145,8 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     workingDirectory(job),
     ...codexModelArgs(job),
     ...codexPermissionArgs(job),
-    ...CODEX_WEB_SEARCH_ARGS,
+    ...(codexWebSearchAvailable(job) ? CODEX_WEB_SEARCH_ARGS : CODEX_NO_WEB_SEARCH_ARGS),
+    ...codexProviderArgs(job.provider),
     "-c",
     `approval_policy=${tomlString("never")}`,
     ...codexMcpOverrides(socketPath, toolGroupsOf(job)),

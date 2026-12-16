@@ -23,4 +23,4 @@ The harness is everything hello-orca puts around the agent: tools in the runner,
 - **Resume session applies only to Claude.** Codex always starts fresh. If the session file is missing on the host, the job also starts fresh.
 - **The sandbox does not limit network access;** the "Network" plugin handles that. Its allowlist does not protect against exfiltration to allowed hosts (e.g. Anthropic, GitHub, or an approved host), and the tunnel is not decrypted.
 - **Only Claude reports costs.** Codex provides tokens only.
-- **Hosts must be updated.** The host protocol is now at version 12 (network policy in `startRunner`).
+- **Hosts must be updated.** The host protocol is now at version 13 (model provider in `assignJob`; version 12 added the network policy in `startRunner`).

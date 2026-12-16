@@ -3,6 +3,7 @@ import { t } from "./i18n/i18n";
 import { authenticatedGuard, loginGuard, setupGuard } from "./auth/guards";
 import { AdminPage } from "./admin/admin-page";
 import { HostsPage } from "./host/hosts-page";
+import { ModelProvidersPage } from "./providers/model-providers-page";
 import { InvitePage } from "./invite/invite-page";
 import { LoginPage } from "./login/login-page";
 import { SetupPage } from "./setup/setup-page";
@@ -23,6 +24,7 @@ export const routes: Routes = [
       { path: "w/:workspaceId", component: WorkspacePage, title: () => t("ui.routeTitle.overview") },
       { path: "w/:workspaceId/members", component: MembersPage, title: () => t("ui.routeTitle.members") },
       { path: "w/:workspaceId/hosts", component: HostsPage, title: () => t("ui.routeTitle.hosts") },
+      { path: "w/:workspaceId/model-providers", component: ModelProvidersPage, title: () => t("ui.routeTitle.modelProviders") },
       // The project page with chat and teams is only loaded on demand (initial bundle budget).
       {
         path: "w/:workspaceId/p/:projectId",

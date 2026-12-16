@@ -1,6 +1,9 @@
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import {
+  ModelProvider,
+  type ModelProviderInputInput,
+  ModelProviderListResponse,
   type BoardOp,
   type DeleteProjectRequestInput,
   type UpdateRemoteWorkRequest,
@@ -398,6 +401,22 @@ export class ApiClient {
       .pipe(map((body) => Runner.parse(body)));
   }
   // ---------------------------------------------------------------- Team templates (FR-TEAM-01/02)
+
+  listModelProviders(workspaceId: string): Observable<ModelProviderListResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/model-providers`).pipe(map((body) => ModelProviderListResponse.parse(body)));
+  }
+
+  createModelProvider(workspaceId: string, input: ModelProviderInputInput): Observable<ModelProvider> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/model-providers`, input).pipe(map((body) => ModelProvider.parse(body)));
+  }
+
+  updateModelProvider(workspaceId: string, providerId: string, input: ModelProviderInputInput): Observable<ModelProvider> {
+    return this.http.put<unknown>(`/api/workspaces/${workspaceId}/model-providers/${providerId}`, input).pipe(map((body) => ModelProvider.parse(body)));
+  }
+
+  deleteModelProvider(workspaceId: string, providerId: string): Observable<OkResponse> {
+    return this.http.delete<unknown>(`/api/workspaces/${workspaceId}/model-providers/${providerId}`, { body: {} }).pipe(map((body) => OkResponse.parse(body)));
+  }
 
   listTeamTemplates(workspaceId: string): Observable<TeamTemplateListResponse> {
     return this.http

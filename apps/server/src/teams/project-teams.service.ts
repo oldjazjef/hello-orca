@@ -5,6 +5,7 @@ import { isUniqueViolation } from "../common/db-errors.js";
 import { assertProjectHandlesFree } from "../common/project-handles.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
+import { ModelProvidersService } from "../providers/model-providers.service.js";
 import { projectAgents, projects, projectTeams, teamTemplateAgents, teamTemplates } from "../db/schema.js";
 import { assertMayGrantFull } from "./permission-rules.js";
 import { toProjectTeam } from "./team-views.js";
@@ -16,7 +17,10 @@ import { toProjectTeam } from "./team-views.js";
  */
 @Injectable()
 export class ProjectTeamsService {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly providers: ModelProvidersService,
+  ) {}
 
   async list(workspaceId: string, projectId: string): Promise<ProjectTeam[]> {
     await requireProject(this.db, workspaceId, projectId);
@@ -63,6 +67,7 @@ export class ProjectTeamsService {
               permissionMode: agent.permissionMode,
               allowedCommands: agent.allowedCommands,
               model: agent.model,
+              providerId: agent.providerId,
               position,
             })),
           );
@@ -97,6 +102,7 @@ export class ProjectTeamsService {
           alreadyFull,
         );
         await assertProjectHandlesFree(tx, workspaceId, projectId, [input.handle, ...input.agents.map((agent) => agent.handle)], teamId);
+        await this.providers.assertAgentProviders(tx, workspaceId, input.agents);
         await tx
           .update(projectTeams)
           .set({ name: input.name, handle: input.handle, task: input.task, goal: input.goal, description: input.description, workingMode: input.workingMode })
@@ -115,6 +121,7 @@ export class ProjectTeamsService {
             permissionMode: agent.permissions.mode,
             allowedCommands: agent.permissions.allowedCommands,
             model: agent.model,
+            providerId: agent.providerId,
             position,
           };
           if (agent.id === undefined) {
