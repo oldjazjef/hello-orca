@@ -33,6 +33,8 @@ permissions:
 jobs:
   build:
     name: Windows-Installer
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
