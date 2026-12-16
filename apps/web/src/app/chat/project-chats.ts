@@ -50,10 +50,9 @@ export class ProjectChats {
     this.reload();
   }
 
-  /** Neuer, leerer Chat. */
-  create(): Observable<ProjectChat> | undefined {
-    const scope = this.scope;
-    return scope === undefined ? undefined : this.api.createChat(scope.workspaceId, scope.projectId, {}).pipe(tap((chat) => {
+  /** Neuer, leerer Chat in einem Projekt (auch einem, das gerade nicht offen ist). */
+  create(workspaceId: string, projectId: string): Observable<ProjectChat> {
+    return this.api.createChat(workspaceId, projectId, {}).pipe(tap((chat) => {
         this.upsert(chat);
       }));
   }
@@ -66,6 +65,18 @@ export class ProjectChats {
       : this.api.createChat(scope.workspaceId, scope.projectId, { forkFrom: { chatId, messageId } }).pipe(tap((chat) => {
         this.upsert(chat);
       }));
+  }
+
+  /** Löscht einen Chat des offenen Projekts samt Verlauf. */
+  remove(chatId: string): Observable<void> | undefined {
+    const scope = this.scope;
+    return scope === undefined
+      ? undefined
+      : this.api.deleteChat(scope.workspaceId, scope.projectId, chatId).pipe(
+          tap(() => {
+            this.chats.update((current) => current.filter((chat) => chat.id !== chatId));
+          }),
+        );
   }
 
   rename(chatId: string, title: string): Observable<ProjectChat> | undefined {

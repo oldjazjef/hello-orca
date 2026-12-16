@@ -46,7 +46,7 @@ describe("AppShell", () => {
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
 
-  async function open(url: string, isInstanceAdmin = false): Promise<HTMLElement> {
+  async function open(url: string, isInstanceAdmin = false, activity: readonly Record<string, unknown>[] = []): Promise<HTMLElement> {
     localStorage.clear();
     document.documentElement.classList.remove("dark");
     TestBed.configureTestingModule({
@@ -89,6 +89,9 @@ describe("AppShell", () => {
     for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/sidebar-jobs`)) {
       request.flush({ jobs: [] });
     }
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/chat-activity`)) {
+      request.flush({ activity });
+    }
     harness.detectChanges();
     const element: unknown = harness.fixture.nativeElement;
     if (!(element instanceof HTMLElement)) {
@@ -128,7 +131,11 @@ describe("AppShell", () => {
 
   it("zeigt unter dem offenen Projekt den Hauptchat und die eigenen Chats; der gewählte ist markiert", async () => {
     const CHAT = "55555555-5555-4555-8555-555555555555";
-    const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}?chat=${CHAT}`);
+    const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}?chat=${CHAT}`, false, [
+      { projectId: PROJECT_TWO, chatId: null, state: "working" },
+      { projectId: PROJECT_TWO, chatId: CHAT, state: "attention" },
+      { projectId: PROJECT_ID, chatId: null, state: "working" },
+    ]);
     flushChats([
       {
         id: CHAT,
@@ -142,11 +149,29 @@ describe("AppShell", () => {
       },
     ]);
     const chats = Array.from(root.querySelectorAll("[data-testid=nav-chats] li")).map((item) => item.textContent.trim());
-    expect(chats).toEqual(["Hauptchat", "Login neu bauen", "Neuer Chat"]);
+    expect(chats).toEqual(["Hauptchat", "Login neu bauen"]);
     expect(root.querySelector("[data-testid=nav-chat][aria-current=true]")?.textContent.trim()).toBe("Login neu bauen");
     expect(root.querySelector("[data-testid=nav-chat-main]")?.getAttribute("aria-current")).toBeNull();
     // Nur das offene Projekt klappt seine Chats auf.
     expect(root.querySelectorAll("[data-testid=nav-chats]")).toHaveLength(1);
+
+    // Status: je Chat Spinner bzw. gelber Punkt; das Projekt fasst zusammen (gefragt geht vor).
+    const chatStates = Array.from(root.querySelectorAll("[data-testid=nav-chat-activity]")).map((icon) => icon.getAttribute("aria-label"));
+    expect(chatStates).toEqual(["Es wird gerade gearbeitet", "Deine Eingabe ist gefragt"]);
+    const projectStates = Array.from(root.querySelectorAll("[data-testid=nav-project-activity]")).map((icon) => icon.getAttribute("aria-label"));
+    expect(projectStates).toEqual(["Es wird gerade gearbeitet", "Deine Eingabe ist gefragt"]);
+
+    // Ein Klick auf das offene Projekt klappt die Chats zu und wieder auf.
+    const projectButton = root.querySelector<HTMLButtonElement>("button[data-testid=nav-project]");
+    projectButton?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=nav-chats]")).toBeNull();
+    expect(projectButton?.classList.contains("active")).toBe(true);
+    projectButton?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=nav-chats]")).not.toBeNull();
+    // Aufgeklappt ist nur der Chat markiert, nicht zusätzlich das Projekt.
+    expect(projectButton?.classList.contains("active")).toBe(false);
   });
 
   it("markiert auf der Übersicht nur «Übersicht» als aktiv", async () => {

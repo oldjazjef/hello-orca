@@ -355,3 +355,19 @@ export const UpdateChatRequest = z
   .object({ title: ChatTitle.optional(), archived: z.boolean().optional() })
   .refine((request) => request.title !== undefined || request.archived !== undefined, { error: "Nichts zu ändern." });
 export type UpdateChatRequest = z.output<typeof UpdateChatRequest>;
+
+/** Was in einem Chat gerade los ist: dort wird gearbeitet, oder ein Mensch ist gefragt (Frage, Plan-Freigabe, Anmeldung). */
+export const ChatActivityState = z.enum(["working", "attention"]);
+export type ChatActivityState = z.infer<typeof ChatActivityState>;
+
+export const ChatActivity = z.object({
+  projectId: z.uuid(),
+  /** `null` = Hauptchat. */
+  chatId: z.uuid().nullable(),
+  state: ChatActivityState,
+});
+export type ChatActivity = z.infer<typeof ChatActivity>;
+
+/** Antwort von `GET /api/workspaces/:id/chat-activity`: nur Chats, in denen etwas los ist. */
+export const ChatActivityResponse = z.object({ activity: z.array(ChatActivity) });
+export type ChatActivityResponse = z.infer<typeof ChatActivityResponse>;

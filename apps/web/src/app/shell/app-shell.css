@@ -442,3 +442,116 @@ button.chat-link {
 button.chat-link:hover {
   background: var(--sidebar-hover);
 }
+
+/* Projektzeile und Chatzeilen: Link, Status, Aktionen rechts. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 0.5);
+  min-inline-size: 0;
+}
+
+.row > .link {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+button.project-link {
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.project-link.active {
+  background: var(--sidebar-accent);
+}
+
+.project-link--open {
+  color: var(--sidebar-accent-foreground);
+  font-weight: 600;
+}
+
+.row-action {
+  flex: none;
+  opacity: 0;
+}
+
+.row:hover .row-action,
+.row-action:focus-visible,
+.row-action--shown {
+  opacity: 1;
+}
+
+.activity {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  color: var(--sidebar-muted);
+}
+
+.activity--working ng-icon {
+  animation: activity-spin 1s linear infinite;
+}
+
+.activity--attention::before {
+  content: "";
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 50%;
+  background: oklch(0.83 0.16 85);
+  box-shadow: 0 0 0 3px color-mix(in oklab, oklch(0.83 0.16 85) 25%, transparent);
+}
+
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity--working ng-icon {
+    animation-duration: 3s;
+  }
+}
+
+.chats .row {
+  position: relative;
+}
+
+/* «⋮» liegt über dem Zeilenende und erscheint erst beim Überfahren, damit Titel die volle Breite haben. */
+.chat-menu {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0;
+  inline-size: 2rem;
+  translate: 0 -50%;
+  border-radius: calc(var(--radius) * 0.8);
+  z-index: 2;
+  background: var(--sidebar);
+  color: var(--sidebar-muted);
+  opacity: 0;
+}
+
+.row:hover .chat-menu,
+.chat-menu:focus-within {
+  opacity: 1;
+}
+
+/* Offenes Menü über den folgenden Zeilen. */
+.chat-menu:focus-within {
+  z-index: 50;
+}
+
+.menu-item--danger {
+  color: var(--destructive);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(var(--spacing) * 2);
+}
