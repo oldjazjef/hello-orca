@@ -7,29 +7,32 @@ import { Router } from "@angular/router";
 import { SetupAddressStep, SetupAdminStep, SetupInstanceStep, SetupRequest, SetupToken, SetupWorkspaceStep } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
-import { visibleError, zodValidator } from "../auth/zod-validator";
+import { LanguageSwitch } from "../auth/language-switch";
+import { PASSWORDS_MISMATCH, SETUP_TOKEN_REQUIRED, visibleError, zodValidator } from "../auth/zod-validator";
+import { t } from "../i18n/i18n";
 import { AuthCard } from "../ui/auth-card";
 import { FormField } from "../ui/form-field";
 
-export const SETUP_STEPS = ["Instanz", "Admin-Konto", "Adresse bestätigen", "Erster Workspace"] as const;
+/** Message keys of the four wizard steps, in order. */
+export const SETUP_STEPS = ["auth.setup.steps.instance", "auth.setup.steps.admin", "auth.setup.steps.address", "auth.setup.steps.workspace"] as const;
 
-/** Beide Passwortfelder müssen übereinstimmen (nur im Formular, der Server bekommt das Passwort einmal). */
+/** Both password fields must match (form only; the server receives the password once). */
 function passwordsMatch(group: AbstractControl): ValidationErrors | null {
   const password: unknown = group.get("password")?.value;
   const repeat: unknown = group.get("passwordRepeat")?.value;
-  return password === repeat ? null : { message: "Die Passwörter stimmen nicht überein." };
+  return password === repeat ? null : { message: PASSWORDS_MISMATCH };
 }
 
 @Component({
   selector: "orca-setup-page",
-  imports: [ReactiveFormsModule, AuthCard, FormField],
+  imports: [ReactiveFormsModule, AuthCard, FormField, LanguageSwitch],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <orca-auth-card heading="hello-orca einrichten" description="In vier kurzen Schritten ist Ihre Instanz bereit." width="32rem">
-      <ol class="steps" aria-label="Fortschritt">
+    <orca-auth-card [heading]="t('auth.setup.heading')" [description]="t('auth.setup.description')" width="32rem">
+      <ol class="steps" [attr.aria-label]="t('auth.setup.progress')">
         @for (name of steps; track name; let i = $index) {
           <li [class.current]="i === step()" [class.done]="i < step()" [attr.aria-current]="i === step() ? 'step' : null">
-            {{ name }}
+            {{ t(name) }}
           </li>
         }
       </ol>
@@ -39,71 +42,72 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
           <form class="form" [formGroup]="instanceForm" (ngSubmit)="next()" novalidate>
             @if (tokenRequired()) {
               <orca-form-field
-                label="Setup-Code"
+                [label]="t('auth.setup.token')"
                 inputId="setupToken"
-                hint="Steht in der Server-Konfiguration (ORCA_SETUP_TOKEN), z. B. in Coolify unter Environment Variables."
+                [hint]="t('auth.setup.tokenHint')"
                 [error]="error(instanceForm.controls.setupToken)"
               >
                 <input id="setupToken" type="password" autocomplete="off" formControlName="setupToken" />
               </orca-form-field>
             }
-            <orca-form-field label="Name der Instanz" inputId="instanceName" [error]="error(instanceForm.controls.instanceName)">
+            <orca-form-field [label]="t('auth.setup.instanceName')" inputId="instanceName" [error]="error(instanceForm.controls.instanceName)">
               <input id="instanceName" formControlName="instanceName" />
             </orca-form-field>
-            <div class="actions"><button type="submit" class="btn btn-primary">Weiter</button></div>
+            <div class="actions"><button type="submit" class="btn btn-primary">{{ t("auth.setup.next") }}</button></div>
           </form>
         }
         @case (1) {
           <form class="form" [formGroup]="adminForm" (ngSubmit)="next()" novalidate>
-            <orca-form-field label="Ihr Name" inputId="adminDisplayName" [error]="error(adminForm.controls.adminDisplayName)">
+            <orca-form-field [label]="t('auth.setup.yourName')" inputId="adminDisplayName" [error]="error(adminForm.controls.adminDisplayName)">
               <input id="adminDisplayName" autocomplete="name" formControlName="adminDisplayName" />
             </orca-form-field>
-            <orca-form-field label="E-Mail" inputId="adminEmail" [error]="error(adminForm.controls.adminEmail)">
+            <orca-form-field [label]="t('auth.setup.email')" inputId="adminEmail" [error]="error(adminForm.controls.adminEmail)">
               <input id="adminEmail" type="email" autocomplete="username" formControlName="adminEmail" />
             </orca-form-field>
-            <orca-form-field label="Passwort (mindestens 10 Zeichen)" inputId="password" [error]="error(adminForm.controls.password)">
+            <orca-form-field [label]="t('auth.setup.password')" inputId="password" [error]="error(adminForm.controls.password)">
               <input id="password" type="password" autocomplete="new-password" formControlName="password" />
             </orca-form-field>
-            <orca-form-field label="Passwort wiederholen" inputId="passwordRepeat" [error]="error(adminForm)">
+            <orca-form-field [label]="t('auth.setup.passwordRepeat')" inputId="passwordRepeat" [error]="error(adminForm)">
               <input id="passwordRepeat" type="password" autocomplete="new-password" formControlName="passwordRepeat" />
             </orca-form-field>
             <div class="actions">
-              <button type="button" (click)="back()">Zurück</button>
-              <button type="submit" class="btn btn-primary">Weiter</button>
+              <button type="button" (click)="back()">{{ t("auth.setup.back") }}</button>
+              <button type="submit" class="btn btn-primary">{{ t("auth.setup.next") }}</button>
             </div>
           </form>
         }
         @case (2) {
           <form class="form" [formGroup]="addressForm" (ngSubmit)="next()" novalidate>
             <orca-form-field
-              label="Öffentliche Adresse der Instanz"
+              [label]="t('auth.setup.publicUrl')"
               inputId="publicUrl"
-              hint="Unter dieser Adresse erreichen Mitglieder und Hosts die Instanz. Vorgeschlagen ist die Adresse, die Sie gerade verwenden."
+              [hint]="t('auth.setup.publicUrlHint')"
               [error]="error(addressForm.controls.publicUrl)"
             >
               <input id="publicUrl" type="url" formControlName="publicUrl" />
             </orca-form-field>
             <div class="actions">
-              <button type="button" (click)="back()">Zurück</button>
-              <button type="submit" class="btn btn-primary">Weiter</button>
+              <button type="button" (click)="back()">{{ t("auth.setup.back") }}</button>
+              <button type="submit" class="btn btn-primary">{{ t("auth.setup.next") }}</button>
             </div>
           </form>
         }
         @case (3) {
           <form class="form" [formGroup]="workspaceForm" (ngSubmit)="finish()" novalidate>
-            <orca-form-field label="Name des ersten Workspace" inputId="workspaceName" [error]="error(workspaceForm.controls.workspaceName)">
+            <orca-form-field [label]="t('auth.setup.workspaceName')" inputId="workspaceName" [error]="error(workspaceForm.controls.workspaceName)">
               <input id="workspaceName" formControlName="workspaceName" />
             </orca-form-field>
             @if (submitError(); as message) {
               <p class="field-error" role="alert" data-testid="setup-error">{{ message }}</p>
             }
             <div class="actions">
-              <button type="button" (click)="back()">Zurück</button>
-              <button type="submit" class="btn btn-primary" [disabled]="submitting()">Einrichtung abschliessen</button>
+              <button type="button" (click)="back()">{{ t("auth.setup.back") }}</button>
+              <button type="submit" class="btn btn-primary" [disabled]="submitting()">{{ t("auth.setup.finish") }}</button>
             </div>
           </form>
         }
       }
+      <orca-language-switch />
     </orca-auth-card>
   `,
   styles: `
@@ -141,6 +145,7 @@ function passwordsMatch(group: AbstractControl): ValidationErrors | null {
   `,
 })
 export class SetupPage {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly authState = inject(AuthState);
   private readonly router = inject(Router);
@@ -149,12 +154,12 @@ export class SetupPage {
 
   protected readonly steps = SETUP_STEPS;
   readonly step = signal(0);
-  /** Der Server verlangt einen Setup-Code (`ORCA_SETUP_TOKEN`); der Route-Guard hat den Status schon abgerufen. */
+  /** The server requires a setup code (`ORCA_SETUP_TOKEN`); the route guard has already fetched the status. */
   protected readonly tokenRequired = this.authState.setupTokenRequired;
   protected readonly submitting = signal(false);
   protected readonly submitError = signal<string | null>(null);
 
-  // Jedes Feld nutzt das Zod-Schema der jeweiligen Stufe aus @orca/protocol, damit Client und Server gleich prüfen.
+  // Each field uses the Zod schema of its step from @orca/protocol, so client and server validate the same way.
   readonly instanceForm = this.fb.group({
     instanceName: ["", zodValidator(SetupInstanceStep.shape.instanceName)],
     setupToken: ["", zodValidator(SetupToken)],
@@ -168,7 +173,7 @@ export class SetupPage {
     },
     { validators: [passwordsMatch] },
   );
-  /** Die Adresse ist mit dem aktuellen Origin des Browsers vorbelegt. */
+  /** The address is prefilled with the browser's current origin. */
   readonly addressForm = this.fb.group({
     publicUrl: [inject(DOCUMENT).location.origin, zodValidator(SetupAddressStep.shape.publicUrl)],
   });
@@ -182,11 +187,11 @@ export class SetupPage {
     return visibleError(control);
   }
 
-  /** Weiter zum nächsten Schritt, aber nur wenn der aktuelle gültig ist. */
+  /** Moves on to the next step, but only if the current one is valid. */
   next(): void {
     const form = this.forms[this.step()];
     if (this.step() === 0 && this.tokenRequired() && this.instanceForm.controls.setupToken.value.trim() === "") {
-      this.instanceForm.controls.setupToken.setErrors({ zod: "Bitte den Setup-Code eingeben." });
+      this.instanceForm.controls.setupToken.setErrors({ zod: SETUP_TOKEN_REQUIRED });
     }
     form?.markAllAsTouched();
     if (form === undefined || form.invalid) {
@@ -215,7 +220,7 @@ export class SetupPage {
       ...this.workspaceForm.getRawValue(),
     });
     if (!request.success) {
-      this.submitError.set("Bitte die Angaben in allen Schritten prüfen.");
+      this.submitError.set(t("auth.setup.checkAll"));
       return;
     }
     this.submitting.set(true);
@@ -231,11 +236,11 @@ export class SetupPage {
         error: (error: unknown) => {
           this.submitting.set(false);
           if (error instanceof HttpErrorResponse && error.status === 403) {
-            this.submitError.set("Der Setup-Code stimmt nicht.");
+            this.submitError.set(t("auth.setup.wrongToken"));
           } else if (error instanceof HttpErrorResponse && error.status === 409) {
-            this.submitError.set("Die Einrichtung wurde bereits abgeschlossen. Bitte melden Sie sich an.");
+            this.submitError.set(t("auth.setup.alreadyDone"));
           } else {
-            this.submitError.set("Die Einrichtung ist fehlgeschlagen. Bitte die Angaben prüfen und erneut versuchen.");
+            this.submitError.set(t("auth.setup.failed"));
           }
         },
       });

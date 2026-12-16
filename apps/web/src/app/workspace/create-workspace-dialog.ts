@@ -6,27 +6,28 @@ import { CreateWorkspaceRequest } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { visibleError, zodValidator } from "../auth/zod-validator";
+import { t } from "../i18n/i18n";
 import { Dialog } from "../ui/dialog";
 import { FormField } from "../ui/form-field";
 import { WorkspaceState } from "./workspace-state";
 
-/** Dialog «Workspace erstellen»: legt den Workspace an und öffnet ihn. */
+/** "Create workspace" dialog: creates the workspace and opens it. */
 @Component({
   selector: "orca-create-workspace-dialog",
   imports: [ReactiveFormsModule, Dialog, FormField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <orca-dialog heading="Neuen Workspace erstellen" (closed)="closed.emit()">
+    <orca-dialog [heading]="t('workspace.createWorkspace.heading')" (closed)="closed.emit()">
       <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-        <orca-form-field label="Name" inputId="workspace-name" [error]="nameError()">
+        <orca-form-field [label]="t('workspace.createWorkspace.name')" inputId="workspace-name" [error]="nameError()">
           <input id="workspace-name" formControlName="name" autocomplete="off" />
         </orca-form-field>
         @if (createError(); as message) {
           <p class="field-error" role="alert" data-testid="create-workspace-error">{{ message }}</p>
         }
         <div class="inline-actions actions">
-          <button type="button" (click)="closed.emit()">Abbrechen</button>
-          <button type="submit" class="btn btn-primary" [disabled]="creating()">Workspace erstellen</button>
+          <button type="button" (click)="closed.emit()">{{ t("workspace.createWorkspace.cancel") }}</button>
+          <button type="submit" class="btn btn-primary" [disabled]="creating()">{{ t("workspace.createWorkspace.submit") }}</button>
         </div>
       </form>
     </orca-dialog>
@@ -38,6 +39,7 @@ import { WorkspaceState } from "./workspace-state";
   `,
 })
 export class CreateWorkspaceDialog {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -72,7 +74,7 @@ export class CreateWorkspaceDialog {
         },
         error: (error: unknown) => {
           this.creating.set(false);
-          this.createError.set(apiErrorMessage(error, "Der Workspace konnte nicht erstellt werden."));
+          this.createError.set(apiErrorMessage(error, t("workspace.createWorkspace.failed")));
         },
       });
   }

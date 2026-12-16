@@ -8,12 +8,14 @@ import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
-import { visibleError, zodValidator } from "../auth/zod-validator";
+import { LanguageSwitch } from "../auth/language-switch";
+import { PASSWORDS_MISMATCH, visibleError, zodValidator } from "../auth/zod-validator";
+import { t } from "../i18n/i18n";
 import { AuthCard } from "../ui/auth-card";
 import { FormField } from "../ui/form-field";
 import { WorkspaceState } from "../workspace/workspace-state";
 
-/** Zustände der Einladungsseite: laden, Link ungültig (unbekannt bzw. nicht mehr gültig), bereit zum Beitritt. */
+/** States of the invitation page: loading, link invalid (unknown or no longer valid), ready to join. */
 export type InviteState =
   | { readonly kind: "loading" }
   | { readonly kind: "unknown" }
@@ -24,77 +26,83 @@ export type InviteState =
 function passwordsMatch(group: AbstractControl): ValidationErrors | null {
   const password: unknown = group.get("password")?.value;
   const repeat: unknown = group.get("passwordRepeat")?.value;
-  return password === repeat ? null : { message: "Die Passwörter stimmen nicht überein." };
+  return password === repeat ? null : { message: PASSWORDS_MISMATCH };
 }
 
-/** Öffentliche Seite `/invite/:token` (FR-SRV-07): Workspace anzeigen, dann beitreten oder ein Konto anlegen. */
+/** Public page `/invite/:token` (FR-SRV-07): show the workspace, then join or create an account. */
 @Component({
   selector: "orca-invite-page",
-  imports: [ReactiveFormsModule, RouterLink, AuthCard, FormField],
+  imports: [ReactiveFormsModule, RouterLink, AuthCard, FormField, LanguageSwitch],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <orca-auth-card heading="Einladung">
-          <p role="status">Einladung wird geprüft …</p>
+        <orca-auth-card [heading]="t('auth.invite.heading')">
+          <p role="status">{{ t("auth.invite.checking") }}</p>
+          <orca-language-switch />
         </orca-auth-card>
       }
       @case ("unknown") {
-        <orca-auth-card heading="Einladung nicht gefunden">
-          <p role="alert" data-testid="invite-state">Dieser Einladungslink ist ungültig. Bitte lassen Sie sich einen neuen Link senden.</p>
+        <orca-auth-card [heading]="t('auth.invite.unknownHeading')">
+          <p role="alert" data-testid="invite-state">{{ t("auth.invite.unknown") }}</p>
+          <orca-language-switch />
         </orca-auth-card>
       }
       @case ("gone") {
-        <orca-auth-card heading="Einladung nicht mehr gültig">
-          <p role="alert" data-testid="invite-state">{{ current.message }} Bitte lassen Sie sich einen neuen Link senden.</p>
+        <orca-auth-card [heading]="t('auth.invite.goneHeading')">
+          <p role="alert" data-testid="invite-state">{{ t("auth.invite.goneSuffix", { message: current.message }) }}</p>
+          <orca-language-switch />
         </orca-auth-card>
       }
       @case ("error") {
-        <orca-auth-card heading="Einladung">
-          <p role="alert" class="error" data-testid="invite-state">Die Einladung konnte nicht geladen werden. Bitte später erneut versuchen.</p>
+        <orca-auth-card [heading]="t('auth.invite.heading')">
+          <p role="alert" class="error" data-testid="invite-state">{{ t("auth.invite.loadFailed") }}</p>
+          <orca-language-switch />
         </orca-auth-card>
       }
       @case ("ready") {
         <orca-auth-card
-          [heading]="'Einladung zu «' + current.preview.workspaceName + '»'"
-          [description]="'Sie wurden auf der Instanz «' + current.preview.instanceName + '» in den Workspace «' + current.preview.workspaceName + '» eingeladen.'"
+          [heading]="t('auth.invite.readyHeading', { workspace: current.preview.workspaceName })"
+          [description]="t('auth.invite.readyDescription', { instance: current.preview.instanceName, workspace: current.preview.workspaceName })"
         >
           @if (current.preview.requiresRegistration) {
             <form class="form" [formGroup]="form" (ngSubmit)="register()" novalidate data-testid="register-form">
-              <orca-form-field label="Ihr Name" inputId="displayName" [error]="error(form.controls.displayName)">
+              <orca-form-field [label]="t('auth.invite.yourName')" inputId="displayName" [error]="error(form.controls.displayName)">
                 <input id="displayName" autocomplete="name" formControlName="displayName" />
               </orca-form-field>
-              <orca-form-field label="E-Mail" inputId="email" [error]="error(form.controls.email)">
+              <orca-form-field [label]="t('auth.invite.email')" inputId="email" [error]="error(form.controls.email)">
                 <input id="email" type="email" autocomplete="username" formControlName="email" />
               </orca-form-field>
-              <orca-form-field label="Passwort" inputId="password" [error]="error(form.controls.password)">
+              <orca-form-field [label]="t('auth.invite.password')" inputId="password" [error]="error(form.controls.password)">
                 <input id="password" type="password" autocomplete="new-password" formControlName="password" />
               </orca-form-field>
-              <orca-form-field label="Passwort wiederholen" inputId="passwordRepeat" [error]="error(form)">
+              <orca-form-field [label]="t('auth.invite.passwordRepeat')" inputId="passwordRepeat" [error]="error(form)">
                 <input id="passwordRepeat" type="password" autocomplete="new-password" formControlName="passwordRepeat" />
               </orca-form-field>
               @if (submitError(); as message) {
                 <p class="field-error" role="alert" data-testid="invite-error">{{ message }}</p>
               }
-              <button type="submit" class="btn btn-primary" [disabled]="submitting()">Konto erstellen und beitreten</button>
+              <button type="submit" class="btn btn-primary" [disabled]="submitting()">{{ t("auth.invite.register") }}</button>
             </form>
             <p class="muted">
-              Sie haben schon ein Konto?
-              <a routerLink="/login" [queryParams]="{ returnUrl: returnUrl() }">Anmelden</a>
+              {{ t("auth.invite.haveAccount") }}
+              <a routerLink="/login" [queryParams]="{ returnUrl: returnUrl() }">{{ t("auth.invite.signIn") }}</a>
             </p>
           } @else {
             @if (submitError(); as message) {
               <p class="field-error" role="alert" data-testid="invite-error">{{ message }}</p>
             }
-            <button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="join()">Beitreten</button>
+            <button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="join()">{{ t("auth.invite.join") }}</button>
           }
+          <orca-language-switch />
         </orca-auth-card>
       }
     }
   `,
 })
 export class InvitePage {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -108,7 +116,7 @@ export class InvitePage {
   protected readonly returnUrl = signal("/");
   private token = "";
 
-  // Dieselben Schemas wie auf dem Server (@orca/protocol).
+  // The same schemas as on the server (@orca/protocol).
   readonly form = inject(NonNullableFormBuilder).group(
     {
       displayName: ["", zodValidator(InvitationRegistration.shape.displayName)],
@@ -146,7 +154,7 @@ export class InvitePage {
     return visibleError(control);
   }
 
-  /** Angemeldet beitreten. */
+  /** Join while signed in. */
   join(): void {
     if (this.submitting()) {
       return;
@@ -158,7 +166,7 @@ export class InvitePage {
       .subscribe({ next: (result) => { this.done(result, false); }, error: (error: unknown) => { this.fail(error); } });
   }
 
-  /** Ohne Anmeldung: Konto anlegen, beitreten, angemeldet werden. */
+  /** Without sign-in: create an account, join, get signed in. */
   register(): void {
     this.form.markAllAsTouched();
     if (this.form.invalid || this.submitting()) {
@@ -166,7 +174,7 @@ export class InvitePage {
     }
     const registration = InvitationRegistration.safeParse(this.form.getRawValue());
     if (!registration.success) {
-      this.submitError.set("Bitte die Angaben prüfen.");
+      this.submitError.set(t("auth.invite.checkEntries"));
       return;
     }
     this.start();
@@ -195,7 +203,7 @@ export class InvitePage {
       this.state.set(stateForError(error));
       return;
     }
-    this.submitError.set(apiErrorMessage(error, "Der Beitritt ist fehlgeschlagen. Bitte später erneut versuchen."));
+    this.submitError.set(apiErrorMessage(error, t("auth.invite.joinFailed")));
   }
 }
 
@@ -205,7 +213,7 @@ function stateForError(error: unknown): InviteState {
       return { kind: "unknown" };
     }
     if (error.status === 410) {
-      return { kind: "gone", message: apiErrorMessage(error, "Diese Einladung ist nicht mehr gültig.") };
+      return { kind: "gone", message: apiErrorMessage(error, t("auth.invite.goneFallback")) };
     }
   }
   return { kind: "error" };

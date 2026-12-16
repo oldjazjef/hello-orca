@@ -2,14 +2,15 @@ import { ChangeDetectionStrategy, Component, input, OnInit, output, signal } fro
 import { type AbstractControl, FormArray, ReactiveFormsModule } from "@angular/forms";
 import type { TeamInput } from "@orca/protocol";
 import { visibleError } from "../auth/zod-validator";
+import { t } from "../i18n/i18n";
 import { FormField } from "../ui/form-field";
 import { AgentsEditor } from "./agents-editor";
 import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormSource, type TeamGroup } from "./team-form";
 
 /**
- * Bearbeitet ein Team: Name, Handle, Aufgabe, Ziel, Beschreibung, Arbeitsweise und die Agents. Wird für
- * Workspace-Vorlagen und für Projekt-Teams verwendet (FR-TEAM-01/03). Gespeichert wird erst nach der Prüfung
- * mit `TeamInput` aus `@orca/protocol`; Fehler stehen unter dem Formular.
+ * Edits a team: name, handle, task, goal, description, way of working and the agents. Used for
+ * workspace templates and project teams (FR-TEAM-01/03). It only saves after validation with
+ * `TeamInput` from `@orca/protocol`; errors appear below the form.
  */
 @Component({
   selector: "orca-team-editor",
@@ -18,23 +19,23 @@ import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormS
   template: `
     <form class="form team-editor" [formGroup]="form" (ngSubmit)="submit()" novalidate data-testid="team-editor">
       <div class="row">
-        <orca-form-field label="Name des Teams" inputId="team-name" [error]="error(form.controls.name)">
+        <orca-form-field [label]="t('teams.editor.name')" inputId="team-name" [error]="error(form.controls.name)">
           <input id="team-name" formControlName="name" autocomplete="off" />
         </orca-form-field>
-        <orca-form-field label="Handle für @mentions" inputId="team-handle" hint="Nur Kleinbuchstaben, Ziffern und Bindestriche, z. B. grafik." [error]="error(form.controls.handle)">
+        <orca-form-field [label]="t('teams.editor.handle')" inputId="team-handle" [hint]="t('teams.editor.handleHintTeam')" [error]="error(form.controls.handle)">
           <input id="team-handle" formControlName="handle" autocomplete="off" />
         </orca-form-field>
       </div>
-      <orca-form-field label="Aufgabe" inputId="team-task">
+      <orca-form-field [label]="t('teams.editor.task')" inputId="team-task">
         <textarea id="team-task" formControlName="task" rows="2"></textarea>
       </orca-form-field>
-      <orca-form-field label="Ziel" inputId="team-goal">
+      <orca-form-field [label]="t('teams.editor.goal')" inputId="team-goal">
         <textarea id="team-goal" formControlName="goal" rows="2"></textarea>
       </orca-form-field>
-      <orca-form-field label="Beschreibung" inputId="team-description">
+      <orca-form-field [label]="t('teams.editor.description')" inputId="team-description">
         <textarea id="team-description" formControlName="description" rows="2"></textarea>
       </orca-form-field>
-      <orca-form-field label="Arbeitsweise" inputId="team-working-mode">
+      <orca-form-field [label]="t('teams.editor.workingMode')" inputId="team-working-mode">
         <textarea id="team-working-mode" formControlName="workingMode" rows="2"></textarea>
       </orca-form-field>
 
@@ -48,7 +49,7 @@ import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormS
         </ul>
       }
       <div class="save-bar">
-        <button type="button" class="btn" (click)="cancelled.emit()">Abbrechen</button>
+        <button type="button" class="btn" (click)="cancelled.emit()">{{ t("teams.editor.cancel") }}</button>
         <button type="submit" class="btn btn-primary" [disabled]="busy()">{{ submitLabel() }}</button>
       </div>
     </form>
@@ -68,13 +69,14 @@ import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormS
   `,
 })
 export class TeamEditor implements OnInit {
-  /** Startwerte; leer für ein neues Team. Wird beim Start einmal übernommen. */
+  /** Initial values; empty for a new team. Taken over once at start. */
   readonly initial = input<TeamFormSource>(EMPTY_TEAM);
-  readonly submitLabel = input("Speichern");
+  readonly submitLabel = input(t("teams.editor.save"));
   readonly busy = input(false);
   readonly saved = output<TeamInput>();
   readonly cancelled = output();
 
+  protected readonly t = t;
   protected readonly form: TeamGroup = newTeamGroup();
   protected readonly issues = signal<readonly string[]>([]);
 
@@ -98,7 +100,7 @@ export class TeamEditor implements OnInit {
   protected submit(): void {
     this.form.markAllAsTouched();
     if (this.form.invalid) {
-      this.issues.set(["Bitte die markierten Felder prüfen."]);
+      this.issues.set([t("teams.editor.checkMarked")]);
       return;
     }
     const result = buildTeamInput(this.form.getRawValue());

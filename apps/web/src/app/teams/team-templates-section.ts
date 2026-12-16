@@ -3,20 +3,21 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { TeamInput, TeamTemplate } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { formatLocale, t } from "../i18n/i18n";
 import { TeamEditor } from "./team-editor";
 import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
 
 /**
- * Team-Vorlagen eines Workspaces (FR-TEAM-01): anlegen, bearbeiten und löschen. Nur für Owner und Admins; der Server
- * prüft die Rolle ebenfalls. Änderungen wirken nicht auf bestehende Projekt-Teams (FR-TEAM-06 ist «Could»).
+ * Team templates of a workspace (FR-TEAM-01): create, edit and delete. Owners and admins only; the server
+ * checks the role as well. Changes do not affect existing project teams (FR-TEAM-06 is "Could").
  */
 @Component({
   selector: "orca-team-templates",
   imports: [TeamEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2>Team-Vorlagen</h2>
-    <p class="hint">Vorlagen werden in Projekte kopiert. Änderungen wirken nur auf neu instanziierte Teams.</p>
+    <h2>{{ t("teams.templates.heading") }}</h2>
+    <p class="hint">{{ t("teams.templates.hint") }}</p>
     @if (actionError(); as message) {
       <p class="field-error" role="alert" data-testid="template-error">{{ message }}</p>
     }
@@ -25,29 +26,29 @@ import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
     }
 
     @if (templates().length === 0) {
-      <p data-testid="no-template">Noch keine Vorlage.</p>
+      <p data-testid="no-template">{{ t("teams.templates.none") }}</p>
     }
     <ul class="template-list" data-testid="template-list">
       @for (template of templates(); track template.id) {
         <li>
           <strong>{{ template.name }}</strong>{{ " " }}<small>&#64;{{ template.handle }}</small>
-          · {{ template.agents.length }} {{ template.agents.length === 1 ? "Agent" : "Agents" }}
+          · {{ template.agents.length }} {{ template.agents.length === 1 ? t("teams.templates.agentOne") : t("teams.templates.agentMany") }}
           <div class="inline-actions">
-            <button type="button" (click)="editingId.set(template.id)" [attr.aria-label]="template.name + ' bearbeiten'">Bearbeiten</button>
-            <button type="button" (click)="remove(template)" [attr.aria-label]="template.name + ' löschen'">Löschen</button>
+            <button type="button" (click)="editingId.set(template.id)" [attr.aria-label]="t('teams.templates.editAria', { name: template.name })">{{ t("teams.templates.edit") }}</button>
+            <button type="button" (click)="remove(template)" [attr.aria-label]="t('teams.templates.deleteAria', { name: template.name })">{{ t("teams.templates.delete") }}</button>
           </div>
           @if (editingId() === template.id) {
-            <orca-team-editor submitLabel="Vorlage speichern" [initial]="sourceOf(template)" [busy]="saving()" (saved)="save(template.id, $event)" (cancelled)="editingId.set(null)" />
+            <orca-team-editor [submitLabel]="t('teams.templates.saveTemplate')" [initial]="sourceOf(template)" [busy]="saving()" (saved)="save(template.id, $event)" (cancelled)="editingId.set(null)" />
           }
         </li>
       }
     </ul>
 
     @if (editingId() === "new") {
-      <h3>Neue Vorlage</h3>
-      <orca-team-editor submitLabel="Vorlage anlegen" [initial]="emptyTeam" [busy]="saving()" (saved)="save(null, $event)" (cancelled)="editingId.set(null)" />
+      <h3>{{ t("teams.templates.newHeading") }}</h3>
+      <orca-team-editor [submitLabel]="t('teams.templates.createTemplate')" [initial]="emptyTeam" [busy]="saving()" (saved)="save(null, $event)" (cancelled)="editingId.set(null)" />
     } @else {
-      <button type="button" (click)="editingId.set('new')">Neue Vorlage</button>
+      <button type="button" (click)="editingId.set('new')">{{ t("teams.templates.newButton") }}</button>
     }
   `,
   styles: `
@@ -62,6 +63,7 @@ import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
   `,
 })
 export class TeamTemplatesSection implements OnInit {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -83,7 +85,7 @@ export class TeamTemplatesSection implements OnInit {
           this.templates.set(response.templates);
         },
         error: (error: unknown) => {
-          this.loadError.set(apiErrorMessage(error, "Die Vorlagen konnten nicht geladen werden."));
+          this.loadError.set(apiErrorMessage(error, t("teams.templates.loadFailed")));
         },
       });
   }
@@ -92,7 +94,7 @@ export class TeamTemplatesSection implements OnInit {
     return teamSourceOf(template);
   }
 
-  /** `templateId` `null` legt eine neue Vorlage an, sonst wird die bestehende überschrieben. */
+  /** `templateId` `null` creates a new template, otherwise the existing one is overwritten. */
   protected save(templateId: string | null, input: TeamInput): void {
     const workspaceId = this.workspaceId();
     this.saving.set(true);
@@ -108,12 +110,12 @@ export class TeamTemplatesSection implements OnInit {
         this.templates.update((current) =>
           current.some((template) => template.id === saved.id)
             ? current.map((template) => (template.id === saved.id ? saved : template))
-            : [...current, saved].sort((a, b) => a.name.localeCompare(b.name, "de")),
+            : [...current, saved].sort((a, b) => a.name.localeCompare(b.name, formatLocale())),
         );
       },
       error: (error: unknown) => {
         this.saving.set(false);
-        this.actionError.set(apiErrorMessage(error, "Die Vorlage konnte nicht gespeichert werden."));
+        this.actionError.set(apiErrorMessage(error, t("teams.templates.saveFailed")));
       },
     });
   }
@@ -128,7 +130,7 @@ export class TeamTemplatesSection implements OnInit {
           this.templates.update((current) => current.filter((existing) => existing.id !== template.id));
         },
         error: (error: unknown) => {
-          this.actionError.set(apiErrorMessage(error, "Die Vorlage konnte nicht gelöscht werden."));
+          this.actionError.set(apiErrorMessage(error, t("teams.templates.deleteFailed")));
         },
       });
   }
