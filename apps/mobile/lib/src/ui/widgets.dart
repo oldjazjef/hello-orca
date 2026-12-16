@@ -252,3 +252,36 @@ String timeLabel(DateTime time, String locale) =>
 /// Date in local time, formatted for [locale] (e.g. “12/7/2026” or “7.12.2026”).
 String dateLabel(DateTime time, String locale) =>
     DateFormat.yMd(locale).format(time.toLocal());
+
+/// Replaces the input field when remote work is turned off for the project: the app may only read it.
+class ReadOnlyNotice extends StatelessWidget {
+  const ReadOnlyNotice({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = OrcaColors.of(context);
+    final tone = colors.tone(Tone.warning);
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const Key('read-only-notice'),
+        width: double.infinity,
+        color: tone.background,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            Icon(Icons.lock_outline, size: 18, color: tone.foreground),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                l10n.readOnlyNotice,
+                style: TextStyle(color: tone.foreground),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

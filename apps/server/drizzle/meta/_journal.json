@@ -211,6 +211,13 @@
       "when": 1797414685224,
       "tag": "0029_question_options",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797428082503,
+      "tag": "0030_remote_work",
+      "breakpoints": true
     }
   ]
 }

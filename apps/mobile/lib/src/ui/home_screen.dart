@@ -324,10 +324,22 @@ class ProjectCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Pill(
-            label: l10n.createdOn(
-              dateLabel(project.createdAt, l10n.localeName),
-            ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Pill(
+                label: l10n.createdOn(
+                  dateLabel(project.createdAt, l10n.localeName),
+                ),
+              ),
+              if (!project.remoteWorkAllowed)
+                Pill(
+                  key: const Key('project-read-only'),
+                  label: l10n.readOnlyPill,
+                  tone: Tone.warning,
+                ),
+            ],
           ),
         ],
       ),

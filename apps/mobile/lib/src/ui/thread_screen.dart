@@ -240,7 +240,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         child: _ChangeSetCard(
                           detail: detail,
                           busy: _busy,
-                          onApprove: _approveAndMerge,
+                          onApprove: _chat.readOnly ? null : _approveAndMerge,
                         ),
                       ),
                       if (_output.isNotEmpty)
@@ -257,11 +257,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               : _chat.jobById(message.jobId!),
                           showJobCard: message.jobId != widget.jobId,
                           imageLoader: _chat.imageBytes,
-                          questionActions: _chat,
+                          questionActions: _chat.readOnly ? null : _chat,
                           fileLoader: _chat.fileBytes,
                           planBuilder: (planId) => PlanCard(
                             planId: planId,
                             actions: _chat,
+                            readOnly: _chat.readOnly,
                             revision: _chat.planRevision,
                           ),
                         ),
@@ -281,15 +282,18 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 ),
               ),
             ),
-          Composer(
-            candidates: _chat.candidates,
-            hintText: pendingQuestion
-                ? l10n.replyToAgentHint
-                : l10n.replyInThreadHint,
-            // Nothing may be sent without a loaded thread ID: the message would land in the main channel.
-            onSend: detail == null ? null : _send,
-            onPickFiles: () => pickPhotos(context),
-          ),
+          if (_chat.readOnly)
+            const ReadOnlyNotice()
+          else
+            Composer(
+              candidates: _chat.candidates,
+              hintText: pendingQuestion
+                  ? l10n.replyToAgentHint
+                  : l10n.replyInThreadHint,
+              // Nothing may be sent without a loaded thread ID: the message would land in the main channel.
+              onSend: detail == null ? null : _send,
+              onPickFiles: () => pickPhotos(context),
+            ),
         ],
       ),
     );
@@ -434,7 +438,9 @@ class _ChangeSetCard extends StatelessWidget {
 
   final JobDetail detail;
   final bool busy;
-  final VoidCallback onApprove;
+
+  /// `null`: the project is read-only in the app (remote work off), no approve button.
+  final VoidCallback? onApprove;
 
   @override
   Widget build(BuildContext context) {
@@ -509,6 +515,7 @@ class _ChangeSetCard extends StatelessWidget {
           if (changeSet?.error case final error?)
             Text(error, style: TextStyle(color: colors.destructive)),
           if (changeSet != null &&
+              onApprove != null &&
               changeSet.canApprove &&
               changeSet.status == ChangeSetStatus.open)
             Padding(

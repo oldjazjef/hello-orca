@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Param, Post, Put, UseGuards } from "@nestjs/common";
 import {
   AddRepositoryRequest,
   CreateProjectRequest,
@@ -9,6 +9,7 @@ import {
   type ProjectListResponse,
   type Repository,
   type RepositoryListResponse,
+  UpdateRemoteWorkRequest,
 } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody } from "../common/zod-validation.pipe.js";
@@ -49,6 +50,20 @@ export class ProjectsController {
     @ZodBody(DeleteProjectRequest) body: DeleteProjectRequest,
   ): Promise<OkResponse> {
     return this.projects.delete(membership, projectId, body);
+  }
+
+  /**
+   * Allows or forbids remote work (writes from the mobile app) for the project. Owners and admins only; the
+   * `WorkspaceAccessGuard` enforces the setting for app sessions.
+   */
+  @Put(":projectId/remote-work")
+  @RequireRole(...MANAGER_ROLES)
+  setRemoteWork(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @ZodBody(UpdateRemoteWorkRequest) body: UpdateRemoteWorkRequest,
+  ): Promise<Project> {
+    return this.projects.setRemoteWork(membership, projectId, body.allowed);
   }
 
   /**

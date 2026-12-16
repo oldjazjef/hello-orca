@@ -10,16 +10,22 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import type { WorkspaceRole } from "@orca/protocol";
+import { REMOTE_WORK_DISABLED_CODE, type WorkspaceRole } from "@orca/protocol";
 import { and, eq } from "drizzle-orm";
 import type { Request } from "express";
 import { z } from "zod";
 import { getRequestUser } from "../auth/request-user.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { workspaceMembers } from "../db/schema.js";
+import { projects, workspaceMembers } from "../db/schema.js";
 
 /** Name of the path parameter with the workspace ID (`workspaces/:workspaceId/...`). */
 export const WORKSPACE_PARAM = "workspaceId";
+
+/** Name of the path parameter with the project ID (`workspaces/:workspaceId/projects/:projectId/...`). */
+export const PROJECT_PARAM = "projectId";
+
+/** Request methods that only read; app sessions may use them even when remote work is turned off. */
+const READ_ONLY_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
 const REQUIRED_ROLES_KEY = "orca:requiredWorkspaceRoles";
 
@@ -86,7 +92,34 @@ export class WorkspaceAccessGuard implements CanActivate {
     if (required !== undefined && !required.includes(member.role)) {
       throw new ForbiddenException("You lack the permission for this in this workspace.");
     }
+    if (user.client === "app" && !READ_ONLY_METHODS.has(request.method.toUpperCase())) {
+      await this.assertRemoteWorkAllowed(workspaceId.data, request.params[PROJECT_PARAM]);
+    }
     memberships.set(request, { workspaceId: workspaceId.data, userId: user.id, role: member.role });
     return true;
+  }
+
+  /**
+   * Remote work: app sessions may not change anything in a project whose `remote_work_allowed` is off. Every
+   * project-scoped write endpoint lives under `projects/:projectId`, so checking that parameter here covers all of
+   * them (including the switch itself: the app cannot turn remote work back on).
+   */
+  private async assertRemoteWorkAllowed(workspaceId: string, rawProjectId: string | string[] | undefined): Promise<void> {
+    const projectId = z.uuid().safeParse(rawProjectId);
+    if (!projectId.success) {
+      return;
+    }
+    const [project] = await this.db
+      .select({ remoteWorkAllowed: projects.remoteWorkAllowed })
+      .from(projects)
+      .where(and(eq(projects.id, projectId.data), eq(projects.workspaceId, workspaceId)))
+      .limit(1);
+    if (project !== undefined && !project.remoteWorkAllowed) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: REMOTE_WORK_DISABLED_CODE,
+        message: "Remote work is turned off for this project. Changes are only possible from the web or desktop client.",
+      });
+    }
   }
 }

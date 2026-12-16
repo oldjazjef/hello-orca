@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -17,6 +17,7 @@ export const jobStatusEnum = pgEnum("job_status", JobStatus.enum);
 export const chatMessageKindEnum = pgEnum("chat_message_kind", ChatMessageKind.enum);
 
 export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
+export const sessionClientEnum = pgEnum("session_client", SessionClient.enum);
 export const agentToolEnum = pgEnum("agent_tool", AgentToolName.enum);
 /** Permission mode of an agent (FR-TEAM-02); values from `PermissionMode` in `@orca/protocol`. */
 export const permissionModeEnum = pgEnum("permission_mode", PermissionMode.enum);
@@ -91,6 +92,8 @@ export const sessions = pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     expiresAt: timestamptz("expires_at").notNull(),
     lastSeenAt: timestamptz("last_seen_at").notNull().defaultNow(),
+    /** Kind of client the session was signed in with (`web` or `app`), fixed at sign-in. */
+    client: sessionClientEnum("client").notNull().default("web"),
   },
   (table) => [index("sessions_user_id_idx").on(table.userId)],
 );
@@ -176,6 +179,8 @@ export const projects = pgTable(
     maxParallelJobs: integer("max_parallel_jobs").notNull().default(3),
     /** hello-orca merges finished change sets itself as soon as they are mergeable and the checks are green (default: off). */
     autoMerge: boolean("auto_merge").notNull().default(false),
+    /** Remote work (writes from the mobile app) is allowed (default: yes); otherwise app sessions may only read. */
+    remoteWorkAllowed: boolean("remote_work_allowed").notNull().default(true),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
 );

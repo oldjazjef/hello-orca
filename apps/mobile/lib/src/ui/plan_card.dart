@@ -17,8 +17,12 @@ class PlanCard extends StatefulWidget {
     required this.planId,
     required this.actions,
     this.revision = 0,
+    this.readOnly = false,
     super.key,
   });
+
+  /// Remote work is off for the project: the card shows the plan without “Reject” and “Approve”.
+  final bool readOnly;
 
   final String planId;
   final PlanActions actions;
@@ -113,7 +117,10 @@ class _PlanCardState extends State<PlanCard> {
       );
     }
     final muted = textTheme.bodySmall?.copyWith(color: colors.mutedForeground);
-    final canDecide = plan.canApprove && plan.status == PlanStatus.proposed;
+    final canDecide =
+        !widget.readOnly &&
+        plan.canApprove &&
+        plan.status == PlanStatus.proposed;
     return OrcaCard(
       key: const Key('plan-card'),
       child: Column(

@@ -41,6 +41,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     api: widget.state.api!,
     workspaceId: widget.workspaceId,
     projectId: widget.project.id,
+    readOnly: !widget.project.remoteWorkAllowed,
   );
   ProjectStream? _stream;
   StreamSubscription<ProjectServerMessage>? _events;
@@ -199,7 +200,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         job: job,
                         onOpenJob: _openThread,
                         imageLoader: _chat.imageBytes,
-                        questionActions: _chat,
+                        questionActions: _chat.readOnly ? null : _chat,
                         fileLoader: _chat.fileBytes,
                         previews:
                             job == null || latestCard[job.id] != message.id
@@ -208,19 +209,23 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         planBuilder: (planId) => PlanCard(
                           planId: planId,
                           actions: _chat,
+                          readOnly: _chat.readOnly,
                           revision: _chat.planRevision,
                         ),
                       );
                     },
                   ),
           ),
-          Composer(
-            candidates: _chat.candidates,
-            onSend: _send,
-            onPickFiles: () => pickPhotos(context),
-            hintText: l10n.projectMessageHint(widget.project.name),
-            status: _chat.live ? l10n.liveConnected : l10n.connecting,
-          ),
+          if (_chat.readOnly)
+            const ReadOnlyNotice()
+          else
+            Composer(
+              candidates: _chat.candidates,
+              onSend: _send,
+              onPickFiles: () => pickPhotos(context),
+              hintText: l10n.projectMessageHint(widget.project.name),
+              status: _chat.live ? l10n.liveConnected : l10n.connecting,
+            ),
         ],
       ),
     );

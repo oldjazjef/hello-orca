@@ -3,6 +3,7 @@ import { inject, Injectable } from "@angular/core";
 import {
   type BoardOp,
   type DeleteProjectRequestInput,
+  type UpdateRemoteWorkRequest,
   BoardChangesResponse,
   BoardOpsResponse,
   BoardResponse,
@@ -199,6 +200,13 @@ export class ApiClient {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}`)
       .pipe(map((body) => ProjectDetail.parse(body)));
+  }
+
+  /** Allows or forbids remote work (writes from the mobile app) for the project (owners and admins only). */
+  setRemoteWork(workspaceId: string, projectId: string, request: UpdateRemoteWorkRequest): Observable<Project> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/remote-work`, request)
+      .pipe(map((body) => Project.parse(body)));
   }
 
   /** Deletes the project permanently (owners and admins only); `confirmName` must match the project name. */

@@ -35,7 +35,7 @@ describe("WorkspacePage (overview)", () => {
       members: [{ userId: ME, email: "ada@example.com", displayName: "Ada Lovelace", handle: "ada", role: "member" }],
     });
     http.expectOne(`/api/workspaces/${WS}/projects`).flush({
-      projects: [{ id: "33333333-3333-4333-8333-333333333333", workspaceId: WS, name: "Game", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null }],
+      projects: [{ id: "33333333-3333-4333-8333-333333333333", workspaceId: WS, name: "Game", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null, remoteWorkAllowed: true }],
     });
     http.expectOne(`/api/workspaces/${WS}/hosts`).flush({ hosts: [] });
     harness.detectChanges();

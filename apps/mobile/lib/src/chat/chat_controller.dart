@@ -32,11 +32,15 @@ class ProjectChatController extends ChangeNotifier
     required this.api,
     required this.workspaceId,
     required this.projectId,
+    this.readOnly = false,
   });
 
   final OrcaApiClient api;
   final String workspaceId;
   final String projectId;
+
+  /// Remote work is turned off for the project: no input, no approvals, no answers (the server enforces it too).
+  final bool readOnly;
 
   final Map<String?, ChatTimeline> _timelines = <String?, ChatTimeline>{};
   final Map<String, Job> _jobs = <String, Job>{};
