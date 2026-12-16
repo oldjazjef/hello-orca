@@ -11,6 +11,7 @@ import { clampWidth, type PanelWidthLimits, loadWidth, saveWidth } from "../ui/p
 import { ResizeHandle } from "../ui/resize-handle";
 import { JobsView } from "./jobs-view";
 import { ProjectFilesSection } from "./project-files-section";
+import { ReferencesSection } from "./references-section";
 import type { ProjectLocation } from "./project-location";
 import { ProjectSettings } from "./project-settings";
 
@@ -23,7 +24,7 @@ type PanelKey = "job" | "boardChat" | "boardSide";
  */
 @Component({
   selector: "orca-project-body",
-  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ProjectSettings, ThreadPanel, ResizeHandle],
+  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ReferencesSection, ProjectSettings, ThreadPanel, ResizeHandle],
   providers: [ChatStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -52,6 +53,7 @@ type PanelKey = "job" | "boardChat" | "boardSide";
 
       @if (location().tab === "files") {
         <section id="panel-files" class="panel scroll" role="tabpanel" aria-labelledby="tab-files">
+          <orca-references [workspaceId]="workspaceId()" [projectId]="project().id" />
           <orca-project-files [workspaceId]="workspaceId()" [projectId]="project().id" />
         </section>
       }

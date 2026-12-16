@@ -344,7 +344,7 @@ export function displayNameOf(path: string): string {
  * the message the question is shown on: the copy in the main chat carries `mirror`.
  */
 export function questionStateOf(
-  row: Pick<AgentQuestionRow, "id" | "messageId" | "answeredAt" | "closedAt" | "answeredMessageId" | "options" | "recommended" | "answerChoice" | "answerText" | "answeredByName">,
+  row: Pick<AgentQuestionRow, "id" | "messageId" | "answeredAt" | "closedAt" | "answeredMessageId" | "options" | "recommended" | "answerChoice" | "answerText" | "answeredByName" | "review" | "reviewVerdicts">,
   messageId: string,
   threadId: string | null,
 ): ChatQuestion {
@@ -360,6 +360,7 @@ export function questionStateOf(
     answeredBy: row.answeredByName,
     threadId,
     mirror: row.messageId !== messageId,
+    review: row.review === null ? null : { ...row.review, verdicts: row.reviewVerdicts },
   };
 }
 

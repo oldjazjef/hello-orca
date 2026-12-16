@@ -12,11 +12,21 @@ import {
   type PostMessageInput,
   type ReadMessagesInput,
   type ReadMessagesResult,
+  findReference,
+  type ImageReview,
+  type ProjectFile,
+  type QuestionOption,
+  REFERENCE_IMAGE_TYPES,
+  type RequestReviewInput,
+  type ReviewVerdict,
 } from "@orca/protocol";
 import { and, eq, isNull } from "drizzle-orm";
 import { BoardService } from "../board/board.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
+import { FilesService } from "../files/files.service.js";
+import { ReferencesService } from "../files/references.service.js";
+import { HarnessService } from "../harness/harness.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { type AgentQuestionRow, type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, type JobRow, jobs, messageAttachments, projects, runners } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -56,6 +66,18 @@ interface ClosedQuestion {
   readonly messageIds: readonly string[];
 }
 
+/** A human's answer to a question or review. */
+export interface AnswerInput {
+  readonly answer: ChatMessageRow;
+  readonly authorName: string | null;
+  /** Answer text for an ordinary question. */
+  readonly agentText: string;
+  readonly choice: number | null;
+  readonly text: string | null;
+  /** One verdict per image for a review answered with the review card; otherwise `null`. */
+  readonly verdicts: ReviewVerdict[] | null;
+}
+
 /** Result of a request before it is sent as a message; `undefined`: no answer yet (open question). */
 type Reply = AgentOutcome | undefined;
 
@@ -76,6 +98,9 @@ export class AgentToolsService {
     private readonly chat: ChatService,
     private readonly mentions: MentionsService,
     private readonly board: BoardService,
+    private readonly files: FilesService,
+    private readonly references: ReferencesService,
+    private readonly harness: HarnessService,
   ) {}
 
   /**
@@ -108,6 +133,9 @@ export class AgentToolsService {
     }
     if (call.tool === "post_image") {
       return this.guarded(job, request, () => this.postImage(job, request.requestId, call.input));
+    }
+    if (call.tool === "request_review") {
+      return this.guarded(job, request, () => this.requestReview(job, request.requestId, call.input));
     }
     return this.guarded(job, request, () => this.askHuman(job, request.requestId, call.input));
   }
@@ -153,6 +181,7 @@ export class AgentToolsService {
       agentText: input.answerText ?? input.answer.body,
       choice: null,
       text: input.answer.body,
+      verdicts: null,
     });
   }
 
@@ -164,7 +193,7 @@ export class AgentToolsService {
   async answerQuestion(
     tx: Transaction,
     questionId: string,
-    input: { readonly answer: ChatMessageRow; readonly authorName: string | null; readonly agentText: string; readonly choice: number | null; readonly text: string | null },
+    input: AnswerInput,
   ): Promise<AnswerEffects | undefined> {
     const [row] = await tx
       .select({ question: agentQuestions, job: jobs, hostId: runners.hostId })
@@ -180,7 +209,7 @@ export class AgentToolsService {
   private async applyAnswer(
     tx: Transaction,
     row: { readonly question: AgentQuestionRow; readonly job: JobRow; readonly hostId: string | null },
-    input: { readonly answer: ChatMessageRow; readonly authorName: string | null; readonly agentText: string; readonly choice: number | null; readonly text: string | null },
+    input: AnswerInput,
   ): Promise<AnswerEffects | undefined> {
     const answered = await tx
       .update(agentQuestions)
@@ -190,15 +219,27 @@ export class AgentToolsService {
         answerChoice: input.choice,
         answerText: input.text === null || input.text === "" ? null : input.text,
         answeredByName: input.authorName,
+        reviewVerdicts: input.verdicts,
       })
       .where(and(eq(agentQuestions.id, row.question.id), isNull(agentQuestions.answeredAt), isNull(agentQuestions.closedAt)))
       .returning({ id: agentQuestions.id });
     if (answered.length === 0) {
       return undefined;
     }
+    const review = row.question.review;
+    const text = input.text === null || input.text === "" ? null : input.text;
     const outcome: AgentOutcome = {
       ok: true,
-      result: { tool: "ask_human", messageId: input.answer.id, answer: input.agentText, author: input.authorName, choice: input.choice },
+      result:
+        review === null
+          ? { tool: "ask_human", messageId: input.answer.id, answer: input.agentText, author: input.authorName, choice: input.choice }
+          : {
+              tool: "request_review",
+              messageId: input.answer.id,
+              author: input.authorName,
+              images: input.verdicts === null ? null : review.images.map((image, index) => ({ path: image.path, ...(input.verdicts?.[index] ?? { approved: false, comment: "", marks: [] }) })),
+              comment: text,
+            },
     };
     await tx
       .update(agentRequests)
@@ -348,9 +389,54 @@ export class AgentToolsService {
 
   private async askHuman(job: OwnedJob, requestId: string, input: AskHumanInput): Promise<Reply> {
     const body = input.mention === undefined ? input.question : `@${input.mention} ${input.question}`;
+    return this.openQuestion(job, requestId, "ask_human", body, { options: input.options ?? [], recommended: input.recommended ?? null, review: null });
+  }
+
+  /**
+   * `request_review`: shows images from Files next to the reference's images as a review card (thread and main chat).
+   * The agent waits for the verdicts like for a question.
+   */
+  private async requestReview(job: OwnedJob, requestId: string, input: RequestReviewInput): Promise<Reply> {
+    if (!(await this.harness.isEnabled(job.projectId, "scratchpad"))) {
+      return failure("Files is switched off in this project; a review needs the images in Files.");
+    }
+    const images: ProjectFile[] = [];
+    for (const path of input.images) {
+      const file = await this.files.findByPath(job.projectId, path);
+      if (file === undefined) {
+        return failure(`There is no file "${path}" in Files. Put the image there with write_file first.`);
+      }
+      if (!REFERENCE_IMAGE_TYPES.includes(file.mimeType)) {
+        return failure(`"${path}" is not an image (PNG, JPEG, GIF or WebP).`);
+      }
+      images.push(file);
+    }
+    let reference: ImageReview["reference"] = null;
+    if (input.reference !== undefined) {
+      const all = await this.references.list(job.projectId);
+      const found = findReference(all, input.reference);
+      if (found?.sheet === null || found?.sheet === undefined) {
+        const known = all.filter((entry) => entry.sheet !== null).map((entry) => entry.slug);
+        return failure(`There is no usable reference "${input.reference}". ${known.length === 0 ? "The project has no references." : `Known: ${known.join(", ")}.`}`);
+      }
+      reference = { slug: found.slug, name: found.sheet.name, images: found.images };
+    }
+    const count = images.length === 1 ? "1 image" : `${String(images.length)} images`;
+    const body = input.note === "" ? `Please review ${count}${reference === null ? "" : ` against the reference "${reference.name}"`}.` : input.note;
+    return this.openQuestion(job, requestId, "request_review", body, { options: [], recommended: null, review: { reference, images } });
+  }
+
+  /** Opens a question (or review) in the thread and its copy in the main chat; the job waits for the answer. */
+  private async openQuestion(
+    job: OwnedJob,
+    requestId: string,
+    tool: "ask_human" | "request_review",
+    body: string,
+    extra: { readonly options: QuestionOption[]; readonly recommended: number | null; readonly review: Pick<ImageReview, "reference" | "images"> | null },
+  ): Promise<Reply> {
     const resolved = await this.mentions.resolve(job.workspaceId, job.projectId, body);
     const created = await this.db.transaction(async (tx): Promise<{ notes: ChatMessageRow[]; blocked: AgentOutcome | undefined } | undefined> => {
-      if (!(await this.claim(tx, job, requestId, "ask_human"))) {
+      if (!(await this.claim(tx, job, requestId, tool))) {
         return undefined;
       }
       const [open] = await tx
@@ -389,8 +475,9 @@ export class AgentToolsService {
         requestId,
         messageId: message.id,
         mainMessageId: mirror.id,
-        options: input.options ?? [],
-        recommended: input.recommended ?? null,
+        options: extra.options,
+        recommended: extra.recommended,
+        review: extra.review,
       });
       const moved = await tx
         .update(jobs)
@@ -404,7 +491,7 @@ export class AgentToolsService {
         projectId: job.projectId,
         threadId: job.threadRootMessageId,
         kind: "job_status",
-        body: `Job #${String(job.number)} is waiting for an answer.`,
+        body: tool === "request_review" ? `Job #${String(job.number)} is waiting for a review.` : `Job #${String(job.number)} is waiting for an answer.`,
         jobId: job.id,
       });
       return { notes: [message, mirror, note], blocked: undefined };
