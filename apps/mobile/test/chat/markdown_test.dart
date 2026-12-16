@@ -2,20 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:orca_mobile/src/chat/markdown.dart';
 
 void main() {
-  test('inlineParts: fett, kursiv, Code, Links und @mentions', () {
+  test('inlineParts: bold, italic, code, links and @mentions', () {
     expect(
       inlineParts(
-        'Siehe **PR** und *bald* `main` [hier](https://x.ch/a) @code https://y.ch/b.',
+        'See **PR** and *soon* `main` [here](https://x.ch/a) @code https://y.ch/b.',
       ),
       const [
-        InlinePart('Siehe ', InlineStyle.plain),
+        InlinePart('See ', InlineStyle.plain),
         InlinePart('PR', InlineStyle.strong),
-        InlinePart(' und ', InlineStyle.plain),
-        InlinePart('bald', InlineStyle.em),
+        InlinePart(' and ', InlineStyle.plain),
+        InlinePart('soon', InlineStyle.em),
         InlinePart(' ', InlineStyle.plain),
         InlinePart('main', InlineStyle.code),
         InlinePart(' ', InlineStyle.plain),
-        InlinePart('hier', InlineStyle.link, href: 'https://x.ch/a'),
+        InlinePart('here', InlineStyle.link, href: 'https://x.ch/a'),
         InlinePart(' ', InlineStyle.plain),
         InlinePart('@code', InlineStyle.mention),
         InlinePart(' ', InlineStyle.plain),
@@ -25,32 +25,29 @@ void main() {
     );
   });
 
-  test(
-    'inlineParts: nicht geschlossene Marker und javascript-Links bleiben Text',
-    () {
-      expect(inlineParts('a ** b [x](javascript:alert)'), const [
-        InlinePart('a ** b [x](javascript:alert)', InlineStyle.plain),
-      ]);
-    },
-  );
+  test('inlineParts: unclosed markers and javascript links stay text', () {
+    expect(inlineParts('a ** b [x](javascript:alert)'), const [
+      InlinePart('a ** b [x](javascript:alert)', InlineStyle.plain),
+    ]);
+  });
 
-  test('richBlocks: Überschrift, Listen, Code, Zitat, Tabelle, Linie', () {
+  test('richBlocks: heading, lists, code, quote, table, rule', () {
     final blocks = richBlocks('''
-## Ergebnis
-Zeile eins
-Zeile zwei
+## Result
+Line one
+Line two
 
 - a
 - b
-3. drei
-4. vier
+3. three
+4. four
 
 ```ts
 const x = 1;
 ```
-> zitiert
+> quoted
 ---
-| Name | Wert |
+| Name | Value |
 | --- | --- |
 | a | 1 |
 ''');
@@ -76,7 +73,7 @@ const x = 1;
     expect(table.rows.single.last, const [InlinePart('1', InlineStyle.plain)]);
   });
 
-  test('codeTokens: Schlüsselwörter, Zeichenketten, Zahlen, Kommentare', () {
+  test('codeTokens: keywords, strings, numbers, comments', () {
     final tokens = codeTokens("const a = 'x'; // b\nreturn 42", 'ts');
     expect(
       tokens.where((t) => t.kind == CodeTokenKind.keyword).map((t) => t.text),
@@ -93,8 +90,8 @@ const x = 1;
     );
   });
 
-  test('codeTokens: Diffs zeilenweise', () {
-    expect(codeTokens('@@ x\n+neu\n-alt', 'diff').map((t) => t.kind).toList(), [
+  test('codeTokens: diffs line by line', () {
+    expect(codeTokens('@@ x\n+new\n-old', 'diff').map((t) => t.kind).toList(), [
       CodeTokenKind.meta,
       CodeTokenKind.added,
       CodeTokenKind.removed,

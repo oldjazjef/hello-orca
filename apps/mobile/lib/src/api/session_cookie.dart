@@ -1,14 +1,14 @@
-/// Name des Session-Cookies des Servers (`SESSION_COOKIE_NAME`).
+/// Name of the server's session cookie (`SESSION_COOKIE_NAME`).
 const String sessionCookieName = 'orca_session';
 
 final RegExp _setCookiePattern = RegExp(
   '(?:^|[,;\\s])$sessionCookieName=([^;,\\s]+)',
 );
 
-/// Liest den Wert von `orca_session` aus dem `Set-Cookie`-Header einer Antwort. `null`, wenn keiner da ist.
+/// Reads the value of `orca_session` from the `Set-Cookie` header of a response. `null` if there is none.
 ///
-/// Mehrere `Set-Cookie`-Werte werden von `package:http` mit Komma zusammengefügt; das Datum im Attribut
-/// `Expires` enthält ebenfalls Kommas, deshalb wird nur der Name-Wert-Teil ausgewertet.
+/// `package:http` joins several `Set-Cookie` values with a comma; the date in the attribute
+/// `Expires` also contains commas, so only the name-value part is evaluated.
 String? parseSessionCookie(String? setCookieHeader) {
   if (setCookieHeader == null) {
     return null;
@@ -17,5 +17,5 @@ String? parseSessionCookie(String? setCookieHeader) {
   return value == null || value.isEmpty ? null : value;
 }
 
-/// Der `Cookie`-Header für eine Anfrage mit dem Session-Cookie.
+/// The `Cookie` header for a request with the session cookie.
 String sessionCookieHeader(String value) => '$sessionCookieName=$value';

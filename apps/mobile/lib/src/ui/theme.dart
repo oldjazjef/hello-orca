@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Design-Werte (Tokens) der hello-orca-Oberfläche, übernommen aus `apps/web/src/styles/theme.css` (OKLCH nach sRGB
-/// umgerechnet). Hell und dunkel; Markenfarben aus dem Logo: Primär #1572a1, Akzent/Cyan #3fc1d6.
+/// Design values (tokens) of the hello-orca UI, taken from `apps/web/src/styles/theme.css` (OKLCH converted to sRGB).
+/// Light and dark; brand colors from the logo: primary #1572a1, accent/cyan #3fc1d6.
 ///
-/// Widgets lesen Farben nur über `OrcaColors.of(context)` oder das [ColorScheme], nie als rohe Werte.
+/// Widgets read colors only through `OrcaColors.of(context)` or the [ColorScheme], never as raw values.
 @immutable
 class OrcaColors extends ThemeExtension<OrcaColors> {
   const OrcaColors({
@@ -102,7 +102,7 @@ class OrcaColors extends ThemeExtension<OrcaColors> {
     avatars: _avatars,
   );
 
-  /// Hintergründe für weisse Initialen (in beiden Themes gleich).
+  /// Backgrounds for white initials (the same in both themes).
   static const List<Color> _avatars = [
     Color(0xFF0C71A0),
     Color(0xFF008384),
@@ -114,7 +114,7 @@ class OrcaColors extends ThemeExtension<OrcaColors> {
     Color(0xFF4D667F),
   ];
 
-  /// Markenfarbe Cyan aus dem Logo.
+  /// Brand color cyan from the logo.
   static const Color brandCyan = Color(0xFF40C1D5);
 
   final Color background;
@@ -147,11 +147,11 @@ class OrcaColors extends ThemeExtension<OrcaColors> {
   final Color terminalAccent;
   final List<Color> avatars;
 
-  /// Die Farben des aktuellen Themes. Fehlt die Erweiterung (z. B. in einem nackten Test-Widget), gilt Hell.
+  /// The colors of the current theme. If the extension is missing (e.g. in a bare test widget), light applies.
   static OrcaColors of(BuildContext context) =>
       Theme.of(context).extension<OrcaColors>() ?? light;
 
-  /// Farbpaar einer Statusanzeige.
+  /// Color pair of a status indicator.
   StatusColors tone(Tone tone) => switch (tone) {
     Tone.neutral => neutral,
     Tone.info => info,
@@ -169,7 +169,7 @@ class OrcaColors extends ThemeExtension<OrcaColors> {
       other == null || t < 0.5 ? this : other;
 }
 
-/// Fläche und Schrift einer Statusanzeige (mindestens 4.5:1 Kontrast).
+/// Surface and text of a status indicator (at least 4.5:1 contrast).
 @immutable
 class StatusColors {
   const StatusColors(this.background, this.foreground);
@@ -178,10 +178,10 @@ class StatusColors {
   final Color foreground;
 }
 
-/// Farbton einer Pille (wie `PillVariant` der Webapp).
+/// Tone of a pill (like `PillVariant` in the web app).
 enum Tone { neutral, info, success, warning, danger, purple }
 
-/// Masse aus den Tokens (rem × 16).
+/// Sizes from the tokens (rem × 16).
 abstract final class OrcaSizes {
   static const double radius = 10;
   static const double cardRadius = 12;
@@ -190,7 +190,7 @@ abstract final class OrcaSizes {
   static const double gap = 16;
 }
 
-/// Material-Theme mit den hello-orca-Tokens.
+/// Material theme with the hello-orca tokens.
 ThemeData orcaTheme(Brightness brightness) {
   final colors = brightness == Brightness.light
       ? OrcaColors.light

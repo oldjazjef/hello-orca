@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
@@ -9,8 +10,8 @@ import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
-/// Eine Nachricht im Chat, wie in der Webapp (FR-CHAT-02): Avatar, Name, Zeit und Text mit @mentions; Agents sind
-/// markiert. Bilder, der Plan des Koordinators und die Karte eines Auftrags stehen unter dem Text.
+/// A message in the chat, like in the web app (FR-CHAT-02): avatar, name, time and text with @mentions; agents are
+/// marked. Images, the coordinator's plan and the card of a task appear below the text.
 class MessageTile extends StatelessWidget {
   const MessageTile({
     required this.message,
@@ -28,42 +29,44 @@ class MessageTile extends StatelessWidget {
 
   final ChatMessage message;
 
-  /// Der Job der Nachricht, sofern bekannt (für Status und Titel der Karte).
+  /// The job of the message if known (for status and title of the card).
   final Job? job;
 
-  /// Öffnet den Thread des Jobs mit dieser ID.
+  /// Opens the thread of the job with this ID.
   final void Function(String jobId)? onOpenJob;
 
-  /// Baut die Plan-Karte; ohne ihn erscheint nur ein Hinweis.
+  /// Builds the plan card; without it only a notice appears.
   final Widget Function(String planId)? planBuilder;
 
-  /// Lädt Bilder; ohne ihn zeigt die Nachricht nur die Dateinamen.
+  /// Loads images; without it the message shows only the file names.
   final ImageLoader? imageLoader;
 
-  /// Lädt Bilder aus der Ablage (Dateien einer Nachricht); ohne ihn erscheinen sie als Datei.
+  /// Loads images from Files (files of a message); without it they appear as a file.
   final ImageLoader? fileLoader;
 
-  /// Bilder aus dem Thread des Jobs als Vorschau an der Karte (im Hauptkanal).
+  /// Images from the job's thread as a preview on the card (in the main channel).
   final List<ChatAttachment> previews;
 
-  /// Die Job-Karte zeigen; im Thread desselben Jobs entfällt sie.
+  /// Show the job card; it is omitted in the thread of the same job.
   final bool showJobCard;
 
-  /// Beantwortet Fragen über ihre Karte; ohne ihn zeigt die Karte nur den Stand.
+  /// Answers questions via their card; without it the card only shows the state.
   final QuestionActions? questionActions;
 
-  /// Uhrzeit für Laufzeiten (Tests); sonst jetzt.
+  /// Current time for durations (tests); otherwise now.
   final DateTime? now;
 
-  String get _authorLabel => switch (message.kind) {
-    ChatMessageKind.human => message.authorName ?? 'Unbekannt',
-    ChatMessageKind.agent => message.authorName ?? 'Agent',
-    ChatMessageKind.jobStatus => 'Auftrag',
-    ChatMessageKind.system => 'System',
+  String _authorLabel(AppLocalizations l10n) => switch (message.kind) {
+    ChatMessageKind.human => message.authorName ?? l10n.authorUnknown,
+    ChatMessageKind.agent => message.authorName ?? l10n.authorAgent,
+    ChatMessageKind.jobStatus => l10n.authorTask,
+    ChatMessageKind.system => l10n.authorSystem,
   };
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final authorLabel = _authorLabel(l10n);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final question = message.question;
@@ -79,15 +82,15 @@ class MessageTile extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
-            _authorLabel,
+            authorLabel,
             style: textTheme.titleSmall?.copyWith(
               color: muted ? colors.mutedForeground : null,
             ),
           ),
           if (message.kind == ChatMessageKind.agent)
-            const Pill(label: 'Agent', tone: Tone.info),
+            Pill(label: l10n.agentBadge, tone: Tone.info),
           Text(
-            timeLabel(message.createdAt),
+            timeLabel(message.createdAt, l10n.localeName),
             style: textTheme.bodySmall?.copyWith(color: colors.mutedForeground),
           ),
         ],
@@ -96,7 +99,9 @@ class MessageTile extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 2),
           child: Text(
-            'Frage von @${job?.agentHandle ?? message.authorName ?? 'Agent'}',
+            l10n.questionFrom(
+              job?.agentHandle ?? message.authorName ?? l10n.authorAgent,
+            ),
             style: TextStyle(
               color: colors.warning.foreground,
               fontWeight: FontWeight.w600,
@@ -140,7 +145,7 @@ class MessageTile extends StatelessWidget {
           child:
               planBuilder?.call(planId) ??
               Text(
-                'Plan des Koordinators',
+                l10n.coordinatorPlan,
                 style: TextStyle(color: colors.mutedForeground),
               ),
         ),
@@ -150,7 +155,9 @@ class MessageTile extends StatelessWidget {
           child: QuestionCard(
             question: question,
             actions: questionActions,
-            threadLabel: job == null ? null : 'Thread von #${job!.number}',
+            threadLabel: job == null
+                ? null
+                : AppLocalizations.of(context).threadOfTask(job!.number),
             onOpenThread: question.mirror && jobId != null && onOpenJob != null
                 ? () => onOpenJob!(jobId)
                 : null,
@@ -197,7 +204,7 @@ class MessageTile extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Avatar(name: _authorLabel),
+          Avatar(name: authorLabel),
           const SizedBox(width: 12),
           Expanded(child: body),
         ],
@@ -206,8 +213,8 @@ class MessageTile extends StatelessWidget {
   }
 }
 
-/// Kompakte Karte eines Auftrags wie in der Webapp: Status, «#142 Titel», Agent und Laufzeit, «Öffnen ›», darunter
-/// wo die Arbeit steht und die neueste Antwort des Agents.
+/// Compact card of a task like in the web app: status, "#142 title", agent and duration, "Open ›", below that
+/// where the work stands and the agent's newest reply.
 class JobCard extends StatelessWidget {
   const JobCard({required this.job, this.onTap, this.now, super.key});
 
@@ -217,13 +224,16 @@ class JobCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final current = job;
     final at = now ?? DateTime.now().toUtc();
-    final duration = current == null ? null : jobDuration(current, at);
-    final status = current == null ? null : jobStatusDisplay(current);
-    final progress = current == null ? null : jobProgressText(current, at);
+    final duration = current == null ? null : jobDuration(l10n, current, at);
+    final status = current == null ? null : jobStatusDisplay(l10n, current);
+    final progress = current == null
+        ? null
+        : jobProgressText(l10n, current, at);
     final login = current?.waitingForLogin;
     final reply = current?.latestReply;
     final small = textTheme.bodySmall?.copyWith(color: colors.mutedForeground);
@@ -240,8 +250,8 @@ class JobCard extends StatelessWidget {
           ],
           Text(
             current == null
-                ? 'Auftrag'
-                : '${jobNumberLabel(current)} ${jobTitle(current)}',
+                ? l10n.taskTitle
+                : '${jobNumberLabel(l10n, current)} ${jobTitle(current)}',
             style: textTheme.titleSmall,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -260,7 +270,7 @@ class JobCard extends StatelessWidget {
               else
                 const Spacer(),
               Text(
-                'Öffnen ›',
+                l10n.openTask,
                 style: textTheme.bodySmall?.copyWith(
                   color: colors.primary,
                   fontWeight: FontWeight.w600,
@@ -292,7 +302,7 @@ class JobCard extends StatelessWidget {
           if (login != null) ...[
             const SizedBox(height: 8),
             Text(
-              '${login.provider.label} ist auf ${login.hostName} abgemeldet. Der Job läuft nach der Anmeldung weiter.',
+              l10n.loginSignedOutOnHost(login.provider.label, login.hostName),
               style: textTheme.bodySmall?.copyWith(
                 color: colors.warning.foreground,
                 fontWeight: FontWeight.w600,
@@ -334,7 +344,7 @@ class JobCard extends StatelessWidget {
   }
 }
 
-/// Dateien einer Nachricht: Bilder gross (aus der Ablage geladen), andere Dateien als Chip mit Name und Grösse.
+/// Files of a message: images large (loaded from Files), other files as a chip with name and size.
 class _Files extends StatelessWidget {
   const _Files({required this.files, required this.loader});
 
@@ -419,7 +429,7 @@ class _Files extends StatelessWidget {
   }
 }
 
-/// Dateigrösse für Menschen: «812 B», «14 KB», «2.3 MB».
+/// File size for humans: "812 B", "14 KB", "2.3 MB".
 String fileSizeLabel(int bytes) {
   if (bytes < 1024) {
     return '$bytes B';
@@ -430,7 +440,7 @@ String fileSizeLabel(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-/// Vorschau der Bilder eines Job-Threads an der Karte (höchstens vier, dann «+n»).
+/// Preview of the images of a job thread on the card (at most four, then "+n").
 class _Previews extends StatelessWidget {
   const _Previews({required this.images, required this.loader, this.onTap});
 

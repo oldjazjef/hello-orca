@@ -1,13 +1,13 @@
 import 'package:orca_mobile/src/api/models/plans.dart';
 
-/// Lädt, gibt frei oder lehnt einen Plan ab (Plan-Karte im Chat, FR-MOB-08).
+/// Loads, approves or rejects a plan (plan card in the chat, FR-MOB-08).
 abstract interface class PlanActions {
   Future<Plan> loadPlan(String planId);
   Future<Plan> approvePlan(String planId);
   Future<Plan> rejectPlan(String planId);
 }
 
-/// Beantwortet eine Frage eines Agents über ihre Karte (Hauptchat oder Thread).
+/// Answers an agent's question via its card (main chat or thread).
 abstract interface class QuestionActions {
   Future<void> answerQuestion(String questionId, {int? choice, String text});
 }

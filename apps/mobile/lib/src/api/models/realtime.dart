@@ -4,7 +4,7 @@ import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Nachricht vom Server über `/api/projects/stream` (`ProjectServerMessage`, Zod-Union nach `type`).
+/// Message from the server over `/api/projects/stream` (`ProjectServerMessage`, Zod union by `type`).
 sealed class ProjectServerMessage {
   const ProjectServerMessage();
 
@@ -68,7 +68,7 @@ sealed class ProjectServerMessage {
   };
 }
 
-/// Neue oder geänderte Nachricht im Projekt (`messageCreated`).
+/// New or changed message in the project (`messageCreated`).
 final class MessageCreatedEvent extends ProjectServerMessage {
   const MessageCreatedEvent({required this.projectId, required this.message});
 
@@ -76,7 +76,7 @@ final class MessageCreatedEvent extends ProjectServerMessage {
   final ChatMessage message;
 }
 
-/// Bestehende Nachricht hat sich geändert, z. B. eine Frage wurde beantwortet (`messageUpdated`).
+/// An existing message changed, e.g. a question was answered (`messageUpdated`).
 final class MessageUpdatedEvent extends ProjectServerMessage {
   const MessageUpdatedEvent({required this.projectId, required this.message});
 
@@ -84,7 +84,7 @@ final class MessageUpdatedEvent extends ProjectServerMessage {
   final ChatMessage message;
 }
 
-/// Job hat sich geändert (`jobUpdated`).
+/// A job changed (`jobUpdated`).
 final class JobUpdatedEvent extends ProjectServerMessage {
   const JobUpdatedEvent({required this.projectId, required this.job});
 
@@ -92,7 +92,7 @@ final class JobUpdatedEvent extends ProjectServerMessage {
   final Job job;
 }
 
-/// Runner hat sich geändert (`runnerUpdated`).
+/// A runner changed (`runnerUpdated`).
 final class RunnerUpdatedEvent extends ProjectServerMessage {
   const RunnerUpdatedEvent({required this.projectId, required this.runner});
 
@@ -100,7 +100,7 @@ final class RunnerUpdatedEvent extends ProjectServerMessage {
   final Runner runner;
 }
 
-/// Neue Ausgabe eines Jobs; nur IDs, die Blöcke holt der Client über die REST-Schnittstelle (`jobOutput`).
+/// New output of a job; only IDs, the client fetches the blocks through the REST API (`jobOutput`).
 final class JobOutputEvent extends ProjectServerMessage {
   const JobOutputEvent({
     required this.projectId,
@@ -113,14 +113,14 @@ final class JobOutputEvent extends ProjectServerMessage {
   final int seq;
 }
 
-/// Bestätigung eines Abonnements (`subscribed`).
+/// Confirmation of a subscription (`subscribed`).
 final class SubscribedMessage extends ProjectServerMessage {
   const SubscribedMessage({required this.projectIds});
 
   final List<String> projectIds;
 }
 
-/// Fehler zu einer Client-Nachricht (`error`), z. B. ohne Zugriff auf ein Projekt. Die Verbindung bleibt offen.
+/// Error for a client message (`error`), e.g. without access to a project. The connection stays open.
 final class StreamErrorMessage extends ProjectServerMessage {
   const StreamErrorMessage({
     required this.code,
@@ -128,7 +128,7 @@ final class StreamErrorMessage extends ProjectServerMessage {
     required this.projectIds,
   });
 
-  /// `forbidden` oder `invalid_message`.
+  /// `forbidden` or `invalid_message`.
   final String code;
   final String message;
   final List<String> projectIds;

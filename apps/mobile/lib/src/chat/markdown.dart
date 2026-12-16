@@ -1,10 +1,10 @@
-// Markdown für Texte von Agents und Menschen im Chat, ohne HTML (wie `markdown.ts` der Webapp): Der Parser liefert
-// Blöcke und Textstücke, `RichBody` rendert sie. Text bleibt Text, Links nur mit http(s).
+// Markdown for texts of agents and humans in the chat, without HTML (like `markdown.ts` of the web app): the parser yields
+// blocks and text parts, `RichBody` renders them. Text stays text, links only with http(s).
 
-/// Art eines Textstücks innerhalb einer Zeile.
+/// Kind of a text part within a line.
 enum InlineStyle { plain, strong, em, code, link, mention }
 
-/// Ein Stück Text innerhalb einer Zeile. `href` ist nur bei Links gesetzt.
+/// A piece of text within a line. `href` is set only for links.
 class InlinePart {
   const InlinePart(this.text, this.style, {this.href});
 
@@ -98,7 +98,7 @@ List<InlineLine> _tableCells(String line) {
   return [for (final cell in trimmed.split('|')) inlineParts(cell.trim())];
 }
 
-/// Zerlegt einen Text in Blöcke. Unbekanntes bleibt als Absatz stehen.
+/// Splits a text into blocks. Unknown content stays as a paragraph.
 List<RichBlock> richBlocks(String text) {
   final blocks = <RichBlock>[];
   final lines = text.replaceAll(RegExp(r'\r\n?'), '\n').split('\n');
@@ -223,8 +223,8 @@ final RegExp _inline = RegExp(
   r'|(?<=^|[\s(])(@[a-zA-Z0-9-]+)',
 );
 
-/// Zerlegt eine Zeile in Text, **fett**, *kursiv*, `Code`, Links ([Text](https://…) und nackte URLs) und @mentions.
-/// Nicht geschlossene Marker bleiben Text.
+/// Splits a line into text, **bold**, *italic*, `code`, links ([text](https://…) and bare URLs) and @mentions.
+/// Unclosed markers stay text.
 InlineLine inlineParts(String line) {
   final parts = <InlinePart>[];
   var last = 0;
@@ -261,7 +261,7 @@ InlineLine inlineParts(String line) {
   return parts;
 }
 
-/// Art eines eingefärbten Stücks Code.
+/// Kind of a highlighted piece of code.
 enum CodeTokenKind {
   plain,
   comment,
@@ -312,7 +312,7 @@ final RegExp _hashCodeTokens = RegExp(
   r'|\b([A-Za-z_]\w*)\b',
 );
 
-/// Färbt Code einfach ein: Kommentare, Zeichenketten, Zahlen und Schlüsselwörter; Diffs zeilenweise.
+/// Highlights code simply: comments, strings, numbers and keywords; diffs line by line.
 List<CodeToken> codeTokens(String text, String language) {
   if (language == 'diff' || language == 'patch') {
     final lines = text.split('\n');

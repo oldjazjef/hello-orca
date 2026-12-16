@@ -1,19 +1,22 @@
 # apps/mobile
 
-Flutter app for hello-orca (iOS and Android). It navigates workspaces, projects, and chats and uses the same API as the
-web app. The app does not run runners. Administration (workspaces, members, hosts, teams) is reserved for the web app
+Flutter app for hello-orca (iOS and Android). It navigates workspaces, projects and chats and uses the same API as the
+web app. The app does not run runners. Administration (workspaces, members, hosts, teams) stays with the web app
 (FR-MOB-09).
 
 This is not a pnpm package and is excluded in `pnpm-workspace.yaml`.
 
-**Status:** Requirements FR-MOB-02 to FR-MOB-06 and FR-MOB-08 (see
-[docs/functional-requirements.md](../../docs/functional-requirements.md), section 4.16), in the web UI's design
-(tokens from `apps/web/src/styles/theme.css`, light and dark following the device setting). Open: see below.
+> **Note:** This project is created with the help of AI (Claude by Anthropic). Review code and behavior before relying
+> on it.
 
-## Installing (Android)
+**Status:** requirements FR-MOB-02 to FR-MOB-06 and FR-MOB-08 (see
+[docs/functional-requirements.md](../../docs/functional-requirements.md), section 4.16), in the design of the web UI
+(tokens from `apps/web/src/styles/theme.css`, light and dark following the device setting). Open items: see below.
+
+## Install (Android)
 
 Every release attaches `Orca-<version>.apk` (workflow `_mobile.yml`, called by `release.yml`). Open the APK on the
-phone and install it; on first start, enter the server address (`https://...` or, on a home network,
+phone and install it; on first start enter the server address (`https://…` or, on a home network,
 `http://192.168.…`). In addition there is `Orca-<version>-debug.apk`, a debug build without its own signing key.
 
 Debug APK without a release: a new tag (`git tag v1.2.3 && git push origin v1.2.3`) or "Run workflow" under
@@ -21,17 +24,17 @@ Actions → Mobile check checks the app and builds `flutter build apk --debug` (
 if a release exists for the tag, the APK is attached there too). The GitHub Actions checks run only on new tags, not
 on pull requests.
 
-Signing: With the repository secrets `ORCA_ANDROID_KEYSTORE_BASE64` (keystore as Base64),
-`ORCA_ANDROID_KEYSTORE_PASSWORD`, `ORCA_ANDROID_KEY_ALIAS`, and `ORCA_ANDROID_KEY_PASSWORD`, the release build signs
-with a fixed key; every new version then installs as an update. Without secrets, it signs with a debug key that
+Signing: with the repository secrets `ORCA_ANDROID_KEYSTORE_BASE64` (keystore as Base64),
+`ORCA_ANDROID_KEYSTORE_PASSWORD`, `ORCA_ANDROID_KEY_ALIAS` and `ORCA_ANDROID_KEY_PASSWORD` the release build is signed
+with a fixed key; every new version then installs as an update. Without the secrets it is signed with a debug key that
 changes from run to run: uninstall the old app before updating. Locally, `android/app/build.gradle.kts` reads the same
 values from `android/key.properties` (not checked in).
 
-iOS: The project builds but is not part of the release; that requires a Mac runner and an Apple developer account.
+iOS: the project builds but is not part of the release; that needs a Mac runner and an Apple developer account.
 
-## Running
+## Run
 
-Requirement: Flutter (stable channel) with Dart 3.14 or newer.
+Prerequisite: Flutter (stable channel) with Dart 3.14 or newer.
 
 ```bash
 cd apps/mobile
@@ -39,86 +42,128 @@ flutter pub get
 flutter run                 # on a simulator or device
 ```
 
-On first start, the app asks for the instance's address, e.g. `orca.example.com`, or an invite link
-(`https://orca.example.com/invite/<token>`). Then enter email and password. Multiple instances can be switched via
+On first start the app asks for the address of the instance, e.g. `orca.example.com`, or an invite link
+(`https://orca.example.com/invite/<token>`). Then enter email and password. Several instances can be switched through
 the menu on the workspace screen.
 
-The app itself does not accept the invitation (see open items): accounts for invitations are created in the web app.
+The app does not accept the invitation itself (see open items): accounts for invitations are created in the web app.
 
-### Checking
+### Check
 
 ```bash
-dart format --set-exit-if-changed .
-flutter analyze             # must be free of findings
+dart format --set-exit-if-changed lib test
+flutter analyze             # must report no issues
 flutter test
 ```
 
 The web build (`flutter build web --no-web-resources-cdn`) is for screenshots and quick tests: the server serves it
-when `WEB_DIST_DIR` points to `apps/mobile/build/web`. In the browser, the browser itself holds the session cookie
-(`browserManagedSession` in `orca_api_client.dart`); the app then runs only at the same address as the server.
+when `WEB_DIST_DIR` points to `apps/mobile/build/web`. In the browser the browser itself keeps the session cookie
+(`browserManagedSession` in `orca_api_client.dart`); the app then only works on the same address as the server.
+
+## Languages (i18n)
+
+The app is available in English and German. It follows the device language by default; the user can choose
+"System", "English" or "Deutsch" in the language menu (the translate button on the sign-in screen, "Language" in the
+account menu). The choice is stored on the device (`LanguagePreferenceRepository`, same secure storage as the
+instances). Dates and times follow the active language.
+
+Translations are standard Flutter localization (`flutter_localizations` + `intl`, `generate: true`):
+
+- `l10n.yaml` configures `flutter gen-l10n`.
+- `lib/l10n/app_en.arb` is the template: every message with its English text and, for placeholders, an
+  `@key` entry with a description and types. `lib/l10n/app_de.arb` contains the German texts under the same keys.
+- The Dart classes (`lib/l10n/app_localizations*.dart`) are generated, not checked in. `flutter pub get`,
+  `flutter run` and `flutter build` regenerate them; after editing an ARB file run `flutter pub get`
+  (or `flutter gen-l10n`) to refresh the IDE.
+- Use texts in widgets with `final l10n = AppLocalizations.of(context);` and `l10n.someKey`. Plurals use ICU syntax
+  (`{count, plural, =1{…} other{…}}`).
+- `test/l10n/arb_files_test.dart` fails if the ARB files do not have identical message keys or if a value is empty.
+
+**Update a translation:** edit the text in `lib/l10n/app_de.arb` (or `app_en.arb`), keep the placeholders, run
+`flutter test`.
+
+**Add a message:** add the key to `app_en.arb` (with `@key` metadata for placeholders) and the same key to
+`app_de.arb`, then use it through `AppLocalizations`.
+
+**Add a language:** copy `app_en.arb` to `app_<code>.arb` (and translate it), then add `Locale('<code>')` to
+`supportedAppLocales` in `lib/src/session/language_preference.dart` and a language entry in
+`lib/src/ui/language_sheet.dart`.
+
+Messages produced by the app itself outside widgets are language neutral: errors carry an `OrcaErrorCode`
+(`lib/src/core/errors.dart`) and the UI turns it into text with `localizedErrorText`; address input errors are
+`InstanceAddressError`; validators take an `AppLocalizations`. Error messages sent by the server are shown as they are.
 
 ## Type safety
 
-The project's rule is: TypeScript where possible, always strictly type-safe. The Dart equivalent:
+The project rule is: TypeScript wherever possible, always strictly typed. The Dart equivalent:
 
-- `analysis_options.yaml`: `strict-casts`, `strict-inference`, `strict-raw-types`, plus `flutter_lints` and
-  stricter rules (including `avoid_dynamic_calls`, `unawaited_futures`, `avoid_catches_without_on_clauses`).
-  `very_good_analysis` was evaluated but mostly produces style findings (line length, documentation requirement) and
+- `analysis_options.yaml`: `strict-casts`, `strict-inference`, `strict-raw-types`, plus `flutter_lints` and stricter
+  rules (among others `avoid_dynamic_calls`, `unawaited_futures`, `avoid_catches_without_on_clauses`).
+  `very_good_analysis` was evaluated but mostly produces style findings (line length, documentation requirements) and
   was therefore not adopted.
-- `dynamic` does not appear in app code. The boundary to JSON is `decodeJsonText` in
-  `lib/src/core/wire.dart`; every model in `lib/src/api/models/` reads its response in a `fromJson` using
-  Dart 3 patterns, e.g. `{'id': String id, ...} when isUuid(id) => ...`. If a response does not match, this throws
-  `ApiFormatException`. Unknown enum values are also a format error.
-- The field names match the Zod schemas in `packages/protocol/src/**` (auth, workspaces, chat, jobs, realtime,
-  plans, change sets, host API for runners).
+- `dynamic` does not occur in app code. The boundary to JSON is `decodeJsonText` in `lib/src/core/wire.dart`; every
+  model in `lib/src/api/models/` reads its response in a `fromJson` using Dart 3 patterns, e.g.
+  `{'id': String id, ...} when isUuid(id) => ...`. If a response does not match, `ApiFormatException` is thrown.
+  Unknown enum values are a format error as well.
+- Field names match the Zod schemas in `packages/protocol/src/**` (auth, workspaces, chat, jobs, realtime, plans,
+  change sets, host API for runners).
 
 ## Architecture
 
 ```
 lib/
   main.dart                    Entry point; secure storage, HTTP client, AppState
-  src/app.dart                 Root: sign-in, workspaces, or a notice depending on state
+  l10n/                        ARB files (translations); generated Dart classes are not checked in
+  src/app.dart                 Root: sign-in, workspaces or notice depending on state; locale and delegates
   src/core/                    Error types (ApiFormatException, ApiHttpException, ...) and wire helpers
   src/api/
-    orca_api_client.dart       The API's HTTP client (cookie, content type, error mapping)
+    orca_api_client.dart       HTTP client of the API (cookie, content type, error mapping)
     session_cookie.dart        Reading orca_session from Set-Cookie
     models/                    Models, mirrored from packages/protocol
   src/realtime/
-    project_stream.dart        WebSocket /api/projects/stream: subscribe, reconnect with backoff, resubscribe
-    live_connection*.dart      Platform connection (native with cookie and Origin headers; web without own headers)
+    project_stream.dart        WebSocket /api/projects/stream: subscription, reconnect with backoff, resubscribe
+    live_connection*.dart      Platform connection (native with cookie and origin headers; web without custom headers)
   src/session/
-    app_state.dart             Sign-in state, active instance, switching, sign-out
+    app_state.dart             Sign-in state, active instance, switching, sign-out, chosen language
     instance_catalog.dart      Saved instances and cookies (one encrypted key)
-    instance_address.dart      Entering the instance address and invite links
+    instance_address.dart      Input of the instance address and invite links
+    language_preference.dart   Stored language choice and the supported languages
+    validators.dart            Form validators (localized messages)
   src/chat/
-    chat_controller.dart       Channels (main chat, job threads), cursors, live events
-    mentions.dart             @mention detection as in protocol/chat.ts, and completion
-  src/ui/                      Screens and widgets (English and German)
-    theme.dart                 Colors and dimensions from the web UI (OrcaColors, light/dark)
+    chat_controller.dart       Channels (main channel, job threads), cursors, live events
+    mentions.dart              @mention detection like protocol/chat.ts and completion
+    markdown.dart              Markdown parser for chat texts (blocks, inline parts, code highlighting)
+    pending_file.dart          A file (e.g. a photo) that is uploaded with the next message
+  src/ui/                      Screens and widgets (texts come from AppLocalizations)
+    theme.dart                 Colors and sizes from the web UI (OrcaColors, light/dark)
     widgets.dart               Logo, avatar, pill, @mention text, card
     home_screen.dart           Overview: workspace and projects
-    project_chat_screen.dart   Project chat with job cards, plan card, and image preview
-    thread_screen.dart         Task: status, change set, output, and thread
+    project_chat_screen.dart   Project chat with job cards, plan card and image preview
+    thread_screen.dart         Task: status, change set, output and thread
+    language_sheet.dart        Language choice (system, English, Deutsch)
+    rich_body.dart             Message text with Markdown (code, tables, links, @mentions)
+    question_card.dart         Answer card of an agent's question (options and free answer)
+    photo_picker.dart          Taking or choosing photos to send
 ```
 
 State: `ChangeNotifier` with `ListenableBuilder`, without an additional state library.
 
 ### Session and instances
 
-- The server sets the cookie `orca_session` (httpOnly). The app reads it from the sign-in's `Set-Cookie` and sends
-  it as a `Cookie` header. The cookie is stored in `flutter_secure_storage` (keychain or Android Keystore).
-- Every modifying request sends `Content-Type: application/json`, even without a body. The server's `JsonOnlyGuard`
-  requires this for POST, PUT, PATCH, and DELETE.
-- Multiple instances: Each has its own cookie. If an instance's session has expired (HTTP 401), only its cookie is
-  discarded. If the instance is unreachable, the session is kept and the app shows a notice.
+- The server sets the cookie `orca_session` (httpOnly). The app reads it from `Set-Cookie` of the sign-in and sends it
+  as a `Cookie` header. The cookie is stored in `flutter_secure_storage` (keychain or Android Keystore).
+- Every mutating request sends `Content-Type: application/json`, even without a body. The server's `JsonOnlyGuard`
+  requires that for POST, PUT, PATCH and DELETE.
+- Several instances: each has its own cookie. If the session of an instance has expired (HTTP 401), only its cookie is
+  discarded. If the instance is not reachable, the session is kept and the app shows a notice.
 
 ### Realtime
 
-- Connection to `wss://<instance>/api/projects/stream`. On upgrade, the server checks the session and the origin.
-  The app sends the instance's origin (e.g. `https://orca.example.com`). The server accepts it because it matches the
-  Host header. **No server change is needed** for this: `isAllowedOrigin` in
-  `apps/server/src/realtime/origin.ts` allows missing origins and origins equal to the Host header anyway.
-- After a drop, the client waits 1, 2, 4, 8, 16, and then at most 30 seconds. After every connect, every project is
+- Connection to `wss://<instance>/api/projects/stream`. On upgrade the server checks the session and the origin. The app
+  sends the origin of the instance (e.g. `https://orca.example.com`). The server accepts it because it equals the Host
+  header. **No server change is needed** for this: `isAllowedOrigin` in `apps/server/src/realtime/origin.ts` allows
+  missing origins and origins equal to the Host header anyway.
+- After a drop the client waits 1, 2, 4, 8, 16 and then at most 30 seconds. After every connect each project is
   subscribed again. Loaded channels are reloaded after reconnecting so that no gap remains. Unreadable messages are
   discarded.
 
@@ -126,20 +171,20 @@ State: `ChangeNotifier` with `ListenableBuilder`, without an additional state li
 
 | Requirement | Status |
 |---|---|
-| FR-MOB-02 Instance, invite link, sign-in, multiple instances | implemented (the invite link provides instance and token; accepting it in the app is open) |
+| FR-MOB-02 Instance, invite link, sign-in, several instances | implemented (the invite link yields instance and token; accepting it in the app is open) |
 | FR-MOB-03 Workspaces | implemented |
 | FR-MOB-04 Projects | implemented (archived projects are hidden) |
 | FR-MOB-05 Chat, job threads, older messages, @mentions, live updates, images, Markdown (code, tables, links), files, sending photos (camera/gallery) | implemented |
-| FR-MOB-06 Job and runner status (read-only), progress and latest reply on the job card, conflict/merged/closed, attempt, model, end of output | implemented |
+| FR-MOB-06 Job and runner status (read-only), progress and latest reply on the job card, conflict/merged/closed, attempt, model, output tail | implemented |
 | FR-MOB-07 Push notifications | open (needs Firebase or APNs) |
-| FR-MOB-08 Approvals: approve or reject plan (plan card in chat), change set "Approve and merge", answer to `ask_human` in the thread | implemented; editing a plan only in the web app. Approving the runner policy is not implemented server-side and is therefore dropped |
-| FR-MOB-09 no administration | complied with |
+| FR-MOB-08 Approvals: approve or reject a plan (plan card in the chat), change set "Approve and merge", reply to `ask_human` in the thread | implemented; editing a plan only in the web app. Approving the runner policy is not implemented on the server and is therefore dropped |
+| FR-MOB-09 No administration | respected |
 
 ## Open
 
 - iOS build unverified (no Mac in CI); Android builds in CI (`mobile-check.yml`).
-- Accepting an invitation in the app (a new account via the invite link).
-- Scanning QR codes (needs camera permissions and platform-specific setup).
+- Accepting an invitation in the app (a new account through the invite link).
+- Scanning a QR code (needs camera permissions and platform-specific setup).
 - Push notifications (FR-MOB-07).
-- If a session expires (HTTP 401), the user signs in again. The app does not renew cookies itself.
-- A job's output shows only the end (last 200 blocks).
+- When a session expires (HTTP 401) the user signs in again. The app does not renew cookies itself.
+- The output of a job shows only the tail (last 200 blocks).

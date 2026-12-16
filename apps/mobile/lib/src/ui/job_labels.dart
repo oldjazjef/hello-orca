@@ -1,17 +1,20 @@
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
+import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
-/// Texte und Farben für Jobs, Change Sets und Pläne (wie `job-labels.ts` der Webapp).
-String jobStatusLabel(JobStatus status) => switch (status) {
-  JobStatus.queued => 'In der Warteschlange',
-  JobStatus.assigned => 'Zugewiesen',
-  JobStatus.running => 'Läuft',
-  JobStatus.waitingForInput => 'Wartet auf Antwort',
-  JobStatus.succeeded => 'Erfolgreich',
-  JobStatus.failed => 'Fehlgeschlagen',
-  JobStatus.cancelled => 'Abgebrochen',
-};
+/// Texts and colors for jobs, change sets and plans (like `job-labels.ts` in the web app).
+String jobStatusLabel(AppLocalizations l10n, JobStatus status) =>
+    switch (status) {
+      JobStatus.queued => l10n.jobQueued,
+      JobStatus.assigned => l10n.jobAssigned,
+      JobStatus.running => l10n.jobRunning,
+      JobStatus.waitingForInput => l10n.jobWaitingForInput,
+      JobStatus.succeeded => l10n.jobSucceeded,
+      JobStatus.failed => l10n.jobFailed,
+      JobStatus.cancelled => l10n.jobCancelled,
+    };
 
 Tone jobStatusTone(JobStatus status) => switch (status) {
   JobStatus.queued || JobStatus.cancelled => Tone.neutral,
@@ -21,53 +24,64 @@ Tone jobStatusTone(JobStatus status) => switch (status) {
   JobStatus.failed => Tone.danger,
 };
 
-/// Was die Statusanzeige eines Jobs zeigt: Text und Farbe.
+/// What a job's status display shows: text and color.
 typedef JobStatusDisplay = ({String label, Tone tone});
 
-/// Statusanzeige eines Jobs für Menschen (wie `jobStatusDisplay` der Webapp). Ein erfolgreicher Lauf ist erst
-/// erledigt, wenn seine Änderungen ankommen: Konflikt oder gescheiterter Merge ersetzen «Erfolgreich».
-JobStatusDisplay jobStatusDisplay(Job job) {
+/// Status display of a job for humans (like `jobStatusDisplay` in the web app). A successful run is only
+/// done once its changes arrive: a conflict or failed merge replaces "Succeeded".
+JobStatusDisplay jobStatusDisplay(AppLocalizations l10n, Job job) {
   if (job.closedAt != null) {
-    return (label: 'Geschlossen', tone: Tone.neutral);
+    return (label: l10n.jobClosed, tone: Tone.neutral);
   }
   if (job.status == JobStatus.queued && job.usageLimitUntil != null) {
-    return (label: 'Wartet auf Nutzungsvolumen', tone: Tone.warning);
+    return (label: l10n.jobWaitingForUsage, tone: Tone.warning);
   }
   final changeSet = job.changeSetStatus;
   if (job.status == JobStatus.succeeded && changeSet != null) {
     final JobStatusDisplay? display = switch (changeSet) {
-      ChangeSetStatus.conflict => (label: 'Konflikt', tone: Tone.danger),
-      ChangeSetStatus.failed => (
-        label: 'Merge fehlgeschlagen',
+      ChangeSetStatus.conflict => (
+        label: l10n.changeSetConflict,
         tone: Tone.danger,
       ),
-      ChangeSetStatus.closed => (label: 'PR geschlossen', tone: Tone.neutral),
+      ChangeSetStatus.failed => (
+        label: l10n.changeSetFailed,
+        tone: Tone.danger,
+      ),
+      ChangeSetStatus.closed => (label: l10n.jobPrClosed, tone: Tone.neutral),
       ChangeSetStatus.partiallyMerged => (
-        label: 'Teilweise gemergt',
+        label: l10n.changeSetPartiallyMerged,
         tone: Tone.warning,
       ),
-      ChangeSetStatus.approved ||
-      ChangeSetStatus.merging => (label: 'Wird gemergt', tone: Tone.warning),
-      ChangeSetStatus.merged => (label: 'Gemergt', tone: Tone.success),
+      ChangeSetStatus.approved || ChangeSetStatus.merging => (
+        label: l10n.changeSetMerging,
+        tone: Tone.warning,
+      ),
+      ChangeSetStatus.merged => (
+        label: l10n.changeSetMerged,
+        tone: Tone.success,
+      ),
       ChangeSetStatus.open => null,
     };
     if (display != null) {
       return display;
     }
   }
-  return (label: jobStatusLabel(job.status), tone: jobStatusTone(job.status));
+  return (
+    label: jobStatusLabel(l10n, job.status),
+    tone: jobStatusTone(job.status),
+  );
 }
 
-/// Nummer des Jobs, ab dem zweiten Versuch mit Versuch: `#142` bzw. `#142 (Versuch 2)`.
-String jobNumberLabel(Job job) => job.attempt > 1
-    ? '#${job.number} (Versuch ${job.attempt})'
+/// Number of the job, from the second attempt with the attempt: `#142` or `#142 (attempt 2)`.
+String jobNumberLabel(AppLocalizations l10n, Job job) => job.attempt > 1
+    ? l10n.jobNumberAttempt(job.number, job.attempt)
     : '#${job.number}';
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
-/// Wann ein Job, der auf Nutzungsvolumen wartet, weiterläuft, in Ortszeit: «Weiter um 15:04», an einem anderen Tag
-/// «Weiter am 9.12. um 15:04». `null`, wenn der Job nicht auf Nutzungsvolumen wartet.
-String? usageLimitText(Job job, DateTime now) {
+/// When a job that waits for usage continues, in local time: "Resumes at 15:04", on another day
+/// "Resumes on 12/9 at 15:04". `null` if the job is not waiting for usage.
+String? usageLimitText(AppLocalizations l10n, Job job, DateTime now) {
   final until = job.usageLimitUntil?.toLocal();
   if (until == null) {
     return null;
@@ -78,41 +92,41 @@ String? usageLimitText(Job job, DateTime now) {
       until.year == local.year &&
       until.month == local.month &&
       until.day == local.day;
-  return sameDay
-      ? 'Weiter um $time'
-      : 'Weiter am ${until.day}.${until.month}. um $time';
+  return sameDay ? l10n.usageResumeAt(time) : l10n.usageResumeOn(until, time);
 }
 
-/// Was die Job-Karte unter dem Titel zeigt, solange der Job läuft: wo die Arbeit steht und woran der Agent gerade
-/// arbeitet. `null` für abgeschlossene Jobs.
-String? jobProgressText(Job job, DateTime now) {
+/// What the job card shows below the title while the job is running: where the work stands and what the agent is
+/// working on. `null` for finished jobs.
+String? jobProgressText(AppLocalizations l10n, Job job, DateTime now) {
   switch (job.status) {
     case JobStatus.queued:
-      final resume = usageLimitText(job, now);
+      final resume = usageLimitText(l10n, job, now);
       if (resume != null) {
-        return '$resume · ${job.agentName} wartet auf Nutzungsvolumen';
+        return l10n.progressWaitingForUsage(resume, job.agentName);
       }
       final reason = job.queueReason;
       if (reason == null) {
-        return '${job.agentName} hat die Nachricht erhalten und wartet auf einen freien Runner';
+        return l10n.progressQueuedNew(job.agentName);
       }
-      return reason.startsWith('Wartet') ? reason : 'Wartet: $reason';
+      return reason.startsWith('Waiting') || reason.startsWith('Wartet')
+          ? reason
+          : l10n.progressWaitingReason(reason);
     case JobStatus.assigned:
       final host = job.hostName;
       return host == null
-          ? '${job.agentName} startet'
-          : '${job.agentName} startet auf $host';
+          ? l10n.progressStarting(job.agentName)
+          : l10n.progressStartingOnHost(job.agentName, host);
     case JobStatus.running:
-      return job.activity ?? '${job.agentName} liest sich ein';
+      return job.activity ?? l10n.progressGettingUpToSpeed(job.agentName);
     case JobStatus.waitingForInput:
-      return 'Wartet auf eine Antwort im Thread';
+      return l10n.progressWaitingForReply;
     case JobStatus.succeeded || JobStatus.failed || JobStatus.cancelled:
       return null;
   }
 }
 
-/// Titel und Rest eines Auftrags (wie `splitInstruction` der Webapp): die erste Zeile ohne Markdown-Zeichen, wenn
-/// sie kurz genug ist, sonst ihr erster Satz (notfalls gekürzt) und der ganze Text als Rest.
+/// Title and rest of a task (like `splitInstruction` in the web app): the first line without Markdown characters if
+/// it is short enough, otherwise its first sentence (shortened if necessary) and the whole text as the rest.
 ({String title, String rest}) splitInstruction(
   String instruction, {
   int maxTitle = 90,
@@ -140,7 +154,7 @@ String? jobProgressText(Job job, DateTime now) {
 
 final RegExp _leadingMentions = RegExp(r'^(\s*@[a-zA-Z0-9-]+)+\s*');
 
-/// Kurzer Titel eines Jobs: die erste Zeile des Auftrags ohne führende @mentions, höchstens 70 Zeichen.
+/// Short title of a job: the first line of the instruction without leading @mentions, at most 70 characters.
 String jobTitle(Job job) {
   final text = job.instruction.trim().replaceFirst(_leadingMentions, '');
   return splitInstruction(
@@ -149,8 +163,8 @@ String jobTitle(Job job) {
   ).title;
 }
 
-/// Laufzeit als «4 Min.» oder «1 Std. 5 Min.»; `null`, solange der Job nicht gestartet ist.
-String? jobDuration(Job job, DateTime now) {
+/// Duration like “4 min” or “1 h 5 min”; `null` as long as the job has not started.
+String? jobDuration(AppLocalizations l10n, Job job, DateTime now) {
   final started = job.startedAt;
   if (started == null) {
     return null;
@@ -158,26 +172,29 @@ String? jobDuration(Job job, DateTime now) {
   final end = job.finishedAt ?? now;
   final minutes = end.difference(started).inMinutes;
   if (minutes < 1) {
-    return '< 1 Min.';
+    return l10n.durationUnderMinute;
   }
   if (minutes < 60) {
-    return '$minutes Min.';
+    return l10n.durationMinutes(minutes);
   }
   final rest = minutes % 60;
   final hours = minutes ~/ 60;
-  return rest == 0 ? '$hours Std.' : '$hours Std. $rest Min.';
+  return rest == 0
+      ? l10n.durationHours(hours)
+      : l10n.durationHoursMinutes(hours, rest);
 }
 
-String changeSetLabel(ChangeSetStatus status) => switch (status) {
-  ChangeSetStatus.open => 'Wartet auf Freigabe',
-  ChangeSetStatus.approved => 'Freigegeben',
-  ChangeSetStatus.merging => 'Wird gemergt',
-  ChangeSetStatus.merged => 'Gemergt',
-  ChangeSetStatus.partiallyMerged => 'Teilweise gemergt',
-  ChangeSetStatus.conflict => 'Konflikt',
-  ChangeSetStatus.failed => 'Merge fehlgeschlagen',
-  ChangeSetStatus.closed => 'Geschlossen',
-};
+String changeSetLabel(AppLocalizations l10n, ChangeSetStatus status) =>
+    switch (status) {
+      ChangeSetStatus.open => l10n.changeSetOpen,
+      ChangeSetStatus.approved => l10n.changeSetApproved,
+      ChangeSetStatus.merging => l10n.changeSetMerging,
+      ChangeSetStatus.merged => l10n.changeSetMerged,
+      ChangeSetStatus.partiallyMerged => l10n.changeSetPartiallyMerged,
+      ChangeSetStatus.conflict => l10n.changeSetConflict,
+      ChangeSetStatus.failed => l10n.changeSetFailed,
+      ChangeSetStatus.closed => l10n.changeSetClosed,
+    };
 
 Tone changeSetTone(ChangeSetStatus status) => switch (status) {
   ChangeSetStatus.open => Tone.purple,
@@ -189,25 +206,24 @@ Tone changeSetTone(ChangeSetStatus status) => switch (status) {
   ChangeSetStatus.closed => Tone.neutral,
 };
 
-/// Zeile eines Repositories im Change Set: Commits und ob gepusht.
-String repositoryNote(JobRepository repository) {
+/// Line of a repository in the change set: commits and whether they were pushed.
+String repositoryNote(AppLocalizations l10n, JobRepository repository) {
   if (repository.commitCount == 0) {
-    return repository.error == null ? 'keine Änderungen' : '';
+    return repository.error == null ? l10n.repoNoChanges : '';
   }
-  final commits = repository.commitCount == 1
-      ? '1 Commit'
-      : '${repository.commitCount} Commits';
-  return repository.pushed ? commits : '$commits, nicht gepusht';
+  final commits = l10n.repoCommits(repository.commitCount);
+  return repository.pushed ? commits : l10n.repoCommitsNotPushed(commits);
 }
 
-String planStatusLabel(PlanStatus status) => switch (status) {
-  PlanStatus.proposed => 'Wartet auf Freigabe',
-  PlanStatus.approved => 'Freigegeben',
-  PlanStatus.rejected => 'Abgelehnt',
-  PlanStatus.executing => 'Läuft',
-  PlanStatus.done => 'Abgeschlossen',
-  PlanStatus.failed => 'Fehlgeschlagen',
-};
+String planStatusLabel(AppLocalizations l10n, PlanStatus status) =>
+    switch (status) {
+      PlanStatus.proposed => l10n.planProposed,
+      PlanStatus.approved => l10n.planApproved,
+      PlanStatus.rejected => l10n.planRejected,
+      PlanStatus.executing => l10n.planExecuting,
+      PlanStatus.done => l10n.planDone,
+      PlanStatus.failed => l10n.planFailed,
+    };
 
 Tone planStatusTone(PlanStatus status) => switch (status) {
   PlanStatus.proposed => Tone.purple,
@@ -217,12 +233,21 @@ Tone planStatusTone(PlanStatus status) => switch (status) {
   PlanStatus.failed => Tone.danger,
 };
 
-/// Stand einer Teilaufgabe im Plan.
-String planTaskStatus(PlanTaskView task) {
+/// State of a subtask in the plan.
+String planTaskStatus(AppLocalizations l10n, PlanTaskView task) {
   final status = task.jobStatus;
   if (status == null) {
-    return 'Noch nicht gestartet';
+    return l10n.planTaskNotStarted;
   }
   final number = task.jobNumber == null ? '' : '#${task.jobNumber} · ';
-  return '$number${jobStatusLabel(status)}';
+  return '$number${jobStatusLabel(l10n, status)}';
 }
+
+/// State of a runner as a short word.
+String runnerStateLabel(AppLocalizations l10n, RunnerState state) =>
+    switch (state) {
+      RunnerState.starting => l10n.runnerStarting,
+      RunnerState.running => l10n.runnerRunning,
+      RunnerState.stopped => l10n.runnerStopped,
+      RunnerState.failed => l10n.runnerFailed,
+    };

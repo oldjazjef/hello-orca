@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#0b3d5c",
     "theme_color": "#0b3d5c",
-    "description": "hello-orca: KI-Agents in Projekt-Chats.",
+    "description": "hello-orca: AI agents in project chats.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

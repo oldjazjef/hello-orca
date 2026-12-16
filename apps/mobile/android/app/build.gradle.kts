@@ -6,10 +6,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release-Signatur: aus android/key.properties (lokal, nicht eingecheckt) oder aus den Umgebungsvariablen
-// ORCA_ANDROID_KEYSTORE (Pfad), ORCA_ANDROID_KEYSTORE_PASSWORD, ORCA_ANDROID_KEY_ALIAS und ORCA_ANDROID_KEY_PASSWORD
-// (GitHub Actions, siehe .github/workflows/_mobile.yml). Fehlt beides, wird mit dem Debug-Schlüssel signiert: Die APK
-// lässt sich installieren, ein Update über eine anders signierte Version verlangt aber eine Neuinstallation.
+// Release signing: from android/key.properties (local, not checked in) or from the environment variables
+// ORCA_ANDROID_KEYSTORE (path), ORCA_ANDROID_KEYSTORE_PASSWORD, ORCA_ANDROID_KEY_ALIAS and ORCA_ANDROID_KEY_PASSWORD
+// (GitHub Actions, see .github/workflows/_mobile.yml). If both are missing, the debug key is used: the APK can be
+// installed, but updating over a differently signed version requires an uninstall first.
 val keyProperties = Properties().apply {
     val file = rootProject.file("key.properties")
     if (file.exists()) {

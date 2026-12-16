@@ -6,17 +6,17 @@ import '../../support/fixtures.dart';
 
 void main() {
   group('ProjectServerMessage.fromJson', () {
-    test('liest messageCreated mit Nachricht', () {
+    test('reads messageCreated with a message', () {
       final event = ProjectServerMessage.fromJson({
         'type': 'messageCreated',
         'projectId': projectId,
         'message': messageJson(),
       });
       expect(event, isA<MessageCreatedEvent>());
-      expect((event as MessageCreatedEvent).message.body, 'Hallo @code');
+      expect((event as MessageCreatedEvent).message.body, 'Hello @code');
     });
 
-    test('liest messageUpdated, jobUpdated und runnerUpdated', () {
+    test('reads messageUpdated, jobUpdated and runnerUpdated', () {
       expect(
         ProjectServerMessage.fromJson({
           'type': 'messageUpdated',
@@ -39,7 +39,7 @@ void main() {
       expect((runner as RunnerUpdatedEvent).runner.state.wire, 'running');
     });
 
-    test('liest jobOutput nur mit IDs und Sequenz', () {
+    test('reads jobOutput with only IDs and sequence', () {
       final event = ProjectServerMessage.fromJson({
         'type': 'jobOutput',
         'projectId': projectId,
@@ -50,7 +50,7 @@ void main() {
       expect((event as JobOutputEvent).seq, 7);
     });
 
-    test('liest subscribed und error', () {
+    test('reads subscribed and error', () {
       final subscribed = ProjectServerMessage.fromJson({
         'type': 'subscribed',
         'projectIds': [projectId],
@@ -59,14 +59,14 @@ void main() {
       final error = ProjectServerMessage.fromJson({
         'type': 'error',
         'code': 'forbidden',
-        'message': 'Kein Zugriff auf diese Projekte.',
+        'message': 'No access to these projects.',
         'projectIds': [projectId],
       });
       expect((error as StreamErrorMessage).code, 'forbidden');
       expect(error.projectIds, [projectId]);
     });
 
-    test('lehnt unbekannte Typen, Fehlercodes und Sequenz 0 ab', () {
+    test('rejects unknown types, error codes and sequence 0', () {
       expect(
         () => ProjectServerMessage.fromJson({'type': 'ping'}),
         throwsA(isA<ApiFormatException>()),
@@ -91,7 +91,7 @@ void main() {
       );
     });
 
-    test('lehnt eine ungültige projectId ab', () {
+    test('rejects an invalid projectId', () {
       expect(
         () => ProjectServerMessage.fromJson({
           'type': 'subscribed',

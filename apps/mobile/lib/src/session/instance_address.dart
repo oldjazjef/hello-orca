@@ -1,18 +1,43 @@
-/// Adresse einer hello-orca-Instanz, wie der Benutzer sie eingibt (FR-MOB-02).
-///
-/// Akzeptiert `orca.example.com`, `https://orca.example.com/` oder einen Einladungslink wie
-/// `https://orca.example.com/invite/<token>`. Ein Einladungslink liefert die Instanz und das Token; die App nimmt die
-/// Einladung nicht selbst an, der Benutzer meldet sich an oder registriert sich über die Webapp.
+/// Why an input is not a valid instance address.
+enum InstanceAddressError {
+  /// The input is empty.
+  empty,
+
+  /// Not a http(s) address with a host.
+  invalid,
+
+  /// Credentials, a query or a fragment are present.
+  forbiddenParts,
+
+  /// An invite link without a token.
+  missingToken,
+}
+
+/// Thrown by [InstanceAddress.parse]; the UI shows a localized text for [error].
+class InstanceAddressException extends FormatException {
+  const InstanceAddressException(this.error, String message) : super(message);
+
+  final InstanceAddressError error;
+}
+
 final RegExp _schemePattern = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.\-]*://');
 
+/// Address of a hello-orca instance as the user enters it (FR-MOB-02).
+///
+/// Accepts `orca.example.com`, `https://orca.example.com/` or an invite link like
+/// `https://orca.example.com/invite/<token>`. An invite link yields the instance and the token; the app does not
+/// accept the invitation itself, the user signs in or registers through the web app.
 class InstanceAddress {
   const InstanceAddress({required this.baseUrl, this.inviteToken});
 
-  /// Liest die Eingabe. Wirft [FormatException] mit deutscher Meldung, wenn sie keine Instanz-Adresse ist.
+  /// Reads the input. Throws [InstanceAddressException] if it is not an instance address.
   factory InstanceAddress.parse(String input) {
     final trimmed = input.trim();
     if (trimmed.isEmpty) {
-      throw const FormatException('Bitte die Adresse der Instanz eingeben.');
+      throw const InstanceAddressException(
+        InstanceAddressError.empty,
+        'Please enter the server address.',
+      );
     }
     final withScheme = _schemePattern.hasMatch(trimmed)
         ? trimmed
@@ -21,13 +46,15 @@ class InstanceAddress {
     if (uri == null ||
         (uri.scheme != 'https' && uri.scheme != 'http') ||
         uri.host.isEmpty) {
-      throw const FormatException(
-        'Bitte eine gültige Adresse eingeben, z. B. orca.example.com.',
+      throw const InstanceAddressException(
+        InstanceAddressError.invalid,
+        'Please enter a valid address, e.g. orca.example.com.',
       );
     }
     if (uri.hasQuery || uri.hasFragment || uri.userInfo.isNotEmpty) {
-      throw const FormatException(
-        'Die Adresse darf keine Zugangsdaten, Abfragen oder Anker enthalten.',
+      throw const InstanceAddressException(
+        InstanceAddressError.forbiddenParts,
+        'The address must not contain credentials, query or fragment.',
       );
     }
 
@@ -39,7 +66,10 @@ class InstanceAddress {
     var baseSegments = segments;
     if (inviteIndex >= 0) {
       if (inviteIndex + 1 >= segments.length) {
-        throw const FormatException('Der Einladungslink enthält kein Token.');
+        throw const InstanceAddressException(
+          InstanceAddressError.missingToken,
+          'The invite link contains no token.',
+        );
       }
       token = segments[inviteIndex + 1];
       baseSegments = segments.sublist(0, inviteIndex);
@@ -53,13 +83,13 @@ class InstanceAddress {
     return InstanceAddress(baseUrl: baseUrl, inviteToken: token);
   }
 
-  /// Origin mit optionalem Pfad der Instanz, ohne `/api` und ohne abschliessenden Schrägstrich.
+  /// Origin with the optional path of the instance, without `/api` and without a trailing slash.
   final Uri baseUrl;
 
-  /// Token aus einem Einladungslink, sonst `null`.
+  /// Token from an invite link, otherwise `null`.
   final String? inviteToken;
 
-  /// Kurze Bezeichnung für Listen, z. B. `orca.example.com`.
+  /// Short name for lists, e.g. `orca.example.com`.
   String get label =>
       baseUrl.hasPort ? '${baseUrl.host}:${baseUrl.port}' : baseUrl.host;
 }

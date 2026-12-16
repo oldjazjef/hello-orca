@@ -1,7 +1,7 @@
 import 'package:orca_mobile/src/api/models/chat.dart';
 
-/// `@handle` am Wortanfang (nicht in E-Mail-Adressen oder Pfaden). Entspricht `MENTION_PATTERN` in
-/// `packages/protocol/src/chat.ts`: `(?<![\w@/.-])@([a-z0-9][a-z0-9-]{0,31})`, ohne Groß-/Kleinschreibung.
+/// `@handle` at the start of a word (not in email addresses or paths). Corresponds to `MENTION_PATTERN` in
+/// `packages/protocol/src/chat.ts`: `(?<![\w@/.-])@([a-z0-9][a-z0-9-]{0,31})`, case-insensitive.
 final RegExp _mentionPattern = RegExp(
   r'(?<![\w@/.\-])@([a-z0-9][a-z0-9-]{0,31})',
   caseSensitive: false,
@@ -9,9 +9,9 @@ final RegExp _mentionPattern = RegExp(
 
 final RegExp _trailingHyphens = RegExp(r'-+$');
 
-/// Die Handles einer Nachricht, kleingeschrieben, ohne Doppelte, in der Reihenfolge des Auftretens.
+/// The handles of a message, lowercase, without duplicates, in order of appearance.
 ///
-/// Entspricht `extractMentionHandles` im Protokoll, damit die App dieselben Erwähnungen erkennt wie der Server.
+/// Corresponds to `extractMentionHandles` in the protocol so the app recognizes the same mentions as the server.
 List<String> extractMentionHandles(String body) {
   final handles = <String>[];
   for (final match in _mentionPattern.allMatches(body)) {
@@ -26,7 +26,7 @@ List<String> extractMentionHandles(String body) {
   return handles;
 }
 
-/// Ein laufend getippter `@`-Begriff vor dem Cursor.
+/// An `@` term being typed in front of the cursor.
 class MentionQuery {
   const MentionQuery({
     required this.start,
@@ -34,13 +34,13 @@ class MentionQuery {
     required this.query,
   });
 
-  /// Position des `@`.
+  /// Position of the `@`.
   final int start;
 
-  /// Cursorposition am Ende des Begriffs.
+  /// Cursor position at the end of the term.
   final int end;
 
-  /// Bereits getippter Teil ohne `@`, kleingeschrieben.
+  /// The part typed so far without `@`, lowercase.
   final String query;
 }
 
@@ -49,7 +49,7 @@ final RegExp _activeMentionPattern = RegExp(
   caseSensitive: false,
 );
 
-/// Der `@`-Begriff direkt vor dem Cursor, sonst `null` (z. B. nach einem Leerzeichen oder mitten in einem Wort).
+/// The `@` term directly before the cursor, otherwise `null` (e.g. after a space or in the middle of a word).
 MentionQuery? activeMentionQuery(String text, int cursor) {
   if (cursor < 0 || cursor > text.length) {
     return null;
@@ -65,7 +65,7 @@ MentionQuery? activeMentionQuery(String text, int cursor) {
   );
 }
 
-/// Ersetzt den `@`-Begriff durch `@handle ` und liefert den neuen Text samt Cursorposition.
+/// Replaces the `@` term with `@handle ` and returns the new text with the cursor position.
 ({String text, int cursor}) applyMentionCandidate(
   String text,
   MentionQuery query,
@@ -76,7 +76,7 @@ MentionQuery? activeMentionQuery(String text, int cursor) {
   return (text: updated, cursor: query.start + replacement.length);
 }
 
-/// Vorschläge zum Begriff: Handles mit dem Präfix zuerst, danach Treffer im Anzeigenamen. Höchstens [limit] Stück.
+/// Suggestions for the term: handles with the prefix first, then matches in the display name. At most [limit] entries.
 List<MentionCandidate> filterMentionCandidates(
   List<MentionCandidate> candidates,
   String query, {

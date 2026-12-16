@@ -1,7 +1,7 @@
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Nachrichtentypen (`ChatMessageKind`).
+/// Message kinds (`ChatMessageKind`).
 enum ChatMessageKind {
   human('human'),
   agent('agent'),
@@ -16,7 +16,7 @@ enum ChatMessageKind {
       enumFromWire(values, value, 'ChatMessageKind', (kind) => kind.wire);
 }
 
-/// Worauf eine @mention zeigt (`MentionKind`).
+/// What an @mention points to (`MentionKind`).
 enum MentionKind {
   user('user'),
   team('team'),
@@ -30,7 +30,7 @@ enum MentionKind {
       enumFromWire(values, value, 'MentionKind', (kind) => kind.wire);
 }
 
-/// Zustand einer Frage eines Agents (`QuestionStatus`).
+/// State of a question from an agent (`QuestionStatus`).
 enum QuestionStatus {
   pending('pending'),
   answered('answered'),
@@ -44,7 +44,7 @@ enum QuestionStatus {
       enumFromWire(values, value, 'QuestionStatus', (status) => status.wire);
 }
 
-/// Eine @mention in einer Nachricht (`Mention`).
+/// An @mention in a message (`Mention`).
 class Mention {
   const Mention({required this.kind, required this.id, required this.handle});
 
@@ -60,7 +60,7 @@ class Mention {
   final String handle;
 }
 
-/// Eine vorgegebene Antwort auf eine Frage (`QuestionOption`): kurzer Titel und ein Satz, was dann geschieht.
+/// A predefined answer to a question (`QuestionOption`): short title and one sentence on what happens then.
 class QuestionOption {
   const QuestionOption({required this.label, required this.description});
 
@@ -75,9 +75,9 @@ class QuestionOption {
   final String description;
 }
 
-/// Frage eines Agents oder des Koordinators (`ChatQuestion`), wenn die Nachricht eine `ask_human`-Frage ist. Sie steht
-/// im Thread und als Kopie (`mirror`) im Hauptchat; beantwortet werden kann sie an beiden Stellen. Ältere Server senden
-/// nur `status` und `answerMessageId`.
+/// A question from an agent or the coordinator (`ChatQuestion`) if the message is an `ask_human` question. It appears
+/// in the thread and as a copy (`mirror`) in the main chat; it can be answered in either place. Older servers send
+/// only `status` and `answerMessageId`.
 class ChatQuestion {
   const ChatQuestion({
     required this.status,
@@ -129,38 +129,38 @@ class ChatQuestion {
   final QuestionStatus status;
   final String? answerMessageId;
 
-  /// ID der Frage (für `POST …/questions/:questionId/answer`); `null` bei älteren Servern.
+  /// ID of the question (for `POST …/questions/:questionId/answer`); `null` for older servers.
   final String? id;
 
-  /// Vorgegebene Antworten (2 bis 4); leer, wenn nur frei geantwortet wird.
+  /// Predefined answers (2 to 4); empty if only a free answer is possible.
   final List<QuestionOption> options;
 
-  /// Index der empfohlenen Option.
+  /// Index of the recommended option.
   final int? recommended;
 
-  /// Index der gewählten Option, sobald beantwortet.
+  /// Index of the chosen option once answered.
   final int? choice;
 
-  /// Freier Text der Antwort.
+  /// Free text of the answer.
   final String? answerText;
 
-  /// Wer geantwortet hat.
+  /// Who answered.
   final String? answeredBy;
 
-  /// Thread der Frage (Wurzel des Jobs).
+  /// Thread of the question (root of the job).
   final String? threadId;
 
-  /// `true` für die Kopie im Hauptchat.
+  /// `true` for the copy in the main chat.
   final bool mirror;
 
-  /// Beantworten geht nur, solange die Frage offen ist und der Server ihre ID liefert.
+  /// Answering is only possible while the question is open and the server provides its ID.
   bool get canAnswer => status == QuestionStatus.pending && id != null;
 }
 
 String? _uuidOrNull(Object? value) =>
     value is String && isUuid(value) ? value : null;
 
-/// Bildtypen, die der Chat anzeigt (`ImageMimeType`; kein SVG).
+/// Image types the chat displays (`ImageMimeType`; no SVG).
 enum ImageMimeType {
   png('image/png'),
   jpeg('image/jpeg'),
@@ -175,7 +175,7 @@ enum ImageMimeType {
       enumFromWire(values, value, 'ImageMimeType', (type) => type.wire);
 }
 
-/// Ein Bild an einer Nachricht (`ChatAttachment`); die Bytes liefert `GET .../attachments/:attachmentId`.
+/// An image on a message (`ChatAttachment`); the bytes come from `GET .../attachments/:attachmentId`.
 class ChatAttachment {
   const ChatAttachment({
     required this.id,
@@ -207,8 +207,8 @@ class ChatAttachment {
   final int sizeBytes;
 }
 
-/// Eine Datei an einer Nachricht (`ChatFile`): liegt in der Ablage des Projekts; `fileId` ist `null`, wenn sie dort
-/// inzwischen gelöscht wurde. Die Bytes liefert `GET .../files/:fileId/content`.
+/// A file on a message (`ChatFile`): it lives in the project's Files; `fileId` is `null` if it has meanwhile been
+/// deleted there. The bytes come from `GET .../files/:fileId/content`.
 class ChatFile {
   const ChatFile({
     required this.fileId,
@@ -243,7 +243,7 @@ class ChatFile {
   final String mimeType;
   final int sizeBytes;
 
-  /// Ob die App die Datei als Bild zeigt (PNG, JPEG, GIF, WebP; kein SVG).
+  /// Whether the app shows the file as an image (PNG, JPEG, GIF, WebP; no SVG).
   bool get isPreviewImage =>
       fileId != null &&
       const {
@@ -254,7 +254,7 @@ class ChatFile {
       }.contains(mimeType.split(';').first.trim().toLowerCase());
 }
 
-/// Ein Bild aus einem Job-Thread (`ThreadImage`), für die Vorschau an der Job-Karte im Hauptkanal.
+/// An image from a job thread (`ThreadImage`), for the preview on the job card in the main channel.
 class ThreadImage {
   const ThreadImage({
     required this.threadId,
@@ -277,13 +277,13 @@ class ThreadImage {
     _ => throw ApiFormatException.shape('ThreadImage'),
   };
 
-  /// Die Thread-Wurzel (die auslösende Nachricht des Jobs).
+  /// The thread root (the message that triggered the job).
   final String threadId;
   final String messageId;
   final ChatAttachment attachment;
 }
 
-/// Antwort von `GET .../thread-images` (`ThreadImageListResponse`), aufsteigend nach Zeit.
+/// Response of `GET .../thread-images` (`ThreadImageListResponse`), ascending by time.
 class ThreadImageListResponse {
   const ThreadImageListResponse({required this.images});
 
@@ -297,7 +297,7 @@ class ThreadImageListResponse {
   final List<ThreadImage> images;
 }
 
-/// Eine Nachricht im Projekt-Chat (`ChatMessage`).
+/// A message in the project chat (`ChatMessage`).
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -368,10 +368,10 @@ class ChatMessage {
   final String id;
   final String projectId;
 
-  /// `null` im Hauptkanal, sonst die ID der Thread-Wurzel (die auslösende Nachricht eines Jobs).
+  /// `null` in the main channel, otherwise the ID of the thread root (the message that triggered a job).
   final String? threadId;
 
-  /// Eigener Chat der Nachricht (in der Webapp); `null` = Hauptchat. Die App zeigt nur den Hauptchat.
+  /// The message's separate chat (in the web app); `null` = main chat. The app shows only the main chat.
   final String? chatId;
 
   static String? _chatIdOf(Object? json) {
@@ -383,6 +383,7 @@ class ChatMessage {
     }
     return null;
   }
+
   final ChatMessageKind kind;
   final String? authorUserId;
   final String? authorName;
@@ -393,15 +394,15 @@ class ChatMessage {
   final ChatQuestion? question;
   final String? planId;
 
-  /// Bilder der Nachricht (z. B. Screenshots eines Agents); meist leer.
+  /// Images of the message (e.g. screenshots from an agent); usually empty.
   final List<ChatAttachment> attachments;
 
-  /// Dateien aus der Ablage, die ein Mensch angehängt hat.
+  /// Files from Files that a human attached.
   final List<ChatFile> files;
   final DateTime createdAt;
 }
 
-/// Antwort von `GET .../messages`: aufsteigend sortiert; `nextCursor` holt ältere Nachrichten.
+/// Response of `GET .../messages`: sorted ascending; `nextCursor` fetches older messages.
 class ChatMessageListResponse {
   const ChatMessageListResponse({
     required this.messages,
@@ -421,7 +422,7 @@ class ChatMessageListResponse {
   final String? nextCursor;
 }
 
-/// Ein Vorschlag für die @mention-Vervollständigung (`MentionCandidate`).
+/// A suggestion for @mention completion (`MentionCandidate`).
 class MentionCandidate {
   const MentionCandidate({
     required this.kind,
@@ -452,7 +453,7 @@ class MentionCandidate {
   final String? detail;
 }
 
-/// Antwort von `GET .../mention-candidates`.
+/// Response of `GET .../mention-candidates`.
 class MentionCandidateListResponse {
   const MentionCandidateListResponse({required this.candidates});
 
@@ -466,7 +467,7 @@ class MentionCandidateListResponse {
   final List<MentionCandidate> candidates;
 }
 
-/// Body von `POST .../messages` (`PostMessageRequest`). Mit `threadId` landet die Nachricht im Job-Thread.
+/// Body of `POST .../messages` (`PostMessageRequest`). With `threadId` the message lands in the job thread.
 class PostMessageRequest {
   const PostMessageRequest({
     required this.body,
@@ -477,7 +478,7 @@ class PostMessageRequest {
   final String body;
   final String? threadId;
 
-  /// Dateien aus der Ablage (vorher mit `PUT .../chat-uploads` hochgeladen), höchstens zehn.
+  /// Files from Files (uploaded beforehand with `PUT .../chat-uploads`), at most ten.
   final List<String> fileIds;
 
   Map<String, Object?> toJson() => {
@@ -487,7 +488,7 @@ class PostMessageRequest {
   };
 }
 
-/// Antwort von `PUT .../chat-uploads` (`ProjectFile`, hier nur die Felder, die der Chat braucht).
+/// Response of `PUT .../chat-uploads` (`ProjectFile`, here only the fields the chat needs).
 class UploadedFile {
   const UploadedFile({
     required this.id,

@@ -3,20 +3,20 @@ import 'package:orca_mobile/src/session/instance_address.dart';
 
 void main() {
   group('InstanceAddress.parse', () {
-    test('ergänzt https ohne Schema', () {
+    test('adds https when no scheme is given', () {
       final address = InstanceAddress.parse('  orca.example.com  ');
       expect(address.baseUrl.toString(), 'https://orca.example.com');
       expect(address.inviteToken, isNull);
       expect(address.label, 'orca.example.com');
     });
 
-    test('behält Port und ein Pfad-Präfix der Instanz', () {
+    test('keeps the port and a path prefix of the instance', () {
       final address = InstanceAddress.parse('http://192.168.1.20:8080/orca/');
       expect(address.baseUrl.toString(), 'http://192.168.1.20:8080/orca');
       expect(address.label, '192.168.1.20:8080');
     });
 
-    test('liest Instanz und Token aus einem Einladungslink', () {
+    test('reads instance and token from an invite link', () {
       final address = InstanceAddress.parse(
         'https://orca.example.com/invite/tok123',
       );
@@ -24,7 +24,7 @@ void main() {
       expect(address.inviteToken, 'tok123');
     });
 
-    test('liest den Einladungslink hinter einem Pfad-Präfix', () {
+    test('reads the invite link behind a path prefix', () {
       final address = InstanceAddress.parse(
         'https://example.com/orca/invite/tok9',
       );
@@ -32,14 +32,14 @@ void main() {
       expect(address.inviteToken, 'tok9');
     });
 
-    test('lehnt leere Eingaben, fremde Schemata und Zugangsdaten ab', () {
+    test('rejects empty input, foreign schemes and credentials', () {
       expect(() => InstanceAddress.parse('   '), throwsFormatException);
       expect(
         () => InstanceAddress.parse('ftp://orca.example.com'),
         throwsFormatException,
       );
       expect(
-        () => InstanceAddress.parse('https://anna:geheim@orca.example.com'),
+        () => InstanceAddress.parse('https://anna:secret@orca.example.com'),
         throwsFormatException,
       );
       expect(
@@ -48,7 +48,7 @@ void main() {
       );
     });
 
-    test('lehnt einen Einladungslink ohne Token ab', () {
+    test('rejects an invite link without a token', () {
       expect(
         () => InstanceAddress.parse('https://orca.example.com/invite/'),
         throwsFormatException,

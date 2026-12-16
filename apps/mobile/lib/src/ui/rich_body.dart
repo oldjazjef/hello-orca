@@ -4,15 +4,15 @@ import 'package:orca_mobile/src/chat/markdown.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Öffnet einen Link im Browser des Geräts.
+/// Opens a link in the device's browser.
 typedef LinkOpener = Future<void> Function(Uri uri);
 
 Future<void> _openExternal(Uri uri) async {
   await launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
-/// Nachrichtentext mit Markdown wie in der Webapp: Absätze, Überschriften, Listen, Code mit Farben, Zitate, Tabellen,
-/// **fett**, *kursiv*, `Code`, Links und @mentions. Mit [maxLines] eine kompakte Vorschau ohne Blöcke (Job-Karte).
+/// Message text with Markdown like in the web app: paragraphs, headings, lists, colored code, quotes, tables,
+/// **bold**, *italic*, `code`, links and @mentions. With [maxLines] a compact preview without blocks (job card).
 class RichBody extends StatefulWidget {
   const RichBody(
     this.text, {
@@ -249,7 +249,7 @@ class _RichBodyState extends State<RichBody> {
     }
   }
 
-  /// Kompakte Vorschau: alle Blöcke als Text, Zeilen getrennt, ohne Code-Kästen.
+  /// Compact preview: all blocks as text, lines separated, without code boxes.
   List<InlineSpan> _compact(List<RichBlock> blocks, OrcaColors colors) {
     final spans = <InlineSpan>[];
     void separate() {

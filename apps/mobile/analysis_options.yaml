@@ -1,6 +1,6 @@
-# Analyse-Regeln der Mobile-App. Das Dart-Äquivalent zu "TypeScript strict": die Sprach-Flags unten erzwingen
-# typsichere Casts, Inferenz und generische Typen. `flutter_lints` liefert die Basisregeln, die Regeln darunter
-# verschärfen sie für Typsicherheit und Fehlerbehandlung.
+# Analysis rules of the mobile app. The Dart equivalent of "TypeScript strict": the language flags below enforce
+# type-safe casts, inference and generic types. `flutter_lints` provides the base rules, the rules below tighten
+# them for type safety and error handling.
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
@@ -9,9 +9,9 @@ analyzer:
     strict-inference: true
     strict-raw-types: true
   errors:
-    # Ein übersehenes `Future` kann Fehler verschlucken; Aufrufe müssen bewusst `await`et oder `unawaited` sein.
+    # A forgotten `Future` can swallow errors; calls must be deliberately awaited or wrapped in `unawaited`.
     unawaited_futures: error
-    # Dynamische Aufrufe sind im App-Code verboten; `dynamic` gibt es nur an den Grenzen (JSON, Bibliotheken).
+    # Dynamic calls are forbidden in app code; `dynamic` only exists at the boundaries (JSON, libraries).
     avoid_dynamic_calls: error
   exclude:
     - build/**

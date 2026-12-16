@@ -1,3 +1,5 @@
+import 'dart:ui' show Locale;
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:orca_mobile/src/api/models/auth.dart';
@@ -5,41 +7,47 @@ import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/session/instance_address.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
+import 'package:orca_mobile/src/session/language_preference.dart';
 
-/// Zustand der Anmeldung.
+/// Sign-in state.
 enum AppStatus {
-  /// Gespeicherte Instanzen werden gelesen und die Session geprüft.
+  /// Saved instances are being read and the session is being checked.
   loading,
 
-  /// Keine gültige Session für die aktive Instanz: Anmeldeformular.
+  /// No valid session for the active instance: sign-in form.
   signedOut,
 
-  /// Angemeldet, [AppState.api] ist nutzbar.
+  /// Signed in, [AppState.api] is usable.
   signedIn,
 
-  /// Die aktive Instanz ist nicht erreichbar; die Session bleibt gespeichert.
+  /// The active instance is not reachable; the session stays stored.
   unreachable,
 }
 
-/// Anwendungszustand: gespeicherte Instanzen, aktive Instanz, Anmeldung (FR-MOB-02).
+/// Application state: saved instances, active instance, sign-in (FR-MOB-02) and the chosen language.
 class AppState extends ChangeNotifier {
   AppState({
     required this.repository,
     required this.httpClient,
     this.newInstanceId = _defaultInstanceId,
+    this.languagePreference,
   });
 
   final InstanceRepository repository;
   final http.Client httpClient;
 
-  /// Erzeugt die ID einer neuen Instanz (in Tests fest vorgegeben).
+  /// Where the chosen language is stored; `null` keeps the choice in memory only (tests).
+  final LanguagePreferenceRepository? languagePreference;
+
+  /// Creates the ID of a new instance (fixed in tests).
   final String Function() newInstanceId;
 
   AppStatus _status = AppStatus.loading;
   InstanceCatalog _catalog = InstanceCatalog.empty;
   OrcaApiClient? _api;
   UserProfile? _user;
-  String? _error;
+  OrcaException? _error;
+  Locale? _locale;
 
   AppStatus get status => _status;
   List<SavedInstance> get instances => _catalog.instances;
@@ -47,19 +55,30 @@ class AppState extends ChangeNotifier {
   OrcaApiClient? get api => _api;
   UserProfile? get user => _user;
 
-  /// Meldung für den Zustand [AppStatus.unreachable]; sonst `null`.
-  String? get error => _error;
+  /// Error for the state [AppStatus.unreachable]; otherwise `null`.
+  OrcaException? get error => _error;
 
-  /// Liest die gespeicherten Instanzen und prüft die Session der aktiven.
+  /// The language chosen by the user; `null` follows the device language.
+  Locale? get locale => _locale;
+
+  /// Chooses the app language and stores it; `null` follows the device language.
+  Future<void> setLocale(Locale? locale) async {
+    _locale = locale;
+    notifyListeners();
+    await languagePreference?.save(locale);
+  }
+
+  /// Reads the chosen language and the saved instances and checks the session of the active one.
   Future<void> start() async {
+    _locale = await languagePreference?.load();
     _catalog = await repository.load();
     await _activateCurrent();
   }
 
-  /// Wiederholt die Prüfung der aktiven Instanz (z. B. nach einem Netzfehler).
+  /// Repeats the check of the active instance (e.g. after a network error).
   Future<void> retry() => _activateCurrent();
 
-  /// Meldet an, speichert die Instanz samt Cookie und macht sie aktiv. Wirft [OrcaException] bei Fehlern.
+  /// Signs in, stores the instance with its cookie and makes it active. Throws [OrcaException] on errors.
   Future<void> signIn({
     required InstanceAddress address,
     required String email,
@@ -87,27 +106,27 @@ class AppState extends ChangeNotifier {
     _setStatus(AppStatus.signedIn);
   }
 
-  /// Macht eine gespeicherte Instanz aktiv und prüft ihre Session.
+  /// Makes a saved instance active and checks its session.
   Future<void> switchTo(String instanceId) async {
     _catalog = _catalog.activate(instanceId);
     await repository.save(_catalog);
     await _activateCurrent();
   }
 
-  /// Startet das Anmeldeformular für eine neue Instanz; die gespeicherten bleiben erhalten.
+  /// Starts the sign-in form for a new instance; the saved ones are kept.
   Future<void> beginNewInstance() async {
     _catalog = _catalog.activate(null);
     await repository.save(_catalog);
     await _activateCurrent();
   }
 
-  /// Meldet ab: der Server beendet die Session, das Cookie wird lokal gelöscht. Die Instanz bleibt gespeichert.
+  /// Signs out: the server ends the session, the cookie is deleted locally. The instance stays saved.
   Future<void> signOut() async {
     final current = _catalog.active;
     try {
       await _api?.logout();
     } on OrcaException {
-      // Auch bei Fehlern lokal abmelden: die Session ist für dieses Gerät verworfen.
+      // Sign out locally even on errors: the session is discarded for this device.
     }
     if (current != null) {
       _catalog = _catalog.replaceInstance(current.withSessionCookie(null));
@@ -145,7 +164,7 @@ class AppState extends ChangeNotifier {
     } on OrcaException catch (error) {
       _api = client;
       _user = null;
-      _error = error.message;
+      _error = error;
       _setStatus(AppStatus.unreachable);
     }
   }

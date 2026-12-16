@@ -1,19 +1,21 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
-/// Deutsche Bezeichnung des Zustands einer Frage.
-String questionStatusLabel(QuestionStatus status) => switch (status) {
-  QuestionStatus.pending => 'Wartet auf Antwort',
-  QuestionStatus.answered => 'Beantwortet',
-  QuestionStatus.closed => 'Ohne Antwort beendet',
-};
+/// Label for the state of a question.
+String questionStatusLabel(AppLocalizations l10n, QuestionStatus status) =>
+    switch (status) {
+      QuestionStatus.pending => l10n.questionStatusPending,
+      QuestionStatus.answered => l10n.questionStatusAnswered,
+      QuestionStatus.closed => l10n.questionStatusClosed,
+    };
 
-/// Antwortkarte einer Frage eines Agents wie in der Webapp: 2 bis 4 Optionen mit einem Satz, was dann geschieht, eine
-/// empfohlen, dazu eine freie Antwort. Die Antwort gilt im Hauptchat und im Thread.
+/// Answer card of an agent's question like in the web app: 2 to 4 options with one sentence on what happens then, one
+/// recommended, plus a free answer. The answer applies in the main chat and in the thread.
 class QuestionCard extends StatefulWidget {
   const QuestionCard({
     required this.question,
@@ -25,10 +27,10 @@ class QuestionCard extends StatefulWidget {
 
   final ChatQuestion question;
 
-  /// Beantwortet die Frage; ohne ihn zeigt die Karte nur den Stand.
+  /// Answers the question; without it the card only shows the state.
   final QuestionActions? actions;
 
-  /// Öffnet den Thread (an der Kopie im Hauptchat).
+  /// Opens the thread (on the copy in the main chat).
   final VoidCallback? onOpenThread;
   final String? threadLabel;
 
@@ -73,6 +75,7 @@ class _QuestionCardState extends State<QuestionCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final question = widget.question;
@@ -94,13 +97,16 @@ class _QuestionCardState extends State<QuestionCard> {
         children: [
           Row(
             children: [
-              Pill(label: questionStatusLabel(question.status), tone: tone),
+              Pill(
+                label: questionStatusLabel(l10n, question.status),
+                tone: tone,
+              ),
               const Spacer(),
               if (widget.onOpenThread != null)
                 GestureDetector(
                   onTap: widget.onOpenThread,
                   child: Text(
-                    '${widget.threadLabel ?? 'Thread öffnen'} ›',
+                    '${widget.threadLabel ?? l10n.questionOpenThread} ›',
                     style: textTheme.bodySmall?.copyWith(
                       color: colors.primary,
                       fontWeight: FontWeight.w600,
@@ -138,8 +144,8 @@ class _QuestionCardState extends State<QuestionCard> {
                     decoration: InputDecoration(
                       isDense: true,
                       hintText: question.options.isEmpty
-                          ? 'Antwort …'
-                          : 'Oder eigene Antwort …',
+                          ? l10n.questionAnswerHint
+                          : l10n.questionOwnAnswerHint,
                     ),
                   ),
                 ),
@@ -154,15 +160,15 @@ class _QuestionCardState extends State<QuestionCard> {
                             _answer(text: text);
                           }
                         },
-                  child: const Text('Antworten'),
+                  child: Text(l10n.questionSend),
                 ),
               ],
             ),
             const SizedBox(height: 6),
             Text(
               question.mirror
-                  ? 'Gilt auch im Thread des Auftrags.'
-                  : 'Gilt auch im Hauptchat.',
+                  ? l10n.questionAlsoInThread
+                  : l10n.questionAlsoInMain,
               style: textTheme.bodySmall?.copyWith(
                 color: colors.mutedForeground,
               ),
@@ -170,9 +176,7 @@ class _QuestionCardState extends State<QuestionCard> {
           ] else if (question.status == QuestionStatus.answered) ...[
             const SizedBox(height: 8),
             Text(
-              '${question.answeredBy ?? 'Jemand'} '
-              '${chosen == null ? 'hat geantwortet' : 'hat «$chosen» gewählt'}'
-              '${question.answerText == null ? '.' : ': ${question.answerText}'}',
+              _answerSummary(l10n, question, chosen),
               key: const Key('question-answer'),
               style: textTheme.bodyMedium,
             ),
@@ -185,6 +189,19 @@ class _QuestionCardState extends State<QuestionCard> {
       ),
     );
   }
+}
+
+/// Sentence on who answered a question and with what.
+String _answerSummary(
+  AppLocalizations l10n,
+  ChatQuestion question,
+  String? chosen,
+) {
+  final name = question.answeredBy ?? l10n.questionSomeone;
+  final suffix = question.answerText == null ? '.' : ': ${question.answerText}';
+  return chosen == null
+      ? l10n.questionAnswerFree(name, suffix)
+      : l10n.questionAnswerChosen(name, chosen, suffix);
 }
 
 class _OptionTile extends StatelessWidget {
@@ -205,6 +222,7 @@ class _OptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     return Material(
@@ -252,9 +270,12 @@ class _OptionTile extends StatelessWidget {
                       children: [
                         Text(option.label, style: textTheme.titleSmall),
                         if (recommended)
-                          const Pill(label: 'Empfohlen', tone: Tone.info),
+                          Pill(
+                            label: l10n.questionRecommended,
+                            tone: Tone.info,
+                          ),
                         if (chosen)
-                          const Pill(label: 'Gewählt', tone: Tone.success),
+                          Pill(label: l10n.questionChosen, tone: Tone.success),
                       ],
                     ),
                     if (option.description.isNotEmpty)
