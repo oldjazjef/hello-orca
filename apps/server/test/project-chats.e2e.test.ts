@@ -1,6 +1,6 @@
 import { ChatActivityResponse, ChatMessage, ProjectChat, ProjectChatListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
+import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { createProject, listMessages, postMessage } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
@@ -144,6 +144,20 @@ describe.skipIf(databaseUrl === undefined)("Eigene Chats im Projekt (mit Postgre
     await postIn(leaf.id, "Mach etwas");
     const blocked = await server.request("DELETE", `${chatsPath()}/${leaf.id}`, { cookie: owner });
     expect(blocked.status).toBe(409);
+  });
+
+  it("lässt Mitglieder nur eigene Chats löschen, Owner auch fremde", async () => {
+    const foreign = await createChat({ title: "Vom Owner" });
+    const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+    const own = await server.request("POST", chatsPath(), { body: { title: "Von Mia" }, cookie: member.cookie });
+    expect(own.status).toBe(201);
+    const ownChat = ProjectChat.parse(own.body);
+
+    expect((await server.request("DELETE", `${chatsPath()}/${foreign.id}`, { cookie: member.cookie })).status).toBe(403);
+    expect((await server.request("DELETE", `${chatsPath()}/${ownChat.id}`, { cookie: member.cookie })).status).toBe(204);
+    const again = await server.request("POST", chatsPath(), { body: { title: "Noch einer von Mia" }, cookie: member.cookie });
+    expect((await server.request("DELETE", `${chatsPath()}/${ProjectChat.parse(again.body).id}`, { cookie: owner })).status).toBe(204);
+    expect((await listChats()).map((chat) => chat.id)).toEqual([foreign.id]);
   });
 
   it("meldet je Chat, ob dort gearbeitet wird oder ein Mensch gefragt ist", async () => {
