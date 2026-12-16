@@ -146,6 +146,7 @@ const assetPatterns: Readonly<Record<string, RegExp>> = {
   serverWindows: /^Orca-Server-Setup-[\d.]+\.exe$/,
   serverLinux: /^orca-server-install\.sh$/,
   desktopWindows: /^Orca-Setup-[\d.]+\.exe$/,
+  desktopMac: /^Orca-[\d.]+-universal\.dmg$/,
   androidApk: /^Orca-[\d.]+\.apk$/,
 };
 

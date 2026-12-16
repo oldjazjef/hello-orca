@@ -8,13 +8,20 @@
 #   ./orca-server.sh setup-code            (show the setup code for the initial setup in the browser)
 #   ./orca-server.sh update [<path>]       (load a new image file, set ORCA_VERSION from it, restart)
 #   ./orca-server.sh uninstall [--purge] [--yes]
+#   ./orca-server.sh autostart             (wait for the Docker engine, then start; used by the macOS LaunchAgent)
 #
 # The server image comes as a file from the release (no registry login needed). Without --image-file or <path>
 # the script looks for orca-server-image-*.tar.gz next to itself and in the current folder.
 set -euo pipefail
 
-# readlink -f: also work in the right folder via the symlink /usr/local/bin/orca-server (Linux installer).
-self="$(readlink -f "${BASH_SOURCE[0]}" 2> /dev/null || echo "${BASH_SOURCE[0]}")"
+# readlink -f: also work in the right folder via the symlink /usr/local/bin/orca-server (installer). macOS before 12.3
+# has no readlink -f; there the (absolute) target of the symlink is read directly.
+self="${BASH_SOURCE[0]}"
+if resolved="$(readlink -f "$self" 2> /dev/null)" && [ -n "$resolved" ]; then
+  self="$resolved"
+elif [ -L "$self" ]; then
+  self="$(readlink "$self")"
+fi
 dir="$(cd "$(dirname "$self")" && pwd)"
 start_dir="$PWD"
 cd "$dir"
@@ -30,12 +37,21 @@ die() {
 
 compose() { docker compose --env-file .env "$@"; }
 
+is_mac() { [ "$(uname -s)" = Darwin ]; }
+
 check_docker() {
+  if is_mac; then
+    command -v docker > /dev/null 2>&1 || die "Docker is missing. Install and start Docker Desktop, OrbStack, Rancher Desktop (dockerd) or Colima (\"brew install colima docker docker-compose\")."
+  fi
   command -v docker > /dev/null 2>&1 || die "Docker is missing. Installation: https://docs.docker.com/engine/install/ (or another Docker-compatible engine, e.g. Podman with Docker compatibility)."
   docker compose version > /dev/null 2>&1 || die "\"docker compose\" (Compose v2) is missing. Update Docker or install the Compose plugin."
   local err
   if ! err="$(docker info 2>&1 > /dev/null)"; then
     err="$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-400)"
+    if is_mac; then
+      die "The Docker engine does not answer.${err:+ Error from \"docker info\": $err}
+Hints: start Docker Desktop, OrbStack or Rancher Desktop (container engine dockerd/moby) and wait until it is ready, or run \"colima start\"."
+    fi
     die "The Docker daemon does not answer.${err:+ Error from \"docker info\": $err}
 Hints: start the daemon (\"sudo systemctl start docker\"); on \"permission denied\" add the user to the docker group (\"sudo usermod -aG docker \$USER\", then sign in again); with rootless Docker or Podman check that DOCKER_HOST points to the socket (e.g. \"systemctl --user start podman.socket\")."
   fi
@@ -280,6 +296,23 @@ show_setup_code() {
   echo "  $code"
 }
 
+# Start at login (macOS LaunchAgent): the Docker engine often starts at the same time, so wait for it (up to 10 minutes).
+cmd_autostart() {
+  need_env
+  local i
+  echo "$(date '+%Y-%m-%d %H:%M:%S') autostart: waiting for the Docker engine"
+  for i in $(seq 1 60); do
+    if docker info > /dev/null 2>&1; then
+      require_image
+      compose up -d
+      echo "$(date '+%Y-%m-%d %H:%M:%S') autostart: hello-orca started ($(public_url))"
+      return 0
+    fi
+    sleep 10
+  done
+  die "The Docker engine did not answer within 10 minutes; the server was not started. Start it with \"orca-server start\"."
+}
+
 cmd_stop() {
   check_docker
   need_env
@@ -351,8 +384,9 @@ case "$command" in
   logs) cmd_logs "$@" ;;
   update) cmd_update "$@" ;;
   uninstall) cmd_uninstall "$@" ;;
+  autostart) cmd_autostart ;;
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     [ -z "$command" ] || exit 1
     ;;
 esac

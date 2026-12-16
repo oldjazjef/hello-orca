@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   app,
@@ -36,6 +37,7 @@ import { isAppUrl, isExternalHttpUrl, isLocalRendererUrl } from "./navigation.js
 import { checkServer } from "./server-check.js";
 import { handleLocalServerRequest } from "./local-server/handler.js";
 import { LocalServerManager } from "./local-server/manager.js";
+import { dockerSearchPath } from "./local-server/docker-path.js";
 import { resolveServerPaths } from "./local-server/paths.js";
 import { NodeCommandRunner } from "./local-server/runner.js";
 import { loadSettings } from "./local-server/settings.js";
@@ -51,6 +53,14 @@ const PRELOAD_FILE = join(__dirname, "preload.js");
 // Fixed data folder (%APPDATA%\Orca Desktop), independent of the package name; development runs use a separate one.
 // The folder names are artifact names and stay as they are.
 app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "Orca Desktop" : "Orca Desktop (Entwicklung)"));
+
+// macOS: an app started from the Finder only gets a minimal PATH; add the folders of the common Docker engines
+// (Docker Desktop, OrbStack, Rancher Desktop, Colima/Homebrew) so that `docker` and its helpers are found.
+if (process.platform === "darwin") {
+  process.env["PATH"] = dockerSearchPath(process.env["PATH"], process.platform, homedir());
+}
+
+const IS_MAC = process.platform === "darwin";
 
 let mainWindow: BrowserWindow | null = null;
 /** Stored address from config.json (as of startup or the last save). */
@@ -361,15 +371,32 @@ function buildMenuTemplate(): MenuItemConstructorOptions[] {
       showLocalServer(mainWindow);
     }
   };
+  // On macOS the first menu is the app menu: it also gets About, Hide and the other standard entries.
+  const macAppItems: MenuItemConstructorOptions[] = IS_MAC
+    ? [
+        { label: t("menu.about"), role: "about" },
+        { type: "separator" },
+      ]
+    : [];
+  const macHideItems: MenuItemConstructorOptions[] = IS_MAC
+    ? [
+        { type: "separator" },
+        { label: t("menu.hide"), role: "hide" },
+        { label: t("menu.hideOthers"), role: "hideOthers" },
+        { label: t("menu.showAll"), role: "unhide" },
+      ]
+    : [];
   const template: MenuItemConstructorOptions[] = [
     {
       label: "hello-orca",
       submenu: [
+        ...macAppItems,
         { label: t("menu.changeServer"), click: openSettings },
         { label: t("menu.localServer"), click: openLocalServer },
         { label: t("menu.openServerStatus"), click: openServerStatus },
         { label: t("menu.reload"), role: "reload" },
         { label: t("menu.devTools"), role: "toggleDevTools" },
+        ...macHideItems,
         { type: "separator" },
         { label: t("menu.quit"), accelerator: "CmdOrCtrl+Q", click: () => { app.quit(); } },
       ],
@@ -395,6 +422,19 @@ function buildMenuTemplate(): MenuItemConstructorOptions[] {
       ],
     },
   ];
+  if (IS_MAC) {
+    // Window menu as macOS users expect it (minimize, zoom, ⌘W closes the window).
+    template.push({
+      label: t("menu.window"),
+      submenu: [
+        { label: t("menu.minimize"), role: "minimize" },
+        { label: t("menu.zoom"), role: "zoom" },
+        { label: t("menu.closeWindow"), role: "close" },
+        { type: "separator" },
+        { label: t("menu.bringAllToFront"), role: "front" },
+      ],
+    });
+  }
   return template;
 }
 
@@ -426,7 +466,17 @@ function registerAppHandlers(): void {
   });
 
   app.on("window-all-closed", () => {
-    app.quit();
+    // macOS convention: the app stays in the Dock after the last window is closed; a click on the icon reopens it.
+    if (!IS_MAC) {
+      app.quit();
+    }
+  });
+
+  app.on("activate", () => {
+    if (mainWindow === null && app.isReady()) {
+      mainWindow = createWindow();
+      connect(mainWindow);
+    }
   });
 
   void app.whenReady().then(() => {

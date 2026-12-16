@@ -1,5 +1,5 @@
-# Check of the desktop app on a real Windows runner: types, tests, build and NSIS installer
-# (version 0.0.0). The installer is stored only as an artifact for seven days, not published.
+# Check of the desktop app on real Windows and macOS runners: types, tests, build, NSIS installer and universal DMG
+# (version 0.0.0). The files are stored only as artifacts for three days, not published.
 name: Desktop check
 
 on:
@@ -61,5 +61,66 @@ jobs:
         with:
           name: orca-desktop-setup-ci
           path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  mac:
+    name: macOS disk image
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Tests
+        run: pnpm --filter @orca/desktop test
+
+      - name: Build the disk image (universal DMG, ad-hoc signature, version 0.0.0)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          pnpm --filter @orca/desktop build
+          pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs \
+            --mac dmg --universal --publish never -c.extraMetadata.version=0.0.0
+
+      - name: Check the app
+        run: |
+          app="$(find apps/desktop/release -maxdepth 2 -name 'hello-orca.app' -type d | head -n 1)"
+          [ -n "$app" ] || { echo "::error::hello-orca.app not found"; exit 1; }
+          archs="$(lipo -archs "$app/Contents/MacOS/hello-orca")"
+          echo "Architectures: $archs"
+          [[ "$archs" == *x86_64* && "$archs" == *arm64* ]] || { echo "::error::Not a universal app"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      # The server installer against docker/launchctl stubs with the macOS bash 3.2 and BSD tools (no Docker needed).
+      - name: Server installer on macOS (stubs)
+        run: |
+          bundle="$RUNNER_TEMP/bundle/orca-server"
+          mkdir -p "$bundle"
+          cp -R deploy/server/. "$bundle/"
+          cp docker/Caddyfile "$bundle/Caddyfile"
+          rm -rf "$bundle/installer"
+          echo 0.0.0 > "$bundle/VERSION"
+          # System bash 3.2 and BSD tools first (the runner also has a newer bash from Homebrew).
+          export PATH="/bin:/usr/bin:$PATH"
+          bash --version | head -n 1
+          /bin/bash deploy/server/installer/linux/test.sh "$bundle" 1.2.3
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: orca-desktop-dmg-ci
+          path: apps/desktop/release/*.dmg
           if-no-files-found: error
           retention-days: 3

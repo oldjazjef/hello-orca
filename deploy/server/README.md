@@ -1,6 +1,6 @@
 # hello-orca server from the release
 
-This bundle starts a hello-orca server (server, PostgreSQL 17, Caddy) from a Docker image that is attached to the release as a file, without a repository checkout and without a registry login. Each release includes, under _Assets_ of the GitHub release, the image file `orca-server-image-<version>.tar.gz`, two installers (recommended, see below), and the bundle as `orca-server-<version>.zip` or `.tar.gz` for manual installation. For host machines there is additionally `orca-host-images-<version>.tar.gz`. The file `VERSION` names the bundle's version.
+This bundle starts a hello-orca server (server, PostgreSQL 17, Caddy) from a Docker image that is attached to the release as a file, without a repository checkout and without a registry login. Each release includes, under _Assets_ of the GitHub release, the image file `orca-server-image-<version>.tar.gz`, the installers (recommended, see below), and the bundle as `orca-server-<version>.zip` or `.tar.gz` for manual installation. For host machines there is additionally `orca-host-images-<version>.tar.gz`. The file `VERSION` names the bundle's version.
 
 ## Installers (recommended)
 
@@ -61,9 +61,23 @@ Flow: If Docker (with Compose v2) is missing, the installer installs it with the
 
 Running it again (e.g. with the installer of a newer release and its image file) is an upgrade: `.env` and volumes stay, files and `ORCA_VERSION` are updated, the new image is loaded, and the stack is restarted. `--uninstall` removes containers, service, and symlink as well as the files in `/opt/orca-server`; `.env` and the volumes stay; `--uninstall --purge` deletes everything (with a prompt, `--yes` skips it).
 
+### macOS: `orca-server-install.sh`
+
+The easiest way on a Mac is the desktop app (`Orca-<version>-universal.dmg`, **hello-orca → Local server...**, see "From the desktop app"). For a server without the app, the same `orca-server-install.sh` as on Linux works on macOS. Run it **without `sudo`**: on a Mac, Docker and the server belong to the signed-in user.
+
+```bash
+bash orca-server-install.sh --image-file ~/Downloads/orca-server-image-<version>.tar.gz
+```
+
+Requirements: macOS 12 or later and a running Docker engine with Compose v2: [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/), [OrbStack](https://orbstack.dev), Rancher Desktop (container engine **dockerd (moby)**) or Colima (`brew install colima docker docker-compose`, then `colima start`). The installer does not install Docker on macOS. The server image is built for x86-64; on Apple silicon Docker runs it with Rosetta (Docker Desktop: **Settings → General → Use Rosetta for x86_64/amd64 emulation**; OrbStack does this by itself; Colima: `colima start --vz-rosetta`).
+
+Differences from Linux: the files go to `~/Library/Application Support/hello-orca-server`, `orca-server` is linked into `/usr/local/bin` (or `~/.local/bin` if that folder is not writable), and instead of a systemd service there is the LaunchAgent `~/Library/LaunchAgents/ch.orca.server.plist`. It runs `orca-server.sh autostart` at login: that waits up to ten minutes for the Docker engine and then starts the stack (log: `autostart.log` in the installation folder). Let the Docker engine start at login too (Docker Desktop: **Settings → General → Start Docker Desktop when you sign in**). Commands without `sudo`: `orca-server status`, `start`, `stop`, `logs`, `update`. `--uninstall [--purge]` works as on Linux and also removes the LaunchAgent.
+
+Use either the desktop app or the installer on one Mac, not both: they use the same Compose project name `hello-orca` and would share containers and volumes.
+
 ## Requirements
 
-- Docker with Compose v2 (`docker compose version`). Any Docker-compatible engine is supported: on Windows Docker Desktop or Rancher Desktop (container engine **dockerd (moby)**, not containerd), Podman Desktop with Docker compatibility; on Linux Docker Engine with the Compose plugin (or Podman with the Docker socket).
+- Docker with Compose v2 (`docker compose version`). Any Docker-compatible engine is supported: on Windows Docker Desktop or Rancher Desktop (container engine **dockerd (moby)**, not containerd), Podman Desktop with Docker compatibility; on Linux Docker Engine with the Compose plugin (or Podman with the Docker socket); on macOS Docker Desktop, OrbStack, Rancher Desktop (dockerd) or Colima.
 - Ports 80 and 443 are free (or moved to other ports in `.env` with `ORCA_HTTP_PORT` / `ORCA_HTTPS_PORT`, see below).
 - The release's image file `orca-server-image-<version>.tar.gz` (see next section). A GitHub account or token is not needed.
 
@@ -114,7 +128,7 @@ After the start, a setup wizard in the browser guides you through the initial se
 
 ## From the desktop app
 
-The desktop app (`apps/desktop`) can set up and manage the same stack itself: **hello-orca → Local server...**. There, load the server image with **Choose image file** and **Load image** from `orca-server-image-<version>.tar.gz`. It places the files (`docker-compose.yml`, `.env.example`, `Caddyfile`) in its data folder (on Windows `%APPDATA%\Orca Desktop\server`), creates `.env` in the same format as `orca-server.ps1`, and starts, stops, and updates the stack with `docker compose`. The script `orca-server.ps1`/`.sh` can be applied to this folder (copy the script there), and vice versa. The project name `hello-orca` applies: two installations on one machine share containers and volumes. See `apps/desktop/README.md`.
+The desktop app (`apps/desktop`) can set up and manage the same stack itself: **hello-orca → Local server...**. There, load the server image with **Choose image file** and **Load image** from `orca-server-image-<version>.tar.gz`. It places the files (`docker-compose.yml`, `.env.example`, `Caddyfile`) in its data folder (on Windows `%APPDATA%\Orca Desktop\server`, on macOS `~/Library/Application Support/Orca Desktop/server`), creates `.env` in the same format as `orca-server.ps1`, and starts, stops, and updates the stack with `docker compose`. The script `orca-server.ps1`/`.sh` can be applied to this folder (copy the script there), and vice versa. The project name `hello-orca` applies: two installations on one machine share containers and volumes. See `apps/desktop/README.md`.
 
 ## Commands
 
@@ -185,9 +199,11 @@ The setup shows "Waiting for ... (n/60)" and aborts after five minutes. Check, i
 
 On Linux, the installer shows the error text of `docker info`: start the daemon (`sudo systemctl start docker`); on "permission denied", add the user to the group `docker` (`sudo usermod -aG docker $USER`, sign in again); with rootless Docker or Podman, `DOCKER_HOST` must point to the socket.
 
+On macOS, start Docker Desktop, OrbStack or Rancher Desktop (dockerd) and wait until it is ready, or run `colima start`; then run the installer again. If `docker` is not found although the engine runs, open a new Terminal window (the engines add their folder to `PATH` in the shell profile).
+
 ## Uninstalling
 
-With an installer: on Windows via _Apps & Features_ or the Start menu, on Linux with `sudo bash orca-server-install.sh --uninstall [--purge]` (see above). With the scripts:
+With an installer: on Windows via _Apps & Features_ or the Start menu, on Linux with `sudo bash orca-server-install.sh --uninstall [--purge]`, on macOS with `bash orca-server-install.sh --uninstall [--purge]` (see above). With the scripts:
 
 ```bash
 ./orca-server.sh uninstall           # containers gone, data remains
