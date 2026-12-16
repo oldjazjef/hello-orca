@@ -5,7 +5,7 @@
 # - The debug APK needs no secrets and no signing key of its own: Android installs only signed APKs, so Flutter
 #   signs it automatically with a debug key. An update over an app with a different key (e.g. a signed release APK)
 #   requires uninstalling first.
-# - The APK is kept for 30 days as the artifact `hello-orca-debug-apk` of the run. If a GitHub release already exists
+# - The APK is kept for 3 days as the artifact `hello-orca-debug-apk` of the run. If a GitHub release already exists
 #   for the tag, it is also attached there as `Orca-<version>-debug.apk`.
 name: Mobile check
 
@@ -78,7 +78,7 @@ jobs:
           name: hello-orca-debug-apk
           path: ${{ runner.temp }}/Orca-*-debug.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
       - name: Attach to the release (if any)
         if: github.ref_type == 'tag'

@@ -78,13 +78,6 @@ jobs:
           pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs \
             --win nsis --x64 --publish never -c.extraMetadata.version="${TAG#v}"
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: orca-desktop-setup
-          path: apps/desktop/release/*.exe
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Attach the installer to the release
         shell: bash
         env:

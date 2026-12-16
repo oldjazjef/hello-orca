@@ -89,11 +89,11 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "ch.helloeme" "\0"
+            VALUE "CompanyName", "com.helloeme" "\0"
             VALUE "FileDescription", "orca_mobile" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "orca_mobile" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 ch.helloeme. All rights reserved." "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 com.helloeme. All rights reserved." "\0"
             VALUE "OriginalFilename", "orca_mobile.exe" "\0"
             VALUE "ProductName", "orca_mobile" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"

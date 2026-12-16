@@ -1,4 +1,4 @@
-package ch.helloeme.orca_mobile
+package com.helloeme.helloorca
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -19,8 +19,11 @@ Every release attaches `Orca-<version>.apk` (workflow `_mobile.yml`, called by `
 phone and install it; on first start enter the server address (`https://…` or, on a home network,
 `http://192.168.…`). In addition there is `Orca-<version>-debug.apk`, a debug build without its own signing key.
 
+Package ID: `com.helloeme.helloorca` (until December 2026 `ch.helloeme.orca_mobile`). An installed app with the old
+ID is not updated but installed alongside: uninstall the old one first.
+
 Debug APK without a release: a new tag (`git tag v1.2.3 && git push origin v1.2.3`) or "Run workflow" under
-Actions → Mobile check checks the app and builds `flutter build apk --debug` (artifact `hello-orca-debug-apk`, 30 days;
+Actions → Mobile check checks the app and builds `flutter build apk --debug` (artifact `hello-orca-debug-apk`, 3 days;
 if a release exists for the tag, the APK is attached there too). The GitHub Actions checks run only on new tags, not
 on pull requests.
 
@@ -29,6 +32,27 @@ Signing: with the repository secrets `ORCA_ANDROID_KEYSTORE_BASE64` (keystore as
 with a fixed key; every new version then installs as an update. Without the secrets it is signed with a debug key that
 changes from run to run: uninstall the old app before updating. Locally, `android/app/build.gradle.kts` reads the same
 values from `android/key.properties` (not checked in).
+
+### Google Play
+
+With the signing secrets every release also carries `Orca-<version>.aab`, and it can upload the app straight to the Play Console (`_mobile.yml`, step "Upload to Google Play"): an app
+bundle (`.aab`), signed with the key from the secrets above, which Play uses as the upload key. Without the secret
+`ORCA_PLAY_SERVICE_ACCOUNT_JSON` the step is skipped. One-time setup:
+
+1. Create the signing key and the four `ORCA_ANDROID_*` secrets (see above). Keep the `.p12` file safe: it is the
+   upload key.
+2. Play Console: create the app; the package name is fixed on the first upload: `com.helloeme.helloorca`. Keep
+   "Play App Signing" (default).
+3. Upload the first bundle by hand (Play does not accept API uploads for a brand-new app): with the signing secrets
+   every release carries `Orca-<version>.aab`; upload it under Testing → Internal testing.
+4. Google Cloud Console: create a service account in a project, create a JSON key for it, and enable the
+   "Google Play Android Developer API". In the Play Console under Users and permissions invite the service account's
+   email and give it access to this app (at least "Release to testing tracks").
+5. GitHub → Settings → Secrets and variables → Actions: secret `ORCA_PLAY_SERVICE_ACCOUNT_JSON` = the whole JSON
+   file. Optional variables: `ORCA_PLAY_TRACK` (`internal`, `alpha`, `beta`, `production`; default `internal`) and
+   `ORCA_PLAY_STATUS` (`completed`, or `draft` as long as the app has never been published).
+
+The version code comes from the tag (v1.2.3 → 10203); every upload needs a new tag.
 
 iOS: the project builds but is not part of the release; that needs a Mac runner and an Apple developer account.
 
