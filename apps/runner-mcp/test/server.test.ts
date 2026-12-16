@@ -56,7 +56,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
     expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "board_read", "board_view", "board_edit", "list_files", "read_file", "write_file"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
-    expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention"]);
+    expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention", "options", "recommended"]);
     expect(byName.get("ask_human")?.inputSchema.required).toEqual(["question"]);
     expect(Object.keys(byName.get("read_messages")?.inputSchema.properties ?? {})).toEqual(["scope", "limit", "before", "mentionsMe"]);
     expect(byName.get("read_messages")?.inputSchema.required).toEqual(["scope"]);

@@ -26,7 +26,8 @@ class ChatTimeline {
 ///
 /// Die REST-Antworten sind die Quelle der Wahrheit; eingehende Ereignisse werden in die geladenen Kanäle eingefügt.
 /// Nach einem Verbindungsabbruch lädt [refreshLoaded] die geladenen Kanäle neu, damit keine Lücke bleibt.
-class ProjectChatController extends ChangeNotifier implements PlanActions {
+class ProjectChatController extends ChangeNotifier
+    implements PlanActions, QuestionActions {
   ProjectChatController({
     required this.api,
     required this.workspaceId,
@@ -260,6 +261,21 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
   Future<Plan> rejectPlan(String planId) =>
       api.rejectPlan(workspaceId, projectId, planId);
 
+  @override
+  Future<void> answerQuestion(
+    String questionId, {
+    int? choice,
+    String text = '',
+  }) async {
+    await api.answerQuestion(
+      workspaceId,
+      projectId,
+      questionId,
+      choice: choice,
+      text: text,
+    );
+  }
+
   /// Setzt den Stand der Live-Verbindung.
   void setLive({required bool connected}) {
     if (live != connected) {
@@ -278,7 +294,7 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
     }
   }
 
-  /// Wie `withLatestReply` der Webapp: Eine neue Agent-Nachricht im Thread eines Jobs (ohne Plan) wird seine
+  /// Wie `withLatestReply` der Webapp: Eine neue Agent-Nachricht im Thread eines Jobs (ohne Plan und Frage) wird seine
   /// neueste Antwort, damit die Karte im Hauptkanal sie sofort zeigt.
   void _updateLatestReply(ChatMessage message) {
     final jobId = message.jobId;
@@ -286,7 +302,8 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
     if (job == null ||
         message.kind != ChatMessageKind.agent ||
         message.threadId != job.threadRootMessageId ||
-        message.planId != null) {
+        message.planId != null ||
+        message.question != null) {
       return;
     }
     final current = job.latestReply;

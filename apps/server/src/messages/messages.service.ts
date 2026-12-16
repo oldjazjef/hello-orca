@@ -1,6 +1,6 @@
-import { ConflictException, Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
-import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, ThreadImageListResponse } from "@orca/protocol";
-import { eq } from "drizzle-orm";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
+import type { AnswerQuestionRequest, ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, QuestionOption, ThreadImageListResponse } from "@orca/protocol";
+import { and, eq } from "drizzle-orm";
 import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
 import { BoardService } from "../board/board.service.js";
 import { textWithFiles } from "../chat/attached-files.js";
@@ -10,7 +10,7 @@ import { ChatsService } from "./chats.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { FilesService } from "../files/files.service.js";
-import { type ChatMessageRow, users } from "../db/schema.js";
+import { agentQuestions, type ChatMessageRow, jobs, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { coordinatorAgentOf } from "../plans/coordinator.js";
@@ -157,8 +157,83 @@ export class MessagesService {
     return stored;
   }
 
+  /**
+   * Beantwortet eine Frage über ihre Karte, im Hauptchat oder im Thread: eine Option, freier Text oder beides. Die Antwort
+   * steht danach als Nachricht im Thread des Jobs; beide Karten zeigen sie. Ist die Frage schon beantwortet oder
+   * geschlossen (z. B. gleichzeitig an der anderen Stelle), gibt es 409 und nichts wird gespeichert.
+   */
+  async answerQuestion(membership: WorkspaceMembership, projectId: string, questionId: string, request: AnswerQuestionRequest): Promise<ChatMessage> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const [row] = await this.db
+      .select({ question: agentQuestions, threadId: jobs.threadRootMessageId })
+      .from(agentQuestions)
+      .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
+      .where(and(eq(agentQuestions.id, questionId), eq(jobs.projectId, projectId)))
+      .limit(1);
+    if (row === undefined) {
+      throw new NotFoundException("Frage nicht gefunden.");
+    }
+    if (row.question.answeredAt !== null) {
+      throw new ConflictException(`Diese Frage hat ${row.question.answeredByName ?? "jemand"} schon beantwortet.`);
+    }
+    if (row.question.closedAt !== null) {
+      throw new ConflictException("Diese Frage ist geschlossen: Der Job wartet nicht mehr auf eine Antwort.");
+    }
+    const option = request.choice === null ? undefined : row.question.options[request.choice];
+    if (request.choice !== null && option === undefined) {
+      throw new BadRequestException("Diese Option gibt es nicht.");
+    }
+    const author = (await this.displayNameOf(membership.userId)) ?? null;
+    const text = request.text === "" ? null : request.text;
+    const result = await this.db.transaction(async (tx) => {
+      const message = await this.chat.insert(tx, {
+        projectId,
+        threadId: row.threadId,
+        kind: "human",
+        authorUserId: membership.userId,
+        body: answerBody(option, text),
+      });
+      const answer = await this.agentTools.answerQuestion(tx, questionId, {
+        answer: message,
+        authorName: author,
+        agentText: answerForAgent(option, request.choice, text),
+        choice: request.choice,
+        text,
+      });
+      if (answer === undefined) {
+        // Gleichzeitig an der anderen Stelle beantwortet oder der Job endete: nichts speichern.
+        throw new ConflictException("Diese Frage wurde inzwischen beantwortet oder geschlossen.");
+      }
+      return { message, answer };
+    });
+    await this.chat.announce([result.message]);
+    await this.agentTools.announceAnswer(result.answer);
+    const stored = await this.chat.get(result.message.id);
+    if (stored === undefined) {
+      throw new NotFoundException("Nachricht nicht gefunden.");
+    }
+    return stored;
+  }
+
   private async displayNameOf(userId: string): Promise<string | undefined> {
     const [row] = await this.db.select({ name: users.displayName }).from(users).where(eq(users.id, userId)).limit(1);
     return row?.name;
   }
+}
+
+/** Text der Antwort-Nachricht im Thread, wie Menschen sie lesen. */
+export function answerBody(option: QuestionOption | undefined, text: string | null): string {
+  if (option === undefined) {
+    return text ?? "";
+  }
+  return text === null ? `Gewählt: **${option.label}**` : `Gewählt: **${option.label}**\n\n${text}`;
+}
+
+/** Text der Antwort für den Agent: die gewählte Option mit Nummer und Beschreibung, dazu der freie Text. */
+export function answerForAgent(option: QuestionOption | undefined, choice: number | null, text: string | null): string {
+  if (option === undefined || choice === null) {
+    return text ?? "";
+  }
+  const chosen = `Gewählt: Option ${String(choice + 1)} «${option.label}»${option.description === "" ? "" : ` (${option.description})`}`;
+  return text === null ? chosen : `${chosen}\nDazu geschrieben: ${text}`;
 }

@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql }
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, type MessageAttachmentRow, messageAttachments, messageFiles, plans, projectAgents, type ProjectChatRow, projectChats, users } from "../db/schema.js";
+import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, jobs, type MessageAttachmentRow, messageAttachments, messageFiles, plans, projectAgents, type ProjectChatRow, projectChats, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 interface NewChatMessageBase {
@@ -322,11 +322,13 @@ export class ChatService {
 
   private select() {
     return this.db
-      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions, planId: plans.id })
+      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions, questionThreadId: jobs.threadRootMessageId, planId: plans.id })
       .from(chatMessages)
       .leftJoin(users, eq(users.id, chatMessages.authorUserId))
       .leftJoin(projectAgents, eq(projectAgents.id, chatMessages.authorAgentId))
-      .leftJoin(agentQuestions, eq(agentQuestions.messageId, chatMessages.id))
+      // Eine Frage steht im Thread (`message_id`) und als Kopie im Hauptchat (`main_message_id`); beide zeigen denselben Stand.
+      .leftJoin(agentQuestions, or(eq(agentQuestions.messageId, chatMessages.id), eq(agentQuestions.mainMessageId, chatMessages.id)))
+      .leftJoin(jobs, eq(jobs.id, agentQuestions.jobId))
       .leftJoin(plans, or(eq(plans.messageId, chatMessages.id), eq(plans.pointerMessageId, chatMessages.id)));
   }
 }
@@ -337,14 +339,32 @@ export function displayNameOf(path: string): string {
   return path.startsWith(`${CHAT_UPLOAD_PREFIX}/`) ? name.replace(/^[0-9a-f]{8}-/, "") : name;
 }
 
-/** Der Zustand einer Frage aus ihrer Zeile: beantwortet, geschlossen oder offen. */
-export function questionStateOf(row: Pick<AgentQuestionRow, "answeredAt" | "closedAt" | "answeredMessageId">): ChatQuestion {
+/**
+ * Der Zustand einer Frage aus ihrer Zeile: beantwortet, geschlossen oder offen, mit Optionen und Antwort. `messageId` ist
+ * die Nachricht, an der die Frage gezeigt wird: die Kopie im Hauptchat trägt `mirror`.
+ */
+export function questionStateOf(
+  row: Pick<AgentQuestionRow, "id" | "messageId" | "answeredAt" | "closedAt" | "answeredMessageId" | "options" | "recommended" | "answerChoice" | "answerText" | "answeredByName">,
+  messageId: string,
+  threadId: string | null,
+): ChatQuestion {
   const status: QuestionStatus = row.answeredAt !== null ? "answered" : row.closedAt !== null ? "closed" : "pending";
-  return { status, answerMessageId: row.answeredMessageId };
+  return {
+    id: row.id,
+    status,
+    answerMessageId: row.answeredMessageId,
+    options: row.options,
+    recommended: row.recommended,
+    choice: row.answerChoice,
+    answerText: row.answerText,
+    answeredBy: row.answeredByName,
+    threadId,
+    mirror: row.messageId !== messageId,
+  };
 }
 
 function toChatMessage(
-  row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; planId: string | null },
+  row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; questionThreadId: string | null; planId: string | null },
   attachments: ChatAttachment[],
   files: ChatFile[],
 ): ChatMessage {
@@ -361,7 +381,7 @@ function toChatMessage(
     body: message.body,
     mentions: message.mentions,
     jobId: message.jobId,
-    question: row.question === null ? null : questionStateOf(row.question),
+    question: row.question === null ? null : questionStateOf(row.question, message.id, row.questionThreadId),
     planId: row.planId,
     attachments,
     files,

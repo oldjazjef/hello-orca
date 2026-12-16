@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH } from "./chat.js";
+import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH, QUESTION_OPTIONS_MAX, QUESTION_OPTIONS_MIN, QuestionOption } from "./chat.js";
 import { BoardEditResult, BoardReadResult, BoardToolCall, BoardViewResult } from "./board-tools.js";
 import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
 import { ClosePlanInput, ClosePlanResult, CloseJobInput, CloseJobResult, MergeChangeSetInput, MergeChangeSetResult, ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
@@ -63,16 +63,39 @@ export const PostImageToolInput = z.object({
 });
 export type PostImageToolInput = z.infer<typeof PostImageToolInput>;
 
-/** Eingabe von `ask_human`: eine Frage an einen Menschen, optional mit @mention (FR-MCP-03). */
-export const AskHumanInput = z.object({
+/** Felder von `ask_human` ohne die Prüfung über mehrere Felder (für das Eingabeschema des MCP-Werkzeugs). */
+export const AskHumanFields = z.object({
   question: z
     .string()
     .trim()
     .min(1, { error: "Die Frage ist leer." })
     .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
   mention: z.string().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }).optional(),
+  /** 2 bis 4 vorgegebene Antworten (Titel und ein Satz, was dann geschieht); ohne Angabe nur freie Antwort. */
+  options: z
+    .array(QuestionOption)
+    .min(QUESTION_OPTIONS_MIN, { error: `Mindestens ${String(QUESTION_OPTIONS_MIN)} Optionen oder gar keine.` })
+    .max(QUESTION_OPTIONS_MAX, { error: `Höchstens ${String(QUESTION_OPTIONS_MAX)} Optionen.` })
+    .optional(),
+  /** Index der empfohlenen Option (ab 0). */
+  recommended: z.number().int().min(0).max(QUESTION_OPTIONS_MAX - 1).optional(),
 });
-export type AskHumanInput = z.infer<typeof AskHumanInput>;
+
+/**
+ * Eingabe von `ask_human`: eine Frage an einen Menschen, optional mit @mention und Antwortoptionen (FR-MCP-03). Die
+ * Frage erscheint im Thread des Jobs und im Hauptchat; Menschen wählen eine Option oder antworten frei.
+ */
+export const AskHumanInput = AskHumanFields.superRefine((input, ctx) => {
+  if (input.recommended === undefined) {
+    return;
+  }
+  if (input.options === undefined) {
+    ctx.addIssue({ code: "custom", path: ["recommended"], message: "Eine Empfehlung braucht Optionen." });
+  } else if (input.recommended >= input.options.length) {
+    ctx.addIssue({ code: "custom", path: ["recommended"], message: `recommended zeigt auf keine Option (0 bis ${String(input.options.length - 1)}).` });
+  }
+});
+export type AskHumanInput = z.output<typeof AskHumanInput>;
 
 /** Eingabe von `read_messages`: weiterer Chat-Verlauf des Projekts, gefiltert (FR-MCP-05). */
 export const ReadMessagesInput = z.object({
@@ -115,9 +138,11 @@ export const AskHumanResult = z.object({
   tool: z.literal("ask_human"),
   /** Die Antwort-Nachricht im Thread. */
   messageId: z.uuid(),
-  answer: z.string().max(MESSAGE_MAX_LENGTH),
+  answer: z.string().max(MESSAGE_MAX_LENGTH + 1000),
   /** Anzeigename des antwortenden Menschen. */
   author: z.string().nullable(),
+  /** Index der gewählten Option; `null` bei einer freien Antwort. Ältere Server senden das Feld nicht. */
+  choice: z.number().int().min(0).nullable().optional(),
 });
 export type AskHumanResult = z.infer<typeof AskHumanResult>;
 

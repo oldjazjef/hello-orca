@@ -46,6 +46,7 @@ import {
   type ChangePasswordRequest,
   OkResponse,
   type PostMessageRequestInput,
+  type AnswerQuestionRequestInput,
   Project,
   ProjectDetail,
   ProjectFile,
@@ -439,6 +440,13 @@ export class ApiClient {
   postMessage(workspaceId: string, projectId: string, request: PostMessageRequestInput): Observable<ChatMessage> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/messages`, request)
+      .pipe(map((body) => ChatMessage.parse(body)));
+  }
+
+  /** Frage eines Agents beantworten: Option und/oder Text; gilt im Hauptchat und im Thread. */
+  answerQuestion(workspaceId: string, projectId: string, questionId: string, request: AnswerQuestionRequestInput): Observable<ChatMessage> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/questions/${questionId}/answer`, request)
       .pipe(map((body) => ChatMessage.parse(body)));
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 
 import '../support/fixtures.dart';
@@ -47,10 +48,98 @@ void main() {
     expect(find.text('Code-Agent'), findsOneWidget);
     expect(find.text('Agent'), findsOneWidget);
     expect(find.text('Welcher Branch?'), findsOneWidget);
+    expect(find.text('Wartet auf Antwort'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Frage im Hauptchat: Optionen wählen, Empfehlung, Thread öffnen',
+    (tester) async {
+      final actions = _RecordingActions();
+      String? opened;
+      const questionId = 'abababab-abab-4bab-8bab-abababababab';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: MessageTile(
+                message: ChatMessage.fromJson(
+                  messageJson(
+                    kind: 'agent',
+                    body: 'Welche Datenbank?',
+                    authorName: 'Koordinator',
+                    jobIdValue: jobId,
+                    question: {
+                      'id': questionId,
+                      'status': 'pending',
+                      'answerMessageId': null,
+                      'options': [
+                        {
+                          'label': 'Postgres',
+                          'description': 'Bleibt wie bisher.',
+                        },
+                        {'label': 'SQLite', 'description': 'Nur lokal.'},
+                      ],
+                      'recommended': 0,
+                      'choice': null,
+                      'answerText': null,
+                      'answeredBy': null,
+                      'threadId': null,
+                      'mirror': true,
+                    },
+                  ),
+                ),
+                questionActions: actions,
+                onOpenJob: (id) => opened = id,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Empfohlen'), findsOneWidget);
+      expect(find.text('Nur lokal.'), findsOneWidget);
+      // Die Kopie im Hauptchat führt über die Karte in den Thread, ohne eigene Job-Karte.
+      expect(find.byKey(const Key('job-card')), findsNothing);
+      await tester.tap(find.text('Thread öffnen ›'));
+      expect(opened, jobId);
+      await tester.tap(find.byKey(const Key('question-option-1')));
+      await tester.pump();
+      expect(actions.answers, ['$questionId:1:']);
+    },
+  );
+
+  testWidgets('Beantwortete Frage zeigt Wahl und Antwort', (tester) async {
+    await pumpTile(
+      tester,
+      ChatMessage.fromJson(
+        messageJson(
+          kind: 'agent',
+          body: 'Welche Datenbank?',
+          authorName: 'Koordinator',
+          question: {
+            'id': 'abababab-abab-4bab-8bab-abababababab',
+            'status': 'answered',
+            'answerMessageId': 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
+            'options': [
+              {'label': 'Postgres', 'description': ''},
+              {'label': 'SQLite', 'description': ''},
+            ],
+            'recommended': 0,
+            'choice': 1,
+            'answerText': 'Nur für den Prototyp.',
+            'answeredBy': 'Eme',
+            'threadId': null,
+            'mirror': false,
+          },
+        ),
+      ),
+    );
+    expect(find.text('Beantwortet'), findsOneWidget);
+    expect(find.text('Gewählt'), findsOneWidget);
     expect(
-      find.text('Wartet auf Antwort: im Thread antworten'),
+      find.text('Eme hat «SQLite» gewählt: Nur für den Prototyp.'),
       findsOneWidget,
     );
+    expect(find.byKey(const Key('question-text')), findsNothing);
   });
 
   testWidgets('Job-Status: Karte, die den Job öffnet', (tester) async {
@@ -246,3 +335,16 @@ const List<int> _onePixelPng = [
   0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
   0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
+
+class _RecordingActions implements QuestionActions {
+  final List<String> answers = <String>[];
+
+  @override
+  Future<void> answerQuestion(
+    String questionId, {
+    int? choice,
+    String text = '',
+  }) async {
+    answers.add('$questionId:${choice ?? ''}:$text');
+  }
+}

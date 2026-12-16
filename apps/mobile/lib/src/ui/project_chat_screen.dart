@@ -199,6 +199,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         job: job,
                         onOpenJob: _openThread,
                         imageLoader: _chat.imageBytes,
+                        questionActions: _chat,
                         fileLoader: _chat.fileBytes,
                         previews:
                             job == null || latestCard[job.id] != message.id
