@@ -71,18 +71,17 @@
                     data-testid="nav-project"
                   >
                     <ng-icon name="lucideHash" size="18" aria-hidden="true" /><span class="grow truncate">{{ project.name }}</span>
+                    @if (projectState !== undefined) {
+                      <span [class]="'activity activity--' + projectState" role="img" [attr.aria-label]="activityLabel(projectState)" [attr.title]="activityLabel(projectState)" data-testid="nav-project-activity"></span>
+                    }
                   </button>
                 } @else {
                   <a class="link project-link" [routerLink]="['/w', current.id, 'p', project.id]" (click)="chatsOpen.set(true)" data-testid="nav-project">
                     <ng-icon name="lucideHash" size="18" aria-hidden="true" /><span class="grow truncate">{{ project.name }}</span>
-                  </a>
-                }
-                @if (projectState !== undefined) {
-                  <span [class]="'activity activity--' + projectState" role="img" [attr.aria-label]="activityLabel(projectState)" [attr.title]="activityLabel(projectState)" data-testid="nav-project-activity">
-                    @if (projectState === "working") {
-                      <ng-icon name="lucideLoaderCircle" size="14" aria-hidden="true" />
+                    @if (projectState !== undefined) {
+                      <span [class]="'activity activity--' + projectState" role="img" [attr.aria-label]="activityLabel(projectState)" [attr.title]="activityLabel(projectState)" data-testid="nav-project-activity"></span>
                     }
-                  </span>
+                  </a>
                 }
                 <button type="button" class="icon-btn row-action" [class.row-action--shown]="isOpen" [attr.aria-label]="t('shell.sidebar.newChatIn', { project: project.name })" [attr.title]="t('shell.sidebar.newChatIn', { project: project.name })" (click)="newChat(current.id, project.id)" data-testid="nav-new-chat">
                   <ng-icon name="lucidePlus" size="15" aria-hidden="true" />
@@ -101,14 +100,10 @@
                       data-testid="nav-chat-main"
                     >
                       <ng-icon name="lucideMessageSquare" size="15" aria-hidden="true" /><span class="grow truncate">{{ t("shell.sidebar.mainChat") }}</span>
+                      @if (chatActivityOf(project.id, null); as state) {
+                        <span [class]="'activity activity--' + state" role="img" [attr.aria-label]="activityLabel(state)" [attr.title]="activityLabel(state)" data-testid="nav-chat-activity"></span>
+                      }
                     </a>
-                    @if (chatActivityOf(project.id, null); as state) {
-                      <span [class]="'activity activity--' + state" role="img" [attr.aria-label]="activityLabel(state)" [attr.title]="activityLabel(state)" data-testid="nav-chat-activity">
-                        @if (state === "working") {
-                          <ng-icon name="lucideLoaderCircle" size="14" aria-hidden="true" />
-                        }
-                      </span>
-                    }
                   </li>
                   @for (chat of projectChats.chats(); track chat.id) {
                     <li class="row">
@@ -123,14 +118,10 @@
                         data-testid="nav-chat"
                       >
                         <ng-icon [name]="chat.forkedFrom === null ? 'lucideMessageSquare' : 'lucideGitFork'" size="15" aria-hidden="true" /><span class="grow truncate">{{ chat.title }}</span>
+                        @if (chatActivityOf(project.id, chat.id); as state) {
+                          <span [class]="'activity activity--' + state" role="img" [attr.aria-label]="activityLabel(state)" [attr.title]="activityLabel(state)" data-testid="nav-chat-activity"></span>
+                        }
                       </a>
-                      @if (chatActivityOf(project.id, chat.id); as state) {
-                        <span [class]="'activity activity--' + state" role="img" [attr.aria-label]="activityLabel(state)" [attr.title]="activityLabel(state)" data-testid="nav-chat-activity">
-                          @if (state === "working") {
-                            <ng-icon name="lucideLoaderCircle" size="14" aria-hidden="true" />
-                          }
-                        </span>
-                      }
                       <orca-dropdown class="chat-menu" [label]="t('shell.sidebar.chatActions', { title: chat.title })" align="end" testId="nav-chat-menu">
                         <ng-container trigger><ng-icon name="lucideEllipsisVertical" size="16" aria-hidden="true" /></ng-container>
                         <button type="button" class="menu-item" role="menuitem" (click)="archiveChat(current.id, project.id, chat.id)" data-testid="nav-chat-archive">
