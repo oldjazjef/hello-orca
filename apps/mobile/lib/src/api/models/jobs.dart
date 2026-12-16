@@ -116,6 +116,8 @@ class Job {
     required this.reviewsJobId,
     required this.closedAt,
     required this.closeReason,
+    this.dependsOnJobIds = const <String>[],
+    this.flowArchivedAt,
   });
 
   factory Job.fromJson(Object? json) => switch (json) {
@@ -220,6 +222,8 @@ class Job {
         reviewsJobId: reviewsJobId,
         closedAt: closedAt == null ? null : parseIsoTimestamp(closedAt),
         closeReason: closeReason,
+        dependsOnJobIds: _dependsOnOf(json),
+        flowArchivedAt: _flowArchivedAtOf(json),
       ),
     _ => throw ApiFormatException.shape('Job'),
   };
@@ -263,7 +267,32 @@ class Job {
     reviewsJobId: reviewsJobId,
     closedAt: closedAt,
     closeReason: closeReason,
+    dependsOnJobIds: dependsOnJobIds,
+    flowArchivedAt: flowArchivedAt,
   );
+
+  /// `dependsOnJobIds` is optional so that older servers still work.
+  static List<String> _dependsOnOf(Object? json) =>
+      switch (json is Map ? json['dependsOnJobIds'] : null) {
+        null => const <String>[],
+        List<Object?> ids =>
+          ids
+              .map(
+                (id) => switch (id) {
+                  String text when isUuid(text) => text,
+                  _ => throw ApiFormatException.shape('Job.dependsOnJobIds'),
+                },
+              )
+              .toList(),
+        _ => throw ApiFormatException.shape('Job.dependsOnJobIds'),
+      };
+
+  static DateTime? _flowArchivedAtOf(Object? json) =>
+      switch (json is Map ? json['flowArchivedAt'] : null) {
+        null => null,
+        String value when isIsoTimestamp(value) => parseIsoTimestamp(value),
+        _ => throw ApiFormatException.shape('Job.flowArchivedAt'),
+      };
 
   final String id;
   final String projectId;
@@ -322,6 +351,12 @@ class Job {
   /// Closed by the coordinator (done, replaced, or no longer needed).
   final DateTime? closedAt;
   final String? closeReason;
+
+  /// Direct predecessors: the job only starts once these have succeeded.
+  final List<String> dependsOnJobIds;
+
+  /// Flow archived in the web app's "Jobs" tab (display only).
+  final DateTime? flowArchivedAt;
 }
 
 /// A repository of the change set of a job (`JobRepository`).

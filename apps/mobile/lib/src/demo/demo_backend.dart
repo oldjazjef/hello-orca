@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -57,6 +58,11 @@ class DemoBackend extends http.BaseClient {
   final Map<String, ({String name, String mimeType, Uint8List bytes})> _files =
       {};
   final List<_Json> _projects = <_Json>[];
+  final List<_Json> _chats = <_Json>[];
+  final Map<String, List<_Json>> _board = <String, List<_Json>>{};
+
+  /// Files of the demo projects; `text == null` serves the bundled picture.
+  final Map<String, ({_Json json, String? text})> _projectFiles = {};
   final List<_Json> _runners = <_Json>[];
   final List<Timer> _timers = <Timer>[];
   int _nextId = 1;
@@ -148,11 +154,13 @@ class DemoBackend extends http.BaseClient {
         return _json({'projects': _projects});
       case ('GET', ['workspaces', _, 'projects', final project, 'messages']):
         final thread = url.queryParameters['threadId'];
+        final chat = thread == null ? url.queryParameters['chatId'] : null;
         return _json({
           'messages': [
             for (final message in _messages)
               if (message['projectId'] == project &&
-                  message['threadId'] == thread)
+                  message['threadId'] == thread &&
+                  (thread != null || message['chatId'] == chat))
                 message,
           ],
           'nextCursor': null,
@@ -179,10 +187,54 @@ class DemoBackend extends http.BaseClient {
         ['workspaces', _, 'projects', _, 'files', final file, 'content'],
       ):
         final stored = _files[file];
-        if (stored == null) {
-          throw const _NotFound();
+        if (stored != null) {
+          return _bytes(stored.bytes, stored.mimeType);
         }
-        return _bytes(stored.bytes, stored.mimeType);
+        final seeded = _projectFiles[file] ?? (throw const _NotFound());
+        final text = seeded.text;
+        return _bytes(
+          text == null ? await _loadImage() : utf8.encode(text),
+          _text(seeded.json, 'mimeType'),
+        );
+      case ('GET', ['workspaces', _, 'projects', final project, 'files']):
+        final files = [
+          for (final file in _projectFiles.values)
+            if (file.json['projectId'] == project) file.json,
+        ];
+        return _json({
+          'files': files,
+          'usedBytes': files.fold<int>(
+            0,
+            (sum, file) => sum + (file['sizeBytes'] as int? ?? 0),
+          ),
+          'quotaBytes': 2 * 1024 * 1024 * 1024,
+          'fileMaxBytes': 25 * 1024 * 1024,
+        });
+      case ('GET', ['workspaces', _, 'projects', final project, 'chats']):
+        return _json({
+          'chats': [
+            for (final chat in _chats)
+              if (chat['projectId'] == project) chat,
+          ],
+        });
+      case ('GET', ['workspaces', _, 'projects', final project, 'board']):
+        final elements = _board[project] ?? const <_Json>[];
+        return _json({
+          'version': elements.length,
+          'elements': elements,
+          'events': const <Object?>[],
+        });
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'board', 'changes'],
+      ):
+        return _json({
+          'version': (_board[project] ?? const <_Json>[]).length,
+          'elements': const <Object?>[],
+          'deleted': const <Object?>[],
+          'events': const <Object?>[],
+          'reset': false,
+        });
       case (
         'GET',
         ['workspaces', _, 'projects', final project, 'thread-images'],
@@ -282,6 +334,10 @@ class DemoBackend extends http.BaseClient {
       kind: 'human',
       body: body,
       thread: thread,
+      chat: switch (request['chatId']) {
+        final String id when thread == null => id,
+        _ => null,
+      },
       files: [for (final id in fileIds) ?_chatFile(id)],
     );
     _later(() => _replyTo(project, message));
@@ -326,6 +382,10 @@ class DemoBackend extends http.BaseClient {
       project: project,
       kind: 'agent',
       author: agent,
+      chat: switch (message['chatId']) {
+        final String id => id,
+        _ => null,
+      },
       body:
           '**Demo mode:** this reply is simulated on your device. On a real hello-orca server, $agent would now '
           'start a job for this request and report back here.',
@@ -752,6 +812,265 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       body: 'Dark mode is live: it follows the system setting and can be switched in the footer.',
     );
     _updateJob(siteJob, {'latestReply': _reply(siteReply)}, emit: false);
+
+    _seedChats(weather);
+    _seedFiles(weather);
+    _seedBoard(weather);
+  }
+
+  /// A separate chat and a fork next to the main chat, as created in the web app.
+  void _seedChats(String project) {
+    final ideas = _id();
+    _chats.add({
+      'id': ideas,
+      'projectId': project,
+      'title': 'Ideas for 2.1',
+      'createdByUserId': user['id'],
+      'forkedFrom': null,
+      'archived': false,
+      'createdAt': _time(60 * 5),
+      'lastMessageAt': _time(45),
+    });
+    _chats.add({
+      'id': _id(),
+      'projectId': project,
+      'title': 'Release notes',
+      'createdByUserId': user['id'],
+      'forkedFrom': {'chatId': null, 'messageId': null},
+      'archived': false,
+      'createdAt': _time(60 * 30),
+      'lastMessageAt': _time(60 * 28),
+    });
+    _message(
+      project: project,
+      kind: 'human',
+      chat: ideas,
+      minutesAgo: 50,
+      body: 'What could we add after 2.0? Think about widgets and sharing.',
+    );
+    _message(
+      project: project,
+      kind: 'agent',
+      author: 'Coordinator',
+      chat: ideas,
+      minutesAgo: 45,
+      body:
+          'Three ideas: a home screen widget with today\'s forecast, sharing a forecast as an image, '
+          'and a rain radar. The widget is the smallest step; I can plan it when you are ready.',
+    );
+  }
+
+  void _seedFiles(String project) {
+    void add(
+      String path,
+      String mimeType,
+      int minutesAgo,
+      String author, {
+      String? text,
+      int? size,
+    }) {
+      final id = _id();
+      final agent = author != _text(user, 'displayName');
+      _projectFiles[id] = (
+        json: {
+          'id': id,
+          'projectId': project,
+          'path': path,
+          'mimeType': mimeType,
+          'sizeBytes':
+              size ?? (text == null ? 18836 : utf8.encode(text).length),
+          'sha256': 'a' * 64,
+          'updatedBy': agent
+              ? {'kind': 'agent', 'jobId': null, 'jobNumber': 3, 'name': author}
+              : {'kind': 'user', 'userId': user['id'], 'name': author},
+          'createdAt': _time(minutesAgo),
+          'updatedAt': _time(minutesAgo),
+        },
+        text: text,
+      );
+    }
+
+    add('design/forecast-screen.png', 'image/png', 12, 'Frontend');
+    add('design/icons/storm.png', 'image/png', 65, 'Frontend');
+    add('design/icons/sun.png', 'image/png', 66, 'Frontend');
+    add(
+      'board/2026-12-16/sketch.png',
+      'image/png',
+      90,
+      _text(user, 'displayName'),
+    );
+    add(
+      'docs/release-2.0.md',
+      'text/markdown',
+      176,
+      'Coordinator',
+      text: '# Release 2.0\n\n1. Offline cache (Backend)\n2. 7-day forecast (Frontend)\n3. Weather alerts, after the cache\n',
+    );
+    add(
+      'reports/test-results.json',
+      'application/json',
+      118,
+      'Backend',
+      text: '{\n  "passed": 48,\n  "failed": 0,\n  "durationSeconds": 31\n}\n',
+    );
+    add(
+      'reports/coverage.pdf',
+      'application/pdf',
+      117,
+      'Backend',
+      size: 284113,
+    );
+  }
+
+  void _seedBoard(String project) {
+    var z = 0;
+    _Json element(_Json data, {String? author}) {
+      final name = author ?? _text(user, 'displayName');
+      final by = name == _text(user, 'displayName')
+          ? {'kind': 'user', 'userId': user['id'], 'name': name}
+          : {'kind': 'agent', 'jobId': null, 'jobNumber': 1, 'name': name};
+      return {
+        'id': _id(),
+        'z': z++,
+        'data': data,
+        'createdBy': by,
+        'updatedBy': by,
+        'createdAt': _time(100 - z),
+        'updatedAt': _time(100 - z),
+      };
+    }
+
+    final imageId = _projectFiles.entries
+        .firstWhere(
+          (entry) => entry.value.json['path'] == 'design/forecast-screen.png',
+        )
+        .key;
+    _board[project] = [
+      element({
+        'kind': 'text',
+        'x': 0,
+        'y': 0,
+        'w': null,
+        'text': 'Release 2.0',
+        'fontSize': 40,
+        'color': '#1e1e1e',
+      }),
+      element({
+        'kind': 'note',
+        'x': 0,
+        'y': 90,
+        'w': 200,
+        'h': 140,
+        'text': 'Offline cache\nforecasts for 24 h',
+        'color': '#d3f9d8',
+      }),
+      element({
+        'kind': 'note',
+        'x': 260,
+        'y': 90,
+        'w': 200,
+        'h': 140,
+        'text': '7-day forecast\nwith temperature chart',
+        'color': '#fff3bf',
+      }),
+      element({
+        'kind': 'note',
+        'x': 520,
+        'y': 90,
+        'w': 200,
+        'h': 140,
+        'text': 'Storm alerts\nafter the cache',
+        'color': '#ffd8a8',
+      }),
+      element({
+        'kind': 'shape',
+        'shape': 'arrow',
+        'x': 200,
+        'y': 250,
+        'w': 330,
+        'h': 0,
+        'color': '#e03131',
+        'fill': null,
+        'size': 3,
+      }),
+      element({
+        'kind': 'text',
+        'x': 260,
+        'y': 262,
+        'w': 220,
+        'text': 'alerts need the cache',
+        'fontSize': 18,
+        'color': '#e03131',
+      }),
+      element({
+        'kind': 'image',
+        'x': 260,
+        'y': 320,
+        'w': 200,
+        'h': 300,
+        'fileId': imageId,
+        'path': 'design/forecast-screen.png',
+      }, author: 'Frontend'),
+      element({
+        'kind': 'shape',
+        'shape': 'ellipse',
+        'x': 520,
+        'y': 330,
+        'w': 200,
+        'h': 120,
+        'color': '#1572a1',
+        'fill': '#d0ebff',
+        'size': 2,
+      }),
+      element({
+        'kind': 'text',
+        'x': 548,
+        'y': 372,
+        'w': 150,
+        'text': 'Widget in 2.1?',
+        'fontSize': 20,
+        'color': '#1572a1',
+      }),
+      element({
+        'kind': 'stroke',
+        'x': 0,
+        'y': 330,
+        'points': [
+          for (var i = 0; i <= 24; i++) [i * 9.0, 40 + 30 * math.sin(i / 3.5)],
+        ],
+        'color': '#2f9e44',
+        'size': 4,
+      }),
+      element({
+        'kind': 'text',
+        'x': 0,
+        'y': 420,
+        'w': 210,
+        'text': 'Temperature curve, rough idea',
+        'fontSize': 16,
+        'color': '#868e96',
+      }),
+      element({
+        'kind': 'comment',
+        'x': 470,
+        'y': 330,
+        'text': 'Can the chart show rain as bars too?',
+        'resolved': false,
+        'replies': [
+          {
+            'id': _id(),
+            'author': {
+              'kind': 'agent',
+              'jobId': null,
+              'jobNumber': 3,
+              'name': 'Frontend',
+            },
+            'text': 'Yes, I will add bars on a second axis.',
+            'createdAt': _time(20),
+          },
+        ],
+      }),
+    ];
   }
 
   late DateTime _now;
@@ -882,12 +1201,14 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     _Json? question,
     List<_Json> attachments = const [],
     List<_Json> files = const [],
+    String? chat,
   }) {
     final human = kind == 'human';
     final message = <String, Object?>{
       'id': _id(),
       'projectId': project,
       'threadId': thread,
+      'chatId': chat,
       'kind': kind,
       'authorUserId': human ? user['id'] : null,
       'authorName': human ? user['displayName'] : author,

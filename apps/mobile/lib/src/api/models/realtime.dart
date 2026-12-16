@@ -47,6 +47,16 @@ sealed class ProjectServerMessage {
     }
         when isUuid(projectId) && isUuid(jobId) && seq >= 1 =>
       JobOutputEvent(projectId: projectId, jobId: jobId, seq: seq),
+    {
+      'type': 'boardChanged',
+      'projectId': String projectId,
+      'version': int version,
+    }
+        when isUuid(projectId) && version >= 1 =>
+      BoardChangedEvent(projectId: projectId, version: version),
+    {'type': 'chatsChanged', 'projectId': String projectId}
+        when isUuid(projectId) =>
+      ChatsChangedEvent(projectId: projectId),
     {'type': 'subscribed', 'projectIds': List<Object?> projectIds} =>
       SubscribedMessage(projectIds: projectIds.map(_uuidOf).toList()),
     {
@@ -111,6 +121,21 @@ final class JobOutputEvent extends ProjectServerMessage {
   final String projectId;
   final String jobId;
   final int seq;
+}
+
+/// The board of a project changed; the client fetches the changes since its version (`boardChanged`).
+final class BoardChangedEvent extends ProjectServerMessage {
+  const BoardChangedEvent({required this.projectId, required this.version});
+
+  final String projectId;
+  final int version;
+}
+
+/// Separate chats of a project changed: new, renamed, archived or a new message (`chatsChanged`).
+final class ChatsChangedEvent extends ProjectServerMessage {
+  const ChatsChangedEvent({required this.projectId});
+
+  final String projectId;
 }
 
 /// Confirmation of a subscription (`subscribed`).

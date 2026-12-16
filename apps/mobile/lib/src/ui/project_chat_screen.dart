@@ -2,17 +2,21 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
 import 'package:orca_mobile/src/realtime/project_stream.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
+import 'package:orca_mobile/src/ui/board_view.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/files_view.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
+import 'package:orca_mobile/src/ui/runs_view.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/thread_screen.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -46,6 +50,14 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
   StreamSubscription<ProjectServerMessage>? _events;
   StreamSubscription<StreamState>? _states;
   bool _wasDisconnected = false;
+
+  /// Open tab: chat, runs, board, files.
+  int _tab = 0;
+
+  /// Tabs opened so far; board and files load only once they are opened.
+  final Set<int> _visited = <int>{0, 1};
+  int _boardKey = 0;
+  int _filesKey = 0;
 
   @override
   void initState() {
@@ -121,17 +133,137 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     final latestCard = <String, String>{
       for (final message in messages) ?message.jobId: message.id,
     };
+    final chatBody = Column(
+      children: [
+        if (error != null)
+          MaterialBanner(
+            backgroundColor: colors.danger.background,
+            content: Text(
+              localizedErrorText(l10n, error),
+              style: TextStyle(color: colors.danger.foreground),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => unawaited(_chat.loadOverview()),
+                child: Text(l10n.reload),
+              ),
+            ],
+          ),
+        Expanded(
+          child: main.loading && messages.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : messages.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      l10n.noMessagesYet,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: colors.mutedForeground),
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: messages.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == messages.length) {
+                      return _OlderButton(
+                        hasMore: main.nextCursor != null,
+                        loading: main.loadingOlder,
+                        onPressed: () => unawaited(_chat.loadOlder(null)),
+                      );
+                    }
+                    final message = messages[messages.length - 1 - index];
+                    final jobId = message.jobId;
+                    final job = jobId == null ? null : _chat.jobById(jobId);
+                    return MessageTile(
+                      message: message,
+                      job: job,
+                      onOpenJob: _openThread,
+                      imageLoader: _chat.imageBytes,
+                      questionActions: _chat.readOnly ? null : _chat,
+                      fileLoader: _chat.fileBytes,
+                      previews: job == null || latestCard[job.id] != message.id
+                          ? const []
+                          : _chat.threadImages(job.threadRootMessageId),
+                      planBuilder: (planId) => PlanCard(
+                        planId: planId,
+                        actions: _chat,
+                        readOnly: _chat.readOnly,
+                        revision: _chat.planRevision,
+                      ),
+                    );
+                  },
+                ),
+        ),
+        if (_chat.readOnly)
+          const ReadOnlyNotice()
+        else
+          Composer(
+            candidates: _chat.candidates,
+            onSend: _send,
+            onPickFiles: () => pickPhotos(context),
+            hintText: l10n.projectMessageHint(widget.project.name),
+            status: _chat.live ? l10n.liveConnected : l10n.connecting,
+          ),
+      ],
+    );
+    final attention = _chat.jobs
+        .where(
+          (job) =>
+              job.status == JobStatus.waitingForInput ||
+              job.waitingForLogin != null,
+        )
+        .length;
+    final chatTitle = _chat.selectedChat?.title ?? l10n.mainChat;
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
-        title: Row(
-          children: [
-            Text('#', style: TextStyle(color: colors.mutedForeground)),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(widget.project.name, overflow: TextOverflow.ellipsis),
-            ),
-          ],
+        title: InkWell(
+          onTap: _tab == 0 && _chat.chats.isNotEmpty
+              ? () => unawaited(_pickChat())
+              : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text('#', style: TextStyle(color: colors.mutedForeground)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      widget.project.name,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              if (_tab == 0 && _chat.chats.isNotEmpty)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        chatTitle,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.mutedForeground,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_drop_down,
+                      size: 18,
+                      color: colors.mutedForeground,
+                    ),
+                  ],
+                ),
+            ],
+          ),
         ),
         actions: [
           if (runningJobs > 0)
@@ -145,89 +277,145 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           IconButton(
             tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh),
-            onPressed: () => unawaited(_chat.refreshLoaded()),
+            onPressed: () => unawaited(_refresh()),
           ),
         ],
       ),
-      body: Column(
+      body: IndexedStack(
+        index: _tab,
         children: [
-          if (error != null)
-            MaterialBanner(
-              backgroundColor: colors.danger.background,
-              content: Text(
-                localizedErrorText(l10n, error),
-                style: TextStyle(color: colors.danger.foreground),
+          chatBody,
+          RunsView(jobs: _chat.jobs, onOpen: _openThread),
+          if (_visited.contains(2))
+            BoardView(
+              key: ValueKey('board-$_boardKey'),
+              load: () =>
+                  _chat.api.getBoard(widget.workspaceId, widget.project.id),
+              changes: (since) => _chat.api.boardChanges(
+                widget.workspaceId,
+                widget.project.id,
+                since,
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => unawaited(_chat.loadOverview()),
-                  child: Text(l10n.reload),
-                ),
-              ],
-            ),
-          Expanded(
-            child: main.loading && messages.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : messages.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(
-                        l10n.noMessagesYet,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: colors.mutedForeground),
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: messages.length + 1,
-                    itemBuilder: (context, index) {
-                      if (index == messages.length) {
-                        return _OlderButton(
-                          hasMore: main.nextCursor != null,
-                          loading: main.loadingOlder,
-                          onPressed: () => unawaited(_chat.loadOlder(null)),
-                        );
-                      }
-                      final message = messages[messages.length - 1 - index];
-                      final jobId = message.jobId;
-                      final job = jobId == null ? null : _chat.jobById(jobId);
-                      return MessageTile(
-                        message: message,
-                        job: job,
-                        onOpenJob: _openThread,
-                        imageLoader: _chat.imageBytes,
-                        questionActions: _chat.readOnly ? null : _chat,
-                        fileLoader: _chat.fileBytes,
-                        previews:
-                            job == null || latestCard[job.id] != message.id
-                            ? const []
-                            : _chat.threadImages(job.threadRootMessageId),
-                        planBuilder: (planId) => PlanCard(
-                          planId: planId,
-                          actions: _chat,
-                          readOnly: _chat.readOnly,
-                          revision: _chat.planRevision,
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          if (_chat.readOnly)
-            const ReadOnlyNotice()
+              imageBytes: _chat.fileBytes,
+              liveVersion: _chat.boardVersion,
+            )
           else
-            Composer(
-              candidates: _chat.candidates,
-              onSend: _send,
-              onPickFiles: () => pickPhotos(context),
-              hintText: l10n.projectMessageHint(widget.project.name),
-              status: _chat.live ? l10n.liveConnected : l10n.connecting,
+            const SizedBox.shrink(),
+          if (_visited.contains(3))
+            FilesView(
+              key: ValueKey('files-$_filesKey'),
+              load: () =>
+                  _chat.api.listFiles(widget.workspaceId, widget.project.id),
+              bytes: _chat.fileBytes,
+            )
+          else
+            const SizedBox.shrink(),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        height: 64,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        onDestinationSelected: (index) => setState(() {
+          _tab = index;
+          _visited.add(index);
+        }),
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.chat_bubble_outline),
+            selectedIcon: const Icon(Icons.chat_bubble),
+            label: l10n.tabChat,
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: attention > 0,
+              label: Text('$attention'),
+              child: const Icon(Icons.timelapse),
             ),
+            label: l10n.tabRuns,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.dashboard_outlined),
+            selectedIcon: const Icon(Icons.dashboard),
+            label: l10n.tabBoard,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.folder_outlined),
+            selectedIcon: const Icon(Icons.folder),
+            label: l10n.tabFiles,
+          ),
         ],
       ),
     );
+  }
+
+  /// Reloads what the open tab shows.
+  Future<void> _refresh() async {
+    switch (_tab) {
+      case 2:
+        setState(() => _boardKey++);
+      case 3:
+        setState(() => _filesKey++);
+      default:
+        await _chat.refreshLoaded();
+    }
+  }
+
+  /// Chooses the main chat or a separate chat (created in the web app) for the chat tab.
+  Future<void> _pickChat() async {
+    final l10n = AppLocalizations.of(context);
+    final colors = OrcaColors.of(context);
+    final current = _chat.chatId;
+    final picked = await showModalBottomSheet<({String? id})>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                title: Text(
+                  l10n.chooseChat,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              ListTile(
+                leading: Icon(current == null ? Icons.check_circle : Icons.tag),
+                title: Text(l10n.mainChat),
+                onTap: () => Navigator.of(sheetContext).pop((id: null)),
+              ),
+              for (final chat in _chat.chats)
+                ListTile(
+                  leading: Icon(
+                    current == chat.id
+                        ? Icons.check_circle
+                        : chat.forked
+                        ? Icons.call_split
+                        : Icons.chat_bubble_outline,
+                  ),
+                  title: Text(chat.title, overflow: TextOverflow.ellipsis),
+                  subtitle: chat.forked ? Text(l10n.chatForked) : null,
+                  onTap: () => Navigator.of(sheetContext).pop((id: chat.id)),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Text(
+                  l10n.chatsFromWeb,
+                  style: TextStyle(color: colors.mutedForeground, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null) {
+      await _chat.selectChat(picked.id);
+    }
   }
 }
 

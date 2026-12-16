@@ -5,7 +5,10 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:orca_mobile/src/api/models/auth.dart';
+import 'package:orca_mobile/src/api/models/board.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
+import 'package:orca_mobile/src/api/models/chats.dart';
+import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
@@ -126,16 +129,20 @@ class OrcaApiClient {
   // ------------------------------------------------------------------ Chat (FR-MOB-05)
 
   /// `GET .../messages`: main channel (`threadId` null) or a job thread. `before` is the cursor for older messages.
+  /// [chatId] selects a separate chat instead of the main chat (only without `threadId`).
   Future<ChatMessageListResponse> listMessages(
     String workspaceId,
     String projectId, {
     String? threadId,
+    String? chatId,
     String? before,
     int limit = 50,
   }) async {
     final query = <String, String>{'limit': '$limit'};
     if (threadId != null) {
       query['threadId'] = threadId;
+    } else if (chatId != null) {
+      query['chatId'] = chatId;
     }
     if (before != null) {
       query['before'] = before;
@@ -154,6 +161,7 @@ class OrcaApiClient {
     String projectId, {
     required String body,
     String? threadId,
+    String? chatId,
     List<String> fileIds = const <String>[],
   }) async {
     final json = (await _send(
@@ -162,6 +170,7 @@ class OrcaApiClient {
       body: PostMessageRequest(
         body: body,
         threadId: threadId,
+        chatId: chatId,
         fileIds: fileIds,
       ).toJson(),
     )).json;
@@ -244,6 +253,52 @@ class OrcaApiClient {
     )).json;
     return MentionCandidateListResponse.fromJson(json).candidates;
   }
+
+  /// `GET .../chats`: the separate chats besides the main chat, most recently active first (without archived ones).
+  Future<List<ProjectChat>> listChats(
+    String workspaceId,
+    String projectId,
+  ) async => ProjectChatListResponse.fromJson(
+    (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/chats',
+    )).json,
+  ).chats;
+
+  // ------------------------------------------------------------------ Files and board
+
+  /// `GET .../files`: all files in the project's Files (at most 1000).
+  Future<ProjectFileListResponse> listFiles(
+    String workspaceId,
+    String projectId,
+  ) async => ProjectFileListResponse.fromJson(
+    (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/files',
+    )).json,
+  );
+
+  /// `GET .../board`: the whole board of the project.
+  Future<BoardSnapshot> getBoard(String workspaceId, String projectId) async =>
+      BoardSnapshot.fromJson(
+        (await _send(
+          'GET',
+          '/workspaces/$workspaceId/projects/$projectId/board',
+        )).json,
+      );
+
+  /// `GET .../board/changes?since=`: what changed on the board since [since].
+  Future<BoardChanges> boardChanges(
+    String workspaceId,
+    String projectId,
+    int since,
+  ) async => BoardChanges.fromJson(
+    (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/board/changes',
+      query: {'since': '$since'},
+    )).json,
+  );
 
   // ------------------------------------------------------------------ Jobs and runners (FR-MOB-06)
 

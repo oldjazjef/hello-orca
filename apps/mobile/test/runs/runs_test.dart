@@ -1,0 +1,126 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/runs/runs.dart';
+
+import '../support/fixtures.dart';
+
+final DateTime now = DateTime.utc(2026, 1, 2, 5);
+
+Job job({
+  String id = jobId,
+  int number = 142,
+  int attempt = 1,
+  String status = 'running',
+  String? changeSetStatus,
+  String? closedAt,
+  String? flowArchivedAt,
+  String createdAt = timestamp,
+  List<String> dependsOn = const [],
+}) => Job.fromJson({
+  ...jobJson(status: status),
+  'id': id,
+  'number': number,
+  'attempt': attempt,
+  'changeSetStatus': changeSetStatus,
+  'closedAt': closedAt,
+  'flowArchivedAt': flowArchivedAt,
+  'createdAt': createdAt,
+  'dependsOnJobIds': dependsOn,
+});
+
+const String otherId = 'f2647586-97a8-4bac-8da4-f26374859607';
+
+void main() {
+  RunGroup groupOf(Job value, [List<Job> others = const []]) =>
+      runGroupOf(value, {
+        for (final other in [value, ...others]) other.id: other,
+      }, now);
+
+  test(
+    'working jobs are active, failed or open PRs inactive, done resolved',
+    () {
+      expect(groupOf(job()), RunGroup.active);
+      expect(groupOf(job(status: 'waiting_for_input')), RunGroup.active);
+      expect(groupOf(job(status: 'failed')), RunGroup.inactive);
+      expect(
+        groupOf(job(status: 'succeeded', changeSetStatus: 'open')),
+        RunGroup.inactive,
+      );
+      expect(
+        groupOf(job(status: 'succeeded', changeSetStatus: 'merged')),
+        RunGroup.resolved,
+      );
+      expect(groupOf(job(status: 'succeeded')), RunGroup.resolved);
+      expect(groupOf(job(status: 'cancelled')), RunGroup.resolved);
+    },
+  );
+
+  test(
+    'closed jobs and archived flows are resolved, unless the job is working',
+    () {
+      expect(
+        groupOf(job(status: 'failed', closedAt: timestamp)),
+        RunGroup.resolved,
+      );
+      expect(
+        groupOf(job(status: 'failed', flowArchivedAt: timestamp)),
+        RunGroup.resolved,
+      );
+      expect(groupOf(job(flowArchivedAt: timestamp)), RunGroup.active);
+    },
+  );
+
+  test('a queued job is inactive after an hour or while a predecessor is unfinished', () {
+    expect(
+      groupOf(job(status: 'queued', createdAt: '2026-01-02T04:30:00.000Z')),
+      RunGroup.active,
+    );
+    expect(
+      groupOf(job(status: 'queued', createdAt: '2026-01-02T03:00:00.000Z')),
+      RunGroup.inactive,
+    );
+    final predecessor = job(id: otherId, number: 141);
+    expect(
+      groupOf(
+        job(
+          status: 'queued',
+          createdAt: '2026-01-02T04:30:00.000Z',
+          dependsOn: [otherId],
+        ),
+        [predecessor],
+      ),
+      RunGroup.inactive,
+    );
+  });
+
+  test('groups sort attention first and keep only the newest attempt', () {
+    final groups = runGroups([
+      job(),
+      job(id: otherId, number: 7, status: 'waiting_for_input'),
+      job(
+        id: 'a3647586-97a8-4bac-8da4-f26374859607',
+        number: 142,
+        attempt: 2,
+        status: 'failed',
+      ),
+    ], now);
+    final active = groups[RunGroup.active]!;
+    expect(active.map((item) => item.job.number), [7]);
+    expect(active.single.attention, isTrue);
+    expect(active.single.icon, RunIcon.attention);
+    expect(groups[RunGroup.inactive]!.single.job.attempt, 2);
+    expect(groups[RunGroup.inactive]!.single.icon, RunIcon.failed);
+  });
+
+  test(
+    'older servers without dependsOnJobIds and flowArchivedAt still parse',
+    () {
+      final json = jobJson()
+        ..remove('dependsOnJobIds')
+        ..remove('flowArchivedAt');
+      final parsed = Job.fromJson(json);
+      expect(parsed.dependsOnJobIds, isEmpty);
+      expect(parsed.flowArchivedAt, isNull);
+    },
+  );
+}
