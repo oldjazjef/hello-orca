@@ -3,6 +3,27 @@ import type { MessageTree } from "../../types";
 /** Texts of the admin area (server status). */
 export const admin = {
   unit: { days: "{count} d", hours: "{count} h", minutes: "{count} min", seconds: "{count} s" },
+  update: {
+    heading: "Updates",
+    available: "hello-orca {latest} is available",
+    availableDetail: "This server runs version {current}. Released {published}.",
+    current: "This server is up to date (version {current}).",
+    pending: "Checking for a new release shortly after the server start …",
+    development: "This server has no release version ({current}), so it cannot be compared. Latest release: {latest}.",
+    developmentNoRelease: "This server has no release version ({current}), so it cannot be compared.",
+    failed: "The update check failed: {error}",
+    disabled: "The update check is switched off (ORCA_UPDATE_CHECK=off).",
+    checkedAt: "Last checked {time}.",
+    checkNow: "Check now",
+    checking: "Checking …",
+    releaseNotes: "Release notes",
+    guide: "How to update",
+    stepsHeading: "Update in this order:",
+    stepServer: "Update the server with orca-server update (Windows: orca-server.ps1 update as administrator, see the guide). The database is migrated on start.",
+    stepHosts: "Then update orca-host and the runner image on every host to the same version. Hosts with an older protocol are rejected and stay offline until they are updated.",
+    stepClients: "The desktop app updates itself on Windows; on macOS and Android it shows a notice with the download.",
+    privacy: "The server asks the public GitHub releases API every few hours. It sends nothing about this instance.",
+  },
   page: {
     heading: "Server status",
     eyebrow: "Instance",

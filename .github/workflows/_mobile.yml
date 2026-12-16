@@ -6,6 +6,8 @@
 #   release; `--clobber` replaces the existing file.
 # - App version = tag without "v"; the build number (versionCode) is computed from it (1.2.3 → 10203) so that Android
 #   recognizes newer versions as an update.
+# - `--dart-define=ORCA_APP_VERSION` / `ORCA_DISTRIBUTION` feed the update notice of the app (src/update/app_update.dart):
+#   the APK shows a notice when a newer release exists, the Play build (`play`) does not, Play updates it.
 #
 # Signature: if the repository secrets ORCA_ANDROID_KEYSTORE_BASE64, ORCA_ANDROID_KEYSTORE_PASSWORD,
 # ORCA_ANDROID_KEY_ALIAS and ORCA_ANDROID_KEY_PASSWORD are set, the build is signed with them (updates without reinstalling).
@@ -100,6 +102,7 @@ jobs:
         run: |
           flutter pub get
           flutter build apk --release --build-name "$NAME" --build-number "$NUMBER" \
+            --dart-define=ORCA_APP_VERSION="$NAME" --dart-define=ORCA_DISTRIBUTION=apk \
             --dart-define=ORCA_REVIEW_EMAIL="$ORCA_REVIEW_EMAIL" --dart-define=ORCA_REVIEW_PASSWORD="$ORCA_REVIEW_PASSWORD"
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Orca-$NAME.apk"
 
@@ -110,6 +113,7 @@ jobs:
           NUMBER: ${{ steps.version.outputs.number }}
         run: |
           flutter build apk --debug --build-name "$NAME" --build-number "$NUMBER" \
+            --dart-define=ORCA_APP_VERSION="$NAME" --dart-define=ORCA_DISTRIBUTION=apk \
             --dart-define=ORCA_REVIEW_EMAIL="$ORCA_REVIEW_EMAIL" --dart-define=ORCA_REVIEW_PASSWORD="$ORCA_REVIEW_PASSWORD"
           cp build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/Orca-$NAME-debug.apk"
 
@@ -136,6 +140,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           flutter build appbundle --release --build-name "$NAME" --build-number "$NUMBER" \
+            --dart-define=ORCA_APP_VERSION="$NAME" --dart-define=ORCA_DISTRIBUTION=play \
             --dart-define=ORCA_REVIEW_EMAIL="$ORCA_REVIEW_EMAIL" --dart-define=ORCA_REVIEW_PASSWORD="$ORCA_REVIEW_PASSWORD"
           cp build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/Orca-$NAME.aab"
           gh release upload "$TAG" "$RUNNER_TEMP/Orca-$NAME.aab" --clobber

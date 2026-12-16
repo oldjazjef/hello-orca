@@ -157,6 +157,14 @@ The commands are the same in both scripts:
 
 The Compose project name is `hello-orca`; the network is therefore called `hello-orca_default` and the volumes `hello-orca_pg-data`, `hello-orca_orca-data`, and `hello-orca_caddy-data`.
 
+## Updating
+
+```bash
+orca-server update            # Windows (as administrator): .\orca-server.ps1 update
+```
+
+`update` pulls the newest release, replaces the bundle files and restarts; `.env` and the data stay, the database is migrated on start (details above). Instance admins see on the server status page (and as **Update** next to it in the sidebar) when a newer release exists; `ORCA_UPDATE_CHECK=off` in `.env` switches that check off (it reads the public GitHub releases API and sends nothing about the instance). After the server, update `orca-host` and the runner image on every host to the same version (see [Hosts](#hosts-orca-host)): hosts with an older protocol version are rejected until then.
+
 ## Backup
 
 All data lives in three Docker volumes. Above all, the database and the files matter:

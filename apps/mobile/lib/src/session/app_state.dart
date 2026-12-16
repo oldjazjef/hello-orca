@@ -12,6 +12,7 @@ import 'package:orca_mobile/src/realtime/platform_connector.dart';
 import 'package:orca_mobile/src/session/instance_address.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
 import 'package:orca_mobile/src/session/language_preference.dart';
+import 'package:orca_mobile/src/update/app_update.dart';
 
 /// Sign-in state.
 enum AppStatus {
@@ -35,9 +36,13 @@ class AppState extends ChangeNotifier {
     required this.httpClient,
     this.newInstanceId = _defaultInstanceId,
     this.languagePreference,
+    this.updateChecker,
     this.reviewAccess = ReviewAccess.compiled,
     DemoBackend Function()? newDemoBackend,
   }) : _newDemoBackend = newDemoBackend ?? DemoBackend.new;
+
+  /// Update notice for the APK; `null` in tests and where there is no APK.
+  final AppUpdateChecker? updateChecker;
 
   final InstanceRepository repository;
   final http.Client httpClient;

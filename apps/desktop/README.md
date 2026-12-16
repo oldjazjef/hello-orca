@@ -26,7 +26,13 @@ Requires macOS 12 (Monterey) or later; the disk image is universal (Apple silico
 
 The app follows the macOS conventions: it stays in the Dock when the last window is closed (a click on the icon opens it again) and has the usual app and **Window** menus. Data lives in `~/Library/Application Support/Orca Desktop`.
 
-There is no automatic update yet. A new release has to be installed by hand. Automatic updates (electron-updater) can only read private GitHub releases with a token; that is a later step.
+## Updates
+
+The installed app looks for a new release shortly after the start, then every 6 hours; **hello-orca → Check for updates…** checks right away. Nothing is sent about you: the app only reads the public releases of `oldjazjef/hello-orca` on GitHub.
+
+- **Windows:** the app downloads the new version in the background ([electron-updater](https://www.electron.build/auto-update), using `latest.yml` on the release) and offers a restart. Choosing **Later** installs it the next time you quit the app. Versions before the first release with this feature have to be updated once by hand.
+- **macOS:** the app is not signed with an Apple Developer ID, and macOS only installs signed updates. The app therefore shows a notice with the download of the new DMG; replace the app in _Applications_ as for the first installation. With a Developer ID signature (see the signing secrets in `.github/workflows/_desktop.yml`) real auto-updates would be possible later (a `zip` target and `latest-mac.yml`).
+- `ORCA_DESKTOP_UPDATES=off` in the environment switches the check off. Development runs (`pnpm start`) never check.
 
 ## Set up the server
 

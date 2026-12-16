@@ -340,5 +340,14 @@
 
   "readOnlyPill": "Read-only",
   "readOnlyNotice": "Remote work is turned off for this project. You can read along here; changes are only possible in the web or desktop app.",
-  "remoteWorkDisabled": "Remote work is turned off for this project. Changes are only possible in the web or desktop app."
+  "remoteWorkDisabled": "Remote work is turned off for this project. Changes are only possible in the web or desktop app.",
+
+  "updateAvailable": "hello-orca {version} is available",
+  "@updateAvailable": {
+    "description": "Notice on the overview when a newer APK is on GitHub.",
+    "placeholders": {"version": {"type": "String", "example": "1.2.3"}}
+  },
+  "updateAvailableDetail": "Download the new APK and install it over this app. Your servers and sign-ins stay.",
+  "updateDownload": "Download",
+  "updateLater": "Later"
 }

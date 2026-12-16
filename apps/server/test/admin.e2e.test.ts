@@ -1,4 +1,4 @@
-import { ServerStatus } from "@orca/protocol";
+import { ServerStatus, ServerUpdateStatus } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -121,5 +121,17 @@ describe.skipIf(databaseUrl === undefined)("GET /api/admin/status (with Postgres
     expect(result.recentJobs).toHaveLength(20);
     expect(result.recentJobs[0]?.number).toBe(1);
     expect(result.activeJobs).toEqual([]);
+  });
+  it("serves the update notice to instance admins only (check is off in tests)", async () => {
+    expect((await server.request("GET", "/api/admin/update")).status).toBe(401);
+    const member = await registerMember(server, admin, workspaceId, "admin", "ben@example.com");
+    expect((await server.request("GET", "/api/admin/update", { cookie: member.cookie })).status).toBe(403);
+    expect((await server.request("POST", "/api/admin/update/check", { cookie: member.cookie, body: {} })).status).toBe(403);
+    const res = await server.request("GET", "/api/admin/update", { cookie: admin });
+    expect(res.status).toBe(200);
+    expect(ServerUpdateStatus.parse(res.body)).toMatchObject({ state: "disabled", currentVersion: "1.2.3-test", latestVersion: null });
+    const checked = await server.request("POST", "/api/admin/update/check", { cookie: admin, body: {} });
+    expect(checked.status).toBe(200);
+    expect(ServerUpdateStatus.parse(checked.body).state).toBe("disabled");
   });
 });

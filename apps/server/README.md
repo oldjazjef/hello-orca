@@ -41,6 +41,10 @@ The variables are validated once at start with Zod (`src/config/env.ts`). Empty 
 | `ORCA_AUTO_MERGE_INTERVAL_MS` | no | `30000` | Interval at which hello-orca re-queries change sets with auto-merge that are waiting for checks (at least 50) |
 | `ORCA_DATA_DIR` | no | `apps/server/data` (image: `/data`, volume `orca-data`) | Folder for the server's files; Files lives under `files/<project>/` |
 | `ORCA_FILE_MAX_BYTES` | no | `26214400` (25 MiB) | largest file in a project's Files |
+| `ORCA_UPDATE_CHECK` | no | `on` (`off` in tests) | Update notice for instance admins: the server reads the latest release from the public GitHub API every few hours and shows a newer one on the server status page. `off` switches it off. Nothing about the instance is sent. |
+| `ORCA_UPDATE_REPOSITORY` | no | `oldjazjef/hello-orca` | Repository (`owner/name`) whose releases the update check reads, e.g. for a fork |
+| `ORCA_UPDATE_CHECK_INTERVAL_MS` | no | `21600000` (6 h) | Interval of the update check |
+| `ORCA_BUILD_VERSION` | no | set in the image | Version baked into the Docker image; wins over `ORCA_VERSION` (which `.env` may set to an image tag such as `latest`) for the server status and the update notice |
 | `ORCA_PROJECT_FILES_MAX_BYTES` | no | `2147483648` (2 GiB) | Upper limit for all files in a project's Files |
 
 ## Scripts

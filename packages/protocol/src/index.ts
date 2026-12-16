@@ -21,4 +21,5 @@ export * from "./pull-request-tools.js";
 export * from "./realtime.js";
 export * from "./setup.js";
 export * from "./teams.js";
+export * from "./updates.js";
 export * from "./workspaces.js";

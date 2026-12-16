@@ -177,6 +177,9 @@
             <li>
               <a class="link" routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="admin-link">
                 <ng-icon name="lucideShieldCheck" size="18" aria-hidden="true" />{{ t("shell.sidebar.serverStatus") }}
+                @if (updateNotice.available()) {
+                  <span class="grow"></span><span class="update-pill" data-testid="update-pill" [attr.title]="t('shell.sidebar.updateAvailable', { version: updateNotice.status()?.latestVersion ?? '' })">{{ t("shell.sidebar.updateBadge") }}</span>
+                }
               </a>
             </li>
           }
@@ -187,6 +190,9 @@
           <li>
             <a class="link" routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="admin-link">
               <ng-icon name="lucideShieldCheck" size="18" aria-hidden="true" />{{ t("shell.sidebar.serverStatus") }}
+                @if (updateNotice.available()) {
+                  <span class="grow"></span><span class="update-pill" data-testid="update-pill" [attr.title]="t('shell.sidebar.updateAvailable', { version: updateNotice.status()?.latestVersion ?? '' })">{{ t("shell.sidebar.updateBadge") }}</span>
+                }
             </a>
           </li>
         </ul>

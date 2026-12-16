@@ -7,6 +7,9 @@
 # - Can be run by hand (Actions → Desktop build → Run workflow, tag e.g. v1.2.3) to rebuild the
 #   installer of an existing release; `--clobber` replaces the existing file.
 # - The app version is the tag without "v" (`-c.extraMetadata.version`).
+# - Updates: the Windows job also attaches `latest.yml` and the blockmap; the installed app finds new releases through
+#   them (electron-updater). The macOS app is not signed with a Developer ID, so it cannot update itself and only shows
+#   a notice with the download of the new DMG (apps/desktop/src/updates.ts).
 #
 # Windows not signed (CSC_IDENTITY_AUTO_DISCOVERY=false): SmartScreen warning, see the note in
 # release.yml. Sign later with the repository secrets CSC_LINK and CSC_KEY_PASSWORD, then
@@ -97,8 +100,15 @@ jobs:
             echo "::error::No installer found in apps/desktop/release/"
             exit 1
           fi
-          printf 'Lade hoch: %s\n' "${installers[@]}"
-          gh release upload "$TAG" "${installers[@]}" --clobber
+          # latest.yml (and the blockmap for smaller downloads) is what the installed app reads to update itself
+          # (electron-updater, see apps/desktop/src/updates.ts). Without it Windows users get no update.
+          if [ ! -f apps/desktop/release/latest.yml ]; then
+            echo "::error::apps/desktop/release/latest.yml is missing (publish setting in electron-builder.config.cjs?)"
+            exit 1
+          fi
+          files=("${installers[@]}" apps/desktop/release/latest.yml apps/desktop/release/*.exe.blockmap)
+          printf 'Uploading: %s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber
 
   mac:
     name: macOS disk image
