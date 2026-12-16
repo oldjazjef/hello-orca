@@ -32,6 +32,8 @@ export class ChatStore {
   readonly candidates = signal<readonly MentionCandidate[]>([]);
   readonly jobs = signal<readonly Job[]>([]);
   readonly jobActionError = signal<string | null>(null);
+  /** Fehler beim Archivieren oder Zurückholen eines Ablaufs (Reiter «Jobs»). */
+  readonly flowArchiveError = signal<string | null>(null);
   /** Läuft gerade eine Aktion am Change Set (Freigabe, Abfrage, Konfliktjob)? */
   readonly changeSetBusy = signal(false);
   /** Zählt jede Änderung an Nachrichten oder Jobs; Pläne im Chat laden dann ihren Stand neu (FR-KOOR-05). */
@@ -261,6 +263,30 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht umverteilt werden."));
+        },
+      });
+  }
+
+  /**
+   * Ablauf archivieren oder zurückholen (nur Darstellung). Die Jobs werden sofort lokal umgestellt und mit der Antwort
+   * des Servers abgeglichen; schlägt der Aufruf fehl, gilt wieder der alte Stand.
+   */
+  archiveFlow(jobs: readonly Job[], archived: boolean): void {
+    this.flowArchiveError.set(null);
+    const before = new Map(jobs.map((job): [string, Job] => [job.id, job]));
+    const archivedAt = archived ? new Date().toISOString() : null;
+    this.jobs.update((current) => current.map((job) => (before.has(job.id) ? { ...job, flowArchivedAt: archivedAt } : job)));
+    this.api
+      .archiveJobFlow(this.workspaceId, this.projectId, { jobIds: [...before.keys()], archived })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          const updated = new Map(response.jobs.map((job): [string, Job] => [job.id, job]));
+          this.jobs.update((current) => current.map((job) => updated.get(job.id) ?? job));
+        },
+        error: (error: unknown) => {
+          this.jobs.update((current) => current.map((job) => (before.has(job.id) ? { ...job, flowArchivedAt: before.get(job.id)?.flowArchivedAt ?? null } : job)));
+          this.flowArchiveError.set(apiErrorMessage(error, archived ? "Der Ablauf konnte nicht archiviert werden." : "Der Ablauf konnte nicht zurückgeholt werden."));
         },
       });
   }
