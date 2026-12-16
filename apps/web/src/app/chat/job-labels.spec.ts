@@ -81,7 +81,7 @@ describe("jobProgressText (wo die Arbeit steht)", () => {
   });
 
   it("zeigt Start, Tätigkeit und Rückfrage", () => {
-    expect(jobProgressText(job({ status: "assigned", hostName: "Eme_Mini_Home" }))).toBe("Koordinator startet auf Eme_Mini_Home");
+    expect(jobProgressText(job({ status: "assigned", hostName: "Mein-PC" }))).toBe("Koordinator startet auf Mein-PC");
     expect(jobProgressText(job({ status: "running" }))).toBe("Koordinator liest sich ein");
     expect(jobProgressText(job({ status: "running", activity: "Liest README.md" }))).toBe("Liest README.md");
     expect(jobProgressText(job({ status: "waiting_for_input" }))).toBe("Wartet auf eine Antwort im Thread");

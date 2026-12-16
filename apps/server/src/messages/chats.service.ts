@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { ChatActivity, ChatActivityResponse, ChatActivityState, CreateChatRequest, ListChatsQuery, ProjectChat, ProjectChatListResponse, UpdateChatRequest } from "@orca/protocol";
 import { ACTIVE_JOB_STATUSES, CHAT_TITLE_MAX_LENGTH } from "@orca/protocol";
 import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
@@ -109,11 +109,15 @@ export class ChatsService {
 
   /**
    * Löscht einen Chat samt Nachrichten und den Jobs, die aus ihm kamen. Solange dort Jobs laufen oder warten, geht das
-   * nicht. Forks des Chats behalten den Verlauf, der übrig bleibt: Sie zeigen danach auf seinen Ursprung.
+   * nicht. Forks des Chats behalten den Verlauf, der übrig bleibt: Sie zeigen danach auf seinen Ursprung. Löschen
+   * dürfen nur, wer den Chat angelegt hat, und Owner/Admins des Workspaces, weil Jobs und Pläne anderer mitgehen.
    */
   async remove(membership: WorkspaceMembership, projectId: string, chatId: string): Promise<void> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const chat = await this.chat.requireChat(projectId, chatId);
+    if (!mayDeleteChat(membership, chat)) {
+      throw new ForbiddenException("Diesen Chat dürfen nur die Person, die ihn angelegt hat, und Owner oder Admins löschen.");
+    }
     await this.db.transaction(async (tx) => {
       const [active] = await tx
         .select({ number: jobs.number })
@@ -187,6 +191,11 @@ export class ChatsService {
   private async changed(projectId: string): Promise<void> {
     await this.pubsub.publish({ type: "chatsChanged", projectId });
   }
+}
+
+/** Chat löschen: wer ihn angelegt hat, sowie Owner und Admins des Workspaces. */
+export function mayDeleteChat(membership: Pick<WorkspaceMembership, "userId" | "role">, chat: Pick<ProjectChatRow, "createdByUserId">): boolean {
+  return membership.role === "owner" || membership.role === "admin" || chat.createdByUserId === membership.userId;
 }
 
 function toProjectChat(row: ProjectChatRow): ProjectChat {
