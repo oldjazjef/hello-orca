@@ -125,6 +125,53 @@ class ChatAttachment {
   final int sizeBytes;
 }
 
+/// Eine Datei an einer Nachricht (`ChatFile`): liegt in der Ablage des Projekts; `fileId` ist `null`, wenn sie dort
+/// inzwischen gelöscht wurde. Die Bytes liefert `GET .../files/:fileId/content`.
+class ChatFile {
+  const ChatFile({
+    required this.fileId,
+    required this.path,
+    required this.fileName,
+    required this.mimeType,
+    required this.sizeBytes,
+  });
+
+  factory ChatFile.fromJson(Object? json) => switch (json) {
+    {
+      'fileId': String? fileId,
+      'path': String path,
+      'fileName': String fileName,
+      'mimeType': String mimeType,
+      'sizeBytes': int sizeBytes,
+    }
+        when (fileId == null || isUuid(fileId)) && sizeBytes >= 0 =>
+      ChatFile(
+        fileId: fileId,
+        path: path,
+        fileName: fileName,
+        mimeType: mimeType,
+        sizeBytes: sizeBytes,
+      ),
+    _ => throw ApiFormatException.shape('ChatFile'),
+  };
+
+  final String? fileId;
+  final String path;
+  final String fileName;
+  final String mimeType;
+  final int sizeBytes;
+
+  /// Ob die App die Datei als Bild zeigt (PNG, JPEG, GIF, WebP; kein SVG).
+  bool get isPreviewImage =>
+      fileId != null &&
+      const {
+        'image/png',
+        'image/jpeg',
+        'image/gif',
+        'image/webp',
+      }.contains(mimeType.split(';').first.trim().toLowerCase());
+}
+
 /// Ein Bild aus einem Job-Thread (`ThreadImage`), für die Vorschau an der Job-Karte im Hauptkanal.
 class ThreadImage {
   const ThreadImage({
@@ -184,6 +231,7 @@ class ChatMessage {
     required this.question,
     required this.planId,
     required this.attachments,
+    required this.files,
     required this.createdAt,
   });
 
@@ -202,6 +250,7 @@ class ChatMessage {
       'question': Object? question,
       'planId': String? planId,
       'attachments': List<Object?> attachments,
+      'files': List<Object?> files,
       'createdAt': String createdAt,
     }
         when isUuid(id) &&
@@ -226,6 +275,7 @@ class ChatMessage {
         question: question == null ? null : ChatQuestion.fromJson(question),
         planId: planId,
         attachments: attachments.map(ChatAttachment.fromJson).toList(),
+        files: files.map(ChatFile.fromJson).toList(),
         createdAt: parseIsoTimestamp(createdAt),
       ),
     _ => throw ApiFormatException.shape('ChatMessage'),
@@ -248,6 +298,9 @@ class ChatMessage {
 
   /// Bilder der Nachricht (z. B. Screenshots eines Agents); meist leer.
   final List<ChatAttachment> attachments;
+
+  /// Dateien aus der Ablage, die ein Mensch angehängt hat.
+  final List<ChatFile> files;
   final DateTime createdAt;
 }
 
@@ -318,10 +371,53 @@ class MentionCandidateListResponse {
 
 /// Body von `POST .../messages` (`PostMessageRequest`). Mit `threadId` landet die Nachricht im Job-Thread.
 class PostMessageRequest {
-  const PostMessageRequest({required this.body, this.threadId});
+  const PostMessageRequest({
+    required this.body,
+    this.threadId,
+    this.fileIds = const <String>[],
+  });
 
   final String body;
   final String? threadId;
 
-  Map<String, Object?> toJson() => {'body': body, 'threadId': threadId};
+  /// Dateien aus der Ablage (vorher mit `PUT .../chat-uploads` hochgeladen), höchstens zehn.
+  final List<String> fileIds;
+
+  Map<String, Object?> toJson() => {
+    'body': body,
+    'threadId': threadId,
+    'fileIds': fileIds,
+  };
+}
+
+/// Antwort von `PUT .../chat-uploads` (`ProjectFile`, hier nur die Felder, die der Chat braucht).
+class UploadedFile {
+  const UploadedFile({
+    required this.id,
+    required this.path,
+    required this.mimeType,
+    required this.sizeBytes,
+  });
+
+  factory UploadedFile.fromJson(Object? json) => switch (json) {
+    {
+      'id': String id,
+      'path': String path,
+      'mimeType': String mimeType,
+      'sizeBytes': int sizeBytes,
+    }
+        when isUuid(id) && sizeBytes >= 0 =>
+      UploadedFile(
+        id: id,
+        path: path,
+        mimeType: mimeType,
+        sizeBytes: sizeBytes,
+      ),
+    _ => throw ApiFormatException.shape('ProjectFile'),
+  };
+
+  final String id;
+  final String path;
+  final String mimeType;
+  final int sizeBytes;
 }

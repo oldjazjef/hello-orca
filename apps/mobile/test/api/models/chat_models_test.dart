@@ -172,11 +172,12 @@ void main() {
   test('PostMessageRequest serialisiert Body und Thread', () {
     expect(
       const PostMessageRequest(body: 'Hallo', threadId: threadId).toJson(),
-      {'body': 'Hallo', 'threadId': threadId},
+      {'body': 'Hallo', 'threadId': threadId, 'fileIds': <String>[]},
     );
     expect(const PostMessageRequest(body: 'Hallo').toJson(), {
       'body': 'Hallo',
       'threadId': null,
+      'fileIds': <String>[],
     });
   });
 }

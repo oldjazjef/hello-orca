@@ -14,6 +14,9 @@ import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
+/// Kennung, ohne die der Server einen Upload ablehnt (`UPLOAD_HEADER`, Schutz vor fremden Formularen).
+const String uploadHeader = 'x-orca-upload';
+
 /// Platzhalter für das Session-Cookie im Web-Build: Dort verwaltet der Browser das httpOnly-Cookie selbst.
 const String browserManagedSession = 'browser';
 
@@ -151,14 +154,45 @@ class OrcaApiClient {
     String projectId, {
     required String body,
     String? threadId,
+    List<String> fileIds = const <String>[],
   }) async {
     final json = (await _send(
       'POST',
       '/workspaces/$workspaceId/projects/$projectId/messages',
-      body: PostMessageRequest(body: body, threadId: threadId).toJson(),
+      body: PostMessageRequest(
+        body: body,
+        threadId: threadId,
+        fileIds: fileIds,
+      ).toJson(),
     )).json;
     return ChatMessage.fromJson(json);
   }
+
+  /// `PUT .../chat-uploads?name=…`: legt eine Datei für den Chat in der Ablage ab; die ID geht mit der Nachricht mit.
+  Future<UploadedFile> uploadChatFile(
+    String workspaceId,
+    String projectId, {
+    required String name,
+    required Uint8List bytes,
+  }) async {
+    final response = await _sendRaw(
+      'PUT',
+      '/workspaces/$workspaceId/projects/$projectId/chat-uploads',
+      query: {'name': name},
+      bytes: bytes,
+    );
+    return UploadedFile.fromJson(decodeJsonText(response.body));
+  }
+
+  /// `GET .../files/:fileId/content`: die Bytes einer Datei aus der Ablage (z. B. ein angehängtes Foto).
+  Future<Uint8List> fileBytes(
+    String workspaceId,
+    String projectId,
+    String fileId,
+  ) async => (await _sendRaw(
+    'GET',
+    '/workspaces/$workspaceId/projects/$projectId/files/$fileId/content',
+  )).bodyBytes;
 
   /// `GET .../thread-images`: Bilder aus Job-Threads (die neuesten, aufsteigend nach Zeit).
   Future<List<ThreadImage>> threadImages(
@@ -315,6 +349,7 @@ class OrcaApiClient {
     String path, {
     Map<String, String>? query,
     Object? body,
+    Uint8List? bytes,
   }) async {
     final headers = <String, String>{'accept': 'application/json, image/*'};
     final cookie = sessionCookie;
@@ -322,7 +357,12 @@ class OrcaApiClient {
       headers['cookie'] = sessionCookieHeader(cookie);
     }
     final request = http.Request(method, endpoint(path, query));
-    if (method != 'GET') {
+    if (bytes != null) {
+      // Hochladen in die Ablage: rohe Bytes; der Server nimmt sie nur mit diesem Typ und der Upload-Kennung an.
+      headers['content-type'] = 'application/octet-stream';
+      headers[uploadHeader] = '1';
+      request.bodyBytes = bytes;
+    } else if (method != 'GET') {
       // JsonOnlyGuard des Servers verlangt diesen Typ bei allen verändernden Methoden, auch ohne Body.
       headers['content-type'] = 'application/json';
       request.body = jsonEncode(body ?? const <String, Object?>{});
