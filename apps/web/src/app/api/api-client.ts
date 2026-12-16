@@ -53,6 +53,10 @@ import {
   ProjectDetail,
   ProjectFile,
   ProjectFileListResponse,
+  ProjectReference,
+  ProjectReferenceListResponse,
+  type ReferenceSheetInput,
+  type ReferenceSlug,
   ProjectListResponse,
   UPLOAD_HEADER,
   ProjectTeam,
@@ -262,6 +266,28 @@ export class ApiClient {
   removeFile(workspaceId: string, projectId: string, fileId: string): Observable<OkResponse> {
     return this.http
       .delete<unknown>(`${this.filesPath(workspaceId, projectId)}/${fileId}`, { body: {} })
+      .pipe(map((body) => OkResponse.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Project references
+
+  listReferences(workspaceId: string, projectId: string): Observable<ProjectReferenceListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references`)
+      .pipe(map((body) => ProjectReferenceListResponse.parse(body)));
+  }
+
+  /** Creates or replaces the sheet of a reference (`references/<slug>/reference.json`). */
+  saveReference(workspaceId: string, projectId: string, slug: ReferenceSlug, sheet: ReferenceSheetInput): Observable<ProjectReference> {
+    return this.http
+      .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references/${slug}`, sheet)
+      .pipe(map((body) => ProjectReference.parse(body)));
+  }
+
+  /** Deletes a reference with its sheet and all images. */
+  removeReference(workspaceId: string, projectId: string, slug: ReferenceSlug): Observable<OkResponse> {
+    return this.http
+      .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references/${slug}`, { body: {} })
       .pipe(map((body) => OkResponse.parse(body)));
   }
 

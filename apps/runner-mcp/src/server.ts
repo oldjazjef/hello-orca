@@ -35,8 +35,10 @@ import {
   RetryJobInput,
   ListPullRequestsInput,
   ClosePullRequestInput,
+  ReadReferenceToolInput,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
+import { listReferences, readReference } from "./references.js";
 import { z } from "zod";
 
 /** Name of the server as Claude sees it in `mcp__<name>__<tool>` (see `ORCA_MCP_SERVER` in the host). */
@@ -53,6 +55,8 @@ const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
   list_files: "scratchpad",
   read_file: "scratchpad",
   write_file: "scratchpad",
+  list_references: "scratchpad",
+  read_reference: "scratchpad",
   board_read: "board",
   board_view: "board",
   board_edit: "board",
@@ -395,6 +399,33 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       },
       async (input) => toToolResult(await writeToStore(caller, options.filesDir, cwd, input)),
   ),
+  );
+
+  tools.set(
+    "list_references",
+    server.registerTool(
+      "list_references",
+      {
+        title: "List references",
+        description:
+          "Lists the project's references: character sheets, style guides and places (folders references/<slug>/ in Files) that keep images consistent. Read one with read_reference before you create an image about it.",
+        inputSchema: {},
+      },
+      async () => listReferences(caller, options.filesDir, FILES_UNAVAILABLE),
+    ),
+  );
+
+  tools.set(
+    "read_reference",
+    server.registerTool(
+      "read_reference",
+      {
+        title: "Read reference",
+        description: `Shows a reference (character sheet, style guide, place): description, fixed traits, palette, the prompt template filled with values, and the reference images. The images are also copied to ${DEFAULT_READ_DIR}/references/<slug>/ for image tools. Follow it strictly for every image about this reference.`,
+        inputSchema: ReadReferenceToolInput.shape,
+      },
+      async (input) => readReference(caller, options.filesDir, DEFAULT_READ_DIR, FILES_UNAVAILABLE, input),
+    ),
   );
 
   const enabled = new Set<ToolGroup>(options.groups ?? ["scratchpad", "board"]);

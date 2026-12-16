@@ -31,6 +31,7 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { ReferencesService } from "../files/references.service.js";
 import { HarnessService } from "../harness/harness.service.js";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -195,6 +196,7 @@ export class JobsService {
     private readonly agents: AgentToolsService,
     private readonly planProgress: PlanProgressService,
     private readonly harness: HarnessService,
+    private readonly references: ReferencesService,
   ) {}
 
   /**
@@ -1114,8 +1116,18 @@ export class JobsService {
       ...(row.job.model === null ? {} : { model: row.job.model }),
       commitTrailer: jobCommitTrailer(row.job.number),
       ...(row.job.coordinator ? { coordinator: true } : {}),
+      ...(await this.referencesFor(row.job.projectId)),
       harness: await this.harness.resolveForJob(row.job),
     };
+  }
+
+  /** The project's references for the job prompt, if Files is on and there are any. */
+  private async referencesFor(projectId: string): Promise<Pick<AssignJobMessage, "references">> {
+    if (!(await this.harness.isEnabled(projectId, "scratchpad"))) {
+      return {};
+    }
+    const references = await this.references.summaries(projectId);
+    return references.length === 0 ? {} : { references };
   }
 
   /**

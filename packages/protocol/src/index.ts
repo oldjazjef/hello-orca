@@ -19,6 +19,7 @@ export * from "./permissions.js";
 export * from "./plans.js";
 export * from "./pull-request-tools.js";
 export * from "./realtime.js";
+export * from "./references.js";
 export * from "./setup.js";
 export * from "./teams.js";
 export * from "./workspaces.js";

@@ -5,6 +5,7 @@ import { AgentLoginStatus, LoginCode, LoginFlowFields, LoginProvider } from "./l
 import { JobHarness, JobUsage, NetworkPolicy, RunnerLimits } from "./harness.js";
 import { AgentModel } from "./models.js";
 import { AgentPermissions } from "./permissions.js";
+import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
 
 /**
  * Wire protocol between `orca-host` and the server (WebSocket `/api/hosts/connect`, FR-SRV-08).
@@ -435,6 +436,8 @@ export const AssignJobMessage = z.object({
   coordinator: z.boolean().optional(),
   /** Resolved harness plugins of the project; if the field is missing, the built-in functions count as enabled. */
   harness: JobHarness.optional(),
+  /** References of the project (character sheets, styles) that agents should follow for images; absent = none or older server. */
+  references: z.array(ReferenceSummary).max(REFERENCES_MAX).optional(),
 });
 export type AssignJobMessage = z.infer<typeof AssignJobMessage>;
 

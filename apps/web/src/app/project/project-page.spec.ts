@@ -159,6 +159,8 @@ describe("ProjectPage (header, tabs, side panel)", () => {
       request.flush({ candidates: [] });
     } else if (url === `${PROJECT_URL}/files`) {
       request.flush({ files: [], usedBytes: 0, quotaBytes: 1024, fileMaxBytes: 1024 });
+    } else if (url === `${PROJECT_URL}/references`) {
+      request.flush({ references: [] });
     } else if (url === `${PROJECT_URL}/runners`) {
       request.flush({ runners: [] });
     } else if (url === `/api/workspaces/${WORKSPACE_ID}/hosts`) {

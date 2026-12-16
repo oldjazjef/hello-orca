@@ -27,6 +27,7 @@ import {
   mergeBaseBranchArgv,
   remoteBranchExistsArgv,
   orcaNote,
+  referencesNote,
   parsePullRequestUrl,
   prCreateArgv,
   pushArgv,
@@ -112,6 +113,8 @@ describe("Claude invocation", () => {
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
+      "mcp__orca__list_references",
+      "mcp__orca__read_reference",
       "mcp__orca__board_read",
       "mcp__orca__board_view",
       "mcp__orca__board_edit",
@@ -143,6 +146,8 @@ describe("Claude invocation", () => {
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
+      "mcp__orca__list_references",
+      "mcp__orca__read_reference",
       "mcp__orca__board_read",
       "mcp__orca__board_view",
       "mcp__orca__board_edit",
@@ -311,6 +316,19 @@ describe("Comparison link without a PR (FR-MERGE-01)", () => {
   it("detects GitHub remotes", () => {
     expect(isGithubRemote({ alias: "a", url: "git@github.com:o/a.git", defaultBranch: "main" })).toBe(true);
     expect(isGithubRemote({ alias: "a", url: "https://gitlab.com/o/a.git", defaultBranch: "main" })).toBe(false);
+  });
+});
+
+describe("References in the prompt", () => {
+  it("lists the project's references and asks to follow them", () => {
+    const note = orcaNote(assignment({ references: [{ slug: "mira", name: "Mira", kind: "character", imageCount: 3 }] }));
+    expect(note).toContain("This project has: Mira (character, slug mira, 3 images).");
+    expect(note).toContain("call mcp__orca__read_reference and follow it strictly");
+  });
+
+  it("explains references without any and leaves them out without Files", () => {
+    expect(orcaNote(assignment())).toContain("The project has no references yet");
+    expect(referencesNote({})).toContain("The project has no references yet");
   });
 });
 

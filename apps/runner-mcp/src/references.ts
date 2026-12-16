@@ -1,0 +1,162 @@
+import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import {
+  fillTemplate,
+  groupReferenceFiles,
+  type ProjectFile,
+  type ProjectReference,
+  ReadReferenceToolInput,
+  REFERENCE_TOOL_IMAGE_MAX_BYTES,
+  REFERENCE_TOOL_IMAGES_MAX,
+  REFERENCES_DIR,
+  referenceSheetPath,
+  referenceSlugOf,
+  type ReferenceSlug,
+  templatePlaceholders,
+} from "@orca/protocol";
+import type { AgentCaller } from "./socket-client.js";
+
+/** A sheet larger than this is not read (same limit as on the server). */
+const SHEET_MAX_BYTES = 64 * 1024;
+
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: string };
+
+function failure(error: string): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: error }] };
+}
+
+/** Fetches a file from Files into the staging folder and returns its path there (the caller removes it). */
+async function stage(caller: AgentCaller, filesDir: string, path: string): Promise<Outcome<string>> {
+  const outcome = await caller.call({ tool: "read_file", input: { path } });
+  if (!outcome.ok) {
+    return outcome;
+  }
+  if (outcome.result.tool !== "read_file") {
+    return { ok: false, error: "Unexpected answer of the host." };
+  }
+  return { ok: true, value: join(filesDir, outcome.result.staged) };
+}
+
+/** All references of the project, read through the Files tools. */
+export async function loadReferences(caller: AgentCaller, filesDir: string): Promise<Outcome<ProjectReference[]>> {
+  const listed = await caller.call({ tool: "list_files", input: { prefix: `${REFERENCES_DIR}/` } });
+  if (!listed.ok) {
+    return listed;
+  }
+  if (listed.result.tool !== "list_files") {
+    return { ok: false, error: "Unexpected answer of the host." };
+  }
+  const files: ProjectFile[] = listed.result.files;
+  const sheets = new Map<ReferenceSlug, unknown>();
+  for (const file of files) {
+    const slug = referenceSlugOf(file.path);
+    if (slug === undefined || file.path !== referenceSheetPath(slug) || file.sizeBytes > SHEET_MAX_BYTES) {
+      continue;
+    }
+    const staged = await stage(caller, filesDir, file.path);
+    if (!staged.ok) {
+      continue;
+    }
+    try {
+      const sheet: unknown = JSON.parse(await readFile(staged.value, "utf8"));
+      sheets.set(slug, sheet);
+    } catch {
+      sheets.set(slug, null);
+    } finally {
+      await rm(staged.value, { force: true });
+    }
+  }
+  return { ok: true, value: groupReferenceFiles(files, sheets) };
+}
+
+/** `list_references`: name, kind and number of images of every reference. */
+export async function listReferences(caller: AgentCaller, filesDir: string | undefined, unavailable: string): Promise<CallToolResult> {
+  if (filesDir === undefined) {
+    return failure(unavailable);
+  }
+  const loaded = await loadReferences(caller, filesDir);
+  if (!loaded.ok) {
+    return failure(loaded.error);
+  }
+  if (loaded.value.length === 0) {
+    return { content: [{ type: "text", text: "The project has no references yet (folder references/ in Files is empty)." }] };
+  }
+  const list = loaded.value.map((reference) => ({
+    slug: reference.slug,
+    name: reference.sheet?.name ?? reference.slug,
+    kind: reference.sheet?.kind ?? null,
+    images: reference.images.length,
+    ...(reference.problem === null ? {} : { problem: reference.problem }),
+  }));
+  return { content: [{ type: "text", text: JSON.stringify(list, null, 1) }] };
+}
+
+/** Finds a reference by slug or (case-insensitive) display name. */
+export function findReference(references: readonly ProjectReference[], wanted: string): ProjectReference | undefined {
+  const needle = wanted.trim().toLowerCase();
+  return references.find((reference) => reference.slug === needle) ?? references.find((reference) => reference.sheet?.name.toLowerCase() === needle);
+}
+
+/**
+ * `read_reference`: the sheet as text (with the filled prompt template) and the reference images, as image content for
+ * the model and as files in the container (`<readDir>/references/<slug>/…`) for image tools.
+ */
+export async function readReference(caller: AgentCaller, filesDir: string | undefined, readDir: string, unavailable: string, input: unknown): Promise<CallToolResult> {
+  const parsed = ReadReferenceToolInput.safeParse(input);
+  if (!parsed.success) {
+    return failure(parsed.error.issues.map((issue) => issue.message).join(" "));
+  }
+  if (filesDir === undefined) {
+    return failure(unavailable);
+  }
+  const loaded = await loadReferences(caller, filesDir);
+  if (!loaded.ok) {
+    return failure(loaded.error);
+  }
+  const reference = findReference(loaded.value, parsed.data.reference);
+  if (reference === undefined) {
+    const known = loaded.value.map((entry) => entry.slug).join(", ");
+    return failure(`There is no reference "${parsed.data.reference}". ${known === "" ? "The project has no references." : `Known: ${known}.`}`);
+  }
+  if (reference.sheet === null) {
+    return failure(`The reference "${reference.slug}" has no valid sheet: ${reference.problem ?? "unknown problem"}`);
+  }
+  const sheet = reference.sheet;
+  const values = parsed.data.values ?? {};
+  const placeholders = templatePlaceholders(sheet.promptTemplate);
+  const open = placeholders.filter((name) => values[name] === undefined);
+  const content: CallToolResult["content"] = [];
+  const saved: string[] = [];
+  const skipped: string[] = [];
+  const targetDir = join(readDir, REFERENCES_DIR, reference.slug);
+  await mkdir(targetDir, { recursive: true });
+  for (const [index, image] of reference.images.entries()) {
+    const staged = await stage(caller, filesDir, image.path);
+    if (!staged.ok) {
+      skipped.push(`${image.path} (${staged.error})`);
+      continue;
+    }
+    try {
+      const target = join(targetDir, image.path.slice(image.path.lastIndexOf("/") + 1));
+      await copyFile(staged.value, target);
+      saved.push(target);
+      if (index < REFERENCE_TOOL_IMAGES_MAX && image.sizeBytes <= REFERENCE_TOOL_IMAGE_MAX_BYTES) {
+        content.push({ type: "image", data: (await readFile(staged.value)).toString("base64"), mimeType: image.mimeType });
+      }
+    } finally {
+      await rm(staged.value, { force: true });
+    }
+  }
+  const lines = [
+    `Reference "${sheet.name}" (${sheet.kind}, slug ${reference.slug}).`,
+    sheet.description === "" ? undefined : `Description: ${sheet.description}`,
+    sheet.traits.length === 0 ? undefined : `Fixed traits (never change these):\n${sheet.traits.map((trait) => `- ${trait}`).join("\n")}`,
+    sheet.palette.length === 0 ? undefined : `Palette (use only these colours): ${sheet.palette.join(", ")}`,
+    sheet.promptTemplate === "" ? undefined : `Prompt template${open.length > 0 ? ` (open placeholders: ${open.map((name) => `{${name}}`).join(", ")})` : ""}:\n${fillTemplate(sheet.promptTemplate, values)}`,
+    saved.length === 0 ? "The reference has no images." : `Reference images (shown above, also in the container):\n${saved.map((path) => `- ${path}`).join("\n")}`,
+    skipped.length === 0 ? undefined : `Not fetched: ${skipped.join("; ")}`,
+  ].filter((line): line is string => line !== undefined);
+  content.push({ type: "text", text: lines.join("\n\n") });
+  return { content };
+}

@@ -4,7 +4,7 @@ The harness is everything hello-orca puts around the agent: tools in the runner,
 
 | Plugin | Default | Effect |
 | --- | --- | --- |
-| Files (`scratchpad`) | on | "Files" tab, MCP tools `file_*`. Off: tab gone, tools gone, access via the host is rejected with 403. The data is preserved. |
+| Files (`scratchpad`) | on | "Files" tab with References, MCP tools `list_files`, `read_file`, `write_file`, `list_references`, `read_reference`. Off: tab gone, tools gone, access via the host is rejected with 403. The data is preserved. |
 | Board (`board`) | on | "Board" tab, tools `board_*`. Behaves like Files. |
 | Runner browser (`browser`) | on | Playwright MCP in the runner. |
 | Custom MCP servers (`mcp-servers`) | off | Additional MCP servers per project; `${NAME}` is replaced by project variables. |

@@ -1,4 +1,4 @@
-import { type AssignJobMessage, AgentToolName, BoardToolName, DEFAULT_JOB_HARNESS, expandVariableRefs, FileToolName, type JobHarness, jobBranchName, MEMORY_MAX_CHARS, type RepositorySpec } from "@orca/protocol";
+import { type AssignJobMessage, AgentToolName, BoardToolName, DEFAULT_JOB_HARNESS, expandVariableRefs, FileToolName, type JobHarness, jobBranchName, MEMORY_MAX_CHARS, ReferenceToolName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
@@ -24,7 +24,7 @@ export const BROWSER_MCP_COMMAND = "playwright-mcp";
 /** Fixed link to the Chromium headless shell in the runner image (independent of Playwright revision and architecture). */
 export const BROWSER_EXECUTABLE = "/usr/local/bin/orca-headless-shell";
 /** Tools of the runner MCP that Claude may use without asking (FR-MCP-02/03/05). */
-export const ORCA_TOOLS = [...AgentToolName.options, ...FileToolName.options, ...BoardToolName.options] as const;
+export const ORCA_TOOLS = [...AgentToolName.options, ...FileToolName.options, ...ReferenceToolName.options, ...BoardToolName.options] as const;
 
 /** The job's resolved harness; older servers send none, then the built-in functions count as on. */
 export function harnessOf(job: Pick<AssignJobMessage, "harness">): JobHarness {
@@ -35,7 +35,7 @@ export function harnessOf(job: Pick<AssignJobMessage, "harness">): JobHarness {
 export type ToolGroup = "scratchpad" | "board" | "memory";
 
 function groupOfTool(tool: (typeof ORCA_TOOLS)[number]): ToolGroup | undefined {
-  if (FileToolName.safeParse(tool).success) {
+  if (FileToolName.safeParse(tool).success || ReferenceToolName.safeParse(tool).success) {
     return "scratchpad";
   }
   if (BoardToolName.safeParse(tool).success) {
@@ -326,6 +326,20 @@ export function claudeEnv(): Record<string, string> {
   return { MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS) };
 }
 
+/**
+ * Note on the project's references (character sheets, styles): which exist and that images about them must follow
+ * them. Consistency across many images only works if every image task starts from the same sheet and images.
+ */
+export function referencesNote(job: Pick<AssignJobMessage, "references">): string {
+  const intro = `- References (character sheets, style guides, places) keep images consistent: each is a folder references/<slug>/ in Files with reference.json (description, fixed traits, palette, prompt template) and reference images. ${mcpToolName("list_references")} lists them, ${mcpToolName("read_reference")} shows a reference's sheet and images and copies the images into the container (pass values to fill the template's {placeholders}).`;
+  const references = job.references ?? [];
+  if (references.length === 0) {
+    return `${intro} The project has no references yet; if humans ask for a recurring figure or style, suggest creating one in Files → References.`;
+  }
+  const listed = references.map((reference) => `${reference.name} (${reference.kind}, slug ${reference.slug}, ${String(reference.imageCount)} images)`).join("; ");
+  return `${intro} This project has: ${listed}. Before you create or change an image that shows one of them or should use one of these styles, call ${mcpToolName("read_reference")} and follow it strictly: keep every fixed trait, use only the palette, start your prompt from the prompt template and use the reference images as input or model. Compare your result with the reference images before you show it, and say in your message which reference you followed.`;
+}
+
 /** Note to the CLI: folder structure, commit trailer, hello-orca tools and that nothing is pushed. */
 export function orcaNote(job: AssignJobMessage): string {
   const lines = ["Notes from hello-orca:"];
@@ -356,6 +370,9 @@ export function orcaNote(job: AssignJobMessage): string {
   const harness = harnessOf(job);
   if (harness.scratchpad) {
     lines.push(`- Files of the project: a shared file storage for all agents and humans of the project, independent of the repository (e.g. drafts, images, notes, interim results for other teams). ${mcpToolName("write_file")} puts a file from the container under a path (replaces an existing one), ${mcpToolName("list_files")} shows the contents, ${mcpToolName("read_file")} fetches a file into the container. Only put there what others should see; code belongs in the repository.`);
+  }
+  if (harness.scratchpad) {
+    lines.push(referencesNote(job));
   }
   if (harness.board) {
     lines.push(`- Board of the project: a shared canvas of humans and agents with drawings, shapes, texts, notes, images and comments. ${mcpToolName("board_read")} returns all elements as JSON (world coordinates in pixels, y pointing down) and who last changed them, ${mcpToolName("board_view")} shows the board or a region as an image, ${mcpToolName("board_edit")} creates, moves, changes and deletes elements and answers comments. ${harness.scratchpad ? `You put images into Files with ${mcpToolName("write_file")} and place them with the operation add_image. ` : ""}Use the board when humans point you to it or you want to make ideas, sketches or drafts visible.`);
