@@ -1,5 +1,5 @@
 # Mobile-Build: die Flutter-App `apps/mobile` als Android-APK, angehängt an ein GitHub-Release als
-# `Orca-<version>.apk`.
+# `Orca-<version>.apk`, dazu eine Debug-APK `Orca-<version>-debug.apk` (ohne Secrets, Debug-Schlüssel von Flutter).
 #
 # - Wird von release.yml aufgerufen, direkt nachdem das Release angelegt wurde.
 # - Von Hand ausführbar (Actions → Mobile-Build → Run workflow, Tag z. B. v1.2.3), um die APK eines bestehenden
@@ -87,6 +87,15 @@ jobs:
           flutter build apk --release --build-name "$NAME" --build-number "$NUMBER"
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Orca-$NAME.apk"
 
+      - name: Debug-APK bauen
+        working-directory: apps/mobile
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          NUMBER: ${{ steps.version.outputs.number }}
+        run: |
+          flutter build apk --debug --build-name "$NAME" --build-number "$NUMBER"
+          cp build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/Orca-$NAME-debug.apk"
+
       - uses: actions/upload-artifact@v7
         with:
           name: orca-android
@@ -100,4 +109,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
           NAME: ${{ steps.version.outputs.name }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP/Orca-$NAME.apk" --clobber
+        run: gh release upload "$TAG" "$RUNNER_TEMP/Orca-$NAME.apk" "$RUNNER_TEMP/Orca-$NAME-debug.apk" --clobber
