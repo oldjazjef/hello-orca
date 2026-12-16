@@ -7,10 +7,14 @@ import { BoardView } from "../board/board-view";
 import { ChatStore } from "../chat/chat-store";
 import { ProjectChat } from "../chat/project-chat";
 import { ThreadPanel } from "../chat/thread-panel";
+import { clampWidth, type PanelWidthLimits, loadWidth, saveWidth } from "../ui/panel-width";
+import { ResizeHandle } from "../ui/resize-handle";
 import { JobsView } from "./jobs-view";
 import { ProjectFilesSection } from "./project-files-section";
 import type { ProjectLocation } from "./project-location";
 import { ProjectSettings } from "./project-settings";
+
+type PanelKey = "job" | "boardChat" | "boardSide";
 
 /**
  * Inhalt der Projektseite unter der Kopfleiste: Chat, Jobs, Ablage oder Einstellungen, dazu rechts der geöffnete Auftrag als
@@ -19,7 +23,7 @@ import { ProjectSettings } from "./project-settings";
  */
 @Component({
   selector: "orca-project-body",
-  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ProjectSettings, ThreadPanel],
+  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ProjectSettings, ThreadPanel, ResizeHandle],
   providers: [ChatStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -67,13 +71,29 @@ import { ProjectSettings } from "./project-settings";
     </div>
 
     @if (boardSide() && location().tab === "chat") {
-      <div class="side board-side" data-testid="board-side">
+      <div class="side board-side" data-testid="board-side" [style.inline-size.px]="widthOf('boardSide')">
+        <orca-resize-handle
+          [width]="widthOf('boardSide')"
+          [min]="limits('boardSide').min"
+          [max]="limits('boardSide').max"
+          (widthChange)="setWidth('boardSide', $event)"
+          (commit)="commitWidth('boardSide')"
+          (resetWidth)="resetWidth('boardSide')"
+        />
         <orca-board-view [workspaceId]="workspaceId()" [projectId]="project().id" [compact]="true" [closeBoard]="closeBoard" />
       </div>
     }
 
     @if (location().tab === "board" && boardChatOpen()) {
-      <div class="side board-chat" data-testid="board-chat-side">
+      <div class="side board-chat" data-testid="board-chat-side" [style.inline-size.px]="widthOf('boardChat')">
+        <orca-resize-handle
+          [width]="widthOf('boardChat')"
+          [min]="limits('boardChat').min"
+          [max]="limits('boardChat').max"
+          (widthChange)="setWidth('boardChat', $event)"
+          (commit)="commitWidth('boardChat')"
+          (resetWidth)="resetWidth('boardChat')"
+        />
         @if (store.openThreadId() !== null) {
           <orca-thread-panel />
         } @else {
@@ -83,7 +103,15 @@ import { ProjectSettings } from "./project-settings";
     }
 
     @if (store.openThreadId() !== null && location().tab !== "settings" && location().tab !== "board") {
-      <div class="side" data-testid="job-side">
+      <div class="side" data-testid="job-side" [style.inline-size.px]="widthOf('job')">
+        <orca-resize-handle
+          [width]="widthOf('job')"
+          [min]="limits('job').min"
+          [max]="limits('job').max"
+          (widthChange)="setWidth('job', $event)"
+          (commit)="commitWidth('job')"
+          (resetWidth)="resetWidth('job')"
+        />
         <orca-thread-panel />
       </div>
     }
@@ -113,8 +141,8 @@ import { ProjectSettings } from "./project-settings";
       padding: calc(var(--spacing) * 6);
     }
     .side {
+      position: relative;
       flex: none;
-      inline-size: 26.25rem;
       min-block-size: 0;
       border-inline-start: var(--border-width) solid var(--border);
       background: var(--card);
@@ -125,7 +153,6 @@ import { ProjectSettings } from "./project-settings";
     }
     .board-side {
       display: flex;
-      inline-size: min(48vw, 56rem);
       background: var(--board-bg);
     }
     @media (max-width: 48rem) {
@@ -133,7 +160,7 @@ import { ProjectSettings } from "./project-settings";
         position: fixed;
         inset: 0;
         z-index: 40;
-        inline-size: auto;
+        inline-size: auto !important;
         border-inline-start: 0;
       }
       .panel.scroll {
@@ -160,6 +187,44 @@ export class ProjectBody implements OnInit {
 
   /** Chat (oder geöffneter Auftrag) neben dem Board-Reiter; auf breiten Bildschirmen anfangs offen. */
   protected readonly boardChatOpen = signal(typeof matchMedia === "function" && matchMedia("(min-width: 80rem)").matches);
+
+  /** Vom Nutzer gezogene Breiten der Seitenbereiche in Pixeln; `null` heisst Standardbreite. */
+  private readonly widths = signal<Record<PanelKey, number | null>>({
+    job: loadWidth("job"),
+    boardChat: loadWidth("boardChat"),
+    boardSide: loadWidth("boardSide"),
+  });
+
+  /** Mindest- und Höchstbreite: der Hauptbereich behält mindestens 22 rem. */
+  protected limits(key: PanelKey): PanelWidthLimits {
+    const viewport = typeof window === "undefined" ? 1280 : window.innerWidth;
+    return { min: key === "boardSide" ? 320 : 280, max: Math.max(320, viewport - 352) };
+  }
+
+  private defaultWidth(key: PanelKey): number {
+    if (key !== "boardSide") {
+      return 420;
+    }
+    const viewport = typeof window === "undefined" ? 1280 : window.innerWidth;
+    return Math.min(viewport * 0.48, 896);
+  }
+
+  protected widthOf(key: PanelKey): number {
+    return clampWidth(this.widths()[key] ?? this.defaultWidth(key), this.limits(key));
+  }
+
+  protected setWidth(key: PanelKey, width: number): void {
+    this.widths.update((current) => ({ ...current, [key]: clampWidth(width, this.limits(key)) }));
+  }
+
+  protected commitWidth(key: PanelKey): void {
+    saveWidth(key, this.widths()[key]);
+  }
+
+  protected resetWidth(key: PanelKey): void {
+    this.widths.update((current) => ({ ...current, [key]: null }));
+    saveWidth(key, null);
+  }
 
   private readonly jobParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("job"))), { initialValue: null });
   /** Die Job-ID, die zuletzt zwischen URL und Zustand abgeglichen wurde. */
