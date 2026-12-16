@@ -15,14 +15,13 @@ import {
   type RunnerLimits,
   type UpdateHarnessPluginRequest,
 } from "@orca/protocol";
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { harnessScheduleState, type JobRow, jobs, projectHarnessPlugins, runners } from "../db/schema.js";
+import { type JobRow, jobs, projectHarnessPlugins, runners } from "../db/schema.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { loadSecretKey, SecretBox } from "./secret-box.js";
-import { resolveTarget } from "../plans/coordinator.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
@@ -159,7 +158,6 @@ export class HarnessService implements OnModuleInit {
       throw new BadRequestException(parsed.error);
     }
     const next = this.withKeptSecrets(parsed.state, current);
-    await this.checkReferences(projectId, next);
     const stored = this.sealed(next);
     await this.db.transaction(async (tx) => {
       await tx
@@ -176,12 +174,6 @@ export class HarnessService implements OnModuleInit {
         target: { projectId, plugin: id, enabled: next.enabled ? "on" : "off" },
       });
     });
-    if (next.id === "schedule") {
-      const keep = next.config.entries.map((entry) => entry.id);
-      await this.db
-        .delete(harnessScheduleState)
-        .where(and(eq(harnessScheduleState.projectId, projectId), keep.length === 0 ? undefined : notInArray(harnessScheduleState.entryId, keep)));
-    }
     if (id === "sandbox") {
       await this.announceRunnerLimits(projectId);
     }
@@ -214,18 +206,6 @@ export class HarnessService implements OnModuleInit {
       return { ...variable, value: kept.value };
     });
     return { ...next, config: { variables } };
-  }
-
-  /** Scheduled jobs may only point to agents and teams of the project. */
-  private async checkReferences(projectId: string, state: HarnessPluginState): Promise<void> {
-    if (state.id !== "schedule") {
-      return;
-    }
-    for (const entry of state.config.entries) {
-      if ((await resolveTarget(this.db, projectId, entry.target)) === undefined) {
-        throw new BadRequestException(`The target @${entry.target} of "${entry.title}" does not exist in the project (or the team has no agent).`);
-      }
-    }
   }
 
   /** Limits from the plugin "Sandbox"; empty if it is off or nothing is set. */

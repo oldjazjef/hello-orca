@@ -106,6 +106,9 @@ export class ChatStore {
           case "chatsChanged":
             // The list of chats is kept by `ProjectChats`.
             break;
+          case "schedulesChanged":
+            // Schedules are kept by `ProjectSchedules`.
+            break;
         }
       });
     this.started = true;

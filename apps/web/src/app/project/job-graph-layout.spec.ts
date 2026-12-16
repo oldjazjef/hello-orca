@@ -41,6 +41,7 @@ function job(number: number, overrides: Partial<Job> = {}): Job {
     changeSetStatus: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
+    schedule: null,
     reviewsJobId: null,
     closedAt: null,
     closeReason: null,

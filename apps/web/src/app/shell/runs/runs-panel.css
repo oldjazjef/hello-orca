@@ -115,6 +115,9 @@
   color: var(--muted-foreground);
 }
 
+.icon--scheduled {
+  color: var(--info-fg);
+}
 .icon--done {
   color: var(--dot-online);
 }

@@ -38,6 +38,7 @@ export function sidebarJob(overrides: Partial<SidebarJob>): SidebarJob {
     changeSetStatus: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
+    schedule: null,
     reviewsJobId: null,
     closedAt: null,
     closeReason: null,

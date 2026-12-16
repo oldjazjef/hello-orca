@@ -1,6 +1,11 @@
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import {
+  Schedule,
+  type ScheduleInputFields,
+  ScheduleListResponse,
+  ScheduleSettings,
+  SidebarScheduleListResponse,
   ModelProvider,
   type ModelProviderInputInput,
   ModelProviderListResponse,
@@ -683,5 +688,36 @@ export class ApiClient {
     return this.http
       .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/merge-settings`, settings)
       .pipe(map((body) => MergeSettings.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Schedules (recurring jobs)
+
+  listSchedules(workspaceId: string, projectId: string): Observable<ScheduleListResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/schedules`).pipe(map((body) => ScheduleListResponse.parse(body)));
+  }
+
+  createSchedule(workspaceId: string, projectId: string, input: ScheduleInputFields): Observable<Schedule> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/schedules`, input).pipe(map((body) => Schedule.parse(body)));
+  }
+
+  updateSchedule(workspaceId: string, projectId: string, scheduleId: string, input: ScheduleInputFields): Observable<Schedule> {
+    return this.http.put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/schedules/${scheduleId}`, input).pipe(map((body) => Schedule.parse(body)));
+  }
+
+  deleteSchedule(workspaceId: string, projectId: string, scheduleId: string): Observable<void> {
+    return this.http.delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/schedules/${scheduleId}`).pipe(map(() => undefined));
+  }
+
+  /** Starts a run of the schedule right away. */
+  runSchedule(workspaceId: string, projectId: string, scheduleId: string): Observable<Schedule> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/schedules/${scheduleId}/run`, {}).pipe(map((body) => Schedule.parse(body)));
+  }
+
+  updateScheduleSettings(workspaceId: string, projectId: string, settings: ScheduleSettings): Observable<ScheduleSettings> {
+    return this.http.put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/schedule-settings`, settings).pipe(map((body) => ScheduleSettings.parse(body)));
+  }
+
+  listSidebarSchedules(workspaceId: string): Observable<SidebarScheduleListResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/sidebar-schedules`).pipe(map((body) => SidebarScheduleListResponse.parse(body)));
   }
 }

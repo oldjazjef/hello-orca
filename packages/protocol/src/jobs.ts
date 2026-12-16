@@ -82,6 +82,8 @@ export const Job = z.object({
   dependsOnJobIds: z.array(z.uuid()),
   /** Coordinator run whose plan created this job; `null` outside of plans. For the flow graph. */
   plannedByJobId: z.uuid().nullable(),
+  /** The schedule that started this job (recurring job); `null` for all other jobs. */
+  schedule: z.object({ id: z.uuid(), title: z.string() }).nullable(),
   /**
    * Approval by the coordinator: the job whose change set this coordinator run assesses. In the main chat
    * its answer then shows "Approve and merge" for this change set. `null` for all other jobs.

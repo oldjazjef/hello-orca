@@ -26,6 +26,7 @@ export const project: Messages["project"] = {
       teams: "Teams & Agenten",
       repositories: "Repositories",
       runner: "Runner",
+      schedules: "Geplante Jobs",
       merge: "Merge",
       coordinator: "Koordinator",
       harness: "Harness",
@@ -52,6 +53,8 @@ export const project: Messages["project"] = {
     open: "Auftrag #{number} öffnen",
   },
   jobGraph: {
+    scheduled: "Geplant: {title}",
+    scheduledTitle: "Von einem geplanten Job gestartet (Einstellungen → Geplante Jobs)",
     emptyHeading: "Noch keine Aufträge",
     emptyDescription: "Ein Auftrag entsteht mit jeder Nachricht im Chat. Pläne des Koordinators erscheinen hier als Baum mit ihren Abhängigkeiten.",
     runningOne: "{count} läuft",

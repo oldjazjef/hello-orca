@@ -7,6 +7,7 @@ import { ClosePlanInput, ClosePlanResult, CloseJobInput, CloseJobResult, MergeCh
 import { MemoryWriteInput, MemoryWriteResult } from "./harness.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 import { RequestReviewInput, RequestReviewResult } from "./review.js";
+import { DeleteScheduleInput, DeleteScheduleResult, SaveScheduleInput, SaveScheduleResult } from "./schedules.js";
 
 // Runner MCP (FR-MCP-01..05): the hello-orca tools that Claude calls in the runner. The MCP server in the container talks
 // to the host over a Unix socket (`AgentSocketRequest`/`AgentSocketResponse`); the host forwards the calls to the server as
@@ -14,11 +15,19 @@ import { RequestReviewInput, RequestReviewResult } from "./review.js";
 // container can never speak for another job.
 
 /**
- * Tools provided by the runner MCP server. `propose_plan`, `retry_job`, `release_job`, `close_job`, `close_plan`, `merge_change_set` and `memory_write` are reserved for the coordinator (FR-KOOR-03); other
+ * Tools provided by the runner MCP server. `propose_plan`, `retry_job`, `release_job`, `close_job`, `close_plan`, `merge_change_set`, `memory_write`, `save_schedule` and `delete_schedule` are reserved for the coordinator (FR-KOOR-03); other
  * agents get an error for them. The Files tools are in `files.ts` (`FileToolName`).
  */
-export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "memory_write", "request_review"]);
+export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "memory_write", "request_review", "save_schedule", "delete_schedule"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
+
+/** Tools the server executes in `CoordinatorToolsService` (reserved for the coordinator, except `request_job`). */
+export const COORDINATOR_TOOL_NAMES = ["request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "memory_write", "save_schedule", "delete_schedule"] as const satisfies readonly AgentToolName[];
+export type CoordinatorToolName = (typeof COORDINATOR_TOOL_NAMES)[number];
+
+export function isCoordinatorToolName(tool: AgentToolName): tool is CoordinatorToolName {
+  return COORDINATOR_TOOL_NAMES.some((name) => name === tool);
+}
 
 /** Maximum number of messages per `read_messages` call. */
 export const AGENT_READ_MAX_LIMIT = 100;
@@ -125,8 +134,15 @@ export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("merge_change_set"), input: MergeChangeSetInput }),
   z.object({ tool: z.literal("memory_write"), input: MemoryWriteInput }),
   z.object({ tool: z.literal("request_review"), input: RequestReviewInput }),
+  z.object({ tool: z.literal("save_schedule"), input: SaveScheduleInput }),
+  z.object({ tool: z.literal("delete_schedule"), input: DeleteScheduleInput }),
 ]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
+
+/** Whether the call goes to the coordinator tools (narrows the call, not just the name). */
+export function isCoordinatorCall(call: AgentToolCall): call is Extract<AgentToolCall, { tool: CoordinatorToolName }> {
+  return isCoordinatorToolName(call.tool);
+}
 
 /** Result of `post_message`: the stored message. */
 export const PostMessageResult = z.object({ tool: z.literal("post_message"), messageId: z.uuid() });
@@ -157,7 +173,7 @@ export const ReadMessagesResult = z.object({
 });
 export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 
-export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, CloseJobResult, ClosePlanResult, MergeChangeSetResult, MemoryWriteResult, RequestReviewResult]);
+export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, CloseJobResult, ClosePlanResult, MergeChangeSetResult, MemoryWriteResult, RequestReviewResult, SaveScheduleResult, DeleteScheduleResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 /** Response to a tool call: success with a result or an error with a message for Claude. */

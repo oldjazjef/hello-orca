@@ -21,6 +21,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "croner": "^11",
     "perfect-freehand": "^1.2.3",
     "zod": "^4.6.0"
   },

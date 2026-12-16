@@ -79,6 +79,10 @@ export function toolActivity(text: string): string {
       }
       case "memory_write":
         return "Maintains the project memory";
+      case "save_schedule":
+        return "Plans a recurring job";
+      case "delete_schedule":
+        return "Deletes a recurring job";
       case "list_files":
         return "Looks into Files";
       case "read_file":

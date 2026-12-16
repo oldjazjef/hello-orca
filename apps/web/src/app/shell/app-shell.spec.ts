@@ -89,6 +89,9 @@ describe("AppShell", () => {
     for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/sidebar-jobs`)) {
       request.flush({ jobs: [] });
     }
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/sidebar-schedules`)) {
+      request.flush({ schedules: [] });
+    }
     for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/chat-activity`)) {
       request.flush({ activity });
     }

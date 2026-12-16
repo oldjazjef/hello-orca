@@ -11,11 +11,12 @@ The harness is everything hello-orca puts around the agent: tools in the runner,
 | Variables and secrets (`environment`) | off | Environment variables for all jobs. Secrets are write-only in the UI; the host masks them in the output. |
 | Check command (`verify`) | off | Runs before the PR in every changed repository. On red, up to N repair rounds; after that the job fails or the PR carries a warning. |
 | Resume session (`session`) | on | Follow-up questions and retries resume the Claude session. |
-| Scheduled jobs (`schedule`) | off | Hourly, daily, or weekly, in the chosen time zone. A new entry does not start immediately. |
 | Project memory (`memory`) | off | Notes that go into every prompt; the Coordinator maintains them with `memory_write`. |
 | Usage and costs (`usage`) | on | Tokens and costs per job in the thread; optionally a cap per job (Claude). |
 | Network (`network`) | on | Allowlist for the runners' network access: built-in list (Anthropic, OpenAI, package sources, GitHub read-only) plus custom hosts (`api.example.com` or `*.example.com`). Enforced by the host via an internal Docker network and an egress proxy; WebFetch and browser reach only allowed hosts, web search (server-side at Anthropic) keeps working. Blocked hosts are listed at the end of the job output. Applies from the runner's next start. Off: open network. |
 | Sandbox limits (`sandbox`) | off | CPU, memory, processes per runner; also apply to running runners. |
+
+Recurring jobs used to be the plugin "Scheduled jobs"; they are now schedules of their own under **Settings → Schedules** (see [schedules.md](schedules.md)). Existing entries were moved there by the migration.
 
 ## Limits and open points
 

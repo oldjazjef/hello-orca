@@ -19,6 +19,7 @@ describe("RunsState", () => {
     state.watch(WORKSPACE_ID, PROJECTS);
     const running = sidebarJob({ id: testId(1), number: 1, createdAt: new Date().toISOString(), startedAt: new Date().toISOString() });
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/sidebar-jobs`).flush({ jobs: [running] });
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/sidebar-schedules`).flush({ schedules: [] });
     expect(state.activeCount()).toBe(1);
 
     const socket = stream.sockets[0];
@@ -39,5 +40,37 @@ describe("RunsState", () => {
     expect(state.collapsed().has("resolved")).toBe(true);
     state.toggleGroup("inactive");
     expect(JSON.parse(localStorage.getItem("hello-orca.runs-panel.collapsed") ?? "[]")).toEqual(["resolved", "inactive"]);
+  });
+
+  it("lists the switched-on schedules and reloads them when they change", () => {
+    localStorage.clear();
+    const stream = fakeStreamProviders();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), ...stream.providers] });
+    const http = TestBed.inject(HttpTestingController);
+    const state = TestBed.inject(RunsState);
+    state.watch(WORKSPACE_ID, PROJECTS);
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/sidebar-jobs`).flush({ jobs: [] });
+    const schedule = {
+      id: testId(9),
+      projectId: PROJECT_ID,
+      title: "Nightly check",
+      target: "dev",
+      trigger: { kind: "cron", expression: "0 3 * * *" },
+      timezone: "Europe/Zurich",
+      nextRunAt: "2026-12-17T02:00:00.000Z",
+      lastRun: null,
+    };
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/sidebar-schedules`).flush({ schedules: [schedule, { ...schedule, id: testId(10), projectId: testId(11) }] });
+    // Schedules of projects outside the workspace view are left out.
+    expect(state.schedules().map((entry) => entry.title)).toEqual(["Nightly check"]);
+
+    stream.sockets[0]?.open();
+    stream.sockets[0]?.receive({ type: "schedulesChanged", projectId: PROJECT_ID });
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/sidebar-schedules`).flush({ schedules: [] });
+    expect(state.schedules()).toEqual([]);
+
+    expect(state.scheduledCollapsed()).toBe(false);
+    state.toggleScheduled();
+    expect(localStorage.getItem("hello-orca.runs-panel.scheduled-collapsed")).toBe("1");
   });
 });

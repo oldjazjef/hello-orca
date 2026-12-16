@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideChevronDown, lucideChevronRight, lucideCircleCheck, lucideCircleDashed, lucideCircleX, lucideGitMerge, lucideGitPullRequest, lucideSparkles, lucideX } from "@ng-icons/lucide";
-import type { SidebarPullRequest } from "@orca/protocol";
+import { lucideCalendarClock, lucideChevronDown, lucideChevronRight, lucideCircleCheck, lucideCircleDashed, lucideCircleX, lucideGitMerge, lucideGitPullRequest, lucideSparkles, lucideX } from "@ng-icons/lucide";
+import type { SidebarPullRequest, SidebarSchedule } from "@orca/protocol";
 import { t } from "../../i18n/i18n";
+import { describeSchedule, untilText } from "../../schedules/schedule-text";
+import { Clock } from "../../ui/clock";
 import { clampWidth, loadWidth, type PanelWidthLimits, saveWidth } from "../../ui/panel-width";
 import { ResizeHandle } from "../../ui/resize-handle";
 import type { RunGroupKey } from "./runs";
@@ -21,7 +23,7 @@ const DEFAULT_WIDTH = 320;
   selector: "orca-runs-panel",
   imports: [RouterLink, NgIcon, ResizeHandle],
   providers: [
-    provideIcons({ lucideChevronDown, lucideChevronRight, lucideCircleCheck, lucideCircleDashed, lucideCircleX, lucideGitMerge, lucideGitPullRequest, lucideSparkles, lucideX }),
+    provideIcons({ lucideCalendarClock, lucideChevronDown, lucideChevronRight, lucideCircleCheck, lucideCircleDashed, lucideCircleX, lucideGitMerge, lucideGitPullRequest, lucideSparkles, lucideX }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -36,6 +38,7 @@ const DEFAULT_WIDTH = 320;
 export class RunsPanel {
   protected readonly t = t;
   protected readonly state = inject(RunsState);
+  private readonly clock = inject(Clock);
   private readonly storedWidth = signal<number | null>(loadWidth(WIDTH_KEY));
 
   protected readonly limits = computed<PanelWidthLimits>(() => {
@@ -75,6 +78,18 @@ export class RunsPanel {
       default:
         return "lucideCircleDashed";
     }
+  }
+
+  protected describe(schedule: SidebarSchedule): string {
+    return describeSchedule(schedule.trigger, schedule.timezone);
+  }
+
+  protected until(iso: string): string {
+    return untilText(iso, this.clock.now());
+  }
+
+  protected projectName(projectId: string): string {
+    return this.state.projectName(projectId);
   }
 
   /** On mobile a click on an entry closes the drawer. */
