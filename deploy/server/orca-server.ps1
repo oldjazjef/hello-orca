@@ -202,6 +202,28 @@ function Invoke-DockerCapture([string[]]$DockerArgs) {
   return @{ Code = $code; Out = $out.Trim(); Err = $err.Trim() }
 }
 
+# Sind Docker Desktop und Rancher Desktop beide installiert, bleibt der aktive Docker-Kontext oft auf der Engine, die
+# gerade nicht läuft (z. B. «desktop-linux», während Rancher Desktop über «default» antwortet). Antwortet der aktive
+# Kontext nicht, probiert diese Funktion die bekannten Engine-Kontexte und setzt DOCKER_CONTEXT für diesen Prozess
+# (und alles, was er startet) auf den ersten, der antwortet. Die Einstellung des Benutzers bleibt unverändert.
+# Kontexte anderer Programme (etwa eigene Sandbox-Engines) werden bewusst nicht probiert.
+function Select-ReachableContext([string]$Current) {
+  if ($env:DOCKER_HOST -or $env:DOCKER_CONTEXT) { return "" }
+  $list = Invoke-DockerCapture @("context", "ls", "--format", "{{.Name}}")
+  if ($list.Code -ne 0) { return "" }
+  $names = @($list.Out -split "[\r\n]+" | ForEach-Object { $_.Trim().TrimEnd("*").Trim() } | Where-Object { $_ })
+  $preferred = @("rancher-desktop", "default", "desktop-linux") + @($names | Where-Object { $_ -match "^podman" })
+  foreach ($name in $preferred) {
+    if ($name -eq $Current -or -not ($names -contains $name)) { continue }
+    $probe = Invoke-DockerCapture @("--context", $name, "info", "--format", "{{.OperatingSystem}}")
+    if ($probe.Code -eq 0 -and $probe.Out) {
+      $env:DOCKER_CONTEXT = $name
+      return $name
+    }
+  }
+  return ""
+}
+
 # Name der Engine aus «docker info» (OperatingSystem) bzw. den installierten Programmen.
 function Get-EngineName([string]$OperatingSystem, [string]$Context) {
   if ($OperatingSystem -match "Docker Desktop" -or $Context -match "desktop-linux") { return "Docker Desktop" }
@@ -256,6 +278,14 @@ function Get-DockerState {
   }
 
   $info = Invoke-DockerCapture @("info", "--format", "{{.OperatingSystem}}")
+  if ($info.Code -ne 0) {
+    $other = Select-ReachableContext $context
+    if ($other) {
+      $script:DockerReport += "Kontext «${context}» antwortet nicht, verwende «${other}»."
+      $context = $other
+      $info = Invoke-DockerCapture @("info", "--format", "{{.OperatingSystem}}")
+    }
+  }
   if ($info.Code -ne 0) {
     $name = Get-EngineName "" $context
     $script:DockerReport = @("Engine: $name") + $script:DockerReport
