@@ -219,7 +219,7 @@ describe("Adapter selection by capability", () => {
     const claude = CLAUDE_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
     expect(claude.argv.slice(0, 2)).toEqual(["sh", "-c"]);
     expect(claude.argv[4]).toBe("claude");
-    expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000" });
+    expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000", CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "30000" });
     const codex = CODEX_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
     expect(codex.argv[0]).toBe("codex");
     expect(codex.env).toEqual({ TZ: "UTC" });
