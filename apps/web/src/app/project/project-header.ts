@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, input, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucidePanelRightOpen } from "@ng-icons/lucide";
+import { t } from "../i18n/i18n";
 import { RunnerStatus } from "../host/runner-status";
 import { type TabItem, TabBar } from "../ui/tab-bar";
 
-/** Kopfleiste der Projektseite: «# Name», Beschreibung, Reiter (Chat, Jobs, Einstellungen) und Runner-Status rechts. */
+/** Header bar of the project page: "# Name", description, tabs (chat, jobs, settings) and runner status on the right. */
 @Component({
   selector: "orca-project-header",
   imports: [TabBar, RunnerStatus, NgIcon],
@@ -15,18 +16,18 @@ import { type TabItem, TabBar } from "../ui/tab-bar";
     @if (description() !== "") {
       <p class="description" [attr.title]="description()">{{ description() }}</p>
     }
-    <orca-tab-bar variant="pills" label="Projektbereiche" [tabs]="tabs()" [active]="active()" (selected)="selected.emit($event)" />
+    <orca-tab-bar variant="pills" [label]="t('project.header.tabsLabel')" [tabs]="tabs()" [active]="active()" (selected)="selected.emit($event)" />
     @if (active() === "chat" && boardAvailable()) {
       <button
         type="button"
         class="btn btn-sm board-toggle"
         [class.on]="boardOpen()"
         [attr.aria-pressed]="boardOpen()"
-        title="Board neben dem Chat öffnen"
+        [attr.title]="t('project.header.boardToggleTitle')"
         data-testid="board-side-toggle"
         (click)="toggleBoard.emit()"
       >
-        <ng-icon name="lucidePanelRightOpen" aria-hidden="true" /> Board
+        <ng-icon name="lucidePanelRightOpen" aria-hidden="true" /> {{ t("project.header.board") }}
       </button>
     }
     <orca-runner-status class="runner" [workspaceId]="workspaceId()" [projectId]="projectId()" />
@@ -83,6 +84,7 @@ import { type TabItem, TabBar } from "../ui/tab-bar";
   `,
 })
 export class ProjectHeader {
+  protected readonly t = t;
   readonly name = input.required<string>();
   readonly description = input("");
   readonly workspaceId = input.required<string>();
@@ -90,9 +92,9 @@ export class ProjectHeader {
   readonly tabs = input.required<readonly TabItem[]>();
   readonly active = input.required<string>();
   readonly selected = output<string>();
-  /** Board als Seitenbereich neben dem Chat geöffnet. */
+  /** Board is open as a side panel next to the chat. */
   readonly boardOpen = input(false);
-  /** Das Plugin «Board» ist im Projekt an. */
+  /** The "Board" plugin is enabled in the project. */
   readonly boardAvailable = input(true);
   readonly toggleBoard = output();
 }

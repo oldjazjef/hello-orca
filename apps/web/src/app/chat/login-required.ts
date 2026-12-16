@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { type Job, LOGIN_PROVIDER_LABELS } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 
 /**
- * Hinweis an einem Job, der auf eine Anmeldung wartet (die CLI wurde auf dem Host abgewiesen), mit direktem Weg zum
- * Anmelden: Der Link öffnet die Hosts-Seite mit dem Anmeldedialog. Der Job läuft danach von selbst weiter.
+ * Notice on a job waiting for a sign-in (the CLI was rejected on the host), with a direct way to sign in: the link
+ * opens the hosts page with the sign-in dialog. The job then continues on its own.
  */
 @Component({
   selector: "orca-login-required",
@@ -13,14 +14,14 @@ import { type Job, LOGIN_PROVIDER_LABELS } from "@orca/protocol";
   template: `
     @if (waiting(); as login) {
       <span class="login-required" role="status" data-testid="login-required">
-        <span>{{ label() }} ist auf {{ login.hostName }} abgemeldet. Der Job läuft nach der Anmeldung weiter.</span>
+        <span>{{ t("chat.loginRequired.message", { provider: label(), host: login.hostName }) }}</span>
         <a
           class="btn btn-sm btn-primary"
           [routerLink]="['/w', workspaceId(), 'hosts']"
           [queryParams]="{ login: login.hostId, provider: login.provider }"
           (click)="$event.stopPropagation()"
           data-testid="login-required-link"
-          >Jetzt anmelden</a
+          >{{ t("chat.loginRequired.signIn") }}</a
         >
       </span>
     }
@@ -40,6 +41,7 @@ import { type Job, LOGIN_PROVIDER_LABELS } from "@orca/protocol";
   `,
 })
 export class LoginRequired {
+  protected readonly t = t;
   readonly job = input.required<Pick<Job, "waitingForLogin">>();
   readonly workspaceId = input.required<string>();
   protected readonly waiting = computed(() => this.job().waitingForLogin);

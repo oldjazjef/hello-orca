@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 
-/** Seitenkopf: kleine Überschrift (Eyebrow), Titel, Beschreibung und Aktionen rechts (`<… actions>`). */
+/** Page header: small heading (eyebrow), title, description and actions on the right (`<… actions>`). */
 @Component({
   selector: "orca-page-header",
   changeDetection: ChangeDetectionStrategy.OnPush,

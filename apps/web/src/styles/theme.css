@@ -1,7 +1,7 @@
 /*
- * Die einzige Datei mit Design-Werten (Tokens) der hello-orca-Oberfläche. Komponenten und Seiten verwenden nur diese
- * Variablen, nie rohe Farben oder Masse. Hell (:root) und dunkel (:root.dark). Markenfarben aus dem Logo:
- * Primär #1572a1, Akzent/Cyan #3fc1d6, Neutrale leicht blau getönt.
+ * The only file with design values (tokens) of the hello-orca interface. Components and pages only use these
+ * variables, never raw colours or sizes. Light (:root) and dark (:root.dark). Brand colours from the logo:
+ * primary #1572a1, accent/cyan #3fc1d6, neutrals tinted slightly blue.
  */
 
 :root {
@@ -41,7 +41,7 @@
   --shadow-sm: 0 0.0625rem 0.1875rem 0 oklch(0.2 0.03 245 / 8%), 0 0.0625rem 0.125rem -0.0625rem oklch(0.2 0.03 245 / 8%);
   --shadow-lg: 0 0.5rem 1.5rem -0.25rem oklch(0.2 0.03 245 / 18%), 0 0.125rem 0.5rem oklch(0.2 0.03 245 / 8%);
 
-  /* Flächen und Text */
+  /* Surfaces and text */
   --background: oklch(0.978 0.004 247);
   --foreground: oklch(0.22 0.025 250);
   --card: oklch(1 0 0);
@@ -77,7 +77,7 @@
   --sidebar-hover: oklch(0.26 0.035 245);
   --sidebar-ring: oklch(0.75 0.113 210);
 
-  /* Status: Fläche (-bg) und Schrift (-fg), je mit mindestens 4.5:1 */
+  /* Status: surface (-bg) and text (-fg), each with at least 4.5:1 */
   --neutral-bg: oklch(0.945 0.007 247);
   --neutral-fg: oklch(0.42 0.025 252);
   --info-bg: oklch(0.94 0.035 225);
@@ -95,7 +95,7 @@
   --dot-offline: oklch(0.6 0.02 250);
 
   /* Terminal (Live-Ausgabe eines Jobs): in beiden Themes dunkel */
-  /* Board (Kreativboard): Fläche, Punktraster, Standardtinte, Auswahl */
+  /* Board: surface, dot grid, default ink, selection */
   --board-bg: oklch(0.985 0.003 247);
   --board-grid: oklch(0.84 0.01 247);
   --board-ink: #1e1e1e;
@@ -107,7 +107,7 @@
   --terminal-error: oklch(0.75 0.15 25);
   --terminal-accent: oklch(0.78 0.11 205);
 
-  /* Avatare: Hintergründe für weisse Initialen */
+  /* Avatars: backgrounds for white initials */
   --avatar-1: oklch(0.52 0.11 237);
   --avatar-2: oklch(0.55 0.1 195);
   --avatar-3: oklch(0.52 0.11 156);

@@ -4,7 +4,7 @@ import { AuthState } from "./auth/auth-state";
 import { ThemeService } from "./ui/theme";
 import { WorkspaceState } from "./workspace/workspace-state";
 
-/** Wurzel: nur der Router-Ausgang. Den Rahmen mit Seitenleiste bringt `AppShell` für die angemeldeten Seiten. */
+/** Root: only the router outlet. `AppShell` brings the frame with the sidebar for the signed-in pages. */
 @Component({
   selector: "orca-root",
   imports: [RouterOutlet],
@@ -16,7 +16,7 @@ export class App {
   private readonly workspaceState = inject(WorkspaceState);
 
   constructor() {
-    // Das Erscheinungsbild gilt schon auf Anmelde- und Einrichtungsseiten.
+    // The appearance already applies on the sign-in and setup pages.
     inject(ThemeService);
     effect(() => {
       if (this.authState.user() === undefined) {

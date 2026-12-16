@@ -4,12 +4,13 @@ import type { ChangeSet, ChatAttachment, ChatMessage, Job, JobDetail, MentionCan
 import { filter, type Observable } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { t } from "../i18n/i18n";
 import { ProjectStream } from "../realtime/project-stream";
 import { withLatestReply } from "./job-labels";
 
 /**
- * Zustand des Projekt-Chats: Hauptkanal, geöffneter Job-Thread, Jobs und @mention-Vorschläge. Wird pro Chat-Ansicht
- * bereitgestellt (nicht global). Live-Updates kommen über den `ProjectStream` (`messageCreated`, `jobUpdated`).
+ * State of the project chat: main channel, open job thread, jobs and @mention suggestions. Provided per chat view
+ * (not global). Live updates arrive via the `ProjectStream` (`messageCreated`, `jobUpdated`).
  */
 @Injectable()
 export class ChatStore {
@@ -20,7 +21,7 @@ export class ChatStore {
   private projectId = "";
   private started = false;
 
-  /** Der Chat, dessen Hauptkanal angezeigt wird: `null` = Hauptchat, sonst ein eigener Chat (bei einem Fork samt übernommenem Verlauf). */
+  /** The chat whose main channel is shown: `null` = main chat, otherwise an own chat (for a fork with the inherited history). */
   readonly chatId = signal<string | null>(null);
 
   readonly messages = signal<readonly ChatMessage[]>([]);
@@ -32,24 +33,24 @@ export class ChatStore {
   readonly candidates = signal<readonly MentionCandidate[]>([]);
   readonly jobs = signal<readonly Job[]>([]);
   readonly jobActionError = signal<string | null>(null);
-  /** Fehler beim Archivieren oder Zurückholen eines Ablaufs (Reiter «Jobs»). */
+  /** Error when archiving or restoring a flow ("Jobs" tab). */
   readonly flowArchiveError = signal<string | null>(null);
-  /** Läuft gerade eine Aktion am Change Set (Freigabe, Abfrage, Konfliktjob)? */
+  /** Is an action on the change set running (approval, query, conflict job)? */
   readonly changeSetBusy = signal(false);
-  /** Zählt jede Änderung an Nachrichten oder Jobs; Pläne im Chat laden dann ihren Stand neu (FR-KOOR-05). */
+  /** Counts every change to messages or jobs; plans in the chat then reload their state (FR-KOOR-05). */
   readonly planRefresh = signal(0);
 
-  /** Thread-Wurzel (die auslösende Nachricht eines Jobs), deren Thread gerade offen ist. */
+  /** Thread root (the triggering message of a job) whose thread is currently open. */
   readonly openThreadId = signal<string | null>(null);
   readonly threadMessages = signal<readonly ChatMessage[]>([]);
   readonly threadError = signal<string | null>(null);
-  /** Detail (Change Set, Zusammenfassung) des Jobs im offenen Thread; wird bei jeder Änderung des Jobs neu geladen. */
+  /** Detail (change set, summary) of the job in the open thread; reloaded on every change to the job. */
   readonly openJobDetail = signal<JobDetail | undefined>(undefined);
 
-  /** Jobs nach ID; für Chips im Chat. */
-  /** Bilder aus Job-Threads, für die Vorschau an der Job-Karte im Hauptkanal; live ergänzt über `messageCreated`. */
+  /** Jobs by ID; for chips in the chat. */
+  /** Images from job threads, for the preview on the job card in the main channel; supplemented live via `messageCreated`. */
   private readonly threadImageList = signal<readonly ThreadImage[]>([]);
-  /** Bilder je Thread-Wurzel, älteste zuerst. */
+  /** Images per thread root, oldest first. */
   readonly threadImages = computed(() => {
     const byThread = new Map<string, ChatAttachment[]>();
     for (const image of this.threadImageList()) {
@@ -59,18 +60,18 @@ export class ChatStore {
   });
   readonly jobById = computed(() => new Map(this.jobs().map((job): [string, Job] => [job.id, job])));
 
-  /** Der Job, dessen Thread gerade offen ist (`undefined`, wenn der Thread zu keinem Job gehört). */
+  /** The job whose thread is currently open (`undefined` if the thread belongs to no job). */
   readonly openJob = computed(() => {
     const threadId = this.openThreadId();
     return threadId === null ? undefined : this.jobs().find((job) => job.threadRootMessageId === threadId);
   });
 
-  /** Workspace und Projekt dieser Ansicht, z. B. für die Ausgabe eines Jobs. */
+  /** Workspace and project of this view, e.g. for a job's output. */
   get projectScope(): { readonly workspaceId: string; readonly projectId: string } {
     return { workspaceId: this.workspaceId, projectId: this.projectId };
   }
 
-  /** Lädt Nachrichten, Jobs und Vorschläge und beobachtet das Projekt. Einmal pro Ansicht aufrufen. */
+  /** Loads messages, jobs and suggestions and watches the project. Call once per view. */
   start(workspaceId: string, projectId: string): void {
     this.workspaceId = workspaceId;
     this.projectId = projectId;
@@ -88,7 +89,7 @@ export class ChatStore {
             this.planRefresh.update((value) => value + 1);
             break;
           case "messageUpdated":
-            // Eine Frage wurde beantwortet oder geschlossen: die neue Fassung ersetzt die alte (FR-MCP-03).
+            // A question was answered or closed: the new version replaces the old one (FR-MCP-03).
             this.onMessageCreated(event.message);
             this.planRefresh.update((value) => value + 1);
             break;
@@ -97,13 +98,13 @@ export class ChatStore {
             this.planRefresh.update((value) => value + 1);
             break;
           case "runnerUpdated":
-            // Runner-Ereignisse gehören zum Runner-Abschnitt auf der Projektseite.
+            // Runner events belong to the runner section on the project page.
             break;
           case "jobOutput":
-            // Die Ausgabe lädt die Ansicht selbst (`JobOutputStore`).
+            // The view loads the output itself (`JobOutputStore`).
             break;
           case "chatsChanged":
-            // Die Liste der Chats führt `ProjectChats`.
+            // The list of chats is kept by `ProjectChats`.
             break;
         }
       });
@@ -114,7 +115,7 @@ export class ChatStore {
     this.refreshCandidates();
   }
 
-  /** Wechselt den angezeigten Chat (`null` = Hauptchat); lädt dessen Verlauf neu. Jobs und Threads bleiben projektweit. */
+  /** Switches the displayed chat (`null` = main chat); reloads its history. Jobs and threads stay project-wide. */
   selectChat(chatId: string | null): void {
     if (this.chatId() === chatId) {
       return;
@@ -129,7 +130,7 @@ export class ChatStore {
     }
   }
 
-  /** Vorschläge neu laden, z. B. wenn der Composer den Fokus bekommt (Teams und Agents können sich geändert haben). */
+  /** Reload suggestions, e.g. when the composer gets focus (teams and agents may have changed). */
   refreshCandidates(): void {
     this.api
       .listMentionCandidates(this.workspaceId, this.projectId)
@@ -139,7 +140,7 @@ export class ChatStore {
           this.candidates.set(response.candidates);
         },
         error: () => {
-          // Ohne Vorschläge funktioniert das Schreiben weiterhin; die @mention wird dann von Hand getippt.
+          // Without suggestions writing still works; the @mention is then typed by hand.
         },
       });
   }
@@ -165,19 +166,19 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           this.loadingOlder.set(false);
-          this.loadError.set(apiErrorMessage(error, "Ältere Nachrichten konnten nicht geladen werden."));
+          this.loadError.set(apiErrorMessage(error, t("chat.store.loadOlderFailed")));
         },
       });
   }
 
-  /** Lädt eine Datei für eine Nachricht hoch (in die Ablage unter `chat/…`); die ID geht danach mit `post` mit. */
+  /** Uploads a file for a message (into the project files under `chat/…`); the ID then goes along with `post`. */
   uploadChatFile(name: string, content: Blob): Observable<ProjectFile> {
     return this.api.uploadChatFile(this.workspaceId, this.projectId, name, content);
   }
 
   /**
-   * Schreibt in den Hauptkanal (`threadId` `null`) oder in den Thread eines Jobs, optional mit angehängten Dateien der
-   * Ablage. `onSent` läuft bei Erfolg.
+   * Writes to the main channel (`threadId` `null`) or to a job's thread, optionally with attached files from the
+   * project files. `onSent` runs on success.
    */
   post(body: string, threadId: string | null, onSent: () => void, fileIds: readonly string[] = []): void {
     if (this.posting()) {
@@ -196,7 +197,7 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           this.posting.set(false);
-          this.postError.set(apiErrorMessage(error, "Die Nachricht konnte nicht gesendet werden."));
+          this.postError.set(apiErrorMessage(error, t("chat.store.sendFailed")));
         },
       });
   }
@@ -222,7 +223,7 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           if (this.openThreadId() === rootId) {
-            this.threadError.set(apiErrorMessage(error, "Der Thread konnte nicht geladen werden."));
+            this.threadError.set(apiErrorMessage(error, t("chat.store.threadLoadFailed")));
           }
         },
       });
@@ -234,7 +235,7 @@ export class ChatStore {
     this.openJobDetail.set(undefined);
   }
 
-  /** Erneut starten (FR-JOB-10) für fehlgeschlagene oder abgebrochene Jobs; der neue Job öffnet sich im Thread. */
+  /** Retry (FR-JOB-10) for failed or cancelled jobs; the new job opens in the thread. */
   retryJob(job: Job): void {
     this.jobActionError.set(null);
     this.api
@@ -246,12 +247,12 @@ export class ChatStore {
           this.openThread(created.threadRootMessageId);
         },
         error: (error: unknown) => {
-          this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht erneut gestartet werden."));
+          this.jobActionError.set(apiErrorMessage(error, t("chat.store.retryFailed")));
         },
       });
   }
 
-  /** Umverteilen eines wartenden Jobs (FR-KOOR-04); der Job bleibt in der Queue und bekommt den neuen Agent. */
+  /** Reassigning a waiting job (FR-KOOR-04); the job stays in the queue and gets the new agent. */
   retargetJob(job: Job, target: string): void {
     this.jobActionError.set(null);
     this.api
@@ -262,14 +263,14 @@ export class ChatStore {
           this.upsertJob(updated);
         },
         error: (error: unknown) => {
-          this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht umverteilt werden."));
+          this.jobActionError.set(apiErrorMessage(error, t("chat.store.retargetFailed")));
         },
       });
   }
 
   /**
-   * Ablauf archivieren oder zurückholen (nur Darstellung). Die Jobs werden sofort lokal umgestellt und mit der Antwort
-   * des Servers abgeglichen; schlägt der Aufruf fehl, gilt wieder der alte Stand.
+   * Archive or restore a flow (display only). The jobs are switched locally at once and reconciled with the
+   * server's answer; if the call fails, the old state applies again.
    */
   archiveFlow(jobs: readonly Job[], archived: boolean): void {
     this.flowArchiveError.set(null);
@@ -286,12 +287,12 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           this.jobs.update((current) => current.map((job) => (before.has(job.id) ? { ...job, flowArchivedAt: before.get(job.id)?.flowArchivedAt ?? null } : job)));
-          this.flowArchiveError.set(apiErrorMessage(error, archived ? "Der Ablauf konnte nicht archiviert werden." : "Der Ablauf konnte nicht zurückgeholt werden."));
+          this.flowArchiveError.set(apiErrorMessage(error, archived ? t("chat.store.archiveFlowFailed") : t("chat.store.restoreFlowFailed")));
         },
       });
   }
 
-  /** Abbrechen (FR-JOB-08). Der Server prüft die Berechtigung; eine 403-Meldung wird angezeigt. */
+  /** Cancel (FR-JOB-08). The server checks the permission; a 403 message is shown. */
   cancelJob(job: Job): void {
     this.jobActionError.set(null);
     this.api
@@ -302,30 +303,30 @@ export class ChatStore {
           this.upsertJob(updated);
         },
         error: (error: unknown) => {
-          this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht abgebrochen werden."));
+          this.jobActionError.set(apiErrorMessage(error, t("chat.store.cancelFailed")));
         },
       });
   }
 
-  /** Freigeben und mergen (FR-MERGE-03). Der Server prüft Berechtigung und Zustand; seine Meldung wird angezeigt. */
+  /** Approve and merge (FR-MERGE-03). The server checks permission and state; its message is shown. */
   approveChangeSet(job: Job): void {
     this.runChangeSetAction(
       job,
       (workspaceId, projectId) => this.api.approveChangeSet(workspaceId, projectId, job.id),
-      "Das Change Set konnte nicht freigegeben werden.",
+      t("chat.store.approveFailed"),
     );
   }
 
-  /** Stand der PRs neu abfragen (FR-CHAT-06). */
+  /** Query the state of the PRs again (FR-CHAT-06). */
   refreshChangeSet(job: Job): void {
     this.runChangeSetAction(
       job,
       (workspaceId, projectId) => this.api.refreshChangeSet(workspaceId, projectId, job.id),
-      "Der Status konnte nicht aktualisiert werden.",
+      t("chat.store.refreshFailed"),
     );
   }
 
-  /** Konfliktjob (FR-MERGE-05): der neue Job öffnet sich im Thread. */
+  /** Conflict job (FR-MERGE-05): the new job opens in the thread. */
   resolveConflicts(job: Job): void {
     this.jobActionError.set(null);
     this.changeSetBusy.set(true);
@@ -340,7 +341,7 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           this.changeSetBusy.set(false);
-          this.jobActionError.set(apiErrorMessage(error, "Der Konfliktjob konnte nicht gestartet werden."));
+          this.jobActionError.set(apiErrorMessage(error, t("chat.store.conflictJobFailed")));
         },
       });
   }
@@ -367,7 +368,7 @@ export class ChatStore {
       });
   }
 
-  /** Lädt das Detail neu, wenn der Job noch offen ist. */
+  /** Reloads the detail if the job is still open. */
   private loadOpenJobDetailFor(jobId: string): void {
     if (this.openJob()?.id === jobId) {
       this.loadOpenJobDetail();
@@ -389,7 +390,7 @@ export class ChatStore {
           this.loadError.set(null);
         },
         error: (error: unknown) => {
-          this.loadError.set(apiErrorMessage(error, "Der Chat konnte nicht geladen werden."));
+          this.loadError.set(apiErrorMessage(error, t("chat.store.chatLoadFailed")));
         },
       });
   }
@@ -403,7 +404,7 @@ export class ChatStore {
           this.threadImageList.update((current) => mergeThreadImages(response.images, current));
         },
         error: () => {
-          // Ohne Vorschau bleiben die Bilder im Thread sichtbar.
+          // Without a preview the images stay visible in the thread.
         },
       });
   }
@@ -419,13 +420,13 @@ export class ChatStore {
           }
         },
         error: () => {
-          // Chips zeigen dann nur «Auftrag»; Details lädt der Thread bei Bedarf.
+          // Chips then only show "Task"; the thread loads details on demand.
         },
       });
   }
 
   private onMessageCreated(message: ChatMessage): void {
-    // Neue Nachrichten anderer Chats gehören nicht hierher; eine geänderte übernommene Nachricht (Fork) schon.
+    // New messages of other chats do not belong here; a changed inherited message (fork) does.
     if (message.threadId === null && (message.chatId === this.chatId() || this.messages().some((existing) => existing.id === message.id))) {
       this.messages.update((current) => mergeMessages([message], current));
     } else if (message.threadId === this.openThreadId()) {
@@ -439,7 +440,7 @@ export class ChatStore {
     if (message.jobId !== null && this.jobById().get(message.jobId) === undefined) {
       this.fetchJob(message.jobId);
     }
-    // Ein Zwischenstand des Agents erscheint sofort an der Job-Karte im Hauptkanal, ohne auf `jobUpdated` zu warten.
+    // An interim state from the agent appears at once on the job card in the main channel, without waiting for `jobUpdated`.
     const job = message.jobId === null ? undefined : this.jobById().get(message.jobId);
     if (job !== undefined) {
       const updated = withLatestReply(job, message);
@@ -458,12 +459,12 @@ export class ChatStore {
           this.upsertJob(job);
         },
         error: () => {
-          // Ohne Details bleibt der Chip bei «Auftrag».
+          // Without details the chip stays at "Task".
         },
       });
   }
 
-  /** Lädt das Detail des Jobs im offenen Thread (Change Set, Zusammenfassung). */
+  /** Loads the detail of the job in the open thread (change set, summary). */
   private loadOpenJobDetail(): void {
     const job = this.openJob();
     if (job === undefined) {
@@ -479,7 +480,7 @@ export class ChatStore {
           }
         },
         error: () => {
-          // Ohne Detail fehlt nur der Change Set; der Thread bleibt benutzbar.
+          // Without detail only the change set is missing; the thread stays usable.
         },
       });
   }
@@ -493,8 +494,8 @@ export class ChatStore {
 }
 
 /**
- * Fügt Nachrichten zusammen, ohne Doppelte, aufsteigend nach Erstellungszeit. Bei gleicher ID gewinnt die neue Fassung
- * (`incoming`), damit z. B. der Status einer Frage nach einer Änderung aktuell wird.
+ * Merges messages without duplicates, ascending by creation time. For the same ID the new version
+ * (`incoming`) wins, so that e.g. the status of a question is up to date after a change.
  */
 export function mergeMessages(incoming: readonly ChatMessage[], current: readonly ChatMessage[]): ChatMessage[] {
   const byId = new Map<string, ChatMessage>();
@@ -504,7 +505,7 @@ export function mergeMessages(incoming: readonly ChatMessage[], current: readonl
   return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** Fügt Thread-Bilder ohne Doppelte (nach Bild-ID) an; die Reihenfolge bleibt die des Eintreffens. */
+/** Adds thread images without duplicates (by image ID); the order stays the order of arrival. */
 export function mergeThreadImages(incoming: readonly ThreadImage[], current: readonly ThreadImage[]): ThreadImage[] {
   const known = new Set(current.map((image) => image.attachment.id));
   return [...current, ...incoming.filter((image) => !known.has(image.attachment.id))];

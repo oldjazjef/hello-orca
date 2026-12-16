@@ -1,17 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
+import { t } from "../i18n/i18n";
 import { codeTokens, estimatedLines, richBlocks } from "./markdown";
 
 export { inlineParts, richBlocks, type InlinePart, type RichBlock } from "./markdown";
 
-/** Ein Codeblock mit Sprache, einfacher Einfärbung und Knopf zum Kopieren. */
+/** A code block with language, simple highlighting and a copy button. */
 @Component({
   selector: "orca-code-block",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="code-head">
       <span class="language">{{ language() || "Code" }}</span>
-      <button type="button" class="copy" (click)="copy($event)" data-testid="code-copy">{{ copied() ? "Kopiert" : "Kopieren" }}</button>
+      <button type="button" class="copy" (click)="copy($event)" data-testid="code-copy">{{ copied() ? t("chat.richText.copied") : t("chat.richText.copy") }}</button>
     </div>
     <pre><code>@for (token of tokens(); track $index) {<span [class]="'t-' + token.kind">{{ token.text }}</span>}</code></pre>
   `,
@@ -80,6 +81,7 @@ export { inlineParts, richBlocks, type InlinePart, type RichBlock } from "./mark
   `,
 })
 export class CodeBlock {
+  protected readonly t = t;
   readonly text = input.required<string>();
   readonly language = input("");
   protected readonly tokens = computed(() => codeTokens(this.text(), this.language()));
@@ -97,16 +99,16 @@ export class CodeBlock {
 }
 
 /**
- * Zeigt einen Text mit Markdown (siehe `richBlocks`): Absätze, Überschriften, Listen, Zitate, Tabellen, Codeblöcke mit
- * Einfärbung, **fett**, *kursiv*, `Code`, Links und @mentions. Mit `maxLines` wird ein langer Text gekürzt und ein Knopf
- * «Mehr anzeigen» klappt ihn auf; mit `expandable = false` bleibt er gekürzt (z. B. in einer Karte, die den Thread öffnet).
+ * Shows a text with Markdown (see `richBlocks`): paragraphs, headings, lists, quotes, tables, code blocks with
+ * highlighting, **bold**, *italic*, `code`, links and @mentions. With `maxLines` a long text is shortened and a
+ * "Show more" button expands it; with `expandable = false` it stays shortened (e.g. in a card that opens the thread).
  */
 @Component({
   selector: "orca-rich-text",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [NgTemplateOutlet, CodeBlock],
   template: `
-    <!-- Ohne Leerraum zwischen den Teilen, sonst entstehen Lücken um fett und Code. -->
+    <!-- No whitespace between the parts, otherwise gaps appear around bold and code. -->
     <ng-template #inline let-parts
       >@for (part of parts; track $index) {@switch (part.style) {@case ("strong") {<strong>{{ part.text }}</strong>}@case ("em") {<em>{{ part.text }}</em>}@case ("code") {<code class="inline-code">{{ part.text }}</code>}@case ("link") {<a [href]="part.href" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">{{ part.text }}</a>}@case ("mention") {<span class="mention">{{ part.text }}</span>}@default {{{ part.text }}}}}</ng-template
     >
@@ -184,7 +186,7 @@ export class CodeBlock {
     </div>
     @if (long() && expandable()) {
       <button type="button" class="more" (click)="toggle($event)" [attr.aria-expanded]="expanded()" data-testid="rich-text-more">
-        {{ expanded() ? "Weniger anzeigen" : "Mehr anzeigen" }}
+        {{ expanded() ? t("chat.richText.showLess") : t("chat.richText.showMore") }}
       </button>
     }
   `,
@@ -285,15 +287,16 @@ export class CodeBlock {
   `,
 })
 export class RichText {
+  protected readonly t = t;
   readonly text = input.required<string>();
-  /** Ab so vielen (geschätzten) Zeilen wird gekürzt; `null` zeigt immer alles. */
+  /** From this many (estimated) lines on the text is shortened; `null` always shows everything. */
   readonly maxLines = input<number | null>(null);
-  /** Ob ein gekürzter Text aufgeklappt werden kann. */
+  /** Whether a shortened text can be expanded. */
   readonly expandable = input(true);
 
   protected readonly blocks = computed(() => richBlocks(this.text()));
   protected readonly expanded = signal(false);
-  /** Lang heisst: deutlich mehr als `maxLines`, damit nicht wegen einer Zeile ein Knopf erscheint. */
+  /** Long means: clearly more than `maxLines`, so that a button does not appear because of a single line. */
   protected readonly long = computed(() => {
     const max = this.maxLines();
     return max !== null && estimatedLines(this.text()) > max + (this.expandable() ? 2 : 0);

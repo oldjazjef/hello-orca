@@ -1,14 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, output } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideBot, lucideMessageSquare, lucideUser, lucideX } from "@ng-icons/lucide";
-import { BOARD_KIND_LABELS, type BoardAction, type BoardEvent, type FileAuthor } from "@orca/protocol";
-import { formatTime } from "../project/project-files-section";
+import { type BoardAction, type BoardElementKind, type BoardEvent, type FileAuthor } from "@orca/protocol";
+import { formatDateTime, t } from "../i18n/i18n";
 import { BoardStore } from "./board-store";
 import { BoardUi } from "./board-ui";
 
-const VERBS: Readonly<Record<BoardAction, string>> = { create: "hinzugefügt", update: "geändert", delete: "gelöscht", reply: "beantwortet" };
-
-/** Seitenbereich des Boards: offene Kommentare und der Verlauf «wer hat was gemacht» (Menschen und Agents). */
+/** Side panel of the board: open comments and the history "who did what" (humans and agents). */
 @Component({
   selector: "orca-board-activity",
   imports: [NgIcon],
@@ -16,29 +14,29 @@ const VERBS: Readonly<Record<BoardAction, string>> = { create: "hinzugefügt", u
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header>
-      <h2>Kommentare & Verlauf</h2>
-      <button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label="Schliessen" (click)="ui.sidebarOpen.set(false)">
+      <h2>{{ t("board.activity.title") }}</h2>
+      <button type="button" class="btn btn-ghost btn-icon btn-sm" [attr.aria-label]="t('board.activity.close')" (click)="ui.sidebarOpen.set(false)">
         <ng-icon name="lucideX" aria-hidden="true" />
       </button>
     </header>
 
     <section aria-labelledby="board-comments-heading">
-      <h3 id="board-comments-heading">Offene Kommentare</h3>
+      <h3 id="board-comments-heading">{{ t("board.activity.openComments") }}</h3>
       @for (comment of openComments(); track comment.id) {
         <button type="button" class="row" (click)="reveal.emit(comment.id)" data-testid="board-open-comment">
           <ng-icon name="lucideMessageSquare" class="icon" aria-hidden="true" />
           <span class="line">
             <span class="text">{{ comment.text }}</span>
-            <span class="meta">{{ comment.author }} · {{ comment.replies }} {{ comment.replies === 1 ? "Antwort" : "Antworten" }}</span>
+            <span class="meta">{{ comment.author }} · {{ t(comment.replies === 1 ? "board.activity.replyOne" : "board.activity.replyMany", { count: comment.replies }) }}</span>
           </span>
         </button>
       } @empty {
-        <p class="hint">Keine offenen Kommentare.</p>
+        <p class="hint">{{ t("board.activity.noOpenComments") }}</p>
       }
     </section>
 
     <section aria-labelledby="board-history-heading">
-      <h3 id="board-history-heading">Verlauf</h3>
+      <h3 id="board-history-heading">{{ t("board.activity.history") }}</h3>
       @for (event of store.events(); track event.seq) {
         <button type="button" class="row" [disabled]="event.action === 'delete' || store.element(event.elementId) === undefined" (click)="reveal.emit(event.elementId)" data-testid="board-event">
           <ng-icon [name]="event.actor.kind === 'agent' ? 'lucideBot' : 'lucideUser'" class="icon" [class.agent]="event.actor.kind === 'agent'" aria-hidden="true" />
@@ -48,7 +46,7 @@ const VERBS: Readonly<Record<BoardAction, string>> = { create: "hinzugefügt", u
           </span>
         </button>
       } @empty {
-        <p class="hint">Noch keine Änderungen.</p>
+        <p class="hint">{{ t("board.activity.noChanges") }}</p>
       }
     </section>
   `,
@@ -123,7 +121,8 @@ const VERBS: Readonly<Record<BoardAction, string>> = { create: "hinzugefügt", u
 export class BoardActivity {
   protected readonly store = inject(BoardStore);
   protected readonly ui = inject(BoardUi);
-  protected readonly formatTime = formatTime;
+  protected readonly t = t;
+  protected readonly formatTime = (iso: string): string => formatDateTime(iso, { dateStyle: "short", timeStyle: "short" });
 
   readonly reveal = output<string>();
 
@@ -140,8 +139,7 @@ export class BoardActivity {
   }
 
   protected describe(event: BoardEvent): string {
-    const what = BOARD_KIND_LABELS[event.kind];
-    return event.action === "reply" ? `hat einen Kommentar beantwortet` : `hat ${articleFor(event.kind)} ${what} ${VERBS[event.action]}`;
+    return event.action === "reply" ? t("board.activity.event.reply") : eventText(event.action, event.kind);
   }
 }
 
@@ -149,6 +147,14 @@ function actorLabel(actor: FileAuthor): string {
   return actor.kind === "agent" ? `${actor.name} (Job #${String(actor.jobNumber)})` : actor.name;
 }
 
-function articleFor(kind: BoardEvent["kind"]): string {
-  return kind === "stroke" || kind === "note" || kind === "shape" ? "eine" : kind === "comment" || kind === "text" ? "einen" : "ein";
+/** "added a note", "changed an image", ... */
+function eventText(action: Exclude<BoardAction, "reply">, kind: BoardElementKind): string {
+  switch (action) {
+    case "create":
+      return t(`board.activity.event.create.${kind}`);
+    case "update":
+      return t(`board.activity.event.update.${kind}`);
+    case "delete":
+      return t(`board.activity.event.delete.${kind}`);
+  }
 }

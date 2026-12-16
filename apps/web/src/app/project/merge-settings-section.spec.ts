@@ -28,11 +28,11 @@ describe("MergeSettingsSection (FR-MERGE-03/04)", () => {
   function flushLoad(role: "owner" | "admin" | "member"): void {
     fixture.detectChanges();
     http.expectOne(SETTINGS_URL).flush({ mergeOrder: ["assets", "game-client"], mergeMethod: "squash", membersMayMerge: false, autoMerge: false });
-    http.expectOne(WORKSPACE_URL).flush({ id: WORKSPACE_ID, name: "Firma", role, members: [] });
+    http.expectOne(WORKSPACE_URL).flush({ id: WORKSPACE_ID, name: "Company", role, members: [] });
     fixture.detectChanges();
   }
 
-  it("zeigt das Formular für Owner und Admins und speichert Reihenfolge, Methode und Freigabe", () => {
+  it("shows the form to owners and admins and saves order, method and approval", () => {
     flushLoad("admin");
     const element = hostElement(fixture);
     const form = element.querySelector("[data-testid=merge-settings-form]");
@@ -65,14 +65,14 @@ describe("MergeSettingsSection (FR-MERGE-03/04)", () => {
     fixture.detectChanges();
   });
 
-  it("zeigt Mitgliedern nur den Lesestand ohne Formular", () => {
+  it("shows members only the current state without a form", () => {
     flushLoad("member");
     expect(hostElement(fixture).querySelector("[data-testid=merge-settings-form]")).toBeNull();
     expect(hostElement(fixture).querySelector("[data-testid=merge-settings-readonly]")?.textContent).toContain("assets → game-client");
-    expect(hostElement(fixture).querySelector("[data-testid=auto-merge-readonly]")?.textContent).toBe("nein");
+    expect(hostElement(fixture).querySelector("[data-testid=auto-merge-readonly]")?.textContent).toBe("no");
   });
 
-  it("meldet eine ungültige Reihenfolge ohne Anfrage", () => {
+  it("reports an invalid order without a request", () => {
     flushLoad("owner");
     const element = hostElement(fixture);
     const order = element.querySelector<HTMLInputElement>("[data-testid=merge-order-input]");
@@ -83,6 +83,6 @@ describe("MergeSettingsSection (FR-MERGE-03/04)", () => {
     fixture.detectChanges();
     element.querySelector("[data-testid=merge-settings-form]")?.dispatchEvent(new Event("submit"));
     fixture.detectChanges();
-    expect(element.querySelector("[data-testid=merge-settings-form-error]")?.textContent).toContain("nur einmal");
+    expect(element.querySelector("[data-testid=merge-settings-form-error]")?.textContent).toContain("only once");
   });
 });

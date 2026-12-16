@@ -1,19 +1,18 @@
 import type { JobUsage } from "@orca/protocol";
+import { formatNumber, t } from "../i18n/i18n";
 
-const NUMBERS = new Intl.NumberFormat("de-CH");
-
-/** Kosten in US-Dollar, zwei Stellen (unter einem Cent drei): «$0.42». */
+/** Cost in US dollars, two decimals (three below one cent): "$0.42". */
 export function formatCost(costUsd: number): string {
   return `$${costUsd < 0.01 && costUsd > 0 ? costUsd.toFixed(3) : costUsd.toFixed(2)}`;
 }
 
-/** Verbrauch eines Jobs für Menschen: «$0.42 · 12’345 Tokens ein, 3’210 aus». Ohne Kosten (Codex) nur die Tokens. */
+/** Usage of a job for humans: "$0.42 · 12,345 tokens in, 3,210 out". Without costs (Codex) only the tokens. */
 export function formatUsage(usage: JobUsage): string {
-  const tokens = `${NUMBERS.format(usage.inputTokens + usage.cacheTokens)} Tokens ein, ${NUMBERS.format(usage.outputTokens)} aus`;
+  const tokens = t("harness.usage.tokens", { input: formatNumber(usage.inputTokens + usage.cacheTokens), output: formatNumber(usage.outputTokens) });
   return usage.costUsd === null ? tokens : `${formatCost(usage.costUsd)} · ${tokens}`;
 }
 
-/** Summe der Verbräuche mehrerer Jobs (z. B. eines Projekts); `undefined`, wenn kein Job etwas gemeldet hat. */
+/** Sum of the usage of several jobs (e.g. of a project); `undefined` if no job reported anything. */
 export function sumUsage(usages: readonly (JobUsage | null)[]): JobUsage | undefined {
   const reported = usages.filter((usage): usage is JobUsage => usage !== null);
   if (reported.length === 0) {

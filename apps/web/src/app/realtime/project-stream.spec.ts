@@ -44,18 +44,18 @@ describe("ProjectStream", () => {
   });
 
   describe("Hilfsfunktionen", () => {
-    it("wählt ws oder wss passend zur Seite und behält Host und Pfad", () => {
+    it("picks ws or wss matching the page and keeps host and path", () => {
       expect(projectStreamUrl({ protocol: "https:", host: "orca.example.com" })).toBe("wss://orca.example.com/api/projects/stream");
       expect(projectStreamUrl({ protocol: "http:", host: "localhost:4200" })).toBe("ws://localhost:4200/api/projects/stream");
     });
 
-    it("wartet exponentiell, höchstens 30 Sekunden", () => {
+    it("waits exponentially, at most 30 seconds", () => {
       expect([0, 1, 2, 3].map((attempt) => reconnectDelay(attempt))).toEqual([500, 1000, 2000, 4000]);
       expect(reconnectDelay(20)).toBe(RECONNECT_MAX_MS);
     });
   });
 
-  it("öffnet den Socket beim ersten Abo und abonniert nach dem Öffnen", () => {
+  it("opens the socket on the first subscription and subscribes after opening", () => {
     expect(sockets).toHaveLength(0);
     stream.follow(PROJECT);
     expect(sockets).toHaveLength(1);
@@ -65,13 +65,13 @@ describe("ProjectStream", () => {
     expect(stream.status()).toBe("open");
   });
 
-  it("parst gültige Ereignisse und verwirft ungültige, Bestätigungen und Fehler", () => {
+  it("parses valid events and discards invalid ones, acknowledgements and errors", () => {
     stream.follow(PROJECT);
     const socket = sockets[0];
     socket?.open();
     socket?.receive({ type: "messageCreated", projectId: PROJECT, message: MESSAGE });
     socket?.receive({ type: "subscribed", projectIds: [PROJECT] });
-    socket?.receive({ type: "error", code: "forbidden", message: "Kein Zugriff", projectIds: [OTHER_PROJECT] });
+    socket?.receive({ type: "error", code: "forbidden", message: "No access", projectIds: [OTHER_PROJECT] });
     socket?.receive({ type: "messageCreated", projectId: PROJECT, message: { ...MESSAGE, kind: "unbekannt" } });
     socket?.receive({ type: "chatsChanged", projectId: PROJECT });
     socket?.receive({ type: "jobUpdated", projectId: PROJECT, job: { id: "kaputt" } });
@@ -79,7 +79,7 @@ describe("ProjectStream", () => {
     expect(events).toEqual([{ type: "messageCreated", projectId: PROJECT, message: { ...MESSAGE, chatId: null } }, { type: "chatsChanged", projectId: PROJECT }]);
   });
 
-  it("verbindet nach einem Abbruch neu und abonniert alle Projekte erneut", () => {
+  it("reconnects after a drop and subscribes to all projects again", () => {
     stream.follow(PROJECT);
     stream.follow(OTHER_PROJECT);
     sockets[0]?.open();
@@ -97,7 +97,7 @@ describe("ProjectStream", () => {
     expect(stream.status()).toBe("open");
   });
 
-  it("wartet bei wiederholtem Fehlschlag länger und setzt den Zähler nach dem Öffnen zurück", () => {
+  it("waits longer after repeated failures and resets the counter after opening", () => {
     stream.follow(PROJECT);
     sockets[0]?.drop();
     vi.advanceTimersByTime(500);
@@ -113,7 +113,7 @@ describe("ProjectStream", () => {
     expect(sockets).toHaveLength(4);
   });
 
-  it("beendet das Abo erst, wenn die letzte Ansicht das Projekt freigibt", () => {
+  it("ends the subscription only when the last view releases the project", () => {
     const releaseFirst = stream.follow(PROJECT);
     const releaseSecond = stream.follow(PROJECT);
     sockets[0]?.open();
@@ -126,7 +126,7 @@ describe("ProjectStream", () => {
     expect(sockets[0]?.sent).toHaveLength(sentAfterOpen + 1);
   });
 
-  it("schliesst den Socket beim Beenden und verbindet nicht mehr neu", () => {
+  it("closes the socket on shutdown and does not reconnect", () => {
     stream.follow(PROJECT);
     sockets[0]?.open();
     TestBed.resetTestingModule();

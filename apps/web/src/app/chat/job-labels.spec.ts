@@ -1,4 +1,5 @@
 import type { ChatMessage, Job } from "@orca/protocol";
+import { setLocale } from "../i18n/i18n";
 import { jobChipText, jobNumberLabel, jobProgressText, jobStatusDisplay, usageLimitText, withLatestReply } from "./job-labels";
 
 const ROOT_ID = "9a8b7c6d-1111-4222-8333-444455556666";
@@ -11,11 +12,11 @@ function job(overrides: Partial<Job>): Job {
     number: 3,
     agentId: null,
     agentHandle: "koordinator",
-    agentName: "Koordinator",
+    agentName: "Coordinator",
     teamId: null,
-    teamName: "Koordination",
+    teamName: "Coordination",
     model: null,
-    instruction: "Mach das Login schöner",
+    instruction: "Make the login prettier",
     repositoryAliases: [],
     createdById: null,
     createdByName: null,
@@ -60,8 +61,8 @@ function agentMessage(overrides: Partial<ChatMessage>): ChatMessage {
     kind: "agent",
     authorUserId: null,
     authorAgentId: null,
-    authorName: "Koordinator",
-    body: "Alles klar, ich schaue mir das Login an.",
+    authorName: "Coordinator",
+    body: "All right, I will look at the login.",
     mentions: [],
     jobId: JOB_ID,
     question: null,
@@ -73,33 +74,33 @@ function agentMessage(overrides: Partial<ChatMessage>): ChatMessage {
   };
 }
 
-describe("jobProgressText (wo die Arbeit steht)", () => {
-  it("bestätigt sofort, dass die Nachricht angekommen ist", () => {
-    expect(jobProgressText(job({}))).toBe("Koordinator hat die Nachricht erhalten und wartet auf einen freien Runner");
-    expect(jobProgressText(job({ queueReason: "Wartet auf #2" }))).toBe("Wartet auf #2");
-    expect(jobProgressText(job({ queueReason: "Alle Runner sind ausgelastet." }))).toBe("Wartet: Alle Runner sind ausgelastet.");
+describe("jobProgressText (where the work stands)", () => {
+  it("confirms at once that the message arrived", () => {
+    expect(jobProgressText(job({}))).toBe("Coordinator received the message and is waiting for a free runner");
+    expect(jobProgressText(job({ queueReason: "Waiting for #2" }))).toBe("Waiting for #2");
+    expect(jobProgressText(job({ queueReason: "All runners are busy." }))).toBe("Waiting: All runners are busy.");
   });
 
-  it("zeigt Start, Tätigkeit und Rückfrage", () => {
-    expect(jobProgressText(job({ status: "assigned", hostName: "Mein-PC" }))).toBe("Koordinator startet auf Mein-PC");
-    expect(jobProgressText(job({ status: "running" }))).toBe("Koordinator liest sich ein");
-    expect(jobProgressText(job({ status: "running", activity: "Liest README.md" }))).toBe("Liest README.md");
-    expect(jobProgressText(job({ status: "waiting_for_input" }))).toBe("Wartet auf eine Antwort im Thread");
+  it("shows start, activity and follow-up question", () => {
+    expect(jobProgressText(job({ status: "assigned", hostName: "My-PC" }))).toBe("Coordinator is starting on My-PC");
+    expect(jobProgressText(job({ status: "running" }))).toBe("Coordinator is getting up to speed");
+    expect(jobProgressText(job({ status: "running", activity: "Reading README.md" }))).toBe("Reading README.md");
+    expect(jobProgressText(job({ status: "waiting_for_input" }))).toBe("Waiting for a reply in the thread");
   });
 
-  it("zeigt nichts mehr, wenn der Job fertig ist", () => {
-    expect(jobProgressText(job({ status: "succeeded", activity: "Liest README.md" }))).toBeUndefined();
+  it("shows nothing once the job is done", () => {
+    expect(jobProgressText(job({ status: "succeeded", activity: "Reading README.md" }))).toBeUndefined();
   });
 });
 
-describe("withLatestReply (Zwischenstand an der Job-Karte)", () => {
-  it("übernimmt eine neue Agent-Nachricht aus dem Thread des Jobs", () => {
+describe("withLatestReply (interim state on the job card)", () => {
+  it("takes over a new agent message from the job's thread", () => {
     const updated = withLatestReply(job({}), agentMessage({}));
-    expect(updated.latestReply).toEqual({ messageId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", body: "Alles klar, ich schaue mir das Login an.", createdAt: "2026-12-08T10:00:20.000Z" });
+    expect(updated.latestReply).toEqual({ messageId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", body: "All right, I will look at the login.", createdAt: "2026-12-08T10:00:20.000Z" });
   });
 
-  it("ignoriert Plan-Nachrichten, Statusmeldungen, fremde Jobs und ältere Nachrichten", () => {
-    const original = job({ latestReply: { messageId: "x", body: "neu", createdAt: "2026-12-08T10:05:00.000Z" } });
+  it("ignores plan messages, status messages, other jobs and older messages", () => {
+    const original = job({ latestReply: { messageId: "x", body: "new", createdAt: "2026-12-08T10:05:00.000Z" } });
     expect(withLatestReply(original, agentMessage({}))).toBe(original);
     const empty = job({});
     expect(withLatestReply(empty, agentMessage({ planId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" }))).toBe(empty);
@@ -108,60 +109,73 @@ describe("withLatestReply (Zwischenstand an der Job-Karte)", () => {
   });
 });
 
-describe("jobStatusDisplay (Ergebnis statt nur Laufstatus)", () => {
-  it("zeigt einen vom Koordinator geschlossenen Job als «Geschlossen» statt Fehler oder Konflikt", () => {
+describe("jobStatusDisplay (outcome instead of just the run status)", () => {
+  it("shows a job closed by the coordinator as \"Closed\" instead of error or conflict", () => {
     const closedAt = "2026-12-08T19:00:00.000Z";
-    expect(jobStatusDisplay({ status: "failed", changeSetStatus: null, closedAt })).toEqual({ label: "Geschlossen", variant: "neutral" });
-    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict", closedAt })).toEqual({ label: "Geschlossen", variant: "neutral" });
-    expect(jobChipText(job({ status: "cancelled", closedAt }))).toBe("#3 · Geschlossen");
+    expect(jobStatusDisplay({ status: "failed", changeSetStatus: null, closedAt })).toEqual({ label: "Closed", variant: "neutral" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict", closedAt })).toEqual({ label: "Closed", variant: "neutral" });
+    expect(jobChipText(job({ status: "cancelled", closedAt }))).toBe("#3 · Closed");
   });
-  it("zeigt einen erfolgreichen Lauf mit Merge-Konflikt rot als Konflikt", () => {
-    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict" })).toEqual({ label: "Konflikt", variant: "danger" });
-    expect(jobChipText({ number: 20, status: "succeeded", changeSetStatus: "conflict", usageLimitUntil: null })).toBe("#20 · Konflikt");
-  });
-
-  it("zeigt gescheiterte, laufende und fertige Merges", () => {
-    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "failed" })).toEqual({ label: "Merge fehlgeschlagen", variant: "danger" });
-    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "merging" })).toEqual({ label: "Wird gemergt", variant: "warning" });
-    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "merged" })).toEqual({ label: "Gemergt", variant: "success" });
+  it("shows a successful run with a merge conflict in red as a conflict", () => {
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict" })).toEqual({ label: "Conflict", variant: "danger" });
+    expect(jobChipText({ number: 20, status: "succeeded", changeSetStatus: "conflict", usageLimitUntil: null })).toBe("#20 · Conflict");
   });
 
-  it("bleibt bei offenem oder fehlendem Change Set beim Laufstatus", () => {
-    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open" })).toEqual({ label: "Erfolgreich", variant: "success" });
-    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: null })).toEqual({ label: "Erfolgreich", variant: "success" });
-    expect(jobStatusDisplay({ status: "failed", changeSetStatus: "conflict" })).toEqual({ label: "Fehlgeschlagen", variant: "danger" });
+  it("shows failed, running and finished merges", () => {
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "failed" })).toEqual({ label: "Merge failed", variant: "danger" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "merging" })).toEqual({ label: "Merging", variant: "warning" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "merged" })).toEqual({ label: "Merged", variant: "success" });
+  });
+
+  it("keeps the run status for an open or missing change set", () => {
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open" })).toEqual({ label: "Succeeded", variant: "success" });
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: null })).toEqual({ label: "Succeeded", variant: "success" });
+    expect(jobStatusDisplay({ status: "failed", changeSetStatus: "conflict" })).toEqual({ label: "Failed", variant: "danger" });
   });
 });
 
-describe("Wartet auf Nutzungsvolumen", () => {
-  // Ortszeit des Browsers: Die Zeitpunkte entstehen aus lokalen Bestandteilen, damit der Test in jeder Zeitzone gilt.
+describe("Waiting for usage", () => {
+  // Browser local time: the timestamps are built from local parts so that the test holds in every time zone.
   const now = new Date(2026, 11, 8, 10, 0).getTime();
   const sameDay = new Date(2026, 11, 8, 15, 4).toISOString();
   const nextDay = new Date(2026, 11, 9, 15, 4).toISOString();
 
-  it("zeigt wartende Jobs mit Nutzungslimit gelb statt als gewöhnliche Warteschlange", () => {
-    expect(jobStatusDisplay({ status: "queued", changeSetStatus: null, usageLimitUntil: sameDay })).toEqual({ label: "Wartet auf Nutzungsvolumen", variant: "warning" });
-    expect(jobStatusDisplay({ status: "queued", changeSetStatus: null, usageLimitUntil: null })).toEqual({ label: "In der Warteschlange", variant: "neutral" });
-    expect(jobChipText(job({ number: 7, usageLimitUntil: sameDay }))).toBe("#7 · Wartet auf Nutzungsvolumen");
+  it("shows waiting jobs with a usage limit in yellow instead of as an ordinary queue", () => {
+    expect(jobStatusDisplay({ status: "queued", changeSetStatus: null, usageLimitUntil: sameDay })).toEqual({ label: "Waiting for usage", variant: "warning" });
+    expect(jobStatusDisplay({ status: "queued", changeSetStatus: null, usageLimitUntil: null })).toEqual({ label: "Queued", variant: "neutral" });
+    expect(jobChipText(job({ number: 7, usageLimitUntil: sameDay }))).toBe("#7 · Waiting for usage");
   });
 
-  it("nennt den Zeitpunkt in Ortszeit, an einem anderen Tag mit Datum", () => {
-    expect(usageLimitText({ usageLimitUntil: sameDay }, now)).toBe("Weiter um 15:04");
-    expect(usageLimitText({ usageLimitUntil: nextDay }, now)).toBe("Weiter am 9.12. um 15:04");
+  it("names the time in local time, with the date on another day", () => {
+    expect(usageLimitText({ usageLimitUntil: sameDay }, now)).toBe("Resumes at 15:04");
+    expect(usageLimitText({ usageLimitUntil: nextDay }, now)).toBe("Resumes on 09/12 at 15:04");
     expect(usageLimitText({ usageLimitUntil: null }, now)).toBeUndefined();
   });
 
-  it("hängt den Zeitpunkt an den Fortschrittstext", () => {
-    expect(jobProgressText(job({ queueReason: "Wartet auf Nutzungsvolumen (Claude) bis ca. 14:04 UTC", usageLimitUntil: sameDay }), now)).toBe(
-      `Weiter um 15:04 · ${job({}).agentName} wartet auf Nutzungsvolumen`,
+  it("appends the time to the progress text", () => {
+    expect(jobProgressText(job({ queueReason: "Waiting for usage allowance (Claude) until approx. 14:04 UTC", usageLimitUntil: sameDay }), now)).toBe(
+      `Resumes at 15:04 · ${job({}).agentName} is waiting for usage`,
     );
   });
 });
 
 describe("jobNumberLabel", () => {
-  it("zeigt ab dem zweiten Versuch die Nummer mit Versuch", () => {
+  it("shows the number with the attempt from the second attempt on", () => {
     expect(jobNumberLabel({ number: 19, attempt: 1 })).toBe("#19");
+    expect(jobNumberLabel({ number: 19, attempt: 2 })).toBe("#19 (attempt 2)");
+    expect(jobChipText({ number: 19, attempt: 3, status: "queued", changeSetStatus: null })).toBe("#19 (attempt 3) · Queued");
+  });
+});
+
+describe("job labels in German", () => {
+  afterEach(() => {
+    setLocale("en");
+  });
+
+  it("follows the active language", () => {
+    setLocale("de");
+    expect(jobStatusDisplay({ status: "running", changeSetStatus: null }).label).toBe("Läuft");
     expect(jobNumberLabel({ number: 19, attempt: 2 })).toBe("#19 (Versuch 2)");
-    expect(jobChipText({ number: 19, attempt: 3, status: "queued", changeSetStatus: null })).toBe("#19 (Versuch 3) · In der Warteschlange");
+    expect(jobProgressText(job({ status: "running" }))).toBe("Coordinator liest sich ein");
   });
 });

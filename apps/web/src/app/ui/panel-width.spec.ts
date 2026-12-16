@@ -15,7 +15,7 @@ function memoryStorage(): Storage {
 }
 
 describe("panel-width", () => {
-  it("hält die Breite zwischen Mindest- und Höchstwert", () => {
+  it("keeps the width between minimum and maximum", () => {
     expect(clampWidth(100, { min: 280, max: 800 })).toBe(280);
     expect(clampWidth(900, { min: 280, max: 800 })).toBe(800);
     expect(clampWidth(400.4, { min: 280, max: 800 })).toBe(400);
@@ -23,7 +23,7 @@ describe("panel-width", () => {
     expect(clampWidth(500, { min: 280, max: 200 })).toBe(280);
   });
 
-  it("speichert, liest und löscht die Breite", () => {
+  it("saves, reads and clears the width", () => {
     const storage = memoryStorage();
     expect(loadWidth("job", storage)).toBeNull();
     saveWidth("job", 512.6, storage);

@@ -11,8 +11,8 @@ interface ChatsScope {
 }
 
 /**
- * Die eigenen Chats des Projekts, das gerade offen ist: für die Seitenleiste und die Kopfzeile des Chats. Lädt neu,
- * wenn der Server `chatsChanged` meldet (neu, umbenannt, archiviert, neue Nachricht).
+ * The own chats of the project that is currently open: for the sidebar and the chat header. Reloads
+ * when the server reports `chatsChanged` (new, renamed, archived, new message).
  */
 @Injectable({ providedIn: "root" })
 export class ProjectChats {
@@ -31,7 +31,7 @@ export class ProjectChats {
     });
   }
 
-  /** Beobachtet die Chats eines Projekts; ein Aufruf für dasselbe Projekt lädt nur neu. `null` beendet die Beobachtung. */
+  /** Watches the chats of a project; a call for the same project only reloads. `null` ends the watching. */
   watch(workspaceId: string, projectId: string | null): void {
     if (projectId === null) {
       this.stop();
@@ -50,14 +50,14 @@ export class ProjectChats {
     this.reload();
   }
 
-  /** Neuer, leerer Chat in einem Projekt (auch einem, das gerade nicht offen ist). */
+  /** New, empty chat in a project (also one that is not currently open). */
   create(workspaceId: string, projectId: string): Observable<ProjectChat> {
     return this.api.createChat(workspaceId, projectId, {}).pipe(tap((chat) => {
         this.upsert(chat);
       }));
   }
 
-  /** Fork ab einer Nachricht des Chats `chatId` (`null` = Hauptchat). */
+  /** Fork from a message of chat `chatId` (`null` = main chat). */
   fork(chatId: string | null, messageId: string): Observable<ProjectChat> | undefined {
     const scope = this.scope;
     return scope === undefined
@@ -67,7 +67,7 @@ export class ProjectChats {
       }));
   }
 
-  /** Löscht einen Chat des offenen Projekts samt Verlauf. */
+  /** Deletes a chat of the open project together with its history. */
   remove(chatId: string): Observable<void> | undefined {
     const scope = this.scope;
     return scope === undefined
@@ -109,7 +109,7 @@ export class ProjectChats {
         }
       },
       error: () => {
-        // Ohne Liste bleibt der Hauptchat erreichbar; das nächste Ereignis lädt erneut.
+        // Without the list the main chat stays reachable; the next event reloads.
       },
     });
   }

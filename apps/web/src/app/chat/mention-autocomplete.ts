@@ -1,15 +1,15 @@
 import type { MentionCandidate } from "@orca/protocol";
 
-/** Eine offene @mention vor dem Cursor: Position des `@` und bisher getippter Text (klein). */
+/** An open @mention before the cursor: position of the `@` and the text typed so far (lower case). */
 export interface ActiveMention {
   readonly start: number;
   readonly query: string;
 }
 
-/** `@` am Wortanfang vor dem Cursor, gefolgt von Handle-Zeichen (wie im Server, FR-TEAM-05). */
+/** `@` at the start of a word before the cursor, followed by handle characters (as on the server, FR-TEAM-05). */
 const OPEN_MENTION = /(?:^|\s)@([a-zA-Z0-9-]*)$/;
 
-/** Die @mention, die am Cursor gerade getippt wird; `undefined`, wenn der Cursor nicht in einer ist. */
+/** The @mention currently being typed at the cursor; `undefined` if the cursor is not in one. */
 export function activeMention(text: string, caret: number): ActiveMention | undefined {
   const before = text.slice(0, caret);
   const match = OPEN_MENTION.exec(before);
@@ -20,10 +20,10 @@ export function activeMention(text: string, caret: number): ActiveMention | unde
   return { start: before.length - query.length - 1, query: query.toLowerCase() };
 }
 
-/** Vorrang bei gleichem Handle: Agent vor Team vor Mitglied, wie beim Auflösen einer @mention im Server. */
+/** Precedence for the same handle: agent before team before member, as when the server resolves an @mention. */
 const KIND_RANK: Record<MentionCandidate["kind"], number> = { agent: 0, team: 1, user: 2 };
 
-/** Je Handle nur ein Vorschlag (Gross- und Kleinschreibung egal); die Reihenfolge des ersten Auftretens bleibt erhalten. */
+/** Only one suggestion per handle (case-insensitive); the order of first occurrence is kept. */
 export function uniqueByHandle(candidates: readonly MentionCandidate[]): MentionCandidate[] {
   const best = new Map<string, MentionCandidate>();
   for (const candidate of candidates) {
@@ -36,7 +36,7 @@ export function uniqueByHandle(candidates: readonly MentionCandidate[]): Mention
   return [...best.values()];
 }
 
-/** Passende Vorschläge: Handle-Treffer zuerst, dann Namenstreffer; je Handle einer; höchstens `limit` Stück. */
+/** Matching suggestions: handle matches first, then name matches; one per handle; at most `limit`. */
 export function filterCandidates(candidates: readonly MentionCandidate[], query: string, limit = 8): MentionCandidate[] {
   const needle = query.toLowerCase();
   const scored: { readonly candidate: MentionCandidate; readonly rank: number }[] = [];
@@ -55,7 +55,7 @@ export function filterCandidates(candidates: readonly MentionCandidate[], query:
     .map((entry) => entry.candidate);
 }
 
-/** Ersetzt die offene @mention durch `@handle ` und liefert Text und neue Cursorposition. */
+/** Replaces the open @mention with `@handle ` and returns the text and the new cursor position. */
 export function insertMention(text: string, caret: number, mention: ActiveMention, handle: string): { readonly text: string; readonly caret: number } {
   const insertion = `@${handle} `;
   const before = text.slice(0, mention.start);
@@ -63,7 +63,7 @@ export function insertMention(text: string, caret: number, mention: ActiveMentio
   return { text: `${before}${insertion}${after}`, caret: before.length + insertion.length };
 }
 
-/** Die Ziele, die ein Nachrichtentext per @mention anspricht und die einen Auftrag auslösen können (Agents und Teams). */
+/** The targets a message text addresses by @mention that can trigger a task (agents and teams). */
 export function jobTargetsIn(handles: readonly string[], candidates: readonly MentionCandidate[]): MentionCandidate[] {
   return candidates.filter((candidate) => candidate.kind !== "user" && handles.includes(candidate.handle.toLowerCase()));
 }

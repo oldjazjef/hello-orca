@@ -1,10 +1,11 @@
 import { computed, Injectable, signal } from "@angular/core";
-import { BOARD_INK, BOARD_NOTE_COLORS } from "@orca/protocol";
+import { BOARD_INK, BOARD_NOTE_COLORS, type BoardElementKind } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 
-/** Werkzeuge der Werkzeugleiste. */
+/** Tools of the toolbar. */
 export type BoardTool = "select" | "hand" | "pen" | "eraser" | "rect" | "ellipse" | "arrow" | "text" | "note" | "comment";
 
-/** Sichtbarer Ausschnitt: Weltpunkt oben links und Zoom (1 = 100 %). */
+/** Visible area: world point at the top left and zoom (1 = 100%). */
 export interface Viewport {
   readonly x: number;
   readonly y: number;
@@ -14,14 +15,14 @@ export interface Viewport {
 export const ZOOM_MIN = 0.1;
 export const ZOOM_MAX = 8;
 
-/** Strichstärken der Werkzeugleiste. */
+/** Stroke widths of the toolbar. */
 export const STROKE_SIZES = [
-  { id: "s", label: "Dünn", size: 2 },
-  { id: "m", label: "Mittel", size: 4 },
-  { id: "l", label: "Dick", size: 8 },
+  { id: "s", size: 2 },
+  { id: "m", size: 4 },
+  { id: "l", size: 8 },
 ] as const;
 
-/** Tastenkürzel der Werkzeuge. */
+/** Keyboard shortcuts of the tools. */
 export const TOOL_KEYS: Readonly<Record<string, BoardTool>> = {
   v: "select",
   h: "hand",
@@ -36,11 +37,39 @@ export const TOOL_KEYS: Readonly<Record<string, BoardTool>> = {
   c: "comment",
 };
 
+/** Singular or plural name of an element kind in the active language, e.g. "note" / "2 notes". */
+export function kindLabel(kind: BoardElementKind, count = 1): string {
+  const one = count === 1;
+  switch (kind) {
+    case "stroke":
+      return one ? t("board.kinds.stroke.one") : t("board.kinds.stroke.other");
+    case "shape":
+      return one ? t("board.kinds.shape.one") : t("board.kinds.shape.other");
+    case "text":
+      return one ? t("board.kinds.text.one") : t("board.kinds.text.other");
+    case "note":
+      return one ? t("board.kinds.note.one") : t("board.kinds.note.other");
+    case "image":
+      return one ? t("board.kinds.image.one") : t("board.kinds.image.other");
+    case "comment":
+      return one ? t("board.kinds.comment.one") : t("board.kinds.comment.other");
+  }
+}
+
+/** Short summary of a selection for humans, e.g. "2 notes, 1 image". */
+export function selectionSummary(kinds: readonly BoardElementKind[]): string {
+  const counts = new Map<BoardElementKind, number>();
+  for (const kind of kinds) {
+    counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([kind, n]) => `${String(n)} ${kindLabel(kind, n)}`).join(", ");
+}
+
 export function clampZoom(zoom: number): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
 }
 
-/** Gemeinsamer Zustand der Bedienung eines Boards (Werkzeug, Farben, Auswahl, Ausschnitt), je Board-Ansicht. */
+/** Shared interaction state of a board (tool, colors, selection, viewport), per board view. */
 @Injectable()
 export class BoardUi {
   readonly tool = signal<BoardTool>("select");
@@ -49,9 +78,9 @@ export class BoardUi {
   readonly noteColor = signal<string>(BOARD_NOTE_COLORS[0]);
   readonly selection = signal<ReadonlySet<string>>(new Set());
   readonly viewport = signal<Viewport>({ x: -80, y: -80, zoom: 1 });
-  /** Geöffneter Kommentar (Popover). */
+  /** Open comment (popover). */
   readonly openComment = signal<string | null>(null);
-  /** Seitenbereich mit Verlauf und Kommentaren. */
+  /** Side panel with history and comments. */
   readonly sidebarOpen = signal(false);
   readonly zoomPercent = computed(() => Math.round(this.viewport().zoom * 100));
 

@@ -1,4 +1,4 @@
-/** Breite eines Seitenbereichs, die der Nutzer per Ziehen ändert; sie wird pro Browser in `localStorage` gemerkt. */
+/** Width of a side panel that the user changes by dragging; it is remembered per browser in `localStorage`. */
 
 const STORAGE_PREFIX = "hello-orca.panel-width.";
 
@@ -7,7 +7,7 @@ export interface PanelWidthLimits {
   readonly max: number;
 }
 
-/** Hält die Breite innerhalb der Grenzen; ungültige Werte (NaN) fallen auf die Mindestbreite. */
+/** Keeps the width within the limits; invalid values (NaN) fall back to the minimum width. */
 export function clampWidth(width: number, limits: PanelWidthLimits): number {
   if (Number.isNaN(width)) {
     return limits.min;
@@ -16,7 +16,7 @@ export function clampWidth(width: number, limits: PanelWidthLimits): number {
   return Math.min(upper, Math.max(limits.min, Math.round(width)));
 }
 
-/** Liest die gemerkte Breite; `null`, wenn nichts oder etwas Unbrauchbares gespeichert ist. */
+/** Reads the remembered width; `null` if nothing or something unusable is stored. */
 export function loadWidth(key: string, storage: Pick<Storage, "getItem"> | undefined = safeStorage()): number | null {
   const raw = storage?.getItem(STORAGE_PREFIX + key) ?? null;
   if (raw === null) {
@@ -26,7 +26,7 @@ export function loadWidth(key: string, storage: Pick<Storage, "getItem"> | undef
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** Merkt die Breite; `null` löscht sie (Zurücksetzen auf den Standard). */
+/** Remembers the width; `null` clears it (reset to the default). */
 export function saveWidth(key: string, width: number | null, storage: Pick<Storage, "setItem" | "removeItem"> | undefined = safeStorage()): void {
   try {
     if (width === null) {
@@ -35,7 +35,7 @@ export function saveWidth(key: string, width: number | null, storage: Pick<Stora
       storage?.setItem(STORAGE_PREFIX + key, String(Math.round(width)));
     }
   } catch {
-    // Speicher voll oder gesperrt: die Breite gilt dann nur für diese Sitzung.
+    // Storage full or blocked: the width then only applies to this session.
   }
 }
 

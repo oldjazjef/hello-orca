@@ -9,15 +9,16 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { JOB_STATUS_LABELS } from "../chat/job-labels";
 import { hostStatusLabel, POLICY_LABELS, RUNNER_STATE_LABELS } from "../host/host-labels";
+import { t } from "../i18n/i18n";
 import { formatBytes, formatDateTime, formatDuration, formatUptime } from "./admin-format";
 
-/** Ergebnis eines Abrufs: Daten, fehlende Berechtigung (403) oder ein anderer Fehler. */
+/** Result of a fetch: data, missing permission (403) or another error. */
 type LoadResult =
   | { readonly kind: "loaded"; readonly status: ServerStatus }
   | { readonly kind: "forbidden" }
   | { readonly kind: "error"; readonly message: string };
 
-/** Anzeigezustand; bei einem Fehler nach erfolgreichem Laden bleiben die letzten Daten stehen. */
+/** Display state; on an error after a successful load the last data stays. */
 type PageState =
   | { readonly kind: "loading" }
   | { readonly kind: "forbidden" }
@@ -26,80 +27,87 @@ type PageState =
 
 const REFRESH_MS = 5000;
 
-/** Server-Status für Instanz-Admins: Info und Zähler, Jobs sowie Hosts mit Runnern; aktualisiert sich alle 5 Sekunden. */
+/** Server status for instance admins: info and counters, jobs and hosts with runners; refreshes every 5 seconds. */
 @Component({
   selector: "orca-admin-page",
   imports: [RouterLink, PageHeader],
   host: { class: "page" },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <orca-page-header heading="Server-Status" eyebrow="Instanz" description="Zustand, Jobs und Hosts dieser hello-orca-Instanz." />
+    <orca-page-header [heading]="t('admin.page.heading')" [eyebrow]="t('admin.page.eyebrow')" [description]="t('admin.page.description')" />
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p role="status" class="muted">Status wird geladen …</p>
+        <p role="status" class="muted">{{ t("admin.page.loading") }}</p>
       }
       @case ("forbidden") {
         <p role="alert" class="error" data-testid="admin-forbidden">
-          Die Server-Status-Seite ist nur für Instanz-Admins zugänglich. Ihnen fehlt dafür die Berechtigung.
+          {{ t("admin.page.forbidden") }}
         </p>
       }
       @case ("error") {
         <p role="alert" class="error" data-testid="admin-error">{{ current.message }}</p>
-        <button type="button" (click)="refresh()">Aktualisieren</button>
+        <button type="button" (click)="refresh()">{{ t("admin.page.refresh") }}</button>
       }
       @case ("loaded") {
         @let status = current.status;
         <div class="inline-actions">
-          <button type="button" class="btn btn-sm" (click)="refresh()" data-testid="admin-refresh">Aktualisieren</button>
-          <span class="hint">Aktualisiert sich alle 5 Sekunden.</span>
+          <button type="button" class="btn btn-sm" (click)="refresh()" data-testid="admin-refresh">{{ t("admin.page.refresh") }}</button>
+          <span class="hint">{{ t("admin.page.autoRefresh") }}</span>
         </div>
         @if (current.refreshError; as message) {
           <p class="field-error" role="alert" data-testid="admin-refresh-error">{{ message }}</p>
         }
 
-        <h2 class="gap">Info und Statistik</h2>
+        <h2 class="gap">{{ t("admin.page.infoHeading") }}</h2>
         <div class="tiles" data-testid="admin-tiles">
-          <div class="card tile"><span class="tile-label">Version</span><strong data-testid="tile-version">{{ status.info.version }}</strong></div>
-          <div class="card tile"><span class="tile-label">Laufzeit</span><strong data-testid="tile-uptime">{{ uptime(status) }}</strong></div>
-          <div class="card tile"><span class="tile-label">Gestartet</span><strong>{{ dateTime(status.info.startedAt) }}</strong></div>
-          <div class="card tile"><span class="tile-label">Node.js</span><strong>{{ status.info.nodeVersion }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.version") }}</span><strong data-testid="tile-version">{{ status.info.version }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.uptime") }}</span><strong data-testid="tile-uptime">{{ uptime(status) }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.started") }}</span><strong>{{ dateTime(status.info.startedAt) }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.nodeJs") }}</span><strong>{{ status.info.nodeVersion }}</strong></div>
           <div class="card tile">
-            <span class="tile-label">Datenbank</span>
+            <span class="tile-label">{{ t("admin.page.tiles.database") }}</span>
             <strong data-testid="tile-database" [class.bad]="!status.info.database.ok">{{ databaseText(status) }}</strong>
           </div>
-          <div class="card tile"><span class="tile-label">Datenbankgrösse</span><strong>{{ bytes(status.info.database.sizeBytes) }}</strong></div>
-          <div class="card tile"><span class="tile-label">Benutzer</span><strong data-testid="tile-users">{{ status.counts.users }}</strong></div>
-          <div class="card tile"><span class="tile-label">Workspaces</span><strong>{{ status.counts.workspaces }}</strong></div>
-          <div class="card tile"><span class="tile-label">Projekte</span><strong>{{ status.counts.projects }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.databaseSize") }}</span><strong>{{ bytes(status.info.database.sizeBytes) }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.users") }}</span><strong data-testid="tile-users">{{ status.counts.users }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.workspaces") }}</span><strong>{{ status.counts.workspaces }}</strong></div>
+          <div class="card tile"><span class="tile-label">{{ t("admin.page.tiles.projects") }}</span><strong>{{ status.counts.projects }}</strong></div>
           <div class="card tile">
-            <span class="tile-label">Hosts online</span>
+            <span class="tile-label">{{ t("admin.page.tiles.hostsOnline") }}</span>
             <strong data-testid="tile-hosts">{{ status.counts.hosts.online }} / {{ status.counts.hosts.total }}</strong>
           </div>
           <div class="card tile">
-            <span class="tile-label">Jobs (24 Std.)</span>
-            <strong data-testid="tile-jobs-24h">{{ status.counts.jobsLast24h.finished }} beendet, {{ status.counts.jobsLast24h.failed }} fehlgeschlagen</strong>
+            <span class="tile-label">{{ t("admin.page.tiles.jobs24h") }}</span>
+            <strong data-testid="tile-jobs-24h">{{ t("admin.page.jobs24h", { finished: status.counts.jobsLast24h.finished, failed: status.counts.jobsLast24h.failed }) }}</strong>
           </div>
         </div>
         <p data-testid="runner-counts">
-          Runner: {{ status.counts.runners.running }} laufend, {{ status.counts.runners.starting }} startend,
-          {{ status.counts.runners.stopped }} gestoppt, {{ status.counts.runners.failed }} fehlgeschlagen.
+          {{ t("admin.page.runnerCounts", { running: status.counts.runners.running, starting: status.counts.runners.starting, stopped: status.counts.runners.stopped, failed: status.counts.runners.failed }) }}
         </p>
         <p data-testid="job-counts">
-          Jobs: {{ status.counts.jobs.queued }} wartend, {{ status.counts.jobs.assigned }} zugewiesen, {{ status.counts.jobs.running }} laufend,
-          {{ status.counts.jobs.waiting_for_input }} wartend auf Antwort, {{ status.counts.jobs.succeeded }} erfolgreich,
-          {{ status.counts.jobs.failed }} fehlgeschlagen, {{ status.counts.jobs.cancelled }} abgebrochen.
+          {{
+            t("admin.page.jobCounts", {
+              queued: status.counts.jobs.queued,
+              assigned: status.counts.jobs.assigned,
+              running: status.counts.jobs.running,
+              waiting: status.counts.jobs.waiting_for_input,
+              succeeded: status.counts.jobs.succeeded,
+              failed: status.counts.jobs.failed,
+              cancelled: status.counts.jobs.cancelled
+            })
+          }}
         </p>
 
-        <h2 class="gap">Jobs</h2>
-        <h3>Aktive Jobs</h3>
+        <h2 class="gap">{{ t("admin.page.jobsHeading") }}</h2>
+        <h3>{{ t("admin.page.activeJobs") }}</h3>
         @if (status.activeJobs.length === 0) {
-          <p data-testid="no-active-jobs">Zurzeit ist kein Job aktiv.</p>
+          <p data-testid="no-active-jobs">{{ t("admin.page.noActiveJobs") }}</p>
         } @else {
           <div class="table-wrap">
             <table data-testid="active-jobs">
               <thead>
-                <tr><th>Job</th><th>Status</th><th>Agent</th><th>Projekt</th><th>Host / Runner</th><th>Erstellt</th><th>Gestartet</th></tr>
+                <tr><th>{{ t("admin.page.columns.job") }}</th><th>{{ t("admin.page.columns.status") }}</th><th>{{ t("admin.page.columns.agent") }}</th><th>{{ t("admin.page.columns.project") }}</th><th>{{ t("admin.page.columns.hostRunner") }}</th><th>{{ t("admin.page.columns.created") }}</th><th>{{ t("admin.page.columns.started") }}</th></tr>
               </thead>
               <tbody>
                 @for (job of status.activeJobs; track job.id) {
@@ -120,14 +128,14 @@ const REFRESH_MS = 5000;
             </table>
           </div>
         }
-        <h3>Zuletzt beendete Jobs</h3>
+        <h3>{{ t("admin.page.recentJobs") }}</h3>
         @if (status.recentJobs.length === 0) {
-          <p data-testid="no-recent-jobs">Es wurden noch keine Jobs beendet.</p>
+          <p data-testid="no-recent-jobs">{{ t("admin.page.noRecentJobs") }}</p>
         } @else {
           <div class="table-wrap">
             <table data-testid="recent-jobs">
               <thead>
-                <tr><th>Job</th><th>Status</th><th>Agent</th><th>Projekt</th><th>Beendet</th><th>Dauer</th></tr>
+                <tr><th>{{ t("admin.page.columns.job") }}</th><th>{{ t("admin.page.columns.status") }}</th><th>{{ t("admin.page.columns.agent") }}</th><th>{{ t("admin.page.columns.project") }}</th><th>{{ t("admin.page.columns.finished") }}</th><th>{{ t("admin.page.columns.duration") }}</th></tr>
               </thead>
               <tbody>
                 @for (job of status.recentJobs; track job.id) {
@@ -148,9 +156,9 @@ const REFRESH_MS = 5000;
           </div>
         }
 
-        <h2 class="gap">Hosts und Runner</h2>
+        <h2 class="gap">{{ t("admin.page.hostsHeading") }}</h2>
         @if (status.hosts.length === 0) {
-          <p data-testid="no-hosts">Es sind keine Hosts verbunden.</p>
+          <p data-testid="no-hosts">{{ t("admin.page.noHosts") }}</p>
         } @else {
           @for (host of status.hosts; track host.id) {
             <section class="card host" data-testid="admin-host">
@@ -159,16 +167,24 @@ const REFRESH_MS = 5000;
                 <span class="badge" [class]="'badge host-' + host.status" data-testid="host-badge">{{ hostLabel(host) }}</span>
               </h3>
               <p class="hint">
-                Workspace {{ host.workspaceName }}, Besitzer {{ host.ownerName }}, zuletzt gesehen {{ dateTime(host.lastSeenAt) }},
-                Version {{ host.version ?? "–" }}, Runner {{ host.runners.length }} / {{ host.maxRunners }}
+                {{
+                  t("admin.page.hostInfo", {
+                    workspace: host.workspaceName,
+                    owner: host.ownerName,
+                    lastSeen: dateTime(host.lastSeenAt),
+                    version: host.version ?? "–",
+                    runners: host.runners.length,
+                    max: host.maxRunners
+                  })
+                }}
               </p>
               @if (host.runners.length === 0) {
-                <p>Kein aktiver Runner.</p>
+                <p>{{ t("admin.page.noActiveRunner") }}</p>
               } @else {
                 <div class="table-wrap">
                   <table data-testid="host-runners">
                     <thead>
-                      <tr><th>Projekt</th><th>Zustand</th><th>Richtlinie</th><th>Aktueller Job</th><th>Letzter Herzschlag</th></tr>
+                      <tr><th>{{ t("admin.page.columns.project") }}</th><th>{{ t("admin.page.columns.state") }}</th><th>{{ t("admin.page.columns.policy") }}</th><th>{{ t("admin.page.columns.currentJob") }}</th><th>{{ t("admin.page.columns.lastHeartbeat") }}</th></tr>
                     </thead>
                     <tbody>
                       @for (runner of host.runners; track runner.id) {
@@ -275,6 +291,7 @@ const REFRESH_MS = 5000;
   `,
 })
 export class AdminPage {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly manualRefresh = new Subject<void>();
@@ -282,7 +299,7 @@ export class AdminPage {
   protected readonly state = signal<PageState>({ kind: "loading" });
 
   constructor() {
-    // Beim Öffnen und danach alle 5 Sekunden (oder per Knopf); der Abruf endet mit der Seite oder bei 403.
+    // On open and every 5 seconds afterwards (or via the button); fetching ends with the page or on 403.
     merge(timer(0, REFRESH_MS), this.manualRefresh)
       .pipe(
         switchMap(() => this.load()),
@@ -304,7 +321,7 @@ export class AdminPage {
 
   protected databaseText(status: ServerStatus): string {
     const { database } = status.info;
-    return database.ok ? `ok (${String(database.latencyMs ?? "–")} ms)` : "nicht erreichbar";
+    return database.ok ? t("admin.page.databaseOk", { latency: database.latencyMs ?? "–" }) : t("admin.page.databaseDown");
   }
 
   protected bytes(value: number | null): string {
@@ -346,7 +363,7 @@ export class AdminPage {
         of<LoadResult>(
           error instanceof HttpErrorResponse && error.status === 403
             ? { kind: "forbidden" }
-            : { kind: "error", message: apiErrorMessage(error, "Der Server-Status konnte nicht geladen werden.") },
+            : { kind: "error", message: apiErrorMessage(error, t("admin.page.loadFailed")) },
         ),
       ),
     );

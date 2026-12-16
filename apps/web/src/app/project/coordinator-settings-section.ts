@@ -3,13 +3,14 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { type CoordinatorSettings, modelSuggestionsFor, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
 import type { z } from "zod";
+import { t } from "../i18n/i18n";
 import { FormField } from "../ui/form-field";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 
 /**
- * Koordinator-Einstellungen eines Projekts (FR-KOOR-01/03): Freigabepflicht für Pläne, parallele Jobs und der Prompt des Koordinators.
- * Nur Owner und Admins bearbeiten; Mitglieder sehen den Stand.
+ * Coordinator settings of a project (FR-KOOR-01/03): approval requirement for plans, parallel jobs and the coordinator prompt.
+ * Only owners and admins can edit; members see the current state.
  */
 @Component({
   selector: "orca-coordinator-settings",
@@ -18,9 +19,9 @@ import { apiErrorMessage } from "../api/error-message";
   template: `
     <section class="stack" aria-labelledby="coordinator-settings-heading" data-testid="coordinator-settings">
       <div>
-        <h2 id="coordinator-settings-heading">Koordinator</h2>
+        <h2 id="coordinator-settings-heading">{{ t("project.coordinator.heading") }}</h2>
         @if (settings(); as current) {
-          <p class="hint">Der Koordinator ist &#64;{{ current.handle }}. Ein Auftrag an ihn erzeugt einen Plan, den Menschen freigeben.</p>
+          <p class="hint">{{ t("project.coordinator.description", { handle: current.handle }) }}</p>
         }
       </div>
       @if (loadError(); as message) {
@@ -31,41 +32,41 @@ import { apiErrorMessage } from "../api/error-message";
           <form class="card form" [formGroup]="form" (ngSubmit)="save()" novalidate data-testid="coordinator-form">
             <label class="checkbox">
               <input type="checkbox" formControlName="planApprovalRequired" data-testid="plan-approval-input" />
-              Pläne vor der Ausführung freigeben (Standard)
+              {{ t("project.coordinator.planApproval") }}
             </label>
-            <orca-form-field label="Parallele Jobs" inputId="coordinator-max-parallel" hint="So viele Jobs laufen in diesem Projekt gleichzeitig pro Runner.">
+            <orca-form-field [label]="t('project.coordinator.parallelJobs')" inputId="coordinator-max-parallel" [hint]="t('project.coordinator.parallelJobsHint')">
               <input id="coordinator-max-parallel" type="number" min="1" max="8" step="1" formControlName="maxParallelJobs" data-testid="max-parallel-input" />
             </orca-form-field>
             <orca-form-field
-              label="Modell (optional)"
+              [label]="t('project.coordinator.model')"
               inputId="coordinator-model"
-              hint="Leer lassen für den Standard der CLI. Jeder Modellname der CLI geht, z. B. opus oder claude-opus-5-5."
+              [hint]="t('project.coordinator.modelHint')"
             >
-              <input id="coordinator-model" formControlName="model" autocomplete="off" placeholder="Standard der CLI" list="coordinator-models" data-testid="coordinator-model-input" />
+              <input id="coordinator-model" formControlName="model" autocomplete="off" [attr.placeholder]="t('project.coordinator.modelPlaceholder')" list="coordinator-models" data-testid="coordinator-model-input" />
               <datalist id="coordinator-models">
                 @for (model of suggestions(current.capability); track model) {
                   <option [value]="model"></option>
                 }
               </datalist>
             </orca-form-field>
-            <orca-form-field label="Prompt des Koordinators" inputId="coordinator-prompt" hint="Die Teams und Agents des Projekts werden automatisch ergänzt.">
+            <orca-form-field [label]="t('project.coordinator.prompt')" inputId="coordinator-prompt" [hint]="t('project.coordinator.promptHint')">
               <textarea id="coordinator-prompt" formControlName="prompt" rows="6" data-testid="coordinator-prompt-input"></textarea>
             </orca-form-field>
             @if (formError(); as message) {
               <p class="field-error" role="alert" data-testid="coordinator-form-error">{{ message }}</p>
             }
             <div class="save-bar">
-              <button type="submit" class="btn btn-primary" [disabled]="saving()">Speichern</button>
+              <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ t("project.coordinator.save") }}</button>
             </div>
           </form>
         } @else {
           <dl class="card facts" data-testid="coordinator-readonly">
-            <dt>Freigabe</dt>
-            <dd>{{ current.planApprovalRequired ? "erforderlich" : "nicht nötig" }}</dd>
-            <dt>Parallele Jobs</dt>
+            <dt>{{ t("project.coordinator.approval") }}</dt>
+            <dd>{{ current.planApprovalRequired ? t("project.coordinator.approvalRequired") : t("project.coordinator.approvalNotNeeded") }}</dd>
+            <dt>{{ t("project.coordinator.parallelJobs") }}</dt>
             <dd data-testid="max-parallel-readonly">{{ current.maxParallelJobs }}</dd>
-            <dt>Modell</dt>
-            <dd data-testid="coordinator-model-readonly">{{ current.model ?? "Standard der CLI" }}</dd>
+            <dt>{{ t("project.coordinator.modelShort") }}</dt>
+            <dd data-testid="coordinator-model-readonly">{{ current.model ?? t("project.coordinator.modelPlaceholder") }}</dd>
           </dl>
         }
       }
@@ -87,6 +88,7 @@ import { apiErrorMessage } from "../api/error-message";
   `,
 })
 export class CoordinatorSettingsSection implements OnInit {
+  protected readonly t = t;
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
 
@@ -117,7 +119,7 @@ export class CoordinatorSettingsSection implements OnInit {
           this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt, model: settings.model ?? "" });
         },
         error: (error: unknown) => {
-          this.loadError.set(apiErrorMessage(error, "Die Koordinator-Einstellungen konnten nicht geladen werden."));
+          this.loadError.set(apiErrorMessage(error, t("project.coordinator.loadFailed")));
         },
       });
     this.api
@@ -133,12 +135,12 @@ export class CoordinatorSettingsSection implements OnInit {
       });
   }
 
-  /** Speichert Freigabepflicht, Parallelität und Prompt; der Server prüft die Rolle erneut. */
+  /** Saves approval requirement, parallelism and prompt; the server checks the role again. */
   protected save(): void {
     this.formError.set(null);
     const parsed = UpdateSettingsSchema.safeParse(this.payload());
     if (!parsed.success) {
-      this.formError.set(parsed.error.issues[0]?.message ?? "Ungültige Eingabe.");
+      this.formError.set(this.issueMessage(parsed.error.issues[0]));
       return;
     }
     this.saving.set(true);
@@ -152,9 +154,26 @@ export class CoordinatorSettingsSection implements OnInit {
         },
         error: (error: unknown) => {
           this.saving.set(false);
-          this.formError.set(apiErrorMessage(error, "Die Koordinator-Einstellungen konnten nicht gespeichert werden."));
+          this.formError.set(apiErrorMessage(error, t("project.coordinator.saveFailed")));
         },
       });
+  }
+
+  /** Maps a schema issue to a message in the active language. */
+  private issueMessage(issue: z.core.$ZodIssue | undefined): string {
+    switch (issue?.path[0]) {
+      case "maxParallelJobs":
+        if (issue.code === "too_small") {
+          return t("project.coordinator.errors.atLeast");
+        }
+        return issue.code === "too_big" ? t("project.coordinator.errors.atMost") : t("project.coordinator.errors.wholeNumber");
+      case "prompt":
+        return t("project.coordinator.errors.promptTooLong");
+      case "model":
+        return t("project.coordinator.errors.invalidModel");
+      default:
+        return t("project.coordinator.errors.invalid");
+    }
   }
 
   protected suggestions(capability: string): readonly string[] {

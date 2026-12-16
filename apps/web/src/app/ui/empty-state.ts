@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 
-/** Leerer Zustand: Titel, Erklärung und eine Aktion (`<… actions>`), gestrichelt umrahmt. */
+/** Empty state: title, explanation and an action (`<… actions>`), framed with a dashed border. */
 @Component({
   selector: "orca-empty-state",
   changeDetection: ChangeDetectionStrategy.OnPush,

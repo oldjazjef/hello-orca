@@ -20,7 +20,7 @@ describe("SetupPage", () => {
     create(false);
   });
 
-  /** Erzeugt die Seite; der Route-Guard hätte den Status zuvor in `AuthState` abgelegt. */
+  /** Creates the page; the route guard would have stored the status in `AuthState` beforehand. */
   function create(setupTokenRequired: boolean): void {
     if (setupTokenRequired) {
       TestBed.inject(AuthState).resolve().subscribe();
@@ -35,43 +35,43 @@ describe("SetupPage", () => {
   });
 
   function fillValidSteps(): void {
-    page.instanceForm.setValue({ instanceName: "Meine Instanz", setupToken: "" });
+    page.instanceForm.setValue({ instanceName: "My instance", setupToken: "" });
     page.next();
-    page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "Ada@Example.com", password: "ein-langes-passwort", passwordRepeat: "ein-langes-passwort" });
+    page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "Ada@Example.com", password: "a-long-password-123", passwordRepeat: "a-long-password-123" });
     page.next();
-    page.next(); // Adresse: Vorbelegung genügt
+    page.next(); // Address: the prefilled value is enough
   }
 
-  it("beginnt bei Schritt 1 und blockiert Weiter mit leerem Instanz-Namen", () => {
+  it("starts at step 1 and blocks Next with an empty instance name", () => {
     expect(page.step()).toBe(0);
     page.next();
     expect(page.step()).toBe(0);
-    expect(page.instanceForm.controls.instanceName.errors).toEqual({ zod: "Bitte einen Instanz-Namen eingeben." });
+    expect(page.instanceForm.controls.instanceName.errors).toEqual({ zod: "Please enter an instance name." });
   });
 
-  it("zeigt Fehlermeldungen im Template an", async () => {
+  it("shows error messages in the template", async () => {
     page.next();
     await fixture.whenStable();
     expect(fixture.nativeElement instanceof HTMLElement && fixture.nativeElement.querySelector("[role=alert]")?.textContent).toContain(
-      "Instanz-Namen",
+      "instance name",
     );
   });
 
-  it("prüft das Admin-Konto mit denselben Regeln wie der Server", () => {
+  it("validates the admin account with the same rules as the server", () => {
     page.instanceForm.setValue({ instanceName: "X", setupToken: "" });
     page.next();
     expect(page.step()).toBe(1);
-    page.adminForm.setValue({ adminDisplayName: "", adminEmail: "keine-mail", password: "kurz", passwordRepeat: "anders" });
+    page.adminForm.setValue({ adminDisplayName: "", adminEmail: "no-mail", password: "short", passwordRepeat: "other" });
     page.next();
     expect(page.step()).toBe(1);
     const { controls } = page.adminForm;
     expect(controls.adminDisplayName.invalid).toBe(true);
-    expect(controls.adminEmail.errors).toEqual({ zod: "Bitte eine gültige E-Mail-Adresse eingeben." });
-    expect(controls.password.errors).toEqual({ zod: "Das Passwort muss mindestens 10 Zeichen lang sein." });
-    expect(page.adminForm.errors).toEqual({ message: "Die Passwörter stimmen nicht überein." });
+    expect(controls.adminEmail.errors).toEqual({ zod: "Please enter a valid email address." });
+    expect(controls.password.errors).toEqual({ zod: "The password must be at least 10 characters long." });
+    expect(page.adminForm.errors).toEqual({ message: "The passwords do not match." });
   });
 
-  it("akzeptiert ein Passwort mit genau 10 Zeichen, wenn beide Felder übereinstimmen", () => {
+  it("accepts a password of exactly 10 characters if both fields match", () => {
     page.instanceForm.setValue({ instanceName: "X", setupToken: "" });
     page.next();
     page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "ada@example.com", password: "1234567890", passwordRepeat: "1234567890" });
@@ -79,7 +79,7 @@ describe("SetupPage", () => {
     expect(page.step()).toBe(2);
   });
 
-  it("füllt die Adresse mit dem aktuellen Origin vor und verlangt http(s)", () => {
+  it("prefills the address with the current origin and requires http(s)", () => {
     expect(page.addressForm.controls.publicUrl.value).toBe(window.location.origin);
     page.addressForm.controls.publicUrl.setValue("ftp://example.com");
     expect(page.addressForm.invalid).toBe(true);
@@ -87,31 +87,31 @@ describe("SetupPage", () => {
     expect(page.addressForm.valid).toBe(true);
   });
 
-  it("verlangt einen Workspace-Namen und sendet am Ende die normalisierte Anfrage", () => {
+  it("requires a workspace name and finally sends the normalized request", () => {
     fillValidSteps();
     expect(page.step()).toBe(3);
     page.finish();
     http.expectNone("/api/setup");
     expect(page.workspaceForm.invalid).toBe(true);
 
-    page.workspaceForm.setValue({ workspaceName: " Erster Workspace " });
+    page.workspaceForm.setValue({ workspaceName: " First workspace " });
     page.addressForm.setValue({ publicUrl: "https://orca.example.com/" });
     page.finish();
     const request = http.expectOne("/api/setup");
     expect(request.request.method).toBe("POST");
     expect(request.request.body).toEqual({
-      instanceName: "Meine Instanz",
+      instanceName: "My instance",
       adminDisplayName: "Ada",
       adminEmail: "ada@example.com",
-      password: "ein-langes-passwort",
+      password: "a-long-password-123",
       publicUrl: "https://orca.example.com",
-      workspaceName: "Erster Workspace",
+      workspaceName: "First workspace",
     });
     request.flush(user);
     expect(TestBed.inject(AuthState).user()).toEqual(user);
   });
 
-  it("navigiert nach erfolgreichem Setup zur Startseite", async () => {
+  it("navigates to the start page after a successful setup", async () => {
     fillValidSteps();
     page.workspaceForm.setValue({ workspaceName: "WS" });
     page.finish();
@@ -120,17 +120,17 @@ describe("SetupPage", () => {
     expect(TestBed.inject(Router).url).toBe("/");
   });
 
-  it("zeigt bei 409 eine verständliche Meldung", async () => {
+  it("shows an understandable message on 409", async () => {
     fillValidSteps();
     page.workspaceForm.setValue({ workspaceName: "WS" });
     page.finish();
     http.expectOne("/api/setup").flush({}, { status: 409, statusText: "Conflict" });
     await fixture.whenStable();
     const element: unknown = fixture.nativeElement;
-    expect(element instanceof HTMLElement && element.querySelector("[data-testid=setup-error]")?.textContent).toContain("bereits abgeschlossen");
+    expect(element instanceof HTMLElement && element.querySelector("[data-testid=setup-error]")?.textContent).toContain("already been completed");
   });
 
-  it("kann zurück navigieren", () => {
+  it("can navigate back", () => {
     page.instanceForm.setValue({ instanceName: "X", setupToken: "" });
     page.next();
     page.back();
@@ -139,7 +139,7 @@ describe("SetupPage", () => {
     expect(page.step()).toBe(0);
   });
 
-  describe("mit Setup-Code", () => {
+  describe("with setup code", () => {
     beforeEach(() => {
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
@@ -149,7 +149,7 @@ describe("SetupPage", () => {
       create(true);
     });
 
-    it("zeigt das Feld im ersten Schritt und verlangt den Code", async () => {
+    it("shows the field in the first step and requires the code", async () => {
       await fixture.whenStable();
       fixture.detectChanges();
       const element: unknown = fixture.nativeElement;
@@ -157,25 +157,25 @@ describe("SetupPage", () => {
       page.instanceForm.setValue({ instanceName: "X", setupToken: "  " });
       page.next();
       expect(page.step()).toBe(0);
-      page.instanceForm.setValue({ instanceName: "X", setupToken: "geheimer-code-1234" });
+      page.instanceForm.setValue({ instanceName: "X", setupToken: "secret-code-1234" });
       page.next();
       expect(page.step()).toBe(1);
     });
 
-    it("sendet den Code mit und meldet bei 403 einen falschen Code", async () => {
-      page.instanceForm.setValue({ instanceName: "Meine Instanz", setupToken: " geheimer-code-1234 " });
+    it("sends the code along and reports a wrong code on 403", async () => {
+      page.instanceForm.setValue({ instanceName: "My instance", setupToken: " secret-code-1234 " });
       page.next();
-      page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "ada@example.com", password: "ein-langes-passwort", passwordRepeat: "ein-langes-passwort" });
+      page.adminForm.setValue({ adminDisplayName: "Ada", adminEmail: "ada@example.com", password: "a-long-password-123", passwordRepeat: "a-long-password-123" });
       page.next();
       page.next();
       page.workspaceForm.setValue({ workspaceName: "WS" });
       page.finish();
       const request = http.expectOne("/api/setup");
-      expect(request.request.body).toMatchObject({ setupToken: "geheimer-code-1234" });
+      expect(request.request.body).toMatchObject({ setupToken: "secret-code-1234" });
       request.flush({}, { status: 403, statusText: "Forbidden" });
       await fixture.whenStable();
       const element: unknown = fixture.nativeElement;
-      expect(element instanceof HTMLElement && element.querySelector("[data-testid=setup-error]")?.textContent).toContain("Setup-Code stimmt nicht");
+      expect(element instanceof HTMLElement && element.querySelector("[data-testid=setup-error]")?.textContent).toContain("setup code is incorrect");
     });
   });
 });

@@ -19,12 +19,12 @@
 
 .shell {
   display: grid;
-  /* Navigation | Inhalt | Läufe (rechts, ein- und ausblendbar) */
+  /* Navigation | content | runs (right, can be shown and hidden) */
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) auto;
   min-block-size: 100vh;
 }
 
-/* ------------------------------------------------------------ Seitenleiste */
+/* ------------------------------------------------------------ Sidebar */
 
 .sidebar {
   position: sticky;
@@ -149,7 +149,7 @@
   font-size: var(--text-xs);
 }
 
-/* «Läufe» schaltet die rechte Seitenleiste; sieht aus wie ein Navigationseintrag. */
+/* «Runs» toggles the right sidebar; looks like a navigation entry. */
 .link--button {
   inline-size: 100%;
   border: 0;
@@ -198,7 +198,7 @@
   border-block-start: var(--border-width) solid var(--sidebar-border);
 }
 
-/* Der Button-Text im Benutzermenü bleibt hell, auch auf dunkler Seitenleiste. */
+/* The button text in the user menu stays light, also on the dark sidebar. */
 .icon-btn {
   display: inline-grid;
   place-items: center;
@@ -217,7 +217,7 @@
   color: var(--sidebar-accent-foreground);
 }
 
-/* Menüeinträge (Inhalt der Aufklappmenüs, hell auf Popover) */
+/* Menu items (content of the dropdown menus, light on popover) */
 .menu-item {
   display: flex;
   align-items: center;
@@ -265,7 +265,7 @@
   font-weight: 600;
 }
 
-/* ------------------------------------------------------------ Kopfzeile und Inhalt */
+/* ------------------------------------------------------------ Header and content */
 
 .body {
   display: flex;
@@ -322,7 +322,7 @@
   padding: calc(var(--spacing) * 8) calc(var(--spacing) * 8) calc(var(--spacing) * 12);
 }
 
-/* Auf breiten Bildschirmen ersetzt die Kopfleiste der Projektseite die Kopfzeile des Rahmens (Theme-Schalter bleibt im Benutzermenü). */
+/* On wide screens the project page's top bar replaces the frame's header (the theme toggle stays in the user menu). */
 @media (min-width: 60.0625rem) {
   .body:has(orca-project-page) {
     --header-height: 0rem;
@@ -333,7 +333,7 @@
   }
 }
 
-/* Die Projektseite füllt den Inhaltsbereich selbst (Kopfleiste, Chat über die ganze Höhe). */
+/* The project page fills the content area itself (top bar, chat over the full height). */
 .main:has(orca-project-page) {
   padding: 0;
 }
@@ -403,7 +403,7 @@
   }
 }
 
-/* Chats des offenen Projekts, eingerückt unter dem Projekt. */
+/* Chats of the open project, indented below the project. */
 .chats {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -443,7 +443,7 @@ button.chat-link:hover {
   background: var(--sidebar-hover);
 }
 
-/* Projektzeile und Chatzeilen: Link, Status, Aktionen rechts. */
+/* Project row and chat rows: link, status, actions on the right. */
 .row {
   display: flex;
   align-items: center;
@@ -522,7 +522,7 @@ button.project-link {
   position: relative;
 }
 
-/* «⋮» liegt über dem Zeilenende und erscheint erst beim Überfahren, damit Titel die volle Breite haben. */
+/* «⋮» sits over the end of the row and only appears on hover, so titles get the full width. */
 .chat-menu {
   position: absolute;
   inset-block-start: 50%;
@@ -541,7 +541,7 @@ button.project-link {
   opacity: 1;
 }
 
-/* Offenes Menü über den folgenden Zeilen. */
+/* Open menu above the following rows. */
 .chat-menu:focus-within {
   z-index: 50;
 }

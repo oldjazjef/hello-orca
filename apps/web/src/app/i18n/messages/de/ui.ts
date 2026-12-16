@@ -1,3 +1,37 @@
 import type { Messages } from "../en";
 
-export const ui: Messages["ui"] = {};
+export const ui: Messages["ui"] = {
+  resizeHandle: {
+    label: "Breite ändern",
+    title: "Zum Ändern der Breite ziehen, Doppelklick setzt zurück",
+  },
+  tabBar: { label: "Bereiche" },
+  stream: {
+    idle: "Keine Live-Verbindung",
+    connecting: "Verbindung wird aufgebaut …",
+    open: "Live verbunden",
+    reconnecting: "Verbindung wird wiederhergestellt …",
+  },
+  health: {
+    loading: "Status wird geladen …",
+    unreachable: "Der Server ist nicht erreichbar oder antwortet fehlerhaft.",
+    retry: "Erneut versuchen",
+    server: "Server",
+    serverOk: "läuft",
+    serverError: "Fehler",
+    database: "Datenbank",
+    databaseUp: "verbunden",
+    databaseDown: "nicht erreichbar",
+  },
+  routeTitle: {
+    home: "hello-orca",
+    serverStatus: "Server-Status – hello-orca",
+    overview: "Übersicht – hello-orca",
+    members: "Mitglieder – hello-orca",
+    hosts: "Hosts – hello-orca",
+    project: "Projekt – hello-orca",
+    setup: "hello-orca einrichten",
+    login: "Anmelden – hello-orca",
+    invite: "Einladung – hello-orca",
+  },
+};

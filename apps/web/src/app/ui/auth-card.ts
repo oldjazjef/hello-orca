@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 
-/** Vollbild-Seite mit zentrierter Karte und Logo für Anmeldung, Einrichtung und Einladung. */
+/** Full-screen page with a centred card and logo for sign-in, setup and invitation. */
 @Component({
   selector: "orca-auth-card",
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -7,10 +7,10 @@ import { RunsState } from "./runs-state";
 import { sidebarJob, TEST_PROJECT_ID as PROJECT_ID, testId } from "./runs-test-helpers";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
-const PROJECTS: readonly Project[] = [{ id: PROJECT_ID, workspaceId: WORKSPACE_ID, name: "Spiel", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null }];
+const PROJECTS: readonly Project[] = [{ id: PROJECT_ID, workspaceId: WORKSPACE_ID, name: "Game", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null }];
 
 describe("RunsState", () => {
-  it("lädt die Läufe, folgt den Projekten live und zählt, was auf dich wartet", () => {
+  it("loads the runs, follows the projects live and counts what waits on you", () => {
     localStorage.clear();
     const stream = fakeStreamProviders();
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), ...stream.providers] });
@@ -23,7 +23,7 @@ describe("RunsState", () => {
 
     const socket = stream.sockets[0];
     if (socket === undefined) {
-      throw new Error("Kein Socket");
+      throw new Error("No socket");
     }
     socket.open();
     expect(socket.sent).toContainEqual({ type: "subscribe", projectIds: [PROJECT_ID] });
@@ -35,7 +35,7 @@ describe("RunsState", () => {
     expect(state.activeCount()).toBe(0);
     expect(state.groups().find((group) => group.key === "resolved")?.items).toHaveLength(1);
 
-    // Gruppen einklappen merkt sich der Browser; «Gelöst» ist anfangs eingeklappt.
+    // The browser remembers collapsed groups; «Resolved» starts collapsed.
     expect(state.collapsed().has("resolved")).toBe(true);
     state.toggleGroup("inactive");
     expect(JSON.parse(localStorage.getItem("hello-orca.runs-panel.collapsed") ?? "[]")).toEqual(["resolved", "inactive"]);

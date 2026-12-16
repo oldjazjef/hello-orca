@@ -23,7 +23,7 @@ describe("ChatComposer", () => {
   function textarea(): HTMLTextAreaElement {
     const element = hostElement(fixture).querySelector("textarea");
     if (!(element instanceof HTMLTextAreaElement)) {
-      throw new Error("Textfeld fehlt");
+      throw new Error("Textarea missing");
     }
     return element;
   }
@@ -45,7 +45,7 @@ describe("ChatComposer", () => {
     return Array.from(hostElement(fixture).querySelectorAll<HTMLElement>("[data-handle]")).map((element) => element.dataset["handle"] ?? "");
   }
 
-  it("schlägt nach @ Agents und Teams vor und filtert beim Tippen", () => {
+  it("suggests agents and teams after @ and filters while typing", () => {
     type("@");
     expect(suggestionHandles()).toEqual(["code-reviewer", "coder"]);
     type("@cod");
@@ -54,28 +54,28 @@ describe("ChatComposer", () => {
     expect(suggestionHandles()).toEqual(["code-reviewer"]);
   });
 
-  it("übernimmt den markierten Vorschlag mit Enter und sendet dabei nicht", () => {
+  it("accepts the highlighted suggestion with Enter and does not send", () => {
     const sent: string[] = [];
     fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission.body));
-    type("hallo @cod");
+    type("hello @cod");
     key("ArrowDown");
     key("Enter");
-    expect(textarea().value).toBe("hallo @coder ");
+    expect(textarea().value).toBe("hello @coder ");
     expect(sent).toEqual([]);
     expect(suggestionHandles()).toEqual([]);
   });
 
-  it("sendet mit Enter und macht mit Shift+Enter eine neue Zeile", () => {
+  it("sends with Enter and inserts a new line with Shift+Enter", () => {
     const sent: string[] = [];
     fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission.body));
-    type("  @coder  hallo  ");
+    type("  @coder  hello  ");
     key("Enter", { shiftKey: true });
     expect(sent).toEqual([]);
     key("Enter");
-    expect(sent).toEqual(["@coder  hallo"]);
+    expect(sent).toEqual(["@coder  hello"]);
   });
 
-  it("sendet nichts Leeres", () => {
+  it("sends nothing empty", () => {
     const sent: string[] = [];
     fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission.body));
     type("   ");
@@ -83,32 +83,32 @@ describe("ChatComposer", () => {
     expect(sent).toEqual([]);
   });
 
-  it("schliesst die vorgeschlagene Liste mit Escape", () => {
+  it("closes the suggestion list with Escape", () => {
     type("@co");
     expect(suggestionHandles().length).toBeGreaterThan(0);
     key("Escape");
     expect(suggestionHandles()).toEqual([]);
   });
 
-  it("zeigt an, dass eine @mention an einen Agent einen Auftrag startet", () => {
-    type("@coder bitte");
-    expect(hostElement(fixture).querySelector("[data-testid=composer-job-hint]")?.textContent).toContain("Startet einen Auftrag für @coder");
+  it("indicates that an @mention of an agent starts a task", () => {
+    type("@coder please");
+    expect(hostElement(fixture).querySelector("[data-testid=composer-job-hint]")?.textContent).toContain("Starts a task for @coder");
   });
-  it("zeigt bei jedem vorschlag die Art (Agent, Team, Mitglied) und jedes Handle nur einmal", () => {
+  it("shows the kind (agent, team, member) for each suggestion and each handle only once", () => {
     fixture.componentRef.setInput("candidates", [
-      { kind: "team", handle: "grafik-team", label: "Team Grafik", detail: "Team" },
-      { kind: "agent", handle: "grafik", label: "Grafiker", detail: "Agent im Team Grafik-Team (codex)" },
-      { kind: "team", handle: "grafik", label: "Team Grafik alt", detail: "Team" },
-      { kind: "user", handle: "mia", label: "Mia Muster", detail: "Mitglied" },
+      { kind: "team", handle: "graphics-team", label: "Team Graphics", detail: "Team" },
+      { kind: "agent", handle: "graphics", label: "Designer", detail: "Agent in team Graphics-Team (codex)" },
+      { kind: "team", handle: "graphics", label: "Team Graphics old", detail: "Team" },
+      { kind: "user", handle: "mia", label: "Mia Muster", detail: "Member" },
     ]);
     fixture.detectChanges();
     type("@");
-    expect(suggestionHandles()).toEqual(["grafik", "grafik-team", "mia"]);
+    expect(suggestionHandles()).toEqual(["graphics", "graphics-team", "mia"]);
     const kinds = Array.from(hostElement(fixture).querySelectorAll("[data-testid=mention-kind]")).map((element) => element.textContent.trim());
-    expect(kinds).toEqual(["Agent", "Team", "Mitglied"]);
+    expect(kinds).toEqual(["Agent", "Team", "Member"]);
   });
 
-  describe("Anhänge", () => {
+  describe("Attachments", () => {
     const uploads: { name: string; result: Subject<ProjectFile> }[] = [];
     const uploader: ChatUploader = (name) => {
       const result = new Subject<ProjectFile>();
@@ -148,17 +148,17 @@ describe("ChatComposer", () => {
     function sendButton(): HTMLButtonElement {
       const button = hostElement(fixture).querySelector("[data-testid=composer-send]");
       if (!(button instanceof HTMLButtonElement)) {
-        throw new Error("Senden fehlt");
+        throw new Error("Send button missing");
       }
       return button;
     }
 
-    it("lädt ein eingefügtes Bild hoch und sendet es auch ohne Text", () => {
+    it("uploads a pasted image and sends it even without text", () => {
       const sent: ComposerSubmission[] = [];
       fixture.componentInstance.submitted.subscribe((submission) => sent.push(submission));
       const event = paste([new File(["PNG"], "image.png", { type: "image/png" })]);
       expect(event.defaultPrevented).toBe(true);
-      expect(uploads.map((upload) => upload.name)).toEqual([expect.stringMatching(/^eingefuegt-\d{4}-\d{2}-\d{2}-\d{6}\.png$/)]);
+      expect(uploads.map((upload) => upload.name)).toEqual([expect.stringMatching(/^pasted-\d{4}-\d{2}-\d{2}-\d{6}\.png$/)]);
       expect(chips()[0]?.dataset["state"]).toBe("uploading");
       expect(sendButton().disabled).toBe(true);
 
@@ -175,16 +175,16 @@ describe("ChatComposer", () => {
       expect(chips()).toEqual([]);
     });
 
-    it("lässt Text aus der Zwischenablage (z. B. aus Word mit Bild) als Text einfügen", () => {
+    it("pastes text from the clipboard (e.g. from Word with an image) as text", () => {
       const event = paste([new File(["PNG"], "image.png", { type: "image/png" })], ["text/plain", "Files"]);
       expect(event.defaultPrevented).toBe(false);
       expect(uploads).toEqual([]);
     });
 
-    it("zeigt Fehler am Anhang, sperrt das Senden und entfernt ihn auf Wunsch", () => {
-      type("Hallo");
-      paste([new File(["x"], "bericht.pdf", { type: "application/pdf" })]);
-      uploads[0]?.result.error(new Error("kaputt"));
+    it("shows an error on the attachment, blocks sending and removes it on request", () => {
+      type("Hello");
+      paste([new File(["x"], "report.pdf", { type: "application/pdf" })]);
+      uploads[0]?.result.error(new Error("broken"));
       fixture.detectChanges();
       expect(chips()[0]?.dataset["state"]).toBe("error");
       expect(sendButton().disabled).toBe(true);
@@ -194,10 +194,10 @@ describe("ChatComposer", () => {
       expect(sendButton().disabled).toBe(false);
     });
 
-    it("nimmt höchstens zehn Dateien je Nachricht", () => {
-      paste(Array.from({ length: 12 }, (_, index) => new File(["x"], `datei-${String(index)}.txt`, { type: "text/plain" })));
+    it("accepts at most ten files per message", () => {
+      paste(Array.from({ length: 12 }, (_, index) => new File(["x"], `file-${String(index)}.txt`, { type: "text/plain" })));
       expect(chips()).toHaveLength(10);
-      expect(hostElement(fixture).querySelector("[data-testid=composer-notice]")?.textContent).toContain("Höchstens 10 Dateien");
+      expect(hostElement(fixture).querySelector("[data-testid=composer-notice]")?.textContent).toContain("At most 10 files");
     });
   });
 });

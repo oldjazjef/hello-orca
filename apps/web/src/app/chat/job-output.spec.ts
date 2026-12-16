@@ -15,19 +15,19 @@ function entry(seq: number, text: string, kind: JobOutputEntry["chunks"][number]
   return { seq, chunks: [{ kind, text }], createdAt: "2026-12-06T10:00:00.000Z" };
 }
 
-describe("Ausgabe-Blöcke zusammenführen (FR-SRV-09)", () => {
-  it("entfernt Duplikate je seq (der zuerst gesehene gilt) und sortiert aufsteigend", () => {
+describe("Merging output blocks (FR-SRV-09)", () => {
+  it("removes duplicates per seq (the one seen first wins) and sorts ascending", () => {
     const merged = mergeOutputEntries([entry(2, "zwei"), entry(1, "eins")], [entry(2, "ANDERS"), entry(3, "drei")]);
     expect(merged.map((item) => item.seq)).toEqual([1, 2, 3]);
     expect(merged[1]?.chunks[0]?.text).toBe("zwei");
   });
 
-  it("liefert den höchsten bekannten seq als Cursor", () => {
+  it("returns the highest known seq as the cursor", () => {
     expect(lastOutputSeq([])).toBe(0);
     expect(lastOutputSeq([entry(1, "a"), entry(4, "b")])).toBe(4);
   });
 
-  it("trennt Werkzeugname und Argumente", () => {
+  it("separates tool name and arguments", () => {
     expect(splitToolText("Read src/a.ts")).toEqual({ name: "Read", args: "src/a.ts" });
     expect(splitToolText("Bash")).toEqual({ name: "Bash", args: "" });
   });
@@ -47,7 +47,7 @@ describe("JobOutputStore", () => {
     });
     http = TestBed.inject(HttpTestingController);
     store = TestBed.inject(JobOutputStore);
-    // Wie im Chat: Die Projektansicht abonniert das Projekt; der Socket entsteht dabei.
+    // As in the chat: the project view subscribes to the project; the socket is created in the process.
     stream = TestBed.inject(ProjectStream);
     stream.follow(PROJECT_ID);
   });
@@ -64,7 +64,7 @@ describe("JobOutputStore", () => {
     socket.receive({ type: "jobOutput", projectId: PROJECT_ID, jobId: JOB_ID, seq });
   }
 
-  it("lädt die vorhandene Ausgabe seitenweise, bis keine Seite mehr folgt", () => {
+  it("loads the existing output page by page until no page follows", () => {
     store.start(WORKSPACE_ID, PROJECT_ID, JOB_ID);
     http.expectOne((req) => req.url === OUTPUT_URL && req.params.get("afterSeq") === "0").flush({ entries: [entry(1, "a"), entry(2, "b")], nextAfterSeq: 2 });
     http.expectOne((req) => req.url === OUTPUT_URL && req.params.get("afterSeq") === "2").flush({ entries: [entry(3, "c")], nextAfterSeq: null });
@@ -72,7 +72,7 @@ describe("JobOutputStore", () => {
     expect(store.loading()).toBe(false);
   });
 
-  it("hängt neue Blöcke nach einem jobOutput-Ereignis an und ignoriert bekannte seq", () => {
+  it("appends new blocks after a jobOutput event and ignores known seq", () => {
     store.start(WORKSPACE_ID, PROJECT_ID, JOB_ID);
     http.expectOne((req) => req.url === OUTPUT_URL).flush({ entries: [entry(1, "a")], nextAfterSeq: null });
 
@@ -84,7 +84,7 @@ describe("JobOutputStore", () => {
     expect(store.entries().map((item) => item.seq)).toEqual([1, 2]);
   });
 
-  it("fasst mehrere Ereignisse während eines Ladevorgangs zu einem Nachladen zusammen", () => {
+  it("combines several events during a load into one reload", () => {
     store.start(WORKSPACE_ID, PROJECT_ID, JOB_ID);
     http.expectOne((req) => req.url === OUTPUT_URL).flush({ entries: [], nextAfterSeq: null });
     jobOutputEvent(1);

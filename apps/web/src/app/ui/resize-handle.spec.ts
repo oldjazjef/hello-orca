@@ -20,7 +20,7 @@ class Host {
 }
 
 describe("ResizeHandle", () => {
-  it("ändert die Breite mit den Pfeiltasten, speichert und setzt per Doppelklick zurück", async () => {
+  it("changes the width with the arrow keys, saves and resets on double-click", async () => {
     const fixture = TestBed.createComponent(Host);
     await fixture.whenStable();
     const handle: unknown = fixture.debugElement.query((debug) => debug.name === "orca-resize-handle").nativeElement;

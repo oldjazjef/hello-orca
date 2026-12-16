@@ -4,14 +4,15 @@ import type { JobOutputEntry, ProjectEvent } from "@orca/protocol";
 import { filter, type Subscription } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { t } from "../i18n/i18n";
 import { ProjectStream } from "../realtime/project-stream";
 
-/** Blöcke je Seite beim Nachladen (FR-JOB-06). */
+/** Blocks per page when loading more (FR-JOB-06). */
 const PAGE_SIZE = 200;
 
 /**
- * Führt Ausgabeblöcke zusammen, ohne Doppelte (FR-SRV-09): Ein `seq` ist einmal enthalten, der zuerst gesehene
- * Block gilt. Das Ergebnis ist aufsteigend nach `seq` sortiert.
+ * Merges output blocks without duplicates (FR-SRV-09): a `seq` is included once, the block seen first
+ * wins. The result is sorted ascending by `seq`.
  */
 export function mergeOutputEntries(current: readonly JobOutputEntry[], incoming: readonly JobOutputEntry[]): JobOutputEntry[] {
   const bySeq = new Map<number, JobOutputEntry>();
@@ -23,15 +24,15 @@ export function mergeOutputEntries(current: readonly JobOutputEntry[], incoming:
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
 }
 
-/** Der höchste bereits bekannte `seq` (0, solange nichts da ist); Cursor für das Nachladen. */
+/** The highest `seq` already known (0 while there is nothing); cursor for loading more. */
 export function lastOutputSeq(entries: readonly JobOutputEntry[]): number {
   return entries.reduce((highest, entry) => Math.max(highest, entry.seq), 0);
 }
 
 /**
- * Live-Ausgabe eines Jobs: lädt die Blöcke seitenweise über REST und hängt bei jedem `jobOutput`-Ereignis mit
- * höherem `seq` die fehlenden Blöcke an (FR-JOB-06). Mehrere Ereignisse während eines Ladevorgangs werden zu einem
- * Nachladen zusammengefasst; Blöcke mit bekannter `seq` werden verworfen.
+ * Live output of a job: loads the blocks page by page over REST and, on every `jobOutput` event with a
+ * higher `seq`, appends the missing blocks (FR-JOB-06). Several events during a load are combined into one
+ * reload; blocks with a known `seq` are discarded.
  */
 @Injectable()
 export class JobOutputStore {
@@ -45,11 +46,11 @@ export class JobOutputStore {
 
   private scope: { readonly workspaceId: string; readonly projectId: string; readonly jobId: string } | undefined;
   private subscription: Subscription | undefined;
-  /** Zähler, damit Antworten eines abgelösten Jobs ignoriert werden. */
+  /** Counter so that responses for a superseded job are ignored. */
   private generation = 0;
   private busy = false;
   private again = false;
-  /** Höchster `seq`, den ein Ereignis gemeldet hat; ein Nachladen ist nur nötig, solange die Ausgabe dahinter liegt. */
+  /** Highest `seq` an event has reported; reloading is only needed while the output lags behind it. */
   private latestEventSeq = 0;
 
   constructor() {
@@ -58,7 +59,7 @@ export class JobOutputStore {
     });
   }
 
-  /** Beginnt die Ausgabe eines Jobs neu (auch bei einem anderen Job). */
+  /** Starts the output of a job afresh (also for a different job). */
   start(workspaceId: string, projectId: string, jobId: string): void {
     this.subscription?.unsubscribe();
     this.generation += 1;
@@ -117,7 +118,7 @@ export class JobOutputStore {
           if (generation !== this.generation) {
             return;
           }
-          this.error.set(apiErrorMessage(error, "Die Ausgabe konnte nicht geladen werden."));
+          this.error.set(apiErrorMessage(error, t("chat.output.loadFailed")));
           this.finish();
         },
       });
@@ -135,7 +136,7 @@ export class JobOutputStore {
   }
 }
 
-/** Ein Werkzeugaufruf aus dem Text eines `tool`-Blocks: Name vorn, Argumente dahinter (z. B. „Read src/a.ts“). */
+/** A tool call from the text of a `tool` block: name first, arguments after it (e.g. "Read src/a.ts"). */
 export function splitToolText(text: string): { readonly name: string; readonly args: string } {
   const separator = text.indexOf(" ");
   return separator < 0 ? { name: text, args: "" } : { name: text.slice(0, separator), args: text.slice(separator + 1) };

@@ -36,8 +36,8 @@ describe("Route-Guards", () => {
   });
 
   /**
-   * Startet die Navigation und beantwortet die erwarteten Requests der Reihe nach.
-   * Bei einer Umleitung läuft der Guard der Zielseite erneut und fragt noch einmal an.
+   * Starts the navigation and answers the expected requests in order.
+   * On a redirect the target page's guard runs again and asks once more.
    */
   async function navigate(url: string, answers: readonly { url: string; status?: number; body?: unknown }[]): Promise<string> {
     const navigation = router.navigateByUrl(url);
@@ -55,37 +55,37 @@ describe("Route-Guards", () => {
   const loggedIn = { url: "/api/auth/me", body: user };
   const setupDone = { url: "/api/setup/status", body: { setupRequired: false, setupTokenRequired: false } };
 
-  it("leitet von der Startseite zu /setup, solange die Einrichtung offen ist", async () => {
+  it("redirects from the start page to /setup while setup is open", async () => {
     expect(await navigate("/", [setupRequired, setupRequired])).toBe("/setup");
   });
 
-  it("leitet ohne Session von der Startseite zu /login", async () => {
+  it("redirects from the start page to /login without a session", async () => {
     expect(await navigate("/", [setupDone, unauthorized, unauthorized])).toBe("/login");
   });
 
-  it("lässt angemeldete Benutzer auf die Startseite", async () => {
+  it("lets signed-in users onto the start page", async () => {
     expect(await navigate("/", [setupDone, loggedIn])).toBe("/");
   });
 
-  it("schickt angemeldete Benutzer von /login und /setup zur Startseite", async () => {
+  it("sends signed-in users from /login and /setup to the start page", async () => {
     expect(await navigate("/login", [setupDone, loggedIn])).toBe("/");
-    // Der Benutzer ist jetzt im Speicher: keine weiteren Requests nötig.
+    // The user is now in memory: no further requests needed.
     expect(await navigate("/setup", [])).toBe("/");
   });
 
-  it("zeigt /login, wenn niemand angemeldet ist", async () => {
+  it("shows /login when nobody is signed in", async () => {
     expect(await navigate("/login", [setupDone, unauthorized])).toBe("/login");
   });
 
-  it("schickt /login zu /setup, solange die Einrichtung offen ist", async () => {
+  it("sends /login to /setup while setup is open", async () => {
     expect(await navigate("/login", [setupRequired, setupRequired])).toBe("/setup");
   });
 
-  it("zeigt /setup, solange die Einrichtung offen ist", async () => {
+  it("shows /setup while setup is open", async () => {
     expect(await navigate("/setup", [setupRequired])).toBe("/setup");
   });
 
-  it("schickt /setup nach abgeschlossener Einrichtung zu /login", async () => {
+  it("sends /setup to /login after setup is complete", async () => {
     expect(await navigate("/setup", [setupDone, unauthorized, unauthorized])).toBe("/login");
   });
 
@@ -97,7 +97,7 @@ describe("Route-Guards", () => {
 });
 
 describe("unauthorizedInterceptor", () => {
-  it("leitet bei 401 einer geschützten Anfrage zu /login", async () => {
+  it("redirects to /login on 401 of a protected request", async () => {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([unauthorizedInterceptor])),
@@ -120,7 +120,7 @@ describe("unauthorizedInterceptor", () => {
     expect(errors).toHaveLength(1);
   });
 
-  it("lässt 401 beim Login unangetastet (falsches Passwort)", async () => {
+  it("leaves 401 at login untouched (wrong password)", async () => {
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([unauthorizedInterceptor])),

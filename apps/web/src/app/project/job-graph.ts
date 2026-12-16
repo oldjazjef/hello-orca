@@ -4,16 +4,17 @@ import { lucideArchive, lucideArchiveRestore } from "@ng-icons/lucide";
 import type { Job } from "@orca/protocol";
 import { ChatStore } from "../chat/chat-store";
 import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "../chat/job-labels";
+import { t } from "../i18n/i18n";
 import { Clock } from "../ui/clock";
 import { EmptyState } from "../ui/empty-state";
 import { DEFAULT_METRICS, type JobEdgeKind, type JobFlow, layoutJobFlows } from "./job-graph-layout";
 
-/** Wie ein Knoten im Ablauf aussieht: läuft, wartet, fertig, Konflikt usw. */
+/** How a node in the flow looks: running, waiting, done, conflict etc. */
 export type JobNodeTone = "active" | "input" | "waiting" | "done" | "conflict" | "failed" | "cancelled";
 
-/** Ton eines Jobs im Ablauf. Ein erfolgreicher Lauf mit Konflikt im Change Set zählt als Konflikt (wie die Statusanzeige). */
+/** Tone of a job in the flow. A successful run with a conflict in the change set counts as a conflict (like the status display). */
 export function jobNodeTone(job: Pick<Job, "status" | "changeSetStatus"> & Partial<Pick<Job, "closedAt">>): JobNodeTone {
-  // Vom Koordinator geschlossen: erledigt oder überholt, kein Problem mehr.
+  // Closed by the coordinator: done or superseded, no longer a problem.
   if (job.closedAt !== undefined && job.closedAt !== null) {
     return job.status === "succeeded" ? "done" : "cancelled";
   }
@@ -34,7 +35,7 @@ export function jobNodeTone(job: Pick<Job, "status" | "changeSetStatus"> & Parti
   }
 }
 
-/** Zweite Zeile eines Knotens: woran der Job arbeitet, worauf er wartet, der Fehler oder die Laufzeit. */
+/** Second line of a node: what the job is working on, what it waits for, the error or the duration. */
 export function jobNodeDetail(job: Job, now: number): string {
   const resume = usageLimitText(job, now);
   if (job.status === "queued" && resume !== undefined) {
@@ -48,51 +49,57 @@ export function jobNodeDetail(job: Job, now: number): string {
     return progress;
   }
   if (job.closedAt !== null) {
-    return job.closeReason === null ? "Vom Koordinator geschlossen" : `Geschlossen: ${job.closeReason}`;
+    return job.closeReason === null ? t("project.jobGraph.closedByCoordinator") : t("project.jobGraph.closed", { reason: job.closeReason });
   }
   if (job.status === "failed" && job.error !== null) {
     return job.error;
   }
   const duration = jobDuration(job, now);
-  return duration === undefined ? "" : `Dauer ${duration}`;
+  return duration === undefined ? "" : t("project.jobGraph.duration", { duration });
 }
 
-/** Woher ein Job kommt, für die Stufen-Ansicht auf schmalen Bildschirmen: «nach #3, #4 · neuer Versuch von #2». */
+/** Where a job comes from, for the stage view on narrow screens: "after #3, #4 · new attempt of #2". */
 export function incomingText(flow: Pick<JobFlow, "nodes" | "edges">, jobId: string): string {
   const numberOf = new Map(flow.nodes.map((node): [string, number] => [node.job.id, node.job.number]));
   const from = (kind: JobEdgeKind): string[] =>
     flow.edges.filter((edge) => edge.to === jobId && edge.kind === kind).map((edge) => `#${String(numberOf.get(edge.from) ?? "?")}`);
   const parts = [
-    from("depends").length > 0 ? `nach ${from("depends").join(", ")}` : "",
-    from("plan").length > 0 ? `aus dem Plan von ${from("plan").join(", ")}` : "",
-    from("retry").length > 0 ? `neuer Versuch von ${from("retry").join(", ")}` : "",
-    from("request").length > 0 ? `Folgeauftrag von ${from("request").join(", ")}` : "",
+    from("depends").length > 0 ? t("project.jobGraph.incomingDepends", { from: from("depends").join(", ") }) : "",
+    from("plan").length > 0 ? t("project.jobGraph.incomingPlan", { from: from("plan").join(", ") }) : "",
+    from("retry").length > 0 ? t("project.jobGraph.incomingRetry", { from: from("retry").join(", ") }) : "",
+    from("request").length > 0 ? t("project.jobGraph.incomingRequest", { from: from("request").join(", ") }) : "",
   ];
   return parts.filter((part) => part !== "").join(" · ");
 }
 
-/** Ein Ablauf gilt als archiviert, wenn alle seine Jobs archiviert sind; ein neuer Job im Ablauf holt ihn so zurück. */
+/** A flow counts as archived when all its jobs are archived; a new job in the flow brings it back. */
 export function isFlowArchived(jobs: readonly Pick<Job, "flowArchivedAt">[]): boolean {
   return jobs.length > 0 && jobs.every((job) => job.flowArchivedAt !== null);
 }
 
-const EDGE_LABELS: Record<JobEdgeKind, string> = {
-  depends: "baut auf",
-  plan: "aus dem Plan",
-  retry: "neuer Versuch",
-  request: "Folgeauftrag",
-};
+function edgeLabel(kind: JobEdgeKind): string {
+  switch (kind) {
+    case "depends":
+      return t("project.jobGraph.legendDepends");
+    case "plan":
+      return t("project.jobGraph.incomingPlanShort");
+    case "retry":
+      return t("project.jobGraph.legendRetry");
+    case "request":
+      return t("project.jobGraph.legendRequest");
+  }
+}
 
-/** Ein Ablauf, wie ihn die Vorlage braucht: Layout plus Zähler und Titel. */
+/** A flow as the template needs it: layout plus counters and title. */
 interface FlowView {
   readonly flow: JobFlow;
   readonly title: string;
   readonly running: number;
   readonly finished: boolean;
-  /** Nur in der Darstellung ausgeblendet; die Jobs laufen unverändert weiter. */
+  /** Only hidden in the view; the jobs keep running unchanged. */
   readonly archived: boolean;
   readonly jobs: readonly Job[];
-  /** Stufen von oben nach unten, für schmale Bildschirme. */
+  /** Stages from top to bottom, for narrow screens. */
   readonly stages: readonly (readonly Job[])[];
 }
 
@@ -100,9 +107,9 @@ const COMPACT_QUERY = "(max-width: 40rem)";
 const FLOW_PAGE = 8;
 
 /**
- * Die Jobs des Projekts als Ablauf-Graph (Reiter «Jobs»): zusammengehörige Jobs (Plan, Vorgänger, neuer Versuch,
- * Folgeauftrag) bilden je einen Baum von oben nach unten. Laufende Jobs pulsieren, damit parallele Arbeit sofort
- * sichtbar ist. Aktualisiert sich live über den `ChatStore`; ein Klick öffnet den Auftrag im Seitenbereich.
+ * The project's jobs as a flow graph ("Jobs" tab): related jobs (plan, predecessor, new attempt, follow-up task)
+ * each form a tree from top to bottom. Running jobs pulse so parallel work is visible at once. Updates live through
+ * the `ChatStore`; a click opens the task in the side panel.
  */
 @Component({
   selector: "orca-job-graph",
@@ -112,27 +119,27 @@ const FLOW_PAGE = 8;
   template: `
     @if (flows().length === 0) {
       <orca-empty-state
-        heading="Noch keine Aufträge"
-        description="Ein Auftrag entsteht mit jeder Nachricht im Chat. Pläne des Koordinators erscheinen hier als Baum mit ihren Abhängigkeiten."
+        [heading]="t('project.jobGraph.emptyHeading')"
+        [description]="t('project.jobGraph.emptyDescription')"
         data-testid="graph-empty"
       />
     } @else {
       <div class="summary" data-testid="graph-summary" aria-live="polite">
-        <span class="count count--active"><i class="dot" aria-hidden="true"></i>{{ counts().active }} {{ counts().active === 1 ? "läuft" : "laufen" }}</span>
-        <span class="count count--waiting"><i class="dot" aria-hidden="true"></i>{{ counts().waiting }} {{ counts().waiting === 1 ? "wartet" : "warten" }}</span>
-        <span class="count count--done"><i class="dot" aria-hidden="true"></i>{{ counts().done }} erfolgreich</span>
+        <span class="count count--active"><i class="dot" aria-hidden="true"></i>{{ counts().active === 1 ? t("project.jobGraph.runningOne", { count: counts().active }) : t("project.jobGraph.runningMany", { count: counts().active }) }}</span>
+        <span class="count count--waiting"><i class="dot" aria-hidden="true"></i>{{ counts().waiting === 1 ? t("project.jobGraph.waitingOne", { count: counts().waiting }) : t("project.jobGraph.waitingMany", { count: counts().waiting }) }}</span>
+        <span class="count count--done"><i class="dot" aria-hidden="true"></i>{{ t("project.jobGraph.succeeded", { count: counts().done }) }}</span>
         @if (counts().problems > 0) {
-          <span class="count count--failed"><i class="dot" aria-hidden="true"></i>{{ counts().problems }} fehlgeschlagen oder Konflikt</span>
+          <span class="count count--failed"><i class="dot" aria-hidden="true"></i>{{ t("project.jobGraph.problems", { count: counts().problems }) }}</span>
         }
         <span class="legend" aria-hidden="true">
-          <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--depends" /></svg>baut auf</span>
-          <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--retry" /></svg>neuer Versuch</span>
-          <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--request" /></svg>Folgeauftrag</span>
+          <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--depends" /></svg>{{ t("project.jobGraph.legendDepends") }}</span>
+          <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--retry" /></svg>{{ t("project.jobGraph.legendRetry") }}</span>
+          <span class="legend-item"><svg width="24" height="8"><path d="M0 4 H24" class="edge edge--request" /></svg>{{ t("project.jobGraph.legendRequest") }}</span>
         </span>
         @if (archivedCount() > 0) {
           <button type="button" class="archive-toggle" [attr.aria-pressed]="showArchived()" (click)="showArchived.set(!showArchived())" data-testid="graph-show-archived">
             <ng-icon name="lucideArchive" size="14" aria-hidden="true" />
-            {{ showArchived() ? "Archivierte ausblenden" : "Archivierte zeigen" }} ({{ archivedCount() }})
+            {{ showArchived() ? t("project.jobGraph.hideArchived") : t("project.jobGraph.showArchived") }} ({{ archivedCount() }})
           </button>
         }
       </div>
@@ -143,8 +150,8 @@ const FLOW_PAGE = 8;
 
       @if (displayedFlows().length === 0) {
         <orca-empty-state
-          heading="Alle Abläufe sind archiviert"
-          description="Archivierte Abläufe sind nur ausgeblendet. Mit «Archivierte zeigen» holst du sie zurück."
+          [heading]="t('project.jobGraph.allArchivedHeading')"
+          [description]="t('project.jobGraph.allArchivedDescription')"
           data-testid="graph-all-archived"
         />
       }
@@ -156,25 +163,25 @@ const FLOW_PAGE = 8;
           [class.flow--archived]="view.archived"
           data-testid="job-flow"
           [attr.data-archived]="view.archived"
-          [attr.aria-label]="'Ablauf: ' + view.title"
+          [attr.aria-label]="t('project.jobGraph.flowLabel', { title: view.title })"
         >
           <header class="flow-header">
             <h3 class="flow-title">{{ view.title }}</h3>
             <span class="flow-side">
               <span class="flow-meta">
-                {{ view.flow.nodes.length }} {{ view.flow.nodes.length === 1 ? "Job" : "Jobs" }}
+                {{ view.flow.nodes.length === 1 ? t("project.jobGraph.jobCountOne", { count: view.flow.nodes.length }) : t("project.jobGraph.jobCountMany", { count: view.flow.nodes.length }) }}
                 @if (view.archived) {
-                  · archiviert
+                  · {{ t("project.jobGraph.archived") }}
                 } @else if (view.running > 0) {
-                  · <strong class="live">{{ view.running }} aktiv</strong>
+                  · <strong class="live">{{ t("project.jobGraph.active", { count: view.running }) }}</strong>
                 } @else if (view.finished) {
-                  · abgeschlossen
+                  · {{ t("project.jobGraph.finished") }}
                 }
               </span>
               @if (view.archived) {
-                <button type="button" class="flow-action" (click)="store.archiveFlow(view.jobs, false)" data-testid="flow-restore" [attr.aria-label]="'Ablauf «' + view.title + '» zurückholen'">
+                <button type="button" class="flow-action" (click)="store.archiveFlow(view.jobs, false)" data-testid="flow-restore" [attr.aria-label]="t('project.jobGraph.restoreLabel', { title: view.title })">
                   <ng-icon name="lucideArchiveRestore" size="14" aria-hidden="true" />
-                  Zurückholen
+                  {{ t("project.jobGraph.restore") }}
                 </button>
               } @else if (view.running === 0) {
                 <button
@@ -182,11 +189,11 @@ const FLOW_PAGE = 8;
                   class="flow-action"
                   (click)="store.archiveFlow(view.jobs, true)"
                   data-testid="flow-archive"
-                  [attr.aria-label]="'Ablauf «' + view.title + '» archivieren'"
-                  title="Blendet den Ablauf aus. Jobs, Branches und PRs bleiben unverändert."
+                  [attr.aria-label]="t('project.jobGraph.archiveLabel', { title: view.title })"
+                  [attr.title]="t('project.jobGraph.archiveTitle')"
                 >
                   <ng-icon name="lucideArchive" size="14" aria-hidden="true" />
-                  Archivieren
+                  {{ t("project.jobGraph.archive") }}
                 </button>
               }
             </span>
@@ -195,7 +202,7 @@ const FLOW_PAGE = 8;
             <ol class="stages" data-testid="flow-stages">
               @for (stage of view.stages; track $index) {
                 <li class="stage">
-                  <span class="stage-label">Stufe {{ $index + 1 }}{{ stage.length > 1 ? " · " + stage.length + " parallel" : "" }}</span>
+                  <span class="stage-label">{{ stage.length > 1 ? t("project.jobGraph.stageParallel", { number: $index + 1, count: stage.length }) : t("project.jobGraph.stage", { number: $index + 1 }) }}</span>
                   @for (job of stage; track job.id) {
                     <button
                       type="button"
@@ -203,14 +210,14 @@ const FLOW_PAGE = 8;
                       [class.node--selected]="job.threadRootMessageId === store.openThreadId()"
                       [class.node--quota]="job.status === 'queued' && job.usageLimitUntil !== null"
                       (click)="store.openThread(job.threadRootMessageId)"
-                      [attr.aria-label]="'Auftrag #' + job.number + ', ' + statusLabel(job) + ': ' + title(job)"
+                      [attr.aria-label]="t('project.jobGraph.nodeLabel', { number: job.number, status: statusLabel(job), title: title(job) })"
                       data-testid="graph-node"
                       [attr.data-number]="job.number"
                       [attr.data-tone]="tone(job)"
                     >
                       <span class="node-top">
                         <span class="node-num">#{{ job.number }}</span>
-                        <span class="node-agent">{{ job.coordinator ? "Koordinator" : "@" + job.agentHandle }}</span>
+                        <span class="node-agent">{{ job.coordinator ? t("project.jobGraph.coordinator") : "@" + job.agentHandle }}</span>
                         <span class="node-status"><i class="status-dot" aria-hidden="true"></i>{{ statusLabel(job) }}</span>
                       </span>
                       <span class="node-title">{{ title(job) }}</span>
@@ -259,14 +266,14 @@ const FLOW_PAGE = 8;
                     [style.width.px]="metrics().nodeWidth"
                     [style.height.px]="metrics().nodeHeight"
                     (click)="store.openThread(node.job.threadRootMessageId)"
-                    [attr.aria-label]="'Auftrag #' + node.job.number + ', ' + statusLabel(node.job) + ': ' + title(node.job)"
+                    [attr.aria-label]="t('project.jobGraph.nodeLabel', { number: node.job.number, status: statusLabel(node.job), title: title(node.job) })"
                     data-testid="graph-node"
                     [attr.data-number]="node.job.number"
                     [attr.data-tone]="tone(node.job)"
                   >
                     <span class="node-top">
                       <span class="node-num">#{{ node.job.number }}</span>
-                      <span class="node-agent">{{ node.job.coordinator ? "Koordinator" : "@" + node.job.agentHandle }}</span>
+                      <span class="node-agent">{{ node.job.coordinator ? t("project.jobGraph.coordinator") : "@" + node.job.agentHandle }}</span>
                       <span class="node-status"><i class="status-dot" aria-hidden="true"></i>{{ statusLabel(node.job) }}</span>
                     </span>
                     <span class="node-title">{{ title(node.job) }}</span>
@@ -281,7 +288,7 @@ const FLOW_PAGE = 8;
 
       @if (displayedFlows().length > visibleFlows().length) {
         <button type="button" class="more" (click)="shown.set(shown() + FLOW_PAGE)" data-testid="graph-more">
-          Ältere Abläufe anzeigen ({{ displayedFlows().length - visibleFlows().length }})
+          {{ t("project.jobGraph.more", { count: displayedFlows().length - visibleFlows().length }) }}
         </button>
       }
     }
@@ -686,11 +693,12 @@ const FLOW_PAGE = 8;
   `,
 })
 export class JobGraph {
+  protected readonly t = t;
   protected readonly store = inject(ChatStore);
   private readonly clock = inject(Clock);
   protected readonly FLOW_PAGE = FLOW_PAGE;
 
-  /** Schmaler Bildschirm: Stufen untereinander statt Baum, damit nichts seitlich gescrollt werden muss. */
+  /** Narrow screen: stages stacked instead of a tree so nothing needs horizontal scrolling. */
   protected readonly compact = signal(false);
   protected readonly metrics = signal(DEFAULT_METRICS).asReadonly();
   protected readonly shown = signal(FLOW_PAGE);
@@ -714,10 +722,10 @@ export class JobGraph {
         finished: tones.every((tone) => tone !== "waiting" && tone !== "active" && tone !== "input"),
       };
     });
-    // Abläufe mit laufender oder wartender Arbeit zuerst, sonst die neuesten.
+    // Flows with running or waiting work first, otherwise the newest.
     return flows.sort((a, b) => Number(!b.finished) - Number(!a.finished) || b.flow.latestNumber - a.flow.latestNumber);
   });
-  /** Archivierte Abläufe nur auf Wunsch, dann nach den übrigen. */
+  /** Archived flows only on request, then after the others. */
   protected readonly showArchived = signal(false);
   protected readonly archivedCount = computed(() => this.flows().filter((view) => view.archived).length);
   protected readonly displayedFlows = computed(() => {
@@ -729,7 +737,7 @@ export class JobGraph {
   private readonly liveIds = computed(() => new Set(this.store.jobs().filter((job) => job.status === "assigned" || job.status === "running").map((job) => job.id)));
 
   protected readonly counts = computed(() => {
-    // Archivierte Abläufe zählen nicht mit; die Zähler beschreiben, was in der Ansicht offen ist.
+    // Archived flows do not count; the counters describe what is open in the view.
     const tones = this.flows()
       .filter((view) => !view.archived)
       .flatMap((view) => view.jobs)
@@ -766,7 +774,7 @@ export class JobGraph {
 
   protected statusLabel(job: Job): string {
     if (job.status === "queued") {
-      return job.usageLimitUntil === null ? "Wartet" : "Nutzungsvolumen";
+      return job.usageLimitUntil === null ? t("project.jobGraph.waiting") : t("project.jobGraph.usage");
     }
     return jobStatusDisplay(job).label;
   }
@@ -784,6 +792,6 @@ export class JobGraph {
   }
 
   protected edgeLabel(kind: JobEdgeKind): string {
-    return EDGE_LABELS[kind];
+    return edgeLabel(kind);
   }
 }

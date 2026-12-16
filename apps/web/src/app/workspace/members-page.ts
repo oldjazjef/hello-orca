@@ -16,6 +16,8 @@ import { catchError, filter, map, type Observable, of, switchMap, tap } from "rx
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { AuthState } from "../auth/auth-state";
+import { localizeMessage } from "../auth/zod-validator";
+import { formatDate, t } from "../i18n/i18n";
 import { Avatar } from "../ui/avatar";
 import { FormField } from "../ui/form-field";
 import { PageHeader } from "../ui/page-header";
@@ -27,14 +29,20 @@ type PageState =
   | { readonly kind: "error" }
   | { readonly kind: "loaded"; readonly workspace: WorkspaceDetail; readonly invitations: readonly Invitation[] };
 
-const STATUS_LABELS: Record<InvitationStatus, string> = {
-  active: "gültig",
-  expired: "abgelaufen",
-  revoked: "widerrufen",
-  exhausted: "aufgebraucht",
-};
+function statusLabelOf(status: InvitationStatus): string {
+  switch (status) {
+    case "active":
+      return t("workspace.members.statusActive");
+    case "expired":
+      return t("workspace.members.statusExpired");
+    case "revoked":
+      return t("workspace.members.statusRevoked");
+    case "exhausted":
+      return t("workspace.members.statusExhausted");
+  }
+}
 
-/** Mitglieder (Rollen ändern, entfernen) und Einladungslinks (FR-WS-02/04). Verwalten dürfen nur Owner und Admins. */
+/** Members (change roles, remove) and invitation links (FR-WS-02/04). Only owners and admins may manage. */
 @Component({
   selector: "orca-members-page",
   imports: [ReactiveFormsModule, RouterLink, Avatar, FormField, PageHeader, Pill],
@@ -44,29 +52,29 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p role="status" class="muted">Mitglieder werden geladen …</p>
+        <p role="status" class="muted">{{ t("workspace.members.loading") }}</p>
       }
       @case ("error") {
         <div class="stack">
-          <p role="alert" class="error">Der Workspace wurde nicht gefunden oder konnte nicht geladen werden.</p>
-          <a routerLink="/">Zur Startseite</a>
+          <p role="alert" class="error">{{ t("workspace.page.notFound") }}</p>
+          <a routerLink="/">{{ t("workspace.page.toStart") }}</a>
         </div>
       }
       @case ("loaded") {
         <orca-page-header
           [eyebrow]="current.workspace.name"
-          heading="Mitglieder"
-          description="Wer in diesem Workspace mitarbeitet, und welche Einladungen noch offen sind."
+          [heading]="t('workspace.members.heading')"
+          [description]="t('workspace.members.description')"
         />
         @if (actionError(); as message) {
           <p class="field-error" role="alert" data-testid="action-error">{{ message }}</p>
         }
         <section class="section" aria-labelledby="members-heading">
-          <h2 id="members-heading">Mitglieder ({{ current.workspace.members.length }})</h2>
+          <h2 id="members-heading">{{ t("workspace.members.headingCount", { count: current.workspace.members.length }) }}</h2>
           <div class="table-wrap">
             <table data-testid="member-list">
               <thead>
-                <tr><th>Name</th><th>E-Mail</th><th>Rolle</th>@if (canManage(current.workspace)) {<th><span class="sr-only">Aktionen</span></th>}</tr>
+                <tr><th>{{ t("workspace.members.name") }}</th><th>{{ t("workspace.members.email") }}</th><th>{{ t("workspace.members.role") }}</th>@if (canManage(current.workspace)) {<th><span class="sr-only">{{ t("workspace.members.actions") }}</span></th>}</tr>
               </thead>
               <tbody>
                 @for (member of current.workspace.members; track member.userId) {
@@ -77,7 +85,7 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
                     <td class="muted">{{ member.email }}</td>
                     <td>
                       @if (canEdit(current.workspace, member)) {
-                        <select class="role-select" #role [attr.aria-label]="'Rolle von ' + member.displayName" (change)="changeRole(current.workspace, member, role.value)">
+                        <select class="role-select" #role [attr.aria-label]="t('workspace.members.roleOf', { name: member.displayName })" (change)="changeRole(current.workspace, member, role.value)">
                           @for (option of assignableRoles(current.workspace); track option) {
                             <option [value]="option" [selected]="option === member.role">{{ roleLabel(option) }}</option>
                           }
@@ -89,7 +97,7 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
                     @if (canManage(current.workspace)) {
                       <td class="actions">
                         @if (canEdit(current.workspace, member)) {
-                          <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspace, member)">Entfernen</button>
+                          <button type="button" class="btn btn-sm btn-destructive" (click)="remove(current.workspace, member)">{{ t("workspace.members.remove") }}</button>
                         }
                       </td>
                     }
@@ -102,48 +110,48 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
 
         @if (canManage(current.workspace)) {
           <section class="section" aria-labelledby="invitations-heading">
-            <h2 id="invitations-heading">Einladungen</h2>
+            <h2 id="invitations-heading">{{ t("workspace.members.invitations") }}</h2>
             <form class="card form invite-form" [formGroup]="inviteForm" (ngSubmit)="invite(current.workspace.id)" novalidate>
               <div class="invite-fields">
-                <orca-form-field label="Rolle" inputId="invite-role">
+                <orca-form-field [label]="t('workspace.members.inviteRole')" inputId="invite-role">
                   <select id="invite-role" formControlName="role">
-                    <option value="member">Mitglied</option>
-                    <option value="admin">Admin</option>
+                    <option value="member">{{ roleLabel("member") }}</option>
+                    <option value="admin">{{ roleLabel("admin") }}</option>
                   </select>
                 </orca-form-field>
-                <orca-form-field label="Gültig für (Tage)" inputId="invite-days">
+                <orca-form-field [label]="t('workspace.members.validDays')" inputId="invite-days">
                   <input id="invite-days" type="number" min="1" max="90" formControlName="expiresInDays" />
                 </orca-form-field>
-                <orca-form-field label="Maximale Verwendungen" inputId="invite-uses">
+                <orca-form-field [label]="t('workspace.members.maxUses')" inputId="invite-uses">
                   <input id="invite-uses" type="number" min="1" max="1000" formControlName="maxUses" />
                 </orca-form-field>
               </div>
               @if (inviteError(); as message) {
                 <p class="field-error" role="alert" data-testid="invite-error">{{ message }}</p>
               }
-              <div><button type="submit" class="btn btn-primary" [disabled]="inviting()">Einladungslink erstellen</button></div>
+              <div><button type="submit" class="btn btn-primary" [disabled]="inviting()">{{ t("workspace.members.createLink") }}</button></div>
             </form>
 
             @if (newLink(); as link) {
               <div class="notice stack" role="status">
-                <label for="invite-link">Neuer Einladungslink (wird nur jetzt angezeigt)</label>
+                <label for="invite-link">{{ t("workspace.members.newLink") }}</label>
                 <div class="inline-actions">
                   <input id="invite-link" class="grow" readonly [value]="link" data-testid="invite-link" />
-                  <button type="button" (click)="copy(link)">Kopieren</button>
+                  <button type="button" (click)="copy(link)">{{ t("workspace.members.copy") }}</button>
                 </div>
                 @if (copied()) {
-                  <p>Link kopiert.</p>
+                  <p>{{ t("workspace.members.copied") }}</p>
                 }
               </div>
             }
 
             @if (current.invitations.length === 0) {
-              <p class="muted">Es gibt noch keine Einladungen.</p>
+              <p class="muted">{{ t("workspace.members.none") }}</p>
             } @else {
               <div class="table-wrap">
                 <table data-testid="invitation-list">
                   <thead>
-                    <tr><th>Rolle</th><th>Status</th><th>Verwendet</th><th>Läuft ab</th><th>Von</th><th><span class="sr-only">Aktionen</span></th></tr>
+                    <tr><th>{{ t("workspace.members.role") }}</th><th>{{ t("workspace.members.status") }}</th><th>{{ t("workspace.members.used") }}</th><th>{{ t("workspace.members.expires") }}</th><th>{{ t("workspace.members.by") }}</th><th><span class="sr-only">{{ t("workspace.members.actions") }}</span></th></tr>
                   </thead>
                   <tbody>
                     @for (invitation of current.invitations; track invitation.id) {
@@ -155,7 +163,7 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
                         <td>{{ invitation.createdByName ?? "–" }}</td>
                         <td class="actions">
                           @if (invitation.status === "active") {
-                            <button type="button" class="btn btn-sm" (click)="revoke(current.workspace.id, invitation)">Widerrufen</button>
+                            <button type="button" class="btn btn-sm" (click)="revoke(current.workspace.id, invitation)">{{ t("workspace.members.revoke") }}</button>
                           }
                         </td>
                       </tr>
@@ -194,6 +202,7 @@ const STATUS_LABELS: Record<InvitationStatus, string> = {
   `,
 })
 export class MembersPage {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
@@ -235,7 +244,7 @@ export class MembersPage {
   }
 
   protected statusLabel(status: InvitationStatus): string {
-    return STATUS_LABELS[status];
+    return statusLabelOf(status);
   }
 
   protected statusVariant(status: InvitationStatus): PillVariant {
@@ -243,14 +252,14 @@ export class MembersPage {
   }
 
   protected formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString("de-CH");
+    return formatDate(iso);
   }
 
   protected canManage(workspace: WorkspaceDetail): boolean {
     return workspace.role === "owner" || workspace.role === "admin";
   }
 
-  /** Admins verwalten keine Owner und vergeben die Owner-Rolle nicht; Owner dürfen alles. */
+  /** Admins do not manage owners and do not assign the owner role; owners may do everything. */
   protected canEdit(workspace: WorkspaceDetail, member: WorkspaceMember): boolean {
     return workspace.role === "owner" || (workspace.role === "admin" && member.role !== "owner");
   }
@@ -264,13 +273,13 @@ export class MembersPage {
     if (!role.success || role.data === member.role) {
       return;
     }
-    this.act(this.api.changeMemberRole(workspace.id, member.userId, role.data), workspace.id, "Die Rolle konnte nicht geändert werden.");
+    this.act(this.api.changeMemberRole(workspace.id, member.userId, role.data), workspace.id, t("workspace.members.changeRoleFailed"));
   }
 
   protected remove(workspace: WorkspaceDetail, member: WorkspaceMember): void {
-    this.act(this.api.removeMember(workspace.id, member.userId), workspace.id, "Das Mitglied konnte nicht entfernt werden.", () => {
+    this.act(this.api.removeMember(workspace.id, member.userId), workspace.id, t("workspace.members.removeFailed"), () => {
       if (member.userId === this.authState.user()?.id) {
-        // Wer sich selbst entfernt, hat keinen Zugriff mehr auf diesen Workspace.
+        // Anyone who removes themselves loses access to this workspace.
         this.state.set({ kind: "error" });
         return false;
       }
@@ -281,7 +290,7 @@ export class MembersPage {
   protected invite(workspaceId: string): void {
     const request = CreateInvitationRequest.safeParse(this.inviteForm.getRawValue());
     if (!request.success) {
-      this.inviteError.set(request.error.issues[0]?.message ?? "Ungültige Eingabe.");
+      this.inviteError.set(localizeMessage(request.error.issues[0]?.message ?? "Invalid input."));
       return;
     }
     this.inviting.set(true);
@@ -303,13 +312,13 @@ export class MembersPage {
         },
         error: (error: unknown) => {
           this.inviting.set(false);
-          this.inviteError.set(apiErrorMessage(error, "Die Einladung konnte nicht erstellt werden."));
+          this.inviteError.set(apiErrorMessage(error, t("workspace.members.inviteFailed")));
         },
       });
   }
 
   protected revoke(workspaceId: string, invitation: Invitation): void {
-    this.act(this.api.revokeInvitation(workspaceId, invitation.id), workspaceId, "Die Einladung konnte nicht widerrufen werden.");
+    this.act(this.api.revokeInvitation(workspaceId, invitation.id), workspaceId, t("workspace.members.revokeFailed"));
   }
 
   protected copy(link: string): void {
@@ -327,7 +336,7 @@ export class MembersPage {
     );
   }
 
-  /** Führt eine Änderung aus und lädt danach die Seite neu; `proceed` kann das Neuladen unterbinden. */
+  /** Runs a change and then reloads the page; `proceed` can prevent the reload. */
   private act(request: Observable<unknown>, workspaceId: string, failure: string, proceed: () => boolean = () => true): void {
     this.actionError.set(null);
     request

@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
+import { JOB_STATUS_LABELS } from "../chat/job-labels";
 import { AdminPage } from "./admin-page";
 
 const STATUS_URL = "/api/admin/status";
@@ -21,7 +22,7 @@ function job(id: string, number: number, overrides: Record<string, unknown> = {}
     agentHandle: "code-reviewer",
     agentName: "Code-Reviewer",
     projectId: PROJECT_ID,
-    projectName: "Spiel",
+    projectName: "Game",
     workspaceId: WORKSPACE_ID,
     workspaceName: "Studio",
     hostId: HOST_ID,
@@ -70,7 +71,7 @@ function status(overrides: Record<string, unknown> = {}, users = 3): Record<stri
             state: "running",
             policy: "own_only",
             projectId: PROJECT_ID,
-            projectName: "Spiel",
+            projectName: "Game",
             error: null,
             lastHeartbeatAt: "2026-12-05T10:00:00.000Z",
             currentJob: { id: JOB_A, number: 7, status: "running" },
@@ -112,47 +113,47 @@ describe("AdminPage", () => {
     await vi.advanceTimersByTimeAsync(0);
   }
 
-  it("zeigt Kennzahlen, Jobs sowie Hosts mit Runnern", async () => {
+  it("shows figures, jobs and hosts with runners", async () => {
     await open();
     http.expectOne(STATUS_URL).flush(status());
     harness.detectChanges();
 
     expect(text("[data-testid=tile-version]")).toBe("1.2.3");
-    expect(text("[data-testid=tile-uptime]")).toBe("2 Std. 3 Min.");
+    expect(text("[data-testid=tile-uptime]")).toBe("2 h 3 min");
     expect(text("[data-testid=tile-database]")).toBe("ok (1.5 ms)");
     expect(text("[data-testid=tile-hosts]")).toBe("1 / 2");
-    expect(text("[data-testid=tile-jobs-24h]")).toBe("6 beendet, 1 fehlgeschlagen");
+    expect(text("[data-testid=tile-jobs-24h]")).toBe("6 finished, 1 failed");
     expect(text("[data-testid=active-jobs]")).toContain("#7");
-    expect(text("[data-testid=active-jobs]")).toContain("Läuft");
-    expect(text("[data-testid=recent-jobs]")).toContain("Fehlgeschlagen");
-    expect(text("[data-testid=recent-jobs]")).toContain("12 Sek.");
+    expect(text("[data-testid=active-jobs]")).toContain(JOB_STATUS_LABELS.running);
+    expect(text("[data-testid=recent-jobs]")).toContain(JOB_STATUS_LABELS.failed);
+    expect(text("[data-testid=recent-jobs]")).toContain("12 s");
     expect(text("[data-testid=host-badge]")).toBe("online");
-    expect(text("[data-testid=host-runners]")).toContain("nur eigene Jobs");
+    expect(text("[data-testid=host-runners]")).toContain("own jobs only");
     expect(text("[data-testid=host-runners]")).toContain("#7");
     const link = harness.routeNativeElement?.querySelector("[data-testid=active-jobs] a");
     expect(link?.getAttribute("href")).toBe(`/w/${WORKSPACE_ID}/p/${PROJECT_ID}`);
   });
 
-  it("zeigt Leerzustände", async () => {
+  it("shows empty states", async () => {
     await open();
     http.expectOne(STATUS_URL).flush(status({ hosts: [], activeJobs: [], recentJobs: [] }));
     harness.detectChanges();
-    expect(text("[data-testid=no-active-jobs]")).toContain("kein Job aktiv");
-    expect(text("[data-testid=no-recent-jobs]")).toContain("noch keine Jobs");
-    expect(text("[data-testid=no-hosts]")).toContain("keine Hosts");
+    expect(text("[data-testid=no-active-jobs]")).toContain("No job is active");
+    expect(text("[data-testid=no-recent-jobs]")).toContain("No jobs have finished");
+    expect(text("[data-testid=no-hosts]")).toContain("No hosts");
   });
 
-  it("zeigt Nicht-Admins eine verständliche Meldung und fragt danach nicht mehr ab", async () => {
+  it("shows non-admins a clear message and stops polling afterwards", async () => {
     await open();
-    http.expectOne(STATUS_URL).flush({ message: "Dafür sind Instanz-Adminrechte nötig." }, { status: 403, statusText: "Forbidden" });
+    http.expectOne(STATUS_URL).flush({ message: "Instance admin rights are required." }, { status: 403, statusText: "Forbidden" });
     harness.detectChanges();
-    expect(text("[data-testid=admin-forbidden]")).toContain("nur für Instanz-Admins");
+    expect(text("[data-testid=admin-forbidden]")).toContain("only available to instance admins");
 
     await vi.advanceTimersByTimeAsync(10_000);
     http.expectNone(STATUS_URL);
   });
 
-  it("aktualisiert alle 5 Sekunden, auf Knopfdruck und hört mit der Seite auf", async () => {
+  it("refreshes every 5 seconds, on button press and stops with the page", async () => {
     await open();
     http.expectOne(STATUS_URL).flush(status());
     harness.detectChanges();
@@ -171,13 +172,13 @@ describe("AdminPage", () => {
     http.expectNone(STATUS_URL);
   });
 
-  it("behält die letzten Daten und zeigt einen Hinweis, wenn eine Aktualisierung fehlschlägt", async () => {
+  it("keeps the last data and shows a hint when a refresh fails", async () => {
     await open();
     http.expectOne(STATUS_URL).flush(status());
     await vi.advanceTimersByTimeAsync(5000);
     http.expectOne(STATUS_URL).flush({}, { status: 500, statusText: "Server Error" });
     harness.detectChanges();
-    expect(text("[data-testid=admin-refresh-error]")).toContain("nicht geladen");
+    expect(text("[data-testid=admin-refresh-error]")).toContain("could not be loaded");
     expect(text("[data-testid=tile-version]")).toBe("1.2.3");
   });
 });

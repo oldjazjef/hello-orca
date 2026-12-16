@@ -13,9 +13,10 @@ import {
   TeamInput as TeamInputSchema,
   type TeamTemplate,
 } from "@orca/protocol";
-import { zodValidator } from "../auth/zod-validator";
+import { localizeMessage, zodValidator } from "../auth/zod-validator";
+import { t } from "../i18n/i18n";
 
-// Dieselben Regeln wie der Server (Schemas aus @orca/protocol), damit Formular und API gleich prüfen.
+// The same rules as the server (schemas from @orca/protocol), so form and API validate the same way.
 const AGENT_VALIDATORS = {
   name: zodValidator(AgentInput.shape.name),
   handle: zodValidator(Handle),
@@ -33,32 +34,29 @@ const TEAM_VALIDATORS = {
   workingMode: zodValidator(TeamInputSchema.shape.workingMode),
 };
 
-/** Auswahl des Berechtigungsmodus mit den Bezeichnungen aus dem Lastenheft und einer kurzen Erklärung (FR-TEAM-02). */
-export const PERMISSION_MODE_OPTIONS: readonly { readonly value: PermissionMode; readonly label: string; readonly help: string }[] = [
-  { value: "read_only", label: "Nur lesen", help: "Der Agent liest, sucht im Web und antwortet, ändert aber keine Dateien. Es gibt keinen Commit und keinen Pull Request." },
-  {
-    value: "edit",
-    label: "Dateien ändern",
-    help: "Der Agent darf Dateien ändern und im Runner Befehle ausführen (z. B. Abhängigkeiten installieren, Tests, Server starten). hello-orca committet und pusht danach.",
-  },
-  {
-    value: "edit_and_run",
-    label: "Dateien ändern und freigegebene Befehle ausführen",
-    help: "Wie «Dateien ändern», aber nur die unten freigegebenen Befehle. Für Codex-Agents noch nicht verfügbar.",
-  },
-  {
-    value: "full",
-    label: "Alles erlaubt (nur in isolierten Runnern empfohlen)",
-    help: "Der Agent darf alles, ohne Rückfrage. Nur Owner und Admins dürfen diesen Modus setzen.",
-  },
-];
-
-/** Erklärung zu einem Modus; für unbekannte Werte leer. */
-export function permissionHelp(mode: string): string {
-  return PERMISSION_MODE_OPTIONS.find((option) => option.value === mode)?.help ?? "";
+/** One choice of the permission mode with its label and a short explanation (FR-TEAM-02), in the active language. */
+export interface PermissionModeOption {
+  readonly value: PermissionMode;
+  readonly label: string;
+  readonly help: string;
 }
 
-/** Ein Agent, wie ihn der Server liefert (Vorlage oder Projekt-Team). */
+/** The permission modes in the active language; call it inside a template or `computed` to follow language changes. */
+export function permissionModeOptions(): readonly PermissionModeOption[] {
+  return [
+    { value: "read_only", label: t("teams.permission.readOnly.label"), help: t("teams.permission.readOnly.help") },
+    { value: "edit", label: t("teams.permission.edit.label"), help: t("teams.permission.edit.help") },
+    { value: "edit_and_run", label: t("teams.permission.editAndRun.label"), help: t("teams.permission.editAndRun.help") },
+    { value: "full", label: t("teams.permission.full.label"), help: t("teams.permission.full.help") },
+  ];
+}
+
+/** Explanation of a mode; empty for unknown values. */
+export function permissionHelp(mode: string): string {
+  return permissionModeOptions().find((option) => option.value === mode)?.help ?? "";
+}
+
+/** An agent as the server delivers it (template or project team). */
 export interface AgentFormSource {
   readonly id: string;
   readonly name: string;
@@ -67,11 +65,11 @@ export interface AgentFormSource {
   readonly capability: string;
   readonly repositoryAliases: readonly string[];
   readonly permissions: AgentPermissions;
-  /** Modell der CLI; `null` = Standard der CLI. */
+  /** Model of the CLI; `null` = CLI default. */
   readonly model: string | null;
 }
 
-/** Ein Team, wie es Vorlagen und Projekt-Teams liefern. */
+/** A team as templates and project teams deliver it. */
 export interface TeamFormSource {
   readonly name: string;
   readonly handle: string;
@@ -82,7 +80,7 @@ export interface TeamFormSource {
   readonly agents: readonly AgentFormSource[];
 }
 
-/** Rohwerte des Formulars: Aliasse als Text, komma- oder leerzeichengetrennt; Befehle je Zeile. */
+/** Raw form values: aliases as text, separated by commas or spaces; commands one per line. */
 export interface AgentFormRaw {
   readonly id: string;
   readonly name: string;
@@ -140,7 +138,7 @@ export const EMPTY_AGENT: AgentFormSource = {
   model: null,
 };
 
-/** Befehle aus dem Textfeld: eine Zeile je Befehl; leere Zeilen fallen weg. */
+/** Commands from the text field: one line per command; empty lines are dropped. */
 export function parseCommandLines(text: string): string[] {
   return text
     .split("\n")
@@ -148,12 +146,12 @@ export function parseCommandLines(text: string): string[] {
     .filter((command) => command !== "");
 }
 
-/** Prüft die Befehle einzeln; liefert die erste ungültige Zeile oder `undefined`. */
+/** Checks the commands one by one; returns the first invalid line or `undefined`. */
 export function firstInvalidCommand(text: string): string | undefined {
   return parseCommandLines(text).find((command) => !AllowedCommand.safeParse(command).success);
 }
 
-/** Aliasse aus dem Textfeld: Komma, Leerzeichen oder Zeilenumbruch trennen; leere Einträge fallen weg. */
+/** Aliases from the text field: comma, space or line break separate them; empty entries are dropped. */
 export function parseAliasList(text: string): string[] {
   return text
     .split(/[\s,]+/)
@@ -211,8 +209,8 @@ export function newTeamGroup(team: TeamFormSource = EMPTY_TEAM): TeamGroup {
 export type TeamBuildResult = { readonly ok: true; readonly value: TeamInput } | { readonly ok: false; readonly messages: readonly string[] };
 
 /**
- * Baut aus den Formularwerten die Eingabe für den Server. Geprüft wird mit denselben Schemas wie auf dem Server
- * (`TeamInput`), einschliesslich doppelter Handles. Leere Agent-IDs bedeuten: neuer Agent.
+ * Builds the server input from the form values. It is validated with the same schemas as on the server
+ * (`TeamInput`), including duplicate handles. Empty agent IDs mean: new agent. Messages are in the active language.
  */
 export function buildTeamInput(raw: TeamFormRaw): TeamBuildResult {
   const candidate = {
@@ -237,10 +235,10 @@ export function buildTeamInput(raw: TeamFormRaw): TeamBuildResult {
   if (result.success) {
     return { ok: true, value: result.data };
   }
-  return { ok: false, messages: result.error.issues.map((issue) => issue.message) };
+  return { ok: false, messages: result.error.issues.map((issue) => localizeMessage(issue.message)) };
 }
 
-/** Prüft die Aliasse eines Agents einzeln; liefert den ersten ungültigen oder `undefined`. */
+/** Checks an agent's aliases one by one; returns the first invalid one or `undefined`. */
 export function firstInvalidAlias(text: string): string | undefined {
   return parseAliasList(text).find((alias) => !RepositoryAlias.safeParse(alias).success);
 }

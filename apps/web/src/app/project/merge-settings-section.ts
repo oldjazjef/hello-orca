@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, OnInit, 
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { DEFAULT_MERGE_METHOD, MergeSettings, type UpdateMergeSettingsRequestInput, UpdateMergeSettingsRequest } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 import { FormField } from "../ui/form-field";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 
-/** Merge-Einstellungen eines Projekts (FR-MERGE-03/04): Reihenfolge, Methode, Mitglieder dürfen mergen, Auto-Merge. Nur Owner und Admins bearbeiten. */
+/** Merge settings of a project (FR-MERGE-03/04): order, method, members may merge, auto-merge. Only owners and admins can edit. */
 @Component({
   selector: "orca-merge-settings",
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -14,8 +15,8 @@ import { apiErrorMessage } from "../api/error-message";
   template: `
     <section class="stack" aria-labelledby="merge-settings-heading" data-testid="merge-settings">
       <div>
-        <h2 id="merge-settings-heading">Merge-Einstellungen</h2>
-        <p class="hint">Wie Change Sets mehrerer Repositories zusammengeführt werden.</p>
+        <h2 id="merge-settings-heading">{{ t("project.merge.heading") }}</h2>
+        <p class="hint">{{ t("project.merge.description") }}</p>
       </div>
       @if (loadError(); as message) {
         <p class="field-error" role="alert" data-testid="merge-settings-error">{{ message }}</p>
@@ -23,10 +24,10 @@ import { apiErrorMessage } from "../api/error-message";
       @if (settings(); as current) {
         @if (canEdit()) {
           <form class="card form" [formGroup]="form" (ngSubmit)="save()" novalidate data-testid="merge-settings-form">
-            <orca-form-field label="Merge-Reihenfolge" inputId="merge-order" hint="Aliasse durch Komma getrennt, z. B. assets, game-client. Nicht genannte Repositories folgen alphabetisch.">
+            <orca-form-field [label]="t('project.merge.orderLabel')" inputId="merge-order" [hint]="t('project.merge.orderHint')">
               <input id="merge-order" formControlName="order" autocomplete="off" data-testid="merge-order-input" />
             </orca-form-field>
-            <orca-form-field label="Merge-Methode" inputId="merge-method">
+            <orca-form-field [label]="t('project.merge.methodLabel')" inputId="merge-method">
               <select id="merge-method" formControlName="method" data-testid="merge-method-input">
                 <option value="squash">squash</option>
                 <option value="merge">merge</option>
@@ -35,31 +36,29 @@ import { apiErrorMessage } from "../api/error-message";
             </orca-form-field>
             <label class="checkbox">
               <input type="checkbox" formControlName="membersMayMerge" data-testid="members-may-merge-input" />
-              Mitglieder dürfen Change Sets ihrer eigenen Jobs freigeben und mergen
+              {{ t("project.merge.membersMayMerge") }}
             </label>
             <label class="checkbox">
               <input type="checkbox" formControlName="autoMerge" data-testid="auto-merge-input" />
-              <span>
-                Automatisch mergen: hello-orca mergt fertige Change Sets selbst, sobald sie mergebar sind und alle Checks grün. Bei Plänen erst, wenn alle Teilaufgaben fertig sind. Konflikte und rote Checks meldet hello-orca im Chat.
-              </span>
+              <span>{{ t("project.merge.autoMerge") }}</span>
             </label>
             @if (formError(); as message) {
               <p class="field-error" role="alert" data-testid="merge-settings-form-error">{{ message }}</p>
             }
             <div class="save-bar">
-              <button type="submit" class="btn btn-primary" [disabled]="saving()">Speichern</button>
+              <button type="submit" class="btn btn-primary" [disabled]="saving()">{{ t("project.merge.save") }}</button>
             </div>
           </form>
         } @else {
           <dl class="card facts" data-testid="merge-settings-readonly">
-            <dt>Reihenfolge</dt>
+            <dt>{{ t("project.merge.order") }}</dt>
             <dd>{{ orderText(current) }}</dd>
-            <dt>Methode</dt>
+            <dt>{{ t("project.merge.method") }}</dt>
             <dd>{{ current.mergeMethod }}</dd>
-            <dt>Mitglieder dürfen mergen</dt>
-            <dd>{{ current.membersMayMerge ? "ja" : "nein" }}</dd>
-            <dt>Automatisch mergen</dt>
-            <dd data-testid="auto-merge-readonly">{{ current.autoMerge ? "ja" : "nein" }}</dd>
+            <dt>{{ t("project.merge.membersMayMergeShort") }}</dt>
+            <dd>{{ current.membersMayMerge ? t("project.merge.yes") : t("project.merge.no") }}</dd>
+            <dt>{{ t("project.merge.autoMergeShort") }}</dt>
+            <dd data-testid="auto-merge-readonly">{{ current.autoMerge ? t("project.merge.yes") : t("project.merge.no") }}</dd>
           </dl>
         }
       }
@@ -81,6 +80,7 @@ import { apiErrorMessage } from "../api/error-message";
   `,
 })
 export class MergeSettingsSection implements OnInit {
+  protected readonly t = t;
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
 
@@ -111,7 +111,7 @@ export class MergeSettingsSection implements OnInit {
           this.form.reset({ order: settings.mergeOrder.join(", "), method: settings.mergeMethod, membersMayMerge: settings.membersMayMerge, autoMerge: settings.autoMerge });
         },
         error: (error: unknown) => {
-          this.loadError.set(apiErrorMessage(error, "Die Merge-Einstellungen konnten nicht geladen werden."));
+          this.loadError.set(apiErrorMessage(error, t("project.merge.loadFailed")));
         },
       });
     this.api
@@ -128,15 +128,16 @@ export class MergeSettingsSection implements OnInit {
   }
 
   protected orderText(current: MergeSettings): string {
-    return current.mergeOrder.length === 0 ? "alphabetisch" : current.mergeOrder.join(" → ");
+    return current.mergeOrder.length === 0 ? t("project.merge.alphabetical") : current.mergeOrder.join(" → ");
   }
 
-  /** Speichert die Einstellungen; der Server prüft erneut, ob die Aliasse zum Projekt gehören. */
+  /** Saves the settings; the server checks again that the aliases belong to the project. */
   protected save(): void {
     this.formError.set(null);
-    const parsed = UpdateMergeSettingsRequest.safeParse(this.payload());
+    const payload = this.payload();
+    const parsed = UpdateMergeSettingsRequest.safeParse(payload);
     if (!parsed.success) {
-      this.formError.set(parsed.error.issues[0]?.message ?? "Ungültige Eingabe.");
+      this.formError.set(this.issueMessage(payload.mergeOrder, parsed.error.issues[0]));
       return;
     }
     this.saving.set(true);
@@ -150,9 +151,17 @@ export class MergeSettingsSection implements OnInit {
         },
         error: (error: unknown) => {
           this.saving.set(false);
-          this.formError.set(apiErrorMessage(error, "Die Merge-Einstellungen konnten nicht gespeichert werden."));
+          this.formError.set(apiErrorMessage(error, t("project.merge.saveFailed")));
         },
       });
+  }
+
+  /** Maps the first schema issue to a message in the active language. */
+  private issueMessage(order: readonly string[] | undefined, issue: { readonly path: readonly PropertyKey[] } | undefined): string {
+    if (order !== undefined && new Set(order).size !== order.length) {
+      return t("project.merge.errors.duplicateAlias");
+    }
+    return issue?.path[0] === "mergeOrder" ? t("project.merge.errors.invalidAlias") : t("project.merge.errors.invalid");
   }
 
   private payload(): UpdateMergeSettingsRequestInput {

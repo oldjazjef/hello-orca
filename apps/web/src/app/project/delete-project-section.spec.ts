@@ -36,7 +36,7 @@ describe("DeleteProjectSection", () => {
   function type(value: string): void {
     const field = element().querySelector<HTMLInputElement>("[data-testid=delete-project-name]");
     if (field === null) {
-      throw new Error("Eingabefeld fehlt");
+      throw new Error("Input field is missing");
     }
     field.value = value;
     field.dispatchEvent(new Event("input"));
@@ -52,13 +52,13 @@ describe("DeleteProjectSection", () => {
     fixture.detectChanges();
   }
 
-  it("zeigt die Gefahrenzone und sagt, dass GitHub unberührt bleibt", () => {
-    expect(element().textContent).toContain("Gefahrenzone");
-    expect(element().textContent).toContain("Repositories, Branches und Pull Requests bleiben");
+  it("shows the danger zone and says GitHub stays untouched", () => {
+    expect(element().textContent).toContain("Danger zone");
+    expect(element().textContent).toContain("branches and pull requests stay");
     expect(confirmButton()).toBeNull();
   });
 
-  it("gibt das Löschen erst mit dem genauen Namen frei, löscht dann und geht zur Übersicht", async () => {
+  it("allows deleting only with the exact name, then deletes and goes to the overview", async () => {
     const state = TestBed.inject(WorkspaceState);
     const project: Project = { id: PROJECT_ID, workspaceId: WORKSPACE_ID, name: "Mind World", description: "", createdAt: "2026-12-05T09:00:00.000Z", archivedAt: null };
     state.loadContext(WORKSPACE_ID);
@@ -87,13 +87,13 @@ describe("DeleteProjectSection", () => {
     expect(context.kind === "loaded" ? context.projects : undefined).toEqual([]);
   });
 
-  it("zeigt den Fehler des Servers und lässt den Dialog offen", () => {
+  it("shows the server error and keeps the dialog open", () => {
     openDialog();
     type("Mind World");
     element().querySelector("[data-testid=delete-project-form]")?.dispatchEvent(new Event("submit"));
-    http.expectOne(PROJECT_URL).flush({ message: "Dafür fehlt Ihnen die Berechtigung in diesem Workspace." }, { status: 403, statusText: "Forbidden" });
+    http.expectOne(PROJECT_URL).flush({ message: "You do not have permission for this in this workspace." }, { status: 403, statusText: "Forbidden" });
     fixture.detectChanges();
-    expect(element().querySelector("[data-testid=delete-project-error]")?.textContent).toContain("Berechtigung");
+    expect(element().querySelector("[data-testid=delete-project-error]")?.textContent).toContain("permission");
     expect(confirmButton()?.disabled).toBe(false);
   });
 });

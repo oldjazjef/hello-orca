@@ -1,28 +1,29 @@
 import type { ChangeSetStatus, SidebarJob, SidebarPullRequest } from "@orca/protocol";
+import { t } from "../../i18n/i18n";
 import { jobProgressText, jobStatusDisplay, jobTitle } from "../../chat/job-labels";
 
 /**
- * Gruppen der Seitenleiste «Läufe», wie in Claude: «Aktiv» arbeitet gerade oder braucht dich, «Inaktiv» wartet lange
- * oder hat noch offene Arbeit (PR offen, Konflikt, Fehler), «Gelöst» ist erledigt.
+ * Groups of the «Runs» sidebar, as in Claude: «Active» is working right now or needs you, «Inactive» has been waiting
+ * long or has open work left (PR open, conflict, error), «Resolved» is done.
  */
 export type RunGroupKey = "active" | "inactive" | "resolved";
 
-/** Symbol eines Eintrags. */
+/** Icon of an entry. */
 export type RunIcon = "running" | "attention" | "waiting" | "open" | "failed" | "done" | "cancelled";
 
 export interface RunItem {
   readonly job: SidebarJob;
   readonly group: RunGroupKey;
   readonly icon: RunIcon;
-  /** Wartet auf dich: Antwort im Thread oder Anmeldung des Agents. */
+  /** Waiting on you: a reply in the thread or an agent sign-in. */
   readonly attention: boolean;
   readonly badge: string | undefined;
   readonly title: string;
-  /** Projekt · Agent #Nummer. */
+  /** Project · agent #number. */
   readonly meta: string;
-  /** Eine Zeile Stand: Tätigkeit, worauf der Job wartet oder wie er endete. */
+  /** One status line: activity, what the job waits for or how it ended. */
   readonly detail: string;
-  /** Aktiv: Laufzeit; sonst wie lange die letzte Änderung her ist. */
+  /** Active: running time; otherwise how long ago the last change was. */
   readonly time: string;
   readonly pullRequests: readonly SidebarPullRequest[];
 }
@@ -33,16 +34,27 @@ export interface RunGroup {
   readonly items: readonly RunItem[];
 }
 
-export const RUN_GROUP_LABELS: Record<RunGroupKey, string> = { active: "Aktiv", inactive: "Inaktiv", resolved: "Gelöst" };
+/** Group labels in the active language (read lazily, so they follow language changes). */
+export const RUN_GROUP_LABELS: Record<RunGroupKey, string> = {
+  get active() {
+    return t("shell.runs.group.active");
+  },
+  get inactive() {
+    return t("shell.runs.group.inactive");
+  },
+  get resolved() {
+    return t("shell.runs.group.resolved");
+  },
+};
 
-/** Ein wartender Job gilt nach dieser Zeit nicht mehr als aktiv, sondern als inaktiv. */
+/** A queued job counts as inactive rather than active after this time. */
 export const QUEUED_ACTIVE_MS = 60 * 60 * 1000;
 
 const OPEN_CHANGE_SETS: readonly ChangeSetStatus[] = ["open", "approved", "merging", "partially_merged", "conflict", "failed"];
 
 /**
- * Übernimmt ein `jobUpdated`-Ereignis: ersetzt den Job (die Pull Requests bleiben, bis die Liste neu lädt) oder hängt
- * ihn an. Ein neuer Versuch verdrängt ältere Versuche derselben Nummer.
+ * Applies a `jobUpdated` event: replaces the job (its pull requests stay until the list reloads) or appends it. A new
+ * attempt replaces older attempts of the same number.
  */
 export function applyRunUpdate(list: readonly SidebarJob[], job: Omit<SidebarJob, "pullRequests">): readonly SidebarJob[] {
   const previous = list.find((entry) => entry.id === job.id);
@@ -55,8 +67,8 @@ export function applyRunUpdate(list: readonly SidebarJob[], job: Omit<SidebarJob
 }
 
 /**
- * Ordnet einen Job einer Gruppe zu. `jobs` braucht es für Vorgänger, auf die der Job noch wartet. Ein archivierter Ablauf
- * gilt als erledigt, solange der Job nicht gerade arbeitet.
+ * Assigns a job to a group. `jobs` is needed for predecessors the job still waits for. An archived flow counts as done
+ * unless the job is working right now.
  */
 export function runGroupOf(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: number): RunGroupKey {
   const group = baseGroup(job, jobs, now);
@@ -91,7 +103,7 @@ function baseGroup(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: 
   }
 }
 
-/** Die drei Gruppen mit ihren Einträgen. Jobs unbekannter Projekte (z. B. gerade gelöscht) fallen weg. */
+/** The three groups with their entries. Jobs of unknown projects (e.g. just deleted) are dropped. */
 export function runGroups(jobs: readonly SidebarJob[], projectNames: ReadonlyMap<string, string>, now: number): readonly RunGroup[] {
   const byId = new Map(jobs.map((job) => [job.id, job]));
   const buckets: Record<RunGroupKey, RunItem[]> = { active: [], inactive: [], resolved: [] };
@@ -108,17 +120,17 @@ export function runGroups(jobs: readonly SidebarJob[], projectNames: ReadonlyMap
   return (["active", "inactive", "resolved"] as const).map((key) => ({ key, label: RUN_GROUP_LABELS[key], items: buckets[key] }));
 }
 
-/** Kurze Dauer: «< 1 Min.», «4 Min.», «3 Std.», «8 Tg.». */
+/** Short duration: «< 1 min», «4 min», «3 h», «8 d». */
 export function compactDuration(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);
   if (minutes < 1) {
-    return "< 1 Min.";
+    return t("shell.runs.duration.lessThanMinute");
   }
   if (minutes < 60) {
-    return `${String(minutes)} Min.`;
+    return t("shell.runs.duration.minutes", { count: minutes });
   }
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${String(hours)} Std.` : `${String(Math.floor(hours / 24))} Tg.`;
+  return hours < 24 ? t("shell.runs.duration.hours", { count: hours }) : t("shell.runs.duration.days", { count: Math.floor(hours / 24) });
 }
 
 function runItem(job: SidebarJob, group: RunGroupKey, projectName: string, now: number): RunItem {
@@ -128,11 +140,11 @@ function runItem(job: SidebarJob, group: RunGroupKey, projectName: string, now: 
     group,
     icon: runIcon(job, group, attention),
     attention,
-    badge: job.waitingForLogin !== null ? "Anmeldung nötig" : attention ? "Wartet auf dich" : undefined,
+    badge: job.waitingForLogin !== null ? t("shell.runs.badge.login") : attention ? t("shell.runs.badge.attention") : undefined,
     title: jobTitle(job),
-    meta: `${projectName} · ${job.coordinator ? "Koordinator" : job.agentName} #${String(job.number)}`,
+    meta: `${projectName} · ${job.coordinator ? t("shell.runs.coordinator") : job.agentName} #${String(job.number)}`,
     detail: runDetail(job, group, now),
-    time: group === "active" ? compactDuration(now - Date.parse(job.startedAt ?? job.createdAt)) : `vor ${compactDuration(now - lastChange(job))}`,
+    time: group === "active" ? compactDuration(now - Date.parse(job.startedAt ?? job.createdAt)) : t("shell.runs.ago", { duration: compactDuration(now - lastChange(job)) }),
     pullRequests: job.pullRequests,
   };
 }
@@ -152,23 +164,23 @@ function runIcon(job: SidebarJob, group: RunGroupKey, attention: boolean): RunIc
 
 function runDetail(job: SidebarJob, group: RunGroupKey, now: number): string {
   if (job.waitingForLogin !== null) {
-    return `${job.waitingForLogin.hostName} ist abgemeldet`;
+    return t("shell.runs.detail.loggedOut", { host: job.waitingForLogin.hostName });
   }
   if (job.status === "waiting_for_input" && job.closedAt === null) {
-    return "Antwort im Thread nötig";
+    return t("shell.runs.detail.replyNeeded");
   }
   if (group === "resolved" && job.closedAt !== null) {
-    return job.closeReason === null || job.closeReason === "" ? "Geschlossen" : `Geschlossen: ${job.closeReason}`;
+    return job.closeReason === null || job.closeReason === "" ? t("shell.runs.detail.closed") : t("shell.runs.detail.closedWithReason", { reason: job.closeReason });
   }
   const progress = jobProgressText(job, now);
   if (progress !== undefined) {
     return progress;
   }
   if (job.status === "failed") {
-    return job.error === null ? "Fehlgeschlagen" : `Fehlgeschlagen: ${job.error}`;
+    return job.error === null ? t("shell.runs.detail.failed") : t("shell.runs.detail.failedWithError", { error: job.error });
   }
   if (job.status === "succeeded" && job.changeSetStatus === "open") {
-    return "PR offen, wartet auf Freigabe";
+    return t("shell.runs.detail.prOpen");
   }
   return jobStatusDisplay(job).label;
 }

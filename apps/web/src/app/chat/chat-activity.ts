@@ -4,15 +4,15 @@ import { debounceTime, filter, type Subscription } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { ProjectStream } from "../realtime/project-stream";
 
-/** Verzögerung, mit der Ereignisse gesammelt werden, bevor der Status neu geladen wird. */
+/** Delay with which events are collected before the status is reloaded. */
 const RELOAD_DEBOUNCE_MS = 400;
 
-/** Schlüssel eines Chats: Projekt und Chat (`""` = Hauptchat). */
+/** Key of a chat: project and chat (`""` = main chat). */
 export function chatKey(projectId: string, chatId: string | null): string {
   return `${projectId}/${chatId ?? ""}`;
 }
 
-/** Status eines Projekts aus seinen Chats: gefragt geht vor gearbeitet. */
+/** Status of a project from its chats: asked takes precedence over working. */
 export function projectActivity(activity: readonly ChatActivity[], projectId: string): ChatActivityState | undefined {
   let state: ChatActivityState | undefined;
   for (const entry of activity) {
@@ -24,9 +24,9 @@ export function projectActivity(activity: readonly ChatActivity[], projectId: st
 }
 
 /**
- * Was in den Projekten und Chats des Workspaces los ist (Spinner bzw. gelber Punkt in der Seitenleiste). Lädt neu,
- * sobald der Stream für ein beobachtetes Projekt einen Job, eine Nachricht oder die Chats meldet. Die Projekte
- * abonniert `RunsState` (Seitenleiste «Läufe»).
+ * What is going on in the projects and chats of the workspace (spinner or yellow dot in the sidebar). Reloads as soon
+ * as the stream reports a job, a message or the chats for a watched project. `RunsState` subscribes to the projects
+ * (sidebar "Runs").
  */
 @Injectable({ providedIn: "root" })
 export class ChatActivityStore {
@@ -53,7 +53,7 @@ export class ChatActivityStore {
     });
   }
 
-  /** Beobachtet den Workspace; ein zweiter Aufruf für denselben lädt nicht erneut. */
+  /** Watches the workspace; a second call for the same one does not reload. */
   watch(workspaceId: string | undefined): void {
     if (workspaceId === this.workspaceId) {
       return;
@@ -76,7 +76,7 @@ export class ChatActivityStore {
         }
       },
       error: () => {
-        // Ohne Status fehlen nur die Symbole; das nächste Ereignis lädt erneut.
+        // Without the status only the icons are missing; the next event reloads.
       },
     });
   }

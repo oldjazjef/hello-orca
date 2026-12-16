@@ -5,6 +5,7 @@ import { lucideDownload, lucideFileText } from "@ng-icons/lucide";
 import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { formatTime, t } from "../i18n/i18n";
 import { ChatStore } from "./chat-store";
 import { LoginRequired } from "./login-required";
 import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
@@ -16,13 +17,13 @@ import { Clock } from "../ui/clock";
 import { Pill, type PillVariant } from "../ui/pill";
 import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle } from "./job-labels";
 
-/** Ein Stück Nachrichtentext: Text oder @mention. */
+/** A piece of message text: text or @mention. */
 export interface BodyPart {
   readonly text: string;
   readonly mention: boolean;
 }
 
-/** Zerlegt einen Nachrichtentext in Text und @mentions (wie im Server: `@` am Wortanfang, Handle-Zeichen). */
+/** Splits a message text into text and @mentions (as on the server: `@` at the start of a word, handle characters). */
 export function bodyParts(body: string): BodyPart[] {
   const parts: BodyPart[] = [];
   let last = 0;
@@ -39,14 +40,14 @@ export function bodyParts(body: string): BodyPart[] {
   return parts;
 }
 
-/** Kopfzeile und voller Text eines Auftrags, den ein Agent vergeben hat; `null` für alle anderen Nachrichten. */
+/** Header line and full text of a task an agent assigned; `null` for all other messages. */
 export interface Assignment {
   readonly lead: string;
   readonly instruction: string;
   readonly agentHandle: string;
 }
 
-/** Erkennt die Wurzelnachricht eines Auftrags von Agent zu Agent: Sie enthält den Auftragstext des Jobs. */
+/** Recognises the root message of an agent-to-agent task: it contains the job's task text. */
 export function assignmentOf(
   message: Pick<ChatMessage, "kind" | "body" | "jobId">,
   job: Pick<Job, "id" | "instruction" | "agentHandle" | "coordinator"> | undefined,
@@ -63,14 +64,14 @@ export function assignmentOf(
   return { lead, instruction, agentHandle: job.agentHandle };
 }
 
-/** Thread-Wurzel zur Job-Karte einer Nachricht: der Thread des Jobs, sonst der Thread der Nachricht. */
+/** Thread root for a message's job card: the job's thread, otherwise the message's thread. */
 export function jobThreadRootId(message: ChatMessage, job: Job | undefined): string {
   return job?.threadRootMessageId ?? message.question?.threadId ?? message.threadId ?? message.id;
 }
 
 /**
- * Eine Nachricht im Chat. Die Darstellung richtet sich nach dem Typ (FR-CHAT-02): Avatar, Name, Zeit und Text mit
- * @mentions als Pille; Agents sind markiert. Ein Auftrag erscheint als kompakte Karte, die den Thread öffnet.
+ * A message in the chat. The presentation depends on the type (FR-CHAT-02): avatar, name, time and text with
+ * @mentions as a pill; agents are marked. A task appears as a compact card that opens the thread.
  */
 @Component({
   selector: "orca-chat-message",
@@ -89,13 +90,13 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
         <header>
           <strong>{{ authorLabel() }}</strong>
           @if (message().kind === "agent") {
-            <orca-pill variant="info">Agent</orca-pill>
+            <orca-pill variant="info">{{ t("chat.message.agentBadge") }}</orca-pill>
           }
           <time [attr.datetime]="message().createdAt">{{ time() }}</time>
         </header>
         @if (question(); as question) {
           <p class="question-heading" data-testid="question-heading">
-            Frage von &#64;{{ askerHandle() }}@if (question.mirror && job(); as current) { · #{{ current.number }} {{ title(current) }}}
+            {{ t("chat.message.questionFrom") }} &#64;{{ askerHandle() }}@if (question.mirror && job(); as current) { · #{{ current.number }} {{ title(current) }}}
           </p>
         }
         @if (assignment(); as task) {
@@ -124,21 +125,21 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           </div>
         }
         @if (fileDocs().length > 0) {
-          <ul class="file-list" aria-label="Angehängte Dateien">
+          <ul class="file-list" [attr.aria-label]="t('chat.message.attachedFiles')">
             @for (file of fileDocs(); track $index) {
               <li>
                 @if (file.fileId !== null) {
-                  <a class="file-chip" [href]="fileUrl(file, true)" [title]="'Herunterladen: ' + file.path" data-testid="chat-file">
+                  <a class="file-chip" [href]="fileUrl(file, true)" [title]="t('chat.message.download', { path: file.path })" data-testid="chat-file">
                     <span class="file-kind">{{ kind(file) }}</span>
                     <span class="file-name">{{ file.fileName }}</span>
                     <small>{{ size(file.sizeBytes) }}</small>
                     <ng-icon name="lucideDownload" size="0.875rem" aria-hidden="true" />
                   </a>
                 } @else {
-                  <span class="file-chip gone" title="Die Datei wurde aus der Ablage gelöscht." data-testid="chat-file">
+                  <span class="file-chip gone" [title]="t('chat.message.fileDeletedTitle')" data-testid="chat-file">
                     <ng-icon name="lucideFileText" size="0.875rem" aria-hidden="true" />
                     <span class="file-name">{{ file.fileName }}</span>
-                    <small>gelöscht</small>
+                    <small>{{ t("chat.message.fileDeleted") }}</small>
                   </span>
                 }
               </li>
@@ -168,9 +169,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
                 <strong class="job-title">#{{ current.number }} {{ title(current) }}</strong>
                 <span class="job-meta">&#64;{{ current.agentHandle }}@if (duration(current); as text) { · {{ text }}}</span>
               } @else {
-                <strong class="job-title">Auftrag</strong>
+                <strong class="job-title">{{ t("chat.message.task") }}</strong>
               }
-              <button type="button" class="open" (click)="$event.stopPropagation(); openThread.emit(threadRootId())">Öffnen ›</button>
+              <button type="button" class="open" (click)="$event.stopPropagation(); openThread.emit(threadRootId())">{{ t("chat.message.open") }}</button>
             </span>
             @if (current) {
               @if (progress(current); as text) {
@@ -209,7 +210,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
         }
         @if (assignment(); as task) {
           <details class="assignment" [open]="!showJobCard()" data-testid="assignment">
-            <summary>Ganzer Auftrag an &#64;{{ task.agentHandle }}</summary>
+            <summary>{{ t("chat.message.fullTask") }} &#64;{{ task.agentHandle }}</summary>
             <orca-rich-text class="assignment-body" [text]="task.instruction" data-testid="assignment-body" />
           </details>
         }
@@ -221,7 +222,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
         <div class="content">
           <header>
             <strong>{{ current.agentName }}</strong>
-            <orca-pill variant="info">Agent</orca-pill>
+            <orca-pill variant="info">{{ t("chat.message.agentBadge") }}</orca-pill>
             @if (current.latestReply; as reply) {
               <time [attr.datetime]="reply.createdAt">{{ timeOf(reply.createdAt) }}</time>
             }
@@ -229,7 +230,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
               <orca-pill [variant]="variant(current)">{{ label }}</orca-pill>
             }
             <button type="button" class="answer-open" [class.selected]="selected()" (click)="openThread.emit(threadRootId())" data-testid="coordinator-answer-open">
-              Verlauf ›
+              {{ t("chat.message.history") }}
             </button>
           </header>
           @if (current.latestReply; as reply) {
@@ -251,12 +252,12 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             <div class="review-actions" data-testid="review-actions">
               @if (target.changeSetStatus === "open" && !isActive(current)) {
                 <button type="button" class="btn btn-primary" (click)="approveReviewed(target)" [disabled]="reviewBusy()" data-testid="review-approve">
-                  Freigeben und mergen #{{ target.number }}
+                  {{ t("chat.message.approveAndMerge", { number: target.number }) }}
                 </button>
               } @else if (reviewedLabel(target); as label) {
-                <span class="review-state" data-testid="review-state">Change Set #{{ target.number }}: {{ label }}</span>
+                <span class="review-state" data-testid="review-state">{{ t("chat.message.changeSetState", { number: target.number, label }) }}</span>
               }
-              <button type="button" class="answer-open" (click)="openThread.emit(target.threadRootMessageId)" data-testid="review-open">Job #{{ target.number }} ›</button>
+              <button type="button" class="answer-open" (click)="openThread.emit(target.threadRootMessageId)" data-testid="review-open">{{ t("chat.message.openJob", { number: target.number }) }}</button>
               @if (reviewError(); as error) {
                 <p class="answer-error" role="alert">{{ error }}</p>
               }
@@ -614,16 +615,17 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
   `,
 })
 export class ChatMessageItem {
+  protected readonly t = t;
   readonly message = input.required<ChatMessage>();
-  /** Der Job zur Nachricht, sofern bekannt; sonst zeigt der Chip nur «Auftrag». */
+  /** The job for the message, if known; otherwise the chip only shows "Task". */
   readonly job = input<Job | undefined>(undefined);
-  /** Ist der Thread dieser Nachricht gerade im Seitenbereich offen? */
+  /** Is this message's thread currently open in the side panel? */
   readonly selected = input(false);
-  /** Die Job-Karte zeigen; im Thread desselben Jobs führt sie nirgendwo hin und entfällt. */
+  /** Show the job card; in the same job's thread it leads nowhere and is omitted. */
   readonly showJobCard = input(true);
-  /** Bilder aus dem Thread des Jobs als Vorschau an der Karte zeigen (im Hauptkanal; im Thread stehen sie schon). */
+  /** Show images from the job's thread as a preview on the card (in the main channel; in the thread they are already there). */
   readonly showPreviews = input(true);
-  /** Thread-Wurzel öffnen (die auslösende Nachricht des Jobs). */
+  /** Open the thread root (the job's triggering message). */
   readonly openThread = output<string>();
 
   private readonly store = inject(ChatStore);
@@ -633,7 +635,7 @@ export class ChatMessageItem {
   }
   protected readonly maxPreviews = 4;
 
-  /** Bilder aus dem Thread des Jobs, sofern es welche gibt; sonst `null`. */
+  /** Images from the job's thread, if there are any; otherwise `null`. */
   protected readonly previews = computed<readonly ChatAttachment[] | null>(() => {
     if (!this.showPreviews() || this.message().jobId === null) {
       return null;
@@ -643,54 +645,54 @@ export class ChatMessageItem {
   });
 
   protected previewLabel(count: number): string {
-    return count === 1 ? "1 Bild im Thread öffnen" : `${String(count)} Bilder im Thread öffnen`;
+    return count === 1 ? t("chat.message.openImageOne") : t("chat.message.openImageMany", { count });
   }
 
-  /** Angehängte Bilder, die noch in der Ablage liegen (als Vorschau). */
+  /** Attached images still in the project files (as a preview). */
   protected readonly fileImages = computed(() => this.message().files.filter((file) => file.fileId !== null && isPreviewImage(file.mimeType)));
-  /** Alle anderen angehängten Dateien (als Chip mit Download). */
+  /** All other attached files (as a chip with download). */
   protected readonly fileDocs = computed(() => this.message().files.filter((file) => file.fileId === null || !isPreviewImage(file.mimeType)));
   protected readonly size = formatSize;
   protected readonly kind = fileKindLabel;
 
-  /** Adresse einer angehängten Datei in der Ablage; `download` erzwingt das Herunterladen. */
+  /** Address of an attached file in the project files; `download` forces downloading. */
   protected fileUrl(file: ChatFile, download: boolean): string {
     const { workspaceId, projectId } = this.store.projectScope;
     return `/api/workspaces/${workspaceId}/projects/${projectId}/files/${file.fileId ?? ""}/content${download ? "?download=1" : ""}`;
   }
 
-  /** Adresse der Bildbytes (`GET …/attachments/:id`) im Projekt dieses Chats. */
+  /** Address of the image bytes (`GET …/attachments/:id`) in this chat's project. */
   protected imageUrl(image: ChatAttachment): string {
     const { workspaceId, projectId } = this.store.projectScope;
     return `/api/workspaces/${workspaceId}/projects/${projectId}/attachments/${image.id}`;
   }
 
-  /** Die Frage des Agents, sofern die Nachricht eine ist (FR-CHAT-05). */
+  /** The agent's question, if the message is one (FR-CHAT-05). */
   protected question(): ChatQuestion | null {
     return this.message().question;
   }
 
-  /** Der Agent, der fragt: Handle des Jobs, sonst der Anzeigename der Nachricht. */
+  /** The asking agent: the job's handle, otherwise the message's display name. */
   protected askerHandle(): string {
-    return this.job()?.agentHandle ?? this.message().authorName ?? "Agent";
+    return this.job()?.agentHandle ?? this.message().authorName ?? t("chat.message.agentBadge");
   }
 
-  /** Die Kopie einer Frage im Hauptchat: Sie führt über die Karte in den Thread und braucht keine Job-Karte. */
+  /** The copy of a question in the main chat: it leads into the thread via the card and needs no job card. */
   protected readonly isQuestionMirror = computed(() => this.message().question?.mirror === true);
 
-  /** «Job #12 öffnen» an der Kopie im Hauptchat; im Thread nichts. */
+  /** "Open thread of #12" on the copy in the main chat; nothing in the thread. */
   protected questionJobLabel(question: ChatQuestion): string | null {
     if (!question.mirror) {
       return null;
     }
     const job = this.job();
-    return job === undefined ? "Thread öffnen" : `Thread von #${String(job.number)} öffnen`;
+    return job === undefined ? t("chat.message.openThread") : t("chat.message.openThreadOf", { number: job.number });
   }
 
   /**
-   * Thread, den die Karte öffnet: der Thread des Jobs, sobald der Job bekannt ist. Hinweise wie «Change Set ist bereit
-   * zur Freigabe» stehen im Hauptkanal und tragen nur die Job-ID; ohne den Job würde die Karte sonst den leeren Thread
-   * der Hinweisnachricht öffnen, ohne Change Set und Aktionen.
+   * Thread the card opens: the job's thread once the job is known. Notices such as "Change set is ready for approval"
+   * appear in the main channel and only carry the job ID; without the job the card would open the empty thread of the
+   * notice message, without change set and actions.
    */
   protected threadRootId(): string {
     return jobThreadRootId(this.message(), this.job());
@@ -698,13 +700,13 @@ export class ChatMessageItem {
 
   private readonly clock = inject(Clock);
 
-  /** System- und Statusnachrichten bleiben schlichter Text; Menschen und Agents schreiben Markdown. */
+  /** System and status messages stay plain text; people and agents write Markdown. */
   protected readonly plainKind = computed(() => this.message().kind === "system" || this.message().kind === "job_status");
 
   /**
-   * Ein Auftrag, den ein Agent (Koordinator oder \`request_job\`) an einen anderen vergeben hat: Die Nachricht enthält den
-   * vollen Auftragstext. Im Chat steht dann nur die Kopfzeile («Plan-Schritt …») und die Job-Karte; der Auftrag selbst ist
-   * aufklappbar und als Markdown dargestellt.
+   * A task an agent (coordinator or \`request_job\`) assigned to another: the message contains the full task text. The
+   * chat then only shows the header line ("Plan step …") and the job card; the task itself is collapsible and rendered
+   * as Markdown.
    */
   protected readonly assignment = computed(() => assignmentOf(this.message(), this.job()));
   protected readonly parts = computed(() => bodyParts(this.message().body));
@@ -730,8 +732,8 @@ export class ChatMessageItem {
   }
 
   /**
-   * Der Koordinator-Job, dessen Antwort unter dieser Nachricht direkt im Chat steht: Eine Frage an den Koordinator
-   * bekommt keine Job-Karte, sondern seine Antwort als eigene Nachricht (Pläne zeigt die Plan-Karte daneben).
+   * The coordinator job whose answer appears directly in the chat under this message: a question to the coordinator
+   * gets no job card but its answer as its own message (plans are shown by the plan card next to it).
    */
   protected readonly answerJob = computed<Job | undefined>(() => {
     const job = this.job();
@@ -747,8 +749,8 @@ export class ChatMessageItem {
   protected readonly reviewError = signal<string | null>(null);
 
   /**
-   * Freigabe über den Koordinator: Beurteilt dieser Koordinator-Lauf das Change Set eines Jobs, steht unter seiner Antwort
-   * «Freigeben und mergen» für genau dieses Change Set, damit niemand das Job-Panel suchen muss.
+   * Approval via the coordinator: if this coordinator run reviews a job's change set, "Approve and merge" for exactly
+   * that change set appears under its answer, so nobody has to look for the job panel.
    */
   protected readonly reviewed = computed<Job | undefined>(() => {
     const job = this.answerJob();
@@ -760,26 +762,26 @@ export class ChatMessageItem {
     return isActiveJobStatus(job.status);
   }
 
-  /** Stand des beurteilten Change Sets, wenn es nicht (mehr) offen ist. */
+  /** State of the reviewed change set when it is not (or no longer) open. */
   protected reviewedLabel(job: Job): string | undefined {
     switch (job.changeSetStatus) {
       case null:
       case "open":
         return undefined;
       case "approved":
-        return "freigegeben";
+        return t("chat.message.reviewState.approved");
       case "merging":
-        return "wird gemergt";
+        return t("chat.message.reviewState.merging");
       case "merged":
-        return "gemergt";
+        return t("chat.message.reviewState.merged");
       case "partially_merged":
-        return "teilweise gemergt";
+        return t("chat.message.reviewState.partiallyMerged");
       case "conflict":
-        return "Konflikt";
+        return t("chat.message.reviewState.conflict");
       case "failed":
-        return "Merge fehlgeschlagen";
+        return t("chat.message.reviewState.mergeFailed");
       case "closed":
-        return "geschlossen";
+        return t("chat.message.reviewState.closed");
     }
   }
 
@@ -796,43 +798,43 @@ export class ChatMessageItem {
         },
         error: (error: unknown) => {
           this.reviewBusy.set(false);
-          this.reviewError.set(apiErrorMessage(error, "Das Change Set konnte nicht freigegeben werden."));
+          this.reviewError.set(apiErrorMessage(error, t("chat.message.approveFailed")));
         },
       });
   }
 
-  /** Stand, solange der Koordinator noch arbeitet; danach nichts. */
+  /** Status while the coordinator is still working; nothing afterwards. */
   protected answerProgress(job: Job): string | undefined {
     if (!isActiveJobStatus(job.status)) {
       return undefined;
     }
-    return this.progress(job) ?? "Denkt nach …";
+    return this.progress(job) ?? t("chat.message.thinking");
   }
 
-  /** Status-Pille nur, wenn der Lauf nicht erfolgreich war. */
+  /** Status pill only if the run was not successful. */
   protected failedLabel(job: Job): string | undefined {
     return job.status === "failed" || job.status === "cancelled" ? jobStatusDisplay(job).label : undefined;
   }
 
   protected timeOf(iso: string): string {
-    return new Date(iso).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+    return formatTime(iso);
   }
 
   protected authorLabel(): string {
     const message = this.message();
     switch (message.kind) {
       case "human":
-        return message.authorName ?? "Unbekannt";
+        return message.authorName ?? t("chat.message.unknown");
       case "agent":
-        return message.authorName ?? "Agent";
+        return message.authorName ?? t("chat.message.agentBadge");
       case "job_status":
-        return "Auftrag";
+        return t("chat.message.task");
       case "system":
-        return "System";
+        return t("chat.message.system");
     }
   }
 
   protected time(): string {
-    return new Date(this.message().createdAt).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+    return formatTime(this.message().createdAt);
   }
 }

@@ -4,26 +4,27 @@ import { lucideFileText, lucidePaperclip, lucideX } from "@ng-icons/lucide";
 import { extractMentionHandles, type MentionCandidate, MESSAGE_FILES_MAX, type ProjectFile } from "@orca/protocol";
 import type { Observable, Subscription } from "rxjs";
 import { apiErrorMessage } from "../api/error-message";
+import { t } from "../i18n/i18n";
 import { Avatar } from "../ui/avatar";
 import { Pill, type PillVariant } from "../ui/pill";
 import { formatSize, isPreviewImage, type PendingAttachment, pastedFiles, roomFor, uploadNameOf } from "./composer-attachments";
 import { activeMention, filterCandidates, insertMention, jobTargetsIn } from "./mention-autocomplete";
 
-/** Lädt eine Datei für eine Nachricht hoch (in die Ablage) und liefert sie mit ihrer ID. */
+/** Uploads a file for a message (into the project files) and returns it with its ID. */
 export type ChatUploader = (name: string, content: Blob) => Observable<ProjectFile>;
 
-/** Was der Composer beim Senden liefert: Text und die IDs der fertig hochgeladenen Dateien. */
+/** What the composer delivers on send: the text and the IDs of the fully uploaded files. */
 export interface ComposerSubmission {
   readonly body: string;
   readonly fileIds: readonly string[];
 }
 
 /**
- * Eingabe für Chat-Nachrichten. Enter sendet, Shift+Enter macht eine neue Zeile. Tippt man `@`, schlägt die
- * Komponente Menschen, Teams und Agents des Projekts vor (Pfeiltasten, Enter oder Tab übernehmen).
+ * Input for chat messages. Enter sends, Shift+Enter inserts a new line. When you type `@`, the component suggests
+ * the project's people, teams and agents (arrow keys, Enter or Tab accept).
  *
- * Mit `uploader` nimmt sie auch Dateien an: Bilder aus der Zwischenablage (Strg+V), per Drag-and-drop oder über den
- * Knopf «Datei anhängen». Jede Datei wird sofort hochgeladen und erscheint als Vorschau; gesendet werden die IDs.
+ * With `uploader` it also accepts files: images from the clipboard (Ctrl+V), by drag and drop, or via the "Attach
+ * file" button. Each file is uploaded immediately and appears as a preview; the IDs are sent.
  */
 @Component({
   selector: "orca-chat-composer",
@@ -33,7 +34,7 @@ export interface ComposerSubmission {
   template: `
     <div class="composer">
       @if (suggestions().length > 0) {
-        <ul class="suggestions" role="listbox" aria-label="@mention-Vorschläge" data-testid="mention-suggestions">
+        <ul class="suggestions" role="listbox" [attr.aria-label]="t('chat.composer.mentionSuggestions')" data-testid="mention-suggestions">
           @for (candidate of suggestions(); track candidate.kind + candidate.handle; let index = $index) {
             <li
               role="option"
@@ -62,7 +63,7 @@ export interface ComposerSubmission {
         data-testid="composer-box"
       >
         @if (attachments().length > 0) {
-          <ul class="attachments" aria-label="Anhänge" data-testid="composer-attachments">
+          <ul class="attachments" [attr.aria-label]="t('chat.composer.attachments')" data-testid="composer-attachments">
             @for (item of attachments(); track item.key) {
               <li class="attachment" [attr.data-state]="item.state" [class.has-preview]="item.previewUrl !== null" data-testid="composer-attachment">
                 @if (item.previewUrl; as url) {
@@ -74,13 +75,13 @@ export interface ComposerSubmission {
                   <span class="name" [title]="item.name">{{ item.name }}</span>
                   <small>
                     @switch (item.state) {
-                      @case ("uploading") { Lädt hoch … }
+                      @case ("uploading") { {{ t("chat.composer.uploading") }} }
                       @case ("error") { {{ item.error }} }
                       @default { {{ size(item.sizeBytes) }} }
                     }
                   </small>
                 </span>
-                <button type="button" class="remove" [attr.aria-label]="'Anhang ' + item.name + ' entfernen'" (click)="remove(item.key)" data-testid="composer-attachment-remove">
+                <button type="button" class="remove" [attr.aria-label]="t('chat.composer.removeAttachment', { name: item.name })" (click)="remove(item.key)" data-testid="composer-attachment-remove">
                   <ng-icon name="lucideX" size="0.875rem" aria-hidden="true" />
                 </button>
                 @if (item.state === "uploading") {
@@ -90,14 +91,14 @@ export interface ComposerSubmission {
             }
           </ul>
         }
-        <label class="sr-only" [attr.for]="inputId()">{{ placeholder() }}</label>
+        <label class="sr-only" [attr.for]="inputId()">{{ placeholderText() }}</label>
         <textarea
           #input
           [attr.id]="inputId()"
           rows="2"
           [value]="text()"
           [disabled]="disabled()"
-          [placeholder]="placeholder()"
+          [placeholder]="placeholderText()"
           (input)="onInput(input)"
           (click)="onCaret(input)"
           (keyup)="onCaret(input)"
@@ -109,9 +110,9 @@ export interface ComposerSubmission {
         @if (jobTargets().length > 0) {
           <p class="hint job-hint" data-testid="composer-job-hint">
             @if (startsJobs()) {
-              Startet einen Auftrag für {{ handlesText() }}.
+              {{ t("chat.composer.startsTask", { handles: handlesText() }) }}
             } @else {
-              Ein Auftrag entsteht nur im Hauptkanal.
+              {{ t("chat.composer.taskMainChannelOnly") }}
             }
           </p>
         }
@@ -126,16 +127,16 @@ export interface ComposerSubmission {
               class="btn btn-ghost btn-sm attach"
               (click)="picker.click()"
               [disabled]="disabled() || attachments().length >= maxFiles"
-              title="Datei anhängen (oder Bild einfügen bzw. hierher ziehen)"
+              [title]="t('chat.composer.attachTitle')"
               data-testid="composer-attach"
             >
               <ng-icon name="lucidePaperclip" size="1rem" aria-hidden="true" />
-              <span class="attach-label">Datei</span>
+              <span class="attach-label">{{ t("chat.composer.attachLabel") }}</span>
             </button>
           }
-          <button type="button" class="btn btn-ghost btn-sm" (click)="insertAt(input)" [disabled]="disabled()" data-testid="composer-mention">&#64; Erwähnen</button>
-          <span class="hint" [hidden]="compact()">Enter sendet · Shift+Enter neue Zeile</span>
-          <button type="button" class="btn btn-primary btn-sm send" [disabled]="!canSend()" (click)="submit()" data-testid="composer-send">Senden</button>
+          <button type="button" class="btn btn-ghost btn-sm" (click)="insertAt(input)" [disabled]="disabled()" data-testid="composer-mention">&#64; {{ t("chat.composer.mention") }}</button>
+          <span class="hint" [hidden]="compact()">{{ t("chat.composer.keyboardHint") }}</span>
+          <button type="button" class="btn btn-primary btn-sm send" [disabled]="!canSend()" (click)="submit()" data-testid="composer-send">{{ t("chat.composer.send") }}</button>
         </div>
       </div>
     </div>
@@ -334,17 +335,20 @@ export interface ComposerSubmission {
   `,
 })
 export class ChatComposer {
-  /** Kennung für das Label (eindeutig, wenn mehrere Composer auf einer Seite sind). */
+  protected readonly t = t;
+  /** Identifier for the label (unique when several composers are on one page). */
   readonly inputId = input.required<string>();
   readonly candidates = input<readonly MentionCandidate[]>([]);
   readonly disabled = input(false);
-  /** Im Hauptkanal löst eine @mention an Agent oder Team einen Auftrag aus; im Thread nicht. */
+  /** In the main channel an @mention of an agent or team triggers a task; in a thread it does not. */
   readonly startsJobs = input(true);
-  readonly placeholder = input("Nachricht schreiben …");
-  /** Schmale Darstellung (Seitenbereich): ohne Tastaturhinweis. */
+  /** Overrides the default placeholder. */
+  readonly placeholder = input<string | null>(null);
+  protected readonly placeholderText = computed(() => this.placeholder() ?? t("chat.composer.placeholder"));
+  /** Narrow layout (side panel): without the keyboard hint. */
   readonly compact = input(false);
 
-  /** Lädt angehängte Dateien hoch; ohne Angabe nimmt das Feld keine Dateien an. */
+  /** Uploads attached files; without it the field accepts no files. */
   readonly uploader = input<ChatUploader | null>(null);
 
   readonly submitted = output<ComposerSubmission>();
@@ -432,7 +436,7 @@ export class ChatComposer {
     }
   }
 
-  /** Ersetzt die offene @mention durch den gewählten Vorschlag. */
+  /** Replaces the open @mention with the chosen suggestion. */
   choose(candidate: MentionCandidate, element?: HTMLTextAreaElement): void {
     const mention = this.active();
     if (mention === undefined) {
@@ -451,7 +455,7 @@ export class ChatComposer {
   submit(): void {
     if (!this.canSend()) {
       if (this.attachments().some((item) => item.state === "error")) {
-        this.notice.set("Bitte fehlgeschlagene Anhänge entfernen.");
+        this.notice.set(t("chat.composer.removeFailed"));
       }
       return;
     }
@@ -459,14 +463,14 @@ export class ChatComposer {
     this.submitted.emit({ body: this.text().trim(), fileIds });
   }
 
-  /** Nimmt Dateien an (Einfügen, Ziehen, Auswahl) und lädt sie sofort hoch. */
+  /** Accepts files (paste, drag, pick) and uploads them immediately. */
   addFiles(files: readonly File[], pasted: boolean): void {
     const uploader = this.uploader();
     if (uploader === null || files.length === 0 || this.disabled()) {
       return;
     }
     const room = roomFor(this.attachments().length, files.length);
-    this.notice.set(room < files.length ? `Höchstens ${String(MESSAGE_FILES_MAX)} Dateien je Nachricht.` : null);
+    this.notice.set(room < files.length ? t("chat.composer.maxFiles", { max: MESSAGE_FILES_MAX }) : null);
     const now = new Date();
     for (const file of files.slice(0, room)) {
       const key = this.nextKey++;
@@ -487,10 +491,10 @@ export class ChatComposer {
           this.patch(key, { state: "ready", file: stored });
         },
         error: (error: unknown) => {
-          this.patch(key, { state: "error", error: apiErrorMessage(error, "Hochladen fehlgeschlagen.") });
+          this.patch(key, { state: "error", error: apiErrorMessage(error, t("chat.composer.uploadFailed")) });
         },
       });
-      // Synchron abgeschlossene Uploads (Tests) brauchen keinen Eintrag.
+      // Uploads that completed synchronously (tests) need no entry.
       if (!subscription.closed) {
         this.uploads.set(key, subscription);
         subscription.add(() => this.uploads.delete(key));
@@ -498,7 +502,7 @@ export class ChatComposer {
     }
   }
 
-  /** Entfernt einen Anhang vor dem Senden (bricht einen laufenden Upload ab). */
+  /** Removes an attachment before sending (cancels an upload in progress). */
   remove(key: number): void {
     this.uploads.get(key)?.unsubscribe();
     const item = this.attachments().find((entry) => entry.key === key);
@@ -558,7 +562,7 @@ export class ChatComposer {
     this.notice.set(null);
   }
 
-  /** Leert das Feld, nachdem die Nachricht gespeichert wurde. */
+  /** Clears the field after the message has been saved. */
   clear(): void {
     this.dropAll();
     this.text.set("");
@@ -567,7 +571,7 @@ export class ChatComposer {
     this.input().nativeElement.value = "";
   }
 
-  /** Fügt ein `@` an der Cursorposition ein und öffnet so die Vorschläge. */
+  /** Inserts an `@` at the cursor position, which opens the suggestions. */
   protected insertAt(element: HTMLTextAreaElement): void {
     const caret = element.selectionStart;
     const before = this.text().slice(0, caret);
@@ -597,11 +601,11 @@ export class ChatComposer {
   protected kindLabel(candidate: MentionCandidate): string {
     switch (candidate.kind) {
       case "user":
-        return "Mitglied";
+        return t("chat.composer.kind.user");
       case "team":
-        return "Team";
+        return t("chat.composer.kind.team");
       case "agent":
-        return "Agent";
+        return t("chat.composer.kind.agent");
     }
   }
 }

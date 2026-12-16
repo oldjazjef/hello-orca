@@ -1,7 +1,7 @@
 import { BOARD_INK, type BoardBounds, type BoardElement, type BoardElementData, BOARD_PIN_SIZE, elementBounds, linePath, shapeRect, strokeOutlinePath } from "@orca/protocol";
 import type { Viewport } from "./board-ui";
 
-/** Punkt in Welt- oder Bildschirmkoordinaten. */
+/** Point in world or screen coordinates. */
 export interface Point {
   readonly x: number;
   readonly y: number;
@@ -15,13 +15,13 @@ export function toScreen(viewport: Viewport, world: Point): Point {
   return { x: (world.x - viewport.x) * viewport.zoom, y: (world.y - viewport.y) * viewport.zoom };
 }
 
-/** Zoomt um einen Bildschirmpunkt, so dass der Weltpunkt darunter liegen bleibt. */
+/** Zooms around a screen point so the world point beneath it stays in place. */
 export function zoomAt(viewport: Viewport, screen: Point, zoom: number): Viewport {
   const world = toWorld(viewport, screen);
   return { zoom, x: world.x - screen.x / zoom, y: world.y - screen.y / zoom };
 }
 
-/** Ausschnitt, der die Fläche mit etwas Rand zeigt (höchstens 100 %). */
+/** Viewport that shows the area with some margin (at most 100%). */
 export function fitViewport(bounds: BoardBounds | undefined, width: number, height: number): Viewport {
   if (bounds === undefined || width <= 0 || height <= 0) {
     return { x: -80, y: -80, zoom: 1 };
@@ -31,14 +31,14 @@ export function fitViewport(bounds: BoardBounds | undefined, width: number, heig
   return { zoom, x: bounds.x + bounds.w / 2 - width / 2 / zoom, y: bounds.y + bounds.h / 2 - height / 2 / zoom };
 }
 
-/** Farbe zum Zeichnen: die Standardtinte folgt dem Farbschema (im Dunkeln hell). */
+/** Color for drawing: the default ink follows the color scheme (light in dark mode). */
 export function displayColor(color: string): string {
   return color === BOARD_INK ? "var(--board-ink)" : color;
 }
 
 const outlineCache = new WeakMap<BoardElementData, string>();
 
-/** SVG-Pfad eines Strichs bzw. einer Linie (zwischengespeichert je Inhalt). */
+/** SVG path of a stroke or line (cached per content). */
 export function pathOf(data: BoardElementData): string {
   const cached = outlineCache.get(data);
   if (cached !== undefined) {
@@ -59,7 +59,7 @@ function distanceToSegment(point: Point, a: Point, b: Point): number {
   return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
 }
 
-/** Liegt der Weltpunkt auf dem Element? `tolerance` in Weltkoordinaten. */
+/** Is the world point on the element? `tolerance` in world coordinates. */
 export function hits(data: BoardElementData, point: Point, tolerance: number): boolean {
   switch (data.kind) {
     case "stroke": {
@@ -95,12 +95,12 @@ function inside(box: BoardBounds, point: Point, tolerance: number): boolean {
   return point.x >= box.x - tolerance && point.x <= box.x + box.w + tolerance && point.y >= box.y - tolerance && point.y <= box.y + box.h + tolerance;
 }
 
-/** Schneiden sich zwei Rechtecke? */
+/** Do two rectangles intersect? */
 export function intersects(a: BoardBounds, b: BoardBounds): boolean {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 
-/** Das oberste Element unter dem Punkt (Kommentare zählen hier nicht, sie liegen als Nadeln darüber). */
+/** The topmost element under the point (comments do not count here, they sit above as pins). */
 export function topmostAt(elements: readonly BoardElement[], point: Point, tolerance: number): BoardElement | undefined {
   for (let index = elements.length - 1; index >= 0; index -= 1) {
     const element = elements[index];
@@ -111,17 +111,17 @@ export function topmostAt(elements: readonly BoardElement[], point: Point, toler
   return undefined;
 }
 
-/** Verschiebt ein Element um (dx, dy). */
+/** Moves an element by (dx, dy). */
 export function moved(data: BoardElementData, dx: number, dy: number): BoardElementData {
   return { ...data, x: data.x + dx, y: data.y + dy };
 }
 
-/** Rechteck aus zwei Ecken. */
+/** Rectangle from two corners. */
 export function rectFrom(a: Point, b: Point): BoardBounds {
   return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) };
 }
 
-/** Grösse eines Bilds für das Board: höchstens 640 breit bzw. 480 hoch, Seitenverhältnis bleibt. */
+/** Size of an image for the board: at most 640 wide or 480 high, aspect ratio is kept. */
 export function fitImage(width: number, height: number): { w: number; h: number } {
   const scale = Math.min(1, 640 / Math.max(width, 1), 480 / Math.max(height, 1));
   return { w: Math.max(1, Math.round(width * scale)), h: Math.max(1, Math.round(height * scale)) };

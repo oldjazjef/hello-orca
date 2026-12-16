@@ -3,17 +3,18 @@ import { inject, Injectable, signal } from "@angular/core";
 import type { Host, Project, WorkspaceSummary } from "@orca/protocol";
 import { catchError, forkJoin, of, type Subscription } from "rxjs";
 import { ApiClient } from "../api/api-client";
+import { formatLocale } from "../i18n/i18n";
 
 const LAST_WORKSPACE_KEY = "orca.lastWorkspace";
 
-/** Projekte und Hosts des Workspaces, der gerade offen ist (für die Seitenleiste und die Übersicht). */
+/** Projects and hosts of the workspace that is currently open (for the sidebar and the overview). */
 export type WorkspaceContext =
   | { readonly kind: "idle" }
   | { readonly kind: "loading"; readonly workspaceId: string }
   | { readonly kind: "error"; readonly workspaceId: string }
   | { readonly kind: "loaded"; readonly workspaceId: string; readonly projects: readonly Project[]; readonly hosts: readonly Host[] };
 
-/** Die Workspaces des angemeldeten Benutzers (Wechsler, FR-WS-05) und die Projekte und Hosts des offenen Workspaces. */
+/** The signed-in user's workspaces (switcher, FR-WS-05) and the projects and hosts of the open workspace. */
 @Injectable({ providedIn: "root" })
 export class WorkspaceState {
   private readonly api = inject(ApiClient);
@@ -24,7 +25,7 @@ export class WorkspaceState {
   private contextRequest: Subscription | undefined;
 
   readonly workspaces = this.workspacesSignal.asReadonly();
-  /** `true`, sobald die Workspace-Liste einmal geladen wurde (leer heisst dann wirklich «keiner»). */
+  /** `true` once the workspace list has been loaded (an empty list then really means "none"). */
   readonly loaded = this.loadedSignal.asReadonly();
   readonly context = this.contextSignal.asReadonly();
 
@@ -35,13 +36,13 @@ export class WorkspaceState {
         this.loadedSignal.set(true);
       },
       error: () => {
-        // Die Seitenleiste bleibt dann leer; Seiten zeigen ihre eigenen Fehler.
+        // The sidebar stays empty; pages show their own errors.
       },
     });
   }
 
   add(workspace: WorkspaceSummary): void {
-    this.workspacesSignal.update((current) => [...current, workspace].sort((a, b) => a.name.localeCompare(b.name, "de")));
+    this.workspacesSignal.update((current) => [...current, workspace].sort((a, b) => a.name.localeCompare(b.name, formatLocale())));
   }
 
   clear(): void {
@@ -51,7 +52,7 @@ export class WorkspaceState {
     this.contextSignal.set({ kind: "idle" });
   }
 
-  /** Lädt Projekte und Hosts, ausser sie sind für diesen Workspace schon da (ausser `force`). */
+  /** Loads projects and hosts unless they are already there for this workspace (unless `force`). */
   loadContext(workspaceId: string, force = false): void {
     const current = this.contextSignal();
     if (!force && current.kind !== "idle" && current.kind !== "error" && current.workspaceId === workspaceId) {
@@ -72,14 +73,14 @@ export class WorkspaceState {
       });
   }
 
-  /** Aktualisiert nur die Hosts (Statuspunkte in der Seitenleiste), ohne den Ladezustand zu zeigen. */
+  /** Refreshes only the hosts (status dots in the sidebar) without showing a loading state. */
   refreshHosts(workspaceId: string): void {
     this.api.listHosts(workspaceId).subscribe({
       next: (list) => {
         this.setHosts(workspaceId, list.hosts);
       },
       error: () => {
-        // Der nächste Abruf versucht es erneut.
+        // The next poll tries again.
       },
     });
   }
@@ -98,7 +99,7 @@ export class WorkspaceState {
     );
   }
 
-  /** Nimmt ein gelöschtes Projekt aus Seitenleiste und Übersicht. */
+  /** Removes a deleted project from the sidebar and the overview. */
   removeProject(workspaceId: string, projectId: string): void {
     this.contextSignal.update((current) =>
       current.kind === "loaded" && current.workspaceId === workspaceId
@@ -107,7 +108,7 @@ export class WorkspaceState {
     );
   }
 
-  /** Der zuletzt geöffnete Workspace (für die Startseite und die Seitenleiste ausserhalb eines Workspaces). */
+  /** The workspace opened last (for the start page and the sidebar outside a workspace). */
   lastWorkspaceId(): string | undefined {
     try {
       return this.document.defaultView?.localStorage.getItem(LAST_WORKSPACE_KEY) ?? undefined;
@@ -120,11 +121,11 @@ export class WorkspaceState {
     try {
       this.document.defaultView?.localStorage.setItem(LAST_WORKSPACE_KEY, workspaceId);
     } catch {
-      // Ohne Speicher gibt es einfach keinen «zuletzt verwendet»-Workspace.
+      // Without storage there is simply no "last used" workspace.
     }
   }
 
-  /** Das Ziel der Startseite: zuletzt verwendeter Workspace, falls noch Mitglied, sonst der erste. */
+  /** Target of the start page: the last used workspace if still a member, otherwise the first. */
   startWorkspace(): WorkspaceSummary | undefined {
     const list = this.workspacesSignal();
     const last = this.lastWorkspaceId();
@@ -133,19 +134,19 @@ export class WorkspaceState {
 }
 
 function sortProjects(projects: readonly Project[]): Project[] {
-  return [...projects].sort((a, b) => a.name.localeCompare(b.name, "de"));
+  return [...projects].sort((a, b) => a.name.localeCompare(b.name, formatLocale()));
 }
 
 const WORKSPACE_URL = /^\/w\/([^/?#]+)/;
 
-/** Die Workspace-ID aus einer URL wie `/w/<id>/projects`, sonst `undefined`. */
+/** The workspace ID from a URL like `/w/<id>/projects`, otherwise `undefined`. */
 export function workspaceIdFromUrl(url: string): string | undefined {
   return WORKSPACE_URL.exec(url)?.[1];
 }
 
 const PROJECT_URL = /^\/w\/[^/?#]+\/p\/([^/?#]+)/;
 
-/** Die Projekt-ID aus einer URL wie `/w/<id>/p/<projectId>?tab=chat`, sonst `undefined`. */
+/** The project ID from a URL like `/w/<id>/p/<projectId>?tab=chat`, otherwise `undefined`. */
 export function projectIdFromUrl(url: string): string | undefined {
   return PROJECT_URL.exec(url)?.[1];
 }
