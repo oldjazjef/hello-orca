@@ -63,13 +63,15 @@ function fillLegalContact(): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-config]')) {
     const field = el.dataset['config'];
     if (!isLegalField(field)) continue;
-    const value = config.legal[field];
+    const raw = config.legal[field];
+    const value = raw === null || typeof raw === 'string' ? raw : raw[current];
+    el.hidden = value === '';
     if (value === null) {
       const mark = document.createElement('mark');
       mark.className = 'placeholder';
       mark.textContent = t(`placeholder.${field}`);
       el.replaceChildren(mark);
-    } else if (field === 'email') {
+    } else if (field === 'email' && value !== '') {
       const link = document.createElement('a');
       link.href = `mailto:${value}`;
       link.textContent = value;

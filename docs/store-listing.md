@@ -13,7 +13,7 @@ What Google Play and the Apple App Store ask for, and the answers that match the
 | Marketing / website | https://oldjazjef.github.io/hello-orca/ |
 | Terms / EULA (App Store, optional) | https://oldjazjef.github.io/hello-orca/terms.html |
 
-Before submitting, fill in the contact in `site/src/config.ts` (`legal`): the pages show yellow placeholders until then.
+The legal contact is in `site/src/config.ts` (`legal`), taken from hello-eme.ch.
 Once the store entries exist, set `storeLinks` there too.
 
 ## Facts the answers are based on

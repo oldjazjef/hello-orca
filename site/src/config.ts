@@ -17,15 +17,21 @@ export interface SiteConfig {
   readonly legalUpdated: string;
 }
 
+/**
+ * A contact value: text, text per language, `null` (shows a highlighted placeholder) or `''` (line left out,
+ * e.g. when no postal address is published).
+ */
+export type LegalValue = string | { readonly en: string; readonly de: string } | null;
+
 export interface LegalContact {
   /** Responsible person or company (developer of the apps). */
-  readonly name: string | null;
-  readonly street: string | null;
+  readonly name: LegalValue;
+  readonly street: LegalValue;
   /** Postal code and city, e.g. "8000 Zürich". */
-  readonly city: string | null;
-  readonly country: string | null;
+  readonly city: LegalValue;
+  readonly country: LegalValue;
   /** Contact e-mail for privacy, support and deletion requests. */
-  readonly email: string | null;
+  readonly email: LegalValue;
 }
 
 export const config: SiteConfig = {
@@ -36,12 +42,13 @@ export const config: SiteConfig = {
     // Placeholder: e.g. 'https://apps.apple.com/app/id0000000000'
     appStore: null,
   },
+  // Same details as the imprint/privacy page of hello-eme.ch (no postal address or phone published there).
   legal: {
-    name: null,
-    street: null,
-    city: null,
-    country: null,
-    email: null,
+    name: 'Emanuel Mistretta',
+    street: '',
+    city: '',
+    country: { en: 'Switzerland', de: 'Schweiz' },
+    email: 'hello-eme.life111@passmail.net',
   },
   legalUpdated: '2026-12-16',
 };

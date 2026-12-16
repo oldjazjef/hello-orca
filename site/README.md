@@ -5,7 +5,7 @@ Static landing page for hello-orca, published with GitHub Pages by [`.github/wor
 
 | File | Purpose |
 | --- | --- |
-| `src/config.ts` | **Central settings**: repository, app store links (Google Play, App Store; `null` shows "Coming soon") and the legal contact (`legal`; `null` shows a yellow placeholder on the legal pages). |
+| `src/config.ts` | **Central settings**: repository, app store links (Google Play, App Store; `null` shows "Coming soon") and the legal contact (`legal`; `null` shows a yellow placeholder on the legal pages, `''` leaves the line out). |
 | `src/i18n.ts` | Texts in English (default) and German. German is typed against the English keys, so a missing key fails the build. |
 | `src/main.ts` | Language switch (`?lang=de`, saved choice, browser language), store badges, download links from the latest GitHub release, screenshot lightbox. |
 | `pages/*.html` | Home page, privacy policy, imprint, terms, support, account deletion, 404. Short texts use `data-i18n="key"`; legal texts are written out per language in `data-lang-only="en"` / `"de"` blocks. |
