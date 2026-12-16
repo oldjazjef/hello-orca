@@ -24,6 +24,12 @@ phone and install it; on first start enter the server address (`https://…` or,
 Package ID: `com.helloeme.helloorca` (until December 2026 `ch.helloeme.orca_mobile`). An installed app with the old
 ID is not updated but installed alongside: uninstall the old one first.
 
+Update notice: an APK from the release asks the public GitHub releases API once per app start whether a newer
+version exists and then shows a notice with the download on the overview (**Later** hides it until the next version).
+Nothing about the user is sent. The release workflow sets `--dart-define=ORCA_APP_VERSION=<version>` and
+`ORCA_DISTRIBUTION=apk`; the Google Play build gets `ORCA_DISTRIBUTION=play` and shows no notice, because Play installs
+updates itself. Development builds (no version) do not check either.
+
 Debug APK without a release: a new tag (`git tag v1.2.3 && git push origin v1.2.3`) or "Run workflow" under
 Actions → Mobile check checks the app and builds `flutter build apk --debug` (artifact `hello-orca-debug-apk`, 3 days;
 if a release exists for the tag, the APK is attached there too). The GitHub Actions checks run only on new tags, not

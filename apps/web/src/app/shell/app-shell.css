@@ -176,6 +176,17 @@
   text-align: center;
 }
 
+/* «Update» next to «Server status» when a newer hello-orca release exists (instance admins only). */
+.update-pill {
+  padding: 0 calc(var(--spacing) * 2);
+  border-radius: var(--pill-radius);
+  background: var(--success-bg);
+  color: var(--success-fg);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
 .empty {
   padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
   color: var(--sidebar-muted);
