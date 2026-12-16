@@ -55,6 +55,7 @@ function agentMessage(overrides: Partial<ChatMessage>): ChatMessage {
     id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
     projectId: "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c",
     threadId: ROOT_ID,
+    chatId: null,
     kind: "agent",
     authorUserId: null,
     authorAgentId: null,

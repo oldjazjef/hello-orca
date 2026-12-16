@@ -233,6 +233,7 @@ class ChatMessage {
     required this.attachments,
     required this.files,
     required this.createdAt,
+    this.chatId,
   });
 
   factory ChatMessage.fromJson(Object? json) => switch (json) {
@@ -277,6 +278,7 @@ class ChatMessage {
         attachments: attachments.map(ChatAttachment.fromJson).toList(),
         files: files.map(ChatFile.fromJson).toList(),
         createdAt: parseIsoTimestamp(createdAt),
+        chatId: _chatIdOf(json),
       ),
     _ => throw ApiFormatException.shape('ChatMessage'),
   };
@@ -286,6 +288,19 @@ class ChatMessage {
 
   /// `null` im Hauptkanal, sonst die ID der Thread-Wurzel (die auslösende Nachricht eines Jobs).
   final String? threadId;
+
+  /// Eigener Chat der Nachricht (in der Webapp); `null` = Hauptchat. Die App zeigt nur den Hauptchat.
+  final String? chatId;
+
+  static String? _chatIdOf(Object? json) {
+    if (json is Map) {
+      final value = json['chatId'];
+      if (value is String && isUuid(value)) {
+        return value;
+      }
+    }
+    return null;
+  }
   final ChatMessageKind kind;
   final String? authorUserId;
   final String? authorName;
