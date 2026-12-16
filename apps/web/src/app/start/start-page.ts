@@ -3,13 +3,14 @@ import { Router } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucidePlus } from "@ng-icons/lucide";
 import { AuthState } from "../auth/auth-state";
+import { t } from "../i18n/i18n";
 import { EmptyState } from "../ui/empty-state";
 import { CreateWorkspaceDialog } from "../workspace/create-workspace-dialog";
 import { WorkspaceState } from "../workspace/workspace-state";
 
 /**
- * Startseite: leitet in den zuletzt verwendeten (sonst den ersten) Workspace. Wer in keinem Workspace ist, sieht einen
- * freundlichen leeren Zustand mit «Workspace erstellen».
+ * Start page: redirects into the last used (otherwise the first) workspace. Anyone who is in no workspace sees a
+ * friendly empty state with "Create workspace".
  */
 @Component({
   selector: "orca-start-page",
@@ -20,15 +21,15 @@ import { WorkspaceState } from "../workspace/workspace-state";
   template: `
     @if (workspaceState.loaded() && workspaceState.workspaces().length === 0) {
       <orca-empty-state
-        [heading]="'Willkommen bei hello-orca' + (greetingName() === '' ? '' : ', ' + greetingName())"
-        description="hello-orca ist der Ort, an dem Sie mit KI-Agenten gemeinsam an Projekten arbeiten. Erstellen Sie Ihren ersten Workspace, um loszulegen."
+        [heading]="greetingName() === '' ? t('auth.start.welcome') : t('auth.start.welcomeNamed', { name: greetingName() })"
+        [description]="t('auth.start.description')"
       >
         <button actions type="button" class="btn btn-primary" data-testid="empty-create-workspace" (click)="creating.set(true)">
-          <ng-icon name="lucidePlus" size="16" aria-hidden="true" />Workspace erstellen
+          <ng-icon name="lucidePlus" size="16" aria-hidden="true" />{{ t("auth.start.createWorkspace") }}
         </button>
       </orca-empty-state>
     } @else {
-      <p role="status" class="muted">Workspaces werden geladen …</p>
+      <p role="status" class="muted">{{ t("auth.start.loading") }}</p>
     }
     @if (creating()) {
       <orca-create-workspace-dialog (closed)="creating.set(false)" />
@@ -36,6 +37,7 @@ import { WorkspaceState } from "../workspace/workspace-state";
   `,
 })
 export class StartPage {
+  protected readonly t = t;
   private readonly router = inject(Router);
   private readonly authState = inject(AuthState);
   protected readonly workspaceState = inject(WorkspaceState);

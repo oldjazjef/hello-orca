@@ -4,8 +4,8 @@ import { map } from "rxjs";
 import { AuthState, type Destination } from "./auth-state";
 
 /**
- * Lässt nur zu, wenn `allowed` dem Ziel entspricht; sonst Umleitung:
- * Einrichtung offen -> /setup, nicht angemeldet -> /login, angemeldet -> Startseite.
+ * Lets the visit through only if `allowed` matches the destination; otherwise redirects:
+ * setup open -> /setup, not signed in -> /login, signed in -> start page.
  */
 function allowOnly(allowed: Destination): CanActivateFn {
   return () => {
@@ -21,9 +21,9 @@ function allowOnly(allowed: Destination): CanActivateFn {
   };
 }
 
-/** Geschützte Seiten: nur für angemeldete Benutzer. */
+/** Protected pages: signed-in users only. */
 export const authenticatedGuard: CanActivateFn = allowOnly("app");
-/** Login-Seite: nur wenn die Einrichtung fertig ist und niemand angemeldet ist. */
+/** Login page: only when setup is complete and nobody is signed in. */
 export const loginGuard: CanActivateFn = allowOnly("login");
-/** Setup-Seite: nur solange die Einrichtung noch offen ist. */
+/** Setup page: only while setup is still open. */
 export const setupGuard: CanActivateFn = allowOnly("setup");

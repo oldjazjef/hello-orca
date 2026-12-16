@@ -22,7 +22,7 @@ function setup(): { navigate: Mock<Router["navigate"]>; state: WorkspaceState } 
 }
 
 describe("StartPage", () => {
-  it("leitet in den ersten Workspace, wenn es keinen zuletzt verwendeten gibt", () => {
+  it("redirects into the first workspace when there is no last used one", () => {
     const { navigate, state } = setup();
     const fixture = TestBed.createComponent(StartPage);
     fixture.detectChanges();
@@ -30,14 +30,14 @@ describe("StartPage", () => {
     TestBed.inject(HttpTestingController).expectOne("/api/workspaces").flush({
       workspaces: [
         { id: WORKSPACE_ID, name: "Studio", role: "owner" },
-        { id: OTHER_ID, name: "Zweiter", role: "member" },
+        { id: OTHER_ID, name: "Second", role: "member" },
       ],
     });
     fixture.detectChanges();
     expect(navigate).toHaveBeenCalledWith(["/w", WORKSPACE_ID], { replaceUrl: true });
   });
 
-  it("leitet in den zuletzt verwendeten Workspace", () => {
+  it("redirects into the last used workspace", () => {
     const { navigate, state } = setup();
     state.rememberWorkspace(OTHER_ID);
     const fixture = TestBed.createComponent(StartPage);
@@ -46,14 +46,14 @@ describe("StartPage", () => {
     TestBed.inject(HttpTestingController).expectOne("/api/workspaces").flush({
       workspaces: [
         { id: WORKSPACE_ID, name: "Studio", role: "owner" },
-        { id: OTHER_ID, name: "Zweiter", role: "member" },
+        { id: OTHER_ID, name: "Second", role: "member" },
       ],
     });
     fixture.detectChanges();
     expect(navigate).toHaveBeenCalledWith(["/w", OTHER_ID], { replaceUrl: true });
   });
 
-  it("zeigt ohne Workspace einen leeren Zustand mit «Workspace erstellen»", () => {
+  it("shows an empty state with \"Create workspace\" without a workspace", () => {
     const { navigate, state } = setup();
     const fixture = TestBed.createComponent(StartPage);
     fixture.detectChanges();
@@ -62,7 +62,7 @@ describe("StartPage", () => {
     fixture.detectChanges();
     const host = hostElement(fixture);
     expect(navigate).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("Willkommen bei hello-orca, Ada");
+    expect(host.textContent).toContain("Welcome to hello-orca, Ada");
     host.querySelector<HTMLButtonElement>("[data-testid=empty-create-workspace]")?.click();
     fixture.detectChanges();
     expect(host.querySelector("[role=dialog]")).not.toBeNull();

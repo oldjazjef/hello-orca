@@ -4,10 +4,10 @@ import { Router } from "@angular/router";
 import { catchError, throwError } from "rxjs";
 import { AuthState } from "./auth-state";
 
-/** Anfragen, bei denen 401 erwartet ist und von der Seite bzw. dem Guard selbst behandelt wird. */
+/** Requests where 401 is expected and handled by the page or the guard itself. */
 const HANDLED_LOCALLY: readonly string[] = ["/api/auth/login", "/api/auth/me", "/api/setup"];
 
-/** Bei 401 (Session abgelaufen oder beendet) zurück zur Anmeldung. */
+/** On 401 (session expired or ended), back to sign-in. */
 export const unauthorizedInterceptor: HttpInterceptorFn = (request, next) => {
   const router = inject(Router);
   const authState = inject(AuthState);

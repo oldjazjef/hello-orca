@@ -8,6 +8,7 @@ import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
 import { hostStatusLabel } from "../host/host-labels";
+import { formatDate, t } from "../i18n/i18n";
 import { TeamTemplatesSection } from "../teams/team-templates-section";
 import { EmptyState } from "../ui/empty-state";
 import { PageHeader } from "../ui/page-header";
@@ -21,15 +22,15 @@ type DetailState =
   | { readonly kind: "error" }
   | { readonly kind: "loaded"; readonly workspace: WorkspaceDetail };
 
-/** Tageszeitabhängige Begrüssung. */
+/** Greeting that depends on the time of day. */
 export function greeting(hour: number): string {
   if (hour < 11) {
-    return "Guten Morgen";
+    return t("workspace.page.greetingMorning");
   }
-  return hour < 17 ? "Guten Tag" : "Guten Abend";
+  return hour < 17 ? t("workspace.page.greetingDay") : t("workspace.page.greetingEvening");
 }
 
-/** Übersicht eines Workspaces: Kennzahlen, Projekte (FR-PRJ-01) und Hosts auf einen Blick. */
+/** Overview of a workspace: key figures, projects (FR-PRJ-01) and hosts at a glance. */
 @Component({
   selector: "orca-workspace-page",
   imports: [RouterLink, NgIcon, PageHeader, Pill, EmptyState, CreateProjectDialog, TeamTemplatesSection],
@@ -45,6 +46,7 @@ export class WorkspacePage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly authState = inject(AuthState);
   protected readonly workspaceState = inject(WorkspaceState);
+  protected readonly t = t;
 
   protected readonly detail = signal<DetailState>({ kind: "loading" });
   protected readonly creating = signal(false);
@@ -116,6 +118,6 @@ export class WorkspacePage {
   }
 
   protected formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString("de-CH");
+    return formatDate(iso);
   }
 }

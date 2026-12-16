@@ -4,6 +4,7 @@ import { type AbstractControl, NonNullableFormBuilder, ReactiveFormsModule } fro
 import { type InstantiateTemplateRequest, Handle, InstantiateTemplateRequest as InstantiateSchema, type ProjectTeam, type TeamInput, type TeamTemplate } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { formatLocale, t } from "../i18n/i18n";
 import { visibleError, zodValidator } from "../auth/zod-validator";
 import { Avatar } from "../ui/avatar";
 import { Dialog } from "../ui/dialog";
@@ -14,8 +15,8 @@ import { teamSourceOf, type TeamFormSource } from "./team-form";
 const optionalHandle = zodValidator(Handle);
 
 /**
- * Teams eines Projekts (FR-TEAM-03): Team aus einer Workspace-Vorlage instanziieren, projektspezifisch anpassen
- * (Prompt-Felder und Agents) und entfernen. Vorlagen lesen alle Mitglieder.
+ * Teams of a project (FR-TEAM-03): create a team from a workspace template, adapt it to the project
+ * (prompt fields and agents) and remove it. All members can read templates.
  */
 @Component({
   selector: "orca-project-teams",
@@ -24,8 +25,8 @@ const optionalHandle = zodValidator(Handle);
   template: `
     <section class="stack" aria-labelledby="teams-heading">
       <div>
-        <h2 id="teams-heading">Teams &amp; Agenten</h2>
-        <p class="hint">Teams und ihre Agents sprechen Sie im Chat mit &#64; an. Teams entstehen aus Vorlagen des Workspaces.</p>
+        <h2 id="teams-heading">{{ t("teams.project.heading") }}</h2>
+        <p class="hint">{{ t("teams.project.hint") }}</p>
       </div>
       @if (actionError(); as message) {
         <p class="field-error" role="alert" data-testid="team-error">{{ message }}</p>
@@ -35,7 +36,7 @@ const optionalHandle = zodValidator(Handle);
       }
 
       @if (teams().length === 0) {
-        <p data-testid="no-teams" class="hint">In diesem Projekt gibt es noch kein Team.</p>
+        <p data-testid="no-teams" class="hint">{{ t("teams.project.none") }}</p>
       }
       @for (team of teams(); track team.id) {
         <article class="card team" [attr.data-testid]="'project-team-' + team.handle">
@@ -46,12 +47,12 @@ const optionalHandle = zodValidator(Handle);
               <p class="muted">{{ team.description }}</p>
             }
             @if (team.templateId === null) {
-              <p class="hint">Ohne aktuelle Vorlage (gelöscht oder nie aus einer Vorlage erstellt).</p>
+              <p class="hint">{{ t("teams.project.noTemplate") }}</p>
             }
             @if (team.agents.length === 0) {
-              <p class="hint">Keine Agents.</p>
+              <p class="hint">{{ t("teams.project.noAgents") }}</p>
             } @else {
-              <ul class="chips" aria-label="Agents des Teams">
+              <ul class="chips" [attr.aria-label]="t('teams.project.agentsOfTeam')">
                 @for (agent of team.agents; track agent.id) {
                   <li class="chip" [attr.title]="agent.name + ' · ' + repositoriesText(agent.repositoryAliases)">
                     <orca-avatar [name]="agent.name" size="sm" />&#64;{{ agent.handle }} · {{ agent.capability }}@if (agent.model !== null) { · {{ agent.model }} }
@@ -61,43 +62,43 @@ const optionalHandle = zodValidator(Handle);
             }
           </div>
           <div class="inline-actions">
-            <button type="button" class="btn" (click)="editingId.set(team.id)" [attr.aria-label]="team.name + ' bearbeiten'">Bearbeiten</button>
-            <button type="button" class="btn btn-ghost" (click)="remove(team)" [attr.aria-label]="team.name + ' entfernen'">Entfernen</button>
+            <button type="button" class="btn" (click)="editingId.set(team.id)" [attr.aria-label]="t('teams.project.editAria', { name: team.name })">{{ t("teams.project.edit") }}</button>
+            <button type="button" class="btn btn-ghost" (click)="remove(team)" [attr.aria-label]="t('teams.project.removeAria', { name: team.name })">{{ t("teams.project.remove") }}</button>
           </div>
         </article>
       }
 
       <div class="card card--dashed add">
-        <button type="button" class="btn btn-ghost" (click)="addOpen.set(true)" data-testid="add-team">+ Team aus Vorlage</button>
+        <button type="button" class="btn btn-ghost" (click)="addOpen.set(true)" data-testid="add-team">{{ t("teams.project.addFromTemplate") }}</button>
       </div>
     </section>
 
     @if (editingTeam(); as team) {
-      <orca-dialog heading="Team bearbeiten" [wide]="true" (closed)="editingId.set(null)">
-        <orca-team-editor submitLabel="Team speichern" [initial]="sourceOf(team)" [busy]="saving()" (saved)="save(team, $event)" (cancelled)="editingId.set(null)" />
+      <orca-dialog [heading]="t('teams.project.editHeading')" [wide]="true" (closed)="editingId.set(null)">
+        <orca-team-editor [submitLabel]="t('teams.project.saveTeam')" [initial]="sourceOf(team)" [busy]="saving()" (saved)="save(team, $event)" (cancelled)="editingId.set(null)" />
       </orca-dialog>
     }
 
     @if (addOpen()) {
-      <orca-dialog heading="Team aus Vorlage hinzufügen" (closed)="addOpen.set(false)">
+      <orca-dialog [heading]="t('teams.project.addHeading')" (closed)="addOpen.set(false)">
         @if (templates().length === 0) {
-          <p class="hint" data-testid="no-templates">Im Workspace gibt es noch keine Vorlagen. Owner und Admins legen sie unter «Workspace» an.</p>
+          <p class="hint" data-testid="no-templates">{{ t("teams.project.noTemplates") }}</p>
         } @else {
           <form class="form" [formGroup]="form" (ngSubmit)="instantiate()" novalidate data-testid="instantiate-form">
-            <orca-form-field label="Vorlage" inputId="template-select" [error]="error(form.controls.templateId)">
+            <orca-form-field [label]="t('teams.project.template')" inputId="template-select" [error]="error(form.controls.templateId)">
               <select id="template-select" formControlName="templateId">
-                <option value="">Vorlage wählen …</option>
+                <option value="">{{ t("teams.project.chooseTemplate") }}</option>
                 @for (template of templates(); track template.id) {
                   <option [value]="template.id">{{ template.name }} (&#64;{{ template.handle }})</option>
                 }
               </select>
             </orca-form-field>
-            <orca-form-field label="Handle im Projekt (optional)" inputId="team-handle-override" hint="Nur nötig, wenn der Handle der Vorlage im Projekt schon vergeben ist." [error]="error(form.controls.handle)">
+            <orca-form-field [label]="t('teams.project.handleOverride')" inputId="team-handle-override" [hint]="t('teams.project.handleOverrideHint')" [error]="error(form.controls.handle)">
               <input id="team-handle-override" formControlName="handle" autocomplete="off" />
             </orca-form-field>
             <div class="save-bar">
-              <button type="button" class="btn" (click)="addOpen.set(false)">Abbrechen</button>
-              <button type="submit" class="btn btn-primary" [disabled]="adding()">Team hinzufügen</button>
+              <button type="button" class="btn" (click)="addOpen.set(false)">{{ t("teams.project.cancel") }}</button>
+              <button type="submit" class="btn btn-primary" [disabled]="adding()">{{ t("teams.project.addTeam") }}</button>
             </div>
           </form>
         }
@@ -164,6 +165,7 @@ const optionalHandle = zodValidator(Handle);
   `,
 })
 export class ProjectTeamsSection implements OnInit {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -196,7 +198,7 @@ export class ProjectTeamsSection implements OnInit {
           this.teams.set(response.teams);
         },
         error: (error: unknown) => {
-          this.loadError.set(apiErrorMessage(error, "Die Teams konnten nicht geladen werden."));
+          this.loadError.set(apiErrorMessage(error, t("teams.project.loadFailed")));
         },
       });
     this.api
@@ -217,7 +219,7 @@ export class ProjectTeamsSection implements OnInit {
   }
 
   protected repositoriesText(aliases: readonly string[]): string {
-    return aliases.length === 0 ? "alle Repositories" : aliases.join(", ");
+    return aliases.length === 0 ? t("teams.project.allRepositories") : aliases.join(", ");
   }
 
   protected sourceOf(team: ProjectTeam): TeamFormSource {
@@ -244,11 +246,11 @@ export class ProjectTeamsSection implements OnInit {
           this.adding.set(false);
           this.addOpen.set(false);
           this.form.reset();
-          this.teams.update((current) => [...current, team].sort((a, b) => a.name.localeCompare(b.name, "de")));
+          this.teams.update((current) => [...current, team].sort((a, b) => a.name.localeCompare(b.name, formatLocale())));
         },
         error: (error: unknown) => {
           this.adding.set(false);
-          this.actionError.set(apiErrorMessage(error, "Das Team konnte nicht hinzugefügt werden."));
+          this.actionError.set(apiErrorMessage(error, t("teams.project.addFailed")));
         },
       });
   }
@@ -267,7 +269,7 @@ export class ProjectTeamsSection implements OnInit {
         },
         error: (error: unknown) => {
           this.saving.set(false);
-          this.actionError.set(apiErrorMessage(error, "Das Team konnte nicht gespeichert werden."));
+          this.actionError.set(apiErrorMessage(error, t("teams.project.saveFailed")));
         },
       });
   }
@@ -282,7 +284,7 @@ export class ProjectTeamsSection implements OnInit {
           this.teams.update((current) => current.filter((existing) => existing.id !== team.id));
         },
         error: (error: unknown) => {
-          this.actionError.set(apiErrorMessage(error, "Das Team konnte nicht entfernt werden."));
+          this.actionError.set(apiErrorMessage(error, t("teams.project.removeFailed")));
         },
       });
   }

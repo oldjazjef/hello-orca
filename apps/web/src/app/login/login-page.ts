@@ -6,32 +6,36 @@ import { ActivatedRoute, Router } from "@angular/router";
 import { LoginRequest } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
+import { LanguageSwitch } from "../auth/language-switch";
 import { visibleError, zodValidator } from "../auth/zod-validator";
+import { t } from "../i18n/i18n";
 import { AuthCard } from "../ui/auth-card";
 import { FormField } from "../ui/form-field";
 
 @Component({
   selector: "orca-login-page",
-  imports: [ReactiveFormsModule, AuthCard, FormField],
+  imports: [ReactiveFormsModule, AuthCard, FormField, LanguageSwitch],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <orca-auth-card heading="Anmelden" description="Willkommen zurück bei hello-orca.">
+    <orca-auth-card [heading]="t('auth.login.heading')" [description]="t('auth.login.description')">
       <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-        <orca-form-field label="E-Mail" inputId="email" [error]="emailError()">
+        <orca-form-field [label]="t('auth.login.email')" inputId="email" [error]="emailError()">
           <input id="email" type="email" autocomplete="username" formControlName="email" />
         </orca-form-field>
-        <orca-form-field label="Passwort" inputId="password" [error]="passwordError()">
+        <orca-form-field [label]="t('auth.login.password')" inputId="password" [error]="passwordError()">
           <input id="password" type="password" autocomplete="current-password" formControlName="password" />
         </orca-form-field>
         @if (error(); as message) {
           <p class="field-error" role="alert" data-testid="login-error">{{ message }}</p>
         }
-        <button type="submit" class="btn btn-primary" [disabled]="submitting()">Anmelden</button>
+        <button type="submit" class="btn btn-primary" [disabled]="submitting()">{{ t("auth.login.submit") }}</button>
       </form>
+      <orca-language-switch />
     </orca-auth-card>
   `,
 })
 export class LoginPage {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly authState = inject(AuthState);
   private readonly router = inject(Router);
@@ -76,7 +80,7 @@ export class LoginPage {
   }
 }
 
-/** Nach der Anmeldung nur zu Einladungsseiten dieser App zurück (kein Open Redirect auf fremde Adressen). */
+/** After sign-in only return to invitation pages of this app (no open redirect to foreign addresses). */
 export function safeReturnUrl(value: string | null): string {
   return value !== null && /^\/invite\/[A-Za-z0-9_%-]+$/.test(value) ? value : "/";
 }
@@ -84,11 +88,11 @@ export function safeReturnUrl(value: string | null): string {
 function loginErrorMessage(error: unknown): string {
   if (error instanceof HttpErrorResponse) {
     if (error.status === 401) {
-      return "E-Mail oder Passwort ist falsch.";
+      return t("auth.login.wrongCredentials");
     }
     if (error.status === 429) {
-      return "Zu viele Anmeldeversuche. Bitte in einer Minute erneut versuchen.";
+      return t("auth.login.tooManyAttempts");
     }
   }
-  return "Die Anmeldung ist fehlgeschlagen. Bitte später erneut versuchen.";
+  return t("auth.login.failed");
 }
