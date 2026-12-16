@@ -227,10 +227,18 @@ export class ProjectBody implements OnInit {
   }
 
   private readonly jobParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("job"))), { initialValue: null });
+  /** Der gewählte Chat (`?chat=<ID>`); ohne Parameter der Hauptchat. */
+  private readonly chatParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("chat"))), { initialValue: this.route.snapshot.queryParamMap.get("chat") });
   /** Die Job-ID, die zuletzt zwischen URL und Zustand abgeglichen wurde. */
   private applied: string | null = null;
 
   constructor() {
+    effect(() => {
+      const chatId = this.chatParam();
+      untracked(() => {
+        this.store.selectChat(chatId);
+      });
+    });
     // URL → Zustand: `?job=` öffnet den Auftrag, sobald die Jobs geladen sind; ohne Parameter schliesst der Bereich.
     effect(() => {
       const param = this.jobParam();
@@ -269,6 +277,7 @@ export class ProjectBody implements OnInit {
   }
 
   ngOnInit(): void {
+    this.store.selectChat(this.chatParam());
     this.store.start(this.workspaceId(), this.project().id);
   }
 

@@ -125,6 +125,8 @@ export const ChatMessage = z.object({
   projectId: z.uuid(),
   /** `null` im Hauptkanal; sonst die ID der Thread-Wurzel (die auslösende Nachricht eines Jobs). */
   threadId: z.uuid().nullable(),
+  /** Eigener Chat der Nachricht; `null` = Hauptchat. Ältere Server senden das Feld nicht. */
+  chatId: z.uuid().nullable().default(null),
   kind: ChatMessageKind,
   authorUserId: z.uuid().nullable(),
   /** Anzeigename des Menschen bzw. Name des Agents; `null` bei Status- und Systemnachrichten. */
@@ -160,6 +162,8 @@ export const PostMessageRequest = z
       .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
       .default(""),
     threadId: z.uuid().nullable().default(null),
+    /** Eigener Chat für eine Nachricht im Hauptkanal; `null` = Hauptchat. Im Thread gilt der Chat der Wurzel. */
+    chatId: z.uuid().nullable().default(null),
     fileIds: z
       .array(z.uuid())
       .max(MESSAGE_FILES_MAX, { error: `Höchstens ${String(MESSAGE_FILES_MAX)} Dateien je Nachricht.` })
@@ -187,6 +191,8 @@ export type PostMessageRequestInput = z.input<typeof PostMessageRequest>;
 /** Query von `GET .../messages`; `before` ist der Cursor der vorigen Antwort (ältere Nachrichten). */
 export const ListMessagesQuery = z.object({
   threadId: z.uuid().optional(),
+  /** Eigener Chat (ohne `threadId`); fehlt er, ist der Hauptchat gemeint. Ein Fork liefert auch den übernommenen Verlauf. */
+  chatId: z.uuid().optional(),
   before: z.string().regex(/^\d{1,18}$/, { error: "Ungültiger Cursor." }).optional(),
   limit: z.coerce.number().int().min(1).max(MESSAGE_MAX_PAGE_SIZE).default(MESSAGE_PAGE_SIZE),
 });
@@ -242,3 +248,55 @@ export function extractMentionHandles(body: string): string[] {
   }
   return handles;
 }
+
+// ---------------------------------------------------------------- Eigene Chats
+
+/** Höchstlänge des Titels eines eigenen Chats. */
+export const CHAT_TITLE_MAX_LENGTH = 80;
+
+const ChatTitle = z
+  .string()
+  .trim()
+  .min(1, { error: "Bitte einen Titel eingeben." })
+  .max(CHAT_TITLE_MAX_LENGTH, { error: `Höchstens ${String(CHAT_TITLE_MAX_LENGTH)} Zeichen erlaubt.` });
+
+/**
+ * Ein eigener Chat neben dem Hauptchat, mit eigenem Verlauf für den Koordinator. Ein Fork übernimmt den Verlauf seines
+ * Ursprungs bis zu einer Nachricht; die übernommenen Nachrichten tragen die `chatId` ihres Ursprungs.
+ */
+export const ProjectChat = z.object({
+  id: z.uuid(),
+  projectId: z.uuid(),
+  title: z.string(),
+  createdByUserId: z.uuid().nullable(),
+  /** Gesetzt bei einem Fork: Ursprung (`null` = Hauptchat) und die letzte übernommene Nachricht. */
+  forkedFrom: z.object({ chatId: z.uuid().nullable(), messageId: z.uuid().nullable() }).nullable(),
+  archived: z.boolean(),
+  createdAt: IsoTimestamp,
+  lastMessageAt: IsoTimestamp,
+});
+export type ProjectChat = z.infer<typeof ProjectChat>;
+
+/** Antwort von `GET .../chats`: die eigenen Chats, zuletzt aktive zuerst (archivierte nur auf Wunsch). */
+export const ProjectChatListResponse = z.object({ chats: z.array(ProjectChat) });
+export type ProjectChatListResponse = z.infer<typeof ProjectChatListResponse>;
+
+export const ListChatsQuery = z.object({ archived: z.enum(["true", "false"]).default("false").transform((value) => value === "true") });
+export type ListChatsQuery = z.output<typeof ListChatsQuery>;
+
+/**
+ * Body von `POST .../chats`. Ohne `forkFrom` ein neuer, leerer Chat. Mit `forkFrom` ein Fork: Er übernimmt den Verlauf
+ * des Chats `chatId` (`null` = Hauptchat) bis einschliesslich `messageId`. Ohne Titel vergibt der Server einen.
+ */
+export const CreateChatRequest = z.object({
+  title: ChatTitle.optional(),
+  forkFrom: z.object({ chatId: z.uuid().nullable(), messageId: z.uuid() }).optional(),
+});
+export type CreateChatRequest = z.output<typeof CreateChatRequest>;
+export type CreateChatRequestInput = z.input<typeof CreateChatRequest>;
+
+/** Body von `PATCH .../chats/:chatId`: umbenennen und/oder (de)archivieren. */
+export const UpdateChatRequest = z
+  .object({ title: ChatTitle.optional(), archived: z.boolean().optional() })
+  .refine((request) => request.title !== undefined || request.archived !== undefined, { error: "Nichts zu ändern." });
+export type UpdateChatRequest = z.output<typeof UpdateChatRequest>;
