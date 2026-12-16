@@ -14,8 +14,12 @@ Dies ist kein pnpm-Paket und ist in `pnpm-workspace.yaml` ausgeschlossen.
 
 Jedes Release hängt `Orca-<version>.apk` an (Workflow `_mobile.yml`, aufgerufen von `release.yml`). Die APK auf dem
 Handy öffnen und installieren, beim ersten Start die Server-Adresse eingeben (`https://…` oder im Heimnetz
-`http://192.168.…`). Jeder PR, der `apps/mobile` ändert, baut zusätzlich eine Test-APK (Artefakt `orca-android-ci`
-im Lauf «Mobile-Check», sieben Tage).
+`http://192.168.…`). Dazu kommt `Orca-<version>-debug.apk`, ein Debug-Build ohne eigenen Signaturschlüssel.
+
+Debug-APK ohne Release: Ein neuer Tag (`git tag v1.2.3 && git push origin v1.2.3`) oder «Run workflow» unter
+Actions → Mobile-Check prüft die App und baut `flutter build apk --debug` (Artefakt `hello-orca-debug-apk`, 30 Tage;
+gibt es zum Tag ein Release, hängt die APK auch dort). Die GitHub-Actions-Prüfungen laufen nur bei neuen Tags, nicht
+bei Pull Requests.
 
 Signatur: Mit den Repository-Secrets `ORCA_ANDROID_KEYSTORE_BASE64` (Keystore als Base64),
 `ORCA_ANDROID_KEYSTORE_PASSWORD`, `ORCA_ANDROID_KEY_ALIAS` und `ORCA_ANDROID_KEY_PASSWORD` signiert der Release-Build

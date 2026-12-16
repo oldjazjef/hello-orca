@@ -4,13 +4,9 @@
 name: Runner-Image-Check
 
 on:
-  pull_request:
-    paths:
-      - "images/runner/**"
-      - "apps/runner-mcp/**"
-      - "apps/egress-proxy/**"
-      - "packages/protocol/**"
-      - ".github/workflows/runner-image-check.yml"
+  # Nur bei einem neuen Versions-Tag (vX.Y.Z) und von Hand, nicht bei jedem Pull Request oder Push.
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

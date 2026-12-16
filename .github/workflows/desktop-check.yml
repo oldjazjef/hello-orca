@@ -3,21 +3,9 @@
 name: Desktop-Check
 
 on:
-  pull_request:
-    paths:
-      - "apps/desktop/**"
-      - "deploy/server/**"
-      - "docker/Caddyfile"
-      - ".github/workflows/*desktop*"
-      - "pnpm-lock.yaml"
+  # Nur bei einem neuen Versions-Tag (vX.Y.Z) und von Hand, nicht bei jedem Pull Request oder Push.
   push:
-    branches: [main]
-    paths:
-      - "apps/desktop/**"
-      - "deploy/server/**"
-      - "docker/Caddyfile"
-      - ".github/workflows/*desktop*"
-      - "pnpm-lock.yaml"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:

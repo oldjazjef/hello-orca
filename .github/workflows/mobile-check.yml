@@ -1,25 +1,25 @@
-# Prüfung der Flutter-App (apps/mobile): Format, Analyse, Tests und eine Android-APK (Version 0.0.0). Die APK liegt
-# sieben Tage als Artefakt am Lauf, damit man einen PR auf dem Handy ausprobieren kann; veröffentlicht wird sie nicht.
+# Prüfung der Flutter-App (apps/mobile) und Debug-APK: Format, Analyse, Tests, dann `flutter build apk --debug`.
+#
+# - Läuft nur bei einem neuen Versions-Tag (vX.Y.Z, `git push origin v1.2.3`) und von Hand (Actions → Mobile-Check →
+#   Run workflow, beliebiger Branch oder Tag), nicht bei jedem Pull Request oder Push.
+# - Die Debug-APK braucht keine Secrets und keinen eigenen Signaturschlüssel: Android installiert nur signierte APKs,
+#   deshalb signiert Flutter sie automatisch mit einem Debug-Schlüssel. Ein Update über eine App mit anderem Schlüssel
+#   (z. B. eine signierte Release-APK) verlangt vorher Deinstallieren.
+# - Die APK liegt 30 Tage als Artefakt `hello-orca-debug-apk` am Lauf. Gibt es zum Tag schon ein GitHub-Release, hängt
+#   sie zusätzlich als `Orca-<version>-debug.apk` daran.
 name: Mobile-Check
 
 on:
-  pull_request:
-    paths:
-      - "apps/mobile/**"
-      - ".github/workflows/*mobile*"
   push:
-    branches: [main]
-    paths:
-      - "apps/mobile/**"
-      - ".github/workflows/*mobile*"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # Debug-APK an ein bestehendes Release hängen
 
 jobs:
   check:
-    name: Analyse, Tests und APK
+    name: Analyse, Tests und Debug-APK
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -50,12 +50,43 @@ jobs:
       - name: Tests
         run: flutter test
 
-      - name: Android-APK bauen (Version 0.0.0)
-        run: flutter build apk --release --build-name 0.0.0 --build-number 1
+      - name: Version
+        id: version
+        run: |
+          # Bei einem Tag vX.Y.Z dessen Version (versionCode wie in _mobile.yml), sonst 0.0.0.
+          if [ "$GITHUB_REF_TYPE" = tag ] && [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+            echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "number=$(( major * 10000 + minor * 100 + patch ))" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=0.0.0" >> "$GITHUB_OUTPUT"
+            echo "number=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Debug-APK bauen
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          NUMBER: ${{ steps.version.outputs.number }}
+        run: |
+          flutter build apk --debug --build-name "$NAME" --build-number "$NUMBER"
+          cp build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/Orca-$NAME-debug.apk"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: orca-android-ci
-          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          name: hello-orca-debug-apk
+          path: ${{ runner.temp }}/Orca-*-debug.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+
+      - name: An das Release hängen (falls vorhanden)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/Orca-$NAME-debug.apk" --clobber
+          else
+            echo "Kein Release zu $GITHUB_REF_NAME: Die Debug-APK liegt nur als Artefakt am Lauf."
+          fi
