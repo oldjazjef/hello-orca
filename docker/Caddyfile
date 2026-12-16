@@ -1,7 +1,7 @@
-# Site-Adresse und TLS-Modus kommen aus .env (docker-compose.yml gibt sie an Caddy weiter).
-#   ORCA_TLS_MODE=auto      Let's Encrypt (öffentlicher Hostname nötig)
-#   ORCA_TLS_MODE=internal  selbstsigniertes Zertifikat von Caddys eigener CA
-#   ORCA_TLS_MODE=off       nur HTTP auf Port 80, z. B. lokal oder hinter einem bestehenden Reverse-Proxy
+# Site address and TLS mode come from .env (docker-compose.yml passes them on to Caddy).
+#   ORCA_TLS_MODE=auto      Let's Encrypt (public hostname required)
+#   ORCA_TLS_MODE=internal  self-signed certificate from Caddy's own CA
+#   ORCA_TLS_MODE=off       HTTP only on port 80, e.g. locally or behind an existing reverse proxy
 
 (site_auto) {
 	{$ORCA_PUBLIC_URL:localhost} {

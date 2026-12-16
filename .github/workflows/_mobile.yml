@@ -1,23 +1,23 @@
-# Mobile-Build: die Flutter-App `apps/mobile` als Android-APK, angehängt an ein GitHub-Release als
+# Mobile build: the Flutter app `apps/mobile` as an Android APK, attached to a GitHub release as
 # `Orca-<version>.apk`.
 #
-# - Wird von release.yml aufgerufen, direkt nachdem das Release angelegt wurde.
-# - Von Hand ausführbar (Actions → Mobile-Build → Run workflow, Tag z. B. v1.2.3), um die APK eines bestehenden
-#   Releases neu zu bauen; `--clobber` ersetzt die vorhandene Datei.
-# - App-Version = Tag ohne «v»; die Build-Nummer (versionCode) wird daraus berechnet (1.2.3 → 10203), damit Android
-#   neuere Versionen als Update erkennt.
+# - Called by release.yml right after the release has been created.
+# - Can be run by hand (Actions → Mobile build → Run workflow, tag e.g. v1.2.3) to rebuild the APK of an existing
+#   release; `--clobber` replaces the existing file.
+# - App version = tag without "v"; the build number (versionCode) is computed from it (1.2.3 → 10203) so that Android
+#   recognizes newer versions as an update.
 #
-# Signatur: Sind die Repository-Secrets ORCA_ANDROID_KEYSTORE_BASE64, ORCA_ANDROID_KEYSTORE_PASSWORD,
-# ORCA_ANDROID_KEY_ALIAS und ORCA_ANDROID_KEY_PASSWORD gesetzt, wird damit signiert (Updates ohne Neuinstallation).
-# Ohne sie signiert der Build mit einem Debug-Schlüssel: installierbar, aber ein Update verlangt Deinstallieren.
-# iOS braucht einen Mac-Runner und ein Apple-Entwicklerkonto und ist deshalb (noch) nicht Teil des Releases.
-name: Mobile-Build
+# Signature: if the repository secrets ORCA_ANDROID_KEYSTORE_BASE64, ORCA_ANDROID_KEYSTORE_PASSWORD,
+# ORCA_ANDROID_KEY_ALIAS and ORCA_ANDROID_KEY_PASSWORD are set, the build is signed with them (updates without reinstalling).
+# Without them the build is signed with a debug key: installable, but an update requires uninstalling first.
+# iOS needs a Mac runner and an Apple developer account and is therefore not (yet) part of the release.
+name: Mobile build
 
 on:
   workflow_call:
     inputs:
       tag:
-        description: Release-Tag, an den die APK angehängt wird (vX.Y.Z)
+        description: Release tag the APK is attached to (vX.Y.Z)
         required: true
         type: string
   workflow_dispatch:
@@ -28,7 +28,7 @@ on:
         type: string
 
 permissions:
-  contents: write # APK an das Release hochladen
+  contents: write # Upload the APK to the release
 
 jobs:
   build:
@@ -50,31 +50,31 @@ jobs:
           flutter-version: 3.50.2
           cache: true
 
-      - name: Version aus dem Tag
+      - name: Version from the tag
         id: version
         env:
           TAG: ${{ inputs.tag }}
         run: |
           if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Der Tag muss wie v1.2.3 aussehen (ist $TAG)."
+            echo "::error::The tag must look like v1.2.3 (is $TAG)."
             exit 1
           fi
           major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
           echo "name=${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "number=$(( major * 10000 + minor * 100 + patch ))" >> "$GITHUB_OUTPUT"
 
-      - name: Signaturschlüssel (falls als Secret hinterlegt)
+      - name: Signing key (if stored as a secret)
         env:
           KEYSTORE_BASE64: ${{ secrets.ORCA_ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::Kein Signaturschlüssel hinterlegt: Die APK wird mit einem Debug-Schlüssel signiert."
+            echo "::warning::No signing key stored: the APK is signed with a debug key."
             exit 0
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/orca-release.jks"
           echo "ORCA_ANDROID_KEYSTORE=$RUNNER_TEMP/orca-release.jks" >> "$GITHUB_ENV"
 
-      - name: APK bauen
+      - name: Build the APK
         working-directory: apps/mobile
         env:
           ORCA_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ORCA_ANDROID_KEYSTORE_PASSWORD }}
@@ -94,7 +94,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: APK an das Release hängen
+      - name: Attach the APK to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -1,6 +1,6 @@
-# Prüfung der Desktop-App auf einem echten Windows-Runner: Typen, Tests, Build und NSIS-Installer
-# (Version 0.0.0). Der Installer wird nur als Artefakt für sieben Tage abgelegt, nicht veröffentlicht.
-name: Desktop-Check
+# Check of the desktop app on a real Windows runner: types, tests, build and NSIS installer
+# (version 0.0.0). The installer is stored only as an artifact for seven days, not published.
+name: Desktop check
 
 on:
   pull_request:
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   check:
-    name: Typen, Tests und Installer
+    name: Types, tests and installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,11 +39,11 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - name: Abhängigkeiten installieren
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
         shell: bash
 
-      - name: Typen prüfen
+      - name: Check types
         run: pnpm --filter @orca/desktop typecheck
         shell: bash
 
@@ -55,11 +55,11 @@ jobs:
         run: pnpm --filter @orca/desktop test
         shell: bash
 
-      - name: Bauen
+      - name: Build
         run: pnpm --filter @orca/desktop build
         shell: bash
 
-      - name: Installer bauen (NSIS, Version 0.0.0)
+      - name: Build the installer (NSIS, version 0.0.0)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |

@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# hello-orca-Server-Installer für Linux (eine einzige Datei, das Bundle ist als Archiv eingebettet).
+# hello-orca server installer for Linux (a single file, the bundle is embedded as an archive).
 #
-#   sudo bash orca-server-install.sh [Optionen]
+#   sudo bash orca-server-install.sh [options]
 #
-#   --image-file <pfad>        Image-Datei orca-server-image-<version>.tar.gz aus dem Release (wird mit docker load
-#                              geladen; ohne Angabe: Suche neben dem Installer und im aktuellen Ordner, sonst Abfrage)
-#   --version <x.y.z>          erwartete Version des Images (Standard: Version der Image-Datei bzw. dieses Installers)
-#   --url <hostname>           öffentlicher Hostname (Standard: localhost)
-#   --tls off|internal|auto    TLS-Modus (Standard: off)
-#   --http-port <n>            HTTP-Port von Caddy (Standard: 80)
-#   --https-port <n>           HTTPS-Port von Caddy (Standard: 443)
-#   --no-start                 nur einrichten, den Server nicht starten
-#   --yes                      keine Rückfragen (Docker wird bei Bedarf installiert)
-#   --uninstall [--purge]      Server entfernen; mit --purge auch die Daten (Datenbank, Dateien, Zertifikate)
+#   --image-file <path>        Image file orca-server-image-<version>.tar.gz from the release (loaded with docker load;
+#                              if omitted: searched next to the installer and in the current folder, otherwise asked for)
+#   --version <x.y.z>          expected version of the image (default: version of the image file or of this installer)
+#   --url <hostname>           public hostname (default: localhost)
+#   --tls off|internal|auto    TLS mode (default: off)
+#   --http-port <n>            HTTP port of Caddy (default: 80)
+#   --https-port <n>           HTTPS port of Caddy (default: 443)
+#   --no-start                 only set up, do not start the server
+#   --yes                      no questions (Docker is installed if needed)
+#   --uninstall [--purge]      Remove the server; with --purge also the data (database, files, certificates)
 #
-# Kein Registry-Login nötig: Das Server-Image kommt als Datei aus dem Release.
-# Ein erneuter Aufruf mit einer neueren Version (und deren Image-Datei) ist ein Upgrade: .env und Daten bleiben erhalten.
-# Nur für Tests überschreibbar: ORCA_INSTALL_DIR, ORCA_BIN_DIR, ORCA_SYSTEMD_DIR, ORCA_SKIP_ROOT_CHECK=1.
+# No registry login needed: the server image comes as a file from the release.
+# Running it again with a newer version (and its image file) is an upgrade: .env and data are kept.
+# Overridable for tests only: ORCA_INSTALL_DIR, ORCA_BIN_DIR, ORCA_SYSTEMD_DIR, ORCA_SKIP_ROOT_CHECK=1.
 set -euo pipefail
 
 ORCA_INSTALLER_VERSION="@VERSION@"
@@ -31,19 +31,19 @@ self_dir="$(cd "$(dirname "$(readlink -f "$0" 2> /dev/null || echo "$0")")" && p
 start=1 yes=0 uninstall=0 purge=0
 
 die() {
-  echo "Fehler: $*" >&2
+  echo "Error: $*" >&2
   exit 1
 }
 
 info() { echo "==> $*"; }
 
 usage() {
-  sed -n '2,/^# Nur für Tests/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
+  sed -n '2,/^# Overridable for tests only/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
 interactive() { [ "$yes" -eq 0 ] && [ -t 0 ]; }
 
-# Fragt nach einem Wert (Vorgabe in eckigen Klammern).
+# Asks for a value (default in square brackets).
 ask() {
   local prompt="$1" default="$2" answer
   read -r -p "$prompt [$default]: " answer
@@ -54,30 +54,30 @@ confirm() {
   local answer
   [ "$yes" -eq 1 ] && return 0
   [ -t 0 ] || return 1
-  read -r -p "$1 [j/N]: " answer
+  read -r -p "$1 [y/N]: " answer
   [[ "$answer" =~ ^([jJyY]|[jJ][aA]|[yY][eE][sS])$ ]]
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --version) version="${2:?--version braucht eine Version}"; shift 2 ;;
-    --url) url="${2:?--url braucht einen Hostnamen}"; shift 2 ;;
-    --tls) tls="${2:?--tls braucht off, internal oder auto}"; shift 2 ;;
-    --http-port) http_port="${2:?--http-port braucht eine Portnummer}"; shift 2 ;;
-    --https-port) https_port="${2:?--https-port braucht eine Portnummer}"; shift 2 ;;
-    --image-file) image_file="${2:?--image-file braucht einen Pfad}"; shift 2 ;;
+    --version) version="${2:?--version needs a version}"; shift 2 ;;
+    --url) url="${2:?--url needs a hostname}"; shift 2 ;;
+    --tls) tls="${2:?--tls needs off, internal or auto}"; shift 2 ;;
+    --http-port) http_port="${2:?--http-port needs a port number}"; shift 2 ;;
+    --https-port) https_port="${2:?--https-port needs a port number}"; shift 2 ;;
+    --image-file) image_file="${2:?--image-file needs a path}"; shift 2 ;;
     --no-start) start=0; shift ;;
     --yes | -y) yes=1; shift ;;
     --uninstall) uninstall=1; shift ;;
     --purge) purge=1; shift ;;
     --help | -h) usage; exit 0 ;;
-    *) die "Unbekannte Option «$1». Hilfe: --help" ;;
+    *) die "Unknown option \"$1\". Help: --help" ;;
   esac
 done
 
-[ "$purge" -eq 0 ] || [ "$uninstall" -eq 1 ] || die "--purge gehört zu --uninstall."
+[ "$purge" -eq 0 ] || [ "$uninstall" -eq 1 ] || die "--purge belongs to --uninstall."
 if [ "${ORCA_SKIP_ROOT_CHECK:-0}" != 1 ] && [ "$(id -u)" -ne 0 ]; then
-  die "Root-Rechte nötig. Aufruf: sudo bash $0"
+  die "Root privileges required. Run: sudo bash $0"
 fi
 
 orca() { (cd "$install_dir" && ./orca-server.sh "$@"); }
@@ -89,24 +89,24 @@ docker_ok() {
 
 ensure_docker() {
   if docker_ok; then return 0; fi
-  info "Keine Docker-kompatible Engine mit Compose v2 gefunden."
-  if ! confirm "Docker jetzt mit dem offiziellen Skript von get.docker.com installieren?"; then
-    die "Docker fehlt. Installation: https://docs.docker.com/engine/install/ (oder eine andere Docker-kompatible Engine installieren bzw. erneut mit --yes aufrufen)."
+  info "No Docker-compatible engine with Compose v2 found."
+  if ! confirm "Install Docker now with the official script from get.docker.com?"; then
+    die "Docker is missing. Installation: https://docs.docker.com/engine/install/ (or install another Docker-compatible engine, or run again with --yes)."
   fi
   local tmp
   tmp="$(mktemp)"
   if command -v curl > /dev/null 2>&1; then
-    curl -fsSL https://get.docker.com -o "$tmp" || die "Download von get.docker.com fehlgeschlagen."
+    curl -fsSL https://get.docker.com -o "$tmp" || die "Download from get.docker.com failed."
   elif command -v wget > /dev/null 2>&1; then
-    wget -qO "$tmp" https://get.docker.com || die "Download von get.docker.com fehlgeschlagen."
+    wget -qO "$tmp" https://get.docker.com || die "Download from get.docker.com failed."
   else
     rm -f "$tmp"
-    die "Weder curl noch wget gefunden; Docker bitte von Hand installieren."
+    die "Neither curl nor wget found; please install Docker by hand."
   fi
-  sh "$tmp" || { rm -f "$tmp"; die "Die Docker-Installation ist fehlgeschlagen."; }
+  sh "$tmp" || { rm -f "$tmp"; die "The Docker installation failed."; }
   rm -f "$tmp"
   if command -v systemctl > /dev/null 2>&1; then systemctl enable --now docker || true; fi
-  docker_ok || die "Docker ist nach der Installation nicht verfügbar (Compose-Plugin fehlt?)."
+  docker_ok || die "Docker is not available after the installation (Compose plugin missing?)."
 }
 
 ensure_daemon() {
@@ -117,18 +117,18 @@ ensure_daemon() {
     sleep 2
   done
   err="$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-400)"
-  die "Der Docker-Daemon antwortet nicht.${err:+ Fehler von «docker info»: $err}
-Hinweise: «systemctl status docker» bzw. «sudo systemctl start docker»; bei «permission denied» Benutzer zur Gruppe docker hinzufügen (und neu anmelden); bei rootless Docker oder Podman DOCKER_HOST auf den Socket setzen."
+  die "The Docker daemon does not answer.${err:+ Error from \"docker info\": $err}
+Hints: \"systemctl status docker\" or \"sudo systemctl start docker\"; on \"permission denied\" add the user to the docker group (and sign in again); with rootless Docker or Podman set DOCKER_HOST to the socket."
 }
 
-# ---------------------------------------------------------------- Bundle auspacken
+# ---------------------------------------------------------------- Unpack the bundle
 extract_bundle() {
-  grep -q '^__ORCA_PAYLOAD__$' "$0" 2> /dev/null || die "Dieses Skript enthält kein Bundle (nur der Installer aus dem Release funktioniert)."
+  grep -q '^__ORCA_PAYLOAD__$' "$0" 2> /dev/null || die "This script contains no bundle (only the installer from the release works)."
   local tmp
   tmp="$(mktemp -d)"
-  sed '1,/^__ORCA_PAYLOAD__$/d' "$0" | base64 -d | tar -xz -C "$tmp" || { rm -rf "${tmp:?}"; die "Das eingebettete Bundle ist beschädigt."; }
+  sed '1,/^__ORCA_PAYLOAD__$/d' "$0" | base64 -d | tar -xz -C "$tmp" || { rm -rf "${tmp:?}"; die "The embedded bundle is damaged."; }
   mkdir -p "$install_dir"
-  # Das Archiv enthält .env nicht: eine bestehende .env und die Volumes bleiben unberührt.
+  # The archive does not contain .env: an existing .env and the volumes stay untouched.
   cp -a "$tmp"/. "$install_dir"/
   rm -rf "${tmp:?}"
   chmod +x "$install_dir/orca-server.sh"
@@ -139,7 +139,7 @@ write_unit() {
   docker_bin="$(command -v docker)"
   cat > "$systemd_dir/$unit_name" << EOF
 [Unit]
-Description=hello-orca-Server (Docker Compose)
+Description=hello-orca server (Docker Compose)
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
@@ -158,33 +158,33 @@ WantedBy=multi-user.target
 EOF
 }
 
-# ---------------------------------------------------------------- Deinstallation
+# ---------------------------------------------------------------- Uninstallation
 do_uninstall() {
-  [ -d "$install_dir" ] || die "Keine Installation in $install_dir gefunden."
-  info "hello-orca-Server wird entfernt"
+  [ -d "$install_dir" ] || die "No installation found in $install_dir."
+  info "Removing the hello-orca server"
   if command -v systemctl > /dev/null 2>&1; then
     systemctl disable "$unit_name" > /dev/null 2>&1 || true
     systemctl stop "$unit_name" > /dev/null 2>&1 || true
   fi
   if [ -f "$install_dir/.env" ]; then
-    # Nach einer früheren Deinstallation (Daten behalten) fehlt das Skript: aus dem eingebetteten Bundle wiederherstellen.
+    # After an earlier uninstall (keeping data) the script is missing: restore it from the embedded bundle.
     [ -x "$install_dir/orca-server.sh" ] || extract_bundle
     local args=(uninstall)
     if [ "$purge" -eq 1 ]; then
       args+=(--purge)
       if [ "$yes" -eq 1 ]; then args+=(--yes); fi
     fi
-    orca "${args[@]}" || die "Die Container konnten nicht entfernt werden (läuft Docker?). Es wurde nichts gelöscht."
+    orca "${args[@]}" || die "The containers could not be removed (is Docker running?). Nothing was deleted."
   fi
   rm -f "${systemd_dir:?}/${unit_name:?}" "${bin_dir:?}/orca-server"
   if command -v systemctl > /dev/null 2>&1; then systemctl daemon-reload || true; fi
   if [ "$purge" -eq 1 ]; then
     rm -rf "${install_dir:?}"
-    info "Fertig: alles inklusive Daten und Konfiguration ist gelöscht."
+    info "Done: everything including data and configuration has been deleted."
   else
-    # .env bleibt: es enthält das Datenbank-Passwort, ohne das die behaltenen Volumes unbrauchbar wären.
+    # .env stays: it contains the database password, without which the kept volumes would be unusable.
     find "${install_dir:?}" -mindepth 1 -maxdepth 1 ! -name .env -exec rm -rf {} +
-    info "Fertig. Die Daten (Docker-Volumes) und $install_dir/.env bleiben erhalten; eine neue Installation übernimmt sie."
+    info "Done. The data (Docker volumes) and $install_dir/.env are kept; a new installation takes them over."
   fi
 }
 
@@ -193,24 +193,24 @@ if [ "$uninstall" -eq 1 ]; then
   exit 0
 fi
 
-# ---------------------------------------------------------------- Eingaben prüfen
-# Ohne --version gilt die Version der Image-Datei; ohne Datei die Version dieses Installers (so setzt es orca-server.sh).
+# ---------------------------------------------------------------- Check the inputs
+# Without --version the version of the image file applies; without a file the version of this installer (as orca-server.sh sets it).
 version="${version#v}"
 if [ -n "$version" ] && [ "$version" != latest ] && ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  die "Ungültige Version «$version» (erwartet: 1.2.3 oder latest)."
+  die "Invalid version \"$version\" (expected: 1.2.3 or latest)."
 fi
 
 fresh=1
 if [ -f "$install_dir/.env" ]; then fresh=0; fi
 
 if [ "$fresh" -eq 1 ] && interactive; then
-  echo "hello-orca-Server $ORCA_INSTALLER_VERSION einrichten (Enter übernimmt die Vorgabe)."
-  [ -n "$url" ] || url="$(ask "Öffentliche Adresse (Hostname)" localhost)"
-  [ -n "$tls" ] || tls="$(ask "TLS-Modus (off, internal, auto)" off)"
-  [ -n "$http_port" ] || http_port="$(ask "HTTP-Port" 80)"
-  [ -n "$https_port" ] || https_port="$(ask "HTTPS-Port" 443)"
+  echo "Setting up hello-orca server $ORCA_INSTALLER_VERSION (Enter accepts the default)."
+  [ -n "$url" ] || url="$(ask "Public address (hostname)" localhost)"
+  [ -n "$tls" ] || tls="$(ask "TLS mode (off, internal, auto)" off)"
+  [ -n "$http_port" ] || http_port="$(ask "HTTP port" 80)"
+  [ -n "$https_port" ] || https_port="$(ask "HTTPS port" 443)"
 fi
-# Image-Datei: angegeben, sonst neben dem Installer bzw. im aktuellen Ordner suchen, sonst (interaktiv) fragen.
+# Image file: as given, otherwise search next to the installer or in the current folder, otherwise ask (interactive).
 if [ -z "$image_file" ]; then
   for d in "$self_dir" "$start_dir"; do
     found="$(find "$d" -maxdepth 1 -type f \( -name 'orca-server-image-*.tar.gz' -o -name 'orca-server-image-*.tar' \) 2> /dev/null | sort -V | tail -n 1)"
@@ -221,40 +221,40 @@ if [ -z "$image_file" ]; then
   done
 fi
 if [ -z "$image_file" ] && interactive; then
-  echo "Das Server-Image liegt als Datei im Release (orca-server-image-$ORCA_INSTALLER_VERSION.tar.gz), eine Registry-Anmeldung ist nicht nötig."
-  image_file="$(ask "Pfad der Image-Datei (leer: überspringen, falls das Image schon geladen ist)" "")"
+  echo "The server image is a file on the release (orca-server-image-$ORCA_INSTALLER_VERSION.tar.gz); no registry sign-in is needed."
+  image_file="$(ask "Path of the image file (empty: skip if the image is already loaded)" "")"
 fi
 if [ -n "$image_file" ]; then
   case "$image_file" in /*) ;; *) image_file="$start_dir/$image_file" ;; esac
-  [ -f "$image_file" ] || die "Image-Datei «$image_file» nicht gefunden."
+  [ -f "$image_file" ] || die "Image file \"$image_file\" not found."
 fi
 url="${url:-localhost}"
 tls="${tls:-off}"
 http_port="${http_port:-80}"
 https_port="${https_port:-443}"
-case "$tls" in off | auto | internal) ;; *) die "--tls muss off, internal oder auto sein." ;; esac
-[[ "$url" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "Ungültiger Hostname «$url»."
+case "$tls" in off | auto | internal) ;; *) die "--tls must be off, internal or auto." ;; esac
+[[ "$url" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || die "Invalid hostname \"$url\"."
 for p in "$http_port" "$https_port"; do
-  [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || die "Ungültiger Port «$p» (1 bis 65535)."
+  [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || die "Invalid port \"$p\" (1 to 65535)."
 done
 
-# ---------------------------------------------------------------- Ablauf
+# ---------------------------------------------------------------- Flow
 ensure_docker
 ensure_daemon
 
-info "Bundle nach $install_dir auspacken"
+info "Unpacking the bundle to $install_dir"
 mkdir -p "$bin_dir" "$systemd_dir"
 extract_bundle
 
-info "hello-orca-Server einrichten"
+info "Setting up the hello-orca server"
 install_args=(install --url "$url" --tls "$tls" --http-port "$http_port" --https-port "$https_port")
 if [ -n "$image_file" ]; then install_args+=(--image-file "$image_file"); fi
 if [ -n "$version" ]; then install_args+=(--version "$version"); fi
 if [ "$start" -eq 1 ]; then install_args+=(--start); fi
-if [ "$fresh" -eq 0 ]; then echo "Bestehende Installation: .env und Daten bleiben erhalten (Upgrade)."; fi
+if [ "$fresh" -eq 0 ]; then echo "Existing installation: .env and data are kept (upgrade)."; fi
 orca "${install_args[@]}"
 
-info "Systemd-Dienst $unit_name einrichten"
+info "Setting up the systemd service $unit_name"
 write_unit
 ln -sfn "$install_dir/orca-server.sh" "$bin_dir/orca-server"
 if command -v systemctl > /dev/null 2>&1; then
@@ -263,8 +263,8 @@ if command -v systemctl > /dev/null 2>&1; then
 fi
 
 echo
-info "Fertig. Verwaltung mit «orca-server» (start, stop, status, logs, update, uninstall)."
-if [ "$start" -eq 0 ]; then echo "Der Server ist noch nicht gestartet: sudo orca-server start"; fi
-# Setup-Code für die Ersteinrichtung im Browser (nur, wenn .env einen enthält).
+info "Done. Manage with \"orca-server\" (start, stop, status, logs, update, uninstall)."
+if [ "$start" -eq 0 ]; then echo "The server is not started yet: sudo orca-server start"; fi
+# Setup code for the initial setup in the browser (only if .env contains one).
 orca setup-code
 exit 0
