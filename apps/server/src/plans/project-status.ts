@@ -48,6 +48,8 @@ export interface StatusJob {
   readonly closed: { readonly reason: string | null } | null;
   readonly changeSet: { readonly status: ChangeSetStatus; readonly error: string | null } | null;
   readonly pullRequests: readonly StatusPullRequest[];
+  /** Verify loop of the job: green/red with repair rounds; `null` if nothing was checked. */
+  readonly verify?: { readonly ok: boolean; readonly repairRounds: number } | null;
 }
 
 /** A subtask of a plan with the state of its job (`null` as long as the plan is not running). */
@@ -156,6 +158,7 @@ export async function loadProjectStatus(db: HandleExecutor, projectId: string, o
     finishedAt: job.finishedAt,
     retriedBy: retries.filter((retry) => retry.retryOf === job.id).at(-1)?.number ?? null,
     closed: job.closedAt === null ? null : { reason: job.closeReason },
+    verify: job.verifyOk === null ? null : { ok: job.verifyOk, repairRounds: job.verifyRepairRounds ?? 0 },
     changeSet: changeSetStatus === null ? null : { status: changeSetStatus, error: changeSetError },
     pullRequests: repoRows
       .filter((repo) => repo.jobId === job.id)
@@ -398,6 +401,10 @@ function jobLine(job: StatusJob, now: Date): string {
   parts.push(`– Task: "${snippet(job.instruction, MAX_SNIPPET)}"`);
   if (job.status === "failed" && job.error !== null) {
     parts.push(`– Error: ${snippet(job.error, MAX_SNIPPET)}`);
+  }
+  if (job.verify !== undefined && job.verify !== null) {
+    const rounds = job.verify.repairRounds === 0 ? "" : ` after ${String(job.verify.repairRounds)} repair round${job.verify.repairRounds === 1 ? "" : "s"}`;
+    parts.push(`– hello-orca checks: ${job.verify.ok ? "green" : "red"}${rounds}`);
   }
   const prs = job.pullRequests.map(pullRequestText).filter((text) => text !== "");
   if (prs.length > 0) {

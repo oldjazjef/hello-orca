@@ -41,7 +41,7 @@ export function jobNodeDetail(job: Job, now: number): string {
   if (job.status === "queued" && resume !== undefined) {
     return resume;
   }
-  if (job.status === "queued" && job.queueReason !== null) {
+  if (job.status === "queued" && job.queueReason !== null && !job.chainHeld) {
     return job.queueReason;
   }
   const progress = jobProgressText(job, now);

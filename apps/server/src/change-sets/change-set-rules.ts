@@ -136,10 +136,12 @@ export type AutoMergeDecision =
  * - Blocked: no PR, PR closed or already merged, conflict, red checks. This takes precedence over waiting so that
  *   a conflict in one repository does not disappear behind running checks of another.
  * - Waiting: mergeability still unknown or checks running.
+ * - hello-orca's own verify loop (`verify`, latest result on the branch): red blocks like red GitHub checks, so that a
+ *   repository without CI is not merged with failing tests.
  * - Unknown checks (`null`, host without check query) count like `none`: hello-orca does not wait for them; the check
  *   at the merge itself (`gh pr merge`, GitHub's required checks) remains as protection.
  */
-export function autoMergeDecision(members: readonly AutoMergeMember[], planStatus: PlanStatus | null): AutoMergeDecision {
+export function autoMergeDecision(members: readonly AutoMergeMember[], planStatus: PlanStatus | null, verify: BranchVerify | null = null): AutoMergeDecision {
   if (planStatus === "failed" || planStatus === "rejected") {
     return { kind: "blocked", reason: "the plan is not completely finished" };
   }
@@ -162,6 +164,9 @@ export function autoMergeDecision(members: readonly AutoMergeMember[], planStatu
   if (conflict !== undefined) {
     return { kind: "blocked", reason: conflictReason(conflict.alias) };
   }
+  if (verify?.ok === false) {
+    return { kind: "blocked", reason: verifyRedReason(verify.command) };
+  }
   const failing = members.find((member) => member.checks === "failing");
   if (failing !== undefined) {
     return { kind: "blocked", reason: `checks in "${failing.alias}" are red` };
@@ -175,6 +180,17 @@ export function autoMergeDecision(members: readonly AutoMergeMember[], planStatu
     return { kind: "wait", reason: `checks in "${pending.alias}" are still running`, until: "github" };
   }
   return { kind: "merge" };
+}
+
+/** Latest result of hello-orca's verify loop on a change set's branch. */
+export interface BranchVerify {
+  readonly ok: boolean;
+  readonly command: string | null;
+}
+
+/** Reason in the chat when the verify loop stayed red. */
+export function verifyRedReason(command: string | null): string {
+  return command === null ? "hello-orca's checks stayed red" : `hello-orca's checks "${command}" stayed red`;
 }
 
 /** Reason in the chat when a repository has a merge conflict (worded the same so that hello-orca reports it only once). */

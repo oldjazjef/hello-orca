@@ -129,3 +129,13 @@ describe("autoMergeDecision: auto-merge of an open change set", () => {
     expect(autoMergeGivenUp(created, new Date(created.getTime() + AUTO_MERGE_GIVE_UP_MS))).toBe(true);
   });
 });
+
+describe("Auto-merge and hello-orca's verify loop", () => {
+  const member = { alias: "app", prNumber: 7, prState: "open" as const, mergeable: true, checks: "none" as const };
+
+  it("blocks when the latest checks on the branch stayed red and merges when they are green or absent", () => {
+    expect(autoMergeDecision([member], null, { ok: false, command: "pnpm run test" })).toEqual({ kind: "blocked", reason: 'hello-orca\'s checks "pnpm run test" stayed red' });
+    expect(autoMergeDecision([member], null, { ok: true, command: "pnpm run test" })).toEqual({ kind: "merge" });
+    expect(autoMergeDecision([member], null)).toEqual({ kind: "merge" });
+  });
+});

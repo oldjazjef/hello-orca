@@ -31,6 +31,7 @@ export const chat: Messages["chat"] = {
     durationHoursMinutes: "{hours} Std. {minutes} Min.",
     progress: {
       waitingForUsage: "{resume} · {agent} wartet auf Nutzungsvolumen",
+      chainHeld: "Wartet auf deine Entscheidung (Endlos-Schutz)",
       waitingForRunner: "{agent} hat die Nachricht erhalten und wartet auf einen freien Runner",
       waitingReason: "Wartet: {reason}",
       starting: "{agent} startet",
@@ -76,6 +77,18 @@ export const chat: Messages["chat"] = {
       conflict: "Konflikt",
       unknown: "unbekannt",
     },
+  },
+  chainLimit: {
+    message: "Endlos-Schutz: Diese automatische Kette hat ihre Grenze erreicht ({limit}). Weitere Jobs warten auf deine Entscheidung.",
+    limits: {
+      jobs: "{value} Jobs",
+      runtime: "{value} Laufzeit",
+      cost: "{value} Kosten",
+      tokens: "{value} Tokens",
+    },
+    continue: "Kette fortsetzen",
+    stop: "Kette stoppen",
+    failed: "Die Entscheidung konnte nicht gespeichert werden.",
   },
   loginRequired: {
     message: "{provider} ist auf {host} abgemeldet. Der Job läuft nach der Anmeldung weiter.",
@@ -275,6 +288,10 @@ export const chat: Messages["chat"] = {
     defaultModel: "Standard der CLI",
     noHost: "Noch kein Host zugewiesen",
     consumption: "Verbrauch",
+    checks: "Prüfungen",
+    checksGreen: "grün: {command}",
+    checksGreenRounds: "grün nach {rounds} Reparaturrunden: {command}",
+    checksRed: "rot nach {rounds} Reparaturrunden: {command}",
     runnerOwner: "Runner-Besitzer",
     error: "Fehler",
     cancel: "Abbrechen",

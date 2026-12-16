@@ -239,6 +239,13 @@
       "when": 1797455345451,
       "tag": "0033_schedules",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797456868927,
+      "tag": "0034_verify_loop_chain_limits",
+      "breakpoints": true
     }
   ]
 }

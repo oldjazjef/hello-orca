@@ -78,6 +78,8 @@ describe("Job output and change set (protocol)", () => {
       retryOfJobId: null,
       requestedByJobId: null,
       coordinator: false,
+      verify: { ok: true, repairRounds: 1, command: "pnpm test" },
+      chainHeld: false,
       activity: null,
       latestReply: null,
       changeSetStatus: null,

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
 import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets.js";
 import { AgentLoginStatus, LoginCode, LoginFlowFields, LoginProvider } from "./logins.js";
-import { JobHarness, JobUsage, NetworkPolicy, RunnerLimits } from "./harness.js";
+import { JobHarness, JobUsage, NetworkPolicy, RunnerLimits, VERIFY_MAX_REPAIR_ROUNDS } from "./harness.js";
 import { AgentModel } from "./models.js";
 import { JobProvider } from "./providers.js";
 import { AgentPermissions } from "./permissions.js";
@@ -60,10 +60,14 @@ import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
  *
  * Version 13 (model providers): `assignJob` carries `provider` (API key or compatible endpoint). An older host would ignore
  * it and run the job on its own login with a different model provider than configured; older hosts are therefore rejected.
+ *
+ * Version 14 (verify loop): `harness.verify.command` may be `null` (the host detects the checks from the repository) and allows
+ * up to 5 repair rounds; `jobResult.verify` carries the effective `command`. An older host would reject `null` and fail the
+ * job; older hosts are therefore rejected.
  */
 
 /** Version of the wire protocol. The server rejects hosts with a different version with a clear message (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 13;
+export const HOST_PROTOCOL_VERSION = 14;
 
 /** Path of the WebSocket endpoint (same origin and port as the API so that the reverse proxy suffices). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -300,8 +304,18 @@ export const JobResultMessage = z.object({
   usage: JobUsage.optional(),
   /** Session of the CLI with which a follow-up task or new attempt can continue (Claude). */
   sessionId: z.string().min(1).max(200).optional(),
-  /** Result of the verify command ("Verify command" plugin): whether it is green and how many repair rounds there were. */
-  verify: z.object({ ok: z.boolean(), repairRounds: z.number().int().min(0).max(3), output: z.string().max(4000) }).optional(),
+  /**
+   * Result of the verify loop ("Verify loop" plugin): whether it is green, how many repair rounds there were and which
+   * command ran (detected or configured). Missing if nothing was checked (no changes, nothing detected).
+   */
+  verify: z
+    .object({
+      ok: z.boolean(),
+      repairRounds: z.number().int().min(0).max(VERIFY_MAX_REPAIR_ROUNDS),
+      output: z.string().max(4000),
+      command: z.string().max(2000).optional(),
+    })
+    .optional(),
 });
 export type JobResultMessage = z.infer<typeof JobResultMessage>;
 

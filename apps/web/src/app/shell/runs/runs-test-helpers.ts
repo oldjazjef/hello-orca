@@ -33,6 +33,8 @@ export function sidebarJob(overrides: Partial<SidebarJob>): SidebarJob {
     retryOfJobId: null,
     requestedByJobId: null,
     coordinator: false,
+    verify: null,
+    chainHeld: false,
     activity: "Liest README.md",
     latestReply: null,
     changeSetStatus: null,

@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, Param, Post, Query, UseGuards } from "@nestjs/common";
-import { ArchiveJobFlowRequest, type Job, type JobDetail, type JobListResponse, type JobOutputPage, JobOutputQuery, RetargetJobRequest } from "@orca/protocol";
+import { ArchiveJobFlowRequest, ChainDecisionRequest, type Job, type JobDetail, type JobListResponse, type JobOutputPage, JobOutputQuery, RetargetJobRequest } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -53,6 +53,18 @@ export class JobsController {
   @Post(":jobId/retry")
   retry(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("jobId", UuidPipe) jobId: string): Promise<Job> {
     return this.jobs.retry(membership, projectId, jobId);
+  }
+
+  /** Loop protection: continue or stop the chain of a job held at its limit. */
+  @Post(":jobId/chain")
+  @HttpCode(200)
+  decideChain(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("jobId", UuidPipe) jobId: string,
+    @ZodBody(ChainDecisionRequest) body: ChainDecisionRequest,
+  ): Promise<Job> {
+    return this.jobs.decideChain(membership, projectId, jobId, body.action);
   }
 
   /** Redistribute a waiting job to another team or agent (FR-KOOR-04). */

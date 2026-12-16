@@ -35,6 +35,8 @@ function job(overrides: Partial<Job>): Job {
     retryOfJobId: null,
     requestedByJobId: null,
     coordinator: true,
+    verify: null,
+    chainHeld: false,
     activity: null,
     latestReply: null,
     changeSetStatus: null,

@@ -54,7 +54,7 @@ import {
   secretValues,
   toolGroupsOf,
 } from "./job-plan.js";
-import { claudeSessionCopyArgv, maskSecrets, repairPrompt, UsageTally, verifyArgv } from "./harness-plan.js";
+import { claudeSessionCopyArgv, detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
@@ -295,9 +295,10 @@ export class DockerJobExecutor implements JobExecutor {
       cli = verified.cli;
       verify = verified.report;
     }
-    const summary = withVerifyNote(summaryOf(cli), verify, harness.verify?.command);
+    const summary = withVerifyNote(summaryOf(cli), verify);
     if (verify !== undefined && !verify.ok && harness.verify?.failIfRed === true) {
-      return withFacts({ status: "failed", error: `The verify command "${harness.verify.command}" stayed red${verify.repairRounds > 0 ? ` (after ${String(verify.repairRounds)} repair round${verify.repairRounds === 1 ? "" : "s"})` : ""}.\n${verify.output}`, summary, verify });
+      const rounds = verify.repairRounds > 0 ? ` (after ${String(verify.repairRounds)} repair round${verify.repairRounds === 1 ? "" : "s"})` : "";
+      return withFacts({ status: "failed", error: `The checks "${verify.command ?? "?"}" stayed red${rounds}.\n${verify.output}`, summary, verify });
     }
     await this.publish(ctx);
     const afterPublish = stoppedOutcome(ctx.running);
@@ -368,9 +369,10 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * "Verify command" plugin: runs in every worktree with changes. If it is red, the agent gets up to `maxRepairRounds`
-   * repair rounds (with the previous run's session, if the CLI can). Returns the state and the CLI's last run,
-   * or a result if a repair round failed or the job was cancelled.
+   * "Verify loop" plugin: the checks (configured command or detected per repository) run in every worktree with changes.
+   * If they are red, the agent gets up to `maxRepairRounds` repair rounds (with the previous run's session, if the CLI
+   * can). Returns the state (`undefined` if nothing was checked) and the CLI's last run, or a result if a repair round
+   * failed or the job was cancelled.
    */
   private async verify(
     ctx: JobContext,
@@ -379,55 +381,91 @@ export class DockerJobExecutor implements JobExecutor {
     config: NonNullable<ReturnType<typeof harnessOf>["verify"]>,
     first: CliRun,
     tally: UsageTally,
-  ): Promise<{ readonly cli: CliRun; readonly report: NonNullable<Outcome["verify"]>; readonly outcome?: Outcome }> {
+  ): Promise<{ readonly cli: CliRun; readonly report: Outcome["verify"]; readonly outcome?: Outcome }> {
     let cli = first;
     let rounds = 0;
+    // Detected once per repository, so that the repair rounds check the same thing.
+    const commands = new Map<string, string | undefined>();
     for (;;) {
-      const failure = await this.runVerify(ctx, config);
+      const run = await this.runVerify(ctx, config, commands);
+      const label = run.label;
       const stopped = stoppedOutcome(ctx.running);
       if (stopped !== undefined) {
-        return { cli, report: { ok: false, repairRounds: rounds, output: failure ?? "" }, outcome: stopped };
+        return { cli, report: label === undefined ? undefined : { ok: false, repairRounds: rounds, output: run.failure ?? "", command: label }, outcome: stopped };
       }
-      if (failure === undefined) {
-        ctx.batcher.add("status", rounds === 0 ? `Verify command "${config.command}" is green.` : `Verify command "${config.command}" is green after ${String(rounds)} repair round${rounds === 1 ? "" : "s"}.`);
-        return { cli, report: { ok: true, repairRounds: rounds, output: "" } };
+      if (label === undefined) {
+        ctx.batcher.add("status", "Verify loop: no checks found for the changed repositories (no command configured, nothing detected).");
+        return { cli, report: undefined };
+      }
+      if (run.failure === undefined) {
+        ctx.batcher.add("status", rounds === 0 ? `Checks "${label}" are green.` : `Checks "${label}" are green after ${String(rounds)} repair round${rounds === 1 ? "" : "s"}.`);
+        return { cli, report: { ok: true, repairRounds: rounds, output: "", command: label } };
       }
       if (rounds >= config.maxRepairRounds) {
-        ctx.batcher.add("error", `Verify command "${config.command}" is red.`);
-        return { cli, report: { ok: false, repairRounds: rounds, output: failure.slice(-4000) } };
+        ctx.batcher.add("error", `Checks "${label}" are red.`);
+        return { cli, report: { ok: false, repairRounds: rounds, output: run.failure.slice(-4000), command: label } };
       }
       rounds += 1;
-      ctx.batcher.add("status", `Verify command "${config.command}" is red. Repair round ${String(rounds)} of ${String(config.maxRepairRounds)}.`);
+      ctx.batcher.add("status", `Checks "${label}" are red. Repair round ${String(rounds)} of ${String(config.maxRepairRounds)}.`);
+      const prompt = repairPrompt(label, run.failure, rounds, config.maxRepairRounds);
       const options: LaunchOptions =
-        adapter.resumesSessions && cli.sessionId !== undefined
-          ? { resumeSessionId: cli.sessionId, prompt: repairPrompt(config.command, failure, rounds, config.maxRepairRounds) }
-          : { prompt: `${buildPrompt(ctx.job)}\n\n${repairPrompt(config.command, failure, rounds, config.maxRepairRounds)}` };
+        adapter.resumesSessions && cli.sessionId !== undefined ? { resumeSessionId: cli.sessionId, prompt } : { prompt: `${buildPrompt(ctx.job)}\n\n${prompt}` };
       cli = await this.runCli(ctx, adapter, paths, options);
       tally.add(cli);
       const broken = this.interpret(ctx, adapter, cli);
       if (broken !== undefined) {
-        return { cli, report: { ok: false, repairRounds: rounds, output: failure.slice(-4000) }, outcome: broken };
+        return { cli, report: { ok: false, repairRounds: rounds, output: run.failure.slice(-4000), command: label }, outcome: broken };
       }
     }
   }
 
-  /** Runs the verify command in every worktree with changes; the output of the red runs or `undefined` if all are green. */
-  private async runVerify(ctx: JobContext, config: { readonly command: string; readonly timeoutSec: number }): Promise<string | undefined> {
+  /**
+   * Runs the checks in every worktree with changes. `label`: what ran (for report and prompt; `undefined` if nothing
+   * ran), `failure`: the output of the red runs (`undefined` if all are green).
+   */
+  private async runVerify(
+    ctx: JobContext,
+    config: { readonly command: string | null; readonly timeoutSec: number },
+    commands: Map<string, string | undefined>,
+  ): Promise<{ readonly label: string | undefined; readonly failure: string | undefined }> {
     const failures: string[] = [];
+    const labels: string[] = [];
+    const several = ctx.job.repositories.length > 1;
     for (const repository of ctx.job.repositories) {
       const worktree = worktreePath(ctx.job.jobNumber, repository.alias);
       const changed = await this.hasChanges(ctx, repository.alias, worktree);
       if (!changed) {
         continue;
       }
-      const result = await this.start(ctx.container, verifyArgv(config.command, config.timeoutSec), { cwd: worktree, env: projectEnv(ctx.job) }, ctx.running.controller.signal);
+      const command = config.command ?? (commands.has(repository.alias) ? commands.get(repository.alias) : await this.detectChecks(ctx, repository.alias, worktree));
+      commands.set(repository.alias, command);
+      if (command === undefined) {
+        continue;
+      }
+      const shown = config.command ?? verifyCommandLabel(command);
+      labels.push(several ? `[${repository.alias}] ${shown}` : shown);
+      const result = await this.start(ctx.container, verifyArgv(command, config.timeoutSec), { cwd: worktree, env: projectEnv(ctx.job) }, ctx.running.controller.signal);
       if (result.exitCode !== 0) {
         const output = `${result.stdout}\n${result.stderr}`.trim();
         const timeout = result.exitCode === 124 ? `Time limit of ${String(config.timeoutSec)} seconds exceeded.\n` : "";
-        failures.push(`${ctx.job.repositories.length > 1 ? `[${repository.alias}] ` : ""}Code ${String(result.exitCode)}. ${timeout}${output.slice(-3000)}`);
+        failures.push(`${several ? `[${repository.alias}] ` : ""}Code ${String(result.exitCode)}. ${timeout}${output.slice(-3000)}`);
       }
     }
-    return failures.length === 0 ? undefined : failures.join("\n\n");
+    const label = labels.length === 0 ? undefined : [...new Set(labels)].join("; ");
+    return { label, failure: failures.length === 0 ? undefined : failures.join("\n\n") };
+  }
+
+  /** Detects the checks of a repository from its files; `undefined` if nothing fits (or the probe fails). */
+  private async detectChecks(ctx: JobContext, alias: string, worktree: string): Promise<string | undefined> {
+    const probe = await this.start(ctx.container, verifyProbeArgv(), { cwd: worktree }, ctx.running.controller.signal).catch(() => undefined);
+    if (probe?.exitCode !== 0) {
+      return undefined;
+    }
+    const command = detectVerifyCommand(parseVerifyProbe(probe.stdout));
+    if (command !== undefined) {
+      ctx.batcher.add("status", `Verify loop: detected checks for "${alias}": ${verifyCommandLabel(command)}`);
+    }
+    return command;
   }
 
   /** Did the job change anything in this repository (uncommitted or own commits)? */
@@ -846,13 +884,14 @@ function summaryOf(cli: CliRun): string | undefined {
   return cli.final?.isError === false ? cli.final.text : undefined;
 }
 
-/** Appends the verify command's result to the report so that it is in the thread. */
-function withVerifyNote(summary: string | undefined, verify: Outcome["verify"], command: string | undefined): string | undefined {
-  if (verify === undefined || command === undefined) {
+/** Appends the checks' result to the report so that it is in the thread. */
+function withVerifyNote(summary: string | undefined, verify: Outcome["verify"]): string | undefined {
+  if (verify === undefined) {
     return summary;
   }
+  const command = verify.command ?? "?";
   const rounds = verify.repairRounds === 0 ? "" : ` after ${String(verify.repairRounds)} repair round${verify.repairRounds === 1 ? "" : "s"}`;
-  const note = verify.ok ? `✓ Verify command "${command}" is green${rounds}.` : `⚠ Verify command "${command}" stayed red${rounds}. Please check before merging.\n\n\`\`\`\n${verify.output.slice(-1500)}\n\`\`\``;
+  const note = verify.ok ? `✓ Checks "${command}" are green${rounds}.` : `⚠ Checks "${command}" stayed red${rounds}. Please check before merging.\n\n\`\`\`\n${verify.output.slice(-1500)}\n\`\`\``;
   return summary === undefined || summary.trim() === "" ? note : `${summary}\n\n${note}`;
 }
 
