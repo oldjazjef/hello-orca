@@ -33,6 +33,16 @@ String runDetail(AppLocalizations l10n, RunItem item, DateTime now) {
   if (job.status == JobStatus.waitingForInput && job.closedAt == null) {
     return l10n.runsDetailReplyNeeded;
   }
+  if (job.closedAt == null) {
+    switch (job.pendingDecision) {
+      case PendingDecision.approval:
+        return l10n.runsDetailApprovalNeeded;
+      case PendingDecision.conflict:
+        return l10n.runsDetailConflictNeeded;
+      case null:
+        break;
+    }
+  }
   if (item.group == RunGroup.resolved && job.closedAt != null) {
     final reason = job.closeReason;
     return reason == null || reason.isEmpty
@@ -197,12 +207,16 @@ class _RunTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final job = item.job;
-    final time = item.group == RunGroup.active
+    final time = item.group == RunGroup.active && job.pendingDecision == null
         ? compactDuration(l10n, now.difference(job.startedAt ?? job.createdAt))
         : l10n.runsAgo(compactDuration(l10n, now.difference(item.lastChange)));
     final who = job.coordinator ? l10n.runsCoordinator : job.agentName;
     final badge = job.waitingForLogin != null
         ? l10n.runsBadgeLogin
+        : item.attention && job.pendingDecision == PendingDecision.approval
+        ? l10n.runsBadgeApproval
+        : item.attention && job.pendingDecision == PendingDecision.conflict
+        ? l10n.runsBadgeConflict
         : item.attention
         ? l10n.runsBadgeAttention
         : null;

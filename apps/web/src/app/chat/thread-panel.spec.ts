@@ -56,6 +56,7 @@ function jobWith(overrides: Partial<Job>): Job {
     activity: null,
     latestReply: null,
     changeSetStatus: null,
+    pendingDecision: null,
     dependsOnJobIds: [],
     plannedByJobId: null,
     reviewsJobId: null,

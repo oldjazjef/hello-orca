@@ -12,6 +12,7 @@ import {
   lucideGitFork,
   lucideHash,
   lucideHouse,
+  lucideBell,
   lucideKeyRound,
   lucideLogOut,
   lucideMenu,
@@ -30,6 +31,8 @@ import type { ChatActivityState as ChatActivityKind, Host, ProjectChat } from "@
 import { EMPTY, filter, map, switchMap, timer } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
+import { AttentionNotifier } from "../attention/attention-notifier";
+import { AttentionSettingsDialog } from "../attention/attention-settings-dialog";
 import { ChangePasswordDialog } from "../auth/change-password-dialog";
 import { Avatar } from "../ui/avatar";
 import { Dropdown } from "../ui/dropdown";
@@ -57,7 +60,7 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
  */
 @Component({
   selector: "orca-app-shell",
-  imports: [Dialog, RouterOutlet, RouterLink, RouterLinkActive, NgIcon, RunsPanel, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
+  imports: [Dialog, RouterOutlet, RouterLink, RouterLinkActive, NgIcon, RunsPanel, Avatar, Dropdown, AttentionSettingsDialog, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
   providers: [
     provideIcons({
       lucideArchive,
@@ -69,6 +72,7 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
       lucideGitFork,
       lucideHash,
       lucideHouse,
+      lucideBell,
       lucideKeyRound,
       lucideLogOut,
       lucideMenu,
@@ -109,6 +113,7 @@ export class AppShell {
   protected readonly createProjectOpen = signal(false);
   protected readonly createWorkspaceOpen = signal(false);
   protected readonly changePasswordOpen = signal(false);
+  protected readonly attentionSettingsOpen = signal(false);
 
   /** Project and selected chat from the URL (`/w/…/p/<project>?chat=<chat>`), for the chats in the sidebar. */
   private readonly urlProject = toSignal(
@@ -160,6 +165,8 @@ export class AppShell {
   protected readonly themeIcon = computed(() => (this.theme.dark() ? "lucideSun" : "lucideMoon"));
 
   constructor() {
+    // System notifications for new "waiting on you" (if switched on in the settings).
+    inject(AttentionNotifier);
     effect(() => {
       const workspaceId = this.workspace()?.id;
       untracked(() => {

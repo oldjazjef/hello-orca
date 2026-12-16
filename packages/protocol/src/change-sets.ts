@@ -20,6 +20,10 @@ export type ChangeSetStatus = z.infer<typeof ChangeSetStatus>;
 export const PullRequestState = z.enum(["open", "merged", "closed", "conflict", "unknown"]);
 export type PullRequestState = z.infer<typeof PullRequestState>;
 
+/** A decision about a finished change set that waits for a human (see `Job.pendingDecision`). */
+export const PendingDecision = z.enum(["approval", "conflict"]);
+export type PendingDecision = z.infer<typeof PendingDecision>;
+
 /** Merge method of the project setting (`gh pr merge --<method>`). */
 export const MergeMethod = z.enum(["merge", "squash", "rebase"]);
 export type MergeMethod = z.infer<typeof MergeMethod>;

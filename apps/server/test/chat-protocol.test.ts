@@ -147,6 +147,7 @@ describe("Job and branch", () => {
       activity: null,
       latestReply: null,
       changeSetStatus: null,
+      pendingDecision: null,
       dependsOnJobIds: [],
       plannedByJobId: null,
       reviewsJobId: null,

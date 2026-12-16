@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChangeSet, ChangeSetStatus, PullRequestState } from "./change-sets.js";
+import { ChangeSet, ChangeSetStatus, PendingDecision, PullRequestState } from "./change-sets.js";
 import { JobUsage } from "./harness.js";
 import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
 import { LoginProvider } from "./logins.js";
@@ -96,6 +96,12 @@ export const Job = z.object({
    * are merged. `null` if the job has no change set.
    */
   changeSetStatus: ChangeSetStatus.nullable(),
+  /**
+   * A decision only a human can make about the job's change set (shown as "waiting on you"): `approval` = ready to merge
+   * but nobody may or will merge it automatically (auto-merge off, or auto-merge blocked); `conflict` = merge conflict that
+   * no conflict job is handling. `null` while hello-orca or the coordinator is still on it, or nothing is open.
+   */
+  pendingDecision: PendingDecision.nullable(),
   /** Direct predecessors (FR-JOB-12): the job only starts once these jobs have succeeded. For the flow graph. */
   dependsOnJobIds: z.array(z.uuid()),
   /** Coordinator run whose plan created this job; `null` outside of plans. For the flow graph. */
