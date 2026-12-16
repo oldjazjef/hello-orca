@@ -1,57 +1,57 @@
 import { z } from "zod";
 
-// Harness als Plugin-System: Alles rund um das Ausführen der Agents (Werkzeuge, Ablage, Board, Browser, eigene MCP-Server,
-// Umgebung und Geheimnisse, Prüfbefehl, Sitzungen, Kosten, geplante Jobs, Projektgedächtnis, Sandbox) ist ein Plugin, das
-// je Projekt ein- und ausgeschaltet und konfiguriert wird. Der Server löst die Einstellungen beim Zuweisen eines Jobs zu
-// einem `JobHarness` auf; der Host kennt nur dieses aufgelöste Ergebnis, keine Plugins.
+// Harness as a plugin system: everything around running the agents (tools, Files, board, browser, custom MCP servers,
+// environment and secrets, verify command, sessions, costs, scheduled jobs, project memory, sandbox) is a plugin that is
+// switched on or off and configured per project. When assigning a job the server resolves the settings into a
+// `JobHarness`; the host only knows this resolved result, not plugins.
 
-/** Die Plugins des Harness. */
+/** The harness plugins. */
 export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "schedule", "memory", "sandbox", "network"]);
 export type HarnessPluginId = z.infer<typeof HarnessPluginId>;
 
 // ---------------------------------------------------------------- Konfigurationen
 
-/** Ablage: ohne Einstellungen; das Plugin schaltet die Werkzeuge `list_files`, `read_file`, `write_file` und den Reiter «Ablage». */
+/** Files: no settings; the plugin switches the tools `list_files`, `read_file`, `write_file` and the "Files" tab. */
 export const ScratchpadConfig = z.strictObject({});
 export type ScratchpadConfig = z.infer<typeof ScratchpadConfig>;
 
-/** Board: ohne Einstellungen; schaltet die Werkzeuge `board_*` und den Reiter «Board». */
+/** Board: no settings; switches the `board_*` tools and the "Board" tab. */
 export const BoardPluginConfig = z.strictObject({});
 export type BoardPluginConfig = z.infer<typeof BoardPluginConfig>;
 
-/** Browser: ohne Einstellungen; schaltet den eingebauten Browser (Playwright MCP) der Jobs. */
+/** Browser: no settings; switches the built-in browser (Playwright MCP) of the jobs. */
 export const BrowserPluginConfig = z.strictObject({});
 export type BrowserPluginConfig = z.infer<typeof BrowserPluginConfig>;
 
-/** Kosten und Tokens: Die Zahlen werden immer erfasst; hier steht nur die optionale Obergrenze (nur Claude, `--max-budget-usd`). */
+/** Costs and tokens: the numbers are always recorded; only the optional upper limit is set here (Claude only, `--max-budget-usd`). */
 export const UsageConfig = z.strictObject({
   maxCostUsdPerJob: z.number().min(0.01).max(1000).nullable().default(null),
 });
 export type UsageConfig = z.infer<typeof UsageConfig>;
 
-/** Sitzung fortsetzen: Neue Versuche und Folgeaufträge knüpfen an die Sitzung des Vorgängers an (nur Claude). */
+/** Resume session: new attempts and follow-up tasks continue the predecessor's session (Claude only). */
 export const SessionConfig = z.strictObject({
   onRetry: z.boolean().default(true),
   onFollowUp: z.boolean().default(true),
 });
 export type SessionConfig = z.infer<typeof SessionConfig>;
 
-/** Name einer Umgebungsvariablen. */
-export const EnvName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, { error: "Nur Buchstaben, Ziffern und Unterstrich, nicht mit einer Ziffer beginnen, höchstens 64 Zeichen." });
+/** Name of an environment variable. */
+export const EnvName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, { error: "Letters, digits and underscore only, must not start with a digit, at most 64 characters." });
 
-/** Namen, die ein Projekt nicht setzen darf: Sie würden Logins, den Runner oder hello-orca selbst stören. */
+/** Names a project must not set: they would interfere with logins, the runner or hello-orca itself. */
 const RESERVED_ENV = /^(PATH|HOME|USER|SHELL|PWD|TZ|LANG|LC_.*|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_EXTRA_CA_CERTS|ORCA_.*|CLAUDE.*|ANTHROPIC_.*|OPENAI_.*|CODEX_.*|GH_TOKEN|GITHUB_TOKEN|GIT_.*|MCP_.*)$/i;
 
-/** Ob ein Variablenname für Projekte gesperrt ist. */
+/** Whether a variable name is blocked for projects. */
 export function isReservedEnvName(name: string): boolean {
   return RESERVED_ENV.test(name);
 }
 
-const ProjectEnvName = EnvName.refine((name) => !isReservedEnvName(name), { error: "Dieser Name ist für hello-orca und die CLIs reserviert." });
+const ProjectEnvName = EnvName.refine((name) => !isReservedEnvName(name), { error: "This name is reserved for hello-orca and the CLIs." });
 
 /**
- * Eine Umgebungsvariable des Projekts. Geheime Werte (`secret`) sind schreibgeschützt: Die API liefert sie nie zurück
- * (`value` ist dann leer), ein leerer Wert beim Speichern behält den vorhandenen.
+ * An environment variable of the project. Secret values (`secret`) are write-only: the API never returns them
+ * (`value` is then empty), an empty value on save keeps the existing one.
  */
 export const EnvVariable = z.object({
   name: ProjectEnvName,
@@ -62,31 +62,31 @@ export type EnvVariable = z.infer<typeof EnvVariable>;
 
 export const ENV_VARIABLES_MAX = 50;
 
-/** Umgebungsvariablen und Geheimnisse: gelten für die CLI jedes Jobs im Runner. */
+/** Environment variables and secrets: apply to the CLI of every job in the runner. */
 export const EnvironmentConfig = z.strictObject({
   variables: z
     .array(EnvVariable)
     .max(ENV_VARIABLES_MAX)
     .default([])
-    .refine((variables) => new Set(variables.map((variable) => variable.name)).size === variables.length, { error: "Ein Name kommt doppelt vor." }),
+    .refine((variables) => new Set(variables.map((variable) => variable.name)).size === variables.length, { error: "A name appears twice." }),
 });
 export type EnvironmentConfig = z.infer<typeof EnvironmentConfig>;
 
-/** Namen der eingebauten MCP-Server; eigene Server dürfen sie nicht verwenden. */
+/** Names of the built-in MCP servers; custom servers must not use them. */
 export const RESERVED_MCP_NAMES: readonly string[] = ["orca", "browser"];
 
-/** `true`, wenn der Wert nur aus `${NAME}`-Verweisen auf Variablen des Plugins «Umgebung» besteht (kein Geheimnis im Klartext). */
+/** `true` if the value consists only of `${NAME}` references to variables of the "Environment" plugin (no secret in plain text). */
 export function isEnvReference(value: string): boolean {
   return /^(\$\{[A-Za-z_][A-Za-z0-9_]{0,63}\})+$/.test(value);
 }
 
-/** Ein eigener MCP-Server (stdio): `args` und `env` dürfen `${NAME}` enthalten; der Host setzt dafür die Variablen des Projekts ein. Feste `env`-Werte (ohne reinen `${NAME}`-Verweis) gelten als Geheimnis: Die API gibt sie nie zurück. */
+/** A custom MCP server (stdio): `args` and `env` may contain `${NAME}`; the host substitutes the project's variables for it. Fixed `env` values (without a pure `${NAME}` reference) count as secrets: the API never returns them. */
 export const CustomMcpServer = z.object({
   name: z
     .string()
-    .regex(/^[a-z][a-z0-9_-]{0,29}$/, { error: "Kleinbuchstaben, Ziffern, Unterstrich und Bindestrich, mit einem Buchstaben beginnen, höchstens 30 Zeichen." })
-    .refine((name) => !RESERVED_MCP_NAMES.includes(name), { error: "Dieser Name ist für die eingebauten Server reserviert." }),
-  command: z.string().trim().min(1, { error: "Der Befehl fehlt." }).max(300),
+    .regex(/^[a-z][a-z0-9_-]{0,29}$/, { error: "Lowercase letters, digits, underscore and hyphen, start with a letter, at most 30 characters." })
+    .refine((name) => !RESERVED_MCP_NAMES.includes(name), { error: "This name is reserved for the built-in servers." }),
+  command: z.string().trim().min(1, { error: "The command is missing." }).max(300),
   args: z.array(z.string().max(500)).max(30).default([]),
   env: z.record(EnvName, z.string().max(2000)).default({}),
   enabled: z.boolean().default(true),
@@ -95,29 +95,29 @@ export type CustomMcpServer = z.infer<typeof CustomMcpServer>;
 
 export const CUSTOM_MCP_SERVERS_MAX = 10;
 
-/** Eigene MCP-Server je Projekt (z. B. Sentry, Datenbank, Figma). */
+/** Custom MCP servers per project (e.g. Sentry, database, Figma). */
 export const McpServersConfig = z.strictObject({
   servers: z
     .array(CustomMcpServer)
     .max(CUSTOM_MCP_SERVERS_MAX)
     .default([])
-    .refine((servers) => new Set(servers.map((server) => server.name)).size === servers.length, { error: "Ein Name kommt doppelt vor." }),
+    .refine((servers) => new Set(servers.map((server) => server.name)).size === servers.length, { error: "A name appears twice." }),
 });
 export type McpServersConfig = z.infer<typeof McpServersConfig>;
 
-/** Prüfbefehl vor dem Pull Request: Ist er rot, bekommt der Agent Gelegenheit zu reparieren. */
+/** Verify command before the pull request: if it is red, the agent gets a chance to fix it. */
 export const VerifyConfig = z.strictObject({
-  /** Shell-Befehl, der im Worktree jedes Repositories mit Änderungen läuft; `null` = nichts prüfen. */
+  /** Shell command that runs in the worktree of every repository with changes; `null` = check nothing. */
   command: z.string().trim().min(1).max(500).nullable().default(null),
-  /** Wie viele Reparaturrunden der Agent bei einem roten Befehl bekommt (0 = keine). */
+  /** How many repair rounds the agent gets on a red command (0 = none). */
   maxRepairRounds: z.number().int().min(0).max(3).default(1),
-  /** Bleibt der Befehl nach den Reparaturrunden rot: Job fehlschlagen lassen (sonst wird veröffentlicht und die Warnung im Bericht vermerkt). */
+  /** If the command stays red after the repair rounds: fail the job (otherwise it is published and the warning is noted in the report). */
   failIfRed: z.boolean().default(false),
   timeoutSec: z.number().int().min(30).max(3600).default(600),
 });
 export type VerifyConfig = z.infer<typeof VerifyConfig>;
 
-/** Wiederholung eines geplanten Jobs; Zeiten gelten in `timezone`. `weekday`: 0 = Sonntag. */
+/** Recurrence of a scheduled job; times apply in `timezone`. `weekday`: 0 = Sunday. */
 export const ScheduleRepeat = z.discriminatedUnion("every", [
   z.object({ every: z.literal("hour"), minute: z.number().int().min(0).max(59) }),
   z.object({ every: z.literal("day"), hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59) }),
@@ -125,7 +125,7 @@ export const ScheduleRepeat = z.discriminatedUnion("every", [
 ]);
 export type ScheduleRepeat = z.infer<typeof ScheduleRepeat>;
 
-/** Ob `zone` ein bekannter IANA-Zeitzonenname ist. */
+/** Whether `zone` is a known IANA time zone name. */
 export function isTimeZone(zone: string): boolean {
   try {
     new Intl.DateTimeFormat("de-CH", { timeZone: zone });
@@ -136,39 +136,39 @@ export function isTimeZone(zone: string): boolean {
 }
 
 export const ScheduleEntry = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: "Kennung: Kleinbuchstaben, Ziffern, Bindestrich." }),
-  title: z.string().trim().min(1, { error: "Der Titel fehlt." }).max(120),
-  /** Auftrag an den Agent; wie eine Nachricht im Chat. */
-  instruction: z.string().trim().min(1, { error: "Der Auftrag fehlt." }).max(4000),
-  /** Handle eines Agents oder Teams des Projekts, ohne `@`. */
-  target: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/, { error: "Ungültiges Handle." }),
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: "Identifier: lowercase letters, digits, hyphen." }),
+  title: z.string().trim().min(1, { error: "The title is missing." }).max(120),
+  /** Task for the agent; like a message in the chat. */
+  instruction: z.string().trim().min(1, { error: "The task is missing." }).max(4000),
+  /** Handle of an agent or team of the project, without `@`. */
+  target: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/, { error: "Invalid handle." }),
   repeat: ScheduleRepeat,
-  timezone: z.string().max(60).refine(isTimeZone, { error: "Unbekannte Zeitzone." }).default("Europe/Zurich"),
+  timezone: z.string().max(60).refine(isTimeZone, { error: "Unknown time zone." }).default("Europe/Zurich"),
   enabled: z.boolean().default(true),
 });
 export type ScheduleEntry = z.infer<typeof ScheduleEntry>;
 
 export const SCHEDULE_ENTRIES_MAX = 10;
 
-/** Geplante Jobs: hello-orca startet den Auftrag zur eingestellten Zeit, als hätte ihn jemand im Chat geschrieben. */
+/** Scheduled jobs: hello-orca starts the task at the configured time as if someone had written it in the chat. */
 export const ScheduleConfig = z.strictObject({
   entries: z
     .array(ScheduleEntry)
     .max(SCHEDULE_ENTRIES_MAX)
     .default([])
-    .refine((entries) => new Set(entries.map((entry) => entry.id)).size === entries.length, { error: "Eine Kennung kommt doppelt vor." }),
+    .refine((entries) => new Set(entries.map((entry) => entry.id)).size === entries.length, { error: "An identifier appears twice." }),
 });
 export type ScheduleConfig = z.infer<typeof ScheduleConfig>;
 
 export const MEMORY_MAX_CHARS = 8000;
 
-/** Projektgedächtnis: Text, den jeder Job im Prompt bekommt; der Koordinator pflegt ihn mit `memory_write`. */
+/** Project memory: text that every job gets in its prompt; the coordinator maintains it with `memory_write`. */
 export const MemoryConfig = z.strictObject({
-  text: z.string().max(MEMORY_MAX_CHARS, { error: `Höchstens ${String(MEMORY_MAX_CHARS)} Zeichen.` }).default(""),
+  text: z.string().max(MEMORY_MAX_CHARS, { error: `At most ${String(MEMORY_MAX_CHARS)} characters.` }).default(""),
 });
 export type MemoryConfig = z.infer<typeof MemoryConfig>;
 
-/** Sandbox: Obergrenzen für den Runner-Container eines Projekts (Docker `--cpus`, `--memory`, `--pids-limit`). */
+/** Sandbox: upper limits for a project's runner container (Docker `--cpus`, `--memory`, `--pids-limit`). */
 export const SandboxLimits = z.strictObject({
   cpus: z.number().min(0.25).max(64).nullable().default(null),
   memoryMb: z.number().int().min(256).max(1_048_576).nullable().default(null),
@@ -177,35 +177,35 @@ export const SandboxLimits = z.strictObject({
 export type SandboxLimits = z.infer<typeof SandboxLimits>;
 
 /**
- * Netzwerk: Allowlist für den Netzwerkzugang der Runner. Eingeschaltet (Vorgabe) erreicht der Runner nur die Hosts der
- * eingebauten Liste (`NETWORK_DEFAULT_ALLOW`) und die zusätzlichen Hosts des Projekts, und zwar über einen Egress-Proxy
- * des Hosts. Ausgeschaltet ist das Netzwerk offen.
+ * Network: allowlist for the runners' network access. When enabled (default) the runner only reaches the hosts of the
+ * built-in list (`NETWORK_DEFAULT_ALLOW`) and the project's additional hosts, through an egress proxy
+ * of the host. When disabled the network is open.
  */
 
-/** Ein erlaubter Host: Hostname oder `*.suffix` (jede Subdomain, nicht der Suffix selbst), klein geschrieben, ohne Schema, Port, Pfad und IP-Adressen. */
+/** An allowed host: hostname or `*.suffix` (every subdomain, not the suffix itself), lowercase, without scheme, port, path and IP addresses. */
 const NETWORK_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const NETWORK_HOST_PATTERN = new RegExp(`^(?:${NETWORK_LABEL}\\.)+[a-z][a-z0-9-]{0,62}$`);
 
-/** Prüft einen Host-Eintrag der Allowlist; liefert die Fehlermeldung oder `undefined`, wenn er gültig ist. */
+/** Checks a host entry of the allowlist; returns the error message or `undefined` if it is valid. */
 export function networkHostProblem(entry: string): string | undefined {
   if (entry.length > 253) {
-    return "Höchstens 253 Zeichen.";
+    return "At most 253 characters.";
   }
   if (entry !== entry.toLowerCase()) {
-    return "Nur Kleinbuchstaben.";
+    return "Lowercase letters only.";
   }
   if (/^[a-z][a-z0-9+.-]*:\/\//.test(entry) || entry.includes("/")) {
-    return "Nur den Hostnamen angeben, ohne Schema und Pfad.";
+    return "Specify only the hostname, without scheme and path.";
   }
   if (entry.includes(":") || entry.includes("@")) {
-    return "Ohne Port, Benutzer und IP-Adressen.";
+    return "Without port, user and IP addresses.";
   }
   const name = entry.startsWith("*.") ? entry.slice(2) : entry;
   if (!NETWORK_HOST_PATTERN.test(name)) {
-    return "Kein gültiger Hostname (z. B. api.example.com oder *.example.com; IP-Adressen sind nicht erlaubt).";
+    return "Not a valid hostname (e.g. api.example.com or *.example.com; IP addresses are not allowed).";
   }
   if (entry.startsWith("*.") && !name.includes(".")) {
-    return "Ein Platzhalter braucht mindestens eine Domain und ihre Endung (z. B. *.example.com).";
+    return "A wildcard needs at least a domain and its suffix (e.g. *.example.com).";
   }
   return undefined;
 }
@@ -220,21 +220,21 @@ export const NetworkHost = z.string().superRefine((entry, context) => {
 export const NETWORK_ALLOW_MAX = 100;
 
 export const NetworkConfig = z.strictObject({
-  /** Zusätzlich erlaubte Hosts; zur eingebauten Liste hinzu. */
+  /** Additionally allowed hosts; added to the built-in list. */
   allow: z
     .array(NetworkHost)
     .max(NETWORK_ALLOW_MAX)
     .default([])
-    .refine((hosts) => new Set(hosts).size === hosts.length, { error: "Ein Host kommt doppelt vor." }),
+    .refine((hosts) => new Set(hosts).size === hosts.length, { error: "A host appears twice." }),
 });
 export type NetworkConfig = z.infer<typeof NetworkConfig>;
 
 /**
- * Eingebaute Allowlist: Was die CLIs und die übliche Entwicklungsarbeit brauchen (Anthropic, OpenAI/Codex, Paketquellen,
- * lesender Zugriff auf GitHub). Die Websuche läuft serverseitig bei Anthropic und braucht keinen eigenen Eintrag.
+ * Built-in allowlist: what the CLIs and typical development work need (Anthropic, OpenAI/Codex, package registries,
+ * read access to GitHub). Web search runs server-side at Anthropic and needs no entry of its own.
  */
 export const NETWORK_DEFAULT_ALLOW: readonly string[] = [
-  // Anthropic (Claude Code), laut https://code.claude.com/docs/en/network-config (Stand 2026-12)
+  // Anthropic (Claude Code), per https://code.claude.com/docs/en/network-config (as of 2026-12)
   "api.anthropic.com",
   "claude.ai",
   "claude.com",
@@ -246,7 +246,7 @@ export const NETWORK_DEFAULT_ALLOW: readonly string[] = [
   "api.openai.com",
   "chatgpt.com",
   "auth.openai.com",
-  // Paketquellen
+  // Package registries
   "registry.npmjs.org",
   "registry.yarnpkg.com",
   "pypi.org",
@@ -258,7 +258,7 @@ export const NETWORK_DEFAULT_ALLOW: readonly string[] = [
   "sum.golang.org",
   "repo.maven.apache.org",
   "rubygems.org",
-  // GitHub (lesend; Push und `gh` laufen im Git-Sidecar)
+  // GitHub (read-only; push and `gh` run in the git sidecar)
   "github.com",
   "api.github.com",
   "codeload.github.com",
@@ -267,19 +267,19 @@ export const NETWORK_DEFAULT_ALLOW: readonly string[] = [
   "release-assets.githubusercontent.com",
 ];
 
-/** Netzwerkrichtlinie eines Runners, wie der Host sie durchsetzt: offen oder Allowlist über den Egress-Proxy. */
+/** Network policy of a runner as the host enforces it: open or allowlist via the egress proxy. */
 export const NetworkPolicy = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("open") }),
   z.object({ mode: z.literal("allowlist"), allow: z.array(NetworkHost).max(NETWORK_ALLOW_MAX + 100) }),
 ]);
 export type NetworkPolicy = z.infer<typeof NetworkPolicy>;
 
-/** Die wirksame Richtlinie: eingebaute Liste plus Hosts des Projekts (ohne Doppelte); ausgeschaltet = offen. */
+/** The effective policy: built-in list plus the project's hosts (without duplicates); disabled = open. */
 export function networkPolicyOf(enabled: boolean, config: NetworkConfig): NetworkPolicy {
   return enabled ? { mode: "allowlist", allow: [...new Set([...NETWORK_DEFAULT_ALLOW, ...config.allow])] } : { mode: "open" };
 }
 
-/** Konfigurationsschema je Plugin; `z.input` ist die Eingabe der API, `z.output` das Gespeicherte. */
+/** Configuration schema per plugin; `z.input` is the API input, `z.output` what is stored. */
 export const HARNESS_CONFIG_SCHEMAS = {
   scratchpad: ScratchpadConfig,
   board: BoardPluginConfig,
@@ -298,15 +298,15 @@ export const HARNESS_CONFIG_SCHEMAS = {
 export type HarnessConfigs = { [K in HarnessPluginId]: z.output<(typeof HARNESS_CONFIG_SCHEMAS)[K]> };
 export type HarnessConfigInputs = { [K in HarnessPluginId]: z.input<(typeof HARNESS_CONFIG_SCHEMAS)[K]> };
 
-// ---------------------------------------------------------------- Katalog
+// ---------------------------------------------------------------- Catalog
 
 export const HarnessCategory = z.enum(["tools", "run", "safety"]);
 export type HarnessCategory = z.infer<typeof HarnessCategory>;
 
 export const HARNESS_CATEGORY_LABELS: Readonly<Record<HarnessCategory, string>> = {
-  tools: "Werkzeuge",
-  run: "Ablauf",
-  safety: "Sicherheit und Kosten",
+  tools: "Tools",
+  run: "Flows",
+  safety: "Safety and costs",
 };
 
 export interface HarnessPluginInfo {
@@ -314,26 +314,26 @@ export interface HarnessPluginInfo {
   readonly title: string;
   readonly summary: string;
   readonly category: HarnessCategory;
-  /** Ist das Plugin ohne gespeicherte Einstellung eingeschaltet? Die eingebauten Funktionen bleiben es, damit sich bestehende Projekte nicht ändern. */
+  /** Is the plugin enabled without a stored setting? Built-in functions stay enabled so existing projects do not change. */
   readonly defaultEnabled: boolean;
-  /** Welche CLIs das Plugin unterstützen (Hinweis im Editor). */
+  /** Which CLIs support the plugin (hint in the editor). */
   readonly clis: "all" | "claude";
 }
 
-/** Alle Plugins in der Reihenfolge des Editors. */
+/** All plugins in the order of the editor. */
 export const HARNESS_PLUGINS: readonly HarnessPluginInfo[] = [
-  { id: "scratchpad", title: "Ablage", summary: "Gemeinsamer Dateispeicher des Projekts für Menschen und Agents (Werkzeuge list_files, read_file, write_file und Reiter «Ablage»).", category: "tools", defaultEnabled: true, clis: "all" },
-  { id: "board", title: "Board", summary: "Gemeinsame Zeichenfläche mit Notizen, Bildern und Kommentaren (Werkzeuge board_read, board_view, board_edit und Reiter «Board»).", category: "tools", defaultEnabled: true, clis: "all" },
-  { id: "browser", title: "Browser", summary: "Eingebauter Chromium ohne Bildschirm: Seiten öffnen, klicken, Screenshots machen.", category: "tools", defaultEnabled: true, clis: "all" },
-  { id: "mcp-servers", title: "Eigene MCP-Server", summary: "Weitere MCP-Server für die Agents des Projekts, z. B. Sentry, eine Datenbank oder Figma.", category: "tools", defaultEnabled: false, clis: "all" },
-  { id: "environment", title: "Umgebung und Geheimnisse", summary: "Umgebungsvariablen und API-Schlüssel, die jeder Job im Runner sieht, damit Tests mit Schlüsseln laufen.", category: "run", defaultEnabled: false, clis: "all" },
-  { id: "verify", title: "Prüfbefehl", summary: "Ein Befehl (z. B. pnpm test) läuft vor dem Pull Request. Ist er rot, repariert der Agent zuerst.", category: "run", defaultEnabled: false, clis: "all" },
-  { id: "session", title: "Sitzung fortsetzen", summary: "Neue Versuche und Folgeaufträge setzen die Sitzung des Vorgängers fort, statt bei null zu starten.", category: "run", defaultEnabled: true, clis: "claude" },
-  { id: "schedule", title: "Geplante Jobs", summary: "Aufträge, die hello-orca regelmässig startet, z. B. ein nächtlicher Testlauf.", category: "run", defaultEnabled: false, clis: "all" },
-  { id: "memory", title: "Projektgedächtnis", summary: "Notizen zum Projekt, die jeder Job im Prompt bekommt. Der Koordinator pflegt sie.", category: "run", defaultEnabled: false, clis: "all" },
-  { id: "usage", title: "Kosten und Tokens", summary: "Zeigt Kosten und Tokens je Job und Projekt. Optional mit Obergrenze je Job.", category: "safety", defaultEnabled: true, clis: "all" },
-  { id: "network", title: "Netzwerk", summary: "Der Runner erreicht nur erlaubte Hosts (Anthropic, OpenAI, Paketquellen, GitHub lesend und die Hosts des Projekts). Ausgeschaltet ist das Netzwerk offen.", category: "safety", defaultEnabled: true, clis: "all" },
-  { id: "sandbox", title: "Sandbox", summary: "Grenzen für den Runner-Container: CPU, Arbeitsspeicher und Prozesse.", category: "safety", defaultEnabled: false, clis: "all" },
+  { id: "scratchpad", title: "Files", summary: "Shared file storage of the project for humans and agents (tools list_files, read_file, write_file and the \"Files\" tab).", category: "tools", defaultEnabled: true, clis: "all" },
+  { id: "board", title: "Board", summary: "Shared canvas with notes, images and comments (tools board_read, board_view, board_edit and the \"Board\" tab).", category: "tools", defaultEnabled: true, clis: "all" },
+  { id: "browser", title: "Browser", summary: "Built-in headless Chromium: open pages, click, take screenshots.", category: "tools", defaultEnabled: true, clis: "all" },
+  { id: "mcp-servers", title: "Custom MCP servers", summary: "Further MCP servers for the project's agents, e.g. Sentry, a database or Figma.", category: "tools", defaultEnabled: false, clis: "all" },
+  { id: "environment", title: "Environment and secrets", summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.", category: "run", defaultEnabled: false, clis: "all" },
+  { id: "verify", title: "Verify command", summary: "A command (e.g. pnpm test) runs before the pull request. If it is red, the agent fixes it first.", category: "run", defaultEnabled: false, clis: "all" },
+  { id: "session", title: "Resume session", summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.", category: "run", defaultEnabled: true, clis: "claude" },
+  { id: "schedule", title: "Scheduled jobs", summary: "Tasks that hello-orca starts regularly, e.g. a nightly test run.", category: "run", defaultEnabled: false, clis: "all" },
+  { id: "memory", title: "Project memory", summary: "Notes about the project that every job gets in its prompt. The coordinator maintains them.", category: "run", defaultEnabled: false, clis: "all" },
+  { id: "usage", title: "Costs and tokens", summary: "Shows costs and tokens per job and project. Optionally with an upper limit per job.", category: "safety", defaultEnabled: true, clis: "all" },
+  { id: "network", title: "Network", summary: "The runner only reaches allowed hosts (Anthropic, OpenAI, package registries, GitHub read-only and the project's hosts). When disabled the network is open.", category: "safety", defaultEnabled: true, clis: "all" },
+  { id: "sandbox", title: "Sandbox", summary: "Limits for the runner container: CPU, memory and processes.", category: "safety", defaultEnabled: false, clis: "all" },
 ];
 
 export function harnessPluginInfo(id: HarnessPluginId): HarnessPluginInfo {
@@ -346,7 +346,7 @@ export function harnessPluginInfo(id: HarnessPluginId): HarnessPluginInfo {
 
 // ---------------------------------------------------------------- API
 
-/** Der Stand eines Plugins eines Projekts; `config` ist je Plugin getypt. */
+/** State of a project's plugin; `config` is typed per plugin. */
 export const HarnessPluginState = z.discriminatedUnion("id", [
   z.object({ id: z.literal("scratchpad"), enabled: z.boolean(), config: ScratchpadConfig }),
   z.object({ id: z.literal("board"), enabled: z.boolean(), config: BoardPluginConfig }),
@@ -363,36 +363,36 @@ export const HarnessPluginState = z.discriminatedUnion("id", [
 ]);
 export type HarnessPluginState = z.infer<typeof HarnessPluginState>;
 
-/** Alle Plugins eines Projekts; für jedes Plugin des Katalogs genau ein Eintrag. */
+/** All plugins of a project; exactly one entry for every plugin in the catalog. */
 export const HarnessResponse = z.object({
   plugins: z.array(HarnessPluginState),
-  /** Die eingeschalteten Plugins, für die Weboberfläche (z. B. Reiter «Ablage»). */
+  /** The enabled plugins, for the web UI (e.g. the "Files" tab). */
   enabled: z.array(HarnessPluginId),
 });
 export type HarnessResponse = z.infer<typeof HarnessResponse>;
 
-/** Änderung eines Plugins: `enabled` und/oder `config`. Die Konfiguration wird mit dem Schema des Plugins geprüft. */
+/** Change to a plugin: `enabled` and/or `config`. The configuration is checked against the plugin's schema. */
 export const UpdateHarnessPluginRequest = z.object({
   enabled: z.boolean().optional(),
   config: z.unknown().optional(),
 });
 export type UpdateHarnessPluginRequest = z.infer<typeof UpdateHarnessPluginRequest>;
 
-/** Prüft Schalter und Konfiguration eines Plugins gemeinsam; liefert den getypten Stand oder die Fehlermeldung. */
+/** Checks switch and configuration of a plugin together; returns the typed state or the error message. */
 export function parseHarnessState(id: HarnessPluginId, enabled: boolean, config: unknown): { ok: true; state: HarnessPluginState } | { ok: false; error: string } {
   const parsed = HarnessPluginState.safeParse({ id, enabled, config });
   if (!parsed.success) {
     const issue = parsed.error.issues.find((entry) => entry.path[0] === "config") ?? parsed.error.issues[0];
     const path = issue === undefined ? [] : issue.path.slice(1);
     const where = path.length === 0 ? "" : ` (${path.join(".")})`;
-    return { ok: false, error: `${issue?.message ?? "Ungültige Eingabe."}${where}` };
+    return { ok: false, error: `${issue?.message ?? "Invalid input."}${where}` };
   }
   return { ok: true, state: parsed.data };
 }
 
-// ---------------------------------------------------------------- Aufgelöst für den Host
+// ---------------------------------------------------------------- Resolved for the host
 
-/** Ein eigener MCP-Server, wie ihn der Host startet. */
+/** A custom MCP server as the host starts it. */
 export const JobMcpServer = z.object({
   name: z.string(),
   command: z.string(),
@@ -401,13 +401,13 @@ export const JobMcpServer = z.object({
 });
 export type JobMcpServer = z.infer<typeof JobMcpServer>;
 
-/** Eine Umgebungsvariable für den Job; `secret` markiert Werte, die der Host aus der Ausgabe schwärzt. */
+/** An environment variable for the job; `secret` marks values the host redacts from the output. */
 export const JobEnvVariable = z.object({ name: z.string(), value: z.string(), secret: z.boolean() });
 export type JobEnvVariable = z.infer<typeof JobEnvVariable>;
 
 /**
- * Der aufgelöste Harness eines Jobs: Was der Host im Runner einrichtet. Fehlt das Feld in `assignJob`, gelten die
- * eingebauten Funktionen (Ablage, Board, Browser) als eingeschaltet und sonst nichts.
+ * The resolved harness of a job: what the host sets up in the runner. If the field is missing in `assignJob`, the
+ * built-in functions (Files, board, browser) count as enabled and nothing else.
  */
 export const JobHarness = z.object({
   scratchpad: z.boolean(),
@@ -418,21 +418,21 @@ export const JobHarness = z.object({
   verify: z
     .object({ command: z.string(), maxRepairRounds: z.number().int().min(0).max(3), failIfRed: z.boolean(), timeoutSec: z.number().int().min(30).max(3600) })
     .optional(),
-  /** Sitzung des Vorgängers, die die CLI fortsetzt (nur Claude). */
+  /** Session of the predecessor that the CLI resumes (Claude only). */
   resumeSessionId: z.string().min(1).max(200).optional(),
-  /** Obergrenze der Kosten dieses Jobs in US-Dollar (nur Claude). */
+  /** Upper limit of this job's costs in US dollars (Claude only). */
   maxCostUsd: z.number().min(0.01).optional(),
-  /** Das Plugin «Projektgedächtnis» ist an (der Koordinator bekommt dann das Werkzeug `memory_write`). */
+  /** The "Project memory" plugin is on (the coordinator then gets the `memory_write` tool). */
   memoryEnabled: z.boolean().optional(),
-  /** Projektgedächtnis für den Prompt; fehlt, wenn es leer ist. */
+  /** Project memory for the prompt; absent if it is empty. */
   memory: z.string().max(MEMORY_MAX_CHARS).optional(),
 });
 export type JobHarness = z.infer<typeof JobHarness>;
 
-/** Harness ohne Plugins: die eingebauten Funktionen an, sonst nichts. */
+/** Harness without plugins: built-in functions on, nothing else. */
 export const DEFAULT_JOB_HARNESS: JobHarness = { scratchpad: true, board: true, browser: true, mcpServers: [], env: [] };
 
-/** Nutzung der CLI in einem Job: Tokens und, soweit die CLI es meldet, die Kosten in US-Dollar. */
+/** Usage of the CLI in a job: tokens and, as far as the CLI reports it, the costs in US dollars. */
 export const JobUsage = z.object({
   costUsd: z.number().min(0).nullable(),
   inputTokens: z.number().int().min(0),
@@ -441,7 +441,7 @@ export const JobUsage = z.object({
 });
 export type JobUsage = z.infer<typeof JobUsage>;
 
-/** Grenzen für den Runner-Container; `null`/fehlend = unbegrenzt. */
+/** Limits for the runner container; `null`/missing = unlimited. */
 export const RunnerLimits = z.object({
   cpus: z.number().min(0.25).max(64).optional(),
   memoryMb: z.number().int().min(256).optional(),
@@ -449,14 +449,14 @@ export const RunnerLimits = z.object({
 });
 export type RunnerLimits = z.infer<typeof RunnerLimits>;
 
-/** Setzt `${NAME}` in `text` durch den Wert der Variable; unbekannte Namen bleiben leer. */
+/** Replaces `${NAME}` in `text` with the variable's value; unknown names stay empty. */
 export function expandVariableRefs(text: string, variables: ReadonlyMap<string, string>): string {
   return text.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match, name: string) => variables.get(name) ?? "");
 }
 
-/** Eingabe von `memory_write` (nur Koordinator, Plugin «Projektgedächtnis»): ersetzt den ganzen Text. */
+/** Input of `memory_write` (coordinator only, "Project memory" plugin): replaces the whole text. */
 export const MemoryWriteInput = z.object({
-  text: z.string().max(MEMORY_MAX_CHARS, { error: `Höchstens ${String(MEMORY_MAX_CHARS)} Zeichen.` }),
+  text: z.string().max(MEMORY_MAX_CHARS, { error: `At most ${String(MEMORY_MAX_CHARS)} characters.` }),
 });
 export type MemoryWriteInput = z.infer<typeof MemoryWriteInput>;
 

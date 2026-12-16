@@ -4,8 +4,8 @@ import { parseAllowlist } from "./allowlist.js";
 import { isForbiddenAddress } from "./address.js";
 import { createProxy } from "./proxy.js";
 
-// Start des Egress-Proxys im Container: Die Allowlist steht als JSON-Liste in ORCA_EGRESS_ALLOW, der Port in ORCA_EGRESS_PORT
-// (Vorgabe 3128). Jede Entscheidung geht als JSON-Zeile auf die Standardausgabe.
+// Start of the egress proxy in the container: the allowlist is a JSON list in ORCA_EGRESS_ALLOW, the port in ORCA_EGRESS_PORT
+// (default 3128). Every decision goes to standard output as a JSON line.
 
 const allow = parseAllowlist(process.env["ORCA_EGRESS_ALLOW"]);
 const port = Number(process.env["ORCA_EGRESS_PORT"] ?? "3128");
@@ -19,7 +19,7 @@ const server = createProxy({
       const socket = connect({ host: address, port: targetPort });
       socket.setTimeout(15_000);
       socket.once("timeout", () => {
-        socket.destroy(new Error("Zeitüberschreitung"));
+        socket.destroy(new Error("Timeout"));
       });
       socket.once("error", reject);
       socket.once("connect", () => {

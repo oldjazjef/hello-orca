@@ -1,4 +1,4 @@
-// Gemeinsame Zod-Schemas für Server ↔ Host ↔ Runner.
+// Shared Zod schemas for server ↔ host ↔ runner.
 export * from "./admin.js";
 export * from "./agent.js";
 export * from "./change-sets.js";

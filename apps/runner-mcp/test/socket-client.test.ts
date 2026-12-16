@@ -13,60 +13,60 @@ describe("AgentSocketClient", () => {
     await host.stop();
   });
 
-  it("schickt einen Werkzeugaufruf als JSON-Zeile mit requestId und liefert das Ergebnis des Hosts", async () => {
+  it("sends a tool call as a JSON line with requestId and returns the host's result", async () => {
     const client = new AgentSocketClient(host.socketPath);
-    const pending = client.call({ tool: "post_message", input: { text: "Hallo" } });
+    const pending = client.call({ tool: "post_message", input: { text: "Hello" } });
     const incoming = await host.nextRequest();
-    expect(incoming.request.call).toEqual({ tool: "post_message", input: { text: "Hallo" } });
+    expect(incoming.request.call).toEqual({ tool: "post_message", input: { text: "Hello" } });
     incoming.respond({ ok: true, result: { tool: "post_message", messageId: "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d" } });
     await expect(pending).resolves.toEqual({ ok: true, result: { tool: "post_message", messageId: "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d" } });
     client.close();
   });
 
-  it("ordnet mehrere gleichzeitige Aufrufe über die requestId zu, auch wenn die Antworten umgekehrt kommen", async () => {
+  it("matches several concurrent calls via the requestId, even if the responses arrive in reverse order", async () => {
     const client = new AgentSocketClient(host.socketPath);
-    const first = client.call({ tool: "ask_human", input: { question: "Erste?" } });
-    const second = client.call({ tool: "post_message", input: { text: "Zweite" } });
+    const first = client.call({ tool: "ask_human", input: { question: "First?" } });
+    const second = client.call({ tool: "post_message", input: { text: "Second" } });
     const one = await host.nextRequest();
     const two = await host.nextRequest();
-    two.respond({ ok: false, error: "zweite Antwort" });
-    one.respond({ ok: false, error: "erste Antwort" });
-    await expect(first).resolves.toEqual({ ok: false, error: "erste Antwort" });
-    await expect(second).resolves.toEqual({ ok: false, error: "zweite Antwort" });
+    two.respond({ ok: false, error: "second response" });
+    one.respond({ ok: false, error: "first response" });
+    await expect(first).resolves.toEqual({ ok: false, error: "first response" });
+    await expect(second).resolves.toEqual({ ok: false, error: "second response" });
     client.close();
   });
 
-  it("gibt die Fehlermeldung des Hosts unverändert weiter", async () => {
+  it("passes the host's error message on unchanged", async () => {
     const client = new AgentSocketClient(host.socketPath);
     const pending = client.call({ tool: "read_messages", input: { scope: "main", limit: 5, mentionsMe: false } });
-    (await host.nextRequest()).respond({ ok: false, error: "Der Job läuft nicht mehr (Status: abgebrochen)." });
-    await expect(pending).resolves.toEqual({ ok: false, error: "Der Job läuft nicht mehr (Status: abgebrochen)." });
+    (await host.nextRequest()).respond({ ok: false, error: "The job is no longer running (status: cancelled)." });
+    await expect(pending).resolves.toEqual({ ok: false, error: "The job is no longer running (status: cancelled)." });
     client.close();
   });
 
-  it("meldet verständlich, wenn der Socket nicht existiert, statt zu werfen", async () => {
-    const client = new AgentSocketClient(`${host.socketPath}.fehlt`);
+  it("reports clearly when the socket does not exist, instead of throwing", async () => {
+    const client = new AgentSocketClient(`${host.socketPath}.missing`);
     await expect(client.call({ tool: "post_message", input: { text: "x" } })).resolves.toEqual({ ok: false, error: HOST_UNREACHABLE });
   });
 
-  it("beantwortet offene Aufrufe mit der Abbruchmeldung, wenn die Verbindung während des Wartens abbricht", async () => {
+  it("answers open calls with the abort message if the connection drops while waiting", async () => {
     const client = new AgentSocketClient(host.socketPath);
-    const pending = client.call({ tool: "ask_human", input: { question: "Bist du da?" } });
+    const pending = client.call({ tool: "ask_human", input: { question: "Are you there?" } });
     (await host.nextRequest()).drop();
     await expect(pending).resolves.toEqual({ ok: false, error: CONNECTION_LOST });
     client.close();
   });
 
-  it("öffnet nach einem Abbruch beim nächsten Aufruf eine neue Verbindung", async () => {
+  it("opens a new connection on the next call after an abort", async () => {
     const client = new AgentSocketClient(host.socketPath);
-    const lost = client.call({ tool: "post_message", input: { text: "eins" } });
+    const lost = client.call({ tool: "post_message", input: { text: "one" } });
     (await host.nextRequest()).drop();
     await expect(lost).resolves.toEqual({ ok: false, error: CONNECTION_LOST });
 
-    const again = client.call({ tool: "post_message", input: { text: "zwei" } });
+    const again = client.call({ tool: "post_message", input: { text: "two" } });
     const incoming = await host.nextRequest();
-    incoming.respond({ ok: false, error: "angekommen" });
-    await expect(again).resolves.toEqual({ ok: false, error: "angekommen" });
+    incoming.respond({ ok: false, error: "arrived" });
+    await expect(again).resolves.toEqual({ ok: false, error: "arrived" });
     client.close();
   });
 });

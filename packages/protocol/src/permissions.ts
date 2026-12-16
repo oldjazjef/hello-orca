@@ -1,49 +1,49 @@
 import { z } from "zod";
 
-// Berechtigungen pro Agent (FR-TEAM-02): wie viel die CLI im Runner ohne Rückfrage tun darf. Der Host übersetzt den
-// Modus in Flags der jeweiligen CLI (siehe `apps/host/src/job-plan.ts` und `apps/host/src/codex-plan.ts`).
+// Permissions per agent (FR-TEAM-02): how much the CLI may do in the runner without asking. The host translates the
+// mode into flags of the respective CLI (see `apps/host/src/job-plan.ts` and `apps/host/src/codex-plan.ts`).
 
 /**
- * Modus eines Agents:
- * - `read_only`: nur lesen, keine Änderungen; Jobs committen und pushen nie.
- * - `edit`: Dateien ändern und im Runner beliebige Befehle ausführen (Standard).
- * - `edit_and_run`: Dateien ändern, aber nur die in `allowedCommands` freigegebenen Befehle ausführen.
- * - `full`: alles erlaubt; nur in isolierten Runnern empfohlen. Nur Owner und Admins dürfen ihn setzen.
+ * Mode of an agent:
+ * - `read_only`: read only, no changes; jobs never commit or push.
+ * - `edit`: change files and run arbitrary commands in the runner (default).
+ * - `edit_and_run`: change files, but only run the commands approved in `allowedCommands`.
+ * - `full`: everything allowed; recommended only in isolated runners. Only owners and admins may set it.
  */
 export const PermissionMode = z.enum(["read_only", "edit", "edit_and_run", "full"]);
 export type PermissionMode = z.infer<typeof PermissionMode>;
 
 export const DEFAULT_PERMISSION_MODE: PermissionMode = "edit";
 
-/** Höchstzahl freigegebener Befehlsprefixe je Agent. */
+/** Maximum number of approved command prefixes per agent. */
 export const ALLOWED_COMMANDS_MAX = 50;
-/** Höchstlänge eines freigegebenen Befehlsprefixes. */
+/** Maximum length of an approved command prefix. */
 export const ALLOWED_COMMAND_MAX_LENGTH = 200;
 
 /**
- * Ein freigegebener Befehlsprefix, z. B. `pnpm test` oder `npm run build`. Erlaubt sind Buchstaben, Ziffern und die
- * Zeichen Leerzeichen, `.`, `_`, `/`, `:`, `=`, `@`, `+`, `-`. Zeilenumbrüche und Shell-Operatoren (`;`, `&`, `|`,
- * `$`, Anführungszeichen, Klammern, `*`) sind verboten, weil die CLI sonst mehr freigibt, als hier steht.
+ * An approved command prefix, e.g. `pnpm test` or `npm run build`. Allowed are letters, digits and the
+ * characters space, `.`, `_`, `/`, `:`, `=`, `@`, `+`, `-`. Line breaks and shell operators (`;`, `&`, `|`,
+ * `$`, quotes, parentheses, `*`) are forbidden because otherwise the CLI would approve more than stated here.
  */
 export const AllowedCommand = z
   .string()
   .trim()
-  .min(1, { error: "Ein freigegebener Befehl ist leer." })
-  .max(ALLOWED_COMMAND_MAX_LENGTH, { error: `Höchstens ${String(ALLOWED_COMMAND_MAX_LENGTH)} Zeichen je Befehl erlaubt.` })
+  .min(1, { error: "An approved command is empty." })
+  .max(ALLOWED_COMMAND_MAX_LENGTH, { error: `At most ${String(ALLOWED_COMMAND_MAX_LENGTH)} characters per command allowed.` })
   .regex(/^[A-Za-z0-9][A-Za-z0-9 ._/:=@+-]*$/, {
-    error: "Nur Buchstaben, Ziffern und die Zeichen Leerzeichen . _ / : = @ + - (keine Zeilenumbrüche, keine Shell-Operatoren).",
+    error: "Only letters, digits and the characters space . _ / : = @ + - (no line breaks, no shell operators).",
   });
 export type AllowedCommand = z.infer<typeof AllowedCommand>;
 
-/** Berechtigungen eines Agents; `allowedCommands` gilt nur im Modus `edit_and_run`. */
+/** Permissions of an agent; `allowedCommands` only applies in `edit_and_run` mode. */
 export const AgentPermissions = z.object({
   mode: PermissionMode,
   allowedCommands: z
     .array(AllowedCommand)
-    .max(ALLOWED_COMMANDS_MAX, { error: `Höchstens ${String(ALLOWED_COMMANDS_MAX)} Befehle erlaubt.` })
+    .max(ALLOWED_COMMANDS_MAX, { error: `At most ${String(ALLOWED_COMMANDS_MAX)} commands allowed.` })
     .default([]),
 });
 export type AgentPermissions = z.infer<typeof AgentPermissions>;
 
-/** Berechtigungen, wie sie ein Agent ohne Angabe bekommt. */
+/** Permissions as an agent gets them when none are given. */
 export const DEFAULT_AGENT_PERMISSIONS: AgentPermissions = { mode: DEFAULT_PERMISSION_MODE, allowedCommands: [] };

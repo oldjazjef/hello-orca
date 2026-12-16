@@ -1,105 +1,105 @@
 import { z } from "zod";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Anmeldungen der Agent-CLIs auf einem Host (Claude, Codex, GitHub): Status sehen und direkt in hello-orca anmelden.
+// Sign-ins of the agent CLIs on a host (Claude, Codex, GitHub): see the status and sign in directly in hello-orca.
 //
-// Die Zugangsdaten selbst bleiben immer auf dem Host. Über den Server laufen nur der Status (angemeldet, läuft ab,
-// abgelaufen), der Anmeldelink des Anbieters, ein einmaliger Gerätecode (Codex, GitHub) und der Bestätigungscode, den
-// Claude nach dem Anmelden im Browser anzeigt. Letzterer wird nur weitergereicht und nirgends gespeichert.
+// The credentials themselves always stay on the host. Only the status (signed in, expiring,
+// expired), the provider's sign-in link, a one-time device code (Codex, GitHub) and the confirmation code that
+// Claude shows after signing in in the browser pass through the server. The latter is only passed on and never stored.
 
-/** Anbieter, bei denen sich ein Host anmelden kann. `github` ist keine Capability, sondern der Login für Push und PRs. */
+/** Providers a host can sign in to. `github` is not a capability but the login for push and PRs. */
 export const LoginProvider = z.enum(["claude", "codex", "github"]);
 export type LoginProvider = z.infer<typeof LoginProvider>;
 
-/** Anzeigename je Anbieter. */
+/** Display name per provider. */
 export const LOGIN_PROVIDER_LABELS: Readonly<Record<LoginProvider, string>> = {
   claude: "Claude",
   codex: "Codex",
   github: "GitHub",
 };
 
-/** Der Anbieter, dessen Login eine Capability braucht; `undefined` für Capabilities ohne Login (z. B. `gpu`). */
+/** The provider whose login a capability needs; `undefined` for capabilities without a login (e.g. `gpu`). */
 export function loginProviderOfCapability(capability: string): LoginProvider | undefined {
   return capability === "claude" || capability === "codex" ? capability : undefined;
 }
 
 /**
- * Woher der Runner den Login nimmt: `orca` = in hello-orca angemeldet (eigener Login des Hosts, unabhängig vom Terminal),
- * `host` = Login der CLI auf dem Rechner (wird vor jedem Job frisch übernommen), `none` = keiner gefunden.
+ * Where the runner takes the login from: `orca` = signed in within hello-orca (the host's own login, independent of the terminal),
+ * `host` = the CLI's login on the machine (picked up fresh before every job), `none` = none found.
  */
 export const LoginSource = z.enum(["orca", "host", "none"]);
 export type LoginSource = z.infer<typeof LoginSource>;
 
 /**
- * Zustand: `ok`; `expiring` (läuft in den nächsten Tagen ab); `expired` (abgelaufen oder vom Anbieter abgewiesen: Jobs
- * dieser Capability warten auf diesem Host, bis neu angemeldet ist); `missing` (kein Login gefunden).
+ * State: `ok`; `expiring` (expires in the next few days); `expired` (expired or rejected by the provider: jobs
+ * of this capability wait on this host until signed in again); `missing` (no login found).
  */
 export const LoginState = z.enum(["ok", "expiring", "expired", "missing"]);
 export type LoginState = z.infer<typeof LoginState>;
 
-/** Ab so vielen Tagen vor Ablauf gilt ein Login als `expiring`. */
+/** From this many days before expiry a login counts as `expiring`. */
 export const LOGIN_EXPIRING_DAYS = 14;
 
-/** Status eines Anbieters auf einem Host; enthält nie Zugangsdaten. */
+/** Status of a provider on a host; never contains credentials. */
 export const AgentLoginStatus = z.object({
   provider: LoginProvider,
   source: LoginSource,
   state: LoginState,
-  /** Konto, soweit bekannt (E-Mail oder GitHub-Benutzername). */
+  /** Account, as far as known (email or GitHub username). */
   account: z.string().max(200).optional(),
-  /** Ablauf des Logins, soweit bekannt (Claude: hello-orca-Token ein Jahr). */
+  /** Expiry of the login, as far as known (Claude: hello-orca token, one year). */
   expiresAt: IsoTimestamp.optional(),
-  /** Seit wann der Login abgewiesen wird (`expired`). */
+  /** Since when the login has been rejected (`expired`). */
   rejectedAt: IsoTimestamp.optional(),
-  /** Kurzer Hinweis für Menschen (deutsch), z. B. der Grund der Abweisung. */
+  /** Short note for humans (English), e.g. the reason for the rejection. */
   detail: z.string().max(500).optional(),
 });
 export type AgentLoginStatus = z.infer<typeof AgentLoginStatus>;
 
-/** Zustand eines Anmeldeablaufs. */
+/** State of a sign-in flow. */
 export const LoginFlowState = z.enum(["starting", "waiting", "verifying", "succeeded", "failed", "cancelled"]);
 export type LoginFlowState = z.infer<typeof LoginFlowState>;
 
-/** Ein Ablauf ist beendet, wenn er erfolgreich, fehlgeschlagen oder abgebrochen ist. */
+/** A flow is finished when it has succeeded, failed or been cancelled. */
 export function isFinishedLoginFlow(state: LoginFlowState): boolean {
   return state === "succeeded" || state === "failed" || state === "cancelled";
 }
 
-/** Höchstlänge des Bestätigungscodes (Claude zeigt nach dem Anmelden einen langen Code mit `#` an). */
+/** Maximum length of the confirmation code (after signing in Claude shows a long code with `#`). */
 export const LOGIN_CODE_MAX_LENGTH = 1000;
 
-/** Bestätigungscode, den die Person nach dem Anmelden im Browser in hello-orca einfügt. */
+/** Confirmation code the person pastes into hello-orca after signing in in the browser. */
 export const LoginCode = z
   .string()
   .trim()
-  .min(1, { error: "Bitte den Code einfügen." })
-  .max(LOGIN_CODE_MAX_LENGTH, { error: "Der Code ist zu lang." })
-  .regex(/^[\x21-\x7e]+$/, { error: "Der Code enthält ungültige Zeichen." });
+  .min(1, { error: "Please paste the code." })
+  .max(LOGIN_CODE_MAX_LENGTH, { error: "The code is too long." })
+  .regex(/^[\x21-\x7e]+$/, { error: "The code contains invalid characters." });
 
-/** Nur https-Links der Anbieter werden als Anmeldelink angezeigt. */
+/** Only https links of the providers are shown as sign-in link. */
 export const LoginUrl = z
   .url()
   .max(2000)
-  .refine((value) => value.startsWith("https://"), { error: "Nur https-Links." });
+  .refine((value) => value.startsWith("https://"), { error: "Only https links." });
 
-/** Felder eines Ablaufs, die der Host meldet. */
+/** Fields of a flow that the host reports. */
 export const LoginFlowFields = z.object({
   state: LoginFlowState,
-  /** Seite des Anbieters, auf der sich die Person anmeldet. */
+  /** Provider page on which the person signs in. */
   url: LoginUrl.optional(),
-  /** Gerätecode, den die Person auf dieser Seite eingibt (Codex, GitHub). */
+  /** Device code the person enters on that page (Codex, GitHub). */
   userCode: z
     .string()
     .regex(/^[A-Za-z0-9-]{4,20}$/)
     .optional(),
-  /** Muss die Person nach dem Anmelden einen Code zurück in hello-orca einfügen (Claude)? */
+  /** Must the person paste a code back into hello-orca after signing in (Claude)? */
   needsCode: z.boolean(),
-  /** Bei `failed` der Grund (deutsch). */
+  /** On `failed` the reason (English). */
   error: z.string().max(1000).optional(),
 });
 export type LoginFlowFields = z.infer<typeof LoginFlowFields>;
 
-/** Ein Anmeldeablauf, wie ihn das Web-UI sieht. */
+/** A sign-in flow as the web UI sees it. */
 export const LoginFlow = LoginFlowFields.extend({
   id: z.uuid(),
   hostId: z.uuid(),
@@ -109,10 +109,10 @@ export const LoginFlow = LoginFlowFields.extend({
 });
 export type LoginFlow = z.infer<typeof LoginFlow>;
 
-/** Body von `POST /api/workspaces/:id/hosts/:hostId/logins`. */
+/** Body of `POST /api/workspaces/:id/hosts/:hostId/logins`. */
 export const StartLoginRequest = z.object({ provider: LoginProvider });
 export type StartLoginRequest = z.infer<typeof StartLoginRequest>;
 
-/** Body von `POST /api/workspaces/:id/hosts/:hostId/logins/:flowId/code`. */
+/** Body of `POST /api/workspaces/:id/hosts/:hostId/logins/:flowId/code`. */
 export const SubmitLoginCodeRequest = z.object({ code: LoginCode });
 export type SubmitLoginCodeRequest = z.infer<typeof SubmitLoginCodeRequest>;

@@ -6,86 +6,86 @@ import { ClosePlanInput, ClosePlanResult, CloseJobInput, CloseJobResult, MergeCh
 import { MemoryWriteInput, MemoryWriteResult } from "./harness.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 
-// Runner-MCP (FR-MCP-01..05): Die hello-orca-Werkzeuge, die Claude im Runner aufruft. Der MCP-Server im Container spricht
-// über einen Unix-Socket mit dem Host (`AgentSocketRequest`/`AgentSocketResponse`); der Host leitet die Aufrufe als
-// `agentRequest` an den Server weiter und liefert dessen `agentResponse` zurück. Der Host ordnet jede Anfrage dem Job zu,
-// dessen Socket sie kam: Der Container kann nie für einen anderen Job sprechen.
+// Runner MCP (FR-MCP-01..05): the hello-orca tools that Claude calls in the runner. The MCP server in the container talks
+// to the host over a Unix socket (`AgentSocketRequest`/`AgentSocketResponse`); the host forwards the calls to the server as
+// `agentRequest` and returns its `agentResponse`. The host assigns each request to the job whose socket it came from: the
+// container can never speak for another job.
 
 /**
- * Werkzeuge, die der Runner-MCP-Server bereitstellt. `propose_plan`, `retry_job`, `release_job`, `close_job`, `close_plan`, `merge_change_set` und `memory_write` sind dem Koordinator vorbehalten (FR-KOOR-03); andere
- * Agents bekommen dafür einen Fehler. Die Werkzeuge der Ablage stehen in `files.ts` (`FileToolName`).
+ * Tools provided by the runner MCP server. `propose_plan`, `retry_job`, `release_job`, `close_job`, `close_plan`, `merge_change_set` and `memory_write` are reserved for the coordinator (FR-KOOR-03); other
+ * agents get an error for them. The Files tools are in `files.ts` (`FileToolName`).
  */
 export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "memory_write"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
 
-/** Höchstzahl Nachrichten je `read_messages`-Aufruf. */
+/** Maximum number of messages per `read_messages` call. */
 export const AGENT_READ_MAX_LIMIT = 100;
-/** Vorgabe für `read_messages`, wenn kein Limit angegeben ist. */
+/** Default for `read_messages` when no limit is given. */
 export const AGENT_READ_DEFAULT_LIMIT = 20;
 
-/** Eingabe von `post_message`: eine Nachricht in den Thread des Jobs (FR-MCP-02). */
+/** Input of `post_message`: a message in the job's thread (FR-MCP-02). */
 export const PostMessageInput = z.object({
   text: z
     .string()
     .trim()
-    .min(1, { error: "Der Text ist leer." })
-    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
+    .min(1, { error: "The text is empty." })
+    .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` }),
 });
 export type PostMessageInput = z.infer<typeof PostMessageInput>;
 
-/** Länge des Base64-Texts, die für `IMAGE_MAX_BYTES` Rohbytes höchstens nötig ist. */
+/** Length of the Base64 text needed at most for `IMAGE_MAX_BYTES` raw bytes. */
 const IMAGE_BASE64_MAX_LENGTH = Math.ceil(IMAGE_MAX_BYTES / 3) * 4;
 
 /**
- * Eingabe von `post_image` zwischen MCP-Server und Host/Server: das Bild als Base64 (FR-MCP-02). Den Typ bestimmt der
- * MCP-Server an den Magic Bytes, der Server prüft ihn nochmals.
+ * Input of `post_image` between MCP server and host/server: the image as Base64 (FR-MCP-02). The MCP server determines the
+ * type from the magic bytes; the server checks it again.
  */
 export const PostImageInput = z.object({
   data: z
     .string()
-    .min(1, { error: "Das Bild ist leer." })
-    .max(IMAGE_BASE64_MAX_LENGTH, { error: `Das Bild ist grösser als ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.` })
-    .regex(/^[A-Za-z0-9+/]+={0,2}$/, { error: "Das Bild ist nicht gültig kodiert." }),
+    .min(1, { error: "The image is empty." })
+    .max(IMAGE_BASE64_MAX_LENGTH, { error: `The image is larger than ${String(IMAGE_MAX_BYTES / 1024 / 1024)} MB.` })
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, { error: "The image is not validly encoded." }),
   mimeType: ImageMimeType,
   fileName: z.string().min(1).max(200),
   caption: z
     .string()
     .trim()
-    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
+    .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` })
     .optional(),
 });
 export type PostImageInput = z.infer<typeof PostImageInput>;
 
-/** Eingabe des MCP-Werkzeugs `post_image`, wie Claude es sieht: ein Dateipfad statt der Bytes. */
+/** Input of the MCP tool `post_image` as Claude sees it: a file path instead of the bytes. */
 export const PostImageToolInput = z.object({
-  path: z.string().min(1, { error: "Der Pfad ist leer." }).max(4096),
+  path: z.string().min(1, { error: "The path is empty." }).max(4096),
   caption: PostImageInput.shape.caption,
 });
 export type PostImageToolInput = z.infer<typeof PostImageToolInput>;
 
-/** Eingabe von `ask_human`: eine Frage an einen Menschen, optional mit @mention (FR-MCP-03). */
+/** Input of `ask_human`: a question to a human, optionally with @mention (FR-MCP-03). */
 export const AskHumanInput = z.object({
   question: z
     .string()
     .trim()
-    .min(1, { error: "Die Frage ist leer." })
-    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
-  mention: z.string().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }).optional(),
+    .min(1, { error: "The question is empty." })
+    .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` }),
+  mention: z.string().regex(HANDLE_PATTERN, { error: "Invalid handle." }).optional(),
 });
 export type AskHumanInput = z.infer<typeof AskHumanInput>;
 
-/** Eingabe von `read_messages`: weiterer Chat-Verlauf des Projekts, gefiltert (FR-MCP-05). */
+/** Input of `read_messages`: further chat history of the project, filtered (FR-MCP-05). */
 export const ReadMessagesInput = z.object({
   scope: z.enum(["thread", "main"]),
   limit: z.number().int().min(1).max(AGENT_READ_MAX_LIMIT).default(AGENT_READ_DEFAULT_LIMIT),
-  /** Cursor der vorigen Antwort (ältere Nachrichten). */
-  before: z.string().regex(/^\d{1,18}$/, { error: "Ungültiger Cursor." }).optional(),
-  /** Nur Nachrichten, die den Agent dieses Jobs erwähnen. */
+  /** Cursor of the previous response (older messages). */
+  before: z.string().regex(/^\d{1,18}$/, { error: "Invalid cursor." }).optional(),
+  /** Only messages that mention the agent of this job. */
   mentionsMe: z.boolean().default(false),
 });
 export type ReadMessagesInput = z.infer<typeof ReadMessagesInput>;
 
-/** Ein Werkzeugaufruf mit seiner Eingabe; die Eingabe ist je Werkzeug typisiert. */
+/** A tool call with its input; the input is typed per tool. */
 export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("post_message"), input: PostMessageInput }),
   z.object({ tool: z.literal("post_image"), input: PostImageInput }),
@@ -102,26 +102,26 @@ export const AgentToolCall = z.discriminatedUnion("tool", [
 ]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 
-/** Ergebnis von `post_message`: die gespeicherte Nachricht. */
+/** Result of `post_message`: the stored message. */
 export const PostMessageResult = z.object({ tool: z.literal("post_message"), messageId: z.uuid() });
 export type PostMessageResult = z.infer<typeof PostMessageResult>;
 
-/** Ergebnis von `post_image`: die gespeicherte Nachricht mit ihrem Bild. */
+/** Result of `post_image`: the stored message with its image. */
 export const PostImageResult = z.object({ tool: z.literal("post_image"), messageId: z.uuid(), attachmentId: z.uuid() });
 export type PostImageResult = z.infer<typeof PostImageResult>;
 
-/** Ergebnis von `ask_human`: die Antwort eines Menschen aus dem Thread (FR-MCP-03). */
+/** Result of `ask_human`: a human's answer from the thread (FR-MCP-03). */
 export const AskHumanResult = z.object({
   tool: z.literal("ask_human"),
-  /** Die Antwort-Nachricht im Thread. */
+  /** The answer message in the thread. */
   messageId: z.uuid(),
   answer: z.string().max(MESSAGE_MAX_LENGTH),
-  /** Anzeigename des antwortenden Menschen. */
+  /** Display name of the answering human. */
   author: z.string().nullable(),
 });
 export type AskHumanResult = z.infer<typeof AskHumanResult>;
 
-/** Ergebnis von `read_messages`; `nextCursor` holt ältere Nachrichten (wie `GET …/messages`). */
+/** Result of `read_messages`; `nextCursor` fetches older messages (like `GET …/messages`). */
 export const ReadMessagesResult = z.object({
   tool: z.literal("read_messages"),
   messages: z.array(ChatMessage).max(AGENT_READ_MAX_LIMIT),
@@ -132,7 +132,7 @@ export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, CloseJobResult, ClosePlanResult, MergeChangeSetResult, MemoryWriteResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
-/** Antwort auf einen Werkzeugaufruf: Erfolg mit Ergebnis oder Fehler mit deutscher Meldung für Claude. */
+/** Response to a tool call: success with a result or an error with a message for Claude. */
 export const AgentOutcome = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), result: AgentToolResult }),
   z.object({ ok: z.literal(false), error: z.string().min(1).max(2000) }),
@@ -140,8 +140,8 @@ export const AgentOutcome = z.discriminatedUnion("ok", [
 export type AgentOutcome = z.infer<typeof AgentOutcome>;
 
 /**
- * Ein Aufruf über den Job-Socket: die Werkzeuge des Servers (`AgentToolCall`) und die der Ablage (`FileToolCall`), die der
- * Host selbst per HTTP ausführt.
+ * A call over the job socket: the server's tools (`AgentToolCall`) and the Files tools (`FileToolCall`) that the
+ * host itself executes over HTTP.
  */
 export const AgentSocketCall = z.discriminatedUnion("tool", [...AgentToolCall.options, ...FileToolCall.options, ...BoardToolCall.options]);
 export type AgentSocketCall = z.infer<typeof AgentSocketCall>;
@@ -149,24 +149,24 @@ export type AgentSocketCall = z.infer<typeof AgentSocketCall>;
 export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult, BoardReadResult, BoardViewResult, BoardEditResult]);
 export type AgentSocketResult = z.infer<typeof AgentSocketResult>;
 
-/** Antwort über den Job-Socket; eine `AgentOutcome` des Servers ist immer auch eine gültige `AgentSocketOutcome`. */
+/** Response over the job socket; a server `AgentOutcome` is always also a valid `AgentSocketOutcome`. */
 export const AgentSocketOutcome = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), result: AgentSocketResult }),
   z.object({ ok: z.literal(false), error: z.string().min(1).max(2000) }),
 ]);
 export type AgentSocketOutcome = z.infer<typeof AgentSocketOutcome>;
 
-/** Anfrage über den Unix-Socket (MCP-Server → Host), eine JSON-Zeile. */
+/** Request over the Unix socket (MCP server → host), one JSON line. */
 export const AgentSocketRequest = z.object({ requestId: z.uuid(), call: AgentSocketCall });
 export type AgentSocketRequest = z.infer<typeof AgentSocketRequest>;
 
-/** Antwort über den Unix-Socket (Host → MCP-Server), eine JSON-Zeile. */
+/** Response over the Unix socket (host → MCP server), one JSON line. */
 export const AgentSocketResponse = z.object({ requestId: z.uuid(), outcome: AgentSocketOutcome });
 export type AgentSocketResponse = z.infer<typeof AgentSocketResponse>;
 
 /**
- * Werkzeugaufruf eines Jobs (Host → Server). `requestId` erzeugt der MCP-Server; der Server dedupliziert über
- * (jobId, requestId), damit ein Wiederholen nach einem Reconnect keine zweite Nachricht erzeugt.
+ * Tool call of a job (host → server). `requestId` is generated by the MCP server; the server deduplicates by
+ * (jobId, requestId) so that a retry after a reconnect does not create a second message.
  */
 export const AgentRequestMessage = z.object({
   type: z.literal("agentRequest"),
@@ -176,7 +176,7 @@ export const AgentRequestMessage = z.object({
 });
 export type AgentRequestMessage = z.infer<typeof AgentRequestMessage>;
 
-/** Ergebnis eines Werkzeugaufrufs (Server → Host). Bei `ask_human` kommt sie erst, wenn ein Mensch geantwortet hat. */
+/** Result of a tool call (server → host). For `ask_human` it only arrives once a human has answered. */
 export const AgentResponseMessage = z.object({
   type: z.literal("agentResponse"),
   jobId: z.uuid(),

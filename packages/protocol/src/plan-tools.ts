@@ -2,22 +2,22 @@ import { z } from "zod";
 import { MESSAGE_MAX_LENGTH } from "./chat.js";
 import { HANDLE_PATTERN, RepositoryAlias } from "./workspaces.js";
 
-// Werkzeuge des Koordinators und `request_job` (FR-KOOR-03, FR-MCP-04). Diese Datei hängt nur von Zod und den
-// Grundtypen ab, damit `agent.ts` sie einbinden kann, ohne dass ein Importzyklus über `host.ts` entsteht.
+// Coordinator tools and `request_job` (FR-KOOR-03, FR-MCP-04). This file depends only on Zod and the
+// basic types so that `agent.ts` can include it without creating an import cycle via `host.ts`.
 
-/** Höchstzahl Teilaufgaben eines Plans. */
+/** Maximum number of tasks in a plan. */
 export const PLAN_MAX_TASKS = 20;
-/** Höchstzahl Aufträge, die ein Job per `request_job` stellen darf (FR-MCP-04). */
+/** Maximum number of tasks a job may post via `request_job` (FR-MCP-04). */
 export const REQUEST_JOB_MAX_PER_JOB = 10;
-/** Höchsttiefe einer Kette von `request_job`-Aufträgen: ein Auftrag der Tiefe 3 darf keinen weiteren stellen. */
+/** Maximum depth of a chain of `request_job` tasks: a task of depth 3 may not post another. */
 export const REQUEST_JOB_MAX_DEPTH = 3;
 
-/** Höchstlänge des Titels einer Teilaufgabe bzw. eines Auftrags. */
+/** Maximum length of the title of a task. */
 export const TASK_TITLE_MAX_LENGTH = 80;
 
 /**
- * Auftragstext mit Titel als erster Zeile, so wie er gespeichert und dem Agent gegeben wird. Ohne Titel, wenn der Auftrag
- * schon mit ihm beginnt oder zusammen zu lang wäre.
+ * Task text with the title as first line, as it is stored and given to the agent. Without the title if the task
+ * already starts with it or would be too long together.
  */
 export function instructionWithTitle(task: { readonly title?: string | undefined; readonly instruction: string }): string {
   const title = task.title?.trim() ?? "";
@@ -28,54 +28,54 @@ export function instructionWithTitle(task: { readonly title?: string | undefined
   return combined;
 }
 
-/** Schlüssel einer Teilaufgabe im Plan (z. B. `asset`, `code`): wie ein Handle, eindeutig je Plan. */
+/** Key of a task in the plan (e.g. `asset`, `code`): like a handle, unique per plan. */
 export const PLAN_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export const PlanTaskKey = z.string().regex(PLAN_KEY_PATTERN, {
-  error: "Ein Schlüssel besteht aus Kleinbuchstaben, Ziffern und Bindestrichen, höchstens 32 Zeichen.",
+  error: "A key consists of lowercase letters, digits and hyphens, at most 32 characters.",
 });
 export type PlanTaskKey = z.infer<typeof PlanTaskKey>;
 
-/** Eine Teilaufgabe, wie der Koordinator sie vorschlägt (und wie sie vor der Freigabe bearbeitet wird). */
+/** A task as the coordinator proposes it (and as it is edited before approval). */
 export const PlanTaskInput = z.object({
   key: PlanTaskKey,
-  /** Handle eines Teams oder Agents des Projekts (Team: erster Agent des Teams). */
-  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
-  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); hello-orca stellt ihn als erste Zeile vor den Auftrag. */
-  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
+  /** Handle of a team or agent of the project (team: first agent of the team). */
+  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Invalid handle." }),
+  /** Short title for humans (e.g. "Resolve conflict in PR 116"); hello-orca puts it as the first line before the task. */
+  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `The title has at most ${String(TASK_TITLE_MAX_LENGTH)} characters.` }).optional(),
   instruction: z
     .string()
     .trim()
-    .min(1, { error: "Der Auftrag ist leer." })
-    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
-  /** Repositories der Teilaufgabe; leer = die Repositories des Agents bzw. alle des Projekts. */
+    .min(1, { error: "The task is empty." })
+    .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` }),
+  /** Repositories of the task; empty = the agent's repositories or all of the project's. */
   repositories: z.array(RepositoryAlias).max(50).default([]),
-  /** Schlüssel der Teilaufgaben, die zuerst erfolgreich sein müssen (FR-JOB-12). */
+  /** Keys of the tasks that must succeed first (FR-JOB-12). */
   dependsOn: z.array(PlanTaskKey).max(PLAN_MAX_TASKS).default([]),
 });
 export type PlanTaskInput = z.output<typeof PlanTaskInput>;
 export type PlanTaskInputRaw = z.input<typeof PlanTaskInput>;
 
-/** Ein Problem im Aufbau eines Plans; `undefined`, wenn er in Ordnung ist. Meldung auf Deutsch. */
+/** A problem in the structure of a plan; `undefined` if it is fine. Message in English. */
 export function planGraphProblem(tasks: readonly Pick<PlanTaskInput, "key" | "dependsOn">[]): string | undefined {
   const keys = new Set<string>();
   for (const task of tasks) {
     if (keys.has(task.key)) {
-      return `Der Schlüssel «${task.key}» kommt im Plan mehrfach vor.`;
+      return `The key "${task.key}" appears more than once in the plan.`;
     }
     keys.add(task.key);
   }
   for (const task of tasks) {
     for (const dependency of task.dependsOn) {
       if (dependency === task.key) {
-        return `Die Teilaufgabe «${task.key}» kann nicht von sich selbst abhängen.`;
+        return `The task "${task.key}" cannot depend on itself.`;
       }
       if (!keys.has(dependency)) {
-        return `Die Teilaufgabe «${task.key}» hängt von «${dependency}» ab, das es im Plan nicht gibt.`;
+        return `The task "${task.key}" depends on "${dependency}", which does not exist in the plan.`;
       }
     }
   }
-  // Kahn: Übrig bleiben die Aufgaben auf einem Zyklus.
+  // Kahn: the tasks on a cycle remain.
   const remaining = new Map(tasks.map((task) => [task.key, new Set(task.dependsOn)]));
   let progress = true;
   while (progress) {
@@ -91,21 +91,21 @@ export function planGraphProblem(tasks: readonly Pick<PlanTaskInput, "key" | "de
     }
   }
   const cyclic = [...remaining.keys()][0];
-  return cyclic === undefined ? undefined : `Die Abhängigkeiten des Plans haben einen Zyklus (betroffen ist «${cyclic}»).`;
+  return cyclic === undefined ? undefined : `The plan's dependencies have a cycle (affected: "${cyclic}").`;
 }
 
-/** Ein Plan mit Zusammenfassung und 1..20 Teilaufgaben; Schlüssel eindeutig, Abhängigkeiten ohne Zyklus (FR-KOOR-03). */
+/** A plan with summary and 1..20 tasks; keys unique, dependencies without a cycle (FR-KOOR-03). */
 export const ProposePlanInput = z
   .object({
     summary: z
       .string()
       .trim()
-      .min(1, { error: "Die Zusammenfassung ist leer." })
-      .max(2000, { error: "Höchstens 2000 Zeichen erlaubt." }),
+      .min(1, { error: "The summary is empty." })
+      .max(2000, { error: "At most 2000 characters allowed." }),
     tasks: z
       .array(PlanTaskInput)
-      .min(1, { error: "Ein Plan braucht mindestens eine Teilaufgabe." })
-      .max(PLAN_MAX_TASKS, { error: `Höchstens ${String(PLAN_MAX_TASKS)} Teilaufgaben erlaubt.` }),
+      .min(1, { error: "A plan needs at least one task." })
+      .max(PLAN_MAX_TASKS, { error: `At most ${String(PLAN_MAX_TASKS)} tasks allowed.` }),
   })
   .superRefine((plan, context) => {
     const problem = planGraphProblem(plan.tasks);
@@ -115,32 +115,32 @@ export const ProposePlanInput = z
   });
 export type ProposePlanInput = z.output<typeof ProposePlanInput>;
 
-/** Ergebnis von `propose_plan`: der gespeicherte Plan und sein Zustand nach dem Vorschlag. */
+/** Result of `propose_plan`: the stored plan and its state after the proposal. */
 export const ProposePlanResult = z.object({
   tool: z.literal("propose_plan"),
   planId: z.uuid(),
-  /** `proposed`: wartet auf Freigabe; `executing`: ohne Freigabepflicht sofort gestartet. */
+  /** `proposed`: waiting for approval; `executing`: started immediately without an approval requirement. */
   status: z.enum(["proposed", "executing"]),
 });
 export type ProposePlanResult = z.infer<typeof ProposePlanResult>;
 
-/** Eingabe von `request_job` (FR-MCP-04): ein Auftrag an ein anderes Team bzw. einen anderen Agent. */
+/** Input of `request_job` (FR-MCP-04): a task for another team or agent. */
 export const RequestJobInput = z.object({
-  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }),
-  /** Kurzer Titel für Menschen (z. B. «Konflikt in PR 116 lösen»); hello-orca stellt ihn als erste Zeile vor den Auftrag. */
-  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `Der Titel hat höchstens ${String(TASK_TITLE_MAX_LENGTH)} Zeichen.` }).optional(),
+  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Invalid handle." }),
+  /** Short title for humans (e.g. "Resolve conflict in PR 116"); hello-orca puts it as the first line before the task. */
+  title: z.string().trim().max(TASK_TITLE_MAX_LENGTH, { error: `The title has at most ${String(TASK_TITLE_MAX_LENGTH)} characters.` }).optional(),
   instruction: z
     .string()
     .trim()
-    .min(1, { error: "Der Auftrag ist leer." })
-    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` }),
+    .min(1, { error: "The task is empty." })
+    .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` }),
   repositories: z.array(RepositoryAlias).max(50).optional(),
-  /** Der neue Auftrag startet erst, wenn der auftraggebende Job erfolgreich war. */
+  /** The new task only starts once the requesting job has succeeded. */
   dependsOnCurrent: z.boolean().default(false),
 });
 export type RequestJobInput = z.output<typeof RequestJobInput>;
 
-/** Ergebnis von `request_job`: der neue Job. */
+/** Result of `request_job`: the new job. */
 export const RequestJobResult = z.object({
   tool: z.literal("request_job"),
   jobId: z.uuid(),
@@ -149,28 +149,28 @@ export const RequestJobResult = z.object({
 export type RequestJobResult = z.infer<typeof RequestJobResult>;
 
 /**
- * Höchstzahl automatischer Reparaturversuche je fehlgeschlagener Aufgabe: So oft startet der Koordinator nach einem
- * Fehlschlag von sich aus eine Fehleranalyse bzw. per `retry_job` einen neuen Versuch. Danach fragt er einen Menschen.
+ * Maximum number of automatic repair attempts per failed task: this is how often the coordinator, after a
+ * failure, starts a failure analysis on its own or a new attempt via `retry_job`. After that it asks a human.
  */
 export const RECOVERY_MAX_ATTEMPTS = 2;
 
-/** Eingabe von `retry_job`: der Koordinator startet einen fehlgeschlagenen Job neu, optional mit angepasstem Auftrag. */
+/** Input of `retry_job`: the coordinator restarts a failed job, optionally with an adjusted task. */
 export const RetryJobInput = z.object({
-  /** Nummer des fehlgeschlagenen oder abgebrochenen Jobs (ohne #). */
+  /** Number of the failed or cancelled job (without #). */
   job: z.number().int().min(1),
-  /** Neuer Auftrag; ohne Angabe gilt der ursprüngliche. Er ersetzt den alten Auftrag ganz. */
+  /** New task; without it the original applies. It replaces the old task entirely. */
   instruction: z
     .string()
     .trim()
-    .min(1, { error: "Der Auftrag ist leer." })
-    .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
+    .min(1, { error: "The task is empty." })
+    .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` })
     .optional(),
-  /** Anderes Ziel (Handle eines Teams oder Agents); ohne Angabe derselbe Agent. */
-  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Ungültiges Handle." }).optional(),
+  /** Different target (handle of a team or agent); without it the same agent. */
+  target: z.string().trim().toLowerCase().regex(HANDLE_PATTERN, { error: "Invalid handle." }).optional(),
 });
 export type RetryJobInput = z.output<typeof RetryJobInput>;
 
-/** Ergebnis von `retry_job`: der neue Versuch. */
+/** Result of `retry_job`: the new attempt. */
 export const RetryJobResult = z.object({
   tool: z.literal("retry_job"),
   jobId: z.uuid(),
@@ -179,21 +179,21 @@ export const RetryJobResult = z.object({
 export type RetryJobResult = z.infer<typeof RetryJobResult>;
 
 /**
- * Eingabe von `release_job`: Ein wartender Job hängt an einem fehlgeschlagenen Vorgänger, dessen Arbeit inzwischen ein
- * anderer Job erledigt hat (oder die nicht mehr nötig ist). Der Koordinator löst die Abhängigkeit und stellt sie optional
- * auf den anderen Job um; der wartende Job wird dann wieder eingeplant und baut auf dessen Branch auf.
+ * Input of `release_job`: a waiting job hangs on a failed predecessor whose work another
+ * job has meanwhile done (or which is no longer needed). The coordinator removes the dependency and optionally switches it
+ * to the other job; the waiting job is then scheduled again and builds on that job's branch.
  */
 export const ReleaseJobInput = z.object({
-  /** Nummer des wartenden Jobs (ohne #). */
+  /** Number of the waiting job (without #). */
   job: z.number().int().min(1),
-  /** Nummer des Vorgängers, auf den er nicht mehr warten soll; ohne Angabe alle fehlgeschlagenen und abgebrochenen. */
+  /** Number of the predecessor it should no longer wait for; without it all failed and cancelled ones. */
   from: z.number().int().min(1).optional(),
-  /** Nummer des Jobs, der die Arbeit stattdessen erledigt hat bzw. erledigt; der wartende Job baut auf ihm auf. */
+  /** Number of the job that did or does the work instead; the waiting job builds on it. */
   replaceWith: z.number().int().min(1).optional(),
 });
 export type ReleaseJobInput = z.output<typeof ReleaseJobInput>;
 
-/** Ergebnis von `release_job`: die Vorgänger, auf die der Job jetzt noch wartet. */
+/** Result of `release_job`: the predecessors the job is still waiting for. */
 export const ReleaseJobResult = z.object({
   tool: z.literal("release_job"),
   jobNumber: z.number().int().min(1),
@@ -201,47 +201,47 @@ export const ReleaseJobResult = z.object({
 });
 export type ReleaseJobResult = z.infer<typeof ReleaseJobResult>;
 
-/** Begründung beim Schliessen: ein Satz für Menschen, z. B. «Durch #27 ersetzt (PR #112 gemergt).» */
-const CloseReason = z.string().trim().min(1, { error: "Die Begründung ist leer." }).max(500, { error: "Höchstens 500 Zeichen erlaubt." });
+/** Reason when closing: one sentence for humans, e.g. "Replaced by #27 (PR #112 merged)." */
+const CloseReason = z.string().trim().min(1, { error: "The reason is empty." }).max(500, { error: "At most 500 characters allowed." });
 
 /**
- * Eingabe von `close_job`: Der Koordinator schliesst einen Job, dessen Arbeit erledigt, ersetzt oder nicht mehr nötig
- * ist, ohne ihn neu zu starten. Ein laufender oder wartender Job wird abgebrochen; ein fehlgeschlagener, abgebrochener
- * oder erfolgreicher Job mit offenem Change Set (z. B. Konflikt) gilt danach als erledigt. Wer auf ihn wartet, wartet
- * weiter: dafür `release_job` oder ebenfalls `close_job`.
+ * Input of `close_job`: the coordinator closes a job whose work is done, replaced or no longer needed,
+ * without restarting it. A running or waiting job is cancelled; a failed, cancelled
+ * or successful job with an open change set (e.g. conflict) counts as done afterwards. Whoever waits for it keeps
+ * waiting: use `release_job` or likewise `close_job` for that.
  */
 export const CloseJobInput = z.object({
-  /** Nummer des Jobs (ohne #). */
+  /** Number of the job (without #). */
   job: z.number().int().min(1),
   reason: CloseReason,
 });
 export type CloseJobInput = z.output<typeof CloseJobInput>;
 
-/** Ergebnis von `close_job`. */
+/** Result of `close_job`. */
 export const CloseJobResult = z.object({
   tool: z.literal("close_job"),
   jobNumber: z.number().int().min(1),
-  /** Der Job lief noch oder wartete und wurde dafür abgebrochen. */
+  /** The job was still running or waiting and was cancelled for that. */
   cancelled: z.boolean(),
-  /** Wartende Jobs, die auf diesen Job warten und darum weiter blockiert sind. */
+  /** Waiting jobs that wait for this job and are therefore still blocked. */
   blockedJobs: z.array(z.number().int().min(1)),
 });
 export type CloseJobResult = z.infer<typeof CloseJobResult>;
 
 /**
- * Eingabe von `close_plan`: Der Koordinator schliesst einen Plan, dessen Arbeit auf anderem Weg erledigt oder überholt
- * ist (z. B. ein Plan auf «fehlgeschlagen», obwohl alle Teile anders erledigt sind). Teilaufgaben, die noch laufen oder
- * warten, werden abgebrochen; fehlgeschlagene Teilaufgaben gelten als erledigt. Ein noch nicht freigegebener Plan gilt
- * als abgelehnt.
+ * Input of `close_plan`: the coordinator closes a plan whose work was done another way or is obsolete
+ * (e.g. a plan on "failed" although all parts were done differently). Tasks that are still running or
+ * waiting are cancelled; failed tasks count as done. A plan not yet approved counts
+ * as rejected.
  */
 export const ClosePlanInput = z.object({
-  /** Nummer des Koordinator-Jobs, der den Plan vorgeschlagen hat (ohne #), wie im Projektstand. */
+  /** Number of the coordinator job that proposed the plan (without #), as in the project status. */
   plan: z.number().int().min(1),
   reason: CloseReason,
 });
 export type ClosePlanInput = z.output<typeof ClosePlanInput>;
 
-/** Ergebnis von `close_plan`: die Teilaufgaben-Jobs, die dabei geschlossen wurden. */
+/** Result of `close_plan`: the task jobs that were closed in the process. */
 export const ClosePlanResult = z.object({
   tool: z.literal("close_plan"),
   plan: z.number().int().min(1),
@@ -250,19 +250,19 @@ export const ClosePlanResult = z.object({
 export type ClosePlanResult = z.infer<typeof ClosePlanResult>;
 
 /**
- * Eingabe von `merge_change_set`: Der Koordinator gibt das offene Change Set eines Jobs frei und lässt es mergen. Nur
- * erlaubt, wenn die Projekt-Einstellungen das decken («Automatisch mergen» an) oder ein Mensch, der freigeben darf, den
- * Koordinator-Lauf ausgelöst hat. Konflikte, rote Checks und laufende Merges lehnt der Server ab.
+ * Input of `merge_change_set`: the coordinator approves a job's open change set and has it merged. Only
+ * allowed if the project settings cover it ("Auto-merge" on) or a human who may approve triggered the
+ * coordinator run. The server rejects conflicts, red checks and running merges.
  */
 export const MergeChangeSetInput = z.object({
-  /** Nummer des Jobs, dessen Change Set gemergt wird (ohne #). */
+  /** Number of the job whose change set is merged (without #). */
   job: z.number().int().min(1),
-  /** Ein Satz für Menschen, warum gemergt wird (erscheint im Thread des Jobs). */
-  reason: z.string().trim().min(1, { error: "Die Begründung ist leer." }).max(500, { error: "Höchstens 500 Zeichen erlaubt." }),
+  /** One sentence for humans on why it is merged (appears in the job's thread). */
+  reason: z.string().trim().min(1, { error: "The reason is empty." }).max(500, { error: "At most 500 characters allowed." }),
 });
 export type MergeChangeSetInput = z.output<typeof MergeChangeSetInput>;
 
-/** Ergebnis von `merge_change_set`: der Merge ist gestartet; das Ergebnis meldet hello-orca im Thread des Jobs. */
+/** Result of `merge_change_set`: the merge has started; hello-orca reports the result in the job's thread. */
 export const MergeChangeSetResult = z.object({
   tool: z.literal("merge_change_set"),
   jobNumber: z.number().int().min(1),
