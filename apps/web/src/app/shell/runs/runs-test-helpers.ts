@@ -1,9 +1,9 @@
-import type { Job } from "@orca/protocol";
+import type { SidebarJob } from "@orca/protocol";
 
 export const TEST_PROJECT_ID = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
 
-/** Ein laufender Job für Tests der Seitenleiste «Aktiv». */
-export function activeJob(overrides: Partial<Job>): Job {
+/** Ein laufender Job für Tests der Seitenleiste «Läufe». */
+export function sidebarJob(overrides: Partial<SidebarJob>): SidebarJob {
   return {
     id: "6c1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a",
     projectId: TEST_PROJECT_ID,
@@ -14,7 +14,7 @@ export function activeJob(overrides: Partial<Job>): Job {
     teamId: null,
     teamName: "Code",
     model: null,
-    instruction: "Mach das Login schöner",
+    instruction: "@coder Mach das Login schöner",
     repositoryAliases: [],
     createdById: null,
     createdByName: null,
@@ -46,6 +46,12 @@ export function activeJob(overrides: Partial<Job>): Job {
     createdAt: "2026-12-16T10:00:00.000Z",
     startedAt: "2026-12-16T10:05:00.000Z",
     finishedAt: null,
+    pullRequests: [],
     ...overrides,
   };
+}
+
+/** Eine fortlaufende Test-ID (`00000000-0000-4000-8000-00000000000n`). */
+export function testId(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 }

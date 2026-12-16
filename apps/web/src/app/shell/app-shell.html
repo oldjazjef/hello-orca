@@ -34,9 +34,18 @@
               <ng-icon name="lucideHouse" size="18" aria-hidden="true" />Übersicht
             </a>
           </li>
+          <li>
+            <button type="button" class="link link--button" aria-controls="runs-panel" [attr.aria-expanded]="runs.open()" data-testid="runs-toggle" (click)="toggleRuns()">
+              <ng-icon name="lucidePanelRight" size="18" aria-hidden="true" /><span class="grow">Läufe</span>
+              @if (runs.attentionCount() > 0) {
+                <span class="attention-count" data-testid="runs-attention" [attr.title]="runs.attentionCount() === 1 ? '1 Lauf wartet auf dich' : runs.attentionCount() + ' Läufe warten auf dich'">{{ runs.attentionCount() }}<span class="sr-only"> warten auf dich</span></span>
+              }
+              @if (runs.activeCount() > 0) {
+                <span class="count" data-testid="runs-active-count">{{ runs.activeCount() }}<span class="sr-only"> aktiv</span></span>
+              }
+            </button>
+          </li>
         </ul>
-
-        <orca-active-jobs-nav [workspaceId]="current.id" [projects]="projects()" />
 
         <div class="group-head">
           <h2 class="group" id="nav-projects">Projekte</h2>
@@ -193,12 +202,20 @@
         <ng-icon name="lucideMenu" size="20" aria-hidden="true" />
       </button>
       <a class="brand" routerLink="/"><img src="favicon.svg" alt="" width="24" height="24" />hello-orca</a>
-      <button type="button" class="icon-btn tool" [attr.aria-label]="theme.dark() ? 'Helles Erscheinungsbild' : 'Dunkles Erscheinungsbild'" data-testid="theme-toggle" (click)="theme.toggle()">
+      <button type="button" class="icon-btn tool" aria-label="Läufe ein- oder ausblenden" aria-controls="runs-panel" [attr.aria-expanded]="runs.open()" data-testid="runs-toggle-header" (click)="toggleRuns()">
+        <ng-icon name="lucidePanelRight" size="18" aria-hidden="true" />
+      </button>
+      <button type="button" class="icon-btn" [attr.aria-label]="theme.dark() ? 'Helles Erscheinungsbild' : 'Dunkles Erscheinungsbild'" data-testid="theme-toggle" (click)="theme.toggle()">
         <ng-icon [name]="themeIcon()" size="18" aria-hidden="true" />
       </button>
     </header>
     <main id="main" class="main" tabindex="-1"><router-outlet /></main>
   </div>
+
+  @if (runs.open() && workspace() !== undefined) {
+    <orca-runs-panel id="runs-panel" />
+    <div class="scrim scrim--runs" data-testid="runs-scrim" (click)="runs.setOpen(false)" aria-hidden="true"></div>
+  }
 </div>
 
 @if (createProjectOpen() && workspace(); as current) {

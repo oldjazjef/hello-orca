@@ -1,4 +1,4 @@
-import { type AssignJobMessage, type ChatMessage, Job, JobListResponse, ProjectTeamListResponse, Runner } from "@orca/protocol";
+import { type AssignJobMessage, type ChatMessage, Job, JobListResponse, ProjectTeamListResponse, Runner, SidebarJobListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, TestHostSocket, type EnrolledHost } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -298,36 +298,44 @@ describe.skipIf(databaseUrl === undefined)("Jobs und Scheduling (mit Postgres)",
     });
   });
 
-  describe("Offene Jobs des Workspaces (Seitenleiste «Aktiv»)", () => {
-    it("listet offene Jobs aller Projekte, ohne abgebrochene und geschlossene; nur für Mitglieder", async () => {
+  describe("Jobs des Workspaces (Seitenleiste «Läufe»)", () => {
+    it("listet offene und kürzlich beendete Jobs aller Projekte, je Nummer den neuesten Versuch, mit PRs; nur für Mitglieder", async () => {
       const second = await createProject(server, owner, workspaceId, "zweites");
       const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Zweites Team", handle: "zweites", agents: [agentBody("writer")] }));
       await instantiate(server, owner, workspaceId, second, template.id);
       await postMessage(server, owner, workspaceId, projectId, "@code-reviewer erster");
       await postMessage(server, owner, workspaceId, second, "@writer im zweiten Projekt");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wird abgebrochen");
-      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wird geschlossen");
-      const cancelled = await jobByNumber(2);
-      expect((await server.request("POST", `${jobsPath()}/${cancelled.id}/cancel`, { body: {}, cookie: owner })).status).toBe(200);
-      const closed = await jobByNumber(3);
-      await server.sql`UPDATE jobs SET closed_at = now() WHERE id = ${closed.id}`;
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer wird abgebrochen und neu gestartet");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer längst erledigt");
+      const first = await jobByNumber(1);
+      const retried = await jobByNumber(2);
+      expect((await server.request("POST", `${jobsPath()}/${retried.id}/cancel`, { body: {}, cookie: owner })).status).toBe(200);
+      expect((await server.request("POST", `${jobsPath()}/${retried.id}/retry`, { body: {}, cookie: owner })).status).toBe(201);
+      const old = await jobByNumber(3);
+      await server.sql`UPDATE jobs SET status = 'succeeded', created_at = now() - interval '20 days', finished_at = now() - interval '10 days' WHERE id = ${old.id}`;
+      await server.sql`INSERT INTO job_repositories (job_id, alias, branch, pushed, pull_request_url, pr_number, pr_state)
+        VALUES (${first.id}, 'hello', 'orca/job-1', true, 'https://github.com/octocat/Hello-World/pull/67', 67, 'open')`;
 
-      const path = `/api/workspaces/${workspaceId}/active-jobs`;
+      const path = `/api/workspaces/${workspaceId}/sidebar-jobs`;
       const res = await server.request("GET", path, { cookie: owner });
       expect(res.status).toBe(200);
-      const active = JobListResponse.parse(res.body).jobs;
-      expect(active.map((job) => [job.projectId, job.number, job.status])).toEqual([
-        [projectId, 1, "queued"],
-        [second, 1, "queued"],
-      ]);
+      const list = SidebarJobListResponse.parse(res.body).jobs;
+      expect(list.map((job) => [job.projectId, job.number, job.attempt]).sort()).toEqual(
+        [
+          [projectId, 1, 1],
+          [projectId, 2, 2],
+          [second, 1, 1],
+        ].sort(),
+      );
+      expect(list.find((job) => job.id === first.id)?.pullRequests).toEqual([{ number: 67, url: "https://github.com/octocat/Hello-World/pull/67", state: "open" }]);
 
       // Ein Mitglied eines anderen Workspaces sieht die Jobs nicht; die Liste des anderen Workspaces ist leer.
       const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
       const otherId = Job.pick({ id: true }).parse(other.body).id;
       const guest = await registerMember(server, owner, otherId, "member", "gast@example.com");
       expect((await server.request("GET", path, { cookie: guest.cookie })).status).toBe(404);
-      const otherList = await server.request("GET", `/api/workspaces/${otherId}/active-jobs`, { cookie: owner });
-      expect(JobListResponse.parse(otherList.body).jobs).toEqual([]);
+      const otherList = await server.request("GET", `/api/workspaces/${otherId}/sidebar-jobs`, { cookie: owner });
+      expect(SidebarJobListResponse.parse(otherList.body).jobs).toEqual([]);
     });
   });
 
