@@ -26,7 +26,7 @@ export function projectActivity(activity: readonly ChatActivity[], projectId: st
 /**
  * Was in den Projekten und Chats des Workspaces los ist (Spinner bzw. gelber Punkt in der Seitenleiste). Lädt neu,
  * sobald der Stream für ein beobachtetes Projekt einen Job, eine Nachricht oder die Chats meldet. Die Projekte
- * abonniert der Bereich «Aktiv» der Seitenleiste.
+ * abonniert `RunsState` (Seitenleiste «Läufe»).
  */
 @Injectable({ providedIn: "root" })
 export class ChatActivityStore {

@@ -18,6 +18,7 @@ import {
   lucideMessageSquare,
   lucideMonitor,
   lucideMoon,
+  lucidePanelRight,
   lucidePlus,
   lucideServer,
   lucideShieldCheck,
@@ -41,7 +42,8 @@ import { ChatActivityStore, chatKey, projectActivity } from "../chat/chat-activi
 import { apiErrorMessage } from "../api/error-message";
 import { Dialog } from "../ui/dialog";
 import { hostStatusLabel } from "../host/host-labels";
-import { ActiveJobsNav } from "./active-jobs/active-jobs-nav";
+import { RunsPanel } from "./runs/runs-panel";
+import { RunsState } from "./runs/runs-state";
 
 const HOST_REFRESH_MS = 15_000;
 const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
@@ -53,7 +55,7 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
  */
 @Component({
   selector: "orca-app-shell",
-  imports: [Dialog, RouterOutlet, RouterLink, RouterLinkActive, NgIcon, ActiveJobsNav, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
+  imports: [Dialog, RouterOutlet, RouterLink, RouterLinkActive, NgIcon, RunsPanel, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
   providers: [
     provideIcons({
       lucideArchive,
@@ -71,6 +73,7 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
       lucideMessageSquare,
       lucideMonitor,
       lucideMoon,
+      lucidePanelRight,
       lucidePlus,
       lucideServer,
       lucideShieldCheck,
@@ -94,6 +97,7 @@ export class AppShell {
   protected readonly themeModes = THEME_MODES;
   protected readonly themeLabels = THEME_LABELS;
   protected readonly drawerOpen = signal(false);
+  protected readonly runs = inject(RunsState);
   protected readonly createProjectOpen = signal(false);
   protected readonly createWorkspaceOpen = signal(false);
   protected readonly changePasswordOpen = signal(false);
@@ -164,6 +168,20 @@ export class AppShell {
       });
     });
 
+    // Die Seitenleiste «Läufe» folgt allen Projekten des offenen Workspaces.
+    effect(() => {
+      const id = this.workspace()?.id;
+      const context = this.workspaceState.context();
+      const projects = this.projects();
+      untracked(() => {
+        if (id === undefined) {
+          this.runs.stop();
+        } else if (context.kind === "loaded" && context.workspaceId === id) {
+          this.runs.watch(id, projects);
+        }
+      });
+    });
+
     effect(() => {
       const id = this.workspace()?.id;
       if (id !== undefined) {
@@ -192,12 +210,24 @@ export class AppShell {
       )
       .subscribe(() => {
         this.drawerOpen.set(false);
+        // Auf Mobil liegt «Läufe» über dem Inhalt: nach der Navigation zu.
+        if (!this.runs.docked()) {
+          this.runs.setOpen(false);
+        }
       });
+  }
+
+  protected toggleRuns(): void {
+    this.drawerOpen.set(false);
+    this.runs.toggle();
   }
 
   @HostListener("document:keydown.escape")
   protected closeDrawer(): void {
     this.drawerOpen.set(false);
+    if (!this.runs.docked()) {
+      this.runs.setOpen(false);
+    }
   }
 
   protected hostDot(host: Host): string {

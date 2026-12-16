@@ -37,6 +37,7 @@ import {
   Job,
   JobDetail,
   JobListResponse,
+  SidebarJobListResponse,
   JobOutputPage,
   type ListMessagesQuery,
   type LoginRequest,
@@ -481,9 +482,9 @@ export class ApiClient {
       .pipe(map((body) => JobListResponse.parse(body)));
   }
 
-  /** Offene Jobs aller Projekte des Workspaces (Seitenleiste «Aktiv»), älteste zuerst. */
-  listActiveJobs(workspaceId: string): Observable<JobListResponse> {
-    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/active-jobs`).pipe(map((body) => JobListResponse.parse(body)));
+  /** Jobs aller Projekte des Workspaces für die Seitenleiste «Läufe» (offen, kürzlich beendet, offene Change Sets). */
+  listSidebarJobs(workspaceId: string): Observable<SidebarJobListResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/sidebar-jobs`).pipe(map((body) => SidebarJobListResponse.parse(body)));
   }
 
   /** Detail mit Change Set (FR-MERGE-02) und Länge der Zusammenfassung. */

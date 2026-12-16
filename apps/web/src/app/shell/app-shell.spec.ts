@@ -85,7 +85,8 @@ describe("AppShell", () => {
     harness.detectChanges();
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects`).flush({ projects: [project(PROJECT_ID, "Spiel"), project(PROJECT_TWO, "Webseite")] });
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [host("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Mini", "online"), host("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Build", "offline")] });
-    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/active-jobs`)) {
+    harness.detectChanges();
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/sidebar-jobs`)) {
       request.flush({ jobs: [] });
     }
     for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/chat-activity`)) {
@@ -188,6 +189,22 @@ describe("AppShell", () => {
     root.querySelector<HTMLButtonElement>("[data-testid=new-workspace]")?.click();
     harness.detectChanges();
     expect(root.ownerDocument.querySelector("[role=dialog]")?.textContent).toContain("Neuen Workspace erstellen");
+  });
+
+  it("blendet die Läufe rechts ein und aus und merkt sich das", async () => {
+    const root = await open(`/w/${WORKSPACE_ID}`);
+    // Standard auf breiten Bildschirmen: offen.
+    expect(root.querySelector("[data-testid=runs-panel]")).not.toBeNull();
+    expect(root.querySelector("[data-testid=runs-group-active]")?.textContent).toContain("Gerade läuft nichts");
+    root.querySelector<HTMLButtonElement>("[data-testid=runs-close]")?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=runs-panel]")).toBeNull();
+    expect(localStorage.getItem("hello-orca.runs-panel.open")).toBe("0");
+    const toggle = root.querySelector<HTMLButtonElement>("[data-testid=runs-toggle]");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    toggle?.click();
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=runs-panel]")).not.toBeNull();
   });
 
   it("zeigt Server-Status nur Instanz-Admins", async () => {

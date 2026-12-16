@@ -10,6 +10,9 @@ import {
   type JobDetail,
   type JobListResponse,
   JOB_LIST_LIMIT,
+  SIDEBAR_JOBS_RECENT_DAYS,
+  type SidebarJobListResponse,
+  type SidebarPullRequest,
   JobOutputChunk,
   type JobOutputEntry,
   type JobOutputMessage,
@@ -25,7 +28,7 @@ import {
   type LoginProvider,
   type RepositorySpec,
 } from "@orca/protocol";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { HarnessService } from "../harness/harness.service.js";
@@ -78,6 +81,10 @@ import { loadProjectStatus, projectStatusText } from "../plans/project-status.js
 import { PlanProgressService, planMessageIds } from "../plans/plan-progress.service.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
+/** Change Sets, an denen noch etwas zu tun ist; solche Jobs zeigt die Seitenleiste unabhängig vom Alter. */
+const UNRESOLVED_CHANGE_SET_STATUSES: readonly ChangeSetStatus[] = ["open", "approved", "merging", "partially_merged", "conflict", "failed"];
+/** Höchstens so viele Jobs liefert die Seitenleiste «Läufe». */
+const SIDEBAR_JOB_LIMIT = 200;
 const RUNNER_BOUND_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
 /** Meldung älterer Hosts, die ein Nutzungslimit nur im Fehlertext melden (ohne `usageLimit`). */
 const USAGE_LIMIT_ERROR = /^Nutzungslimit erreicht/i;
@@ -419,18 +426,52 @@ export class JobsService {
   }
 
   /**
-   * Alle offenen Jobs und Koordinator-Läufe des Workspaces (wartend, laufend, wartet auf Antwort), projektübergreifend
-   * für die Seitenleiste «Aktiv». Geschlossene Jobs und Jobs archivierter Projekte fehlen; älteste zuerst.
+   * Jobs des Workspaces für die Seitenleiste «Läufe», projektübergreifend: alle offenen Jobs, abgeschlossene der letzten
+   * Tage und ältere, deren Change Set noch offen ist. Pro Jobnummer nur der neueste Versuch; Projekte im Archiv fehlen.
+   * Neueste zuerst, mit den Pull Requests jedes Jobs.
    */
-  async listActive(workspaceId: string): Promise<JobListResponse> {
+  async listSidebar(workspaceId: string): Promise<SidebarJobListResponse> {
     const workspaceProjects = this.db
       .select({ id: projects.id })
       .from(projects)
       .where(and(eq(projects.workspaceId, workspaceId), isNull(projects.archivedAt)));
-    const rows = await this.selectViews(and(inArray(jobs.projectId, workspaceProjects), inArray(jobs.status, [...ACTIVE_JOB_STATUSES]), isNull(jobs.closedAt)))
-      .orderBy(asc(jobs.createdAt), asc(jobs.id))
-      .limit(JOB_LIST_LIMIT);
-    return { jobs: rows.map(toJob) };
+    const since = new Date(Date.now() - SIDEBAR_JOBS_RECENT_DAYS * 24 * 60 * 60 * 1000);
+    const newestAttempt = sql`not exists (select 1 from ${jobs} as newer where newer.project_id = ${jobs.projectId} and newer.number = ${jobs.number} and newer.attempt > ${jobs.attempt})`;
+    const rows = await this.selectViews(
+      and(
+        inArray(jobs.projectId, workspaceProjects),
+        newestAttempt,
+        or(
+          inArray(jobs.status, [...ACTIVE_JOB_STATUSES]),
+          gte(jobs.finishedAt, since),
+          and(isNull(jobs.closedAt), inArray(changeSets.status, [...UNRESOLVED_CHANGE_SET_STATUSES])),
+        ),
+      ),
+    )
+      .orderBy(desc(sql`coalesce(${jobs.finishedAt}, ${jobs.startedAt}, ${jobs.createdAt})`), desc(jobs.id))
+      .limit(SIDEBAR_JOB_LIMIT);
+    const ids = rows.map((row) => row.job.id);
+    const repositories =
+      ids.length === 0
+        ? []
+        : await this.db
+            .select({ jobId: jobRepositories.jobId, url: jobRepositories.pullRequestUrl, state: jobRepositories.prState })
+            .from(jobRepositories)
+            .where(and(inArray(jobRepositories.jobId, ids), isNotNull(jobRepositories.pullRequestUrl)))
+            .orderBy(asc(jobRepositories.alias));
+    const pullRequests = new Map<string, SidebarPullRequest[]>();
+    for (const repository of repositories) {
+      const number = repository.url === null ? null : pullRequestNumber(repository.url);
+      if (repository.url === null || number === null) {
+        continue;
+      }
+      const list = pullRequests.get(repository.jobId) ?? [];
+      if (!list.some((entry) => entry.url === repository.url)) {
+        list.push({ number, url: repository.url, state: repository.state });
+      }
+      pullRequests.set(repository.jobId, list);
+    }
+    return { jobs: rows.map((row) => ({ ...toJob(row), pullRequests: pullRequests.get(row.job.id) ?? [] })) };
   }
 
   /** Ein Job mit Runner, Host und Besitzer (FR-JOB-11); `undefined`, wenn es ihn nicht gibt. */
