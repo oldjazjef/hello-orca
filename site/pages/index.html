@@ -1,41 +1,18 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- include: head -->
     <title>hello-orca – people and AI agents, one shared chat</title>
     <meta
       name="description"
       content="Self-hosted web app where people and AI coding agents (Claude Code, Codex) work together in a shared chat on projects with Git repositories."
     />
-    <meta name="theme-color" content="#1572a1" />
     <meta property="og:title" content="hello-orca" />
     <meta property="og:description" content="People and AI agents, one shared chat. Self-hosted." />
     <meta property="og:image" content="assets/orca-icon-1024.png" />
-    <link rel="icon" href="assets/orca-icon.svg" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="assets/orca-icon-1024.png" />
-    <link rel="stylesheet" href="styles.css" />
-    <script type="module" src="js/main.js"></script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="wrap topbar-inner">
-        <a class="brand" href="#top">
-          <img src="assets/orca-icon.svg" alt="" width="32" height="32" />
-          <span>hello-orca</span>
-        </a>
-        <nav class="nav">
-          <a href="#features" data-i18n="nav.features">Features</a>
-          <a href="#screenshots" data-i18n="nav.screenshots">Screenshots</a>
-          <a href="#download" data-i18n="nav.download">Download</a>
-          <a href="https://github.com/oldjazjef/hello-orca" data-i18n="nav.github">GitHub</a>
-        </nav>
-        <div class="lang" role="group" data-i18n-aria="lang.label" aria-label="Language">
-          <button type="button" data-lang="en" aria-pressed="true">EN</button>
-          <button type="button" data-lang="de" aria-pressed="false">DE</button>
-        </div>
-      </div>
-    </header>
+<!-- include: header -->
 
     <main id="top">
       <section class="hero">
@@ -150,12 +127,7 @@
       </section>
     </main>
 
-    <footer class="footer">
-      <div class="wrap footer-inner">
-        <span class="brand"><img src="assets/orca-icon.svg" alt="" width="24" height="24" /> hello-orca</span>
-        <p><span data-i18n="footer.license">Source available under the PolyForm Noncommercial License 1.0.0: free to use, not for commercial purposes.</span> <strong data-i18n="footer.builtWithAi">Built with AI.</strong> © <span id="year">2026</span></p>
-      </div>
-    </footer>
+<!-- include: footer -->
 
     <dialog id="lightbox"><img alt="" /></dialog>
   </body>

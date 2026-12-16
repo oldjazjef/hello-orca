@@ -1,4 +1,4 @@
-import { config } from './config.ts';
+import { config, type LegalField } from './config.ts';
 import { isLanguage, isMessageKey, messages, type Language, type MessageKey } from './i18n.ts';
 
 const STORAGE_KEY = 'hello-orca-site-lang';
@@ -25,7 +25,8 @@ function initialLanguage(): Language {
 function applyLanguage(lang: Language): void {
   current = lang;
   document.documentElement.lang = lang;
-  document.title = t('meta.title');
+  const pageKey = document.body.dataset['page'];
+  document.title = isMessageKey(pageKey) ? `${t(pageKey)} – hello-orca` : t('meta.title');
   document.querySelector('meta[name="description"]')?.setAttribute('content', t('meta.description'));
 
   for (const el of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
@@ -43,6 +44,39 @@ function applyLanguage(lang: Language): void {
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-lang]')) {
     button.setAttribute('aria-pressed', String(button.dataset['lang'] === lang));
+  }
+  fillLegalContact();
+  for (const el of document.querySelectorAll<HTMLElement>('[data-updated]')) {
+    const date = new Date(`${config.legalUpdated}T12:00:00Z`);
+    el.textContent = date.toLocaleDateString(lang === 'de' ? 'de-CH' : 'en-GB', { dateStyle: 'long' });
+  }
+}
+
+const legalFields: readonly LegalField[] = ['name', 'street', 'city', 'country', 'email'];
+
+function isLegalField(value: unknown): value is LegalField {
+  return typeof value === 'string' && (legalFields as readonly string[]).includes(value);
+}
+
+/** Fills `data-config="<field>"` elements from the central config; a missing value shows a marked placeholder. */
+function fillLegalContact(): void {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-config]')) {
+    const field = el.dataset['config'];
+    if (!isLegalField(field)) continue;
+    const value = config.legal[field];
+    if (value === null) {
+      const mark = document.createElement('mark');
+      mark.className = 'placeholder';
+      mark.textContent = t(`placeholder.${field}`);
+      el.replaceChildren(mark);
+    } else if (field === 'email') {
+      const link = document.createElement('a');
+      link.href = `mailto:${value}`;
+      link.textContent = value;
+      el.replaceChildren(link);
+    } else {
+      el.textContent = value;
+    }
   }
 }
 
