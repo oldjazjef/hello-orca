@@ -20,6 +20,15 @@ export const de: Messages = {
     zoomIn: "Vergrössern",
     zoomOut: "Verkleinern",
     resetZoom: "Zoom zurücksetzen",
+    about: "Über hello-orca",
+    hide: "hello-orca ausblenden",
+    hideOthers: "Andere ausblenden",
+    showAll: "Alle einblenden",
+    window: "Fenster",
+    minimize: "Im Dock ablegen",
+    zoom: "Zoomen",
+    closeWindow: "Fenster schliessen",
+    bringAllToFront: "Alle nach vorne bringen",
   },
   dialog: {
     pickImageTitle: "Server-Image wählen",
@@ -87,7 +96,7 @@ export const de: Messages = {
     notSetUpYet: "Der lokale Server ist noch nicht eingerichtet.",
     notSetUpStart: "Der lokale Server ist noch nicht eingerichtet. Zuerst «Installieren» wählen.",
     daemonNotRunning:
-      "Der Docker-Daemon antwortet nicht. Die Docker-Engine starten (Docker Desktop, Rancher Desktop oder dockerd) und warten, bis sie bereit ist.",
+      "Der Docker-Daemon antwortet nicht. Die Docker-Engine starten (Docker Desktop, Rancher Desktop, OrbStack, Colima oder dockerd) und warten, bis sie bereit ist.",
     daemonInfoError: " Fehler von «docker info»: {detail}",
     daemonPermission:
       " Keine Rechte auf den Docker-Socket bzw. die Pipe: Benutzer zur Gruppe docker (Linux) bzw. docker-users (Docker Desktop) hinzufügen und neu anmelden.",
@@ -95,7 +104,7 @@ export const de: Messages = {
       "Rancher Desktop: unter Preferences > Container Engine «dockerd (moby)» wählen und warten, bis Rancher Desktop bereit ist (im containerd-Modus gibt es keinen Docker-Daemon).",
     dockerNotFound: "Docker wurde nicht gefunden. Docker installieren: {url}",
     dockerNotFoundLong:
-      "Docker wurde nicht gefunden. Docker Desktop oder Rancher Desktop mit dockerd (Windows, macOS) bzw. Docker Engine (Linux) installieren: {url}",
+      "Docker wurde nicht gefunden. Docker Desktop oder Rancher Desktop mit dockerd (Windows, macOS), OrbStack oder Colima (macOS) bzw. Docker Engine (Linux) installieren: {url}",
     dockerNoVersion: "Docker ist installiert, antwortet aber nicht auf «docker --version».",
     composeMissing: "«docker compose» (Compose v2) fehlt. Die Docker-Engine aktualisieren bzw. das Compose-Plugin installieren.",
     timedOut: "{step} hat zu lange gedauert und wurde abgebrochen.",

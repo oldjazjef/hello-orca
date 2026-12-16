@@ -1,5 +1,5 @@
-# Desktop build: the Electron app `apps/desktop` as a Windows installer (NSIS), attached to a
-# GitHub-Release.
+# Desktop build: the Electron app `apps/desktop` as a Windows installer (NSIS) and a macOS disk image (DMG,
+# universal: Apple silicon and Intel), attached to a GitHub release.
 #
 # - Called by release.yml right after the release has been created. It has to live in this
 #   workflow: a release created with GITHUB_TOKEN does not trigger `release` events of other
@@ -8,9 +8,15 @@
 #   installer of an existing release; `--clobber` replaces the existing file.
 # - The app version is the tag without "v" (`-c.extraMetadata.version`).
 #
-# Not signed (CSC_IDENTITY_AUTO_DISCOVERY=false): SmartScreen warning, see the note in
+# Windows not signed (CSC_IDENTITY_AUTO_DISCOVERY=false): SmartScreen warning, see the note in
 # release.yml. Sign later with the repository secrets CSC_LINK and CSC_KEY_PASSWORD, then
 # remove the CSC_IDENTITY_AUTO_DISCOVERY line.
+#
+# macOS: without secrets the app is signed ad hoc and not notarized; Gatekeeper asks once (see the release notes).
+# Optional repository secrets for a proper signature (Apple Developer Program needed):
+#   MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD        Developer ID Application certificate (.p12, base64) and its password
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD,    notarization with notarytool (all three; only used with the
+#   APPLE_TEAM_ID                             certificate)
 name: Desktop build
 
 on:
@@ -28,7 +34,7 @@ on:
         type: string
 
 permissions:
-  contents: write # Upload the installer to the release
+  contents: write # Upload the installers to the release
 
 jobs:
   build:
@@ -93,3 +99,81 @@ jobs:
           fi
           printf 'Lade hoch: %s\n' "${installers[@]}"
           gh release upload "$TAG" "${installers[@]}" --clobber
+
+  mac:
+    name: macOS disk image
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the version from the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag must look like v1.2.3 (is $TAG)."
+            exit 1
+          fi
+
+      - name: Build the desktop app (universal DMG)
+        env:
+          TAG: ${{ inputs.tag }}
+          # Optional (see the header). Empty secrets mean: ad-hoc signature, no notarization.
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD_SECRET: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$MAC_CSC_LINK" ]; then
+            echo "Signing with the Developer ID certificate from MAC_CSC_LINK."
+            export CSC_LINK="$MAC_CSC_LINK" CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
+            if [ -n "$APPLE_ID_SECRET" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD_SECRET" ] && [ -n "$APPLE_TEAM_ID_SECRET" ]; then
+              echo "Notarizing with APPLE_ID / APPLE_TEAM_ID."
+              export APPLE_ID="$APPLE_ID_SECRET" APPLE_APP_SPECIFIC_PASSWORD="$APPLE_APP_SPECIFIC_PASSWORD_SECRET" APPLE_TEAM_ID="$APPLE_TEAM_ID_SECRET"
+            fi
+          else
+            echo "No MAC_CSC_LINK secret: ad-hoc signature, not notarized."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          pnpm --filter @orca/desktop build
+          pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs \
+            --mac dmg --universal --publish never -c.extraMetadata.version="${TAG#v}"
+
+      - name: Check the app
+        run: |
+          app="$(find apps/desktop/release -maxdepth 2 -name 'hello-orca.app' -type d | head -n 1)"
+          [ -n "$app" ] || { echo "::error::hello-orca.app not found"; exit 1; }
+          lipo -archs "$app/Contents/MacOS/hello-orca"
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      - name: Attach the disk image to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          shopt -s nullglob
+          images=(apps/desktop/release/*.dmg)
+          if [ "${#images[@]}" -eq 0 ]; then
+            echo "::error::No disk image found in apps/desktop/release/"
+            exit 1
+          fi
+          printf 'Uploading: %s\n' "${images[@]}"
+          gh release upload "$TAG" "${images[@]}" --clobber
