@@ -12,6 +12,8 @@
   "passwordLabel": "Passwort",
   "signIn": "Anmelden",
   "signOut": "Abmelden",
+  "demoModeBanner": "Demo-Modus: Beispieldaten, keine Verbindung zu einem Server",
+  "demoModeLeave": "Beenden",
   "chooseSavedServer": "Gespeicherten Server wählen",
 
   "instancesTitle": "Instanzen",

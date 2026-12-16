@@ -168,7 +168,9 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
               children: [
-                if (widget.state.updateChecker case final checker?)
+                // The demo mode reaches no network, also not for the update check.
+                if (widget.state.updateChecker case final checker?
+                    when !widget.state.isDemo)
                   UpdateBanner(checker: checker),
                 ...workspace == null
                     ? [

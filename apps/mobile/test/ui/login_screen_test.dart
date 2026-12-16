@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/app.dart';
+import 'package:orca_mobile/src/demo/review_access.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
 import 'package:orca_mobile/src/session/language_preference.dart';
@@ -117,4 +118,58 @@ void main() {
     expect(store.values[LanguagePreferenceRepository.storageKey], 'de');
     expect(state.locale, const Locale('de'));
   });
+
+  testWidgets(
+    'the review login starts the demo mode without any network call',
+    (tester) async {
+      var requests = 0;
+      final state = AppState(
+        repository: InstanceRepository(MemoryKeyValueStore()),
+        httpClient: MockClient((_) async {
+          requests++;
+          return http.Response('', 500);
+        }),
+        reviewAccess: const ReviewAccess(
+          email: 'review@example.org',
+          password: 'Review-Pass-1',
+        ),
+      );
+      await tester.runAsync(state.start);
+      await tester.pumpWidget(OrcaApp(state: state));
+      await tester.pump();
+
+      // The server address may stay empty.
+      await tester.enterText(
+        find.byKey(const Key('email')),
+        'Review@Example.org',
+      );
+      await tester.enterText(
+        find.byKey(const Key('password')),
+        'Review-Pass-1',
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Sign in'));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+
+      expect(state.isDemo, isTrue);
+      expect(state.status, AppStatus.signedIn);
+      expect(
+        find.text('Demo mode: sample data, no server connection'),
+        findsOneWidget,
+      );
+      expect(requests, 0);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Leave'));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      expect(state.isDemo, isFalse);
+      expect(state.status, AppStatus.signedOut);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(state.instances, isEmpty, reason: 'the demo is never saved');
+    },
+  );
 }
