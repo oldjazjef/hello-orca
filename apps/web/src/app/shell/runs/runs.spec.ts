@@ -1,3 +1,4 @@
+import { DEFAULT_ATTENTION_SETTINGS } from "../../attention/attention-settings";
 import { applyRunUpdate, compactDuration, runGroups } from "./runs";
 import { sidebarJob, TEST_PROJECT_ID as PROJECT, testId } from "./runs-test-helpers";
 
@@ -41,6 +42,30 @@ describe("runGroups", () => {
     expect(active?.items[0]).toMatchObject({ title: "Make the login nicer", meta: "Game · Coder #1", badge: "Sign-in needed", detail: "Mini is signed out", attention: true, time: "25 min" });
     expect(inactive?.items[0]).toMatchObject({ detail: "PR open, waiting for approval", time: "1 d ago", icon: "open" });
     expect(inactive?.items[0]?.pullRequests.map((pr) => pr.number)).toEqual([67]);
+  });
+});
+
+describe("runGroups with decisions waiting on you", () => {
+  const jobs = [
+    sidebarJob({ id: testId(1), number: 1, status: "succeeded", changeSetStatus: "open", pendingDecision: "approval", finishedAt: "2026-12-16T09:00:00.000Z" }),
+    sidebarJob({ id: testId(2), number: 2, status: "succeeded", changeSetStatus: "conflict", pendingDecision: "conflict", finishedAt: "2026-12-16T08:00:00.000Z" }),
+    // Auto-merge still waits for checks: nothing to decide yet.
+    sidebarJob({ id: testId(3), number: 3, status: "succeeded", changeSetStatus: "open", pendingDecision: null, finishedAt: "2026-12-16T07:00:00.000Z" }),
+  ];
+
+  it("puts change sets to approve and unhandled conflicts under Active, marked yellow", () => {
+    const [active, inactive] = runGroups(jobs, names, NOW);
+    expect(active?.items.map((item) => [item.job.number, item.badge, item.detail, item.icon, item.time])).toEqual([
+      [1, "Approval needed", "Waiting for your approval to merge", "attention", "1 h ago"],
+      [2, "Conflict", "Merge conflict: decide how to go on", "attention", "2 h ago"],
+    ]);
+    expect(inactive?.items.map((item) => [item.job.number, item.attention])).toEqual([[3, false]]);
+  });
+
+  it("leaves them under Inactive when switched off in the settings", () => {
+    const settings = { ...DEFAULT_ATTENTION_SETTINGS, reasons: { ...DEFAULT_ATTENTION_SETTINGS.reasons, approval: false } };
+    const groups = runGroups(jobs, names, NOW, settings);
+    expect(Object.fromEntries(groups.map((group) => [group.key, group.items.map((item) => item.job.number)]))).toEqual({ active: [2], inactive: [1, 3], resolved: [] });
   });
 });
 

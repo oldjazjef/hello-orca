@@ -363,11 +363,27 @@ export type UpdateChatRequest = z.output<typeof UpdateChatRequest>;
 export const ChatActivityState = z.enum(["working", "attention"]);
 export type ChatActivityState = z.infer<typeof ChatActivityState>;
 
+/**
+ * Why a chat waits for a human: `question` (an agent asks, incl. image reviews), `login` (an agent sign-in expired),
+ * `plan` (a plan waits for approval), `approval` (a change set waits for approval), `conflict` (a merge conflict nobody
+ * handles). Clients may let people choose which reasons count as "waiting on you".
+ */
+export const AttentionReason = z.enum(["question", "login", "plan", "approval", "conflict"]);
+export type AttentionReason = z.infer<typeof AttentionReason>;
+
+/** Reasons that always count as "waiting on you": an agent is blocked until a human answers. */
+export const BLOCKING_ATTENTION_REASONS: readonly AttentionReason[] = ["question", "login"];
+
 export const ChatActivity = z.object({
   projectId: z.uuid(),
   /** `null` = main chat. */
   chatId: z.uuid().nullable(),
+  /** `attention` as soon as there is any reason; otherwise `working`. */
   state: ChatActivityState,
+  /** All reasons why the chat waits for a human, without duplicates; empty if it does not. */
+  reasons: z.array(AttentionReason),
+  /** Whether a job of the chat is open (queued, running, waiting), independent of the reasons. */
+  working: z.boolean(),
 });
 export type ChatActivity = z.infer<typeof ChatActivity>;
 

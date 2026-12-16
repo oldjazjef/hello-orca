@@ -1,4 +1,4 @@
-import { ChatActivityResponse, ChatMessage, ProjectChat, ProjectChatListResponse } from "@orca/protocol";
+import { ChatActivityResponse, ChatMessage, JobListResponse, ProjectChat, ProjectChatListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { createProject, listMessages, postMessage } from "./work-helpers.js";
@@ -165,11 +165,43 @@ describe.skipIf(databaseUrl === undefined)("Separate chats in the project (with 
     await postIn(chat.id, "Do something");
     const activityPath = `/api/workspaces/${workspaceId}/chat-activity`;
     const first = ChatActivityResponse.parse((await server.request("GET", activityPath, { cookie: owner })).body);
-    expect(first.activity).toEqual([{ projectId, chatId: chat.id, state: "working" }]);
+    expect(first.activity).toEqual([{ projectId, chatId: chat.id, state: "working", reasons: [], working: true }]);
 
     await server.sql`UPDATE jobs SET status = 'waiting_for_input' WHERE chat_id = ${chat.id}`;
     const second = ChatActivityResponse.parse((await server.request("GET", activityPath, { cookie: owner })).body);
-    expect(second.activity).toEqual([{ projectId, chatId: chat.id, state: "attention" }]);
+    expect(second.activity).toEqual([{ projectId, chatId: chat.id, state: "attention", reasons: ["question"], working: true }]);
+  });
+
+  it("counts a finished change set that waits for a human decision as attention", async () => {
+    const chat = await createChat({});
+    await postIn(chat.id, "Do something");
+    const activityPath = `/api/workspaces/${workspaceId}/chat-activity`;
+    const activity = async () => ChatActivityResponse.parse((await server.request("GET", activityPath, { cookie: owner })).body).activity;
+    await server.sql`UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE chat_id = ${chat.id}`;
+    const [job] = await server.sql<{ id: string }[]>`SELECT id FROM jobs WHERE chat_id = ${chat.id}`;
+    if (job === undefined) {
+      throw new Error("No job.");
+    }
+    await server.sql`INSERT INTO change_sets (job_id, status) VALUES (${job.id}, 'open')`;
+
+    // Auto-merge off: a human has to approve.
+    expect(await activity()).toEqual([{ projectId, chatId: chat.id, state: "attention", reasons: ["approval"], working: false }]);
+    const jobs = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs`, { cookie: owner });
+    expect(JobListResponse.parse(jobs.body).jobs[0]?.pendingDecision).toBe("approval");
+
+    // Auto-merge on and nothing blocks it: hello-orca merges itself, nobody waits.
+    await server.sql`UPDATE projects SET auto_merge = true WHERE id = ${projectId}`;
+    expect(await activity()).toEqual([]);
+
+    // Auto-merge blocked (e.g. red checks): a human decides again.
+    await server.sql`UPDATE change_sets SET auto_merge_notice = 'a check failed' WHERE job_id = ${job.id}`;
+    expect((await activity())[0]?.reasons).toEqual(["approval"]);
+
+    // Conflict without a conflict job: a human decides; a closed job no longer counts.
+    await server.sql`UPDATE change_sets SET status = 'conflict' WHERE job_id = ${job.id}`;
+    expect((await activity())[0]?.reasons).toEqual(["conflict"]);
+    await server.sql`UPDATE jobs SET closed_at = now() WHERE id = ${job.id}`;
+    expect(await activity()).toEqual([]);
   });
 
   it("does not find chats of other projects", async () => {

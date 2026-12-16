@@ -32,7 +32,7 @@ class RunItem {
   final RunGroup group;
   final RunIcon icon;
 
-  /// Waiting on you: a reply in the thread or an agent sign-in.
+  /// Waiting on you: a reply in the thread, an agent sign-in, a change set to approve or an unhandled conflict.
   final bool attention;
 
   /// Time of the last change (end, start or creation).
@@ -72,6 +72,10 @@ RunGroup _baseGroup(Job job, Map<String, Job> jobs, DateTime now) {
     case JobStatus.failed:
       return RunGroup.inactive;
     case JobStatus.succeeded:
+      // A change set that waits for your decision needs you now, like a question.
+      if (job.pendingDecision != null) {
+        return RunGroup.active;
+      }
       final changeSet = job.changeSetStatus;
       return changeSet != null && _openChangeSets.contains(changeSet)
           ? RunGroup.inactive
@@ -129,7 +133,8 @@ Map<RunGroup, List<RunItem>> runGroups(Iterable<Job> jobs, DateTime now) {
     final attention =
         group == RunGroup.active &&
         (job.status == JobStatus.waitingForInput ||
-            job.waitingForLogin != null);
+            job.waitingForLogin != null ||
+            job.pendingDecision != null);
     groups[group]!.add(
       RunItem(
         job: job,
