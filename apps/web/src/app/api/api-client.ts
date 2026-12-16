@@ -73,6 +73,7 @@ import {
   type HarnessPluginId,
   type UpdateHarnessPluginRequest,
 } from "@orca/protocol";
+import { type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
 import { map, type Observable } from "rxjs";
 
 /**
@@ -402,6 +403,9 @@ export class ApiClient {
     if (query.threadId !== undefined) {
       params["threadId"] = query.threadId;
     }
+    if (query.chatId !== undefined) {
+      params["chatId"] = query.chatId;
+    }
     if (query.before !== undefined) {
       params["before"] = query.before;
     }
@@ -411,6 +415,24 @@ export class ApiClient {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { params })
       .pipe(map((body) => ChatMessageListResponse.parse(body)));
+  }
+
+  // ---------------------------------------------------------------- Eigene Chats
+
+  /** Eigene Chats des Projekts neben dem Hauptchat, zuletzt aktive zuerst; mit `archived` nur die archivierten. */
+  listChats(workspaceId: string, projectId: string, archived = false): Observable<ProjectChatListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats`, { params: { archived: String(archived) } })
+      .pipe(map((body) => ProjectChatListResponse.parse(body)));
+  }
+
+  /** Neuer Chat oder Fork ab einer Nachricht. */
+  createChat(workspaceId: string, projectId: string, request: CreateChatRequestInput): Observable<ProjectChat> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats`, request).pipe(map((body) => ProjectChat.parse(body)));
+  }
+
+  updateChat(workspaceId: string, projectId: string, chatId: string, request: UpdateChatRequest): Observable<ProjectChat> {
+    return this.http.patch<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats/${chatId}`, request).pipe(map((body) => ProjectChat.parse(body)));
   }
 
   postMessage(workspaceId: string, projectId: string, request: PostMessageRequestInput): Observable<ChatMessage> {

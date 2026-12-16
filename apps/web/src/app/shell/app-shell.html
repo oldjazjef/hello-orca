@@ -50,6 +50,47 @@
               <a class="link" [routerLink]="['/w', current.id, 'p', project.id]" routerLinkActive="active" ariaCurrentWhenActive="page">
                 <ng-icon name="lucideHash" size="18" aria-hidden="true" /><span class="grow truncate">{{ project.name }}</span>
               </a>
+              @if (project.id === activeProjectId()) {
+                <ul class="chats" [attr.aria-label]="'Chats in ' + project.name" data-testid="nav-chats">
+                  <li>
+                    <a
+                      class="link chat-link"
+                      [class.active]="activeChatId() === null"
+                      [routerLink]="['/w', current.id, 'p', project.id]"
+                      [queryParams]="{ chat: null }"
+                      queryParamsHandling="merge"
+                      [attr.aria-current]="activeChatId() === null ? 'true' : null"
+                      data-testid="nav-chat-main"
+                    >
+                      <ng-icon name="lucideMessageSquare" size="15" aria-hidden="true" /><span class="grow truncate">Hauptchat</span>
+                    </a>
+                  </li>
+                  @for (chat of projectChats.chats(); track chat.id) {
+                    <li>
+                      <a
+                        class="link chat-link"
+                        [class.active]="activeChatId() === chat.id"
+                        [routerLink]="['/w', current.id, 'p', project.id]"
+                        [queryParams]="{ chat: chat.id, job: null }"
+                        queryParamsHandling="merge"
+                        [attr.aria-current]="activeChatId() === chat.id ? 'true' : null"
+                        [attr.title]="chat.title"
+                        data-testid="nav-chat"
+                      >
+                        <ng-icon [name]="chat.forkedFrom === null ? 'lucideMessageSquare' : 'lucideGitFork'" size="15" aria-hidden="true" /><span class="grow truncate">{{ chat.title }}</span>
+                      </a>
+                    </li>
+                  }
+                  <li>
+                    <button type="button" class="link chat-link chat-new" data-testid="nav-new-chat" (click)="newChat(current.id, project.id)">
+                      <ng-icon name="lucidePlus" size="15" aria-hidden="true" /><span class="grow">Neuer Chat</span>
+                    </button>
+                  </li>
+                  @if (chatError(); as message) {
+                    <li class="empty" role="alert">{{ message }}</li>
+                  }
+                </ul>
+              }
             </li>
           } @empty {
             <li class="empty">Noch keine Projekte</li>

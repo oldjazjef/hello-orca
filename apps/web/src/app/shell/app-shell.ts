@@ -1,15 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, HostListener, inject, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, HostListener, inject, signal, untracked } from "@angular/core";
 import { takeUntilDestroyed, toObservable, toSignal } from "@angular/core/rxjs-interop";
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideCheck,
   lucideChevronsUpDown,
+  lucideGitFork,
   lucideHash,
   lucideHouse,
   lucideKeyRound,
   lucideLogOut,
   lucideMenu,
+  lucideMessageSquare,
   lucideMonitor,
   lucideMoon,
   lucidePlus,
@@ -29,7 +31,8 @@ import { THEME_LABELS, type ThemeMode, ThemeService } from "../ui/theme";
 import { CreateProjectDialog } from "../workspace/create-project-dialog";
 import { CreateWorkspaceDialog } from "../workspace/create-workspace-dialog";
 import { ROLE_LABELS } from "../workspace/role-labels";
-import { WorkspaceState, workspaceIdFromUrl } from "../workspace/workspace-state";
+import { projectIdFromUrl, WorkspaceState, workspaceIdFromUrl } from "../workspace/workspace-state";
+import { ProjectChats } from "../chat/project-chats";
 import { hostStatusLabel } from "../host/host-labels";
 import { ActiveJobsNav } from "./active-jobs/active-jobs-nav";
 
@@ -48,11 +51,13 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
     provideIcons({
       lucideCheck,
       lucideChevronsUpDown,
+      lucideGitFork,
       lucideHash,
       lucideHouse,
       lucideKeyRound,
       lucideLogOut,
       lucideMenu,
+      lucideMessageSquare,
       lucideMonitor,
       lucideMoon,
       lucidePlus,
@@ -73,6 +78,7 @@ export class AppShell {
   protected readonly authState = inject(AuthState);
   protected readonly workspaceState = inject(WorkspaceState);
   protected readonly theme = inject(ThemeService);
+  protected readonly projectChats = inject(ProjectChats);
 
   protected readonly themeModes = THEME_MODES;
   protected readonly themeLabels = THEME_LABELS;
@@ -80,6 +86,18 @@ export class AppShell {
   protected readonly createProjectOpen = signal(false);
   protected readonly createWorkspaceOpen = signal(false);
   protected readonly changePasswordOpen = signal(false);
+
+  /** Projekt und gewählter Chat aus der URL (`/w/…/p/<Projekt>?chat=<Chat>`), für die Chats in der Seitenleiste. */
+  private readonly urlProject = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map((event) => this.projectPlaceOf(event.urlAfterRedirects)),
+    ),
+    { initialValue: this.projectPlaceOf(this.router.url) },
+  );
+  protected readonly activeProjectId = computed(() => this.urlProject().projectId);
+  protected readonly activeChatId = computed(() => this.urlProject().chatId);
+  protected readonly chatError = signal<string | null>(null);
 
   /** Workspace aus der URL; ausserhalb eines Workspaces (z. B. Server-Status) der zuletzt verwendete. */
   private readonly urlWorkspaceId = toSignal(
@@ -114,6 +132,15 @@ export class AppShell {
   protected readonly themeIcon = computed(() => (this.theme.dark() ? "lucideSun" : "lucideMoon"));
 
   constructor() {
+    // Die Chats des offenen Projekts stehen in der Seitenleiste unter dem Projekt.
+    effect(() => {
+      const workspaceId = this.workspace()?.id;
+      const projectId = this.activeProjectId();
+      untracked(() => {
+        this.projectChats.watch(workspaceId ?? "", workspaceId === undefined ? null : projectId);
+      });
+    });
+
     effect(() => {
       const id = this.workspace()?.id;
       if (id !== undefined) {
@@ -159,6 +186,24 @@ export class AppShell {
 
   protected hostTitle(host: Host): string {
     return `${host.name}: ${hostStatusLabel(host)}`;
+  }
+
+  /** Legt einen neuen Chat im offenen Projekt an und öffnet ihn. */
+  protected newChat(workspaceId: string, projectId: string): void {
+    this.chatError.set(null);
+    this.projectChats.create()?.subscribe({
+      next: (chat) => {
+        void this.router.navigate(["/w", workspaceId, "p", projectId], { queryParams: { chat: chat.id } });
+      },
+      error: () => {
+        this.chatError.set("Der Chat konnte nicht angelegt werden.");
+      },
+    });
+  }
+
+  private projectPlaceOf(url: string): { readonly projectId: string | null; readonly chatId: string | null } {
+    const projectId = projectIdFromUrl(url) ?? null;
+    return { projectId, chatId: projectId === null ? null : this.router.parseUrl(url).queryParamMap.get("chat") };
   }
 
   protected openCreateProject(): void {
