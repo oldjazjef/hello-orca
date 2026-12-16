@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
+  type ArchiveJobFlowRequest,
   type AssignJobMessage,
   type ChangeSetStatus,
   type CancelJobMessage,
@@ -9,6 +10,9 @@ import {
   type JobDetail,
   type JobListResponse,
   JOB_LIST_LIMIT,
+  SIDEBAR_JOBS_RECENT_DAYS,
+  type SidebarJobListResponse,
+  type SidebarPullRequest,
   JobOutputChunk,
   type JobOutputEntry,
   type JobOutputMessage,
@@ -24,7 +28,7 @@ import {
   type LoginProvider,
   type RepositorySpec,
 } from "@orca/protocol";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { HarnessService } from "../harness/harness.service.js";
@@ -41,6 +45,7 @@ import { formatUtcClock, toIso } from "../common/time.js";
 import { teamPromptText } from "../teams/team-views.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import {
+  agentQuestions,
   type ChatMessageRow,
   changeSets,
   chatMessages,
@@ -76,6 +81,10 @@ import { loadProjectStatus, projectStatusText } from "../plans/project-status.js
 import { PlanProgressService, planMessageIds } from "../plans/plan-progress.service.js";
 
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
+/** Change sets that still have something to do; the sidebar shows such jobs regardless of age. */
+const UNRESOLVED_CHANGE_SET_STATUSES: readonly ChangeSetStatus[] = ["open", "approved", "merging", "partially_merged", "conflict", "failed"];
+/** The "Runs" sidebar returns at most this many jobs. */
+const SIDEBAR_JOB_LIMIT = 200;
 const RUNNER_BOUND_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
 /** Message from older hosts that report a usage limit only in the error text (without `usageLimit`). */
 const USAGE_LIMIT_ERROR = /^(?:Usage limit reached|Nutzungslimit erreicht)/i;
@@ -232,7 +241,7 @@ export class JobsService {
     const headline = firstLineOf(text);
     const root = await this.chat.insert(tx, {
       projectId: input.projectId,
-      threadId: null,
+      threadId: null, chatId: origin.chatId,
       kind: "system",
       body: `Follow-up task to #${String(origin.number)} for @${agent.handle}: ${headline}`,
     });
@@ -292,6 +301,7 @@ export class JobsService {
         repositoryAliases: [...spec.repositoryAliases],
         createdByUserId: spec.createdByUserId,
         threadRootMessageId: spec.threadRoot.id,
+        chatId: spec.threadRoot.chatId,
         branch: spec.branch ?? jobBranchName(number),
         timeoutMs: this.config.jobLimits.timeoutMs,
         maxTurns: this.config.jobLimits.maxTurns,
@@ -391,6 +401,77 @@ export class JobsService {
     await requireProject(this.db, workspaceId, projectId);
     const rows = await this.selectViews(eq(jobs.projectId, projectId)).orderBy(desc(jobs.number), desc(jobs.attempt)).limit(JOB_LIST_LIMIT);
     return { jobs: rows.map(toJob) };
+  }
+
+  /**
+   * Archives a flow in the "Jobs" tab or brings it back (display only): sets `flow_archived_at` of the jobs.
+   * Status, branches and change sets stay untouched; any member may do this because it only affects the view.
+   */
+  async archiveFlow(workspaceId: string, projectId: string, request: ArchiveJobFlowRequest): Promise<JobListResponse> {
+    await requireProject(this.db, workspaceId, projectId);
+    const jobIds = [...new Set(request.jobIds)];
+    const updated = await this.db
+      .update(jobs)
+      .set({ flowArchivedAt: request.archived ? new Date() : null })
+      .where(and(eq(jobs.projectId, projectId), inArray(jobs.id, jobIds)))
+      .returning({ id: jobs.id });
+    if (updated.length === 0) {
+      throw new NotFoundException("None of these jobs belong to the project.");
+    }
+    for (const row of updated) {
+      await this.announce(projectId, row.id);
+    }
+    const rows = await this.selectViews(and(eq(jobs.projectId, projectId), inArray(jobs.id, updated.map((row) => row.id))));
+    return { jobs: rows.map(toJob) };
+  }
+
+  /**
+   * Jobs of the workspace for the "Runs" sidebar, across projects: all open jobs, finished ones of the last
+   * days, and older ones whose change set is still open. Per job number only the newest attempt; archived projects are missing.
+   * Newest first, with each job's pull requests.
+   */
+  async listSidebar(workspaceId: string): Promise<SidebarJobListResponse> {
+    const workspaceProjects = this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, workspaceId), isNull(projects.archivedAt)));
+    const since = new Date(Date.now() - SIDEBAR_JOBS_RECENT_DAYS * 24 * 60 * 60 * 1000);
+    const newestAttempt = sql`not exists (select 1 from ${jobs} as newer where newer.project_id = ${jobs.projectId} and newer.number = ${jobs.number} and newer.attempt > ${jobs.attempt})`;
+    const rows = await this.selectViews(
+      and(
+        inArray(jobs.projectId, workspaceProjects),
+        newestAttempt,
+        or(
+          inArray(jobs.status, [...ACTIVE_JOB_STATUSES]),
+          gte(jobs.finishedAt, since),
+          and(isNull(jobs.closedAt), inArray(changeSets.status, [...UNRESOLVED_CHANGE_SET_STATUSES])),
+        ),
+      ),
+    )
+      .orderBy(desc(sql`coalesce(${jobs.finishedAt}, ${jobs.startedAt}, ${jobs.createdAt})`), desc(jobs.id))
+      .limit(SIDEBAR_JOB_LIMIT);
+    const ids = rows.map((row) => row.job.id);
+    const repositories =
+      ids.length === 0
+        ? []
+        : await this.db
+            .select({ jobId: jobRepositories.jobId, url: jobRepositories.pullRequestUrl, state: jobRepositories.prState })
+            .from(jobRepositories)
+            .where(and(inArray(jobRepositories.jobId, ids), isNotNull(jobRepositories.pullRequestUrl)))
+            .orderBy(asc(jobRepositories.alias));
+    const pullRequests = new Map<string, SidebarPullRequest[]>();
+    for (const repository of repositories) {
+      const number = repository.url === null ? null : pullRequestNumber(repository.url);
+      if (repository.url === null || number === null) {
+        continue;
+      }
+      const list = pullRequests.get(repository.jobId) ?? [];
+      if (!list.some((entry) => entry.url === repository.url)) {
+        list.push({ number, url: repository.url, state: repository.state });
+      }
+      pullRequests.set(repository.jobId, list);
+    }
+    return { jobs: rows.map((row) => ({ ...toJob(row), pullRequests: pullRequests.get(row.job.id) ?? [] })) };
   }
 
   /** A job with runner, host and owner (FR-JOB-11); `undefined` if it does not exist. */
@@ -590,7 +671,7 @@ export class JobsService {
     });
     const root = await this.chat.insert(tx, {
       projectId,
-      threadId: null,
+      threadId: null, chatId: origin.chatId,
       kind: "system",
       body: `Job #${String(number)}, attempt ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
     });
@@ -676,13 +757,13 @@ export class JobsService {
       if (job.reviewsJobId !== null) {
         const [reviewed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.reviewsJobId)).limit(1);
         if (reviewed !== undefined) {
-          await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
+          await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
         }
       }
       if (job.recoversJobId !== null) {
         const [failed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.recoversJobId)).limit(1);
         if (failed !== undefined) {
-          await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: recoveryFailedText(job.number, failed.number) });
+          await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: recoveryFailedText(job.number, failed.number) });
         }
       }
       return;
@@ -717,7 +798,7 @@ export class JobsService {
       waitingJobNumbers: waiting.map((row) => row.number),
     };
     if (decision === "give_up") {
-      await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: giveUpText(facts) });
+      await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: giveUpText(facts) });
       return;
     }
     if (decision !== "start") {
@@ -739,7 +820,7 @@ export class JobsService {
       if (locked === undefined || again !== undefined) {
         return undefined;
       }
-      const root = await this.chat.insert(tx, { projectId: job.projectId, threadId: null, kind: "agent", authorAgentId: agent.id, body: recoveryRootText(facts) });
+      const root = await this.chat.insert(tx, { projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "agent", authorAgentId: agent.id, body: recoveryRootText(facts) });
       const repositories = (await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, job.projectId)).orderBy(asc(projectRepositories.alias))).map((row) => row.alias);
       const recovery = await this.insertJob(tx, {
         projectId: job.projectId,
@@ -794,7 +875,7 @@ export class JobsService {
       }
       const root = await this.chat.insert(tx, {
         projectId: job.projectId,
-        threadId: null,
+        threadId: null, chatId: job.chatId,
         kind: "agent",
         authorAgentId: agent.id,
         body: reviewRootText(input.facts),
@@ -954,7 +1035,7 @@ export class JobsService {
       const note = await this.chat.insert(tx, { projectId, threadId: origin.threadRootMessageId, kind: "system", body: `Conflict resolution: #${String(number)}` });
       const root = await this.chat.insert(tx, {
         projectId,
-        threadId: null,
+        threadId: null, chatId: origin.chatId,
         kind: "system",
         body: `Job #${String(number)} (conflict resolution for #${String(origin.number)}).`,
       });
@@ -1303,7 +1384,7 @@ export class JobsService {
     if (otherWaiting === undefined) {
       await this.chat.post({
         projectId: job.projectId,
-        threadId: null,
+        threadId: null, chatId: null,
         kind: "system",
         body: `${label} is signed out on host ${hostName}. Jobs wait until the host's owner signs in again: Hosts › Sign-ins › "Sign in to ${label}".`,
       });
@@ -1375,7 +1456,7 @@ export class JobsService {
     if (outcome.first) {
       await this.chat.post({
         projectId: job.projectId,
-        threadId: null,
+        threadId: null, chatId: null,
         kind: "system",
         body: `${label} has used up its usage allowance. Affected jobs wait and continue automatically as soon as it is available again; the time is shown on the jobs.`,
       });
@@ -1626,7 +1707,8 @@ function toRepository(row: JobRepositoryRow): JobRepository {
 const LatestReplyRow = z.object({ id: z.uuid(), body: z.string(), createdAt: z.number() }).nullable();
 
 /**
- * Subquery: the job's newest agent message in its thread, without plan messages (the plan card shows those).
+ * Subquery: the job's newest agent message in its thread, without plan messages (the plan card shows those)
+ * and without questions (they appear as their own card in the main chat).
  * Index `chat_messages_thread_id_idx` covers the lookup over the thread.
  */
 function latestReplyColumn(): SQL {
@@ -1635,6 +1717,7 @@ function latestReplyColumn(): SQL {
     from ${chatMessages} m
     where m.thread_id = ${jobs.threadRootMessageId} and m.job_id = ${jobs.id} and m.kind = 'agent'
       and not exists (select 1 from ${plans} p where p.message_id = m.id)
+      and not exists (select 1 from ${agentQuestions} q where q.message_id = m.id)
     order by m.seq desc
     limit 1
   )`;
@@ -1710,6 +1793,7 @@ export function toJob(row: {
         : { costUsd: job.costUsd, inputTokens: job.inputTokens, outputTokens: job.outputTokens, cacheTokens: job.cacheTokens ?? 0 },
     closedAt: job.closedAt === null ? null : toIso(job.closedAt),
     closeReason: job.closeReason,
+    flowArchivedAt: job.flowArchivedAt === null ? null : toIso(job.flowArchivedAt),
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),

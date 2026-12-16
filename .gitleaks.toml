@@ -1,0 +1,8 @@
+# Configuration for gitleaks (secret scan): default rules plus known false positives.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test values and German text, no real secrets"
+paths = ['''apps/.+/test/.+\.test\.ts$''']
+regexes = ['''abgelaufen/widerrufen/aufgebraucht''']

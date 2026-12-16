@@ -163,7 +163,7 @@ class FakeLoginProcess implements LoginProcess {
 function flowSetup(): { store: LoginStore; process: FakeLoginProcess; manager: LoginFlowManager; reports: LoginFlowMessage[] } {
   const store = new LoginStore(mkdtempSync(join(tmpdir(), "orca-logins-")), { claude: "/nope/a", codex: "/nope/b", github: "/nope/c" }, () => NOW);
   const process = new FakeLoginProcess();
-  const manager = new LoginFlowManager({ store, processes: () => process, logger: silent, now: () => NOW });
+  const manager = new LoginFlowManager({ store, processes: () => process, logger: silent, now: () => NOW, submitDelayMs: 0 });
   return { store, process, manager, reports: [] };
 }
 
@@ -177,8 +177,11 @@ describe("Sign-in flow", () => {
     expect(reports.at(-1)).toMatchObject({ state: "waiting", url: "https://claude.ai/oauth/authorize?abc", needsCode: true });
 
     manager.submitCode(FLOW, "code#state", (report) => reports.push(report));
-    expect(process.written).toEqual(["code#state\r"]);
+    // Enter separate from the code, otherwise Claude Code treats both as a paste and never submits.
+    expect(process.written).toEqual(["code#state"]);
     expect(reports.at(-1)?.state).toBe("verifying");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(process.written).toEqual(["code#state", "\r"]);
 
     const token = `sk-ant-oat01-${"b".repeat(90)}`;
     process.emit(`\nYour OAuth token (valid for 1 year):\n\n${token}\n\nStore this token securely.\n`);
@@ -198,6 +201,17 @@ describe("Sign-in flow", () => {
     process.emit("× OAuth error: That code wasn't accepted.\nPress Enter to retry\n");
     await Promise.resolve();
     expect(reports.at(-1)).toMatchObject({ state: "failed", error: "Claude did not accept the code: That code wasn't accepted." });
+  });
+
+  it("Claude: an incomplete code ends the flow with a hint instead of hanging", async () => {
+    const { process, manager, reports } = flowSetup();
+    manager.start(FLOW, "claude", (report) => reports.push(report));
+    process.emit("https://claude.ai/oauth/authorize?abc\n");
+    manager.submitCode(FLOW, "abc", (report) => reports.push(report));
+    process.emit("✘ That doesn't look like the full code.\nCopy all of it, including the # in the middle.\n");
+    await Promise.resolve();
+    expect(reports.at(-1)).toMatchObject({ state: "failed" });
+    expect(reports.at(-1)?.error).toContain("incomplete");
   });
 
   it("Codex: show device code, adopt auth.json after success", async () => {

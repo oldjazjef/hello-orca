@@ -1,0 +1,73 @@
+<orca-resize-handle
+  label="Breite der Läufe ändern"
+  [width]="width()"
+  [min]="limits().min"
+  [max]="limits().max"
+  (widthChange)="setWidth($event)"
+  (commit)="commitWidth()"
+  (resetWidth)="resetWidth()"
+/>
+<header class="head">
+  <h2 class="title">Läufe</h2>
+  <button type="button" class="icon-btn" aria-label="Läufe ausblenden" data-testid="runs-close" (click)="state.setOpen(false)">
+    <ng-icon name="lucideX" size="16" aria-hidden="true" />
+  </button>
+</header>
+<div class="scroll">
+  @for (group of state.groups(); track group.key) {
+    <section class="group" [attr.data-testid]="'runs-group-' + group.key">
+      <button type="button" class="group-toggle" [attr.aria-expanded]="!isCollapsed(group.key)" (click)="state.toggleGroup(group.key)">
+        <span>{{ group.label }} · {{ group.items.length }}</span>
+        <ng-icon [name]="isCollapsed(group.key) ? 'lucideChevronRight' : 'lucideChevronDown'" size="14" aria-hidden="true" />
+      </button>
+      @if (!isCollapsed(group.key)) {
+        <ul class="list">
+          @for (item of group.items; track item.job.id) {
+            <li class="item" [class.item--attention]="item.attention" data-testid="run-item">
+              <span class="icon" [class]="'icon icon--' + item.icon" aria-hidden="true">
+                @if (item.icon === "running" || item.icon === "attention") {
+                  <span class="dot"></span>
+                } @else {
+                  <ng-icon [name]="iconName(item.icon)" size="15" />
+                }
+              </span>
+              <div class="text">
+                <a
+                  class="link"
+                  [routerLink]="['/w', state.workspaceId(), 'p', item.job.projectId]"
+                  [queryParams]="{ job: item.job.id }"
+                  [attr.title]="item.title"
+                  (click)="followed()"
+                >
+                  <span class="line">
+                    @if (item.job.coordinator) {
+                      <ng-icon class="coord" name="lucideSparkles" size="12" aria-hidden="true" />
+                    }
+                    <span class="name truncate">{{ item.title }}</span>
+                    <span class="time">{{ item.time }}</span>
+                  </span>
+                  <span class="meta truncate">{{ item.meta }}</span>
+                  <span class="detail truncate">{{ item.detail }}</span>
+                </a>
+                @if (item.badge !== undefined || item.pullRequests.length > 0) {
+                  <span class="extras">
+                    @if (item.badge !== undefined) {
+                      <span class="badge">{{ item.badge }}</span>
+                    }
+                    @for (pr of item.pullRequests; track pr.url) {
+                      <a class="pr" [href]="pr.url" target="_blank" rel="noopener" [attr.title]="'Pull Request #' + pr.number + ' öffnen'">
+                        <ng-icon [name]="prIcon(pr)" size="13" aria-hidden="true" />#{{ pr.number }}
+                      </a>
+                    }
+                  </span>
+                }
+              </div>
+            </li>
+          } @empty {
+            <li class="empty">{{ group.key === "active" ? "Gerade läuft nichts" : "Keine Einträge" }}</li>
+          }
+        </ul>
+      }
+    </section>
+  }
+</div>

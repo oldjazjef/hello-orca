@@ -38,6 +38,7 @@ interface OwnedJob {
   readonly agentId: string | null;
   readonly agentHandle: string;
   readonly threadRootMessageId: string;
+  readonly chatId: string | null;
   readonly createdByUserId: string | null;
   readonly coordinator: boolean;
   readonly requestDepth: number;
@@ -198,7 +199,7 @@ export class CoordinatorToolsService {
     const instruction = instructionWithTitle(input);
     const root = await this.chat.insert(tx, {
       projectId: job.projectId,
-      threadId: null,
+      threadId: null, chatId: job.chatId,
       kind: "agent",
       authorAgentId: job.agentId ?? undefined,
       body: `Task from @${job.agentHandle}: ${instruction}`,
@@ -553,6 +554,7 @@ export class CoordinatorToolsService {
       agentId: job.agentId,
       agentHandle: job.agentHandle,
       threadRootMessageId: job.threadRootMessageId,
+      chatId: job.chatId,
       createdByUserId: job.createdByUserId,
       coordinator: job.coordinator,
       requestDepth: job.requestDepth,

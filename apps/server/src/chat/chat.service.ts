@@ -1,15 +1,14 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { CHAT_UPLOAD_PREFIX, type ChatAttachment, type ChatFile, type ChatMessage, type ChatMessageKind, type ChatMessageListResponse, type ChatQuestion, type ListMessagesQuery, type Mention, type ProjectFile, type QuestionStatus, THREAD_IMAGES_LIMIT, type ThreadImage, type ThreadImageListResponse } from "@orca/protocol";
-import { and, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, type MessageAttachmentRow, messageAttachments, messageFiles, plans, projectAgents, users } from "../db/schema.js";
+import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, jobs, type MessageAttachmentRow, messageAttachments, messageFiles, plans, projectAgents, type ProjectChatRow, projectChats, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
-export interface NewChatMessage {
+interface NewChatMessageBase {
   readonly projectId: string;
-  readonly threadId: string | null;
   readonly kind: ChatMessageKind;
   readonly authorUserId?: string | undefined;
   readonly authorAgentId?: string | undefined;
@@ -18,12 +17,25 @@ export interface NewChatMessage {
   readonly jobId?: string | undefined;
 }
 
+/**
+ * A new message: in the thread (the chat follows from the root) or in a chat's main channel. In the main channel
+ * the chat must be named (`null` = main chat) so that notices land where the task came from.
+ */
+export type NewChatMessage = NewChatMessageBase & ({ readonly threadId: string; readonly chatId?: undefined } | { readonly threadId: null; readonly chatId: string | null });
+
 /** What a page of messages selects: main channel or thread, optionally only mentions of an agent (FR-MCP-05). */
-export interface MessageScope {
+export type MessageScope = {
   readonly projectId: string;
-  /** `null` = main channel; otherwise the thread root. */
-  readonly threadId: string | null;
   readonly mentionsAgentId?: string | undefined;
+} & (
+  | { /** The thread root. */ readonly threadId: string }
+  | { /** Main channel of a chat (`chatId` `null` = main chat); a fork includes the inherited history. */ readonly threadId: null; readonly chatId: string | null }
+);
+
+/** A section of a chat's history: messages of the chat `chatId` up to and including `maxSeq`. */
+interface HistorySegment {
+  readonly chatId: string | null;
+  readonly maxSeq: number | null;
 }
 
 export interface MessagePageQuery {
@@ -41,11 +53,13 @@ export class ChatService {
 
   /** Stores a message; callable in a transaction. The event follows with `announce` after the commit. */
   async insert(executor: Database | Transaction, message: NewChatMessage): Promise<ChatMessageRow> {
+    const place = message.threadId === null ? { threadId: null, chatId: message.chatId } : await threadPlaceOf(executor, message.threadId);
     const [row] = await executor
       .insert(chatMessages)
       .values({
         projectId: message.projectId,
-        threadId: await threadRootOf(executor, message.threadId),
+        threadId: place.threadId,
+        chatId: place.chatId,
         kind: message.kind,
         authorUserId: message.authorUserId ?? null,
         authorAgentId: message.authorAgentId ?? null,
@@ -56,6 +70,9 @@ export class ChatService {
       .returning();
     if (row === undefined) {
       throw new Error("Message not stored.");
+    }
+    if (row.chatId !== null) {
+      await executor.update(projectChats).set({ lastMessageAt: row.createdAt }).where(eq(projectChats.id, row.chatId));
     }
     return row;
   }
@@ -99,8 +116,12 @@ export class ChatService {
     await requireProject(this.db, workspaceId, projectId);
     if (query.threadId !== undefined) {
       await this.requireThreadRoot(projectId, query.threadId);
+      return this.page({ projectId, threadId: query.threadId }, { before: query.before, limit: query.limit });
     }
-    return this.page({ projectId, threadId: query.threadId ?? null }, { before: query.before, limit: query.limit });
+    if (query.chatId !== undefined) {
+      await this.requireChat(projectId, query.chatId);
+    }
+    return this.page({ projectId, threadId: null, chatId: query.chatId ?? null }, { before: query.before, limit: query.limit });
   }
 
   /**
@@ -109,7 +130,10 @@ export class ChatService {
    */
   async page(scope: MessageScope, query: MessagePageQuery): Promise<ChatMessageListResponse> {
     // In a thread the root message itself belongs to it (it is the job's triggering message).
-    const threadScope = scope.threadId === null ? isNull(chatMessages.threadId) : or(eq(chatMessages.threadId, scope.threadId), eq(chatMessages.id, scope.threadId));
+    const threadScope =
+      scope.threadId === null
+        ? and(isNull(chatMessages.threadId), historyCondition(await this.historyOf(scope.projectId, scope.chatId)))
+        : or(eq(chatMessages.threadId, scope.threadId), eq(chatMessages.id, scope.threadId));
     const mentionScope =
       scope.mentionsAgentId === undefined
         ? undefined
@@ -178,6 +202,45 @@ export class ChatService {
       throw new NotFoundException("Image not found.");
     }
     return row.attachment;
+  }
+
+  /** Check a separate chat: it belongs to this project (archived is allowed, it stays readable). */
+  async requireChat(projectId: string, chatId: string): Promise<ProjectChatRow> {
+    const [chat] = await this.db
+      .select()
+      .from(projectChats)
+      .where(and(eq(projectChats.id, chatId), eq(projectChats.projectId, projectId)))
+      .limit(1);
+    if (chat === undefined) {
+      throw new NotFoundException("Chat not found.");
+    }
+    return chat;
+  }
+
+  /**
+   * A chat's history as sections: the chat itself, for a fork also its origin up to the forked message, that
+   * origin's origin up to its own, and so on. A cycle (must not occur) breaks the chain.
+   */
+  async historyOf(projectId: string, chatId: string | null): Promise<HistorySegment[]> {
+    const segments: HistorySegment[] = [{ chatId, maxSeq: null }];
+    const seen = new Set<string>();
+    let current = chatId;
+    let limit: number | null = null;
+    while (current !== null && !seen.has(current)) {
+      seen.add(current);
+      const [chat] = await this.db
+        .select({ forkedFromChatId: projectChats.forkedFromChatId, forkedFromSeq: projectChats.forkedFromSeq })
+        .from(projectChats)
+        .where(and(eq(projectChats.id, current), eq(projectChats.projectId, projectId)))
+        .limit(1);
+      if (chat?.forkedFromSeq == null) {
+        break;
+      }
+      limit = limit === null ? chat.forkedFromSeq : Math.min(limit, chat.forkedFromSeq);
+      segments.push({ chatId: chat.forkedFromChatId, maxSeq: limit });
+      current = chat.forkedFromChatId;
+    }
+    return segments;
   }
 
   /** Check the thread root: a main channel message of this project. */
@@ -259,11 +322,13 @@ export class ChatService {
 
   private select() {
     return this.db
-      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions, planId: plans.id })
+      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions, questionThreadId: jobs.threadRootMessageId, planId: plans.id })
       .from(chatMessages)
       .leftJoin(users, eq(users.id, chatMessages.authorUserId))
       .leftJoin(projectAgents, eq(projectAgents.id, chatMessages.authorAgentId))
-      .leftJoin(agentQuestions, eq(agentQuestions.messageId, chatMessages.id))
+      // A question appears in the thread (`message_id`) and as a copy in the main chat (`main_message_id`); both show the same state.
+      .leftJoin(agentQuestions, or(eq(agentQuestions.messageId, chatMessages.id), eq(agentQuestions.mainMessageId, chatMessages.id)))
+      .leftJoin(jobs, eq(jobs.id, agentQuestions.jobId))
       .leftJoin(plans, or(eq(plans.messageId, chatMessages.id), eq(plans.pointerMessageId, chatMessages.id)));
   }
 }
@@ -274,14 +339,32 @@ export function displayNameOf(path: string): string {
   return path.startsWith(`${CHAT_UPLOAD_PREFIX}/`) ? name.replace(/^[0-9a-f]{8}-/, "") : name;
 }
 
-/** The state of a question from its row: answered, closed or open. */
-export function questionStateOf(row: Pick<AgentQuestionRow, "answeredAt" | "closedAt" | "answeredMessageId">): ChatQuestion {
+/**
+ * The state of a question from its row: answered, closed or open, with options and answer. `messageId` is
+ * the message the question is shown on: the copy in the main chat carries `mirror`.
+ */
+export function questionStateOf(
+  row: Pick<AgentQuestionRow, "id" | "messageId" | "answeredAt" | "closedAt" | "answeredMessageId" | "options" | "recommended" | "answerChoice" | "answerText" | "answeredByName">,
+  messageId: string,
+  threadId: string | null,
+): ChatQuestion {
   const status: QuestionStatus = row.answeredAt !== null ? "answered" : row.closedAt !== null ? "closed" : "pending";
-  return { status, answerMessageId: row.answeredMessageId };
+  return {
+    id: row.id,
+    status,
+    answerMessageId: row.answeredMessageId,
+    options: row.options,
+    recommended: row.recommended,
+    choice: row.answerChoice,
+    answerText: row.answerText,
+    answeredBy: row.answeredByName,
+    threadId,
+    mirror: row.messageId !== messageId,
+  };
 }
 
 function toChatMessage(
-  row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; planId: string | null },
+  row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; questionThreadId: string | null; planId: string | null },
   attachments: ChatAttachment[],
   files: ChatFile[],
 ): ChatMessage {
@@ -290,6 +373,7 @@ function toChatMessage(
     id: message.id,
     projectId: message.projectId,
     threadId: message.threadId,
+    chatId: message.chatId,
     kind: message.kind,
     authorUserId: message.authorUserId,
     authorName: row.userName ?? row.agentName,
@@ -297,7 +381,7 @@ function toChatMessage(
     body: message.body,
     mentions: message.mentions,
     jobId: message.jobId,
-    question: row.question === null ? null : questionStateOf(row.question),
+    question: row.question === null ? null : questionStateOf(row.question, message.id, row.questionThreadId),
     planId: row.planId,
     attachments,
     files,
@@ -309,10 +393,15 @@ function toChatMessage(
  * Threads have one level: if the target is itself a reply in a thread (e.g. the root of a coordinator run
  * that answers in a job's thread), the message lands in that reply's thread.
  */
-async function threadRootOf(executor: Database | Transaction, threadId: string | null): Promise<string | null> {
-  if (threadId === null) {
-    return null;
-  }
-  const [parent] = await executor.select({ threadId: chatMessages.threadId }).from(chatMessages).where(eq(chatMessages.id, threadId)).limit(1);
-  return parent?.threadId ?? threadId;
+async function threadPlaceOf(executor: Database | Transaction, threadId: string): Promise<{ readonly threadId: string; readonly chatId: string | null }> {
+  const [parent] = await executor.select({ threadId: chatMessages.threadId, chatId: chatMessages.chatId }).from(chatMessages).where(eq(chatMessages.id, threadId)).limit(1);
+  return { threadId: parent?.threadId ?? threadId, chatId: parent?.chatId ?? null };
+}
+
+/** Condition for the messages of a history: per section the chat (or main chat) and at most `maxSeq`. */
+function historyCondition(segments: readonly HistorySegment[]): SQL {
+  const parts = segments.map((segment) =>
+    and(segment.chatId === null ? isNull(chatMessages.chatId) : eq(chatMessages.chatId, segment.chatId), segment.maxSeq === null ? undefined : lte(chatMessages.seq, segment.maxSeq)),
+  );
+  return or(...parts) ?? sql`false`;
 }

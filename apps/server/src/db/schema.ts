@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -480,6 +480,34 @@ export const projectAgents = pgTable(
 
 export type ProjectAgentRow = typeof projectAgents.$inferSelect;
 
+/**
+ * A project's separate chats besides the main chat. A fork inherits the history of its origin up to the message
+ * `forkedFromSeq` (read only, not copied); `forkedFromChatId` `null` means: forked from the main chat.
+ */
+export const projectChats = pgTable(
+  "project_chats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    forkedFromChatId: uuid("forked_from_chat_id").references((): AnyPgColumn => projectChats.id, { onDelete: "set null" }),
+    /** The last inherited message (for display) and its `seq`; both `null` for a new, empty chat. */
+    forkedFromMessageId: uuid("forked_from_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
+    forkedFromSeq: bigint("forked_from_seq", { mode: "number" }),
+    /** The title is still the default one; a human's first own message then gives the chat its title. */
+    autoTitle: boolean("auto_title").notNull().default(true),
+    archivedAt: timestamptz("archived_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    lastMessageAt: timestamptz("last_message_at").notNull().defaultNow(),
+  },
+  (table) => [index("project_chats_project_idx").on(table.projectId)],
+);
+
+export type ProjectChatRow = typeof projectChats.$inferSelect;
+
 /** Messages of the project chat (FR-CHAT-01..04). */
 export const chatMessages = pgTable(
   "chat_messages",
@@ -492,6 +520,8 @@ export const chatMessages = pgTable(
       .references(() => projects.id, { onDelete: "cascade" }),
     /** `null` = main channel; otherwise the root message of the job thread. */
     threadId: uuid("thread_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
+    /** Separate chat the message belongs to; `null` = main chat. Replies in threads carry the chat of their root. */
+    chatId: uuid("chat_id").references((): AnyPgColumn => projectChats.id, { onDelete: "cascade" }),
     kind: chatMessageKindEnum("kind").notNull(),
     authorUserId: uuid("author_user_id").references(() => users.id, { onDelete: "set null" }),
     authorAgentId: uuid("author_agent_id").references(() => projectAgents.id, { onDelete: "set null" }),
@@ -504,6 +534,7 @@ export const chatMessages = pgTable(
     uniqueIndex("chat_messages_seq_unique").on(table.seq),
     index("chat_messages_project_thread_seq_idx").on(table.projectId, table.threadId, table.seq),
     index("chat_messages_thread_id_idx").on(table.threadId),
+    index("chat_messages_project_chat_seq_idx").on(table.projectId, table.chatId, table.seq),
   ],
 );
 
@@ -571,10 +602,14 @@ export const jobs = pgTable(
     threadRootMessageId: uuid("thread_root_message_id")
       .notNull()
       .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
+    /** Chat the job comes from (`null` = main chat); notices about the job land there. */
+    chatId: uuid("chat_id").references((): AnyPgColumn => projectChats.id, { onDelete: "set null" }),
     branch: text("branch").notNull(),
     /** Closed by the coordinator (`close_job`/`close_plan`): done, replaced or no longer needed. */
     closedAt: timestamptz("closed_at"),
     closeReason: text("close_reason"),
+    /** Flow archived in the "Jobs" tab (display only, does not affect the job). */
+    flowArchivedAt: timestamptz("flow_archived_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     startedAt: timestamptz("started_at"),
     finishedAt: timestamptz("finished_at"),
@@ -747,10 +782,23 @@ export const agentQuestions = pgTable(
     answeredAt: timestamptz("answered_at"),
     /** Set if the job ends or is cancelled before an answer. */
     closedAt: timestamptz("closed_at"),
+    /** Predefined answers (2 to 4); empty for a question without options. */
+    options: jsonb("options").$type<QuestionOption[]>().notNull().default([]),
+    /** Index of the recommended option. */
+    recommended: integer("recommended"),
+    /** Copy of the question in the main chat; it can be answered there too. */
+    mainMessageId: uuid("main_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
+    /** Index of the chosen option; `null` for a free answer. */
+    answerChoice: integer("answer_choice"),
+    /** Free text of the answer, as humans wrote it. */
+    answerText: text("answer_text"),
+    /** Display name of the human who answered, at the time of the answer. */
+    answeredByName: text("answered_by_name"),
   },
   (table) => [
     uniqueIndex("agent_questions_job_request_unique").on(table.jobId, table.requestId),
     uniqueIndex("agent_questions_message_unique").on(table.messageId),
+    uniqueIndex("agent_questions_main_message_unique").on(table.mainMessageId),
     index("agent_questions_job_open_idx").on(table.jobId, table.answeredAt, table.closedAt),
   ],
 );

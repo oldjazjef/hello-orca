@@ -4,13 +4,9 @@
 name: Runner image check
 
 on:
-  pull_request:
-    paths:
-      - "images/runner/**"
-      - "apps/runner-mcp/**"
-      - "apps/egress-proxy/**"
-      - "packages/protocol/**"
-      - ".github/workflows/runner-image-check.yml"
+  # Only on a new version tag (vX.Y.Z) and by hand, not on every pull request or push.
+  push:
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -19,6 +15,8 @@ permissions:
 jobs:
   check:
     name: Build the image and check the browser
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

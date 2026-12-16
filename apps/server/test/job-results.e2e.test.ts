@@ -302,7 +302,10 @@ describe.skipIf(databaseUrl === undefined)("Output, result and change set (with 
 
       // When the limit expires, the time watchdog releases the jobs again: both start again with the same number.
       await server.sql`UPDATE usage_limits SET resets_at = now() - interval '1 second'`;
-      await expect.poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber), { timeout: 5000 }).toEqual([number, number, number + 1]);
+      // The host gateway builds the assignments in parallel; the order of the two new ones is not fixed.
+      await expect
+        .poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber).sort((a, b) => a - b), { timeout: 5000 })
+        .toEqual([number, number, number + 1]);
       expect(await jobDetail(jobId)).toMatchObject({ status: "assigned", usageLimitUntil: null, queueReason: null });
       expect(await server.sql`SELECT 1 FROM usage_limits`).toHaveLength(0);
     });

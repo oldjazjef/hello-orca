@@ -11,6 +11,7 @@ import {
   CoordinatorSettings,
   type EditPlanRequest,
   Plan,
+  type ArchiveJobFlowRequest,
   type RetargetJobRequest,
   type UpdateCoordinatorSettingsRequest,
   type UpdateMergeSettingsRequestInput,
@@ -36,6 +37,7 @@ import {
   Job,
   JobDetail,
   JobListResponse,
+  SidebarJobListResponse,
   JobOutputPage,
   type ListMessagesQuery,
   type LoginRequest,
@@ -45,6 +47,7 @@ import {
   type ChangePasswordRequest,
   OkResponse,
   type PostMessageRequestInput,
+  type AnswerQuestionRequestInput,
   Project,
   ProjectDetail,
   ProjectFile,
@@ -73,6 +76,7 @@ import {
   type HarnessPluginId,
   type UpdateHarnessPluginRequest,
 } from "@orca/protocol";
+import { ChatActivityResponse, type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
 import { map, type Observable } from "rxjs";
 
 /**
@@ -402,6 +406,9 @@ export class ApiClient {
     if (query.threadId !== undefined) {
       params["threadId"] = query.threadId;
     }
+    if (query.chatId !== undefined) {
+      params["chatId"] = query.chatId;
+    }
     if (query.before !== undefined) {
       params["before"] = query.before;
     }
@@ -413,9 +420,43 @@ export class ApiClient {
       .pipe(map((body) => ChatMessageListResponse.parse(body)));
   }
 
+  // ---------------------------------------------------------------- Eigene Chats
+
+  /** Eigene Chats des Projekts neben dem Hauptchat, zuletzt aktive zuerst; mit `archived` nur die archivierten. */
+  listChats(workspaceId: string, projectId: string, archived = false): Observable<ProjectChatListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats`, { params: { archived: String(archived) } })
+      .pipe(map((body) => ProjectChatListResponse.parse(body)));
+  }
+
+  /** Neuer Chat oder Fork ab einer Nachricht. */
+  createChat(workspaceId: string, projectId: string, request: CreateChatRequestInput): Observable<ProjectChat> {
+    return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats`, request).pipe(map((body) => ProjectChat.parse(body)));
+  }
+
+  deleteChat(workspaceId: string, projectId: string, chatId: string): Observable<void> {
+    return this.http.delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats/${chatId}`).pipe(map(() => undefined));
+  }
+
+  /** Status je Projekt und Chat (gearbeitet wird / ein Mensch ist gefragt) für die Seitenleiste. */
+  getChatActivity(workspaceId: string): Observable<ChatActivityResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/chat-activity`).pipe(map((body) => ChatActivityResponse.parse(body)));
+  }
+
+  updateChat(workspaceId: string, projectId: string, chatId: string, request: UpdateChatRequest): Observable<ProjectChat> {
+    return this.http.patch<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats/${chatId}`, request).pipe(map((body) => ProjectChat.parse(body)));
+  }
+
   postMessage(workspaceId: string, projectId: string, request: PostMessageRequestInput): Observable<ChatMessage> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/messages`, request)
+      .pipe(map((body) => ChatMessage.parse(body)));
+  }
+
+  /** Frage eines Agents beantworten: Option und/oder Text; gilt im Hauptchat und im Thread. */
+  answerQuestion(workspaceId: string, projectId: string, questionId: string, request: AnswerQuestionRequestInput): Observable<ChatMessage> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/questions/${questionId}/answer`, request)
       .pipe(map((body) => ChatMessage.parse(body)));
   }
 
@@ -439,6 +480,11 @@ export class ApiClient {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs`)
       .pipe(map((body) => JobListResponse.parse(body)));
+  }
+
+  /** Jobs aller Projekte des Workspaces für die Seitenleiste «Läufe» (offen, kürzlich beendet, offene Change Sets). */
+  listSidebarJobs(workspaceId: string): Observable<SidebarJobListResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/sidebar-jobs`).pipe(map((body) => SidebarJobListResponse.parse(body)));
   }
 
   /** Detail mit Change Set (FR-MERGE-02) und Länge der Zusammenfassung. */
@@ -528,6 +574,13 @@ export class ApiClient {
   }
 
   /** Einem anderen Team bzw. Agent zuweisen (FR-KOOR-04); nur wartende Jobs. */
+  /** Ablauf im Reiter «Jobs» archivieren oder zurückholen (nur Darstellung); liefert die geänderten Jobs. */
+  archiveJobFlow(workspaceId: string, projectId: string, request: ArchiveJobFlowRequest): Observable<JobListResponse> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/archive-flow`, request)
+      .pipe(map((body) => JobListResponse.parse(body)));
+  }
+
   retargetJob(workspaceId: string, projectId: string, jobId: string, request: RetargetJobRequest): Observable<Job> {
     return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retarget`, request).pipe(map((body) => Job.parse(body)));
   }

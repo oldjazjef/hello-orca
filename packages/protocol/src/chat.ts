@@ -25,12 +25,67 @@ export const MESSAGE_MAX_PAGE_SIZE = 100;
 export const QuestionStatus = z.enum(["pending", "answered", "closed"]);
 export type QuestionStatus = z.infer<typeof QuestionStatus>;
 
+/** Minimum and maximum number of answer options of a question (like the decision cards in Claude Desktop). */
+export const QUESTION_OPTIONS_MIN = 2;
+export const QUESTION_OPTIONS_MAX = 4;
+export const QUESTION_OPTION_LABEL_MAX = 80;
+export const QUESTION_OPTION_DESCRIPTION_MAX = 200;
+
+/** A predefined answer to a question: short title and one sentence on what happens then. */
+export const QuestionOption = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, { error: "An option has no title." })
+    .max(QUESTION_OPTION_LABEL_MAX, { error: `An option's title has at most ${String(QUESTION_OPTION_LABEL_MAX)} characters.` }),
+  description: z
+    .string()
+    .trim()
+    .max(QUESTION_OPTION_DESCRIPTION_MAX, { error: `An option's description has at most ${String(QUESTION_OPTION_DESCRIPTION_MAX)} characters.` })
+    .default(""),
+});
+export type QuestionOption = z.infer<typeof QuestionOption>;
+
+/**
+ * A question from an agent or the coordinator. It appears in the job's thread and as a copy in the main chat; it can
+ * be answered in either place, and the answer applies everywhere. Older servers send only `status` and `answerMessageId`.
+ */
 export const ChatQuestion = z.object({
+  /** ID of the question (for `POST …/questions/:questionId/answer`). */
+  id: z.uuid().optional(),
   status: QuestionStatus,
-  /** The answer message, once answered. */
+  /** The answer message in the thread, once answered. */
   answerMessageId: z.uuid().nullable(),
+  /** Predefined answers; empty if only a free answer is possible. */
+  options: z.array(QuestionOption).default([]),
+  /** Index of the recommended option; `null` without a recommendation. */
+  recommended: z.number().int().min(0).nullable().default(null),
+  /** Index of the chosen option once answered; `null` for a free answer. */
+  choice: z.number().int().min(0).nullable().default(null),
+  /** Free text of the answer (in addition to the choice or alone); `null` while open. */
+  answerText: z.string().nullable().default(null),
+  /** Who answered; `null` while open. */
+  answeredBy: z.string().nullable().default(null),
+  /** Thread of the question (root of the job); `null` for older servers. */
+  threadId: z.uuid().nullable().default(null),
+  /** `true` for the copy of the question in the main chat; the original is in the thread. */
+  mirror: z.boolean().default(false),
 });
 export type ChatQuestion = z.infer<typeof ChatQuestion>;
+
+/** Body of `POST …/questions/:questionId/answer`: choose an option, answer freely, or both. */
+export const AnswerQuestionRequest = z
+  .object({
+    choice: z.number().int().min(0).max(QUESTION_OPTIONS_MAX - 1).nullable().default(null),
+    text: z
+      .string()
+      .trim()
+      .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` })
+      .default(""),
+  })
+  .refine((request) => request.choice !== null || request.text !== "", { error: "Please choose or write an answer.", path: ["text"] });
+export type AnswerQuestionRequest = z.output<typeof AnswerQuestionRequest>;
+export type AnswerQuestionRequestInput = z.input<typeof AnswerQuestionRequest>;
 
 /** Image types the chat displays (no SVG: it can contain script). */
 export const ImageMimeType = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
@@ -125,6 +180,8 @@ export const ChatMessage = z.object({
   projectId: z.uuid(),
   /** `null` in the main channel; otherwise the ID of the thread root (the message that triggered a job). */
   threadId: z.uuid().nullable(),
+  /** The message's separate chat; `null` = main chat. Older servers do not send the field. */
+  chatId: z.uuid().nullable().default(null),
   kind: ChatMessageKind,
   authorUserId: z.uuid().nullable(),
   /** Display name of the human or name of the agent; `null` for status and system messages. */
@@ -160,6 +217,8 @@ export const PostMessageRequest = z
       .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` })
       .default(""),
     threadId: z.uuid().nullable().default(null),
+    /** Separate chat for a message in the main channel; `null` = main chat. In a thread the root's chat applies. */
+    chatId: z.uuid().nullable().default(null),
     fileIds: z
       .array(z.uuid())
       .max(MESSAGE_FILES_MAX, { error: `At most ${String(MESSAGE_FILES_MAX)} files per message.` })
@@ -187,6 +246,8 @@ export type PostMessageRequestInput = z.input<typeof PostMessageRequest>;
 /** Query of `GET .../messages`; `before` is the cursor of the previous response (older messages). */
 export const ListMessagesQuery = z.object({
   threadId: z.uuid().optional(),
+  /** Separate chat (without `threadId`); if missing, the main chat is meant. A fork also returns the inherited history. */
+  chatId: z.uuid().optional(),
   before: z.string().regex(/^\d{1,18}$/, { error: "Invalid cursor." }).optional(),
   limit: z.coerce.number().int().min(1).max(MESSAGE_MAX_PAGE_SIZE).default(MESSAGE_PAGE_SIZE),
 });
@@ -242,3 +303,71 @@ export function extractMentionHandles(body: string): string[] {
   }
   return handles;
 }
+
+// ---------------------------------------------------------------- Separate chats
+
+/** Maximum length of the title of a separate chat. */
+export const CHAT_TITLE_MAX_LENGTH = 80;
+
+const ChatTitle = z
+  .string()
+  .trim()
+  .min(1, { error: "Please enter a title." })
+  .max(CHAT_TITLE_MAX_LENGTH, { error: `At most ${String(CHAT_TITLE_MAX_LENGTH)} characters allowed.` });
+
+/**
+ * A separate chat besides the main chat, with its own history for the coordinator. A fork inherits the history of its
+ * origin up to a message; the inherited messages carry the `chatId` of their origin.
+ */
+export const ProjectChat = z.object({
+  id: z.uuid(),
+  projectId: z.uuid(),
+  title: z.string(),
+  createdByUserId: z.uuid().nullable(),
+  /** Set for a fork: origin (`null` = main chat) and the last inherited message. */
+  forkedFrom: z.object({ chatId: z.uuid().nullable(), messageId: z.uuid().nullable() }).nullable(),
+  archived: z.boolean(),
+  createdAt: IsoTimestamp,
+  lastMessageAt: IsoTimestamp,
+});
+export type ProjectChat = z.infer<typeof ProjectChat>;
+
+/** Response of `GET .../chats`: the separate chats, most recently active first (archived only on request). */
+export const ProjectChatListResponse = z.object({ chats: z.array(ProjectChat) });
+export type ProjectChatListResponse = z.infer<typeof ProjectChatListResponse>;
+
+export const ListChatsQuery = z.object({ archived: z.enum(["true", "false"]).default("false").transform((value) => value === "true") });
+export type ListChatsQuery = z.output<typeof ListChatsQuery>;
+
+/**
+ * Body of `POST .../chats`. Without `forkFrom` a new, empty chat. With `forkFrom` a fork: it inherits the history
+ * of the chat `chatId` (`null` = main chat) up to and including `messageId`. Without a title the server assigns one.
+ */
+export const CreateChatRequest = z.object({
+  title: ChatTitle.optional(),
+  forkFrom: z.object({ chatId: z.uuid().nullable(), messageId: z.uuid() }).optional(),
+});
+export type CreateChatRequest = z.output<typeof CreateChatRequest>;
+export type CreateChatRequestInput = z.input<typeof CreateChatRequest>;
+
+/** Body of `PATCH .../chats/:chatId`: rename and/or (un)archive. */
+export const UpdateChatRequest = z
+  .object({ title: ChatTitle.optional(), archived: z.boolean().optional() })
+  .refine((request) => request.title !== undefined || request.archived !== undefined, { error: "Nothing to change." });
+export type UpdateChatRequest = z.output<typeof UpdateChatRequest>;
+
+/** What is going on in a chat right now: work is happening there, or a human is asked (question, plan approval, sign-in). */
+export const ChatActivityState = z.enum(["working", "attention"]);
+export type ChatActivityState = z.infer<typeof ChatActivityState>;
+
+export const ChatActivity = z.object({
+  projectId: z.uuid(),
+  /** `null` = main chat. */
+  chatId: z.uuid().nullable(),
+  state: ChatActivityState,
+});
+export type ChatActivity = z.infer<typeof ChatActivity>;
+
+/** Response of `GET /api/workspaces/:id/chat-activity`: only chats where something is going on. */
+export const ChatActivityResponse = z.object({ activity: z.array(ChatActivity) });
+export type ChatActivityResponse = z.infer<typeof ChatActivityResponse>;

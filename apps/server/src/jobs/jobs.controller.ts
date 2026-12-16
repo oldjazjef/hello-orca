@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, Param, Post, Query, UseGuards } from "@nestjs/common";
-import { type Job, type JobDetail, type JobListResponse, type JobOutputPage, JobOutputQuery, RetargetJobRequest } from "@orca/protocol";
+import { ArchiveJobFlowRequest, type Job, type JobDetail, type JobListResponse, type JobOutputPage, JobOutputQuery, RetargetJobRequest } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -14,6 +14,17 @@ export class JobsController {
   @Get()
   list(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<JobListResponse> {
     return this.jobs.list(membership.workspaceId, projectId);
+  }
+
+  /** Archive or restore a flow in the "Jobs" tab (display only, the jobs stay unchanged). */
+  @Post("archive-flow")
+  @HttpCode(200)
+  archiveFlow(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @ZodBody(ArchiveJobFlowRequest) body: ArchiveJobFlowRequest,
+  ): Promise<JobListResponse> {
+    return this.jobs.archiveFlow(membership.workspaceId, projectId, body);
   }
 
   @Get(":jobId")

@@ -94,6 +94,11 @@ export const Job = z.object({
   closedAt: IsoTimestamp.nullable(),
   /** Reason when closing, for humans. */
   closeReason: z.string().nullable(),
+  /**
+   * Flow archived (display only): the flow view in the "Jobs" tab hides a flow if all its jobs are archived.
+   * This changes nothing about the job itself; it runs, waits or stays open as before.
+   */
+  flowArchivedAt: IsoTimestamp.nullable(),
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
@@ -102,6 +107,37 @@ export type Job = z.infer<typeof Job>;
 
 export const JobListResponse = z.object({ jobs: z.array(Job) });
 export type JobListResponse = z.infer<typeof JobListResponse>;
+
+/** Maximum number of jobs one archive action affects (one flow). */
+export const MAX_ARCHIVE_FLOW_JOBS = 500;
+
+/**
+ * Archive or restore a flow (display only): sets `flowArchivedAt` of the named jobs of the project.
+ * The web UI sends all jobs of the flow.
+ */
+export const ArchiveJobFlowRequest = z.object({
+  jobIds: z.array(z.uuid()).min(1).max(MAX_ARCHIVE_FLOW_JOBS),
+  archived: z.boolean(),
+});
+export type ArchiveJobFlowRequest = z.infer<typeof ArchiveJobFlowRequest>;
+
+/** How long finished jobs stay in the "Runs" sidebar (under "Resolved"). */
+export const SIDEBAR_JOBS_RECENT_DAYS = 7;
+
+/** A job's pull request, as the sidebar links it. */
+export const SidebarPullRequest = z.object({
+  number: z.number().int().min(1),
+  url: z.url().max(500),
+  state: PullRequestState.nullable(),
+});
+export type SidebarPullRequest = z.infer<typeof SidebarPullRequest>;
+
+/** A job for the "Runs" sidebar (`GET /api/workspaces/:id/sidebar-jobs`): with its pull requests. */
+export const SidebarJob = Job.extend({ pullRequests: z.array(SidebarPullRequest) });
+export type SidebarJob = z.infer<typeof SidebarJob>;
+
+export const SidebarJobListResponse = z.object({ jobs: z.array(SidebarJob) });
+export type SidebarJobListResponse = z.infer<typeof SidebarJobListResponse>;
 
 /** A repository of a job's change set (FR-MERGE-01/02): branch, commits, PR or comparison link, or error. */
 export const JobRepository = z.object({

@@ -62,6 +62,8 @@ export interface PlanningJob {
   readonly agentId: string | null;
   readonly agentHandle: string;
   readonly threadRootMessageId: string;
+  /** Chat the run comes from (`null` = main chat); plan notices land there. */
+  readonly chatId: string | null;
   readonly createdByUserId: string | null;
   readonly coordinator: boolean;
 }
@@ -172,7 +174,7 @@ export class PlansService {
     });
     const pointer = await this.chat.insert(tx, {
       projectId: job.projectId,
-      threadId: null,
+      threadId: null, chatId: job.chatId,
       kind: "system",
       body: `Plan from #${String(job.number)} (@${job.agentHandle}): ${sentence(firstLine(input.summary))} ${approvalRequired ? "Waiting for approval." : "Being executed."}`,
     });
@@ -373,7 +375,7 @@ export class PlansService {
       }
       const root = await this.chat.insert(tx, {
         projectId: plan.projectId,
-        threadId: null,
+        threadId: null, chatId: coordinator.chatId,
         kind: "agent",
         authorAgentId: coordinator.agentId ?? undefined,
         body: `Plan step ${key} (plan of #${String(coordinator.number)}): ${task.instruction}`,
@@ -461,9 +463,9 @@ export class PlansService {
     return executor.select().from(planTasks).where(eq(planTasks.planId, planId)).orderBy(asc(planTasks.position));
   }
 
-  private async coordinatorJobOf(executor: Database | Transaction, plan: PlanRow): Promise<{ readonly id: string; readonly number: number; readonly agentId: string | null; readonly threadRootMessageId: string; readonly createdByUserId: string | null }> {
+  private async coordinatorJobOf(executor: Database | Transaction, plan: PlanRow): Promise<{ readonly id: string; readonly number: number; readonly agentId: string | null; readonly threadRootMessageId: string; readonly chatId: string | null; readonly createdByUserId: string | null }> {
     const [job] = await executor
-      .select({ id: jobs.id, number: jobs.number, agentId: jobs.agentId, threadRootMessageId: jobs.threadRootMessageId, createdByUserId: jobs.createdByUserId })
+      .select({ id: jobs.id, number: jobs.number, agentId: jobs.agentId, threadRootMessageId: jobs.threadRootMessageId, chatId: jobs.chatId, createdByUserId: jobs.createdByUserId })
       .from(jobs)
       .where(eq(jobs.id, plan.coordinatorJobId))
       .limit(1);

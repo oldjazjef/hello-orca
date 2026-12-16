@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH } from "./chat.js";
+import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH, QUESTION_OPTIONS_MAX, QUESTION_OPTIONS_MIN, QuestionOption } from "./chat.js";
 import { BoardEditResult, BoardReadResult, BoardToolCall, BoardViewResult } from "./board-tools.js";
 import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
 import { ClosePlanInput, ClosePlanResult, CloseJobInput, CloseJobResult, MergeChangeSetInput, MergeChangeSetResult, ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
@@ -63,16 +63,39 @@ export const PostImageToolInput = z.object({
 });
 export type PostImageToolInput = z.infer<typeof PostImageToolInput>;
 
-/** Input of `ask_human`: a question to a human, optionally with @mention (FR-MCP-03). */
-export const AskHumanInput = z.object({
+/** Fields of `ask_human` without the check across several fields (for the MCP tool's input schema). */
+export const AskHumanFields = z.object({
   question: z
     .string()
     .trim()
     .min(1, { error: "The question is empty." })
     .max(MESSAGE_MAX_LENGTH, { error: `At most ${String(MESSAGE_MAX_LENGTH)} characters allowed.` }),
   mention: z.string().regex(HANDLE_PATTERN, { error: "Invalid handle." }).optional(),
+  /** 2 to 4 predefined answers (title and one sentence on what happens then); without them only a free answer. */
+  options: z
+    .array(QuestionOption)
+    .min(QUESTION_OPTIONS_MIN, { error: `At least ${String(QUESTION_OPTIONS_MIN)} options or none at all.` })
+    .max(QUESTION_OPTIONS_MAX, { error: `At most ${String(QUESTION_OPTIONS_MAX)} options.` })
+    .optional(),
+  /** Index of the recommended option (from 0). */
+  recommended: z.number().int().min(0).max(QUESTION_OPTIONS_MAX - 1).optional(),
 });
-export type AskHumanInput = z.infer<typeof AskHumanInput>;
+
+/**
+ * Input of `ask_human`: a question to a human, optionally with @mention and answer options (FR-MCP-03). The
+ * question appears in the job's thread and in the main chat; humans choose an option or answer freely.
+ */
+export const AskHumanInput = AskHumanFields.superRefine((input, ctx) => {
+  if (input.recommended === undefined) {
+    return;
+  }
+  if (input.options === undefined) {
+    ctx.addIssue({ code: "custom", path: ["recommended"], message: "A recommendation needs options." });
+  } else if (input.recommended >= input.options.length) {
+    ctx.addIssue({ code: "custom", path: ["recommended"], message: `recommended points to no option (0 to ${String(input.options.length - 1)}).` });
+  }
+});
+export type AskHumanInput = z.output<typeof AskHumanInput>;
 
 /** Input of `read_messages`: further chat history of the project, filtered (FR-MCP-05). */
 export const ReadMessagesInput = z.object({
@@ -115,9 +138,11 @@ export const AskHumanResult = z.object({
   tool: z.literal("ask_human"),
   /** The answer message in the thread. */
   messageId: z.uuid(),
-  answer: z.string().max(MESSAGE_MAX_LENGTH),
+  answer: z.string().max(MESSAGE_MAX_LENGTH + 1000),
   /** Display name of the answering human. */
   author: z.string().nullable(),
+  /** Index of the chosen option; `null` for a free answer. Older servers do not send the field. */
+  choice: z.number().int().min(0).nullable().optional(),
 });
 export type AskHumanResult = z.infer<typeof AskHumanResult>;
 

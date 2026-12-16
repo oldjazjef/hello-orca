@@ -1,4 +1,4 @@
-import { type AssignJobMessage, type ChatMessage, Job, JobListResponse, ProjectTeamListResponse, Runner } from "@orca/protocol";
+import { type AssignJobMessage, type ChatMessage, Job, JobListResponse, ProjectTeamListResponse, Runner, SidebarJobListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, TestHostSocket, type EnrolledHost } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -266,6 +266,76 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("failed");
       expect((await jobByNumber(1)).error).toBe("CLI ended with code 1");
       expect(await threadStatuses(message.id)).toContain("Job #1 failed: CLI ended with code 1");
+    });
+  });
+
+  describe("Archiving flows (display only)", () => {
+    it("sets flowArchivedAt of the named jobs and restores them; status and queue stay unchanged", async () => {
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer first");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer second");
+      const first = await jobByNumber(1);
+      const second = await jobByNumber(2);
+      expect(first.flowArchivedAt).toBeNull();
+
+      const archivePath = `${jobsPath()}/archive-flow`;
+      const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      const archived = await server.request("POST", archivePath, { body: { jobIds: [first.id], archived: true }, cookie: mia.cookie });
+      expect(archived.status).toBe(200);
+      expect(JobListResponse.parse(archived.body).jobs.map((job) => job.id)).toEqual([first.id]);
+
+      const after = await jobByNumber(1);
+      expect(after.flowArchivedAt).not.toBeNull();
+      expect(after.status).toBe(first.status);
+      expect((await jobByNumber(2)).flowArchivedAt).toBeNull();
+
+      const restored = await server.request("POST", archivePath, { body: { jobIds: [first.id, second.id], archived: false }, cookie: owner });
+      expect(restored.status).toBe(200);
+      expect((await jobByNumber(1)).flowArchivedAt).toBeNull();
+
+      // The server rejects foreign job IDs and empty lists.
+      expect((await server.request("POST", archivePath, { body: { jobIds: ["00000000-0000-4000-8000-000000000000"], archived: true }, cookie: owner })).status).toBe(404);
+      expect((await server.request("POST", archivePath, { body: { jobIds: [], archived: true }, cookie: owner })).status).toBe(400);
+    });
+  });
+
+  describe("Jobs of the workspace (\"Runs\" sidebar)", () => {
+    it("lists open and recently finished jobs of all projects, the newest attempt per number, with PRs; members only", async () => {
+      const second = await createProject(server, owner, workspaceId, "second");
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Second team", handle: "second", agents: [agentBody("writer")] }));
+      await instantiate(server, owner, workspaceId, second, template.id);
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer first");
+      await postMessage(server, owner, workspaceId, second, "@writer in the second project");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer is cancelled and restarted");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer long done");
+      const first = await jobByNumber(1);
+      const retried = await jobByNumber(2);
+      expect((await server.request("POST", `${jobsPath()}/${retried.id}/cancel`, { body: {}, cookie: owner })).status).toBe(200);
+      expect((await server.request("POST", `${jobsPath()}/${retried.id}/retry`, { body: {}, cookie: owner })).status).toBe(201);
+      const old = await jobByNumber(3);
+      await server.sql`UPDATE jobs SET status = 'succeeded', created_at = now() - interval '20 days', finished_at = now() - interval '10 days' WHERE id = ${old.id}`;
+      await server.sql`INSERT INTO job_repositories (job_id, alias, branch, pushed, pull_request_url, pr_number, pr_state)
+        VALUES (${first.id}, 'hello', 'orca/job-1', true, 'https://github.com/octocat/Hello-World/pull/67', 67, 'open')`;
+
+      const path = `/api/workspaces/${workspaceId}/sidebar-jobs`;
+      const res = await server.request("GET", path, { cookie: owner });
+      expect(res.status).toBe(200);
+      const list = SidebarJobListResponse.parse(res.body).jobs;
+      expect(list.map((job) => [job.projectId, job.number, job.attempt]).sort()).toEqual(
+        [
+          [projectId, 1, 1],
+          [projectId, 2, 2],
+          [second, 1, 1],
+        ].sort(),
+      );
+      expect(list.find((job) => job.id === first.id)?.pullRequests).toEqual([{ number: 67, url: "https://github.com/octocat/Hello-World/pull/67", state: "open" }]);
+
+      // A member of another workspace does not see the jobs; the other workspace's list is empty.
+      const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
+      const otherId = Job.pick({ id: true }).parse(other.body).id;
+      const guest = await registerMember(server, owner, otherId, "member", "guest@example.com");
+      expect((await server.request("GET", path, { cookie: guest.cookie })).status).toBe(404);
+      const otherList = await server.request("GET", `/api/workspaces/${otherId}/sidebar-jobs`, { cookie: owner });
+      expect(SidebarJobListResponse.parse(otherList.body).jobs).toEqual([]);
     });
   });
 

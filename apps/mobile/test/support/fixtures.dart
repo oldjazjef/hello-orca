@@ -49,6 +49,7 @@ Map<String, Object?> messageJson({
   String body = 'Hallo @code',
   String? authorName = 'Anna',
   List<Map<String, Object?>> attachments = const [],
+  List<Map<String, Object?>> files = const [],
 }) => {
   'id': messageId,
   'projectId': projectId,
@@ -63,6 +64,7 @@ Map<String, Object?> messageJson({
   'question': question,
   'planId': planIdValue,
   'attachments': attachments,
+  'files': files,
   'createdAt': timestamp,
 };
 
@@ -103,6 +105,16 @@ Map<String, Object?> jobJson({String status = 'running'}) => {
   'createdAt': timestamp,
   'startedAt': timestamp,
   'finishedAt': null,
+  'model': null,
+  'attempt': 1,
+  'activity': null,
+  'latestReply': null,
+  'changeSetStatus': null,
+  'usageLimitUntil': null,
+  'waitingForLogin': null,
+  'reviewsJobId': null,
+  'closedAt': null,
+  'closeReason': null,
 };
 
 Map<String, Object?> changeSetJson({

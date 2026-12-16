@@ -18,7 +18,7 @@ import { BoardService } from "../board/board.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, jobs, messageAttachments, projects, runners } from "../db/schema.js";
+import { type AgentQuestionRow, type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, type JobRow, jobs, messageAttachments, projects, runners } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 /** Statuses in which the agent may call tools (FR-MCP-02/03/05). */
@@ -33,6 +33,8 @@ interface OwnedJob {
   readonly workspaceId: string;
   readonly agentId: string | null;
   readonly threadRootMessageId: string;
+  /** The job's chat (`null` = main chat); `read_messages` with `scope: "main"` reads its history. */
+  readonly chatId: string | null;
 }
 
 /** What to report after committing a human's answer (FR-MCP-03). */
@@ -40,7 +42,8 @@ export interface AnswerEffects {
   readonly projectId: string;
   readonly jobId: string;
   readonly jobNumber: number;
-  readonly questionMessageId: string;
+  /** The question in the thread and its copy in the main chat. */
+  readonly questionMessageIds: readonly string[];
   readonly requestId: string;
   /** The runner's host; `undefined` if the job is not currently assigned to a runner. */
   readonly hostId: string | undefined;
@@ -50,7 +53,7 @@ export interface AnswerEffects {
 /** What a closed question is attached to, so the host can deliver the server's answer. */
 interface ClosedQuestion {
   readonly requestId: string;
-  readonly messageId: string;
+  readonly messageIds: readonly string[];
 }
 
 /** Result of a request before it is sent as a message; `undefined`: no answer yet (open question). */
@@ -144,9 +147,50 @@ export class AgentToolsService {
     if (row === undefined) {
       return undefined;
     }
+    return this.applyAnswer(tx, row, {
+      answer: input.answer,
+      authorName: input.authorName,
+      agentText: input.answerText ?? input.answer.body,
+      choice: null,
+      text: input.answer.body,
+    });
+  }
+
+  /**
+   * Answers a specific question, chosen in the main chat or in the thread via its card (option and/or free text).
+   * `answer` is the answer message in the job's thread, stored in the same transaction context. `undefined` if
+   * the question has meanwhile been answered or closed (the transaction is then discarded).
+   */
+  async answerQuestion(
+    tx: Transaction,
+    questionId: string,
+    input: { readonly answer: ChatMessageRow; readonly authorName: string | null; readonly agentText: string; readonly choice: number | null; readonly text: string | null },
+  ): Promise<AnswerEffects | undefined> {
+    const [row] = await tx
+      .select({ question: agentQuestions, job: jobs, hostId: runners.hostId })
+      .from(agentQuestions)
+      .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
+      .leftJoin(runners, eq(runners.id, jobs.runnerId))
+      .where(and(eq(agentQuestions.id, questionId), isNull(agentQuestions.answeredAt), isNull(agentQuestions.closedAt)))
+      .limit(1);
+    return row === undefined ? undefined : this.applyAnswer(tx, row, input);
+  }
+
+  /** Marks the question as answered, stores the result for the agent, and lets the job continue. */
+  private async applyAnswer(
+    tx: Transaction,
+    row: { readonly question: AgentQuestionRow; readonly job: JobRow; readonly hostId: string | null },
+    input: { readonly answer: ChatMessageRow; readonly authorName: string | null; readonly agentText: string; readonly choice: number | null; readonly text: string | null },
+  ): Promise<AnswerEffects | undefined> {
     const answered = await tx
       .update(agentQuestions)
-      .set({ answeredMessageId: input.answer.id, answeredAt: new Date() })
+      .set({
+        answeredMessageId: input.answer.id,
+        answeredAt: new Date(),
+        answerChoice: input.choice,
+        answerText: input.text === null || input.text === "" ? null : input.text,
+        answeredByName: input.authorName,
+      })
       .where(and(eq(agentQuestions.id, row.question.id), isNull(agentQuestions.answeredAt), isNull(agentQuestions.closedAt)))
       .returning({ id: agentQuestions.id });
     if (answered.length === 0) {
@@ -154,7 +198,7 @@ export class AgentToolsService {
     }
     const outcome: AgentOutcome = {
       ok: true,
-      result: { tool: "ask_human", messageId: input.answer.id, answer: input.answerText ?? input.answer.body, author: input.authorName },
+      result: { tool: "ask_human", messageId: input.answer.id, answer: input.agentText, author: input.authorName, choice: input.choice },
     };
     await tx
       .update(agentRequests)
@@ -165,27 +209,27 @@ export class AgentToolsService {
       .set({ status: "running" })
       .where(and(eq(jobs.id, row.job.id), eq(jobs.status, "waiting_for_input")));
     const note = await this.chat.insert(tx, {
-      projectId: input.projectId,
-      threadId: input.threadId,
+      projectId: row.job.projectId,
+      threadId: row.job.threadRootMessageId,
       kind: "job_status",
       body: `Answer received: job #${String(row.job.number)} continues.`,
       jobId: row.job.id,
     });
     return {
-      projectId: input.projectId,
+      projectId: row.job.projectId,
       jobId: row.job.id,
       jobNumber: row.job.number,
-      questionMessageId: row.question.messageId,
+      questionMessageIds: questionMessageIdsOf(row.question),
       requestId: row.question.requestId,
       hostId: row.hostId ?? undefined,
       notes: [note],
     };
   }
 
-  /** After committing an answer: report messages, show the question again, notify the job and the host. */
+  /** After committing an answer: report messages, show the question again (thread and main chat), notify the job and the host. */
   async announceAnswer(effects: AnswerEffects): Promise<void> {
     await this.chat.announce(effects.notes);
-    await this.chat.announceUpdated([{ id: effects.questionMessageId, projectId: effects.projectId }]);
+    await this.chat.announceUpdated(effects.questionMessageIds.map((id) => ({ id, projectId: effects.projectId })));
     await this.pubsub.publish({ type: "jobUpdated", projectId: effects.projectId, jobId: effects.jobId });
     if (effects.hostId !== undefined) {
       await this.pubsub.publish({ type: "hostAgentResponse", hostId: effects.hostId, jobId: effects.jobId, requestId: effects.requestId });
@@ -205,7 +249,7 @@ export class AgentToolsService {
         .where(eq(jobs.id, jobId))
         .limit(1);
       const open = await tx
-        .select({ id: agentQuestions.id, requestId: agentQuestions.requestId, messageId: agentQuestions.messageId })
+        .select({ id: agentQuestions.id, requestId: agentQuestions.requestId, messageId: agentQuestions.messageId, mainMessageId: agentQuestions.mainMessageId })
         .from(agentQuestions)
         .where(and(eq(agentQuestions.jobId, jobId), isNull(agentQuestions.answeredAt), isNull(agentQuestions.closedAt)));
       const now = new Date();
@@ -216,13 +260,13 @@ export class AgentToolsService {
           .set({ outcome: failure(reason), completedAt: now })
           .where(and(eq(agentRequests.jobId, jobId), eq(agentRequests.requestId, question.requestId)));
       }
-      return { closed: open.map((question) => ({ requestId: question.requestId, messageId: question.messageId })), projectId: job?.projectId, hostId: job?.hostId ?? undefined };
+      return { closed: open.map((question) => ({ requestId: question.requestId, messageIds: questionMessageIdsOf(question) })), projectId: job?.projectId, hostId: job?.hostId ?? undefined };
     });
     if (closed.projectId === undefined || closed.closed.length === 0) {
       return;
     }
     const projectId = closed.projectId;
-    const messages = closed.closed.map((question) => ({ id: question.messageId, projectId }));
+    const messages = closed.closed.flatMap((question) => question.messageIds.map((id) => ({ id, projectId })));
     await this.chat.announceUpdated(messages);
     for (const question of closed.closed) {
       if (closed.hostId !== undefined) {
@@ -328,7 +372,26 @@ export class AgentToolsService {
         mentions: resolved.mentions,
         jobId: job.id,
       });
-      await tx.insert(agentQuestions).values({ jobId: job.id, requestId, messageId: message.id });
+      // The copy in the main channel of the chat the task came from: humans see the question where they work and
+      // can answer it there.
+      const mirror = await this.chat.insert(tx, {
+        projectId: job.projectId,
+        threadId: null,
+        chatId: job.chatId,
+        kind: "agent",
+        authorAgentId: job.agentId ?? undefined,
+        body,
+        mentions: resolved.mentions,
+        jobId: job.id,
+      });
+      await tx.insert(agentQuestions).values({
+        jobId: job.id,
+        requestId,
+        messageId: message.id,
+        mainMessageId: mirror.id,
+        options: input.options ?? [],
+        recommended: input.recommended ?? null,
+      });
       const moved = await tx
         .update(jobs)
         .set({ status: "waiting_for_input" })
@@ -344,7 +407,7 @@ export class AgentToolsService {
         body: `Job #${String(job.number)} is waiting for an answer.`,
         jobId: job.id,
       });
-      return { notes: [message, note], blocked: undefined };
+      return { notes: [message, mirror, note], blocked: undefined };
     });
     if (created === undefined) {
       return (await this.storedOutcome(job.id, requestId))?.outcome;
@@ -358,12 +421,11 @@ export class AgentToolsService {
     if (input.mentionsMe && job.agentId === null) {
       return ok({ tool: "read_messages", messages: [], nextCursor: null });
     }
+    const mentionsAgentId = input.mentionsMe ? (job.agentId ?? undefined) : undefined;
     const page = await this.chat.page(
-      {
-        projectId: job.projectId,
-        threadId: input.scope === "thread" ? job.threadRootMessageId : null,
-        mentionsAgentId: input.mentionsMe ? (job.agentId ?? undefined) : undefined,
-      },
+      input.scope === "thread"
+        ? { projectId: job.projectId, threadId: job.threadRootMessageId, mentionsAgentId }
+        : { projectId: job.projectId, threadId: null, chatId: job.chatId, mentionsAgentId },
       { before: input.before, limit: input.limit },
     );
     const result: ReadMessagesResult = { tool: "read_messages", messages: page.messages, nextCursor: page.nextCursor };
@@ -433,12 +495,18 @@ export class AgentToolsService {
       workspaceId: row.workspaceId,
       agentId: row.job.agentId,
       threadRootMessageId: row.job.threadRootMessageId,
+      chatId: row.job.chatId,
     };
   }
 
   private reply(jobId: string, requestId: string, outcome: AgentOutcome | undefined): AgentResponseMessage | undefined {
     return outcome === undefined ? undefined : { type: "agentResponse", jobId, requestId, outcome };
   }
+}
+
+/** The messages a question is attached to: in the thread and, if present, the copy in the main chat. */
+function questionMessageIdsOf(question: Pick<AgentQuestionRow, "messageId" | "mainMessageId">): string[] {
+  return question.mainMessageId === null ? [question.messageId] : [question.messageId, question.mainMessageId];
 }
 
 function ok(result: AgentToolResult): AgentOutcome {

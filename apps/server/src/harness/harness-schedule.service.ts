@@ -94,7 +94,7 @@ export class HarnessScheduleService implements OnModuleInit, OnModuleDestroy {
           this.logger.warn(`Scheduled job "${entry.title}": the target @${entry.target} no longer exists.`);
           return undefined;
         }
-        const root = await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Scheduled job "${entry.title}" for @${target.agent.handle}.` });
+        const root = await this.chat.insert(tx, { projectId, threadId: null, chatId: null, kind: "system", body: `Scheduled job "${entry.title}" for @${target.agent.handle}.` });
         const job = await this.jobs.insertJob(tx, {
           projectId,
           agent: target.agent,

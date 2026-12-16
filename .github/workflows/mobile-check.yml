@@ -1,25 +1,27 @@
-# Check of the Flutter app (apps/mobile): format, analysis, tests and an Android APK (version 0.0.0). The APK is kept
-# as an artifact of the run for seven days so that a PR can be tried on a phone; it is not published.
+# Check of the Flutter app (apps/mobile) and debug APK: format, analysis, tests, then `flutter build apk --debug`.
+#
+# - Runs only on a new version tag (vX.Y.Z, `git push origin v1.2.3`) and by hand (Actions → Mobile check →
+#   Run workflow, any branch or tag), not on every pull request or push.
+# - The debug APK needs no secrets and no signing key of its own: Android installs only signed APKs, so Flutter
+#   signs it automatically with a debug key. An update over an app with a different key (e.g. a signed release APK)
+#   requires uninstalling first.
+# - The APK is kept for 30 days as the artifact `hello-orca-debug-apk` of the run. If a GitHub release already exists
+#   for the tag, it is also attached there as `Orca-<version>-debug.apk`.
 name: Mobile check
 
 on:
-  pull_request:
-    paths:
-      - "apps/mobile/**"
-      - ".github/workflows/*mobile*"
   push:
-    branches: [main]
-    paths:
-      - "apps/mobile/**"
-      - ".github/workflows/*mobile*"
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # Attach the debug APK to an existing release
 
 jobs:
   check:
-    name: Analysis, tests and APK
+    name: Analysis, tests and debug APK
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -50,12 +52,43 @@ jobs:
       - name: Tests
         run: flutter test
 
-      - name: Build the Android APK (version 0.0.0)
-        run: flutter build apk --release --build-name 0.0.0 --build-number 1
+      - name: Version
+        id: version
+        run: |
+          # For a tag vX.Y.Z its version (versionCode as in _mobile.yml), otherwise 0.0.0.
+          if [ "$GITHUB_REF_TYPE" = tag ] && [[ "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+            echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "number=$(( major * 10000 + minor * 100 + patch ))" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=0.0.0" >> "$GITHUB_OUTPUT"
+            echo "number=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the debug APK
+        env:
+          NAME: ${{ steps.version.outputs.name }}
+          NUMBER: ${{ steps.version.outputs.number }}
+        run: |
+          flutter build apk --debug --build-name "$NAME" --build-number "$NUMBER"
+          cp build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/Orca-$NAME-debug.apk"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: orca-android-ci
-          path: apps/mobile/build/app/outputs/flutter-apk/app-release.apk
+          name: hello-orca-debug-apk
+          path: ${{ runner.temp }}/Orca-*-debug.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+
+      - name: Attach to the release (if any)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/Orca-$NAME-debug.apk" --clobber
+          else
+            echo "No release for $GITHUB_REF_NAME: the debug APK is only available as an artifact of the run."
+          fi

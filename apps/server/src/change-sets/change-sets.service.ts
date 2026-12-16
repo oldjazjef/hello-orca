@@ -238,7 +238,7 @@ export class ChangeSetsService {
         : ` hello-orca has @${resolver.agentHandle} resolve the conflict (job #${String(resolver.number)}) and then merges automatically.`;
     await this.chat.post({
       projectId: context.project.id,
-      threadId: null,
+      threadId: null, chatId: context.job.chatId,
       kind: "system",
       body: `Change set #${String(context.job.number)} is not merged automatically: ${reason}.${next}`,
       jobId: context.job.id,
@@ -657,7 +657,7 @@ export class ChangeSetsService {
     const prefix = creator === undefined ? "" : `@${creator.handle} `;
     await this.chat.post({
       projectId: context.project.id,
-      threadId: null,
+      threadId: null, chatId: context.job.chatId,
       kind: "system",
       body: `${prefix}Change set #${number} is ready for approval`,
       mentions: creator === undefined ? [] : [{ kind: "user", id: creator.id, handle: creator.handle }],

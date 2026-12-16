@@ -30,6 +30,8 @@ permissions:
 
 jobs:
   release:
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     permissions:
       contents: write # Create the release and add installation notes
@@ -141,6 +143,9 @@ jobs:
           phone and install it; the first time, Android asks whether the browser may install apps.
           On the first start, enter the address of the hello-orca server (e.g. `https://orca.example.com` or, on a
           home network, `http://192.168.1.20`) and sign in with your hello-orca account.
+
+          For testing there is `Orca-@VERSION@-debug.apk` (debug build, needs no signing key). If a hello-orca app
+          with a different key is already installed, uninstall it first.
           EOF
           } | sed "s/@VERSION@/$version/g" > "$notes"
           gh release edit "$TAG" --notes-file "$notes"

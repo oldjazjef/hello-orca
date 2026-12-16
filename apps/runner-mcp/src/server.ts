@@ -8,6 +8,7 @@ import type { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   type AgentSocketOutcome,
   type AgentSocketResult,
+  AskHumanFields,
   AskHumanInput,
   BOARD_OPS_MAX,
   boardAuthorLabel,
@@ -116,10 +117,16 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Ask a human",
       description:
-        "Asks the project a question in this task's thread and waits until a human answers in the thread. The answer comes back as the result of this tool. Only use when you cannot continue working without an answer.",
-      inputSchema: AskHumanInput.shape,
+        "Asks the humans of the project a question and waits for the answer. The question appears in this task's thread and in the main chat; it can be answered in either place. With options you give 2 to 4 answers (label: short title, at most 80 characters; description: one sentence on what happens then), with recommended the index (from 0) of the option you recommend. Humans can still answer freely. The answer (chosen option and/or free text) comes back as the result of this tool. Only use when you cannot continue working without an answer, e.g. for a decision that changes the goal.",
+      inputSchema: AskHumanFields.shape,
     },
-    async (input) => toToolResult(await caller.call({ tool: "ask_human", input })),
+    async (input) => {
+      const parsed = AskHumanInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "ask_human", input: parsed.data }));
+    },
   );
 
   server.registerTool(
@@ -127,7 +134,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Read chat history",
       description:
-        "Reads messages of the project: scope \"thread\" the thread of this task, scope \"main\" the main channel. With mentionsMe only messages that mention you. With before further, older pages. Only use when needed.",
+        "Reads messages of the project: scope \"thread\" the thread of this task, scope \"main\" the chat the task comes from (main chat or a separate chat; for a fork including the inherited history). With mentionsMe only messages that mention you. With before further, older pages. Only use when needed.",
       inputSchema: ReadMessagesInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "read_messages", input })),

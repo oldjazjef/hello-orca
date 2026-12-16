@@ -1,15 +1,16 @@
-import { Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
-import type { ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, ThreadImageListResponse } from "@orca/protocol";
-import { eq } from "drizzle-orm";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
+import type { AnswerQuestionRequest, ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, QuestionOption, ThreadImageListResponse } from "@orca/protocol";
+import { and, eq } from "drizzle-orm";
 import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
 import { BoardService } from "../board/board.service.js";
 import { textWithFiles } from "../chat/attached-files.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
+import { ChatsService } from "./chats.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { FilesService } from "../files/files.service.js";
-import { type ChatMessageRow, users } from "../db/schema.js";
+import { agentQuestions, type ChatMessageRow, jobs, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { coordinatorAgentOf } from "../plans/coordinator.js";
@@ -33,6 +34,7 @@ export class MessagesService {
     private readonly plans: PlansService,
     private readonly files: FilesService,
     private readonly board: BoardService,
+    private readonly chats: ChatsService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -64,7 +66,14 @@ export class MessagesService {
     await requireProject(this.db, membership.workspaceId, projectId);
     if (request.threadId !== null) {
       await this.chat.requireThreadRoot(projectId, request.threadId);
+    } else if (request.chatId !== null) {
+      const chat = await this.chat.requireChat(projectId, request.chatId);
+      if (chat.archivedAt !== null) {
+        throw new ConflictException("The chat is archived. Restore it first.");
+      }
     }
+    // In a thread the root's chat applies; in the main channel the chosen chat.
+    const place = request.threadId === null ? { threadId: null, chatId: request.chatId } : { threadId: request.threadId };
     // Attached files are already in Files (uploaded beforehand); agents get their paths in the task or in the answer.
     const files = await this.files.requireFiles(projectId, request.fileIds);
     const board = await this.board.selectionContext(projectId, request.boardElementIds);
@@ -81,7 +90,7 @@ export class MessagesService {
     const result = await this.db.transaction(async (tx) => {
       const message = await this.chat.insert(tx, {
         projectId,
-        threadId: request.threadId,
+        ...place,
         kind: "human",
         authorUserId: membership.userId,
         body,
@@ -121,7 +130,7 @@ export class MessagesService {
             ? undefined
             : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId, instruction: agentText });
       if (primary !== undefined && job === undefined) {
-        notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team without agents: no task created for the mention ${primary.team.handle}.` }));
+        notes.push(await this.chat.insert(tx, { projectId, threadId: null, chatId: request.chatId, kind: "system", body: `Team without agents: no task created for the mention ${primary.team.handle}.` }));
       }
       for (const extra of extraTargets) {
         const handle = extra.kind === "agent" ? extra.agent.handle : extra.team.handle;
@@ -131,6 +140,9 @@ export class MessagesService {
     });
 
     await this.chat.announce([result.message, ...result.notes]);
+    if (result.message.chatId !== null) {
+      await this.chats.afterMessage(projectId, result.message);
+    }
     if (result.answer !== undefined) {
       await this.agentTools.announceAnswer(result.answer);
     }
@@ -145,8 +157,83 @@ export class MessagesService {
     return stored;
   }
 
+  /**
+   * Answers a question via its card, in the main chat or in the thread: an option, free text, or both. The answer
+   * then appears as a message in the job's thread; both cards show it. If the question has already been answered or
+   * closed (e.g. simultaneously in the other place), the result is 409 and nothing is stored.
+   */
+  async answerQuestion(membership: WorkspaceMembership, projectId: string, questionId: string, request: AnswerQuestionRequest): Promise<ChatMessage> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const [row] = await this.db
+      .select({ question: agentQuestions, threadId: jobs.threadRootMessageId })
+      .from(agentQuestions)
+      .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
+      .where(and(eq(agentQuestions.id, questionId), eq(jobs.projectId, projectId)))
+      .limit(1);
+    if (row === undefined) {
+      throw new NotFoundException("Question not found.");
+    }
+    if (row.question.answeredAt !== null) {
+      throw new ConflictException(`${row.question.answeredByName ?? "Someone"} has already answered this question.`);
+    }
+    if (row.question.closedAt !== null) {
+      throw new ConflictException("This question is closed: the job is no longer waiting for an answer.");
+    }
+    const option = request.choice === null ? undefined : row.question.options[request.choice];
+    if (request.choice !== null && option === undefined) {
+      throw new BadRequestException("This option does not exist.");
+    }
+    const author = (await this.displayNameOf(membership.userId)) ?? null;
+    const text = request.text === "" ? null : request.text;
+    const result = await this.db.transaction(async (tx) => {
+      const message = await this.chat.insert(tx, {
+        projectId,
+        threadId: row.threadId,
+        kind: "human",
+        authorUserId: membership.userId,
+        body: answerBody(option, text),
+      });
+      const answer = await this.agentTools.answerQuestion(tx, questionId, {
+        answer: message,
+        authorName: author,
+        agentText: answerForAgent(option, request.choice, text),
+        choice: request.choice,
+        text,
+      });
+      if (answer === undefined) {
+        // Answered in the other place at the same time, or the job ended: store nothing.
+        throw new ConflictException("This question has meanwhile been answered or closed.");
+      }
+      return { message, answer };
+    });
+    await this.chat.announce([result.message]);
+    await this.agentTools.announceAnswer(result.answer);
+    const stored = await this.chat.get(result.message.id);
+    if (stored === undefined) {
+      throw new NotFoundException("Message not found.");
+    }
+    return stored;
+  }
+
   private async displayNameOf(userId: string): Promise<string | undefined> {
     const [row] = await this.db.select({ name: users.displayName }).from(users).where(eq(users.id, userId)).limit(1);
     return row?.name;
   }
+}
+
+/** Text of the answer message in the thread, as humans read it. */
+export function answerBody(option: QuestionOption | undefined, text: string | null): string {
+  if (option === undefined) {
+    return text ?? "";
+  }
+  return text === null ? `Chosen: **${option.label}**` : `Chosen: **${option.label}**\n\n${text}`;
+}
+
+/** Text of the answer for the agent: the chosen option with number and description, plus the free text. */
+export function answerForAgent(option: QuestionOption | undefined, choice: number | null, text: string | null): string {
+  if (option === undefined || choice === null) {
+    return text ?? "";
+  }
+  const chosen = `Chosen: option ${String(choice + 1)} "${option.label}"${option.description === "" ? "" : ` (${option.description})`}`;
+  return text === null ? chosen : `${chosen}\nAdded in writing: ${text}`;
 }
