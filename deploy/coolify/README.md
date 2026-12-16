@@ -1,70 +1,70 @@
-# hello-orca-Server mit Coolify ins Internet bringen
+# Putting the hello-orca server on the internet with Coolify
 
-Auf dem VPS läuft nur der **hello-orca-Server mit Postgres** (Weboberfläche, API, Datenbank, Ablage). Host und Runner, also
-die Maschine, auf der Claude und Codex arbeiten, bleiben auf deinem PC und verbinden sich ausgehend per HTTPS/WSS mit
-dem Server. Am PC muss dafür kein Port offen sein.
+Only the **hello-orca server with Postgres** (web UI, API, database, Files) runs on the VPS. The host and runner, i.e.
+the machine where Claude and Codex work, stay on your PC and connect outbound to the server over HTTPS/WSS. No port
+needs to be open on the PC for this.
 
-Coolify baut das Image direkt aus diesem Repository mit [`docker-compose.coolify.yml`](../../docker-compose.coolify.yml).
-HTTPS (Let's Encrypt) und die Domain übernimmt Coolifys Proxy; Orcas eigener Caddy wird dort nicht gebraucht.
+Coolify builds the image directly from this repository with [`docker-compose.coolify.yml`](../../docker-compose.coolify.yml).
+HTTPS (Let's Encrypt) and the domain are handled by Coolify's proxy; hello-orca's own Caddy is not needed there.
 
 ## 1. DNS
 
-Beim Domain-Anbieter einen **A-Record** anlegen, z. B. `orca.deinedomain.ch` → IPv4 des VPS (bei IPv6 zusätzlich AAAA).
+At the domain provider, create an **A record**, e.g. `orca.yourdomain.com` → the VPS's IPv4 (for IPv6 also an AAAA).
 
-## 2. Ressource in Coolify anlegen
+## 2. Create the resource in Coolify
 
-1. **Projects → (Projekt) → + New → Private Repository (with GitHub App)** (das Repository ist privat; GitHub App
-   einmalig unter *Sources* verbinden, falls noch nicht geschehen).
-2. Repository `oldjazjef/hello-orca`, Branch `main`.
+1. **Projects → (project) → + New → Private Repository (with GitHub App)** (the repository is private; connect the
+   GitHub App once under *Sources* if you have not done so yet).
+2. Repository `oldjazjef/hello-orca`, branch `main`.
 3. **Build Pack: Docker Compose**, Base Directory `/`, Docker Compose Location `/docker-compose.coolify.yml`.
    **Continue**.
 
-## 3. Domain und Variablen
+## 3. Domain and variables
 
-1. Beim Service **server** unter **Domains**: `https://orca.deinedomain.ch:3000` eintragen. Das `:3000` ist der Port
-   im Container; öffentlich bleibt es `https://orca.deinedomain.ch`. Beim Service **postgres** keine Domain.
+1. For the service **server**, under **Domains**, enter `https://orca.yourdomain.com:3000`. The `:3000` is the port
+   in the container; publicly it stays `https://orca.yourdomain.com`. No domain for the service **postgres**.
 2. **Environment Variables**:
-   - `ORCA_PUBLIC_URL` = `https://orca.deinedomain.ch` (Pflicht, ohne Schrägstrich am Ende).
-   - `SERVICE_PASSWORD_POSTGRES` und `SERVICE_PASSWORD_SETUP` erzeugt Coolify selbst. Nicht ändern.
-3. **Deploy**. Der erste Build dauert einige Minuten (Server und Weboberfläche werden gebaut).
+   - `ORCA_PUBLIC_URL` = `https://orca.yourdomain.com` (required, without a trailing slash).
+   - Coolify generates `SERVICE_PASSWORD_POSTGRES` and `SERVICE_PASSWORD_SETUP` itself. Do not change them.
+3. **Deploy**. The first build takes a few minutes (server and web UI are built).
 
-## 4. Ersteinrichtung
+## 4. Initial setup
 
-1. `https://orca.deinedomain.ch` öffnen. Der Assistent fragt nach dem **Setup-Code**: das ist der Wert von
-   `SERVICE_PASSWORD_SETUP` in Coolify (Environment Variables, Auge-Symbol).
-2. Admin-Konto anlegen, als Adresse `https://orca.deinedomain.ch` bestätigen.
+1. Open `https://orca.yourdomain.com`. The wizard asks for the **setup code**: that is the value of
+   `SERVICE_PASSWORD_SETUP` in Coolify (Environment Variables, eye icon).
+2. Create the admin account and confirm `https://orca.yourdomain.com` as the address.
 
-Ohne Setup-Code könnte sich der erste Besucher der frischen Instanz zum Admin machen. Nach der Einrichtung ist der
-Code wirkungslos.
+Without a setup code, the first visitor to the fresh instance could make themselves admin. After setup, the
+code has no effect.
 
-## 5. Host am PC auf den VPS umstellen (Windows, Rancher Desktop)
+## 5. Switch the host on the PC to the VPS (Windows, Rancher Desktop)
 
-1. In der Weboberfläche auf dem VPS: **Hosts → Join-Befehl erzeugen**, den Link kopieren.
-2. In PowerShell im Repository-Ordner (bzw. im entpackten Server-Bundle):
+1. In the web UI on the VPS: **Hosts → Create join command**, copy the link.
+2. In PowerShell in the repository folder (or in the unpacked server bundle):
 
    ```powershell
    .\docker\orca-host.ps1 stop
-   .\docker\orca-host.ps1 join "<Link vom VPS>"
+   .\docker\orca-host.ps1 join "<link from the VPS>"
    .\docker\orca-host.ps1 run
-   .\docker\orca-host.ps1 logs   # sollte «Verbunden (Heartbeat …)» zeigen, Strg+C beendet die Anzeige
+   .\docker\orca-host.ps1 logs   # should show "Connected (heartbeat ...)", Ctrl+C ends the display
    ```
 
-   `join` ersetzt die bisherige Verbindung zum lokalen Server. Zurück zum lokalen Server geht es genauso mit einem
-   Link von `http://localhost`.
-3. In der Weboberfläche ist der Host danach online; Runner wie gewohnt anlegen.
+   `join` replaces the previous connection to the local server. Going back to the local server works the same way with a
+   link from `http://localhost`.
+3. In the web UI, the host is then online; create runners as usual.
 
-Den lokalen Server am PC (`docker compose down` im Repository) brauchst du danach nicht mehr. Seine Daten (Projekte,
-Chats) ziehen nicht automatisch mit; auf dem VPS beginnt eine neue Instanz.
+You no longer need the local server on the PC (`docker compose down` in the repository). Its data (projects,
+chats) does not move over automatically; a new instance starts on the VPS.
 
 ## Updates
 
-In Coolify **Redeploy** (oder unter *Webhooks/Auto Deploy* automatisch bei jedem Push auf `main`). Datenbank und Ablage
-liegen in den Volumes `pg-data` und `orca-data` und bleiben erhalten. Backups: Coolify → *Persistent Storage* bzw.
-ein eigenes `pg_dump`.
+In Coolify, **Redeploy** (or, under *Webhooks/Auto Deploy*, automatically on every push to `main`). Database and Files
+live in the volumes `pg-data` and `orca-data` and are preserved. Backups: Coolify → *Persistent Storage* or
+your own `pg_dump`.
 
-## Sicherheit, kurz
+## Security, briefly
 
-- Browser: Session-Cookie `HttpOnly`, `Secure`, `SameSite=Lax`; Login mit Rate-Limit pro IP (der Server übernimmt die
-  Client-IP vom Proxy im privaten Docker-Netz).
-- Hosts: einmaliger Join-Token, danach eigenes Host-Token; Verbindung über `wss://` (TLS am Coolify-Proxy).
-- Registrierung nur per Einladung.
+- Browser: session cookie `HttpOnly`, `Secure`, `SameSite=Lax`; login with a rate limit per IP (the server takes the
+  client IP from the proxy in the private Docker network).
+- Hosts: single-use join token, then their own host token; connection over `wss://` (TLS at the Coolify proxy).
+- Registration by invitation only.

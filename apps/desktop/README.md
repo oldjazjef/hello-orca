@@ -1,95 +1,95 @@
 # hello-orca Desktop
 
-hello-orca Desktop ist eine Windows-App (Electron, Installer per NSIS), mit der man sich an einen hello-orca-Server anmeldet, ohne den Browser zu öffnen. Die App ist eine dünne, sichere Hülle: Sie lädt die Adresse des Servers in einem eigenen Fenster. Die Oberfläche selbst liefert der Server aus (`apps/web`).
+hello-orca Desktop is a Windows app (Electron, NSIS installer) for signing in to a hello-orca server without opening the browser. The app is a thin, secure shell: it loads the server's address in its own window. The UI itself is served by the server (`apps/web`).
 
-## Warum eine dünne Hülle
+## Why a thin shell
 
-Der hello-orca-Server, PostgreSQL und die Runner-Container bleiben im Docker-Compose-Stack (siehe [Schnellstart](../../README.md#schnellstart-sobald-lauffähig)). Die Datenbank in die App einzubauen wäre schwer, und die Runner brauchen ohnehin Docker. Die App enthält deshalb nur das Fenster, die Einstellungen und die Offline-Ansicht. Wer keinen Server hat, kann ihn aus der App heraus mit Docker einrichten und starten (nächster Abschnitt).
+The hello-orca server, PostgreSQL, and the runner containers stay in the Docker Compose stack (see [Quick start](../../README.md#quick-start)). Building the database into the app would be heavy, and the runners need Docker anyway. The app therefore contains only the window, the settings, and the offline view. If you have no server, you can set it up and start it with Docker from within the app (next section).
 
-## Installieren
+## Installing
 
-1. Im GitHub-Repository unter **Releases** das neueste Release öffnen.
-2. `Orca-Setup-<version>.exe` unter _Assets_ herunterladen und ausführen.
-3. Die App ist noch nicht signiert. Windows SmartScreen zeigt deshalb **Windows hat den Computer geschützt**. Dann auf **Weitere Informationen** und **Trotzdem ausführen** klicken.
+1. In the GitHub repository, open the latest release under **Releases**.
+2. Download `Orca-Setup-<version>.exe` under _Assets_ and run it.
+3. The app is not signed yet. Windows SmartScreen therefore shows **Windows protected your PC**. Click **More info** and then **Run anyway**.
 
-Eine automatische Aktualisierung gibt es noch nicht. Ein neues Release muss man von Hand installieren. Die automatische Aktualisierung (electron-updater) kann private GitHub-Releases nur mit einem Token lesen; das ist ein späterer Schritt.
+There is no automatic update yet. A new release has to be installed by hand. The automatic update (electron-updater) can read private GitHub releases only with a token; that is a later step.
 
-## Server einrichten
+## Setting up the server
 
-Beim ersten Start fragt die App nach der Server-Adresse:
+On first start, the app asks for the server address:
 
-- Lokaler Docker-Stack: `http://localhost`
-- Eigener Server: `https://orca.example.ch`
+- Local Docker stack: `http://localhost`
+- Own server: `https://orca.example.com`
 
-Die App übernimmt nur die Origin der Adresse (Schema, Host und Port). Pfad, Query und Hash werden verworfen. Erlaubt sind `http://` und `https://`. Ohne Schema wird `http://` ergänzt.
+The app keeps only the origin of the address (scheme, host, and port). Path, query, and hash are discarded. `http://` and `https://` are allowed. Without a scheme, `http://` is added.
 
-Mit **Verbindung testen** prüft die App `GET /api/health` des Servers. Mit **Speichern und verbinden** wird die Adresse in `config.json` im Benutzerprofil gespeichert (unter Windows `%APPDATA%\Orca Desktop\config.json`, beim Entwickeln `Orca Desktop (Entwicklung)`) und der Server geladen.
+With **Test connection**, the app checks the server's `GET /api/health`. With **Save and connect**, the address is saved to `config.json` in the user profile (on Windows `%APPDATA%\Orca Desktop\config.json`, during development `Orca Desktop (Development)`) and the server is loaded.
 
-Die Adresse lässt sich später im Menü unter **hello-orca → Server ändern…** anpassen.
+The address can be changed later in the menu under **hello-orca → Change server...**.
 
-Die Umgebungsvariable `ORCA_SERVER_URL` hat Vorrang vor der gespeicherten Adresse, sofern sie gültig ist. Das ist praktisch für Tests oder für eine feste Installation.
+The environment variable `ORCA_SERVER_URL` takes precedence over the saved address, provided it is valid. This is handy for tests or for a fixed installation.
 
-Ist der Server nicht erreichbar, zeigt die App die Offline-Ansicht mit der Adresse und dem technischen Grund. Dort gibt es die Schaltflächen **Erneut versuchen** und **Server ändern**.
+If the server is unreachable, the app shows the offline view with the address and the technical reason. There are the buttons **Try again** and **Change server**.
 
-## Lokaler Server
+## Local server
 
-Unter **hello-orca → Lokaler Server…** (oder in der Offline-Ansicht über **Keinen Server? Lokalen Server starten**) richtet die App denselben Docker-Compose-Stack ein wie das Server-Bundle (`deploy/server`, siehe dort): Server, PostgreSQL 17 und Caddy, Projektname `hello-orca`. Voraussetzung ist eine Docker-kompatible Engine mit Compose v2 und laufendem Daemon (Docker Desktop, Rancher Desktop im dockerd-Modus, Docker Engine unter Linux); die Seite prüft das und nennt Fehler auf Deutsch, bei nicht antwortendem Daemon mit dem Fehlertext von `docker info` und dem Hinweis, bei Rancher Desktop die Container Engine dockerd (moby) zu wählen (im containerd-Modus gibt es keinen Docker-Daemon).
+Under **hello-orca → Local server...** (or in the offline view via **No server? Start a local server**), the app sets up the same Docker Compose stack as the server bundle (`deploy/server`, see there): server, PostgreSQL 17, and Caddy, project name `hello-orca`. This requires a Docker-compatible engine with Compose v2 and a running daemon (Docker Desktop, Rancher Desktop in dockerd mode, Docker Engine on Linux); the page checks this and reports errors, and if the daemon does not respond, it shows the error text of `docker info` and the hint to choose the dockerd (moby) container engine in Rancher Desktop (in containerd mode there is no Docker daemon).
 
-- **Installieren:** Die App kopiert `docker-compose.yml`, `.env.example` und `Caddyfile` (als Ressourcen im Paket, in der Entwicklung aus `dist/server-bundle`) in den Ordner `server` im Benutzerprofil (unter Windows `%APPDATA%\Orca Desktop\server`) und schreibt `.env` im selben Format wie `orca-server.ps1`: zufälliges Datenbank-Passwort mit passender `DATABASE_URL`, `ORCA_PUBLIC_URL`, `ORCA_TLS_MODE`, `ORCA_VERSION`, `ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`. Die Skripte des Bundles können denselben Ordner verwalten. Eine vorhandene `.env` wird nie neu erzeugt (das Passwort bliebe sonst nicht zur Datenbank passend), nur die Einstellungen werden angepasst.
-- **Einstellungen:** Hostname (Standard `localhost`), TLS (`off`, `internal`, `auto`; Standard `off` für lokal), Version des Server-Images (wird beim Laden einer Image-Datei übernommen; Standard: Version der App, bei Entwicklungsversionen wie `0.0.0` gilt `latest`) und die Ports (Standard 80 und 443; bei einem anderen HTTP-Port lautet die Adresse z. B. `http://localhost:8080`). Änderungen wirken bei laufendem Stack sofort (`docker compose up -d`), sonst beim nächsten Start.
-- **Image laden:** Das Server-Image kommt als Datei aus dem Release (`orca-server-image-<version>.tar.gz`), eine Registry-Anmeldung gibt es nicht. **Image-Datei wählen …** öffnet einen Dateidialog (`*.tar.gz`, `*.tar`), **Image laden** führt `docker load -i <datei>` aus. Die Datei von Hand herunterladen; die App lädt nichts selbst.
-- **Starten / Stoppen / Aktualisieren:** `docker compose up -d` (fehlende öffentliche Images wie PostgreSQL und Caddy zieht die App vorher mit `docker pull`; das Server-Image nie: Fehlt es, meldet die Seite, dass die Image-Datei zu laden ist), `stop`, bzw. **Aktualisieren** = neue Image-Datei wählen: Die App lädt sie, setzt die Version aus dem Image und startet mit `up -d` neu. Der Status der drei Dienste (`docker compose ps --format json`) wird alle paar Sekunden aktualisiert, die Logs (letzte 200 Zeilen) lassen sich live mitlesen.
-- **Entfernen:** **Container entfernen** (`docker compose down`) lässt die Daten (Volumes) bestehen. **Container und Daten löschen…** entfernt auch die Volumes und fragt vorher in einem Dialog nach.
-- **Mit diesem Server verbinden:** Ist der Stack gesund, setzt die App ihre Server-Adresse auf den lokalen Server und lädt ihn. Die Statusseite des laufenden Servers öffnet **hello-orca → Server-Status öffnen** (`<Adresse>/admin`).
-- **Mit der App mitstarten:** Die Option (Standard aus) startet den eingerichteten Stack beim Start der App. Sie steht in `local-server.json` im Benutzerprofil.
+- **Install:** The app copies `docker-compose.yml`, `.env.example`, and `Caddyfile` (as resources in the package, in development from `dist/server-bundle`) to the `server` folder in the user profile (on Windows `%APPDATA%\Orca Desktop\server`) and writes `.env` in the same format as `orca-server.ps1`: random database password with matching `DATABASE_URL`, `ORCA_PUBLIC_URL`, `ORCA_TLS_MODE`, `ORCA_VERSION`, `ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`. The bundle's scripts can manage the same folder. An existing `.env` is never regenerated (the password would otherwise no longer match the database); only the settings are adjusted.
+- **Settings:** Hostname (default `localhost`), TLS (`off`, `internal`, `auto`; default `off` for local), version of the server image (adopted when loading an image file; default: the app's version, for development versions such as `0.0.0` it is `latest`), and the ports (default 80 and 443; with a different HTTP port the address is e.g. `http://localhost:8080`). Changes take effect immediately on a running stack (`docker compose up -d`), otherwise at the next start.
+- **Load image:** The server image comes as a file from the release (`orca-server-image-<version>.tar.gz`); there is no registry sign-in. **Choose image file...** opens a file dialog (`*.tar.gz`, `*.tar`), **Load image** runs `docker load -i <file>`. Download the file by hand; the app downloads nothing itself.
+- **Start / Stop / Update:** `docker compose up -d` (the app first pulls missing public images such as PostgreSQL and Caddy with `docker pull`; never the server image: if it is missing, the page reports that the image file has to be loaded), `stop`, and **Update** = choose a new image file: the app loads it, sets the version from the image, and restarts with `up -d`. The status of the three services (`docker compose ps --format json`) is refreshed every few seconds; the logs (last 200 lines) can be followed live.
+- **Remove:** **Remove containers** (`docker compose down`) keeps the data (volumes). **Delete containers and data...** also removes the volumes and asks in a dialog first.
+- **Connect to this server:** If the stack is healthy, the app sets its server address to the local server and loads it. **hello-orca → Open server status** (`<address>/admin`) opens the running server's status page.
+- **Start with the app:** The option (default off) starts the set-up stack when the app starts. It is stored in `local-server.json` in the user profile.
 
-Docker wird ohne Shell mit Argumentlisten gestartet (Arbeitsordner = Serverordner). Die Seite spricht mit dem Hauptprozess nur über den Kanal `orca:local-server`; Anfragen werden dort mit Zod geprüft (`src/ipc.ts`), ebenso die Antworten vor dem Senden.
+Docker is started without a shell, using argument lists (working directory = server folder). The page talks to the main process only over the channel `orca:local-server`; requests are validated there with Zod (`src/ipc.ts`), as are the responses before sending.
 
-## Sicherheit
+## Security
 
-- Die Seite des Servers läuft ohne Zugriff auf Node.js (`contextIsolation`, `sandbox`, kein `nodeIntegration`).
-- Die App lädt nur die Origin des konfigurierten Servers. Andere Adressen öffnen sich im Standardbrowser, sofern sie http oder https verwenden. Neue Fenster der App werden nicht geöffnet.
-- Berechtigungen (Kamera, Mikrofon, Standort usw.) werden abgelehnt. Erlaubt sind nur Benachrichtigungen und das Schreiben in die Zwischenablage.
-- Die IPC-Kanäle nehmen nur Aufrufe aus den eigenen Seiten (Einstellungen, Offline, Lokaler Server) an. Eingaben werden mit Zod geprüft.
+- The server's page runs without access to Node.js (`contextIsolation`, `sandbox`, no `nodeIntegration`).
+- The app loads only the origin of the configured server. Other addresses open in the default browser, provided they use http or https. New windows of the app are not opened.
+- Permissions (camera, microphone, location, etc.) are denied. Only notifications and writing to the clipboard are allowed.
+- The IPC channels accept calls only from the app's own pages (Settings, Offline, Local server). Inputs are validated with Zod.
 
-## Entwicklung
+## Development
 
-Voraussetzungen: Node 22 und pnpm (siehe Wurzel-README).
+Requirements: Node 22 and pnpm (see the root README).
 
 ```bash
 pnpm install
-pnpm --filter @orca/desktop start      # baut und startet die App aus dem Quellcode
-pnpm --filter @orca/desktop test       # Unit-Tests (vitest)
+pnpm --filter @orca/desktop start      # builds and starts the app from source
+pnpm --filter @orca/desktop test       # unit tests (vitest)
 pnpm --filter @orca/desktop typecheck
 pnpm --filter @orca/desktop lint
 ```
 
-Der Quellcode liegt in `src/`. `src/local-server/` enthält die Verwaltung des lokalen Servers: `config.ts` (Einstellungen, Versionsauflösung), `env-file.ts` (`.env` lesen/schreiben), `compose-status.ts` (Auswertung von `docker compose ps`), `runner.ts` (Schnittstelle `CommandRunner`, in Tests ersetzt), `manager.ts` (Abläufe) und `handler.ts` (Anfragen der Seite). `src/config.ts`, `src/navigation.ts` und `src/server-check.ts` sind reine Logik und per Test abgedeckt. `src/renderer/` enthält die Einstellungs-, die Offline- und die Seite «Lokaler Server» als klassische Skripte; `scripts/copy-static.mjs` kopiert die HTML- und CSS-Dateien nach `dist/renderer` und die Dateien des Server-Bundles (aus `deploy/server` und `docker/Caddyfile`) nach `dist/server-bundle`; der Installer legt sie als `extraResources` unter `resources/server` ab.
+The source is in `src/`. `src/local-server/` contains the local server management: `config.ts` (settings, version resolution), `env-file.ts` (read/write `.env`), `compose-status.ts` (evaluating `docker compose ps`), `runner.ts` (the `CommandRunner` interface, replaced in tests), `manager.ts` (flows), and `handler.ts` (requests from the page). `src/config.ts`, `src/navigation.ts`, and `src/server-check.ts` are pure logic and covered by tests. `src/renderer/` contains the settings, offline, and "Local server" pages as classic scripts; `scripts/copy-static.mjs` copies the HTML and CSS files to `dist/renderer` and the server bundle's files (from `deploy/server` and `docker/Caddyfile`) to `dist/server-bundle`; the installer places them as `extraResources` under `resources/server`.
 
-## Installer bauen
+## Building the installer
 
-Der Windows-Installer entsteht auf einem Windows-Rechner (oder im Workflow):
+The Windows installer is built on a Windows machine (or in the workflow):
 
 ```bash
 pnpm --filter @orca/desktop package:win
 ```
 
-Das Ergebnis liegt in `apps/desktop/release/Orca-Setup-0.0.0.exe`. Unter Linux lässt sich zum Testen des Pakets ein unpacktes Verzeichnis bauen:
+The result is in `apps/desktop/release/Orca-Setup-0.0.0.exe`. On Linux, an unpacked directory can be built to test the package:
 
 ```bash
 pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs --linux dir --publish never
 ```
 
-Die Version kommt beim Aufruf per `-c.extraMetadata.version=X.Y.Z`. Ohne Angabe gilt `0.0.0` aus der `package.json`.
+The version is passed on the call via `-c.extraMetadata.version=X.Y.Z`. Without it, `0.0.0` from `package.json` applies.
 
-## Release erstellen
+## Creating a release
 
-1. Auf GitHub unter **Actions → Release → Run workflow** den Workflow auf `main` starten. Er erhöht die Version (patch, minor oder major) oder nimmt eine exakte Version. Er legt das Release mit dem Tag `vX.Y.Z` an.
-2. Der Workflow `_desktop.yml` baut den Installer auf einem Windows-Runner und hängt `Orca-Setup-X.Y.Z.exe` an das Release. Die Release-Notizen enthalten den Hinweis zu SmartScreen.
-3. Alternativ ein Release von Hand veröffentlichen (Tag `vX.Y.Z` auf `main`). Den Installer eines bestehenden Releases kann man unter **Actions → Desktop-Build → Run workflow** mit dem Tag neu bauen.
+1. On GitHub, under **Actions → Release → Run workflow**, start the workflow on `main`. It bumps the version (patch, minor, or major) or takes an exact version. It creates the release with the tag `vX.Y.Z`.
+2. The workflow `_desktop.yml` builds the installer on a Windows runner and attaches `Orca-Setup-X.Y.Z.exe` to the release. The release notes include the SmartScreen note.
+3. Alternatively, publish a release by hand (tag `vX.Y.Z` on `main`). The installer of an existing release can be rebuilt with the tag under **Actions → Desktop build → Run workflow**.
 
-Der Workflow `desktop-check.yml` läuft bei jedem Pull Request, der diesen Ordner ändert. Er prüft Typen, Lint, Tests und baut den Installer als Artefakt.
+The workflow `desktop-check.yml` runs on every pull request that changes this folder. It checks types, lint, and tests and builds the installer as an artifact.
 
-## Signierung (später)
+## Signing (later)
 
-Die App ist noch nicht signiert. Dafür braucht es ein Code-Signing-Zertifikat. Die Secrets im Repository sind `CSC_LINK` (das Zertifikat, base64 oder URL) und `CSC_KEY_PASSWORD`. In `_desktop.yml` die Zeile `CSC_IDENTITY_AUTO_DISCOVERY: 'false'` entfernen und die beiden auskommentierten Zeilen aktivieren. Zertifikate, Passwörter oder Schlüssel gehören nie ins Repository.
+The app is not signed yet. That requires a code-signing certificate. The secrets in the repository are `CSC_LINK` (the certificate, base64 or URL) and `CSC_KEY_PASSWORD`. In `_desktop.yml`, remove the line `CSC_IDENTITY_AUTO_DISCOVERY: 'false'` and enable the two commented-out lines. Certificates, passwords, or keys never belong in the repository.

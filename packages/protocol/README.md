@@ -1,14 +1,14 @@
 # @orca/protocol
 
-Gemeinsame Zod-Schemas für die Kommunikation zwischen Server, Host, Web und Runner. Typen werden mit `z.infer` aus den Schemas abgeleitet; der Server validiert damit Request-Bodies, das Web parst damit Antworten und prüft Formulare.
+Shared Zod schemas for communication between server, host, web, and runner. Types are derived from the schemas with `z.infer`; the server validates request bodies with them, and the web app parses responses and checks forms with them.
 
-Aktueller Inhalt:
+Current contents:
 
-| Datei | Schemas |
+| File | Schemas |
 |---|---|
 | `health.ts` | `HealthResponse` |
-| `auth.ts` | `Email`, `Password` (mindestens 10 Zeichen), `LoginRequest`, `UserProfile`, `WorkspaceRole`, `WorkspaceSummary`, `WorkspaceListResponse`, `LogoutResponse` |
-| `workspaces.ts` | Workspaces (`CreateWorkspaceRequest`, `WorkspaceDetail`, `UpdateMemberRoleRequest`), Einladungen (`CreateInvitationRequest`, `Invitation`, `InvitationPreview`, `InvitationRegistration`, `AcceptInvitationResponse`), Projekte (`CreateProjectRequest`, `Project`, `ProjectDetail`), Repositories (`AddRepositoryRequest`, `RepositoryAlias`, `GitUrl`, `isValidGitUrl`), Audit-Log (`AuditAction`, `AuditEntry`) |
-| `setup.ts` | `SetupStatus`, `SetupRequest` und die Schritt-Schemas des Setup-Assistenten (`SetupInstanceStep`, `SetupAdminStep`, `SetupAddressStep`, `SetupWorkspaceStep`) |
+| `auth.ts` | `Email`, `Password` (at least 10 characters), `LoginRequest`, `UserProfile`, `WorkspaceRole`, `WorkspaceSummary`, `WorkspaceListResponse`, `LogoutResponse` |
+| `workspaces.ts` | Workspaces (`CreateWorkspaceRequest`, `WorkspaceDetail`, `UpdateMemberRoleRequest`), invitations (`CreateInvitationRequest`, `Invitation`, `InvitationPreview`, `InvitationRegistration`, `AcceptInvitationResponse`), projects (`CreateProjectRequest`, `Project`, `ProjectDetail`), repositories (`AddRepositoryRequest`, `RepositoryAlias`, `GitUrl`, `isValidGitUrl`), audit log (`AuditAction`, `AuditEntry`) |
+| `setup.ts` | `SetupStatus`, `SetupRequest`, and the step schemas of the setup wizard (`SetupInstanceStep`, `SetupAdminStep`, `SetupAddressStep`, `SetupWorkspaceStep`) |
 
-Nach Änderungen `pnpm --filter @orca/protocol build` (die Skripte von Server und Web tun das automatisch).
+After changes, run `pnpm --filter @orca/protocol build` (the server and web scripts do this automatically).
