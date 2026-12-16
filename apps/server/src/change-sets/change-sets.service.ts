@@ -186,7 +186,7 @@ export class ChangeSetsService {
     if (!context.project.autoMerge || context.job.closedAt !== null || !AUTO_MERGE_FROM.includes(previous.status) || !AUTO_MERGE_FROM.includes(status)) {
       return undefined;
     }
-    const decision = autoMergeDecision(members, await planStatusOfJob(this.db, context.job.id));
+    const decision = autoMergeDecision(members, await planStatusOfJob(this.db, context.job.id), context.verify);
     const noticed = previous.autoMergeNotice;
     switch (decision.kind) {
       case "blocked":
@@ -263,7 +263,7 @@ export class ChangeSetsService {
       if (context === undefined || changeSet?.status !== "open" || !context.project.autoMerge) {
         continue;
       }
-      const decision = autoMergeDecision(changeSetMembers(context.repositories), await planStatusOfJob(this.db, jobId));
+      const decision = autoMergeDecision(changeSetMembers(context.repositories), await planStatusOfJob(this.db, jobId), context.verify);
       if (decision.kind === "blocked" || (decision.kind === "wait" && decision.until === "plan")) {
         continue;
       }
@@ -541,7 +541,7 @@ export class ChangeSetsService {
       return failed(`The plan of #${String(context.plan?.coordinatorNumber ?? 0)} is still running; hello-orca merges automatically as soon as it is done.`);
     }
     // The coordinator itself assessed the plan; only PRs and checks count here.
-    const decision = autoMergeDecision(members, null);
+    const decision = autoMergeDecision(members, null, context.verify);
     if (decision.kind !== "merge") {
       return failed(`Not mergeable: ${decision.reason}.`);
     }

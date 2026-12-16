@@ -1,6 +1,6 @@
 import type { ChecksState, JobStatus, PlanStatus, PullRequestState } from "@orca/protocol";
 import { tail } from "../jobs/job-recovery.js";
-import { type AutoMergeMember, autoMergeDecision } from "./change-set-rules.js";
+import { type AutoMergeMember, autoMergeDecision, type BranchVerify } from "./change-set-rules.js";
 
 // Approval via the coordinator: if a finished change set needs a decision (ready for approval without auto-merge,
 // or auto-merge blocked), the request does not go as a silent button into the job panel but to the coordinator. A
@@ -134,6 +134,8 @@ export interface AutoMergeNoteFacts {
   readonly plan: Pick<ReviewPlan, "coordinatorNumber" | "status"> | undefined;
   readonly notice: string | null;
   readonly review: ReviewRun | undefined;
+  /** Latest result of the verify loop on the branch. */
+  readonly verify?: BranchVerify | null;
 }
 
 /**
@@ -160,7 +162,7 @@ export function autoMergeNote(facts: AutoMergeNoteFacts): string | null {
   if (facts.notice !== null) {
     return `Not merged automatically: ${facts.notice}.`;
   }
-  const decision = autoMergeDecision(facts.members, facts.plan?.status ?? null);
+  const decision = autoMergeDecision(facts.members, facts.plan?.status ?? null, facts.verify ?? null);
   switch (decision.kind) {
     case "merge":
       return "hello-orca merges automatically.";

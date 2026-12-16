@@ -6,7 +6,7 @@ import { z } from "zod";
 // `JobHarness`; the host only knows this resolved result, not plugins.
 
 /** The harness plugins. */
-export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "schedule", "memory", "sandbox", "network"]);
+export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "schedule", "memory", "sandbox", "network", "limits"]);
 export type HarnessPluginId = z.infer<typeof HarnessPluginId>;
 
 // ---------------------------------------------------------------- Konfigurationen
@@ -105,13 +105,24 @@ export const McpServersConfig = z.strictObject({
 });
 export type McpServersConfig = z.infer<typeof McpServersConfig>;
 
-/** Verify command before the pull request: if it is red, the agent gets a chance to fix it. */
+/** Upper limit of the repair rounds after a red check. */
+export const VERIFY_MAX_REPAIR_ROUNDS = 5;
+
+/**
+ * Verify loop before the pull request: checks (tests, lint, type check, build) run in every repository with changes. If
+ * they are red, the same agent gets the output and repairs, up to `maxRepairRounds` times.
+ */
 export const VerifyConfig = z.strictObject({
-  /** Shell command that runs in the worktree of every repository with changes; `null` = check nothing. */
+  /**
+   * Shell command that runs in the worktree of every repository with changes. `null` = detect the checks from the
+   * repository (package.json scripts, Cargo, Go, Python, Makefile …) if `autoDetect` is on, otherwise check nothing.
+   */
   command: z.string().trim().min(1).max(500).nullable().default(null),
-  /** How many repair rounds the agent gets on a red command (0 = none). */
-  maxRepairRounds: z.number().int().min(0).max(3).default(1),
-  /** If the command stays red after the repair rounds: fail the job (otherwise it is published and the warning is noted in the report). */
+  /** Without a command: detect the checks from the repository. */
+  autoDetect: z.boolean().default(true),
+  /** How many repair rounds the agent gets on a red check (0 = none). */
+  maxRepairRounds: z.number().int().min(0).max(VERIFY_MAX_REPAIR_ROUNDS).default(2),
+  /** If the checks stay red after the repair rounds: fail the job (otherwise it is published, the warning is noted in the report and auto-merge does not merge). */
   failIfRed: z.boolean().default(false),
   timeoutSec: z.number().int().min(30).max(3600).default(600),
 });
@@ -230,6 +241,25 @@ export const NetworkConfig = z.strictObject({
 export type NetworkConfig = z.infer<typeof NetworkConfig>;
 
 /**
+ * Loop protection ("Limits" plugin): upper limits per automatic chain. A chain starts with a job that a human started
+ * (message, follow-up, retry, reply) and contains everything hello-orca or the coordinator started from it on its own:
+ * plan steps, `request_job` tasks, failure analyses, new attempts, conflict jobs and approval runs. When a limit is
+ * reached, further jobs of the chain wait; a human continues (the limits apply once more) or stops the chain.
+ * `null` = no limit.
+ */
+export const ChainLimitsConfig = z.strictObject({
+  /** Jobs per chain, including the first one. */
+  maxJobs: z.number().int().min(2).max(500).nullable().default(25),
+  /** Run time of all jobs of the chain together (minutes the agents worked, not waiting time). */
+  maxRuntimeMinutes: z.number().int().min(5).max(10_080).nullable().default(360),
+  /** Costs of the chain in US dollars, as far as the CLIs report them (Claude). */
+  maxCostUsd: z.number().min(0.5).max(10_000).nullable().default(null),
+  /** Tokens of the chain (input and output, without cache). */
+  maxTokens: z.number().int().min(10_000).max(1_000_000_000).nullable().default(null),
+});
+export type ChainLimitsConfig = z.infer<typeof ChainLimitsConfig>;
+
+/**
  * Built-in allowlist: what the CLIs and typical development work need (Anthropic, OpenAI/Codex, package registries,
  * read access to GitHub). Web search runs server-side at Anthropic and needs no entry of its own.
  */
@@ -293,6 +323,7 @@ export const HARNESS_CONFIG_SCHEMAS = {
   memory: MemoryConfig,
   sandbox: SandboxLimits,
   network: NetworkConfig,
+  limits: ChainLimitsConfig,
 } as const satisfies Record<HarnessPluginId, z.ZodType>;
 
 export type HarnessConfigs = { [K in HarnessPluginId]: z.output<(typeof HARNESS_CONFIG_SCHEMAS)[K]> };
@@ -327,12 +358,13 @@ export const HARNESS_PLUGINS: readonly HarnessPluginInfo[] = [
   { id: "browser", title: "Browser", summary: "Built-in headless Chromium: open pages, click, take screenshots.", category: "tools", defaultEnabled: true, clis: "all" },
   { id: "mcp-servers", title: "Custom MCP servers", summary: "Further MCP servers for the project's agents, e.g. Sentry, a database or Figma.", category: "tools", defaultEnabled: false, clis: "all" },
   { id: "environment", title: "Environment and secrets", summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.", category: "run", defaultEnabled: false, clis: "all" },
-  { id: "verify", title: "Verify command", summary: "A command (e.g. pnpm test) runs before the pull request. If it is red, the agent fixes it first.", category: "run", defaultEnabled: false, clis: "all" },
+  { id: "verify", title: "Verify loop", summary: "Tests, lint and build run before the pull request (detected from the repository or your own command). If they are red, the agent repairs them first.", category: "run", defaultEnabled: true, clis: "all" },
   { id: "session", title: "Resume session", summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.", category: "run", defaultEnabled: true, clis: "claude" },
   { id: "schedule", title: "Scheduled jobs", summary: "Tasks that hello-orca starts regularly, e.g. a nightly test run.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "memory", title: "Project memory", summary: "Notes about the project that every job gets in its prompt. The coordinator maintains them.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "usage", title: "Costs and tokens", summary: "Shows costs and tokens per job and project. Optionally with an upper limit per job.", category: "safety", defaultEnabled: true, clis: "all" },
   { id: "network", title: "Network", summary: "The runner only reaches allowed hosts (Anthropic, OpenAI, package registries, GitHub read-only and the project's hosts). When disabled the network is open.", category: "safety", defaultEnabled: true, clis: "all" },
+  { id: "limits", title: "Loop protection", summary: "Upper limits per automatic chain (jobs, run time, costs, tokens) so that follow-up tasks, retries and conflict jobs cannot trigger each other endlessly.", category: "safety", defaultEnabled: true, clis: "all" },
   { id: "sandbox", title: "Sandbox", summary: "Limits for the runner container: CPU, memory and processes.", category: "safety", defaultEnabled: false, clis: "all" },
 ];
 
@@ -360,6 +392,7 @@ export const HarnessPluginState = z.discriminatedUnion("id", [
   z.object({ id: z.literal("memory"), enabled: z.boolean(), config: MemoryConfig }),
   z.object({ id: z.literal("sandbox"), enabled: z.boolean(), config: SandboxLimits }),
   z.object({ id: z.literal("network"), enabled: z.boolean(), config: NetworkConfig }),
+  z.object({ id: z.literal("limits"), enabled: z.boolean(), config: ChainLimitsConfig }),
 ]);
 export type HarnessPluginState = z.infer<typeof HarnessPluginState>;
 
@@ -416,7 +449,13 @@ export const JobHarness = z.object({
   mcpServers: z.array(JobMcpServer).max(CUSTOM_MCP_SERVERS_MAX),
   env: z.array(JobEnvVariable).max(ENV_VARIABLES_MAX),
   verify: z
-    .object({ command: z.string(), maxRepairRounds: z.number().int().min(0).max(3), failIfRed: z.boolean(), timeoutSec: z.number().int().min(30).max(3600) })
+    .object({
+      /** `null`: the host detects the checks per repository. */
+      command: z.string().nullable(),
+      maxRepairRounds: z.number().int().min(0).max(VERIFY_MAX_REPAIR_ROUNDS),
+      failIfRed: z.boolean(),
+      timeoutSec: z.number().int().min(30).max(3600),
+    })
     .optional(),
   /** Session of the predecessor that the CLI resumes (Claude only). */
   resumeSessionId: z.string().min(1).max(200).optional(),

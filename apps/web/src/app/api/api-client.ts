@@ -1,6 +1,7 @@
 import { HttpClient } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import {
+  type ChainDecisionRequest,
   ModelProvider,
   type ModelProviderInputInput,
   ModelProviderListResponse,
@@ -592,6 +593,14 @@ export class ApiClient {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retry`, {})
       .pipe(map((body) => Job.parse(body)));
+  }
+
+  /** Loop protection: continue or stop the chain of a job held at its limit. */
+  decideChain(workspaceId: string, projectId: string, jobId: string, action: ChainDecisionRequest["action"]): Observable<Job> {
+    const body: ChainDecisionRequest = { action };
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/chain`, body)
+      .pipe(map((response) => Job.parse(response)));
   }
 
   /** Cancel (FR-JOB-08). The server checks permissions; 403 comes with a message. */

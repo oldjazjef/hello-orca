@@ -49,12 +49,13 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
   }
 
   describe("Settings", () => {
-    it("returns all plugins with the defaults: Files, Board, Browser, Costs and Session on, the rest off", async () => {
+    it("returns all plugins with the defaults: Files, Board, Browser, verify loop, Session, Costs, Network and Limits on, the rest off", async () => {
       const response = await harness();
-      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "schedule", "memory", "usage", "network", "sandbox"]);
-      expect(response.enabled.sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
+      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "schedule", "memory", "usage", "network", "limits", "sandbox"]);
+      const defaults = ["board", "browser", "limits", "network", "scratchpad", "session", "usage", "verify"];
+      expect(response.enabled.sort()).toEqual(defaults);
       const detail = ProjectDetail.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}`, { cookie: owner })).body);
-      expect(detail.plugins.sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
+      expect(detail.plugins.sort()).toEqual(defaults);
     });
 
     it("switches a plugin off and on again; the Files data stays", async () => {
@@ -191,6 +192,84 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
         memoryEnabled: true,
       });
       expect(assign.harness?.resumeSessionId).toBeUndefined();
+    });
+
+    it("runs the verify loop by default with detected checks and stores its result on the job", async () => {
+      const assign = await startJob();
+      expect(assign.harness?.verify).toEqual({ command: null, maxRepairRounds: 2, failIfRed: false, timeoutSec: 600 });
+      socket.send({ type: "jobStatus", jobId, status: "running" });
+      socket.send({
+        type: "jobResult",
+        jobId,
+        status: "succeeded",
+        repositories: [],
+        verify: { ok: false, repairRounds: 2, output: "1 test failed", command: "pnpm run test" },
+      });
+      await expect.poll(async () => (await server.sql<{ status: string }[]>`SELECT status FROM jobs WHERE id = ${jobId}`)[0]?.status, { timeout: 3000 }).toBe("succeeded");
+      const view = Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}`, { cookie: owner })).body);
+      expect(view.verify).toEqual({ ok: false, repairRounds: 2, command: "pnpm run test" });
+
+      // Without a command and without detection nothing is checked.
+      await update("verify", { config: { command: null, autoDetect: false } });
+      const second = await startJob();
+      expect(second.harness?.verify).toBeUndefined();
+    });
+
+    it("holds an automatic chain at its limit until a human continues or stops it", async () => {
+      await update("limits", { config: { maxJobs: 2 } });
+      await startJob();
+      const rootId = jobId;
+      // One job at a time, so that the next jobs wait; they become part of the chain of the first job (as if the coordinator had started them).
+      await server.sql`UPDATE projects SET max_parallel_jobs = 1 WHERE id = ${projectId}`;
+      socket.send({ type: "jobStatus", jobId: rootId, status: "running" });
+      const second = String((await postMessage(server, owner, workspaceId, projectId, "@dev second step")).jobId);
+      const third = String((await postMessage(server, owner, workspaceId, projectId, "@dev third step")).jobId);
+      await server.sql`UPDATE jobs SET chain_root_job_id = ${rootId} WHERE id IN (${second}, ${third})`;
+      socket.send({ type: "jobResult", jobId: rootId, status: "succeeded", repositories: [] });
+      const jobPath = (id: string) => `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${id}`;
+      const view = async (id: string) => Job.parse((await server.request("GET", jobPath(id), { cookie: owner })).body);
+      await expect.poll(async () => (await view(third)).chainHeld, { timeout: 3000 }).toBe(true);
+      expect((await view(third)).queueReason).toContain("Loop protection");
+      expect((await view(second)).chainHeld).toBe(false);
+      const notices = await server.sql<{ body: string }[]>`SELECT body FROM chat_messages WHERE thread_id IS NULL AND body LIKE 'Loop protection:%'`;
+      expect(notices).toHaveLength(1);
+      expect(notices[0]?.body).toContain("2 jobs");
+
+      // Only the held job can be decided; a member without rights cannot decide.
+      expect((await server.request("POST", `${jobPath(second)}/chain`, { cookie: owner, body: { action: "continue" } })).status).toBe(409);
+      const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      expect((await server.request("POST", `${jobPath(third)}/chain`, { cookie: member.cookie, body: { action: "continue" } })).status).toBe(403);
+
+      const continued = await server.request("POST", `${jobPath(third)}/chain`, { cookie: owner, body: { action: "continue" } });
+      expect(continued.status).toBe(200);
+      // No longer held; it now only waits for the busy runner (one job at a time).
+      await expect.poll(async () => (await view(third)).queueReason, { timeout: 3000 }).toContain("busy");
+      expect((await view(third)).chainHeld).toBe(false);
+      const extensions = await server.sql<{ chain_extensions: number }[]>`SELECT chain_extensions FROM jobs WHERE id = ${rootId}`;
+      expect(extensions[0]?.chain_extensions).toBe(1);
+    });
+
+    it("stops a held chain: waiting jobs of the chain are cancelled", async () => {
+      await update("limits", { config: { maxJobs: 2 } });
+      await startJob();
+      const rootId = jobId;
+      await server.sql`UPDATE projects SET max_parallel_jobs = 1 WHERE id = ${projectId}`;
+      socket.send({ type: "jobStatus", jobId: rootId, status: "running" });
+      const ids: string[] = [];
+      for (const text of ["@dev a", "@dev b", "@dev c"]) {
+        ids.push(String((await postMessage(server, owner, workspaceId, projectId, text)).jobId));
+      }
+      await server.sql`UPDATE jobs SET chain_root_job_id = ${rootId} WHERE id IN ${server.sql(ids)}`;
+      socket.send({ type: "jobResult", jobId: rootId, status: "succeeded", repositories: [] });
+      const jobPath = (id: string) => `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${id}`;
+      const status = async (id: string) => Job.parse((await server.request("GET", jobPath(id), { cookie: owner })).body);
+      await expect.poll(async () => (await status(ids[2] ?? "")).chainHeld, { timeout: 3000 }).toBe(true);
+      expect((await status(ids[1] ?? "")).chainHeld).toBe(true);
+      expect((await server.request("POST", `${jobPath(ids[2] ?? "")}/chain`, { cookie: owner, body: { action: "stop" } })).status).toBe(200);
+      expect((await status(ids[1] ?? "")).status).toBe("cancelled");
+      expect((await status(ids[2] ?? "")).status).toBe("cancelled");
+      expect((await status(ids[0] ?? "")).status).toBe("assigned");
+      expect((await status(ids[1] ?? "")).chainHeld).toBe(false);
     });
 
     it("blocks Files and Board for agents if the plugin is off", async () => {

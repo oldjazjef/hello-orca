@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
+  type ChainDecisionRequest,
   type ArchiveJobFlowRequest,
   type AssignJobMessage,
   type ChangeSetStatus,
@@ -79,6 +80,7 @@ import { CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, gi
 import { mayManageJob } from "./job-permissions.js";
 import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
 import { JobScheduler } from "./job-scheduler.js";
+import { chainMembers, chainRootOf } from "./chain-guard.js";
 import { capabilityLabel, usageLimitReason } from "./scheduling.js";
 import { coordinatorAgentOf, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "../plans/coordinator.js";
 import { loadProjectStatus, projectStatusText } from "../plans/project-status.js";
@@ -150,6 +152,11 @@ export interface NewJobSpec {
   readonly reviewsJobId?: string | undefined;
   /** Follow-up task: the job whose session this one continues (plugin "Resume session"). */
   readonly continuesJobId?: string | undefined;
+  /**
+   * Loop protection: the job whose automatic chain this job joins. Without a value the chain of `requestedByJobId`,
+   * `recoversJobId` or `reviewsJobId`; `null` = a human started the job, it begins a chain of its own.
+   */
+  readonly chainFromJobId?: string | null | undefined;
 }
 
 /** An approval run of the coordinator for a job's change set (`startChangeSetReview`). */
@@ -287,11 +294,13 @@ export class JobsService {
       throw new NotFoundException("Project not found.");
     }
     const number = counter.jobCounter;
+    const chainFrom = spec.chainFromJobId === undefined ? (spec.requestedByJobId ?? spec.recoversJobId ?? spec.reviewsJobId ?? null) : spec.chainFromJobId;
     const [job] = await tx
       .insert(jobs)
       .values({
         projectId: spec.projectId,
         number,
+        chainRootJobId: await chainRootOf(tx, chainFrom),
         agentId: spec.agent.id,
         teamId: spec.team.id,
         agentHandle: spec.agent.handle,
@@ -574,6 +583,57 @@ export class JobsService {
   }
 
   /**
+   * Loop protection: a human decides about a chain held at its limit. `continue` gives the chain the limits once more
+   * (the held jobs start); `stop` cancels all waiting jobs of the chain. Allowed for those who may cancel the held job.
+   */
+  async decideChain(membership: WorkspaceMembership, projectId: string, jobId: string, action: ChainDecisionRequest["action"]): Promise<Job> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const row = await this.accessRow(projectId, jobId);
+    if (!mayAct(membership, row)) {
+      throw new ForbiddenException("Only the creator, the runner's owner or an admin can decide about this chain.");
+    }
+    if (row.job.status !== "queued" || row.job.chainHeldAt === null) {
+      throw new ConflictException("The job is not waiting for the loop protection.");
+    }
+    const rootId = row.job.chainRootJobId ?? row.job.id;
+    const now = new Date();
+    const stopped = await this.db.transaction(async (tx): Promise<{ readonly root: number; readonly cancelled: readonly JobRow[] }> => {
+      const [root] = await tx.update(jobs).set({ chainExtensions: sql`${jobs.chainExtensions} + 1` }).where(and(eq(jobs.id, rootId), eq(jobs.projectId, projectId))).returning({ number: jobs.number });
+      if (action === "continue") {
+        await tx.update(jobs).set({ chainHeldAt: null, queueReason: null }).where(and(chainMembers(rootId), eq(jobs.status, "queued")));
+        return { root: root?.number ?? row.job.number, cancelled: [] };
+      }
+      const cancelled = await tx
+        .update(jobs)
+        .set({ status: "cancelled", finishedAt: now, queueReason: null, chainHeldAt: null, error: "Stopped by the loop protection." })
+        .where(and(chainMembers(rootId), eq(jobs.status, "queued")))
+        .returning();
+      for (const job of cancelled) {
+        await this.audit.record(tx, {
+          workspaceId: membership.workspaceId,
+          actorUserId: membership.userId,
+          action: "job.cancelled",
+          target: { jobId: job.id, projectId, number: job.number },
+        });
+      }
+      return { root: root?.number ?? row.job.number, cancelled };
+    });
+    const body =
+      action === "continue"
+        ? `Loop protection: the chain of #${String(stopped.root)} continues; its limits apply once more.`
+        : `Loop protection: the chain of #${String(stopped.root)} was stopped; ${String(stopped.cancelled.length)} waiting job${stopped.cancelled.length === 1 ? "" : "s"} cancelled.`;
+    await this.chat.post({ projectId, threadId: null, chatId: row.job.chatId, kind: "system", body, jobId: row.job.id });
+    for (const job of stopped.cancelled) {
+      await this.chat.post({ projectId, threadId: job.threadRootMessageId, kind: "job_status", body: `Job #${String(job.number)} was cancelled (chain stopped by the loop protection).`, jobId: job.id });
+      await this.announce(projectId, job.id);
+      await this.planProgress.jobFinished(job.id);
+    }
+    await this.announce(projectId, row.job.id);
+    await this.scheduler.schedule(projectId);
+    return this.requireView(jobId);
+  }
+
+  /**
    * Closes a job on the coordinator's behalf (`close_job`, `close_plan`), in its transaction: the work is
    * done, replaced or no longer needed. If the job is still running or waiting, it is cancelled; what then has to be done outside
    * the database (host, open questions, plan, scheduler) is handled by `afterCoordinatorClose`. The reason is
@@ -712,6 +772,8 @@ export class JobsService {
         maxTurns: origin.maxTurns,
         retryOfJobId: origin.id,
         continuesJobId: origin.id,
+        // A retry by the coordinator stays in the chain (loop protection); one by a human starts a new chain.
+        chainRootJobId: options.requestedByJobId === undefined ? null : await chainRootOf(tx, options.requestedByJobId),
         requestedByJobId: options.requestedByJobId ?? origin.requestedByJobId,
         requestDepth: origin.requestDepth,
       })
@@ -1068,7 +1130,7 @@ export class JobsService {
     if (changeSet?.status !== "conflict") {
       throw new ConflictException("Conflict resolution is only possible with a merge conflict.");
     }
-    return this.startConflictJob(projectId, row.job, membership.userId);
+    return this.startConflictJob(projectId, row.job, membership.userId, false);
   }
 
   /**
@@ -1094,11 +1156,11 @@ export class JobsService {
     if (running !== undefined) {
       return undefined;
     }
-    return this.startConflictJob(projectId, origin, origin.createdByUserId);
+    return this.startConflictJob(projectId, origin, origin.createdByUserId, true);
   }
 
   /** Creates the conflict job for `origin` (thread note, main channel, queue). */
-  private async startConflictJob(projectId: string, origin: JobRow, createdByUserId: string | null): Promise<Job> {
+  private async startConflictJob(projectId: string, origin: JobRow, createdByUserId: string | null, automatic: boolean): Promise<Job> {
     const jobId = origin.id;
     const members = await this.db
       .select({ alias: jobRepositories.alias })
@@ -1153,6 +1215,8 @@ export class JobsService {
           existingBranch: true,
           timeoutMs: origin.timeoutMs,
           maxTurns: origin.maxTurns,
+          // Started by auto-merge: part of the origin's chain (loop protection); started by a human: a chain of its own.
+          chainRootJobId: automatic ? await chainRootOf(tx, origin.id) : null,
         })
         .returning();
       if (job === undefined) {
@@ -1367,6 +1431,14 @@ export class JobsService {
           error,
           summary: message.summary ?? null,
           ...(message.sessionId === undefined ? {} : { sessionId: message.sessionId }),
+          ...(message.verify === undefined
+            ? {}
+            : {
+                verifyOk: message.verify.ok,
+                verifyRepairRounds: message.verify.repairRounds,
+                verifyCommand: message.verify.command ?? null,
+                verifyOutput: message.verify.output === "" ? null : message.verify.output,
+              }),
           ...(message.usage === undefined
             ? {}
             : { costUsd: message.usage.costUsd, inputTokens: message.usage.inputTokens, outputTokens: message.usage.outputTokens, cacheTokens: message.usage.cacheTokens }),
@@ -1888,6 +1960,8 @@ export function toJob(row: {
     retryOfJobId: job.retryOfJobId,
     requestedByJobId: job.requestedByJobId,
     coordinator: job.coordinator,
+    verify: job.verifyOk === null ? null : { ok: job.verifyOk, repairRounds: job.verifyRepairRounds ?? 0, command: job.verifyCommand },
+    chainHeld: job.status === "queued" && job.chainHeldAt !== null,
     activity: job.activity,
     latestReply: toReply(row.latestReply),
     changeSetStatus: row.changeSetStatus ?? null,

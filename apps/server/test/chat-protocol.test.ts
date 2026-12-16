@@ -142,6 +142,8 @@ describe("Job and branch", () => {
       retryOfJobId: null,
       requestedByJobId: null,
       coordinator: false,
+      verify: null,
+      chainHeld: false,
       activity: null,
       latestReply: null,
       changeSetStatus: null,
@@ -164,8 +166,8 @@ describe("Host wire protocol for jobs", () => {
   const jobId = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
   const runnerId = "11111111-2222-4333-8444-555555555555";
 
-  it("is at version 13", () => {
-    expect(HOST_PROTOCOL_VERSION).toBe(13);
+  it("is at version 14", () => {
+    expect(HOST_PROTOCOL_VERSION).toBe(14);
   });
 
   it("accepts assignJob and cancelJob from the server", () => {

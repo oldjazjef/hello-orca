@@ -38,8 +38,8 @@ export const harness: Messages["harness"] = {
       summary: "Umgebungsvariablen und API-Schlüssel, die jeder Job im Runner sieht, damit Tests mit Schlüsseln laufen.",
     },
     verify: {
-      title: "Prüfbefehl",
-      summary: "Ein Befehl (z. B. pnpm test) läuft vor dem Pull Request. Ist er rot, repariert der Agent zuerst.",
+      title: "Prüf-Schleife",
+      summary: "Tests, Lint und Build laufen vor dem Pull Request (aus dem Repository erkannt oder eigener Befehl). Sind sie rot, repariert der Agent zuerst.",
     },
     session: {
       title: "Sitzung fortsetzen",
@@ -65,6 +65,10 @@ export const harness: Messages["harness"] = {
       title: "Sandbox",
       summary: "Grenzen für den Runner-Container: CPU, Arbeitsspeicher und Prozesse.",
     },
+    limits: {
+      title: "Endlos-Schutz",
+      summary: "Obergrenzen je automatischer Kette (Jobs, Laufzeit, Kosten, Tokens), damit sich Folgeaufträge, neue Versuche und Konfliktjobs nicht endlos gegenseitig anstossen.",
+    },
   },
   form: {
     save: "Speichern",
@@ -84,11 +88,22 @@ export const harness: Messages["harness"] = {
     hint: "Nur Claude. Ist die Sitzung im Runner nicht mehr da (z. B. nach einem neuen Runner), startet der Job frisch.",
   },
   verify: {
-    command: "Prüfbefehl (leer = nichts prüfen)",
-    rounds: "Reparaturrunden (0 bis 3)",
+    command: "Eigener Befehl (leer = aus dem Repository erkennen)",
+    commandPlaceholder: "z. B. pnpm lint && pnpm test",
+    autoDetect: "Ohne eigenen Befehl: Prüfungen aus dem Repository erkennen",
+    rounds: "Reparaturrunden (0 bis 5)",
     timeout: "Zeitlimit in Sekunden",
-    failIfRed: "Job fehlschlagen lassen, wenn der Befehl rot bleibt (sonst wird veröffentlicht und die Warnung im Bericht vermerkt)",
-    hint: "Der Befehl läuft im Runner in jedem Repository, in dem der Job etwas geändert hat. Ist er rot, bekommt der Agent die Ausgabe und repariert, bevor der Pull Request entsteht.",
+    failIfRed: "Job fehlschlagen lassen, wenn die Prüfungen rot bleiben (sonst wird veröffentlicht, die Warnung im Bericht vermerkt und Auto-Merge mergt nicht)",
+    hint: "Die Prüfungen laufen im Runner in jedem Repository, in dem der Job etwas geändert hat. Sind sie rot, bekommt derselbe Agent die Ausgabe und repariert, bevor der Pull Request entsteht. Rote Prüfungen halten Auto-Merge auf, auch in Repositories ohne CI.",
+    detected: "Erkannt werden: package.json-Skripte (typecheck, lint, test; build nur ohne diese) mit pnpm, yarn, bun oder npm, vorher Abhängigkeiten installieren; cargo test; go vet und go test; pytest; flutter bzw. dart analyze und test; sonst make check oder make test. Nur Werkzeuge, die im Runner installiert sind.",
+  },
+  limits: {
+    jobs: "Jobs je Kette",
+    runtime: "Laufzeit je Kette in Minuten",
+    cost: "Kosten je Kette in US-Dollar",
+    tokens: "Tokens je Kette",
+    empty: "leer = keine Grenze",
+    hint: "Eine Kette beginnt mit einem Job, den ein Mensch gestartet hat, und umfasst alles, was hello-orca oder der Koordinator daraus selbst startet: Planschritte, Aufträge an andere Agents, Fehleranalysen, neue Versuche, Konfliktjobs und Freigabeläufe. Ist eine Grenze erreicht, warten weitere Jobs der Kette und der Hauptchat fragt nach. Weiter gibt der Kette die Grenzen noch einmal; Stoppen bricht die wartenden Jobs ab. Laufzeit zählt nur die Arbeitszeit der Agents, Kosten nur soweit die CLI sie meldet (Claude).",
   },
   sandbox: {
     cpus: "CPU-Kerne (leer = unbegrenzt)",

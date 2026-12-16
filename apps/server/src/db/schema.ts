@@ -688,6 +688,20 @@ export const jobs = pgTable(
     inputTokens: bigint("input_tokens", { mode: "number" }),
     outputTokens: bigint("output_tokens", { mode: "number" }),
     cacheTokens: bigint("cache_tokens", { mode: "number" }),
+    /** Verify loop ("Verify loop" plugin): green/red, repair rounds and command; `null` if nothing was checked. */
+    verifyOk: boolean("verify_ok"),
+    verifyRepairRounds: integer("verify_repair_rounds"),
+    verifyCommand: text("verify_command"),
+    verifyOutput: text("verify_output"),
+    /**
+     * Loop protection: the first job of the automatic chain this job belongs to; `null` if a human started the job (it
+     * is then the root of its own chain).
+     */
+    chainRootJobId: uuid("chain_root_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /** On the root job: how often a human continued the chain after a limit (the limits apply once more each time). */
+    chainExtensions: integer("chain_extensions").notNull().default(0),
+    /** The job waits because its chain has reached a limit; set by the scheduler, cleared on "continue". */
+    chainHeldAt: timestamptz("chain_held_at"),
   },
   (table) => [
     uniqueIndex("jobs_project_number_attempt_unique").on(table.projectId, table.number, table.attempt),
@@ -696,6 +710,7 @@ export const jobs = pgTable(
     index("jobs_runner_id_idx").on(table.runnerId),
     index("jobs_recovers_job_idx").on(table.recoversJobId),
     index("jobs_reviews_job_idx").on(table.reviewsJobId),
+    index("jobs_chain_root_idx").on(table.chainRootJobId),
   ],
 );
 

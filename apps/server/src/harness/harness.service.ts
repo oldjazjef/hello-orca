@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Inject, Injectable, type OnModuleInit } from "@nestjs/common";
 import {
+  type ChainLimitsConfig,
   DEFAULT_JOB_HARNESS,
   type EnvVariable,
   HARNESS_PLUGINS,
@@ -270,6 +271,12 @@ export class HarnessService implements OnModuleInit {
       });
   }
 
+  /** The loop protection's limits of the project; `undefined` if the "Limits" plugin is off. */
+  async chainLimits(projectId: string): Promise<ChainLimitsConfig | undefined> {
+    const limits = stateOf(await this.load(projectId), "limits");
+    return limits.enabled ? limits.config : undefined;
+  }
+
   /** Whether the project memory is on (for `memory_write`). */
   async memoryEnabled(projectId: string): Promise<boolean> {
     return stateOf(await this.load(projectId), "memory").enabled;
@@ -298,7 +305,7 @@ export class HarnessService implements OnModuleInit {
       browser: browser.enabled,
       mcpServers: mcp.enabled ? mcp.config.servers.filter((server) => server.enabled).map(({ name, command, args, env }) => ({ name, command, args, env })) : [],
       env: environment.enabled ? environment.config.variables.map(({ name, value, secret }) => ({ name, value, secret })) : [],
-      ...(verify.enabled && verify.config.command !== null && writes
+      ...(verify.enabled && (verify.config.command !== null || verify.config.autoDetect) && writes
         ? { verify: { command: verify.config.command, maxRepairRounds: verify.config.maxRepairRounds, failIfRed: verify.config.failIfRed, timeoutSec: verify.config.timeoutSec } }
         : {}),
       ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
