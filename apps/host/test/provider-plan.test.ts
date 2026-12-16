@@ -24,6 +24,7 @@ describe("model providers for Claude Code", () => {
       ANTHROPIC_BASE_URL: "http://host.docker.internal:11434",
       ANTHROPIC_AUTH_TOKEN: NO_KEY_TOKEN,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
       ANTHROPIC_MODEL: "qwen3-coder",
       ANTHROPIC_DEFAULT_OPUS_MODEL: "qwen3-coder",
       ANTHROPIC_DEFAULT_SONNET_MODEL: "qwen3-coder",
@@ -55,6 +56,8 @@ describe("model providers for Codex", () => {
   it("sends no authorization to an endpoint without a key", () => {
     const args = codexProviderArgs({ kind: "openai_compatible", baseUrl: "http://host.docker.internal:11434/v1" });
     expect(args.some((arg) => arg.includes("env_key"))).toBe(false);
+    // No usage analytics to OpenAI from a job on a provider.
+    expect(args.slice(-2)).toEqual(["-c", "analytics.enabled=false"]);
   });
 
   it("keeps web search for the OpenAI API and nothing changes without a provider", () => {

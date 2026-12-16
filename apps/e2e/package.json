@@ -1,0 +1,27 @@
+{
+  "name": "@orca/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "pnpm --filter @orca/protocol build && tsc -p tsconfig.json --noEmit",
+    "lint": "pnpm --filter @orca/protocol build && eslint .",
+    "test:e2e": "vitest run"
+  },
+  "dependencies": {
+    "@orca/protocol": "workspace:*",
+    "postgres": "^4.2.0",
+    "ws": "^8.23.0",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8.18.2",
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
+  }
+}

@@ -22,6 +22,10 @@ export const NO_KEY_TOKEN = "hello-orca";
  * - Compatible endpoint: `ANTHROPIC_BASE_URL` with the key as bearer token (`ANTHROPIC_AUTH_TOKEN`), and the agent's model
  *   for the model aliases too, so that background tasks and subagents (which ask for `haiku`/`sonnet`) stay on the
  *   endpoint instead of asking for a Claude model it does not have. Traffic that is not needed (telemetry, updates) is off.
+ *   Pre-release API features are off too (`CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`): compatible servers such as Ollama do
+ *   not know them, and without them Claude Code loads the MCP tools (hello-orca's, the browser) upfront instead of
+ *   deferring them behind its tool search, which needs `tool_reference` blocks that only Anthropic's API understands
+ *   (https://code.claude.com/docs/en/llm-gateway-protocol). Found by the end-to-end tests (apps/e2e).
  */
 export function claudeProviderEnv(job: Pick<AssignJobMessage, "provider" | "model">): Record<string, string> {
   const provider = job.provider;
@@ -35,6 +39,7 @@ export function claudeProviderEnv(job: Pick<AssignJobMessage, "provider" | "mode
     ANTHROPIC_BASE_URL: provider.baseUrl,
     ANTHROPIC_AUTH_TOKEN: provider.apiKey ?? NO_KEY_TOKEN,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
   };
   if (job.model !== undefined) {
     env["ANTHROPIC_MODEL"] = job.model;
@@ -71,6 +76,9 @@ export function codexProviderArgs(provider: JobProvider | undefined): string[] {
     "-c",
     `${entry}.wire_api=${tomlString("responses")}`,
     ...(provider.apiKey === undefined ? [] : ["-c", `${entry}.env_key=${tomlString(CODEX_PROVIDER_KEY_ENV)}`]),
+    // Like Claude's non-essential traffic: no usage analytics to OpenAI when the job runs on a provider.
+    "-c",
+    "analytics.enabled=false",
   ];
 }
 

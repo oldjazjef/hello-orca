@@ -15,3 +15,6 @@ apps/server/data
 # Lokale Dateien (z. B. Zugangsdaten des Admins, Notizen), nie einchecken
 .orca-admin.local.txt
 *.local.txt
+
+# End-to-end tests: CLIs in the runner image versions (apps/e2e/scripts/install-clis.sh)
+apps/e2e/.clis
