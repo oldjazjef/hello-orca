@@ -46,13 +46,42 @@
         </div>
         <ul class="links" aria-labelledby="nav-projects" data-testid="nav-projects">
           @for (project of projects(); track project.id) {
-            <li>
-              <a class="link" [routerLink]="['/w', current.id, 'p', project.id]" routerLinkActive="active" ariaCurrentWhenActive="page">
-                <ng-icon name="lucideHash" size="18" aria-hidden="true" /><span class="grow truncate">{{ project.name }}</span>
-              </a>
-              @if (project.id === activeProjectId()) {
+            @let isOpen = project.id === activeProjectId();
+            @let projectState = projectActivityOf(project.id);
+            <li class="project">
+              <div class="row">
+                @if (isOpen) {
+                  <button
+                    type="button"
+                    class="link project-link"
+                    [class.active]="!chatsOpen()"
+                    [class.project-link--open]="chatsOpen()"
+                    aria-current="page"
+                    [attr.aria-expanded]="chatsOpen()"
+                    (click)="chatsOpen.set(!chatsOpen())"
+                    data-testid="nav-project"
+                  >
+                    <ng-icon name="lucideHash" size="18" aria-hidden="true" /><span class="grow truncate">{{ project.name }}</span>
+                  </button>
+                } @else {
+                  <a class="link project-link" [routerLink]="['/w', current.id, 'p', project.id]" (click)="chatsOpen.set(true)" data-testid="nav-project">
+                    <ng-icon name="lucideHash" size="18" aria-hidden="true" /><span class="grow truncate">{{ project.name }}</span>
+                  </a>
+                }
+                @if (projectState !== undefined) {
+                  <span [class]="'activity activity--' + projectState" role="img" [attr.aria-label]="activityLabel(projectState)" [attr.title]="activityLabel(projectState)" data-testid="nav-project-activity">
+                    @if (projectState === "working") {
+                      <ng-icon name="lucideLoaderCircle" size="14" aria-hidden="true" />
+                    }
+                  </span>
+                }
+                <button type="button" class="icon-btn row-action" [class.row-action--shown]="isOpen" [attr.aria-label]="'Neuer Chat in ' + project.name" [attr.title]="'Neuer Chat in ' + project.name" (click)="newChat(current.id, project.id)" data-testid="nav-new-chat">
+                  <ng-icon name="lucidePlus" size="15" aria-hidden="true" />
+                </button>
+              </div>
+              @if (isOpen && chatsOpen()) {
                 <ul class="chats" [attr.aria-label]="'Chats in ' + project.name" data-testid="nav-chats">
-                  <li>
+                  <li class="row">
                     <a
                       class="link chat-link"
                       [class.active]="activeChatId() === null"
@@ -64,9 +93,16 @@
                     >
                       <ng-icon name="lucideMessageSquare" size="15" aria-hidden="true" /><span class="grow truncate">Hauptchat</span>
                     </a>
+                    @if (chatActivityOf(project.id, null); as state) {
+                      <span [class]="'activity activity--' + state" role="img" [attr.aria-label]="activityLabel(state)" [attr.title]="activityLabel(state)" data-testid="nav-chat-activity">
+                        @if (state === "working") {
+                          <ng-icon name="lucideLoaderCircle" size="14" aria-hidden="true" />
+                        }
+                      </span>
+                    }
                   </li>
                   @for (chat of projectChats.chats(); track chat.id) {
-                    <li>
+                    <li class="row">
                       <a
                         class="link chat-link"
                         [class.active]="activeChatId() === chat.id"
@@ -79,13 +115,24 @@
                       >
                         <ng-icon [name]="chat.forkedFrom === null ? 'lucideMessageSquare' : 'lucideGitFork'" size="15" aria-hidden="true" /><span class="grow truncate">{{ chat.title }}</span>
                       </a>
+                      @if (chatActivityOf(project.id, chat.id); as state) {
+                        <span [class]="'activity activity--' + state" role="img" [attr.aria-label]="activityLabel(state)" [attr.title]="activityLabel(state)" data-testid="nav-chat-activity">
+                          @if (state === "working") {
+                            <ng-icon name="lucideLoaderCircle" size="14" aria-hidden="true" />
+                          }
+                        </span>
+                      }
+                      <orca-dropdown class="chat-menu" [label]="'Aktionen für ' + chat.title" align="end" testId="nav-chat-menu">
+                        <ng-container trigger><ng-icon name="lucideEllipsisVertical" size="16" aria-hidden="true" /></ng-container>
+                        <button type="button" class="menu-item" role="menuitem" (click)="archiveChat(current.id, project.id, chat.id)" data-testid="nav-chat-archive">
+                          <ng-icon name="lucideArchive" size="16" aria-hidden="true" /><span class="grow">Archivieren</span>
+                        </button>
+                        <button type="button" class="menu-item menu-item--danger" role="menuitem" (click)="deleteTarget.set(chat)" data-testid="nav-chat-delete">
+                          <ng-icon name="lucideTrash2" size="16" aria-hidden="true" /><span class="grow">Löschen</span>
+                        </button>
+                      </orca-dropdown>
                     </li>
                   }
-                  <li>
-                    <button type="button" class="link chat-link chat-new" data-testid="nav-new-chat" (click)="newChat(current.id, project.id)">
-                      <ng-icon name="lucidePlus" size="15" aria-hidden="true" /><span class="grow">Neuer Chat</span>
-                    </button>
-                  </li>
                   @if (chatError(); as message) {
                     <li class="empty" role="alert">{{ message }}</li>
                   }
@@ -209,4 +256,16 @@
 }
 @if (changePasswordOpen()) {
   <orca-change-password-dialog (closed)="changePasswordOpen.set(false)" />
+}
+@if (deleteTarget(); as target) {
+  <orca-dialog heading="Chat löschen?" (closed)="deleteTarget.set(null)">
+    <p>«{{ target.title }}» wird mit allen Nachrichten und Aufträgen darin gelöscht. Das lässt sich nicht rückgängig machen. Forks dieses Chats bleiben bestehen.</p>
+    @if (chatError(); as message) {
+      <p class="field-error" role="alert">{{ message }}</p>
+    }
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" (click)="deleteTarget.set(null)">Abbrechen</button>
+      <button type="button" class="btn btn-destructive" (click)="deleteChat(target)" data-testid="nav-chat-delete-confirm">Löschen</button>
+    </div>
+  </orca-dialog>
 }

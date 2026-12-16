@@ -3,7 +3,11 @@ import { takeUntilDestroyed, toObservable, toSignal } from "@angular/core/rxjs-i
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
+  lucideArchive,
   lucideCheck,
+  lucideEllipsisVertical,
+  lucideLoaderCircle,
+  lucideTrash2,
   lucideChevronsUpDown,
   lucideGitFork,
   lucideHash,
@@ -20,7 +24,7 @@ import {
   lucideSun,
   lucideUsers,
 } from "@ng-icons/lucide";
-import type { Host } from "@orca/protocol";
+import type { ChatActivityState as ChatActivityKind, Host, ProjectChat } from "@orca/protocol";
 import { EMPTY, filter, map, switchMap, timer } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
@@ -33,6 +37,9 @@ import { CreateWorkspaceDialog } from "../workspace/create-workspace-dialog";
 import { ROLE_LABELS } from "../workspace/role-labels";
 import { projectIdFromUrl, WorkspaceState, workspaceIdFromUrl } from "../workspace/workspace-state";
 import { ProjectChats } from "../chat/project-chats";
+import { ChatActivityStore, chatKey, projectActivity } from "../chat/chat-activity";
+import { apiErrorMessage } from "../api/error-message";
+import { Dialog } from "../ui/dialog";
 import { hostStatusLabel } from "../host/host-labels";
 import { ActiveJobsNav } from "./active-jobs/active-jobs-nav";
 
@@ -46,10 +53,14 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
  */
 @Component({
   selector: "orca-app-shell",
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, ActiveJobsNav, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
+  imports: [Dialog, RouterOutlet, RouterLink, RouterLinkActive, NgIcon, ActiveJobsNav, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
   providers: [
     provideIcons({
+      lucideArchive,
       lucideCheck,
+      lucideEllipsisVertical,
+      lucideLoaderCircle,
+      lucideTrash2,
       lucideChevronsUpDown,
       lucideGitFork,
       lucideHash,
@@ -98,6 +109,11 @@ export class AppShell {
   protected readonly activeProjectId = computed(() => this.urlProject().projectId);
   protected readonly activeChatId = computed(() => this.urlProject().chatId);
   protected readonly chatError = signal<string | null>(null);
+  /** Chats des offenen Projekts aufgeklappt; ein Klick auf das offene Projekt klappt sie zu und wieder auf. */
+  protected readonly chatsOpen = signal(true);
+  /** Chat, dessen Löschen gerade bestätigt werden soll. */
+  protected readonly deleteTarget = signal<ProjectChat | null>(null);
+  private readonly chatActivity = inject(ChatActivityStore);
 
   /** Workspace aus der URL; ausserhalb eines Workspaces (z. B. Server-Status) der zuletzt verwendete. */
   private readonly urlWorkspaceId = toSignal(
@@ -132,6 +148,13 @@ export class AppShell {
   protected readonly themeIcon = computed(() => (this.theme.dark() ? "lucideSun" : "lucideMoon"));
 
   constructor() {
+    effect(() => {
+      const workspaceId = this.workspace()?.id;
+      untracked(() => {
+        this.chatActivity.watch(workspaceId);
+      });
+    });
+
     // Die Chats des offenen Projekts stehen in der Seitenleiste unter dem Projekt.
     effect(() => {
       const workspaceId = this.workspace()?.id;
@@ -188,11 +211,60 @@ export class AppShell {
     return `${host.name}: ${hostStatusLabel(host)}`;
   }
 
-  /** Legt einen neuen Chat im offenen Projekt an und öffnet ihn. */
+  /** Status eines Projekts (aus allen seinen Chats) bzw. eines Chats: Spinner oder gelber Punkt. */
+  protected projectActivityOf(projectId: string): ChatActivityKind | undefined {
+    return projectActivity(this.chatActivity.activity(), projectId);
+  }
+
+  protected chatActivityOf(projectId: string, chatId: string | null): ChatActivityKind | undefined {
+    return this.chatActivity.byChat().get(chatKey(projectId, chatId));
+  }
+
+  protected activityLabel(state: ChatActivityKind): string {
+    return state === "attention" ? "Deine Eingabe ist gefragt" : "Es wird gerade gearbeitet";
+  }
+
+  protected archiveChat(workspaceId: string, projectId: string, chatId: string): void {
+    this.chatError.set(null);
+    this.projectChats.archive(chatId)?.subscribe({
+      next: () => {
+        this.leaveChat(workspaceId, projectId, chatId);
+      },
+      error: () => {
+        this.chatError.set("Der Chat konnte nicht archiviert werden.");
+      },
+    });
+  }
+
+  protected deleteChat(chat: ProjectChat): void {
+    const workspaceId = this.workspace()?.id;
+    this.chatError.set(null);
+    this.projectChats.remove(chat.id)?.subscribe({
+      next: () => {
+        this.deleteTarget.set(null);
+        if (workspaceId !== undefined) {
+          this.leaveChat(workspaceId, chat.projectId, chat.id);
+        }
+      },
+      error: (error: unknown) => {
+        this.chatError.set(apiErrorMessage(error, "Der Chat konnte nicht gelöscht werden."));
+      },
+    });
+  }
+
+  /** War der archivierte oder gelöschte Chat offen, geht es in den Hauptchat. */
+  private leaveChat(workspaceId: string, projectId: string, chatId: string): void {
+    if (this.activeChatId() === chatId) {
+      void this.router.navigate(["/w", workspaceId, "p", projectId], { queryParams: { chat: null, job: null }, queryParamsHandling: "merge" });
+    }
+  }
+
+  /** Legt einen neuen Chat im Projekt an und öffnet ihn. */
   protected newChat(workspaceId: string, projectId: string): void {
     this.chatError.set(null);
-    this.projectChats.create()?.subscribe({
+    this.projectChats.create(workspaceId, projectId).subscribe({
       next: (chat) => {
+        this.chatsOpen.set(true);
         void this.router.navigate(["/w", workspaceId, "p", projectId], { queryParams: { chat: chat.id } });
       },
       error: () => {

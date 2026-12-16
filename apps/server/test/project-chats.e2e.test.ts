@@ -1,4 +1,4 @@
-import { ChatMessage, ProjectChat, ProjectChatListResponse } from "@orca/protocol";
+import { ChatActivityResponse, ChatMessage, ProjectChat, ProjectChatListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { createProject, listMessages, postMessage } from "./work-helpers.js";
@@ -122,6 +122,40 @@ describe.skipIf(databaseUrl === undefined)("Eigene Chats im Projekt (mit Postgre
     expect((await listChats("?archived=true")).map((entry) => entry.id)).toEqual([chat.id]);
     const blocked = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { body: { body: "Noch da?", chatId: chat.id }, cookie: owner });
     expect(blocked.status).toBe(409);
+  });
+
+  it("löscht einen Chat samt Nachrichten; Forks behalten den übrigen Verlauf; mit wartendem Job nicht", async () => {
+    const first = await postMessage(server, owner, workspaceId, projectId, "Eins");
+    const middle = await createChat({ forkFrom: { chatId: null, messageId: first.id } });
+    const own = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/messages`, { body: { body: "@ada-admin Zwei im Mittleren", chatId: middle.id }, cookie: owner });
+    const ownMessage = ChatMessage.parse(own.body);
+    const leaf = await createChat({ forkFrom: { chatId: middle.id, messageId: ownMessage.id } });
+    expect(await bodiesOf(leaf.id)).toEqual(["Eins", "@ada-admin Zwei im Mittleren"]);
+
+    const deleted = await server.request("DELETE", `${chatsPath()}/${middle.id}`, { cookie: owner });
+    expect(deleted.status).toBe(204);
+    expect((await listChats()).map((entry) => entry.id)).toEqual([leaf.id]);
+    expect(await server.sql`SELECT count(*)::int AS n FROM chat_messages WHERE body = '@ada-admin Zwei im Mittleren'`).toEqual([{ n: 0 }]);
+    // Der Fork zeigt jetzt auf den Hauptchat bis «Eins».
+    expect(await bodiesOf(leaf.id)).toEqual(["Eins"]);
+    expect((await listChats())[0]?.forkedFrom).toEqual({ chatId: null, messageId: first.id });
+
+    // Ohne Runner wartet der Koordinator-Lauf: Löschen geht dann nicht.
+    await postIn(leaf.id, "Mach etwas");
+    const blocked = await server.request("DELETE", `${chatsPath()}/${leaf.id}`, { cookie: owner });
+    expect(blocked.status).toBe(409);
+  });
+
+  it("meldet je Chat, ob dort gearbeitet wird oder ein Mensch gefragt ist", async () => {
+    const chat = await createChat({});
+    await postIn(chat.id, "Mach etwas");
+    const activityPath = `/api/workspaces/${workspaceId}/chat-activity`;
+    const first = ChatActivityResponse.parse((await server.request("GET", activityPath, { cookie: owner })).body);
+    expect(first.activity).toEqual([{ projectId, chatId: chat.id, state: "working" }]);
+
+    await server.sql`UPDATE jobs SET status = 'waiting_for_input' WHERE chat_id = ${chat.id}`;
+    const second = ChatActivityResponse.parse((await server.request("GET", activityPath, { cookie: owner })).body);
+    expect(second.activity).toEqual([{ projectId, chatId: chat.id, state: "attention" }]);
   });
 
   it("findet Chats anderer Projekte nicht", async () => {

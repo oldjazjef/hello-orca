@@ -75,7 +75,7 @@ import {
   type HarnessPluginId,
   type UpdateHarnessPluginRequest,
 } from "@orca/protocol";
-import { type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
+import { ChatActivityResponse, type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
 import { map, type Observable } from "rxjs";
 
 /**
@@ -431,6 +431,15 @@ export class ApiClient {
   /** Neuer Chat oder Fork ab einer Nachricht. */
   createChat(workspaceId: string, projectId: string, request: CreateChatRequestInput): Observable<ProjectChat> {
     return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats`, request).pipe(map((body) => ProjectChat.parse(body)));
+  }
+
+  deleteChat(workspaceId: string, projectId: string, chatId: string): Observable<void> {
+    return this.http.delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats/${chatId}`).pipe(map(() => undefined));
+  }
+
+  /** Status je Projekt und Chat (gearbeitet wird / ein Mensch ist gefragt) für die Seitenleiste. */
+  getChatActivity(workspaceId: string): Observable<ChatActivityResponse> {
+    return this.http.get<unknown>(`/api/workspaces/${workspaceId}/chat-activity`).pipe(map((body) => ChatActivityResponse.parse(body)));
   }
 
   updateChat(workspaceId: string, projectId: string, chatId: string, request: UpdateChatRequest): Observable<ProjectChat> {

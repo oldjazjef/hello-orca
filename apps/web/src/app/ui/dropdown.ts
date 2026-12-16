@@ -23,7 +23,7 @@ import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, HostLi
       <ng-content select="[trigger]" />
     </button>
     @if (open()) {
-      <div class="panel" [class.panel--up]="direction() === 'up'" role="menu" tabindex="-1" [attr.aria-label]="label()" (click)="onPanelClick($event)" (keydown)="onPanelKeydown($event)">
+      <div class="panel" [class.panel--up]="direction() === 'up'" [class.panel--end]="align() === 'end'" role="menu" tabindex="-1" [attr.aria-label]="label()" (click)="onPanelClick($event)" (keydown)="onPanelKeydown($event)">
         <ng-content />
       </div>
     }
@@ -68,6 +68,9 @@ import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, HostLi
       color: var(--popover-foreground);
       box-shadow: var(--shadow-lg);
     }
+    .panel--end {
+      inset-inline: auto 0;
+    }
     .panel--up {
       inset-block-start: auto;
       inset-block-end: calc(100% + var(--spacing));
@@ -80,6 +83,8 @@ export class Dropdown {
 
   readonly label = input.required<string>();
   readonly direction = input<"down" | "up">("down");
+  /** Ausrichtung des Menüs: bündig links (Standard) oder rechts am Auslöser, z. B. für «⋮»-Knöpfe am Zeilenende. */
+  readonly align = input<"start" | "end">("start");
   readonly testId = input<string | null>(null);
   protected readonly open = signal(false);
 
