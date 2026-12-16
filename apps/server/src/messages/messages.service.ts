@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
-import type { AnswerQuestionRequest, ChatMessage, ChatMessageListResponse, ListMessagesQuery, MentionCandidateListResponse, PostMessageRequest, QuestionOption, ThreadImageListResponse } from "@orca/protocol";
+import { type AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, type ListMessagesQuery, type MentionCandidateListResponse, type PostMessageRequest, type QuestionOption, type ReviewAnswerRequest, reviewSummary, type ThreadImageListResponse } from "@orca/protocol";
 import { and, eq } from "drizzle-orm";
 import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
 import { BoardService } from "../board/board.service.js";
@@ -199,10 +199,70 @@ export class MessagesService {
         agentText: answerForAgent(option, request.choice, text),
         choice: request.choice,
         text,
+        verdicts: null,
       });
       if (answer === undefined) {
         // Answered in the other place at the same time, or the job ended: store nothing.
         throw new ConflictException("This question has meanwhile been answered or closed.");
+      }
+      return { message, answer };
+    });
+    await this.chat.announce([result.message]);
+    await this.agentTools.announceAnswer(result.answer);
+    const stored = await this.chat.get(result.message.id);
+    if (stored === undefined) {
+      throw new NotFoundException("Message not found.");
+    }
+    return stored;
+  }
+
+  /**
+   * Answers an image review via its card: one verdict (approved/rejected, comment, marks) per image and an optional
+   * overall comment. Like `answerQuestion`: the summary appears in the job's thread, 409 if already answered or closed.
+   */
+  async answerReview(membership: WorkspaceMembership, projectId: string, questionId: string, request: ReviewAnswerRequest): Promise<ChatMessage> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    const [row] = await this.db
+      .select({ question: agentQuestions, threadId: jobs.threadRootMessageId })
+      .from(agentQuestions)
+      .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
+      .where(and(eq(agentQuestions.id, questionId), eq(jobs.projectId, projectId)))
+      .limit(1);
+    if (row === undefined) {
+      throw new NotFoundException("Review not found.");
+    }
+    if (row.question.review === null) {
+      throw new BadRequestException("This question is not an image review.");
+    }
+    if (row.question.answeredAt !== null) {
+      throw new ConflictException(`${row.question.answeredByName ?? "Someone"} has already reviewed these images.`);
+    }
+    if (row.question.closedAt !== null) {
+      throw new ConflictException("This review is closed: the job is no longer waiting for it.");
+    }
+    if (request.verdicts.length !== row.question.review.images.length) {
+      throw new BadRequestException(`Please give one verdict for each of the ${String(row.question.review.images.length)} images.`);
+    }
+    const author = (await this.displayNameOf(membership.userId)) ?? null;
+    const comment = request.comment === "" ? null : request.comment;
+    const result = await this.db.transaction(async (tx) => {
+      const message = await this.chat.insert(tx, {
+        projectId,
+        threadId: row.threadId,
+        kind: "human",
+        authorUserId: membership.userId,
+        body: reviewSummary(request.verdicts, request.comment),
+      });
+      const answer = await this.agentTools.answerQuestion(tx, questionId, {
+        answer: message,
+        authorName: author,
+        agentText: "",
+        choice: null,
+        text: comment,
+        verdicts: request.verdicts,
+      });
+      if (answer === undefined) {
+        throw new ConflictException("This review has meanwhile been answered or closed.");
       }
       return { message, answer };
     });

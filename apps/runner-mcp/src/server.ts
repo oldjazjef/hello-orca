@@ -36,6 +36,8 @@ import {
   ListPullRequestsInput,
   ClosePullRequestInput,
   ReadReferenceToolInput,
+  RequestReviewInput,
+  reviewTextForAgent,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
 import { listReferences, readReference } from "./references.js";
@@ -57,6 +59,7 @@ const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
   write_file: "scratchpad",
   list_references: "scratchpad",
   read_reference: "scratchpad",
+  request_review: "scratchpad",
   board_read: "board",
   board_view: "board",
   board_edit: "board",
@@ -428,6 +431,26 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     ),
   );
 
+  tools.set(
+    "request_review",
+    server.registerTool(
+      "request_review",
+      {
+        title: "Ask a human to review images",
+        description:
+          "Shows images from Files (put them there with write_file first) to a human as a review card in the thread and the main chat, next to the reference's images if you name one. The human approves or rejects each image with a comment and marks; you wait for the verdicts, which come back as the result. Rework rejected images and request a new review; do not present unreviewed images as final when they show a reference.",
+        inputSchema: RequestReviewInput.shape,
+      },
+      async (input) => {
+        const parsed = RequestReviewInput.safeParse(input);
+        if (!parsed.success) {
+          return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+        }
+        return toToolResult(await caller.call({ tool: "request_review", input: parsed.data }));
+      },
+    ),
+  );
+
   const enabled = new Set<ToolGroup>(options.groups ?? ["scratchpad", "board"]);
   for (const [name, tool] of tools) {
     const group = TOOL_GROUPS[name];
@@ -612,6 +635,10 @@ export function describeResult(result: AgentSocketResult): string {
       return `Image saved (message ${result.messageId}).`;
     case "ask_human":
       return `Answer from ${result.author ?? "a human"}:\n${result.answer}`;
+    case "request_review":
+      return result.images === null
+        ? `Answer from ${result.author ?? "a human"} (no verdicts per image):\n${result.comment ?? ""}`
+        : `Verdicts from ${result.author ?? "a human"}:\n${reviewTextForAgent(result.images, result.comment)}`;
     case "read_messages":
       return JSON.stringify({ messages: result.messages.map(compactMessage), nextCursor: result.nextCursor }, null, 2);
     case "request_job":

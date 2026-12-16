@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Put, UseGuards } from "@nestjs/common";
-import { type OkResponse, type ProjectReference, type ProjectReferenceListResponse, ReferenceSheet, ReferenceSlug } from "@orca/protocol";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, UseGuards } from "@nestjs/common";
+import { AddReferenceImageRequest, type OkResponse, type ProjectReference, type ProjectReferenceListResponse, ReferenceSheet, ReferenceSlug } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { parseOrBadRequest } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -27,6 +27,19 @@ export class ReferencesController {
     @Body() body: unknown,
   ): Promise<ProjectReference> {
     return this.references.saveSheetByMember(membership.workspaceId, projectId, membership.userId, parseOrBadRequest(ReferenceSlug, slug), parseOrBadRequest(ReferenceSheet, body));
+  }
+
+  /** Copies an image from Files into the reference (e.g. an approved image from a review). */
+  @Post(":slug/images")
+  @HttpCode(200)
+  addImage(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("slug") slug: string,
+    @Body() body: unknown,
+  ): Promise<ProjectReference> {
+    const { fileId } = parseOrBadRequest(AddReferenceImageRequest, body);
+    return this.references.addImageByMember(membership.workspaceId, projectId, membership.userId, parseOrBadRequest(ReferenceSlug, slug), fileId);
   }
 
   @Delete(":slug")

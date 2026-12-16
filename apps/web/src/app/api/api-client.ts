@@ -56,6 +56,7 @@ import {
   ProjectReference,
   ProjectReferenceListResponse,
   type ReferenceSheetInput,
+  type ReviewAnswerRequestInput,
   type ReferenceSlug,
   ProjectListResponse,
   UPLOAD_HEADER,
@@ -284,6 +285,13 @@ export class ApiClient {
       .pipe(map((body) => ProjectReference.parse(body)));
   }
 
+  /** Copies an image from Files into a reference (e.g. an approved review image). */
+  addReferenceImage(workspaceId: string, projectId: string, slug: ReferenceSlug, fileId: string): Observable<ProjectReference> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/references/${slug}/images`, { fileId })
+      .pipe(map((body) => ProjectReference.parse(body)));
+  }
+
   /** Deletes a reference with its sheet and all images. */
   removeReference(workspaceId: string, projectId: string, slug: ReferenceSlug): Observable<OkResponse> {
     return this.http
@@ -484,6 +492,13 @@ export class ApiClient {
   postMessage(workspaceId: string, projectId: string, request: PostMessageRequestInput): Observable<ChatMessage> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/messages`, request)
+      .pipe(map((body) => ChatMessage.parse(body)));
+  }
+
+  /** Answers an image review: one verdict per image and an optional overall comment. */
+  answerReview(workspaceId: string, projectId: string, questionId: string, request: ReviewAnswerRequestInput): Observable<ChatMessage> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/questions/${questionId}/review`, request)
       .pipe(map((body) => ChatMessage.parse(body)));
   }
 

@@ -169,6 +169,12 @@ export function groupReferenceFiles(files: readonly ProjectFile[], sheets: Reado
     .slice(0, REFERENCES_MAX);
 }
 
+/** Finds a reference by slug or (case-insensitive) display name. */
+export function findReference(references: readonly ProjectReference[], wanted: string): ProjectReference | undefined {
+  const needle = wanted.trim().toLowerCase();
+  return references.find((reference) => reference.slug === needle) ?? references.find((reference) => reference.sheet?.name.toLowerCase() === needle);
+}
+
 // ---------------------------------------------------------------- Tools in the runner
 
 /** Reference tools of the runner MCP; it implements them with the Files tools (`list_files`, `read_file`). */

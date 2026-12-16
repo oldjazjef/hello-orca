@@ -60,31 +60,47 @@ describe("ReferencesSection", () => {
     http.verify();
   });
 
-  function query<T extends Element>(selector: string): T {
-    const found = hostElement(fixture).querySelector<T>(selector);
-    if (found === null) {
+  function query(selector: string): HTMLElement {
+    const found = hostElement(fixture).querySelector(selector);
+    if (!(found instanceof HTMLElement)) {
       throw new Error(`${selector} is missing`);
     }
     return found;
   }
 
+  function field(selector: string): HTMLInputElement | HTMLTextAreaElement {
+    const found = query(selector);
+    if (!(found instanceof HTMLInputElement || found instanceof HTMLTextAreaElement)) {
+      throw new Error(`${selector} is not a field`);
+    }
+    return found;
+  }
+
+  function button(selector: string): HTMLButtonElement {
+    const found = query(selector);
+    if (!(found instanceof HTMLButtonElement)) {
+      throw new Error(`${selector} is not a button`);
+    }
+    return found;
+  }
+
   function type(selector: string, value: string): void {
-    const field = query<HTMLInputElement | HTMLTextAreaElement>(selector);
-    field.value = value;
-    field.dispatchEvent(new Event("input"));
+    const input = field(selector);
+    input.value = value;
+    input.dispatchEvent(new Event("input"));
     fixture.detectChanges();
   }
 
   it("lists references and opens one in the editor", () => {
     http.expectOne(BASE).flush({ references: [mira] });
     fixture.detectChanges();
-    const card = query<HTMLButtonElement>("[data-testid=reference-card]");
+    const card = button("[data-testid=reference-card]");
     expect(card.textContent).toContain("Mira");
     expect(card.textContent).toContain("1 image");
     card.click();
     fixture.detectChanges();
-    expect(query<HTMLInputElement>("[data-testid=reference-name]").value).toBe("Mira");
-    expect(query<HTMLTextAreaElement>("[data-testid=reference-traits]").value).toBe("red hair");
+    expect(field("[data-testid=reference-name]").value).toBe("Mira");
+    expect(field("[data-testid=reference-traits]").value).toBe("red hair");
     expect(hostElement(fixture).querySelectorAll("[data-testid=reference-images] img")).toHaveLength(1);
     expect(hostElement(fixture).textContent).toContain("{pose}");
   });
@@ -92,14 +108,14 @@ describe("ReferencesSection", () => {
   it("creates a new reference under a folder derived from the name", () => {
     http.expectOne(BASE).flush({ references: [] });
     fixture.detectChanges();
-    query<HTMLButtonElement>("[data-testid=references-add]").click();
+    button("[data-testid=references-add]").click();
     fixture.detectChanges();
     type("[data-testid=reference-name]", "Old Bob");
     expect(hostElement(fixture).textContent).toContain("references/old-bob/");
     type("[data-testid=reference-traits]", "grey beard\nbrown hat");
-    query<HTMLButtonElement>("[data-testid=reference-add-color]").click();
+    button("[data-testid=reference-add-color]").click();
     fixture.detectChanges();
-    query<HTMLButtonElement>("[data-testid=reference-save]").click();
+    button("[data-testid=reference-save]").click();
     const request = http.expectOne(`${BASE}/old-bob`);
     expect(request.request.method).toBe("PUT");
     expect(request.request.body).toEqual({ version: 1, name: "Old Bob", kind: "character", description: "", traits: ["grey beard", "brown hat"], palette: ["#d9452b"], promptTemplate: "" });
@@ -112,10 +128,10 @@ describe("ReferencesSection", () => {
   it("refuses a name whose folder exists already", () => {
     http.expectOne(BASE).flush({ references: [mira] });
     fixture.detectChanges();
-    query<HTMLButtonElement>("[data-testid=references-add]").click();
+    button("[data-testid=references-add]").click();
     fixture.detectChanges();
     type("[data-testid=reference-name]", "MIRA");
     expect(hostElement(fixture).textContent).toContain("exists already");
-    expect(query<HTMLButtonElement>("[data-testid=reference-save]").disabled).toBe(true);
+    expect(button("[data-testid=reference-save]").disabled).toBe(true);
   });
 });

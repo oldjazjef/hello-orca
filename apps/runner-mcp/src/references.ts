@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   fillTemplate,
+  findReference,
   groupReferenceFiles,
   type ProjectFile,
   type ProjectReference,
@@ -90,12 +91,6 @@ export async function listReferences(caller: AgentCaller, filesDir: string | und
     ...(reference.problem === null ? {} : { problem: reference.problem }),
   }));
   return { content: [{ type: "text", text: JSON.stringify(list, null, 1) }] };
-}
-
-/** Finds a reference by slug or (case-insensitive) display name. */
-export function findReference(references: readonly ProjectReference[], wanted: string): ProjectReference | undefined {
-  const needle = wanted.trim().toLowerCase();
-  return references.find((reference) => reference.slug === needle) ?? references.find((reference) => reference.sheet?.name.toLowerCase() === needle);
 }
 
 /**

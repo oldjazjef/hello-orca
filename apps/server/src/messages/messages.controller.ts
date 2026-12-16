@@ -1,5 +1,5 @@
 import { Controller, Get, Header, Param, Post, Query, StreamableFile, UseGuards } from "@nestjs/common";
-import { AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest, type ThreadImageListResponse } from "@orca/protocol";
+import { AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest, ReviewAnswerRequest, type ThreadImageListResponse } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -34,6 +34,17 @@ export class MessagesController {
     @ZodBody(AnswerQuestionRequest) body: AnswerQuestionRequest,
   ): Promise<ChatMessage> {
     return this.messages.answerQuestion(membership, projectId, questionId, body);
+  }
+
+  /** Answer an image review (verdict per image), in the main chat or in the thread. */
+  @Post("questions/:questionId/review")
+  answerReview(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("questionId", UuidPipe) questionId: string,
+    @ZodBody(ReviewAnswerRequest) body: ReviewAnswerRequest,
+  ): Promise<ChatMessage> {
+    return this.messages.answerReview(membership, projectId, questionId, body);
   }
 
   /** Bytes of a chat image. Only the four raster types (no SVG), so that an image cannot become a script. */

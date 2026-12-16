@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ImageReview } from "./review.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // Project chat (FR-CHAT-01..04): messages, mentions and threads.
@@ -70,6 +71,8 @@ export const ChatQuestion = z.object({
   threadId: z.uuid().nullable().default(null),
   /** `true` for the copy of the question in the main chat; the original is in the thread. */
   mirror: z.boolean().default(false),
+  /** Image review (`request_review`): images next to the reference, verdicts per image; `null` for an ordinary question. */
+  review: ImageReview.nullable().default(null),
 });
 export type ChatQuestion = z.infer<typeof ChatQuestion>;
 

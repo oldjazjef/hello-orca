@@ -35,7 +35,7 @@ export function harnessOf(job: Pick<AssignJobMessage, "harness">): JobHarness {
 export type ToolGroup = "scratchpad" | "board" | "memory";
 
 function groupOfTool(tool: (typeof ORCA_TOOLS)[number]): ToolGroup | undefined {
-  if (FileToolName.safeParse(tool).success || ReferenceToolName.safeParse(tool).success) {
+  if (FileToolName.safeParse(tool).success || ReferenceToolName.safeParse(tool).success || tool === "request_review") {
     return "scratchpad";
   }
   if (BoardToolName.safeParse(tool).success) {
@@ -331,13 +331,13 @@ export function claudeEnv(): Record<string, string> {
  * them. Consistency across many images only works if every image task starts from the same sheet and images.
  */
 export function referencesNote(job: Pick<AssignJobMessage, "references">): string {
-  const intro = `- References (character sheets, style guides, places) keep images consistent: each is a folder references/<slug>/ in Files with reference.json (description, fixed traits, palette, prompt template) and reference images. ${mcpToolName("list_references")} lists them, ${mcpToolName("read_reference")} shows a reference's sheet and images and copies the images into the container (pass values to fill the template's {placeholders}).`;
+  const intro = `- References (character sheets, style guides, places) keep images consistent: each is a folder references/<slug>/ in Files with reference.json (description, fixed traits, palette, prompt template) and reference images. ${mcpToolName("list_references")} lists them, ${mcpToolName("read_reference")} shows a reference's sheet and images and copies the images into the container (pass values to fill the template's {placeholders}). ${mcpToolName("request_review")} shows images from Files to a human next to a reference; you wait for approve/reject per image with comments and marks, then rework the rejected ones and request a new review.`;
   const references = job.references ?? [];
   if (references.length === 0) {
     return `${intro} The project has no references yet; if humans ask for a recurring figure or style, suggest creating one in Files → References.`;
   }
   const listed = references.map((reference) => `${reference.name} (${reference.kind}, slug ${reference.slug}, ${String(reference.imageCount)} images)`).join("; ");
-  return `${intro} This project has: ${listed}. Before you create or change an image that shows one of them or should use one of these styles, call ${mcpToolName("read_reference")} and follow it strictly: keep every fixed trait, use only the palette, start your prompt from the prompt template and use the reference images as input or model. Compare your result with the reference images before you show it, and say in your message which reference you followed.`;
+  return `${intro} This project has: ${listed}. Before you create or change an image that shows one of them or should use one of these styles, call ${mcpToolName("read_reference")} and follow it strictly: keep every fixed trait, use only the palette, start your prompt from the prompt template and use the reference images as input or model. Compare your result with the reference images, put the images into Files and ask for a review with ${mcpToolName("request_review")} (reference set) before you call them done.`;
 }
 
 /** Note to the CLI: folder structure, commit trailer, hello-orca tools and that nothing is pushed. */

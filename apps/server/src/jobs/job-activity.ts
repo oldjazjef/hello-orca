@@ -43,6 +43,12 @@ export function toolActivity(text: string): string {
         return "Shows an image";
       case "ask_human":
         return "Asks a question";
+      case "request_review":
+        return "Asks for a review of images";
+      case "list_references":
+        return "Lists the references";
+      case "read_reference":
+        return "Reads a reference";
       case "read_messages":
         return "Reads the chat history";
       case "request_job": {

@@ -6,6 +6,19 @@ import { apiErrorMessage } from "../api/error-message";
 import { t } from "../i18n/i18n";
 import { Pill, type PillVariant } from "../ui/pill";
 import { ChatStore } from "./chat-store";
+import { ReviewPanel } from "./review-panel";
+
+/** Label of a review's state in the active language. */
+export function reviewStatusLabel(status: QuestionStatus): string {
+  switch (status) {
+    case "pending":
+      return t("chat.review.status.pending");
+    case "answered":
+      return t("chat.review.status.answered");
+    case "closed":
+      return t("chat.review.status.closed");
+  }
+}
 
 /** Label of a question's state in the active language. */
 export function questionStatusLabel(status: QuestionStatus): string {
@@ -38,17 +51,21 @@ function statusVariant(status: QuestionStatus): PillVariant {
  */
 @Component({
   selector: "orca-question-card",
-  imports: [Pill],
+  host: { "[class.has-review]": "question().review !== null" },
+  imports: [Pill, ReviewPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let q = question();
-    <section class="question" [attr.data-status]="q.status" [attr.aria-label]="t('chat.question.ariaLabel', { status: statusLabel(q.status) })" data-testid="question-card">
+    <section class="question" [class.question--review]="q.review !== null" [attr.data-status]="q.status" [attr.aria-label]="t('chat.question.ariaLabel', { status: statusLabel(q.status) })" data-testid="question-card">
       <header class="head">
-        <orca-pill [variant]="variant(q.status)" data-testid="question-status">{{ statusLabel(q.status) }}</orca-pill>
+        <orca-pill [variant]="variant(q.status)" data-testid="question-status">{{ q.review === null ? statusLabel(q.status) : reviewStatusLabel(q.status) }}</orca-pill>
         @if (jobLabel(); as label) {
           <button type="button" class="link" (click)="openThread.emit()" data-testid="question-open-thread">{{ t("chat.question.openThreadLink", { label }) }}</button>
         }
       </header>
+      @if (q.review; as review) {
+        <orca-review-panel [question]="q" [review]="review" />
+      } @else {
       @if (q.options.length > 0) {
         <ol class="options" role="list">
           @for (option of q.options; track $index) {
@@ -115,6 +132,7 @@ function statusVariant(status: QuestionStatus): PillVariant {
           }
         </p>
       }
+      }
       @if (error(); as message) {
         <p class="error" role="alert">{{ message }}</p>
       }
@@ -132,6 +150,13 @@ function statusVariant(status: QuestionStatus): PillVariant {
       border-radius: var(--card-radius);
       background: var(--card);
       box-shadow: var(--shadow-xs);
+    }
+    :host(.has-review) {
+      display: block;
+      inline-size: min(100%, 46rem);
+    }
+    .question.question--review {
+      inline-size: 100%;
     }
     .question[data-status="answered"] {
       border-inline-start-color: var(--success-fg);
@@ -265,6 +290,7 @@ export class QuestionCard {
   protected readonly error = signal<string | null>(null);
   protected readonly text = signal("");
   protected readonly statusLabel = questionStatusLabel;
+  protected readonly reviewStatusLabel = reviewStatusLabel;
   protected readonly variant = statusVariant;
 
   /** Answering only works while the question is open and the server supplies its ID. */

@@ -7,7 +7,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AgentSocketCall, AgentSocketOutcome, ProjectFile } from "@orca/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findReference, readReference } from "../src/references.js";
+import { findReference } from "@orca/protocol";
+import { readReference } from "../src/references.js";
 import { createRunnerMcpServer } from "../src/server.js";
 import type { AgentCaller } from "../src/socket-client.js";
 
@@ -136,5 +137,33 @@ describe("Runner MCP: references", () => {
     expect((await otherClient.listTools()).tools.map((tool) => tool.name)).not.toContain("read_reference");
     await otherClient.close();
     await withoutFiles.close();
+  });
+});
+
+describe("Runner MCP: review verdicts", () => {
+  it("tells the agent which images were rejected, with comments and marks", async () => {
+    const { describeResult } = await import("../src/server.js");
+    const text = describeResult({
+      tool: "request_review",
+      messageId: "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d",
+      author: "Eme",
+      comment: "Close.",
+      images: [
+        { path: "art/1.png", approved: true, comment: "", marks: [] },
+        { path: "art/2.png", approved: false, comment: "Hair is brown", marks: [{ x: 0.4, y: 0.12 }] },
+      ],
+    });
+    expect(text).toBe(
+      [
+        "Verdicts from Eme:",
+        "Review: 1 of 2 images approved.",
+        "1. art/1.png: approved",
+        "2. art/2.png: REJECTED — Hair is brown",
+        "   mark 1 at 40% from the left, 12% from the top",
+        "Overall comment: Close.",
+        "Rework the rejected images (keep the approved ones), then request a new review with request_review.",
+      ].join("\n"),
+    );
+    expect(describeResult({ tool: "request_review", messageId: "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d", author: null, comment: "Fine", images: null })).toBe("Answer from a human (no verdicts per image):\nFine");
   });
 });
