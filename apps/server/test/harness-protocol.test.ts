@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { expandVariableRefs, HARNESS_PLUGINS, isEnvReference, isReservedEnvName, NETWORK_DEFAULT_ALLOW, NetworkConfig, networkHostProblem, networkPolicyOf, parseHarnessState, ScheduleEntry } from "@orca/protocol";
-import { dueSlot, zonedParts } from "../src/harness/schedule-slots.js";
-
-const entry = (repeat: ScheduleEntry["repeat"], timezone = "Europe/Zurich"): ScheduleEntry =>
-  ScheduleEntry.parse({ id: "x", title: "T", instruction: "Tu was", target: "coder", repeat, timezone });
+import { expandVariableRefs, HARNESS_PLUGINS, isEnvReference, isReservedEnvName, NETWORK_DEFAULT_ALLOW, NetworkConfig, networkHostProblem, networkPolicyOf, parseHarnessState } from "@orca/protocol";
 
 describe("Harness protocol", () => {
-  it("knows all twelve plugins with defaults", () => {
+  it("knows all eleven plugins with defaults", () => {
     expect(HARNESS_PLUGINS.map((plugin) => plugin.id).sort()).toEqual(
-      ["board", "browser", "environment", "mcp-servers", "memory", "network", "sandbox", "schedule", "scratchpad", "session", "usage", "verify"],
+      ["board", "browser", "environment", "mcp-servers", "memory", "network", "sandbox", "scratchpad", "session", "usage", "verify"],
     );
     expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
   });
@@ -74,27 +70,6 @@ describe("Plugin \"Network\"", () => {
   it("has only valid entries in the built-in list", () => {
     expect(NETWORK_DEFAULT_ALLOW.filter((host) => networkHostProblem(host) !== undefined)).toEqual([]);
     expect(new Set(NETWORK_DEFAULT_ALLOW).size).toBe(NETWORK_DEFAULT_ALLOW.length);
-  });
-});
-
-describe("Time windows of scheduled jobs", () => {
-  const winter = new Date("2026-12-09T08:30:00Z"); // 09:30 in Zurich, Wednesday
-
-  it("converts into the entry's time zone", () => {
-    expect(zonedParts(winter, "Europe/Zurich")).toEqual({ date: "2026-12-09", hour: 9, minute: 30, weekday: 3 });
-    expect(zonedParts(winter, "America/New_York").hour).toBe(3);
-  });
-
-  it("is due daily only from the time of day and returns one key per day", () => {
-    expect(dueSlot(entry({ every: "day", hour: 9, minute: 0 }), winter)).toBe("2026-12-09");
-    expect(dueSlot(entry({ every: "day", hour: 10, minute: 0 }), winter)).toBeUndefined();
-  });
-
-  it("is due hourly from the minute, weekly only on the weekday", () => {
-    expect(dueSlot(entry({ every: "hour", minute: 15 }), winter)).toBe("2026-12-09T09");
-    expect(dueSlot(entry({ every: "hour", minute: 45 }), winter)).toBeUndefined();
-    expect(dueSlot(entry({ every: "week", weekday: 3, hour: 9, minute: 0 }), winter)).toBe("2026-12-09");
-    expect(dueSlot(entry({ every: "week", weekday: 1, hour: 9, minute: 0 }), winter)).toBeUndefined();
   });
 });
 

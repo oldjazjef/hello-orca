@@ -29,6 +29,7 @@ export const SETTINGS_SECTIONS = [
   { id: "teams", labelKey: "project.settings.sections.teams", adminOnly: false },
   { id: "repositories", labelKey: "project.settings.sections.repositories", adminOnly: false },
   { id: "runner", labelKey: "project.settings.sections.runner", adminOnly: false },
+  { id: "schedules", labelKey: "project.settings.sections.schedules", adminOnly: false },
   { id: "merge", labelKey: "project.settings.sections.merge", adminOnly: true },
   { id: "coordinator", labelKey: "project.settings.sections.coordinator", adminOnly: true },
   { id: "harness", labelKey: "project.settings.sections.harness", adminOnly: true },

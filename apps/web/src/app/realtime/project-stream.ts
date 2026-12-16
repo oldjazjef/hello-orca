@@ -162,6 +162,7 @@ export class ProjectStream {
       case "jobOutput":
       case "boardChanged":
       case "chatsChanged":
+      case "schedulesChanged":
       case "projectDeleted":
         this.eventsSubject.next(message);
         break;

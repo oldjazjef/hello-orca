@@ -19,6 +19,7 @@ import {
   REFERENCE_IMAGE_TYPES,
   type RequestReviewInput,
   type ReviewVerdict,
+  isCoordinatorCall,
 } from "@orca/protocol";
 import { and, eq, isNull } from "drizzle-orm";
 import { BoardService } from "../board/board.service.js";
@@ -113,7 +114,7 @@ export class AgentToolsService {
       return this.reply(request.jobId, request.requestId, failure("The job is not active on this host."));
     }
     const call = request.call;
-    if (call.tool === "request_job" || call.tool === "propose_plan" || call.tool === "retry_job" || call.tool === "release_job" || call.tool === "close_job" || call.tool === "close_plan" || call.tool === "merge_change_set" || call.tool === "memory_write") {
+    if (isCoordinatorCall(call)) {
       // `CoordinatorToolsService` handles these tools; the host gateway forwards them there.
       return this.reply(job.id, request.requestId, failure("This tool is not available here."));
     }

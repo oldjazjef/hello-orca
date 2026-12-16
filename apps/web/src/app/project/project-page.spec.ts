@@ -60,6 +60,7 @@ const job: Job = {
   pendingDecision: null,
   dependsOnJobIds: [],
   plannedByJobId: null,
+  schedule: null,
   reviewsJobId: null,
   closedAt: null,
   closeReason: null,
@@ -170,6 +171,8 @@ describe("ProjectPage (header, tabs, side panel)", () => {
       request.flush({ teams: [] });
     } else if (url === `/api/workspaces/${WORKSPACE_ID}/team-templates`) {
       request.flush({ templates: [] });
+    } else if (url === `${PROJECT_URL}/schedules`) {
+      request.flush({ schedules: [], settings: { coordinatorMayManage: false } });
     } else if (url === `${PROJECT_URL}/merge-settings`) {
       request.flush({ mergeOrder: [], mergeMethod: "squash", membersMayMerge: false, autoMerge: false });
     } else if (url === `${PROJECT_URL}/coordinator`) {
@@ -290,6 +293,7 @@ describe("ProjectPage (header, tabs, side panel)", () => {
         "Teams & agents",
         "Repositories",
         "Runner",
+        "Schedules",
         "Merge",
         "Coordinator",
         "Harness",

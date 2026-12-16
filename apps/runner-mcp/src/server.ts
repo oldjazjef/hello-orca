@@ -29,6 +29,9 @@ import {
   ReadMessagesInput,
   RequestJobInput,
   ClosePlanInput,
+  DeleteScheduleInput,
+  SaveScheduleFields,
+  SaveScheduleInput,
   CloseJobInput,
   MergeChangeSetInput,
   ReleaseJobInput,
@@ -248,6 +251,39 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
       }
       return toToolResult(await caller.call({ tool: "close_plan", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "save_schedule",
+    {
+      title: "Save schedule",
+      description:
+        "Coordinator only, and only if the project allows it (see the project state): creates a recurring job that hello-orca starts by itself, or changes one (with id from the project state). title: short name; instruction: the task, like a chat message; target: handle of an agent or team without @; either cron (five fields in timezone, e.g. \"0 3 * * *\" = 03:00 daily, \"0 7 * * 1-5\" = 07:00 on weekdays) or everyMinutes (at least 5). timezone: IANA name (default Europe/Zurich). overlap: skip (default; leave a run out while the previous one is busy), queue (start it afterwards) or parallel. enabled: false to switch it off. Use it when humans ask for regular work (e.g. \"check the dependencies every night\"), not for one-off tasks.",
+      inputSchema: SaveScheduleFields.shape,
+    },
+    async (input) => {
+      const parsed = SaveScheduleInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "save_schedule", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "delete_schedule",
+    {
+      title: "Delete schedule",
+      description: "Coordinator only, and only if the project allows it: deletes a recurring job (id from the project state). Runs that already started are not affected.",
+      inputSchema: DeleteScheduleInput.shape,
+    },
+    async (input) => {
+      const parsed = DeleteScheduleInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "delete_schedule", input: parsed.data }));
     },
   );
 
@@ -667,6 +703,10 @@ export function describeResult(result: AgentSocketResult): string {
       return `Merge of change set #${String(result.jobNumber)} started. hello-orca reports the result in the job's thread.`;
     case "memory_write":
       return `Project memory saved (${String(result.chars)} characters).`;
+    case "save_schedule":
+      return `Schedule ${result.created ? "created" : "saved"} (ID ${result.scheduleId}). ${result.nextRunAt === null ? "It is switched off." : `Next run: ${result.nextRunAt}.`}`;
+    case "delete_schedule":
+      return `Schedule ${result.scheduleId} deleted.`;
     case "list_files":
       return result.files.length === 0
         ? "Files is empty (or contains nothing under this prefix)."

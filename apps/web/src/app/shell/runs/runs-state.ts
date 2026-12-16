@@ -1,6 +1,6 @@
 import { DOCUMENT } from "@angular/common";
 import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } from "@angular/core";
-import type { Project, SidebarJob } from "@orca/protocol";
+import type { Project, SidebarJob, SidebarSchedule } from "@orca/protocol";
 import type { Subscription } from "rxjs";
 import { ApiClient } from "../../api/api-client";
 import { AttentionSettings } from "../../attention/attention-settings";
@@ -10,6 +10,7 @@ import { type RunGroupKey, applyRunUpdate, runGroups } from "./runs";
 
 export const RUNS_PANEL_OPEN_KEY = "hello-orca.runs-panel.open";
 export const RUNS_COLLAPSED_KEY = "hello-orca.runs-panel.collapsed";
+export const RUNS_SCHEDULED_COLLAPSED_KEY = "hello-orca.runs-panel.scheduled-collapsed";
 /** From this width the sidebar sits next to the content; below it, it overlays the content as a drawer. */
 export const RUNS_DOCKED_QUERY = "(min-width: 60.0625rem)";
 /** After events that can change pull requests, the list reloads after this pause. */
@@ -29,6 +30,8 @@ export class RunsState {
   private readonly storage = this.window?.localStorage;
 
   private readonly jobs = signal<readonly SidebarJob[]>([]);
+  private readonly scheduleList = signal<readonly SidebarSchedule[]>([]);
+  private readonly scheduledCollapsedSignal = signal(this.storage?.getItem(RUNS_SCHEDULED_COLLAPSED_KEY) === "1");
   private readonly projects = signal<readonly Project[]>([]);
   private readonly workspace = signal<string | undefined>(undefined);
   private readonly openSignal = signal(this.initiallyOpen());
@@ -37,6 +40,9 @@ export class RunsState {
   readonly workspaceId = this.workspace.asReadonly();
   readonly open = this.openSignal.asReadonly();
   readonly collapsed = this.collapsedSignal.asReadonly();
+  readonly scheduledCollapsed = this.scheduledCollapsedSignal.asReadonly();
+  /** Switched-on schedules of the workspace's projects, the next run first. */
+  readonly schedules = computed(() => this.scheduleList().filter((schedule) => this.projectNames().has(schedule.projectId)));
   private readonly projectNames = computed(() => new Map(this.projects().map((project) => [project.id, project.name])));
   private readonly attentionSettings = inject(AttentionSettings);
   readonly groups = computed(() => runGroups(this.jobs(), this.projectNames(), this.clock.now(), this.attentionSettings.value()));
@@ -45,6 +51,7 @@ export class RunsState {
 
   private readonly follows = new Map<string, () => void>();
   private request: Subscription | undefined;
+  private scheduleRequest: Subscription | undefined;
   private reloadTimer: ReturnType<typeof setTimeout> | undefined;
   private wasOpen = false;
   private dropped = false;
@@ -73,14 +80,21 @@ export class RunsState {
         if (before?.status !== event.job.status || before.changeSetStatus !== event.job.changeSetStatus) {
           this.scheduleReload();
         }
+        if (event.job.schedule !== null && before === undefined) {
+          this.loadSchedules();
+        }
+      } else if (event.type === "schedulesChanged" && this.projectNames().has(event.projectId)) {
+        this.loadSchedules();
       } else if (event.type === "projectDeleted") {
         this.jobs.update((list) => list.filter((job) => job.projectId !== event.projectId));
+        this.scheduleList.update((list) => list.filter((schedule) => schedule.projectId !== event.projectId));
       }
     });
 
     destroyRef.onDestroy(() => {
       subscription.unsubscribe();
       this.request?.unsubscribe();
+      this.scheduleRequest?.unsubscribe();
       clearTimeout(this.reloadTimer);
       this.releaseAll();
     });
@@ -113,7 +127,9 @@ export class RunsState {
     this.workspace.set(undefined);
     this.projects.set([]);
     this.jobs.set([]);
+    this.scheduleList.set([]);
     this.request?.unsubscribe();
+    this.scheduleRequest?.unsubscribe();
     this.releaseAll();
   }
 
@@ -144,12 +160,41 @@ export class RunsState {
     this.storage?.setItem(RUNS_COLLAPSED_KEY, JSON.stringify([...next]));
   }
 
+  projectName(projectId: string): string {
+    return this.projectNames().get(projectId) ?? "";
+  }
+
+  toggleScheduled(): void {
+    const next = !this.scheduledCollapsedSignal();
+    this.scheduledCollapsedSignal.set(next);
+    this.storage?.setItem(RUNS_SCHEDULED_COLLAPSED_KEY, next ? "1" : "0");
+  }
+
+  private loadSchedules(): void {
+    const workspaceId = this.workspace();
+    this.scheduleRequest?.unsubscribe();
+    if (workspaceId === undefined) {
+      return;
+    }
+    this.scheduleRequest = this.api.listSidebarSchedules(workspaceId).subscribe({
+      next: (response) => {
+        if (workspaceId === this.workspace()) {
+          this.scheduleList.set(response.schedules);
+        }
+      },
+      error: () => {
+        // Stays as it is; the next change reloads.
+      },
+    });
+  }
+
   private load(): void {
     const workspaceId = this.workspace();
     this.request?.unsubscribe();
     if (workspaceId === undefined) {
       return;
     }
+    this.loadSchedules();
     this.request = this.api.listSidebarJobs(workspaceId).subscribe({
       next: (response) => {
         if (workspaceId === this.workspace()) {

@@ -274,6 +274,7 @@ export const AuditAction = z.enum([
   "project.deleted",
   "harness.changed",
   "project.remote_work_changed",
+  "schedule.changed",
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

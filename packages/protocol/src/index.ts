@@ -22,6 +22,7 @@ export * from "./pull-request-tools.js";
 export * from "./realtime.js";
 export * from "./references.js";
 export * from "./review.js";
+export * from "./schedules.js";
 export * from "./setup.js";
 export * from "./teams.js";
 export * from "./updates.js";

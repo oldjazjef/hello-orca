@@ -32,8 +32,8 @@ describe("resolveLocation (tab and section from the URL)", () => {
     expect(resolveLocation("settings", "coordinator", false).section).toBe("teams");
     expect(resolveLocation("settings", "delete", false).section).toBe("teams");
     expect(resolveLocation("settings", "delete", true).section).toBe("delete");
-    expect(visibleSections(false).map((section) => section.id)).toEqual(["teams", "repositories", "runner"]);
-    expect(visibleSections(true).length).toBe(8);
+    expect(visibleSections(false).map((section) => section.id)).toEqual(["teams", "repositories", "runner", "schedules"]);
+    expect(visibleSections(true).length).toBe(9);
   });
 });
 

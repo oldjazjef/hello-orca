@@ -51,7 +51,7 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
   describe("Settings", () => {
     it("returns all plugins with the defaults: Files, Board, Browser, Costs and Session on, the rest off", async () => {
       const response = await harness();
-      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "schedule", "memory", "usage", "network", "sandbox"]);
+      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "memory", "usage", "network", "sandbox"]);
       expect(response.enabled.sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
       const detail = ProjectDetail.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}`, { cookie: owner })).body);
       expect(detail.plugins.sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
@@ -99,11 +99,6 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
       expect(row?.config.variables[0]?.value).toMatch(/^enc:v1:/);
       // A new secret without a value is an error.
       expect((await update("environment", { config: { variables: [{ name: "NEU", value: "", secret: true }] } })).status).toBe(400);
-    });
-
-    it("rejects scheduled jobs with an unknown target", async () => {
-      const entry = { id: "nightly", title: "Nightly test", instruction: "Run the tests", target: "does-not-exist", repeat: { every: "day", hour: 3, minute: 0 } };
-      expect((await update("schedule", { enabled: true, config: { entries: [entry] } })).status).toBe(400);
     });
   });
 

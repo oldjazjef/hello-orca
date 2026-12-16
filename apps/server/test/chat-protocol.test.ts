@@ -148,6 +148,7 @@ describe("Job and branch", () => {
       pendingDecision: null,
       dependsOnJobIds: [],
       plannedByJobId: null,
+      schedule: null,
       reviewsJobId: null,
       closedAt: null,
       closeReason: null,

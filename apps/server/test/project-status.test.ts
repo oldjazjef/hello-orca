@@ -24,7 +24,7 @@ function job(overrides: Partial<StatusJob>): StatusJob {
 }
 
 function status(jobs: StatusJob[], overrides: Partial<ProjectStatus> = {}): ProjectStatus {
-  return { now, totals: { succeeded: jobs.length }, jobs, omittedJobs: 0, plans: [], ...overrides };
+  return { now, totals: { succeeded: jobs.length }, jobs, omittedJobs: 0, plans: [], schedules: [], coordinatorMayManageSchedules: false, ...overrides };
 }
 
 describe("Project status for the coordinator", () => {
