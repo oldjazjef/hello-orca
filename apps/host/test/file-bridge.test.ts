@@ -8,7 +8,7 @@ import { FileBridge } from "../src/file-bridge.js";
 import { JOB_ID } from "./fakes-job.js";
 
 const HOST_ID = "3c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
-const TOKEN = "geheim";
+const TOKEN = "secret";
 const STAGED = "5f0c3a1e-2b4d-4e6f-8a9b-0c1d2e3f4a5b";
 
 function fileOf(path: string, size: number): ProjectFile {
@@ -25,7 +25,7 @@ function fileOf(path: string, size: number): ProjectFile {
   };
 }
 
-/** Ein Server, der die Host-Endpunkte der Ablage nachbildet (Dateien im Speicher). */
+/** A server that mimics the host endpoints of Files (files in memory). */
 function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server {
   return createServer((request: IncomingMessage, response: ServerResponse) => {
     seen.push(request);
@@ -35,7 +35,7 @@ function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server
       response.end(JSON.stringify(body));
     };
     if (request.headers[HOST_ID_HEADER] !== HOST_ID || request.headers.authorization !== `Bearer ${TOKEN}`) {
-      json(401, { message: "Host nicht angemeldet." });
+      json(401, { message: "Host not signed in." });
       return;
     }
     const base = `/api/host/jobs/${JOB_ID}/files`;
@@ -49,7 +49,7 @@ function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server
     if (request.method === "GET" && url.pathname === `${base}/content`) {
       const bytes = store.get(path);
       if (bytes === undefined) {
-        json(404, { message: `In der Ablage gibt es keine Datei «${path}».` });
+        json(404, { message: `There is no file "${path}" in Files.` });
         return;
       }
       response.writeHead(200, { "content-type": "application/octet-stream" });
@@ -61,7 +61,7 @@ function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
       request.on("end", () => {
         if (path.includes("..")) {
-          json(400, { message: "Ungültige Anfrage.", issues: [{ path: "path", message: "«.» und «..» sind im Pfad nicht erlaubt." }] });
+          json(400, { message: "Invalid request.", issues: [{ path: "path", message: "\".\" and \"..\" are not allowed in the path." }] });
           return;
         }
         const bytes = Buffer.concat(chunks);
@@ -70,7 +70,7 @@ function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server
       });
       return;
     }
-    json(404, { message: "Nicht gefunden." });
+    json(404, { message: "Not found." });
   });
 }
 
@@ -97,50 +97,50 @@ describe("FileBridge", () => {
     rmSync(staging, { recursive: true, force: true });
   });
 
-  it("lädt eine bereitgelegte Datei hoch und entfernt sie danach", async () => {
-    writeFileSync(join(staging, STAGED), "Entwurf");
-    const outcome = await bridge.handle(JOB_ID, staging, { tool: "write_file", input: { path: "art/entwurf.txt", staged: STAGED } });
-    expect(outcome).toMatchObject({ ok: true, result: { tool: "write_file", file: { path: "art/entwurf.txt", sizeBytes: 7 } } });
-    expect(store.get("art/entwurf.txt")?.toString()).toBe("Entwurf");
+  it("uploads a staged file and removes it afterwards", async () => {
+    writeFileSync(join(staging, STAGED), "Draft");
+    const outcome = await bridge.handle(JOB_ID, staging, { tool: "write_file", input: { path: "art/draft.txt", staged: STAGED } });
+    expect(outcome).toMatchObject({ ok: true, result: { tool: "write_file", file: { path: "art/draft.txt", sizeBytes: 5 } } });
+    expect(store.get("art/draft.txt")?.toString()).toBe("Draft");
     expect(existsSync(join(staging, STAGED))).toBe(false);
     expect(seen.at(-1)?.headers[UPLOAD_HEADER]).toBe("1");
   });
 
-  it("folgt beim Hochladen keinem Symlink", async () => {
-    const secret = join(staging, "..", `geheim-${STAGED}`);
-    writeFileSync(secret, "geheim");
+  it("does not follow a symlink when uploading", async () => {
+    const secret = join(staging, "..", `secret-${STAGED}`);
+    writeFileSync(secret, "secret");
     symlinkSync(secret, join(staging, STAGED));
     const outcome = await bridge.handle(JOB_ID, staging, { tool: "write_file", input: { path: "x.txt", staged: STAGED } });
-    expect(outcome).toEqual({ ok: false, error: "Die bereitgelegte Datei fehlt oder ist keine normale Datei." });
+    expect(outcome).toEqual({ ok: false, error: "The staged file is missing or is not a regular file." });
     expect(store.size).toBe(0);
     rmSync(secret);
   });
 
-  it("legt eine gelesene Datei unter einem neuen Namen bereit", async () => {
-    store.set("notizen.md", Buffer.from("# Hallo"));
-    const outcome = await bridge.handle(JOB_ID, staging, { tool: "read_file", input: { path: "notizen.md" } });
+  it("stages a read file under a new name", async () => {
+    store.set("notes.md", Buffer.from("# Hello"));
+    const outcome = await bridge.handle(JOB_ID, staging, { tool: "read_file", input: { path: "notes.md" } });
     expect(outcome.ok).toBe(true);
     if (!outcome.ok || outcome.result.tool !== "read_file") {
-      throw new Error("unerwartet");
+      throw new Error("unexpected");
     }
-    expect(outcome.result.file.path).toBe("notizen.md");
-    expect(readFileSync(join(staging, outcome.result.staged), "utf8")).toBe("# Hallo");
+    expect(outcome.result.file.path).toBe("notes.md");
+    expect(readFileSync(join(staging, outcome.result.staged), "utf8")).toBe("# Hello");
   });
 
-  it("listet mit Präfix und meldet Fehler des Servers auf Deutsch", async () => {
-    store.set("a/eins.txt", Buffer.from("1"));
-    store.set("b/zwei.txt", Buffer.from("2"));
+  it("lists with a prefix and reports server errors in English", async () => {
+    store.set("a/one.txt", Buffer.from("1"));
+    store.set("b/two.txt", Buffer.from("2"));
     const listed = await bridge.handle(JOB_ID, staging, { tool: "list_files", input: { prefix: "a/" } });
-    expect(listed).toMatchObject({ ok: true, result: { tool: "list_files", files: [{ path: "a/eins.txt" }] } });
+    expect(listed).toMatchObject({ ok: true, result: { tool: "list_files", files: [{ path: "a/one.txt" }] } });
 
-    const missing = await bridge.handle(JOB_ID, staging, { tool: "read_file", input: { path: "fehlt.txt" } });
-    expect(missing).toEqual({ ok: false, error: "In der Ablage gibt es keine Datei «fehlt.txt»." });
+    const missing = await bridge.handle(JOB_ID, staging, { tool: "read_file", input: { path: "missing.txt" } });
+    expect(missing).toEqual({ ok: false, error: "There is no file \"missing.txt\" in Files." });
   });
 
-  it("meldet einen nicht erreichbaren Server", async () => {
+  it("reports an unreachable server", async () => {
     const offline = new FileBridge({ serverUrl: "http://127.0.0.1:1", hostId: HOST_ID, hostToken: TOKEN });
     const outcome = await offline.handle(JOB_ID, staging, { tool: "list_files", input: {} });
     expect(outcome.ok).toBe(false);
-    expect(!outcome.ok && outcome.error).toMatch(/^Der hello-orca-Server ist nicht erreichbar/);
+    expect(!outcome.ok && outcome.error).toMatch(/^The hello-orca server is not reachable/);
   });
 });

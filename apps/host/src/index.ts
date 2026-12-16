@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// orca-host Daemon – verbindet sich ausgehend zur Instanz, startet Runner-Container; später Single-Binary via Bun.
+// orca-host daemon – connects outbound to the instance, starts runner containers; later single binary via Bun.
 import { main } from "./cli.js";
 import { defaultContext } from "./commands.js";
 import { CliError } from "./errors.js";

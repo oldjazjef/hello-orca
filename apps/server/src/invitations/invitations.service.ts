@@ -28,9 +28,9 @@ import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.j
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const GONE_MESSAGES: Record<Exclude<InvitationStatus, "active">, string> = {
-  expired: "Diese Einladung ist abgelaufen.",
-  revoked: "Diese Einladung wurde widerrufen.",
-  exhausted: "Diese Einladung wurde bereits verwendet.",
+  expired: "This invitation has expired.",
+  revoked: "This invitation was revoked.",
+  exhausted: "This invitation has already been used.",
 };
 
 export function invitationStatus(row: Pick<InvitationRow, "revokedAt" | "useCount" | "maxUses" | "expiresAt">, now: Date): InvitationStatus {
@@ -45,7 +45,7 @@ export function invitationStatus(row: Pick<InvitationRow, "revokedAt" | "useCoun
 
 export interface AcceptResult {
   readonly response: AcceptInvitationResponse;
-  /** Nur bei neu registrierten Benutzern: die frisch angelegte Session. */
+  /** Only for newly registered users: the freshly created session. */
   readonly session: IssuedSession | undefined;
 }
 
@@ -60,7 +60,7 @@ export class InvitationsService {
     private readonly handles: UserHandleService,
   ) {}
 
-  /** FR-SRV-07: Der Klartext-Token steckt nur im zurückgegebenen Link, gespeichert wird sein SHA-256. */
+  /** FR-SRV-07: the plaintext token is only in the returned link, its SHA-256 is stored. */
   async create(membership: WorkspaceMembership, request: CreateInvitationRequest): Promise<CreateInvitationResponse> {
     const token = randomBytes(32).toString("base64url");
     const settings = await this.settings();
@@ -78,7 +78,7 @@ export class InvitationsService {
         })
         .returning();
       if (created === undefined) {
-        throw new Error("Einladung nicht angelegt.");
+        throw new Error("Invitation not created.");
       }
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
@@ -103,7 +103,7 @@ export class InvitationsService {
     return { invitations: rows.map((row) => toView(row.invitation, row.creatorName, now)) };
   }
 
-  /** Widerruft eine Einladung; wiederholtes Widerrufen ist ein No-op ohne zweiten Audit-Eintrag. */
+  /** Revokes an invitation; revoking repeatedly is a no-op without a second audit entry. */
   async revoke(membership: WorkspaceMembership, invitationId: string): Promise<Invitation> {
     const row = await this.db.transaction(async (tx) => {
       const [current] = await tx
@@ -112,14 +112,14 @@ export class InvitationsService {
         .where(and(eq(invitations.id, invitationId), eq(invitations.workspaceId, membership.workspaceId)))
         .for("update");
       if (current === undefined) {
-        throw new NotFoundException("Einladung nicht gefunden.");
+        throw new NotFoundException("Invitation not found.");
       }
       if (current.revokedAt !== null) {
         return current;
       }
       const [revoked] = await tx.update(invitations).set({ revokedAt: new Date() }).where(eq(invitations.id, invitationId)).returning();
       if (revoked === undefined) {
-        throw new Error("Einladung nicht widerrufen.");
+        throw new Error("Invitation not revoked.");
       }
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
@@ -133,7 +133,7 @@ export class InvitationsService {
     return toView(row, creator?.name ?? null, new Date());
   }
 
-  /** Öffentliche Vorschau: unbekannter Token 404, abgelaufen/widerrufen/aufgebraucht 410. */
+  /** Public preview: unknown token 404, expired/revoked/used up 410. */
   async preview(token: string, user: AuthenticatedUser | undefined): Promise<InvitationPreview> {
     const [row] = await this.db
       .select({ invitation: invitations, workspaceName: workspaces.name })
@@ -142,14 +142,14 @@ export class InvitationsService {
       .where(eq(invitations.tokenHash, hashToken(token)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Einladung nicht gefunden.");
+      throw new NotFoundException("Invitation not found.");
     }
     assertActive(row.invitation);
     const settings = await this.settings();
     return { instanceName: settings?.instanceName ?? "hello-orca", workspaceName: row.workspaceName, requiresRegistration: user === undefined };
   }
 
-  /** Angemeldeter Benutzer tritt bei. 409, wenn er schon Mitglied ist (die Einladung wird dann nicht verbraucht). */
+  /** Signed-in user joins. 409 if already a member (the invitation is then not consumed). */
   async acceptAsUser(token: string, user: AuthenticatedUser): Promise<AcceptResult> {
     const response = await this.db.transaction(async (tx) => {
       const invitation = await this.lockActive(tx, token);
@@ -159,9 +159,9 @@ export class InvitationsService {
     return { response, session: undefined };
   }
 
-  /** Legt ein Konto an (einziger Registrierungsweg bei `invite_only`), tritt bei und meldet an. */
+  /** Creates an account (the only registration path with `invite_only`), joins and signs in. */
   async acceptWithRegistration(token: string, registration: InvitationRegistration): Promise<AcceptResult> {
-    const passwordHash = await this.passwords.hash(registration.password); // teuer, daher ausserhalb der Transaktion
+    const passwordHash = await this.passwords.hash(registration.password); // expensive, therefore outside the transaction
     try {
       return await this.db.transaction(async (tx) => {
         const invitation = await this.lockActive(tx, token);
@@ -179,7 +179,7 @@ export class InvitationsService {
           })
           .returning();
         if (created === undefined) {
-          throw new Error("Konto nicht angelegt.");
+          throw new Error("Account not created.");
         }
         await this.join(tx, invitation, created.id);
         const session = await this.sessions.create(created.id, tx);
@@ -199,11 +199,11 @@ export class InvitationsService {
     }
   }
 
-  /** Sperrt die Einladungszeile bis zum Ende der Transaktion; so zählen parallele Annahmen nie über `max_uses`. */
+  /** Locks the invitation row until the end of the transaction; this way parallel acceptances never count beyond `max_uses`. */
   private async lockActive(tx: Transaction, token: string): Promise<InvitationRow> {
     const [row] = await tx.select().from(invitations).where(eq(invitations.tokenHash, hashToken(token))).for("update");
     if (row === undefined) {
-      throw new NotFoundException("Einladung nicht gefunden.");
+      throw new NotFoundException("Invitation not found.");
     }
     assertActive(row);
     return row;
@@ -216,7 +216,7 @@ export class InvitationsService {
       .where(and(eq(workspaceMembers.workspaceId, invitation.workspaceId), eq(workspaceMembers.userId, userId)))
       .limit(1);
     if (member !== undefined) {
-      throw new ConflictException("Sie sind bereits Mitglied dieses Workspace.");
+      throw new ConflictException("You are already a member of this workspace.");
     }
     await tx.insert(workspaceMembers).values({ workspaceId: invitation.workspaceId, userId, role: invitation.role });
     await tx
@@ -253,7 +253,7 @@ function assertActive(row: InvitationRow): void {
 }
 
 function emailTaken(): ConflictException {
-  return new ConflictException("Zu dieser E-Mail-Adresse gibt es schon ein Konto. Bitte melden Sie sich an und nehmen Sie die Einladung dann an.");
+  return new ConflictException("An account already exists for this email address. Please sign in and then accept the invitation.");
 }
 
 function toProfile(user: AuthenticatedUser): UserProfile {

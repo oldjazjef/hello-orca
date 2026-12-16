@@ -1,71 +1,71 @@
 import { z } from "zod";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Ablage (Scratchpad) eines Projekts: gemeinsame Dateien, in die alle Runner eines Projekts Dateien legen und aus der sie
-// Dateien anderer Agents lesen. Menschen sehen, laden hoch und laden herunter über die Weboberfläche. Die Bytes liegen auf
-// dem Server (Volume orca-data), nicht auf einem Host: Runner auf verschiedenen Hosts sehen dieselbe Ablage.
+// Files (scratchpad) of a project: shared files into which all runners of a project put files and from which they read
+// files of other agents. Humans view, upload and download through the web UI. The bytes live on
+// the server (volume orca-data), not on a host: runners on different hosts see the same Files.
 //
-// Die Bytes gehen nie durch das Drahtprotokoll (WebSocket) oder den Job-Socket: Der MCP-Server im Runner legt die Datei
-// in den gemounteten Job-Ordner, der Host lädt sie per HTTP hoch bzw. herunter (`/api/host/jobs/:jobId/files…`).
+// The bytes never go through the wire protocol (WebSocket) or the job socket: the MCP server in the runner puts the file
+// into the mounted job folder, and the host uploads or downloads it over HTTP (`/api/host/jobs/:jobId/files…`).
 
-/** Grösste Länge eines Pfades in der Ablage. */
+/** Maximum length of a path in Files. */
 export const FILE_PATH_MAX_LENGTH = 512;
-/** Grösste Länge eines Pfadteils (Ordner- oder Dateiname). */
+/** Maximum length of a path segment (folder or file name). */
 export const FILE_SEGMENT_MAX_LENGTH = 128;
-/** Grösste Tiefe (Anzahl Pfadteile). */
+/** Maximum depth (number of path segments). */
 export const FILE_PATH_MAX_DEPTH = 16;
-/** Vorgabe für die grösste Datei in der Ablage (Server: `ORCA_FILE_MAX_BYTES`). */
+/** Default for the largest file in Files (server: `ORCA_FILE_MAX_BYTES`). */
 export const DEFAULT_FILE_MAX_BYTES = 25 * 1024 * 1024;
-/** Vorgabe für die Summe aller Dateien eines Projekts (Server: `ORCA_PROJECT_FILES_MAX_BYTES`). */
+/** Default for the sum of all files of a project (server: `ORCA_PROJECT_FILES_MAX_BYTES`). */
 export const DEFAULT_PROJECT_FILES_MAX_BYTES = 2 * 1024 * 1024 * 1024;
-/** Höchstzahl Einträge einer Liste. */
+/** Maximum number of entries in a list. */
 export const FILE_LIST_MAX = 1000;
 
 /**
- * Header, den jeder Upload setzen muss. Ein eigener Header erzwingt bei Cross-Site-Anfragen einen CORS-Preflight, den der
- * Server nie freigibt: Er ersetzt für Uploads (`application/octet-stream`) die Regel «nur JSON» als CSRF-Schutz.
+ * Header every upload must set. A custom header forces a CORS preflight on cross-site requests, which the
+ * server never approves: for uploads (`application/octet-stream`) it replaces the "JSON only" rule as CSRF protection.
  */
 export const UPLOAD_HEADER = "x-orca-upload";
-/** Header des Hosts für die Datei-Endpunkte; dazu `Authorization: Bearer <Host-Token>`. */
+/** Host header for the file endpoints; accompanied by `Authorization: Bearer <host token>`. */
 export const HOST_ID_HEADER = "x-orca-host-id";
 
-// Steuerzeichen, Backslash und Schrägstrich sind in einem Pfadteil verboten.
+// Control characters, backslash and slash are forbidden in a path segment.
 // eslint-disable-next-line no-control-regex
 const FORBIDDEN_SEGMENT_CHARS = /[\u0000-\u001f\u007f/\\]/;
 
-/** Fehlertext zu einem Pfad der Ablage; `undefined`, wenn er gültig ist. */
+/** Error text for a path in Files; `undefined` if it is valid. */
 export function filePathProblem(path: string): string | undefined {
   if (path === "") {
-    return "Der Pfad ist leer.";
+    return "The path is empty.";
   }
   if (path.length > FILE_PATH_MAX_LENGTH) {
-    return `Der Pfad ist zu lang (höchstens ${String(FILE_PATH_MAX_LENGTH)} Zeichen).`;
+    return `The path is too long (at most ${String(FILE_PATH_MAX_LENGTH)} characters).`;
   }
   const segments = path.split("/");
   if (segments.length > FILE_PATH_MAX_DEPTH) {
-    return `Der Pfad ist zu tief verschachtelt (höchstens ${String(FILE_PATH_MAX_DEPTH)} Teile).`;
+    return `The path is nested too deeply (at most ${String(FILE_PATH_MAX_DEPTH)} segments).`;
   }
   for (const segment of segments) {
     if (segment === "") {
-      return "Der Pfad darf weder mit «/» beginnen oder enden noch «//» enthalten.";
+      return "The path must not start or end with \"/\" or contain \"//\".";
     }
     if (segment === "." || segment === "..") {
-      return "«.» und «..» sind im Pfad nicht erlaubt.";
+      return "\".\" and \"..\" are not allowed in the path.";
     }
     if (segment.trim() !== segment) {
-      return "Ein Pfadteil darf nicht mit Leerzeichen beginnen oder enden.";
+      return "A path segment must not start or end with a space.";
     }
     if (segment.length > FILE_SEGMENT_MAX_LENGTH) {
-      return `Ein Pfadteil ist zu lang (höchstens ${String(FILE_SEGMENT_MAX_LENGTH)} Zeichen).`;
+      return `A path segment is too long (at most ${String(FILE_SEGMENT_MAX_LENGTH)} characters).`;
     }
     if (FORBIDDEN_SEGMENT_CHARS.test(segment)) {
-      return "Der Pfad enthält ein unerlaubtes Zeichen (Steuerzeichen oder «\\»).";
+      return "The path contains a forbidden character (control character or \"\\\\\").";
     }
   }
   return undefined;
 }
 
-/** Relativer Pfad in der Ablage, z. B. `entwuerfe/logo-v2.png`; Ordner entstehen implizit. */
+/** Relative path in Files, e.g. `drafts/logo-v2.png`; folders arise implicitly. */
 export const FilePath = z.string().superRefine((path, ctx) => {
   const problem = filePathProblem(path);
   if (problem !== undefined) {
@@ -74,24 +74,24 @@ export const FilePath = z.string().superRefine((path, ctx) => {
 });
 export type FilePath = z.infer<typeof FilePath>;
 
-/** Präfix zum Filtern einer Liste, z. B. `entwuerfe/`; leer = alles. */
+/** Prefix for filtering a list, e.g. `drafts/`; empty = everything. */
 export const FilePrefix = z.string().max(FILE_PATH_MAX_LENGTH).default("");
 
-/** Wer eine Datei zuletzt geschrieben hat: ein Mensch oder ein Agent in einem Job. */
+/** Who last wrote a file: a human or an agent in a job. */
 export const FileAuthor = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("user"), userId: z.uuid().nullable(), name: z.string() }),
   z.object({ kind: z.literal("agent"), jobId: z.uuid().nullable(), jobNumber: z.number().int(), name: z.string() }),
 ]);
 export type FileAuthor = z.infer<typeof FileAuthor>;
 
-/** Eine Datei der Ablage (ohne Inhalt). */
+/** A file in Files (without content). */
 export const ProjectFile = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
   path: z.string(),
   mimeType: z.string(),
   sizeBytes: z.number().int().min(0),
-  /** SHA-256 des Inhalts, hex. */
+  /** SHA-256 of the content, hex. */
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   updatedBy: FileAuthor,
   createdAt: IsoTimestamp,
@@ -101,61 +101,61 @@ export type ProjectFile = z.infer<typeof ProjectFile>;
 
 export const ProjectFileListResponse = z.object({
   files: z.array(ProjectFile).max(FILE_LIST_MAX),
-  /** Belegter Platz aller Dateien des Projekts und die Obergrenzen. */
+  /** Space used by all files of the project and the upper limits. */
   usedBytes: z.number().int().min(0),
   quotaBytes: z.number().int().min(0),
   fileMaxBytes: z.number().int().min(0),
 });
 export type ProjectFileListResponse = z.infer<typeof ProjectFileListResponse>;
 
-/** Query eines Uploads: der Zielpfad; eine bestehende Datei mit demselben Pfad wird ersetzt. */
+/** Query of an upload: the target path; an existing file with the same path is replaced. */
 export const UploadFileQuery = z.object({ path: FilePath });
 export type UploadFileQuery = z.infer<typeof UploadFileQuery>;
 
-/** Query für das Lesen über den Pfad (Host). */
+/** Query for reading by path (host). */
 export const FileByPathQuery = z.object({ path: FilePath });
 export type FileByPathQuery = z.infer<typeof FileByPathQuery>;
 
-/** Query einer Liste. */
+/** Query of a list. */
 export const ListFilesQuery = z.object({ prefix: FilePrefix });
 export type ListFilesQuery = z.infer<typeof ListFilesQuery>;
 
-// ---------------------------------------------------------------- Werkzeuge im Runner (MCP-Server ↔ Host)
+// ---------------------------------------------------------------- Tools in the runner (MCP server ↔ host)
 
-/** Werkzeuge der Ablage. Der Host führt sie selbst aus (per HTTP), sie gehen nicht als `agentRequest` an den Server. */
+/** Files tools. The host executes them itself (over HTTP); they do not go to the server as `agentRequest`. */
 export const FileToolName = z.enum(["list_files", "read_file", "write_file"]);
 export type FileToolName = z.infer<typeof FileToolName>;
 
-/** Name einer bereitgelegten Datei im Job-Ordner (Unterordner `files/`), vom MCP-Server bzw. Host vergeben. */
-export const StagedFileName = z.string().regex(/^[0-9a-f-]{36}$/, { error: "Ungültiger Name der bereitgelegten Datei." });
+/** Name of a staged file in the job folder (subfolder `files/`), assigned by the MCP server or host. */
+export const StagedFileName = z.string().regex(/^[0-9a-f-]{36}$/, { error: "Invalid name of the staged file." });
 
-/** Eingabe von `list_files` (MCP und Socket gleich). */
+/** Input of `list_files` (same for MCP and socket). */
 export const ListFilesInput = z.object({
   prefix: z.string().max(FILE_PATH_MAX_LENGTH).optional(),
 });
 export type ListFilesInput = z.infer<typeof ListFilesInput>;
 
-/** Eingabe von `write_file` im MCP-Werkzeug: Quelle im Container, Ziel in der Ablage. */
+/** Input of `write_file` in the MCP tool: source in the container, target in Files. */
 export const WriteFileToolInput = z.object({
   path: FilePath,
-  /** Pfad der Datei im Container (absolut oder relativ zum Arbeitsverzeichnis). */
+  /** Path of the file in the container (absolute or relative to the working directory). */
   source: z.string().min(1).max(4096),
 });
 export type WriteFileToolInput = z.infer<typeof WriteFileToolInput>;
 
-/** Eingabe von `read_file` im MCP-Werkzeug: Datei der Ablage, optional Ziel im Container. */
+/** Input of `read_file` in the MCP tool: file in Files, optionally a target in the container. */
 export const ReadFileToolInput = z.object({
   path: FilePath,
-  /** Zielpfad im Container; ohne Angabe ein Ordner unter /tmp/orca-ablage. */
+  /** Target path in the container; without it a folder under /tmp/orca-files. */
   target: z.string().min(1).max(4096).optional(),
 });
 export type ReadFileToolInput = z.infer<typeof ReadFileToolInput>;
 
-/** `write_file` über den Socket: die Bytes liegen bereits in `files/<staged>` im Job-Ordner. */
+/** `write_file` over the socket: the bytes are already in `files/<staged>` in the job folder. */
 export const WriteFileSocketInput = z.object({ path: FilePath, staged: StagedFileName });
 export type WriteFileSocketInput = z.infer<typeof WriteFileSocketInput>;
 
-/** `read_file` über den Socket: der Host legt die Bytes nach `files/<staged>` im Job-Ordner. */
+/** `read_file` over the socket: the host puts the bytes into `files/<staged>` in the job folder. */
 export const ReadFileSocketInput = z.object({ path: FilePath });
 export type ReadFileSocketInput = z.infer<typeof ReadFileSocketInput>;
 
@@ -175,5 +175,5 @@ export type ReadFileResult = z.infer<typeof ReadFileResult>;
 export const WriteFileResult = z.object({ tool: z.literal("write_file"), file: ProjectFile });
 export type WriteFileResult = z.infer<typeof WriteFileResult>;
 
-/** Unterordner des Job-Ordners, in dem MCP-Server und Host Dateien bereitlegen. */
+/** Subfolder of the job folder in which the MCP server and host stage files. */
 export const STAGED_FILES_DIR = "files";

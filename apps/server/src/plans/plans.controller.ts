@@ -6,9 +6,9 @@ import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type Work
 import { PlansService } from "./plans.service.js";
 
 /**
- * Pläne des Koordinators (FR-KOOR-03/04) und die Einstellungen des Koordinators pro Projekt (FR-KOOR-01). Alle Mitglieder
- * sehen und geben Pläne frei; Bearbeiten prüft der Dienst (Owner, Admins, Auftraggeber). Die Einstellungen ändern nur
- * Owner und Admins.
+ * Coordinator plans (FR-KOOR-03/04) and the coordinator's settings per project (FR-KOOR-01). All members
+ * see and approve plans; editing is checked by the service (owners, admins, requester). Only
+ * owners and admins.
  */
 @Controller("workspaces/:workspaceId/projects/:projectId")
 @UseGuards(WorkspaceAccessGuard)

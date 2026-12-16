@@ -9,7 +9,7 @@ function job(overrides: Partial<StatusJob>): StatusJob {
     agentHandle: "coder",
     coordinator: false,
     status: "succeeded",
-    instruction: "Baue X",
+    instruction: "Build X",
     queueReason: null,
     activity: null,
     error: null,
@@ -27,61 +27,61 @@ function status(jobs: StatusJob[], overrides: Partial<ProjectStatus> = {}): Proj
   return { now, totals: { succeeded: jobs.length }, jobs, omittedJobs: 0, plans: [], ...overrides };
 }
 
-describe("Projektstand für den Koordinator", () => {
-  it("nennt relative Zeiten", () => {
-    expect(ago(new Date("2026-12-08T11:59:50Z"), now)).toBe("gerade eben");
-    expect(ago(new Date("2026-12-08T11:48:00Z"), now)).toBe("vor 12 Min.");
-    expect(ago(new Date("2026-12-08T09:00:00Z"), now)).toBe("vor 3 Std.");
-    expect(ago(new Date("2026-12-05T12:00:00Z"), now)).toBe("vor 3 Tagen");
+describe("Project status for the coordinator", () => {
+  it("names relative times", () => {
+    expect(ago(new Date("2026-12-08T11:59:50Z"), now)).toBe("just now");
+    expect(ago(new Date("2026-12-08T11:48:00Z"), now)).toBe("12 min ago");
+    expect(ago(new Date("2026-12-08T09:00:00Z"), now)).toBe("3 h ago");
+    expect(ago(new Date("2026-12-05T12:00:00Z"), now)).toBe("3 days ago");
   });
 
-  it("zeigt Konflikt statt «erfolgreich» und erneut versuchte Fehlschläge als erledigt", () => {
-    expect(effectiveJobLabel({ status: "succeeded", changeSet: { status: "conflict", error: null }, retriedBy: null, closed: null })).toContain("Konflikt");
-    expect(effectiveJobLabel({ status: "succeeded", changeSet: { status: "merged", error: null }, retriedBy: null, closed: null })).toBe("erfolgreich");
-    expect(effectiveJobLabel({ status: "failed", changeSet: null, retriedBy: 7, closed: null })).toBe("fehlgeschlagen, erneut versucht als #7");
+  it("shows conflict instead of \"succeeded\" and retried failures as handled", () => {
+    expect(effectiveJobLabel({ status: "succeeded", changeSet: { status: "conflict", error: null }, retriedBy: null, closed: null })).toContain("Conflict");
+    expect(effectiveJobLabel({ status: "succeeded", changeSet: { status: "merged", error: null }, retriedBy: null, closed: null })).toBe("succeeded");
+    expect(effectiveJobLabel({ status: "failed", changeSet: null, retriedBy: 7, closed: null })).toBe("failed, retried as #7");
   });
 
-  it("meldet «alles durch», wenn nichts mehr offen ist", () => {
+  it("reports \"all done\" when nothing is open anymore", () => {
     const text = projectStatusText(status([job({ number: 2, changeSet: { status: "merged", error: null } }), job({ number: 1, status: "failed", retriedBy: 2 })]));
-    expect(text).toContain("Fazit der Daten: Kein Job läuft oder wartet");
+    expect(text).toContain("Data conclusion: no job is running or waiting");
   });
 
-  it("listet offene Jobs, PRs mit Checks und offene Pläne", () => {
+  it("lists open jobs, PRs with checks and open plans", () => {
     const text = projectStatusText(
       status(
         [
-          job({ number: 4, status: "running", finishedAt: null, activity: "Liest login.ts" }),
+          job({ number: 4, status: "running", finishedAt: null, activity: "Reads login.ts" }),
           job({
             number: 3,
             changeSet: { status: "open", error: null },
             pullRequests: [{ alias: "web", number: 12, url: "https://github.com/o/web/pull/12", state: "open", checks: "passing", pushed: true, commitCount: 2 }],
           }),
         ],
-        { plans: [{ summary: "Menü bauen", status: "executing", coordinatorJobNumber: 2, createdAt: new Date("2026-12-08T11:00:00Z"), closed: null, tasks: [{ key: "a", target: "coder", job: { number: 3, status: "succeeded" } }, { key: "b", target: "coder", job: { number: 4, status: "running" } }] }] },
+        { plans: [{ summary: "Build the menu", status: "executing", coordinatorJobNumber: 2, createdAt: new Date("2026-12-08T11:00:00Z"), closed: null, tasks: [{ key: "a", target: "coder", job: { number: 3, status: "succeeded" } }, { key: "b", target: "coder", job: { number: 4, status: "running" } }] }] },
       ),
     );
-    expect(text).toContain("#4 @coder: läuft – gerade: Liest login.ts");
-    expect(text).toContain("PR web#12 (offen, Checks grün) https://github.com/o/web/pull/12");
-    expect(text).toContain("Change Set: wartet auf Freigabe");
-    expect(text).toContain("Plan «Menü bauen» (Koordinator-Job #2, vor 1 Std.): läuft, 1 von 2 Teilaufgaben erledigt (a #3 erfolgreich, b #4 läuft)");
-    expect(text).toContain("Offen sind noch #4, #3; offene Pläne: «Menü bauen» (läuft).");
+    expect(text).toContain("#4 @coder: running – now: Reads login.ts");
+    expect(text).toContain("PR web#12 (open, checks green) https://github.com/o/web/pull/12");
+    expect(text).toContain("Change set: waiting for approval");
+    expect(text).toContain("Plan \"Build the menu\" (coordinator job #2, 1 h ago): running, 1 of 2 subtasks done (a #3 succeeded, b #4 running)");
+    expect(text).toContain("still open are #4, #3; open plans: \"Build the menu\" (running).");
   });
 
-  it("zählt vom Koordinator geschlossene Jobs und Pläne nicht mehr als offen", () => {
+  it("no longer counts jobs and plans closed by the coordinator as open", () => {
     const text = projectStatusText(
       status(
         [
-          job({ number: 31, changeSet: { status: "conflict", error: null }, closed: { reason: "Konflikt mit #34 gelöst, PR #117 gemergt." } }),
-          job({ number: 26, status: "failed", closed: { reason: "Durch #27 ersetzt." } }),
-          job({ number: 24, status: "cancelled", closed: { reason: "Bilder kamen mit #38." } }),
+          job({ number: 31, changeSet: { status: "conflict", error: null }, closed: { reason: "Conflict with #34 resolved, PR #117 merged." } }),
+          job({ number: 26, status: "failed", closed: { reason: "Replaced by #27." } }),
+          job({ number: 24, status: "cancelled", closed: { reason: "Images came with #38." } }),
         ],
-        { plans: [{ summary: "Bilder einbauen", status: "done", coordinatorJobNumber: 16, createdAt: new Date("2026-12-08T11:00:00Z"), closed: { reason: "Anders erledigt." }, tasks: [] }] },
+        { plans: [{ summary: "Embed images", status: "done", coordinatorJobNumber: 16, createdAt: new Date("2026-12-08T11:00:00Z"), closed: { reason: "Done another way." }, tasks: [] }] },
       ),
     );
-    expect(text).toContain("#26 @coder: geschlossen (war fehlgeschlagen): Durch #27 ersetzt.");
-    expect(text).toContain("#31 @coder: geschlossen (war erfolgreich): Konflikt mit #34 gelöst, PR #117 gemergt.");
-    expect(text).toContain("0 fehlgeschlagen ohne neuen Versuch, 0 mit Merge-Konflikt");
-    expect(text).toContain("Plan «Bilder einbauen» (Koordinator-Job #16, vor 1 Std.): geschlossen (Anders erledigt.)");
-    expect(text).toContain("Fazit der Daten: Kein Job läuft oder wartet");
+    expect(text).toContain("#26 @coder: closed (was failed): Replaced by #27.");
+    expect(text).toContain("#31 @coder: closed (was succeeded): Conflict with #34 resolved, PR #117 merged.");
+    expect(text).toContain("0 failed without a new attempt, 0 with a merge conflict");
+    expect(text).toContain("Plan \"Embed images\" (coordinator job #16, 1 h ago): closed (Done another way.)");
+    expect(text).toContain("Data conclusion: no job is running or waiting");
   });
 });

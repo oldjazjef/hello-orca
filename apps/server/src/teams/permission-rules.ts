@@ -2,15 +2,15 @@ import { ForbiddenException } from "@nestjs/common";
 import type { PermissionMode, WorkspaceRole } from "@orca/protocol";
 import { MANAGER_ROLES } from "../workspaces/workspace-access.guard.js";
 
-/** Ein Agent, dessen Berechtigung gesetzt werden soll; `id` nur bei bestehenden Projekt-Agents. */
+/** An agent whose permission is to be set; `id` only for existing project agents. */
 export interface PermissionRequest {
   readonly id: string | undefined;
   readonly mode: PermissionMode;
 }
 
 /**
- * Nur Owner und Admins dürfen den Modus `full` setzen (Schritt 7a). Ein Mitglied darf einen bestehenden `full`-Agent
- * unverändert weiter speichern (`alreadyFull`), aber keinen neuen oder umgestellten `full`-Agent anlegen.
+ * Only owners and admins may set the mode `full` (step 7a). A member may keep saving an existing `full` agent
+ * unchanged (`alreadyFull`), but not create a new or switched `full` agent.
  */
 export function assertMayGrantFull(role: WorkspaceRole, requested: readonly PermissionRequest[], alreadyFull: ReadonlySet<string> = new Set<string>()): void {
   if (MANAGER_ROLES.includes(role)) {
@@ -18,6 +18,6 @@ export function assertMayGrantFull(role: WorkspaceRole, requested: readonly Perm
   }
   const grantsFull = requested.some((request) => request.mode === "full" && (request.id === undefined || !alreadyFull.has(request.id)));
   if (grantsFull) {
-    throw new ForbiddenException("Nur Owner und Admins dürfen den Modus «Alles erlaubt» setzen.");
+    throw new ForbiddenException("Only owners and admins may set the mode \"Everything allowed\".");
   }
 }

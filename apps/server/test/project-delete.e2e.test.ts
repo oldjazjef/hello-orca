@@ -11,7 +11,7 @@ process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 const dataDir = mkdtempSync(join(tmpdir(), "orca-project-delete-"));
 process.env["ORCA_DATA_DIR"] = dataDir;
 
-/** Tabellen, die über `project_id` direkt an einem Projekt hängen. */
+/** Tables that hang directly off a project via `project_id`. */
 const PROJECT_TABLES = [
   "project_repositories",
   "runners",
@@ -25,7 +25,7 @@ const PROJECT_TABLES = [
   "board_events",
 ] as const;
 
-describe.skipIf(databaseUrl === undefined)("Projekt löschen (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Delete project (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -57,25 +57,25 @@ describe.skipIf(databaseUrl === undefined)("Projekt löschen (mit Postgres)", ()
     return Number(row?.["n"]);
   }
 
-  it("löscht das Projekt samt Chat, Jobs, Teams, Ablage, Board und Runnern und stoppt laufende Runner", async () => {
+  it("deletes the project including chat, jobs, teams, files, board and runners and stops running runners", async () => {
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
-    await server.request("POST", `${projectPath()}/repositories`, { body: { url: "https://github.com/firma/spiel.git", alias: "spiel" }, cookie: owner });
+    await server.request("POST", `${projectPath()}/repositories`, { body: { url: "https://github.com/acme/game.git", alias: "game" }, cookie: owner });
     const host = await enrollHost(server, owner, workspaceId);
     const socket = await connectHost(server, host);
     sockets.push(socket);
     const runnerId = await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
-    const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
+    const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check the module");
     await socket.waitFor("assignJob");
     expect(JobListResponse.parse((await server.request("GET", `${projectPath()}/jobs`, { cookie: owner })).body).jobs[0]?.id).toBe(message.jobId);
-    const upload = await fetch(`${server.baseUrl}${projectPath()}/files/content?path=${encodeURIComponent("chat/notiz.txt")}`, {
+    const upload = await fetch(`${server.baseUrl}${projectPath()}/files/content?path=${encodeURIComponent("chat/note.txt")}`, {
       method: "PUT",
       headers: { cookie: owner, "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
-      body: "Hallo",
+      body: "Hello",
     });
     expect(upload.status).toBe(200);
     await server.request("POST", `${projectPath()}/board/ops`, {
-      body: { ops: [{ op: "create", element: { kind: "note", x: 0, y: 0, w: 100, h: 80, text: "Idee", color: "#FFF3BF" } }] },
+      body: { ops: [{ op: "create", element: { kind: "note", x: 0, y: 0, w: 100, h: 80, text: "Idea", color: "#FFF3BF" } }] },
       cookie: owner,
     });
     for (const table of PROJECT_TABLES.filter((name) => name !== "plans")) {
@@ -94,7 +94,7 @@ describe.skipIf(databaseUrl === undefined)("Projekt löschen (mit Postgres)", ()
     expect(existsSync(join(dataDir, "files", projectId))).toBe(false);
     expect((await server.request("GET", projectPath(), { cookie: owner })).status).toBe(404);
     expect(ProjectListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects`, { cookie: owner })).body).projects).toEqual([]);
-    // Der Host liegt im Workspace und bleibt bestehen; nur die Runner des Projekts sind weg.
+    // The host lives in the workspace and remains; only the project's runners are gone.
     const [hostRow] = await server.sql`SELECT count(*)::int AS n FROM hosts WHERE id = ${host.hostId}`;
     expect(hostRow?.["n"]).toBe(1);
 
@@ -102,18 +102,18 @@ describe.skipIf(databaseUrl === undefined)("Projekt löschen (mit Postgres)", ()
     expect(audit.entries[0]).toMatchObject({ action: "project.deleted", target: { projectId, name: "Mind World" } });
   });
 
-  it("verlangt den genauen Projektnamen", async () => {
+  it("requires the exact project name", async () => {
     expect((await server.request("DELETE", projectPath(), { body: { confirmName: "mind world" }, cookie: owner })).status).toBe(400);
     expect((await server.request("DELETE", projectPath(), { body: { confirmName: "" }, cookie: owner })).status).toBe(400);
     expect((await server.request("DELETE", projectPath(), { body: {}, cookie: owner })).status).toBe(400);
     expect((await server.request("GET", projectPath(), { cookie: owner })).status).toBe(200);
   });
 
-  it("erlaubt das Löschen nur Owner und Admins; fremde Workspaces sehen 404", async () => {
+  it("allows deletion only for owners and admins; foreign workspaces see 404", async () => {
     const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
     expect((await server.request("DELETE", projectPath(), { body: { confirmName: "Mind World" }, cookie: member.cookie })).status).toBe(403);
 
-    const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
+    const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
     const otherId = idOf(other.body);
     expect((await server.request("DELETE", `/api/workspaces/${otherId}/projects/${projectId}`, { body: { confirmName: "Mind World" }, cookie: owner })).status).toBe(404);
 

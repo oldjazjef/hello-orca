@@ -3,6 +3,6 @@ import { ChatUploadsController, FilesController } from "./files.controller.js";
 import { FilesService } from "./files.service.js";
 import { HostFilesController } from "./host-files.controller.js";
 
-/** Ablage der Projekte: gemeinsame Dateien der Runner und Menschen. `FilesService` steht anderen Modulen zur Verfügung. */
+/** Files of the projects: shared files of the runners and humans. `FilesService` is available to other modules. */
 @Module({ controllers: [FilesController, ChatUploadsController, HostFilesController], providers: [FilesService], exports: [FilesService] })
 export class FilesModule {}

@@ -1,10 +1,10 @@
-# Prüfung des Runner-Images: baut images/runner/Dockerfile (ohne Push) und prüft den eingebauten Browser. Im Container
-# läuft `playwright-mcp` mit denselben Argumenten wie beim Host (browserMcpArgs in apps/host/src/job-plan.ts) und unter
-# einer fremden uid wie bei `docker run --user` des Hosts. Verlangt wird ein Bild als Antwort auf browser_take_screenshot.
-name: Runner-Image-Check
+# Check of the runner image: builds images/runner/Dockerfile (without pushing) and checks the built-in browser. In the container
+# `playwright-mcp` runs with the same arguments as on the host (browserMcpArgs in apps/host/src/job-plan.ts) and under
+# a foreign uid like the host's `docker run --user`. An image is required as the answer to browser_take_screenshot.
+name: Runner image check
 
 on:
-  # Nur bei einem neuen Versions-Tag (vX.Y.Z) und von Hand, nicht bei jedem Pull Request oder Push.
+  # Only on a new version tag (vX.Y.Z) and by hand, not on every pull request or push.
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -14,30 +14,30 @@ permissions:
 
 jobs:
   check:
-    name: Image bauen und Browser prüfen
+    name: Build the image and check the browser
     # Only the repository owner may run this workflow (also when re-run by someone else).
     if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Image bauen
+      - name: Build the image
         run: docker build -f images/runner/Dockerfile -t orca-runner:check .
 
-      - name: Image-Grösse
+      - name: Image size
         run: docker image ls orca-runner:check --format '{{.Size}}'
 
-      - name: Härtung prüfen (keine setuid-Dateien, /etc/passwd nicht beschreibbar, orca-git vorhanden)
+      - name: Check hardening (no setuid files, /etc/passwd not writable, orca-git present)
         run: |
           set -eu
           test -z "$(docker run --rm --entrypoint sh orca-runner:check -c 'find / -xdev -perm /6000 -type f')"
           if docker run --rm --entrypoint sh orca-runner:check -c 'echo "evil::0:0::/:/bin/sh" >> /etc/passwd' 2>/dev/null; then
-            echo "/etc/passwd ist beschreibbar" >&2
+            echo "/etc/passwd is writable" >&2
             exit 1
           fi
           docker run --rm --entrypoint sh orca-runner:check -c 'command -v orca-git && command -v gh && command -v ssh && command -v git'
 
-      - name: Egress-Proxy prüfen (nicht erlaubte Hosts und IP-Adressen werden mit 403 abgewiesen)
+      - name: Check the egress proxy (disallowed hosts and IP addresses are rejected with 403)
         run: |
           set -eu
           docker run -d --name egress-check --entrypoint node -e ORCA_EGRESS_ALLOW='["api.example.com"]' orca-runner:check /opt/orca/egress-proxy/dist/index.js
@@ -47,12 +47,12 @@ jobs:
               const http = require("node:http");
               const req = http.request({ host: "127.0.0.1", port: 3128, path: process.argv[1], headers: { host: "x" } }, (res) => { console.log(res.statusCode); res.resume(); });
               req.end();' "$url")"
-            test "$code" = 403 || { echo "$url: erwartet 403, erhalten $code" >&2; exit 1; }
+            test "$code" = 403 || { echo "$url: expected 403, got $code" >&2; exit 1; }
           done
           docker logs egress-check
           docker rm -f egress-check
 
-      - name: Browser per MCP steuern
+      - name: Drive the browser via MCP
         run: |
           set -eu
           init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
@@ -75,7 +75,7 @@ jobs:
             const byId = new Map(lines.map((l) => JSON.parse(l)).map((m) => [m.id, m]));
             const navigate = byId.get(2);
             const shot = byId.get(3);
-            if (navigate?.result?.isError) throw new Error("browser_navigate meldet einen Fehler");
-            if (shot?.result?.isError || !shot?.result?.content?.some((c) => c.type === "image")) throw new Error("kein Screenshot");
-            console.log("Browser ok: Navigation und Screenshot");
+            if (navigate?.result?.isError) throw new Error("browser_navigate reports an error");
+            if (shot?.result?.isError || !shot?.result?.content?.some((c) => c.type === "image")) throw new Error("no screenshot");
+            console.log("Browser ok: navigation and screenshot");
           '

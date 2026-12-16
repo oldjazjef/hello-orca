@@ -7,42 +7,42 @@ function facts(overrides: Partial<AutoMergeNoteFacts> = {}): AutoMergeNoteFacts 
   return { autoMerge: true, status: "open", members: [ready], plan: undefined, notice: null, review: undefined, ...overrides };
 }
 
-describe("Freigabe über den Koordinator", () => {
-  it("sagt im Change Set, dass hello-orca auf den Plan wartet", () => {
-    expect(autoMergeNote(facts({ plan: { coordinatorNumber: 35, status: "executing" } }))).toBe("hello-orca mergt automatisch, sobald der Plan von #35 fertig ist.");
+describe("Approval via the coordinator", () => {
+  it("says in the change set that hello-orca is waiting for the plan", () => {
+    expect(autoMergeNote(facts({ plan: { coordinatorNumber: 35, status: "executing" } }))).toBe("hello-orca merges automatically as soon as the plan of #35 is done.");
   });
 
-  it("nennt die Blockade und den Koordinator, der prüft", () => {
-    expect(autoMergeNote(facts({ plan: { coordinatorNumber: 35, status: "failed" } }))).toBe("Nicht automatisch gemergt: der Plan ist nicht vollständig abgeschlossen.");
-    expect(autoMergeNote(facts({ review: { number: 52, status: "running" } }))).toBe("Der Koordinator prüft die Freigabe (#52).");
-    expect(autoMergeNote(facts({ autoMerge: false, review: { number: 52, status: "succeeded" } }))).toContain("Empfehlung steht im Hauptchat");
+  it("names the block and the coordinator who checks", () => {
+    expect(autoMergeNote(facts({ plan: { coordinatorNumber: 35, status: "failed" } }))).toBe("Not merged automatically: the plan is not completely finished.");
+    expect(autoMergeNote(facts({ review: { number: 52, status: "running" } }))).toBe("The coordinator is checking the approval (#52).");
+    expect(autoMergeNote(facts({ autoMerge: false, review: { number: 52, status: "succeeded" } }))).toContain("recommendation is in the main chat");
   });
 
-  it("schweigt ohne Auto-Merge und ohne Prüfung sowie bei gemergten Change Sets", () => {
+  it("stays silent without auto-merge and without a check, and for merged change sets", () => {
     expect(autoMergeNote(facts({ autoMerge: false }))).toBeNull();
     expect(autoMergeNote(facts({ status: "merged", review: { number: 52, status: "running" } }))).toBeNull();
   });
 
-  it("wartet auf laufende Checks", () => {
-    expect(autoMergeNote(facts({ members: [{ ...ready, checks: "pending" }] }))).toBe("hello-orca mergt automatisch, sobald es weitergeht: Checks in «mind-world» laufen noch.");
+  it("waits for running checks", () => {
+    expect(autoMergeNote(facts({ members: [{ ...ready, checks: "pending" }] }))).toBe("hello-orca merges automatically as soon as it can continue: checks in \"mind-world\" are still running.");
   });
 
-  it("formuliert Anlass, Erlaubnis und Plan für den Koordinator", () => {
+  it("formulates reason, permission and plan for the coordinator", () => {
     const text = reviewInstruction({
       number: 38,
       agentHandle: "codex",
-      instruction: "Bild-Aufträge",
+      instruction: "Image tasks",
       creatorHandle: "eme",
-      trigger: { kind: "blocked", reason: "der Plan ist nicht vollständig abgeschlossen" },
+      trigger: { kind: "blocked", reason: "the plan is not completely finished" },
       autoMerge: true,
       mergeMethod: "merge",
       repositories: [{ alias: "mind-world", branch: "orca/plan-35", commitCount: 1, pullRequestUrl: "https://github.com/o/r/pull/119", prState: "open", mergeable: true, checks: "none" }],
       plan: { coordinatorNumber: 35, status: "failed", tasks: [{ key: "sprites", number: 38, status: "succeeded" }, { key: "integrate", number: 39, status: "failed" }] },
     });
-    expect(text).toContain("Du darfst #38 selbst mit mcp__orca__merge_change_set mergen");
+    expect(text).toContain("You may merge #38 yourself with mcp__orca__merge_change_set");
     expect(text).toContain("- integrate: Job #39, failed");
     expect(reviewRootText({ number: 38, agentHandle: "codex", creatorHandle: "eme", trigger: { kind: "ready" } })).toBe(
-      "@eme Change Set #38 von codex ist bereit zur Freigabe. Ich schaue es mir an und melde mich hier mit einer Empfehlung.",
+      "@eme Change set #38 from codex is ready for approval. I will look at it and get back here with a recommendation.",
     );
   });
 });

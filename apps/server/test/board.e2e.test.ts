@@ -14,7 +14,7 @@ process.env["ORCA_DATA_DIR"] = dataDir;
 
 const NOTE_ID = "6f0c2a3e-8d1b-4c5a-9e7f-112233445566";
 
-describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Board of a project (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -46,15 +46,15 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
     return server.request("POST", `${boardPath()}/ops`, { body, cookie });
   }
 
-  it("legt Elemente an, ändert, antwortet, löscht und liefert Änderungen seit einer Version", async () => {
+  it("creates elements, changes, replies, deletes and returns changes since a version", async () => {
     const empty = BoardResponse.parse((await server.request("GET", boardPath(), { cookie: owner })).body);
     expect(empty).toEqual({ version: 0, elements: [], events: [] });
 
     const created = await ops({
       ops: [
-        { op: "create", id: NOTE_ID, element: { kind: "note", x: 10, y: 20, w: 200, h: 160, text: "Idee", color: "#FFF3BF" } },
+        { op: "create", id: NOTE_ID, element: { kind: "note", x: 10, y: 20, w: 200, h: 160, text: "Idea", color: "#FFF3BF" } },
         { op: "create", element: { kind: "stroke", x: 0, y: 0, points: [[0, 0], [10, 5, 0.5]], color: "#1e1e1e", size: 4 } },
-        { op: "create", element: { kind: "comment", x: 5, y: 5, text: "Passt das?" } },
+        { op: "create", element: { kind: "comment", x: 5, y: 5, text: "Does this fit?" } },
       ],
     });
     expect(created.status).toBe(200);
@@ -69,14 +69,14 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
       (
         await ops({
           ops: [
-            { op: "update", id: NOTE_ID, patch: { x: 50, text: "Bessere Idee", z: "front" } },
+            { op: "update", id: NOTE_ID, patch: { x: 50, text: "Better idea", z: "front" } },
             { op: "reply", id: comment?.id, text: "Ja!" },
           ],
         })
       ).body,
     );
     expect(changed.version).toBe(5);
-    expect(changed.elements.find((element) => element.id === NOTE_ID)).toMatchObject({ z: 4, data: { x: 50, y: 20, text: "Bessere Idee" } });
+    expect(changed.elements.find((element) => element.id === NOTE_ID)).toMatchObject({ z: 4, data: { x: 50, y: 20, text: "Better idea" } });
     expect(changed.elements.find((element) => element.id === comment?.id)?.data).toMatchObject({ replies: [{ text: "Ja!", author: { name: "Ada Admin" } }] });
 
     await ops({ ops: [{ op: "delete", id: NOTE_ID }] });
@@ -93,7 +93,7 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
     expect(full.events[0]).toMatchObject({ seq: 6, action: "delete", kind: "note" });
   });
 
-  it("lehnt ungültige Änderungen ab und führt dann keine Operation aus", async () => {
+  it("rejects invalid changes and then executes no operation", async () => {
     await ops({ ops: [{ op: "create", id: NOTE_ID, element: { kind: "note", x: 0, y: 0, w: 100, h: 100, text: "", color: "#fff3bf" } }] });
     const wrongField = await ops({ ops: [{ op: "update", id: NOTE_ID, patch: { x: 5 } }, { op: "update", id: NOTE_ID, patch: { points: [[0, 0]] } }] });
     expect(wrongField.status).toBe(400);
@@ -107,24 +107,24 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
     expect((await ops({ ops: [{ op: "create", element: { kind: "image", x: 0, y: 0, w: 10, h: 10, fileId: NOTE_ID } }] })).status).toBe(400);
   });
 
-  it("verknüpft Bilder aus der Ablage mit ihrem Pfad", async () => {
-    const upload = await fetch(`${server.baseUrl}/api/workspaces/${workspaceId}/projects/${projectId}/files/content?path=board%2Fskizze.png`, {
+  it("links images from Files with their path", async () => {
+    const upload = await fetch(`${server.baseUrl}/api/workspaces/${workspaceId}/projects/${projectId}/files/content?path=board%2Fsketch.png`, {
       method: "PUT",
       headers: { cookie: owner, "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
       body: "PNG",
     });
     const file = ProjectFile.parse(await upload.json());
     const res = BoardOpsResponse.parse((await ops({ ops: [{ op: "create", element: { kind: "image", x: 0, y: 0, w: 320, h: 200, fileId: file.id } }] })).body);
-    expect(res.elements[0]?.data).toMatchObject({ kind: "image", path: "board/skizze.png" });
+    expect(res.elements[0]?.data).toMatchObject({ kind: "image", path: "board/sketch.png" });
   });
 
-  it("zeigt das Board nur Mitgliedern des Workspaces", async () => {
+  it("shows the board only to members of the workspace", async () => {
     const otherSetup = await registerMember(server, owner, workspaceId, "member", "bob@example.com");
     expect((await server.request("GET", boardPath(), { cookie: otherSetup.cookie })).status).toBe(200);
     expect((await server.request("GET", boardPath())).status).toBe(401);
   });
 
-  describe("Agents (über den Host)", () => {
+  describe("Agents (via the host)", () => {
     let host: EnrolledHost;
     let jobId: string;
 
@@ -135,7 +135,7 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
       const socket = await connectHost(server, host);
       sockets.push(socket);
       await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
-      const message = await postMessage(server, owner, workspaceId, projectId, "@art-director skizziere das Level");
+      const message = await postMessage(server, owner, workspaceId, projectId, "@art-director sketch the level");
       jobId = String(message.jobId);
       await socket.waitFor("assignJob");
       socket.send({ type: "jobStatus", jobId, status: "running" });
@@ -151,13 +151,13 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
       });
     }
 
-    it("liest, ändert mit Urheber «Agent», legt Bilder aus der Ablage ab und rendert das Board als PNG", async () => {
-      await ops({ ops: [{ op: "create", id: NOTE_ID, element: { kind: "note", x: 0, y: 0, w: 200, h: 120, text: "Von Eme", color: "#fff3bf" } }] });
+    it("reads, changes with the author \"Agent\", places images from Files and renders the board as PNG", async () => {
+      await ops({ ops: [{ op: "create", id: NOTE_ID, element: { kind: "note", x: 0, y: 0, w: 200, h: 120, text: "From Eme", color: "#fff3bf" } }] });
       const read = BoardResponse.parse(await (await hostFetch("/board")).json());
-      expect(read.elements[0]?.data).toMatchObject({ text: "Von Eme" });
+      expect(read.elements[0]?.data).toMatchObject({ text: "From Eme" });
 
       const png = new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#1572a1"/></svg>').render().asPng();
-      const put = await hostFetch("/files/content?path=board/skizze.png", { method: "PUT", headers: { "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" }, body: new Uint8Array(png) });
+      const put = await hostFetch("/files/content?path=board/sketch.png", { method: "PUT", headers: { "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" }, body: new Uint8Array(png) });
       expect(put.status).toBe(200);
 
       const edit = await hostFetch("/board/ops", {
@@ -166,7 +166,7 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
         body: JSON.stringify({
           ops: [
             { op: "update", id: NOTE_ID, patch: { x: 300 } },
-            { op: "add_image", path: "board/skizze.png", x: 0, y: 200, w: 200 },
+            { op: "add_image", path: "board/sketch.png", x: 0, y: 200, w: 200 },
             { op: "create", element: { kind: "text", x: 0, y: -60, text: "Level 1", fontSize: 32, color: "#1e1e1e" } },
           ],
         }),
@@ -174,11 +174,11 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
       expect(edit.status).toBe(200);
       const result = BoardOpsResponse.parse(await edit.json());
       const image = result.elements.find((element) => element.data.kind === "image");
-      expect(image?.data).toMatchObject({ w: 200, h: 100, path: "board/skizze.png" });
+      expect(image?.data).toMatchObject({ w: 200, h: 100, path: "board/sketch.png" });
       expect(image?.createdBy).toMatchObject({ kind: "agent", name: "Agent art-director", jobId });
       expect(result.elements.find((element) => element.id === NOTE_ID)?.updatedBy).toMatchObject({ kind: "agent" });
 
-      const missing = await hostFetch("/board/ops", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "add_image", path: "gibt/es-nicht.png", x: 0, y: 0 }] }) });
+      const missing = await hostFetch("/board/ops", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "add_image", path: "does/not-exist.png", x: 0, y: 0 }] }) });
       expect(missing.status).toBe(404);
 
       const view = await hostFetch("/board/view");
@@ -193,7 +193,7 @@ describe.skipIf(databaseUrl === undefined)("Board eines Projekts (mit Postgres)"
       expect(human.events[0]?.actor).toMatchObject({ kind: "agent", jobNumber: 1 });
     });
 
-    it("lehnt fremde Hosts und beendete Jobs ab", async () => {
+    it("rejects foreign hosts and finished jobs", async () => {
       expect((await fetch(`${server.baseUrl}/api/host/jobs/${jobId}/board`)).status).toBe(401);
       await server.sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${jobId}`;
       expect((await hostFetch("/board")).status).toBe(404);

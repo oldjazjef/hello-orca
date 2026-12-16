@@ -1,4 +1,4 @@
-/** MIME-Typen nach Dateiendung (klein gehalten; Unbekanntes ist `application/octet-stream`). */
+/** MIME types by file extension (kept small; unknown ones are `application/octet-stream`). */
 const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -32,7 +32,7 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
   ttf: "font/ttf",
 };
 
-/** Typen, die der Browser direkt anzeigen darf (Bilder ohne Skripte); alles andere kommt als Download. */
+/** Types that the browser may display directly (images without scripts); everything else comes as a download. */
 const INLINE_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/x-icon", "application/pdf"]);
 
 export function mimeTypeOf(path: string): string {

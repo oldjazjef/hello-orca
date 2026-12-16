@@ -3,7 +3,7 @@ import type { ChatActivityResponse } from "@orca/protocol";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { ChatsService } from "./chats.service.js";
 
-/** Status je Projekt und Chat für die Seitenleiste (Spinner bzw. gelber Punkt); sichtbar für alle Mitglieder. */
+/** Status per project and chat for the sidebar (spinner or yellow dot); visible to all members. */
 @Controller("workspaces/:workspaceId/chat-activity")
 @UseGuards(WorkspaceAccessGuard)
 export class ChatActivityController {

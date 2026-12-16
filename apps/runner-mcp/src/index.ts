@@ -3,11 +3,11 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createRunnerMcpServer, parseToolGroups } from "./server.js";
 import { AgentSocketClient } from "./socket-client.js";
 
-// Einstiegspunkt: Claude startet diesen Prozess über `--mcp-config` (siehe orca-host). Der Socket des Jobs kommt aus
-// ORCA_MCP_SOCKET, der Bereitstellungsordner der Ablage aus ORCA_MCP_FILES_DIR. stdout gehört dem MCP-Protokoll; Meldungen gehen nach stderr.
+// Entry point: Claude starts this process via `--mcp-config` (see orca-host). The job's socket comes from
+// ORCA_MCP_SOCKET, the Files staging folder from ORCA_MCP_FILES_DIR. stdout belongs to the MCP protocol; messages go to stderr.
 const socketPath = process.env["ORCA_MCP_SOCKET"];
 if (socketPath === undefined || socketPath.trim() === "") {
-  process.stderr.write("orca-runner-mcp: ORCA_MCP_SOCKET ist nicht gesetzt.\n");
+  process.stderr.write("orca-runner-mcp: ORCA_MCP_SOCKET is not set.\n");
   process.exit(2);
 }
 

@@ -12,7 +12,7 @@ import { SessionService } from "./session.service.js";
 import { UserHandleService } from "./user-handles.js";
 
 @Module({
-  // Ein Standard-Throttler ohne eigene Grenzen; `@Throttle` am Login setzt das Limit. Kein globaler ThrottlerGuard.
+  // A default throttler without its own limits; `@Throttle` on login sets the limit. No global ThrottlerGuard.
   imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 1000 }])],
   controllers: [AuthController],
   providers: [
@@ -22,7 +22,7 @@ import { UserHandleService } from "./user-handles.js";
     SessionService,
     SessionCookieService,
     UserHandleService,
-    // Reihenfolge: erst Content-Type (CSRF), dann Authentifizierung.
+    // Order: content type first (CSRF), then authentication.
     { provide: APP_GUARD, useClass: JsonOnlyGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

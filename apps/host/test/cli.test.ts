@@ -26,18 +26,18 @@ function context(docker = new FakeDocker(), fetchFn?: CommandContext["fetch"]): 
 }
 
 describe("parseCli", () => {
-  it("parst join mit Link, Name, mehreren Capabilities und Image", () => {
-    expect(parseCli(["join", "https://x/hosts/join/t", "--name", "PC", "--capability", "gpu", "--capability", "unity=6", "--image", "mein-runner", "--security-opt", "seccomp=unconfined"])).toEqual({
+  it("parses join with link, name, several capabilities and image", () => {
+    expect(parseCli(["join", "https://x/hosts/join/t", "--name", "PC", "--capability", "gpu", "--capability", "unity=6", "--image", "my-runner", "--security-opt", "seccomp=unconfined"])).toEqual({
       command: "join",
       link: "https://x/hosts/join/t",
       name: "PC",
-      image: "mein-runner",
+      image: "my-runner",
       capabilities: ["gpu", "unity=6"],
       securityOpts: ["seccomp=unconfined"],
     });
   });
 
-  it("parst run, status, --help und --version", () => {
+  it("parses run, status, --help and --version", () => {
     expect(parseCli(["run", "--server", "https://x"])).toMatchObject({ command: "run", server: "https://x" });
     expect(parseCli(["status"]).command).toBe("status");
     expect(parseCli([]).command).toBe("help");
@@ -45,38 +45,38 @@ describe("parseCli", () => {
     expect(parseCli(["-v"]).command).toBe("version");
   });
 
-  it("weist falsche Aufrufe mit Hinweis ab", () => {
+  it("rejects wrong invocations with a hint", () => {
     expect(() => parseCli(["join"])).toThrow(CliError);
     expect(() => parseCli(["join", "a", "b"])).toThrow(CliError);
-    expect(() => parseCli(["tanzen"])).toThrow(/Unbekannter Befehl/);
-    expect(() => parseCli(["run", "--unbekannt"])).toThrow(CliError);
+    expect(() => parseCli(["dance"])).toThrow(/Unknown command/);
+    expect(() => parseCli(["run", "--unknown"])).toThrow(CliError);
   });
 });
 
 describe("join", () => {
-  const link = "http://localhost:3000/hosts/join/geheimes-token";
+  const link = "http://localhost:3000/hosts/join/secret-token";
 
-  it("prüft Docker zuerst und meldet fehlendes Docker auf Deutsch, ohne den Token zu verbrauchen", async () => {
+  it("checks Docker first and reports missing Docker in English, without consuming the token", async () => {
     const docker = new FakeDocker();
     docker.checkResult = { ok: false, problem: "not_installed", detail: "" };
     let fetched = false;
     const { context: ctx } = context(docker, () => {
       fetched = true;
-      return Promise.reject(new Error("darf nicht aufgerufen werden"));
+      return Promise.reject(new Error("must not be called"));
     });
-    await expect(main(["join", link], ctx, new AbortController().signal, "0.0.0")).rejects.toThrow(/Docker wurde nicht gefunden/);
+    await expect(main(["join", link], ctx, new AbortController().signal, "0.0.0")).rejects.toThrow(/Docker was not found/);
     expect(fetched).toBe(false);
   });
 
-  it("meldet einen toten Daemon und fehlende Rechte verständlich", async () => {
+  it("reports a dead daemon and missing permissions understandably", async () => {
     const docker = new FakeDocker();
     docker.checkResult = { ok: false, problem: "daemon_unreachable", detail: "Cannot connect" };
-    await expect(main(["join", link], context(docker).context, new AbortController().signal, "0.0.0")).rejects.toThrow(/Docker-Daemon antwortet nicht/);
+    await expect(main(["join", link], context(docker).context, new AbortController().signal, "0.0.0")).rejects.toThrow(/Docker daemon is not responding/);
     docker.checkResult = { ok: false, problem: "permission_denied", detail: "" };
-    await expect(main(["join", link], context(docker).context, new AbortController().signal, "0.0.0")).rejects.toThrow(/Zugriff auf Docker wurde verweigert/);
+    await expect(main(["join", link], context(docker).context, new AbortController().signal, "0.0.0")).rejects.toThrow(/Access to Docker was denied/);
   });
 
-  it("tritt bei, sendet Token und Namen und speichert die Konfiguration mit Capabilities", async () => {
+  it("joins, sends token and name and saves the configuration with capabilities", async () => {
     let body: unknown;
     let url = "";
     const { context: ctx, lines, store } = context(new FakeDocker(), (input, init) => {
@@ -84,36 +84,36 @@ describe("join", () => {
       body = JSON.parse(typeof init.body === "string" ? init.body : "null");
       return Promise.resolve(Response.json({ hostId: HOST_ID, hostToken: "host-token", workspaceId: "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d" }, { status: 201 }));
     });
-    await main(["join", link, "--name", "Mein PC", "--capability", "gpu"], ctx, new AbortController().signal, "0.0.0");
+    await main(["join", link, "--name", "My PC", "--capability", "gpu"], ctx, new AbortController().signal, "0.0.0");
     expect(url).toBe("http://localhost:3000/api/hosts/enroll");
-    expect(body).toEqual({ registrationToken: "geheimes-token", name: "Mein PC" });
+    expect(body).toEqual({ registrationToken: "secret-token", name: "My PC" });
     expect(store.select(undefined)).toMatchObject({ serverUrl: "http://localhost:3000", hostId: HOST_ID, hostToken: "host-token", capabilities: [{ name: "gpu" }] });
-    expect(lines.join("\n")).toContain("beigetreten");
+    expect(lines.join("\n")).toContain("joined");
   });
 
-  it("gibt die Meldung des Servers bei abgelehntem Token aus und speichert nichts", async () => {
-    const { context: ctx, store } = context(new FakeDocker(), () => Promise.resolve(Response.json({ message: "Dieser Registrierungs-Token wurde bereits verwendet." }, { status: 410 })));
-    await expect(main(["join", link], ctx, new AbortController().signal, "0.0.0")).rejects.toThrow(/bereits verwendet/);
+  it("prints the server's message on a rejected token and saves nothing", async () => {
+    const { context: ctx, store } = context(new FakeDocker(), () => Promise.resolve(Response.json({ message: "This registration token has already been used." }, { status: 410 })));
+    await expect(main(["join", link], ctx, new AbortController().signal, "0.0.0")).rejects.toThrow(/already been used/);
     expect(store.instances()).toEqual([]);
   });
 
-  it("lehnt ungültige Capabilities ab, bevor der Token verbraucht wird", async () => {
+  it("rejects invalid capabilities before the token is consumed", async () => {
     const { context: ctx } = context();
-    await expect(main(["join", link, "--capability", "Falsch!"], ctx, new AbortController().signal, "0.0.0")).rejects.toThrow(/Ungültige Capability/);
+    await expect(main(["join", link, "--capability", "Wrong!"], ctx, new AbortController().signal, "0.0.0")).rejects.toThrow(/Invalid capability/);
   });
 });
 
 describe("status", () => {
-  it("zeigt Docker und beigetretene Instanzen", async () => {
+  it("shows Docker and joined instances", async () => {
     const { context: ctx, lines, store } = context();
     await main(["status"], ctx, new AbortController().signal, "0.0.0");
-    expect(lines.join("\n")).toContain("Noch keiner Instanz beigetreten");
+    expect(lines.join("\n")).toContain("Not joined to any instance yet");
     store.save({ serverUrl: "https://orca.example.com", hostId: HOST_ID, hostToken: "t", name: "PC", capabilities: [], runnerImage: "orca-runner", runnerSecurityOpts: [] });
     lines.length = 0;
     await main(["status"], ctx, new AbortController().signal, "0.0.0");
     const output = lines.join("\n");
-    expect(output).toContain("Docker: bereit");
+    expect(output).toContain("Docker: ready");
     expect(output).toContain("https://orca.example.com");
-    expect(output).toContain("Daemon: läuft nicht");
+    expect(output).toContain("Daemon: not running");
   });
 });

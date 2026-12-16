@@ -13,12 +13,12 @@ import { jobs, type ProjectFileRow, projectFiles, projects, runners, users } fro
 import { BlobTooLargeError, FileStorage } from "./file-storage.js";
 import { mimeTypeOf } from "./mime-types.js";
 
-/** Wer schreibt: ein Mensch (Upload in der Oberfläche) oder ein Agent in einem Job (über den Host). */
+/** Who writes: a human (upload in the UI) or an agent in a job (via the host). */
 export type FileWriter =
   | { readonly kind: "user"; readonly userId: string }
   | { readonly kind: "agent"; readonly jobId: string };
 
-/** Ein Job, der auf dem anfragenden Host läuft und Dateien lesen und schreiben darf. */
+/** A job that runs on the requesting host and may read and write files. */
 export interface FileJob {
   readonly id: string;
   readonly number: number;
@@ -26,24 +26,24 @@ export interface FileJob {
   readonly agentName: string;
 }
 
-/** Eine Datei mit ihrem Inhalt zum Ausliefern. */
+/** A file with its content for delivery. */
 export interface FileDownload {
   readonly file: ProjectFile;
   readonly stream: ReadStream;
 }
 
-/** Status, in denen ein Job die Ablage nutzen darf. */
+/** Statuses in which a job may use Files. */
 const LIVE_STATUSES: readonly JobStatus[] = ["running", "waiting_for_input"];
 
-/** Escape für `LIKE`: `%`, `_` und `\` stehen dann für sich selbst. */
+/** Escape for `LIKE`: `%`, `_` and `\` then stand for themselves. */
 function likePrefix(prefix: string): string {
   return `${prefix.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 }
 
 /**
- * Ablage eines Projekts: gemeinsame Dateien der Runner und Menschen. Metadaten in `project_files`, Bytes auf dem
- * Datenträger des Servers (`<ORCA_DATA_DIR>/files`). Ein Pfad je Projekt ist eindeutig; Schreiben auf einen bestehenden
- * Pfad ersetzt die Datei.
+ * Files of a project: shared files of the runners and humans. Metadata in `project_files`, bytes on the server's
+ * disk (`<ORCA_DATA_DIR>/files`). A path is unique per project; writing to an existing
+ * path replaces the file.
  */
 @Injectable()
 export class FilesService {
@@ -59,14 +59,14 @@ export class FilesService {
   }
 
   /**
-   * Entfernt die Bytes der Ablage eines gelöschten Projekts (Ablage, Chat-Uploads unter `chat/…`, Bilder des Boards).
-   * Die Zeilen in `project_files` sind dann schon per Kaskade weg.
+   * Removes the bytes of Files of a deleted project (Files, chat uploads under `chat/…`, board images).
+   * The rows in `project_files` are already gone via cascade then.
    */
   async removeProjectStorage(projectId: string): Promise<void> {
     await this.storage.removeProject(projectId);
   }
 
-  // ---------------------------------------------------------------- Menschen (Workspace-Mitglieder)
+  // ---------------------------------------------------------------- Humans (workspace members)
 
   async listForMember(workspaceId: string, projectId: string, prefix: string): Promise<ProjectFileListResponse> {
     await requireProject(this.db, workspaceId, projectId);
@@ -79,8 +79,8 @@ export class FilesService {
   }
 
   /**
-   * Upload aus dem Chat (Einfügen, Ziehen, Upload-Knopf): Der Server vergibt den Pfad
-   * `chat/<JJJJ-MM-TT>/<kurz-id>-<name>`, damit gleichnamige Dateien (z. B. «image.png») sich nie ersetzen.
+   * Upload from the chat (paste, drag, upload button): the server assigns the path
+   * `chat/<YYYY-MM-DD>/<short-id>-<name>` so that files with the same name (e.g. "image.png") never replace each other.
    */
   async uploadChatFile(workspaceId: string, projectId: string, userId: string, name: string, body: NodeJS.ReadableStream, now = new Date()): Promise<ProjectFile> {
     await requireProject(this.db, workspaceId, projectId);
@@ -89,7 +89,7 @@ export class FilesService {
     return this.write(projectId, path, body, { kind: "user", userId });
   }
 
-  /** Dateien des Projekts in der angefragten Reihenfolge; 400, wenn eine fehlt (z. B. gelöscht oder fremd). */
+  /** Files of the project in the requested order; 400 if one is missing (e.g. deleted or foreign). */
   async requireFiles(projectId: string, fileIds: readonly string[]): Promise<ProjectFile[]> {
     if (fileIds.length === 0) {
       return [];
@@ -102,7 +102,7 @@ export class FilesService {
     return fileIds.map((id) => {
       const row = byId.get(id);
       if (row === undefined) {
-        throw new BadRequestException("Eine angehängte Datei gibt es nicht (mehr). Bitte erneut anhängen.");
+        throw new BadRequestException("An attached file does not exist (any more). Please attach it again.");
       }
       return this.toDto(row);
     });
@@ -121,15 +121,15 @@ export class FilesService {
       .where(and(eq(projectFiles.id, fileId), eq(projectFiles.projectId, projectId)))
       .returning();
     if (row === undefined) {
-      throw new NotFoundException("Datei nicht gefunden.");
+      throw new NotFoundException("File not found.");
     }
     await this.removeBlob(projectId, row.storageKey);
   }
 
-  // ---------------------------------------------------------------- Hosts (für die Agents ihrer Jobs)
+  // ---------------------------------------------------------------- Hosts (for the agents of their jobs)
 
-  /** Der Job, wenn er auf einem Runner dieses Hosts läuft; sonst 404 (auch für fremde Jobs, damit nichts verraten wird). */
-  /** Der laufende Job eines Hosts; verlangt, dass das Plugin («Ablage» bzw. «Board») im Projekt des Jobs eingeschaltet ist. */
+  /** The job if it runs on a runner of this host; otherwise 404 (also for foreign jobs, so that nothing is revealed). */
+  /** A host's running job; requires that the plugin ("Files" or "Board") is switched on in the job's project. */
   async liveJobOfHost(hostId: string, jobId: string, plugin: "scratchpad" | "board"): Promise<FileJob> {
     const [row] = await this.db
       .select({ id: jobs.id, number: jobs.number, projectId: jobs.projectId, agentName: jobs.agentName, status: jobs.status })
@@ -138,10 +138,10 @@ export class FilesService {
       .where(and(eq(jobs.id, jobId), eq(runners.hostId, hostId)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Der Job ist auf diesem Host nicht aktiv.");
+      throw new NotFoundException("The job is not active on this host.");
     }
     if (!LIVE_STATUSES.includes(row.status)) {
-      throw new NotFoundException("Der Job läuft nicht mehr.");
+      throw new NotFoundException("The job is no longer running.");
     }
     await this.harness.requireEnabled(row.projectId, plugin);
     return { id: row.id, number: row.number, projectId: row.projectId, agentName: row.agentName };
@@ -162,14 +162,14 @@ export class FilesService {
       .where(and(eq(projectFiles.projectId, job.projectId), eq(projectFiles.path, path)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException(`In der Ablage gibt es keine Datei «${path}».`);
+      throw new NotFoundException(`There is no file "${path}" in Files.`);
     }
     return { file: this.toDto(row), stream: this.storage.read(job.projectId, row.storageKey) };
   }
 
-  // ---------------------------------------------------------------- Gemeinsam
+  // ---------------------------------------------------------------- Shared
 
-  /** Eine Datei des Projekts (für andere Module, z. B. Bilder im Chat); `undefined`, wenn es sie nicht gibt. */
+  /** A file of the project (for other modules, e.g. images in the chat); `undefined` if it does not exist. */
   async find(projectId: string, fileId: string): Promise<ProjectFile | undefined> {
     const [row] = await this.db
       .select()
@@ -179,7 +179,7 @@ export class FilesService {
     return row === undefined ? undefined : this.toDto(row);
   }
 
-  /** Eine Datei des Projekts über ihren Pfad; `undefined`, wenn es sie nicht gibt (z. B. für Bilder des Boards). */
+  /** A file of the project by its path; `undefined` if it does not exist (e.g. for board images). */
   async findByPath(projectId: string, path: string): Promise<ProjectFile | undefined> {
     const [row] = await this.db
       .select()
@@ -189,7 +189,7 @@ export class FilesService {
     return row === undefined ? undefined : this.toDto(row);
   }
 
-  /** Der Inhalt einer Datei des Projekts im Speicher (nur für kleine Dateien wie Bilder des Boards). */
+  /** The content of a project file in memory (only for small files such as board images). */
   async readBytes(projectId: string, fileId: string): Promise<Buffer | undefined> {
     const [row] = await this.db
       .select({ storageKey: projectFiles.storageKey })
@@ -248,7 +248,7 @@ export class FilesService {
     let row: ProjectFileRow;
     try {
       row = await this.db.transaction(async (tx) => {
-        // Sperrt das Projekt, damit gleichzeitige Uploads die Obergrenze nicht gemeinsam überschreiten.
+        // Locks the project so that concurrent uploads do not jointly exceed the upper limit.
         await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for("update");
         const [existing] = await tx
           .select({ storageKey: projectFiles.storageKey, sizeBytes: projectFiles.sizeBytes })
@@ -261,7 +261,7 @@ export class FilesService {
           .where(eq(projectFiles.projectId, projectId));
         const after = Number(usage?.total ?? 0) - (existing?.sizeBytes ?? 0) + blob.sizeBytes;
         if (after > this.config.files.projectMaxBytes) {
-          throw new PayloadTooLargeException("Die Ablage des Projekts ist voll. Bitte zuerst Dateien löschen.");
+          throw new PayloadTooLargeException("The project's Files is full. Please delete files first.");
         }
         previousKey = existing?.storageKey;
         const [saved] = await tx
@@ -270,7 +270,7 @@ export class FilesService {
           .onConflictDoUpdate({ target: [projectFiles.projectId, projectFiles.path], set: values })
           .returning();
         if (saved === undefined) {
-          throw new Error("Datei wurde nicht gespeichert.");
+          throw new Error("File was not stored.");
         }
         return saved;
       });
@@ -287,11 +287,11 @@ export class FilesService {
   private async authorOf(writer: FileWriter): Promise<{ userId: string | null; jobId: string | null; jobNumber: number | null; name: string }> {
     if (writer.kind === "user") {
       const [user] = await this.db.select({ name: users.displayName }).from(users).where(eq(users.id, writer.userId)).limit(1);
-      return { userId: writer.userId, jobId: null, jobNumber: null, name: user?.name ?? "Unbekannt" };
+      return { userId: writer.userId, jobId: null, jobNumber: null, name: user?.name ?? "Unknown" };
     }
     const [job] = await this.db.select({ number: jobs.number, agentName: jobs.agentName }).from(jobs).where(eq(jobs.id, writer.jobId)).limit(1);
     if (job === undefined) {
-      throw new NotFoundException("Job nicht gefunden.");
+      throw new NotFoundException("Job not found.");
     }
     return { userId: null, jobId: writer.jobId, jobNumber: job.number, name: job.agentName };
   }
@@ -303,7 +303,7 @@ export class FilesService {
       .where(and(eq(projectFiles.id, fileId), eq(projectFiles.projectId, projectId)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Datei nicht gefunden.");
+      throw new NotFoundException("File not found.");
     }
     return row;
   }
@@ -320,7 +320,7 @@ export class FilesService {
     try {
       await this.storage.remove(projectId, storageKey);
     } catch (error: unknown) {
-      this.logger.warn(`Datei ${storageKey} konnte nicht entfernt werden: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`File ${storageKey} could not be removed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

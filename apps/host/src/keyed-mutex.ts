@@ -1,6 +1,6 @@
 /**
- * Einfacher asynchroner Mutex je Schlüssel: Aufrufe mit demselben Schlüssel laufen nacheinander (in Aufrufreihenfolge),
- * verschiedene Schlüssel unabhängig voneinander. Ein Fehler oder eine Ausnahme gibt die Sperre frei.
+ * Simple asynchronous mutex per key: calls with the same key run one after another (in call order),
+ * different keys independently of each other. An error or an exception releases the lock.
  */
 export class KeyedMutex {
   private readonly tails = new Map<string, Promise<void>>();
@@ -18,7 +18,7 @@ export class KeyedMutex {
       return await task();
     } finally {
       release();
-      // Ohne Nachfolger den Eintrag entfernen, damit die Map nicht wächst.
+      // Without a successor remove the entry so that the map does not grow.
       if (this.tails.get(key) === tail) {
         this.tails.delete(key);
       }

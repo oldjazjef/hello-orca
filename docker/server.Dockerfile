@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# hello-orca-Server: Multi-Stage-Build (Build-Kontext ist das Repo-Root, siehe docker-compose.yml).
+# hello-orca server: multi-stage build (the build context is the repo root, see docker-compose.yml).
 
 # ---- Build ----
 FROM node:22-bookworm-slim AS build
@@ -8,7 +8,7 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable
 WORKDIR /repo
 
-# Zuerst nur Manifeste kopieren, damit der Install-Layer gecacht wird.
+# Copy only the manifests first so that the install layer is cached.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/server/package.json apps/server/
 COPY apps/host/package.json apps/host/
@@ -28,19 +28,19 @@ RUN pnpm --filter @orca/protocol build \
 # ---- Runtime ----
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
-# Version des Images (setzt der Release-Workflow `_server.yml`; lokal «dev»).
+# Version of the image (set by the release workflow `_server.yml`; "dev" locally).
 ARG ORCA_VERSION=dev
 ENV ORCA_VERSION=$ORCA_VERSION
 WORKDIR /app
-# Schrift für das Bild des Boards (board_view rendert Texte serverseitig mit resvg).
+# Font for the board image (board_view renders text on the server with resvg).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chown=node:node /out/ ./
-# Angular-Build, wird vom Server ausgeliefert (siehe WEB_DIST_DIR).
+# Angular build, served by the server (see WEB_DIST_DIR).
 COPY --from=build --chown=node:node /repo/apps/web/dist/web/browser/ ./web/
 ENV WEB_DIST_DIR=/app/web
-# Dateien des Servers (Ablage der Projekte); das Volume orca-data wird hier gemountet und übernimmt den Besitzer.
+# Files of the server (the projects' file storage); the volume orca-data is mounted here and takes over the owner.
 RUN mkdir -p /data && chown node:node /data
 ENV ORCA_DATA_DIR=/data
 USER node

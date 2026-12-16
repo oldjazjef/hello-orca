@@ -2,7 +2,7 @@ import type { RunnerLimits, RunnerReport } from "@orca/protocol";
 import type { ContainerInfo, ContainerSpec, DockerAdapter, DockerCheck } from "../src/docker.js";
 import type { Logger } from "../src/runner-manager.js";
 
-/** Docker-Fake im Arbeitsspeicher; Tests steuern den Containerzustand direkt über `containers`. */
+/** Docker fake in memory; tests control the container state directly via `containers`. */
 export class FakeDocker implements DockerAdapter {
   readonly started: ContainerSpec[] = [];
   readonly removed: string[] = [];
@@ -12,17 +12,17 @@ export class FakeDocker implements DockerAdapter {
   checkResult: DockerCheck = { ok: true, version: "99.0.0" };
   imagePresent = true;
   startError: string | undefined;
-  /** Hält `start` an, bis das Versprechen erfüllt ist (langsames `docker run`). */
+  /** Holds `start` until the promise is fulfilled (slow `docker run`). */
   startGate: Promise<void> | undefined;
-  /** `inspect` schlägt mit dieser Meldung fehl (Docker antwortet nicht). */
+  /** `inspect` fails with this message (Docker does not respond). */
   inspectError: string | undefined;
   logs = "";
-  /** Egress-Proxys je Runner-ID (laufend), in Reihenfolge der Aufrufe protokolliert. */
+  /** Egress proxies per runner ID (running), logged in the order of the calls. */
   readonly egress = new Map<string, { allow: readonly string[]; image: string }>();
   readonly egressRemoved: string[] = [];
-  /** Zusätzliche Reste (Proxy oder Netzwerk), die `listEgressRunnerIds` meldet. */
+  /** Additional leftovers (proxy or network) that `listEgressRunnerIds` reports. */
   readonly egressLeftovers = new Set<string>();
-  /** Inhalt der Proxy-Logs und die `since`-Werte der Abfragen. */
+  /** Content of the proxy logs and the `since` values of the queries. */
   proxyLogs = "";
   readonly logQueries: { name: string; since: Date }[] = [];
   egressError: string | undefined;
@@ -117,7 +117,7 @@ export class FakeDocker implements DockerAdapter {
   setContainer(name: string, patch: Partial<ContainerInfo>): void {
     const current = this.containers.get(name);
     if (current === undefined) {
-      throw new Error(`Container ${name} unbekannt`);
+      throw new Error(`Container ${name} unknown`);
     }
     this.containers.set(name, { ...current, ...patch });
   }

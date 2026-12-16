@@ -8,15 +8,15 @@ export interface JoinLink {
 
 const JOIN_SEGMENT = "/hosts/join/";
 
-/** Zerlegt `https://orca.example.com/hosts/join/<token>` in Server-URL und Registrierungs-Token (FR-SRV-07). */
+/** Splits `https://orca.example.com/hosts/join/<token>` into server URL and registration token (FR-SRV-07). */
 export function parseJoinLink(link: string): JoinLink {
   const index = link.lastIndexOf(JOIN_SEGMENT);
   if (index === -1) {
-    throw new CliError("Das ist kein Join-Link. Er sieht aus wie https://<server>/hosts/join/<token> und wird im Web-UI unter «Hosts» erzeugt.");
+    throw new CliError("This is not a join link. It looks like https://<server>/hosts/join/<token> and is generated in the web UI under \"Hosts\".");
   }
   const token = link.slice(index + JOIN_SEGMENT.length).split(/[?#]/)[0] ?? "";
   if (token === "") {
-    throw new CliError("Der Join-Link enthält kein Token.");
+    throw new CliError("The join link contains no token.");
   }
   return { serverUrl: normalizeServerUrl(link.slice(0, index)), token };
 }

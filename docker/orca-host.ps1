@@ -1,36 +1,36 @@
-# orca-host unter Windows als Container betreiben (Docker Desktop, Rancher Desktop im dockerd-Modus oder andere
-# Docker-kompatible Engine). Hintergrund und Grenzen: apps/host/README.md, Abschnitt «Windows (Docker Desktop)».
+# Run orca-host on Windows as a container (Docker Desktop, Rancher Desktop in dockerd mode or another
+# Docker-compatible engine). Background and limits: apps/host/README.md, the Windows (Docker Desktop) section.
 #
-#   .\docker\orca-host.ps1 join <link> [-SecurityOpt seccomp=unconfined]   einmalig: Host beitreten lassen
-#   .\docker\orca-host.ps1 run             Daemon im Hintergrund starten (Container «orca-host», startet mit Docker neu)
+#   .\docker\orca-host.ps1 join <link> [-SecurityOpt seccomp=unconfined]   once: let the host join
+#   .\docker\orca-host.ps1 run             Start the daemon in the background (container "orca-host", restarts with Docker)
 #   .\docker\orca-host.ps1 status|logs|stop
 #
 # Images:
-#   Entwicklung (Repository-Checkout): lokal bauen, die Standardwerte -Image orca-host und Runner-Image orca-runner passen.
+#   Development (repository checkout): build locally; the defaults -Image orca-host and runner image orca-runner fit.
 #     docker build -f images/runner/Dockerfile -t orca-runner .
 #     docker build -f docker/host.Dockerfile -t orca-host .
-#   Server-Bundle (Release): beim Bauen des Bundles setzt der Workflow die Standardwerte auf die veröffentlichten Images
-#     (ghcr.io/<besitzer>/orca-host:<version> und .../orca-runner:<version>). Die Images kommen als Datei aus dem Release,
-#     ohne Registry-Anmeldung: `docker load -i orca-host-images-<version>.tar.gz` (enthält beide Images, die Namen
-#     passen zu den Standardwerten). Mit -Image und -RunnerImage lassen sich andere Images angeben.
-#     Das Runner-Image merkt sich `join` in der Host-Konfiguration (orca-host join --image); ein späteres `run`
-#     nutzt es weiter. Nach einem Update des Bundles `join` erneut ausführen, um ein neues Runner-Image zu setzen.
+#   Server bundle (release): when building the bundle the workflow sets the defaults to the published images
+#     (ghcr.io/<owner>/orca-host:<version> and .../orca-runner:<version>). The images come as a file from the release,
+#     without a registry sign-in: `docker load -i orca-host-images-<version>.tar.gz` (contains both images, the names
+#     match the defaults). Other images can be given with -Image and -RunnerImage.
+#     `join` stores the runner image in the host configuration (orca-host join --image); a later `run`
+#     keeps using it. After updating the bundle, run `join` again to set a new runner image.
 param(
   [Parameter(Mandatory = $true, Position = 0)][ValidateSet("join", "run", "status", "logs", "stop")][string]$Command,
   [Parameter(Position = 1)][string]$Link,
   [string]$Name = $env:COMPUTERNAME,
-  # Zusätzliche docker run --security-opt je Runner, z. B. "seccomp=unconfined" für die Sandbox der Codex-CLI.
+  # Additional docker run --security-opt per runner, e.g. "seccomp=unconfined" for the Codex CLI sandbox.
   [string[]]$SecurityOpt = @(),
-  # Compose-Netz der Instanz, falls sie auf derselben Maschine läuft (dann ist sie als http://server:3000 erreichbar).
+  # Compose network of the instance, if it runs on the same machine (then it is reachable as http://server:3000).
   [string]$Network = "hello-orca_default",
-  # Image des Host-Containers. Im Bundle zeigt der Standardwert auf das veröffentlichte Image.
+  # Image of the host container. In the bundle the default points to the published image.
   [string]$Image = "orca-host", # ORCA-BUNDLE-IMAGE
-  # Runner-Image, das `join` in der Host-Konfiguration speichert (leer: Standard des Hosts, «orca-runner»).
+  # Runner image that `join` stores in the host configuration (empty: the host's default, "orca-runner").
   [string]$RunnerImage = "" # ORCA-BUNDLE-RUNNER-IMAGE
 )
 $ErrorActionPreference = "Stop"
 
-# Docker-CLI finden: PATH, sonst bekannte Orte (Rancher Desktop, Docker Desktop) dem PATH voranstellen.
+# Find the Docker CLI: PATH, otherwise prepend known locations (Rancher Desktop, Docker Desktop) to PATH.
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   $known = @(
     (Join-Path $env:USERPROFILE ".rd\bin"),
@@ -42,15 +42,15 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   }
 }
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-  throw "Docker fehlt. Docker Desktop oder Rancher Desktop (Container Engine: dockerd) installieren und starten."
+  throw "Docker is missing. Install and start Docker Desktop or Rancher Desktop (container engine: dockerd)."
 }
-# docker schreibt Fehler nach stderr; unter «Stop» würde Windows PowerShell 5.1 das als Abbruch werten.
+# docker writes errors to stderr; under "Stop" Windows PowerShell 5.1 would treat that as an abort.
 $ErrorActionPreference = "Continue"
 $infoOutput = (docker info 2>&1 | Out-String).Trim()
 $infoCode = $LASTEXITCODE
 if ($infoCode -ne 0 -and -not $env:DOCKER_HOST -and -not $env:DOCKER_CONTEXT) {
-  # Docker Desktop und Rancher Desktop installiert: Der aktive Kontext zeigt oft auf die Engine, die nicht läuft.
-  # Bekannte Engine-Kontexte probieren und den ersten, der antwortet, für diesen Prozess verwenden.
+  # With Docker Desktop and Rancher Desktop installed: the active context often points to the engine that is not running.
+  # Try known engine contexts and use the first one that answers for this process.
   $current = (docker context show 2>$null | Out-String).Trim()
   $names = @(docker context ls --format "{{.Name}}" 2>$null | ForEach-Object { "$_".Trim().TrimEnd("*").Trim() } | Where-Object { $_ })
   foreach ($name in (@("rancher-desktop", "default", "desktop-linux") + @($names | Where-Object { $_ -match "^podman" }))) {
@@ -58,7 +58,7 @@ if ($infoCode -ne 0 -and -not $env:DOCKER_HOST -and -not $env:DOCKER_CONTEXT) {
     $null = docker --context $name info --format "{{.OperatingSystem}}" 2>&1
     if ($LASTEXITCODE -eq 0) {
       $env:DOCKER_CONTEXT = $name
-      Write-Host "Kontext «${current}» antwortet nicht, verwende «${name}»."
+      Write-Host "Context `"${current}`" does not answer, using `"${name}`"."
       $infoOutput = (docker info 2>&1 | Out-String).Trim()
       $infoCode = $LASTEXITCODE
       break
@@ -68,16 +68,16 @@ if ($infoCode -ne 0 -and -not $env:DOCKER_HOST -and -not $env:DOCKER_CONTEXT) {
 $ErrorActionPreference = "Stop"
 if ($infoCode -ne 0) {
   $detail = $infoOutput
-  throw "Der Docker-Daemon antwortet nicht. Engine starten (Docker Desktop: «Engine running»; Rancher Desktop: Container Engine dockerd (moby) und bereit abwarten). Fehler von «docker info»: $detail"
+  throw "The Docker daemon does not answer. Start the engine (Docker Desktop: `"Engine running`"; Rancher Desktop: container engine dockerd (moby), and wait until it is ready). Error from `"docker info`": $detail"
 }
 $engineOs = (docker info --format "{{.OperatingSystem}}" 2>$null | Out-String).Trim()
 
-# Konfiguration und Job-Sockets liegen in der Docker-VM, nicht unter Windows: Unix-Sockets gehen nicht über die
-# Dateifreigabe. Der Pfad muss für orca-host und den Docker-Daemon gleich sein (er wird an die Runner weitergereicht).
+# Configuration and job sockets live in the Docker VM, not on Windows: Unix sockets do not work over the
+# file share. The path must be the same for orca-host and the Docker daemon (it is passed on to the runners).
 $configDir = "/var/lib/orca-host"
-# Das Windows-Home, wie der Docker-Daemon es sieht. orca-host bekommt es als HOME, damit die Login-Mounts der Runner
-# (z. B. $HOME/.claude) Pfade sind, die der Daemon auflösen kann. Docker Desktop: /run/desktop/mnt/host/<laufwerk>/...;
-# andere WSL-Engines (Rancher Desktop): /mnt/<laufwerk>/....
+# The Windows home as the Docker daemon sees it. orca-host gets it as HOME so that the runners' login mounts
+# (e.g. $HOME/.claude) are paths the daemon can resolve. Docker Desktop: /run/desktop/mnt/host/<drive>/...;
+# other WSL engines (Rancher Desktop): /mnt/<drive>/....
 $mountRoot = if ($engineOs -match "Docker Desktop") { "/run/desktop/mnt/host/" } else { "/mnt/" }
 function ConvertTo-VmPath([string]$WindowsPath) {
   $p = $WindowsPath -replace "\\", "/"
@@ -85,14 +85,14 @@ function ConvertTo-VmPath([string]$WindowsPath) {
 }
 $vmHome = ConvertTo-VmPath $env:USERPROFILE
 
-# gh speichert unter Windows in %APPDATA%\GitHub CLI, nicht in ~/.config/gh. orca-host bekommt den Ordner unter dem
-# Pfad, den der Docker-Daemon kennt, und als GH_CONFIG_DIR: Von dort mountet er ihn in die Runner (dort ~/.config/gh).
-# Ein Mount nach $vmHome/.config/gh reicht nicht: Den Pfad gibt es auf dem Daemon nicht, der Runner bekäme einen leeren Ordner.
+# On Windows gh stores its data in %APPDATA%\GitHub CLI, not in ~/.config/gh. orca-host gets the folder under the
+# path the Docker daemon knows, and as GH_CONFIG_DIR: from there it mounts it into the runners (as ~/.config/gh).
+# A mount to $vmHome/.config/gh is not enough: the path does not exist on the daemon, so the runner would get an empty folder.
 $ghConfig = if ($env:GH_CONFIG_DIR) { $env:GH_CONFIG_DIR } else { Join-Path $env:APPDATA "GitHub CLI" }
 $vmGhConfig = ConvertTo-VmPath $ghConfig
 
-# Hinweis: orca-host reicht davon nur Claude/Codex (gefiltert) an die Runner und .ssh, .git-credentials und das gh-Login nur an den
-# Git-Sidecar weiter, nie an den Container des Agents. .gitconfig liest orca-host nur für user.name und user.email.
+# Note: of these, orca-host passes only Claude/Codex (filtered) on to the runners, and .ssh, .git-credentials and the gh login only to the
+# git sidecar, never to the agent's container. orca-host reads .gitconfig only for user.name and user.email.
 $logins = @{
   ".claude"      = Join-Path $env:USERPROFILE ".claude"
   ".claude.json" = Join-Path $env:USERPROFILE ".claude.json"
@@ -102,14 +102,14 @@ $logins = @{
   ".ssh"         = Join-Path $env:USERPROFILE ".ssh"
 }
 
-# Runner sehen nur Dateien. Liegt das gh-Token im Windows-Anmeldeinformationsspeicher, fehlt es in hosts.yml, und
-# der Klon privater Repositories sowie Pull Requests scheitern im Runner.
+# Runners see only files. If the gh token is in the Windows Credential Manager, it is missing from hosts.yml, and
+# cloning private repositories as well as pull requests fail in the runner.
 function Test-GhLogin {
   $hostsFile = Join-Path $ghConfig "hosts.yml"
   if (-not (Test-Path -LiteralPath $hostsFile)) {
-    Write-Warning "Kein gh-Login gefunden ($hostsFile). Für private Repositories und Pull Requests: gh auth login --insecure-storage"
+    Write-Warning "No gh login found ($hostsFile). For private repositories and pull requests: gh auth login --insecure-storage"
   } elseif (-not (Select-String -LiteralPath $hostsFile -Pattern "oauth_token:" -Quiet)) {
-    Write-Warning "gh speichert das Token im Windows-Anmeldeinformationsspeicher; Runner sehen es nicht. Einmalig ausführen: gh auth login --insecure-storage"
+    Write-Warning "gh stores the token in the Windows Credential Manager; runners cannot see it. Run once: gh auth login --insecure-storage"
   }
 }
 
@@ -137,8 +137,8 @@ function Get-OrcaHostArgs {
 switch ($Command) {
   "join" {
     Test-GhLogin
-    if (-not $Link) { throw "Bitte den Join-Link angeben (Web: Workspace > Hosts > Join-Befehl erzeugen)." }
-    # Der Ordner in der Docker-VM gehört root; orca-host läuft als uid 1000.
+    if (-not $Link) { throw "Please give the join link (web: Workspace > Hosts > create the join command)." }
+    # The folder in the Docker VM belongs to root; orca-host runs as uid 1000.
     docker run --rm --entrypoint sh -v "${configDir}:/d" $Image -c "chown 1000:1000 /d"
     $hostArgs = Get-OrcaHostArgs
     $optArgs = $SecurityOpt | ForEach-Object { "--security-opt"; $_ }

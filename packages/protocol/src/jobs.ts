@@ -5,18 +5,18 @@ import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
 import { LoginProvider } from "./logins.js";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Jobs (FR-JOB-01..04, 07, 08, 11). Das Drahtprotokoll zum Host steht in `host.ts`.
+// Jobs (FR-JOB-01..04, 07, 08, 11). The wire protocol to the host is in `host.ts`.
 
 export { JobStatus };
 
-/** Status, in denen ein Job noch nicht abgeschlossen ist. */
+/** Statuses in which a job is not yet finished. */
 export const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["queued", "assigned", "running", "waiting_for_input"];
 
 export function isActiveJobStatus(status: JobStatus): boolean {
   return ACTIVE_JOB_STATUSES.includes(status);
 }
 
-/** Die neueste Nachricht des Agents im Thread eines Jobs (Zwischenstand oder Antwort), für die Job-Karte im Hauptkanal. */
+/** The agent's latest message in a job's thread (interim state or answer), for the job card in the main chat. */
 export const JobReply = z.object({
   messageId: z.uuid(),
   body: z.string(),
@@ -27,14 +27,14 @@ export type JobReply = z.infer<typeof JobReply>;
 export const Job = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
-  /** Fortlaufende Nummer pro Projekt (`#142`). */
+  /** Sequential number per project (`#142`). */
   number: z.number().int(),
   agentId: z.uuid().nullable(),
   agentHandle: z.string(),
   agentName: z.string(),
   teamId: z.uuid().nullable(),
   teamName: z.string(),
-  /** Modell, mit dem der Job läuft (zum Zeitpunkt der Erstellung); `null` = Standard der CLI. */
+  /** Model the job runs with (at the time of creation); `null` = CLI default. */
   model: z.string().nullable(),
   instruction: z.string(),
   repositoryAliases: z.array(z.string()),
@@ -43,60 +43,60 @@ export const Job = z.object({
   priority: z.number().int(),
   status: JobStatus,
   runnerId: z.uuid().nullable(),
-  /** Wo der Job läuft (FR-JOB-11): Host und Besitzer des Runners. */
+  /** Where the job runs (FR-JOB-11): host and owner of the runner. */
   hostName: z.string().nullable(),
   runnerOwnerName: z.string().nullable(),
-  /** Grund, warum ein Job in der Queue bleibt (FR-JOB-04). */
+  /** Reason why a job stays in the queue (FR-JOB-04). */
   queueReason: z.string().nullable(),
   /**
-   * Der Job wartet, weil die CLI auf diesem Host abgemeldet ist: Wer den Host besitzt, meldet sich unter Hosts neu an,
-   * danach läuft der Job weiter. `null`, wenn der Job nicht auf eine Anmeldung wartet.
+   * The job is waiting because the CLI is signed out on this host: whoever owns the host signs in again under Hosts,
+   * after which the job continues. `null` if the job is not waiting for a sign-in.
    */
   waitingForLogin: z.object({ hostId: z.uuid(), hostName: z.string(), provider: LoginProvider }).nullable(),
-  /** Wartet auf Nutzungsvolumen bis …; `null`, wenn der Job nicht wegen eines Nutzungslimits wartet. */
+  /** Waiting for usage capacity until …; `null` if the job is not waiting because of a usage limit. */
   usageLimitUntil: IsoTimestamp.nullable(),
-  /** Fehlermeldung bei `failed`. */
+  /** Error message on `failed`. */
   error: z.string().nullable(),
   threadRootMessageId: z.uuid(),
   branch: z.string(),
-  /** Versuch (ab 1): Ein erneuter Versuch behält die Nummer des Jobs, nur `attempt` zählt hoch. */
+  /** Attempt (from 1): a new attempt keeps the job's number, only `attempt` counts up. */
   attempt: z.number().int().min(1),
-  /** Bei einem erneuten Versuch (FR-JOB-10) der vorherige Versuch. */
+  /** On a new attempt (FR-JOB-10), the previous attempt. */
   retryOfJobId: z.uuid().nullable(),
-  /** Der Job, der diesen Auftrag per `request_job` gestellt hat (FR-MCP-04); `null` bei Aufträgen von Menschen. */
+  /** The job that posted this task via `request_job` (FR-MCP-04); `null` for tasks from humans. */
   requestedByJobId: z.uuid().nullable(),
-  /** Koordinator-Lauf (FR-KOOR-02): er liefert einen Plan statt Code; nicht umverteilbar. */
+  /** Coordinator run (FR-KOOR-02): it delivers a plan instead of code; cannot be reassigned. */
   coordinator: z.boolean(),
-  /** Woran der Job gerade arbeitet («Liest README.md»), aus der Live-Ausgabe; `null` vor der ersten Ausgabe. */
+  /** What the job is currently working on ("Reading README.md"), from the live output; `null` before the first output. */
   activity: z.string().nullable(),
-  /** Kosten und Tokens des Jobs (Plugin «Kosten und Tokens»); `null`, solange die CLI nichts gemeldet hat. */
+  /** Costs and tokens of the job ("Costs and tokens" plugin); `null` as long as the CLI has not reported anything. */
   usage: JobUsage.nullable(),
-  /** Neueste Agent-Nachricht im Thread (ohne Plan-Nachrichten); `null`, solange der Agent nichts geschrieben hat. */
+  /** Latest agent message in the thread (without plan messages); `null` as long as the agent has written nothing. */
   latestReply: JobReply.nullable(),
   /**
-   * Stand des Change Sets (PR) des Jobs, z. B. `conflict`: Ein erfolgreicher Lauf ist erst fertig, wenn seine Änderungen
-   * gemergt sind. `null`, wenn der Job kein Change Set hat.
+   * State of the job's change set (PR), e.g. `conflict`: a successful run is only done once its changes
+   * are merged. `null` if the job has no change set.
    */
   changeSetStatus: ChangeSetStatus.nullable(),
-  /** Direkte Vorgänger (FR-JOB-12): der Job startet erst, wenn diese Jobs erfolgreich waren. Für den Ablauf-Graphen. */
+  /** Direct predecessors (FR-JOB-12): the job only starts once these jobs have succeeded. For the flow graph. */
   dependsOnJobIds: z.array(z.uuid()),
-  /** Koordinator-Lauf, dessen Plan diesen Job angelegt hat; `null` ausserhalb von Plänen. Für den Ablauf-Graphen. */
+  /** Coordinator run whose plan created this job; `null` outside of plans. For the flow graph. */
   plannedByJobId: z.uuid().nullable(),
   /**
-   * Freigabe durch den Koordinator: der Job, dessen Change Set dieser Koordinator-Lauf beurteilt. Im Hauptchat steht
-   * unter seiner Antwort dann «Freigeben und mergen» für dieses Change Set. `null` bei allen anderen Jobs.
+   * Approval by the coordinator: the job whose change set this coordinator run assesses. In the main chat
+   * its answer then shows "Approve and merge" for this change set. `null` for all other jobs.
    */
   reviewsJobId: z.uuid().nullable(),
   /**
-   * Geschlossen (vom Koordinator per `close_job` oder mit seinem Plan): Die Arbeit ist erledigt, ersetzt oder nicht mehr
-   * nötig. Ein geschlossener Job gilt nicht mehr als offen, auch wenn er fehlschlug oder einen Konflikt hat.
+   * Closed (by the coordinator via `close_job` or with its plan): the work is done, replaced or no longer
+   * needed. A closed job no longer counts as open, even if it failed or has a conflict.
    */
   closedAt: IsoTimestamp.nullable(),
-  /** Begründung beim Schliessen, für Menschen. */
+  /** Reason when closing, for humans. */
   closeReason: z.string().nullable(),
   /**
-   * Ablauf archiviert (nur Darstellung): Die Ablauf-Ansicht im Reiter «Jobs» blendet einen Ablauf aus, wenn alle seine
-   * Jobs archiviert sind. Am Job selbst ändert das nichts; er läuft, wartet oder bleibt offen wie zuvor.
+   * Flow archived (display only): the flow view in the "Jobs" tab hides a flow if all its jobs are archived.
+   * This changes nothing about the job itself; it runs, waits or stays open as before.
    */
   flowArchivedAt: IsoTimestamp.nullable(),
   createdAt: IsoTimestamp,
@@ -108,12 +108,12 @@ export type Job = z.infer<typeof Job>;
 export const JobListResponse = z.object({ jobs: z.array(Job) });
 export type JobListResponse = z.infer<typeof JobListResponse>;
 
-/** Höchstzahl Jobs, die ein Archivieren auf einmal betrifft (ein Ablauf). */
+/** Maximum number of jobs one archive action affects (one flow). */
 export const MAX_ARCHIVE_FLOW_JOBS = 500;
 
 /**
- * Einen Ablauf archivieren oder zurückholen (nur Darstellung): setzt `flowArchivedAt` der genannten Jobs des Projekts.
- * Die Weboberfläche schickt alle Jobs des Ablaufs.
+ * Archive or restore a flow (display only): sets `flowArchivedAt` of the named jobs of the project.
+ * The web UI sends all jobs of the flow.
  */
 export const ArchiveJobFlowRequest = z.object({
   jobIds: z.array(z.uuid()).min(1).max(MAX_ARCHIVE_FLOW_JOBS),
@@ -121,10 +121,10 @@ export const ArchiveJobFlowRequest = z.object({
 });
 export type ArchiveJobFlowRequest = z.infer<typeof ArchiveJobFlowRequest>;
 
-/** Wie lange abgeschlossene Jobs in der Seitenleiste «Läufe» (unter «Gelöst») bleiben. */
+/** How long finished jobs stay in the "Runs" sidebar (under "Resolved"). */
 export const SIDEBAR_JOBS_RECENT_DAYS = 7;
 
-/** Ein Pull Request eines Jobs, wie ihn die Seitenleiste verlinkt. */
+/** A job's pull request, as the sidebar links it. */
 export const SidebarPullRequest = z.object({
   number: z.number().int().min(1),
   url: z.url().max(500),
@@ -132,48 +132,48 @@ export const SidebarPullRequest = z.object({
 });
 export type SidebarPullRequest = z.infer<typeof SidebarPullRequest>;
 
-/** Ein Job für die Seitenleiste «Läufe» (`GET /api/workspaces/:id/sidebar-jobs`): mit seinen Pull Requests. */
+/** A job for the "Runs" sidebar (`GET /api/workspaces/:id/sidebar-jobs`): with its pull requests. */
 export const SidebarJob = Job.extend({ pullRequests: z.array(SidebarPullRequest) });
 export type SidebarJob = z.infer<typeof SidebarJob>;
 
 export const SidebarJobListResponse = z.object({ jobs: z.array(SidebarJob) });
 export type SidebarJobListResponse = z.infer<typeof SidebarJobListResponse>;
 
-/** Ein Repository des Change Sets eines Jobs (FR-MERGE-01/02): Branch, Commits, PR bzw. Vergleichslink oder Fehler. */
+/** A repository of a job's change set (FR-MERGE-01/02): branch, commits, PR or comparison link, or error. */
 export const JobRepository = z.object({
   alias: z.string(),
   branch: z.string(),
   pushed: z.boolean(),
-  /** 0 bedeutet: keine Änderungen, also kein PR (FR-MERGE-01). */
+  /** 0 means: no changes, so no PR (FR-MERGE-01). */
   commitCount: z.number().int().min(0),
   pullRequestUrl: z.url().max(500).nullable(),
   compareUrl: z.url().max(500).nullable(),
   error: z.string().nullable(),
-  /** Nummer des Pull Requests, aus der URL gelesen; `null` ohne PR. */
+  /** Number of the pull request, read from the URL; `null` without a PR. */
   prNumber: z.number().int().min(1).nullable(),
-  /** Stand des PRs (FR-CHAT-06); `null` ohne PR. */
+  /** State of the PR (FR-CHAT-06); `null` without a PR. */
   prState: PullRequestState.nullable(),
-  /** GitHub-Mergeability des PRs; `null`, solange unbekannt. */
+  /** GitHub mergeability of the PR; `null` as long as unknown. */
   mergeable: z.boolean().nullable(),
   mergeCommitSha: z.string().nullable(),
-  /** Fehler beim Merge dieses Repositories. */
+  /** Error on merging this repository. */
   mergeError: z.string().nullable(),
-  /** Position in der Merge-Reihenfolge (FR-MERGE-04); `null`, bevor das Change Set freigegeben wurde. */
+  /** Position in the merge order (FR-MERGE-04); `null` before the change set was approved. */
   mergeOrder: z.number().int().min(0).nullable(),
 });
 export type JobRepository = z.infer<typeof JobRepository>;
 
-/** Detailansicht eines Jobs (`GET .../jobs/:jobId`): Change Set und Länge der Ergebnis-Zusammenfassung. */
+/** Detail view of a job (`GET .../jobs/:jobId`): change set and length of the result summary. */
 export const JobDetail = Job.extend({
   repositories: z.array(JobRepository),
-  /** Change Set des Jobs (FR-MERGE-02); `null`, wenn kein Repository einen PR hat. */
+  /** Change set of the job (FR-MERGE-02); `null` if no repository has a PR. */
   changeSet: ChangeSet.nullable(),
-  /** Länge der Abschlussmeldung in Zeichen; `null`, solange der Job kein Ergebnis hat. */
+  /** Length of the final message in characters; `null` as long as the job has no result. */
   summaryLength: z.number().int().min(0).nullable(),
 });
 export type JobDetail = z.infer<typeof JobDetail>;
 
-/** Ein gespeicherter Output-Block eines Jobs (FR-JOB-06); `seq` ist die Sequenznummer des `jobOutput`. */
+/** A stored output block of a job (FR-JOB-06); `seq` is the sequence number of the `jobOutput`. */
 export const JobOutputEntry = z.object({
   seq: z.number().int().min(1),
   chunks: z.array(JobOutputChunk),
@@ -181,7 +181,7 @@ export const JobOutputEntry = z.object({
 });
 export type JobOutputEntry = z.infer<typeof JobOutputEntry>;
 
-/** Query von `GET .../jobs/:jobId/output`: Blöcke mit `seq > afterSeq`, aufsteigend. */
+/** Query of `GET .../jobs/:jobId/output`: blocks with `seq > afterSeq`, ascending. */
 export const JobOutputQuery = z.object({
   afterSeq: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -189,33 +189,33 @@ export const JobOutputQuery = z.object({
 export type JobOutputQuery = z.output<typeof JobOutputQuery>;
 export type JobOutputQueryInput = z.input<typeof JobOutputQuery>;
 
-/** Eine Seite der Ausgabe; `nextAfterSeq` ist der Cursor für die nächste Seite, `null` am Ende. */
+/** One page of the output; `nextAfterSeq` is the cursor for the next page, `null` at the end. */
 export const JobOutputPage = z.object({
   entries: z.array(JobOutputEntry),
   nextAfterSeq: z.number().int().min(1).nullable(),
 });
 export type JobOutputPage = z.infer<typeof JobOutputPage>;
 
-/** Branch-Name eines Jobs in allen betroffenen Repositories (FR-JOB-05): `orca/job-<nummer>`. */
+/** Branch name of a job in all affected repositories (FR-JOB-05): `orca/job-<number>`. */
 export function jobBranchName(jobNumber: number): string {
   return `orca/job-${String(jobNumber)}`;
 }
 
 /**
- * Gemeinsamer Branch aller Aufträge eines Plans (Nummer des Koordinator-Jobs): ein Pull Request pro Plan. Jeder Job
- * arbeitet lokal auf `orca/job-<n>` und veröffentlicht auf diesen Branch.
+ * Shared branch of all tasks of a plan (number of the coordinator job): one pull request per plan. Every job
+ * works locally on `orca/job-<n>` and publishes to this branch.
  */
 export function planBranchName(coordinatorJobNumber: number): string {
   return `orca/plan-${String(coordinatorJobNumber)}`;
 }
 
-/** Trailer, den jeder Commit eines Jobs trägt (FR-AUD-02), z. B. `Orca-Job: #142`. */
+/** Trailer every commit of a job carries (FR-AUD-02), e.g. `Orca-Job: #142`. */
 export function jobCommitTrailer(jobNumber: number): string {
   return `Orca-Job: #${String(jobNumber)}`;
 }
 
-/** Vorgaben für Zeit- und Rundenlimit (FR-JOB-09); pro Projekt konfigurierbar, sobald es die Einstellungen gibt. */
+/** Defaults for time and round limit (FR-JOB-09); configurable per project once settings exist. */
 export const DEFAULT_JOB_LIMITS: JobLimits = { timeoutMs: 60 * 60 * 1000, maxTurns: 100 };
 
-/** Vorgabe für `GET .../jobs`: die neuesten Jobs zuerst. */
+/** Default for `GET .../jobs`: the newest jobs first. */
 export const JOB_LIST_LIMIT = 100;

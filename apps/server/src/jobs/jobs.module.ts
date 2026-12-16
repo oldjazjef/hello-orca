@@ -8,7 +8,7 @@ import { JobScheduler } from "./job-scheduler.js";
 import { JobWatchdog } from "./job-watchdog.js";
 import { PlanProgressService } from "../plans/plan-progress.service.js";
 
-/** Jobs und Scheduling (FR-JOB-01..04, 07, 08, 11). Keine Abhängigkeit zu Hosts: Der Host-Gateway hört auf Pub/Sub. */
+/** Jobs and scheduling (FR-JOB-01..04, 07, 08, 11). No dependency on hosts: the host gateway listens to pub/sub. */
 @Module({
   imports: [ChatModule, AgentToolsModule],
   controllers: [JobsController, SidebarJobsController],

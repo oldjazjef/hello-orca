@@ -4,17 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AgentOutcome, AgentSocketRequest, parseWireMessage } from "@orca/protocol";
 
-/** Ein Anfrage-Eingang des fälschen Hosts: die geparste Anfrage und ein Weg, die Antwort auf derselben Verbindung zu schicken. */
+/** An incoming request of the fake host: the parsed request and a way to send the response on the same connection. */
 export interface IncomingRequest {
   readonly request: AgentSocketRequest;
   respond(outcome: AgentOutcome): void;
-  /** Schliesst die Verbindung, ohne zu antworten. */
+  /** Closes the connection without responding. */
   drop(): void;
 }
 
 /**
- * Ein Unix-Socket-Server, der sich wie der Host verhält: Er nimmt JSON-Zeilen an, protokolliert sie und lässt den Test
- * die Antwort wählen. Jede Zeile ist ein gültiger Werkzeugaufruf; ungültige Zeilen schlagen im Test auf.
+ * A Unix socket server that behaves like the host: it accepts JSON lines, records them and lets the test
+ * choose the response. Every line is a valid tool call; invalid lines fail in the test.
  */
 export class FakeHost {
   readonly requests: IncomingRequest[] = [];
@@ -46,23 +46,23 @@ export class FakeHost {
     return host;
   }
 
-  /** Wartet, bis eine Anfrage eingegangen ist, und liefert sie. */
+  /** Waits until a request has arrived and returns it. */
   async nextRequest(timeoutMs = 3000): Promise<IncomingRequest> {
     const started = Date.now();
     while (this.requests.length === 0) {
       if (Date.now() - started > timeoutMs) {
-        throw new Error("Keine Anfrage am Host angekommen");
+        throw new Error("No request arrived at the host");
       }
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
     const [first] = this.requests.splice(0, 1);
     if (first === undefined) {
-      throw new Error("unerreichbar");
+      throw new Error("unreachable");
     }
     return first;
   }
 
-  /** Beendet alle Verbindungen (die Antworten gehen dann verloren) und schliesst den Server. */
+  /** Ends all connections (the responses are then lost) and closes the server. */
   async stop(): Promise<void> {
     for (const connection of this.connections) {
       connection.destroy();
@@ -88,7 +88,7 @@ export class FakeHost {
         newline = buffer.indexOf("\n");
         const request = parseWireMessage(AgentSocketRequest, line);
         if (request === undefined) {
-          throw new Error(`Ungültige Anfrage vom MCP-Server: ${line}`);
+          throw new Error(`Invalid request from the MCP server: ${line}`);
         }
         this.requests.push({
           request,

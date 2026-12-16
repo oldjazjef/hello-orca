@@ -18,14 +18,14 @@ const HOUR_MS = 60 * 60 * 1000;
 export const REGISTRATION_TOKEN_LIFETIME_MS = HOUR_MS;
 const ACTIVE_RUNNER_STATES = ["starting", "running"] as const;
 
-/** Ein beim Widerruf gestoppter Runner. */
+/** A runner stopped on revocation. */
 export interface StoppedRunner {
   readonly id: string;
   readonly projectId: string;
   readonly hostId: string;
 }
 
-/** Ergebnis von `HostsService.revokeAllOfUser`, nach dem Commit an `finishRevocation` zu übergeben. */
+/** Result of `HostsService.revokeAllOfUser`, to be passed to `finishRevocation` after the commit. */
 export interface RevokedHosts {
   readonly hostIds: readonly string[];
   readonly runners: readonly StoppedRunner[];
@@ -42,7 +42,7 @@ export class HostsService {
     @Inject(PUBSUB) private readonly pubsub: PubSub,
   ) {}
 
-  /** FR-HOST-01: Der Klartext-Token steckt nur im zurückgegebenen Befehl, gespeichert wird sein SHA-256. */
+  /** FR-HOST-01: the plaintext token is only in the returned command, its SHA-256 is stored. */
   async createRegistrationToken(membership: WorkspaceMembership): Promise<CreateRegistrationTokenResponse> {
     const token = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + REGISTRATION_TOKEN_LIFETIME_MS);
@@ -57,7 +57,7 @@ export class HostsService {
     return { join: `orca-host join ${publicUrl}/hosts/join/${token}`, expiresAt: toIso(expiresAt) };
   }
 
-  /** FR-HOST-02: tauscht den einmaligen Token gegen ein langlebiges Host-Token. Unbekannt 404, abgelaufen/benutzt 410. */
+  /** FR-HOST-02: exchanges the one-time token for a long-lived host token. Unknown 404, expired/used 410. */
   async enroll(request: EnrollHostRequest): Promise<EnrollHostResponse> {
     const hostToken = randomBytes(32).toString("base64url");
     return this.db.transaction(async (tx) => {
@@ -67,13 +67,13 @@ export class HostsService {
         .where(eq(hostRegistrationTokens.tokenHash, hashToken(request.registrationToken)))
         .for("update");
       if (row === undefined) {
-        throw new NotFoundException("Registrierungs-Token nicht gefunden.");
+        throw new NotFoundException("Registration token not found.");
       }
       if (row.usedAt !== null) {
-        throw new GoneException("Dieser Registrierungs-Token wurde bereits verwendet.");
+        throw new GoneException("This registration token has already been used.");
       }
       if (row.expiresAt <= new Date()) {
-        throw new GoneException("Dieser Registrierungs-Token ist abgelaufen. Bitte im Web-UI einen neuen erzeugen.");
+        throw new GoneException("This registration token has expired. Please create a new one in the web UI.");
       }
       const [member] = await tx
         .select({ userId: workspaceMembers.userId })
@@ -81,14 +81,14 @@ export class HostsService {
         .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(workspaceMembers.userId, row.userId)))
         .limit(1);
       if (member === undefined) {
-        throw new GoneException("Der Benutzer ist nicht mehr Mitglied dieses Workspace.");
+        throw new GoneException("The user is no longer a member of this workspace.");
       }
       const [host] = await tx
         .insert(hosts)
         .values({ ownerUserId: row.userId, workspaceId: row.workspaceId, name: request.name, tokenHash: hashToken(hostToken) })
         .returning({ id: hosts.id });
       if (host === undefined) {
-        throw new Error("Host nicht angelegt.");
+        throw new Error("Host not created.");
       }
       await tx.update(hostRegistrationTokens).set({ usedAt: new Date() }).where(eq(hostRegistrationTokens.id, row.id));
       await this.audit.record(tx, {
@@ -101,7 +101,7 @@ export class HostsService {
     });
   }
 
-  /** FR-HOST-04: alle nicht widerrufenen Hosts des Workspaces mit Status und Besitzer. */
+  /** FR-HOST-04: all non-revoked hosts of the workspace with status and owner. */
   async list(workspaceId: string): Promise<Host[]> {
     const rows = await this.db
       .select({ host: hosts, ownerName: users.displayName })
@@ -113,7 +113,7 @@ export class HostsService {
     return rows.map((row) => toHost(row.host, row.ownerName, active.get(row.host.id) ?? 0));
   }
 
-  /** FR-HOST-05/06: Pausieren und Runner-Limit, nur durch den Besitzer. */
+  /** FR-HOST-05/06: pause and runner limit, by the owner only. */
   async update(membership: WorkspaceMembership, hostId: string, request: UpdateHostRequest): Promise<Host> {
     const current = await this.findOwned(membership, hostId);
     const paused = request.paused ?? current.status === "paused";
@@ -124,7 +124,7 @@ export class HostsService {
       .where(eq(hosts.id, hostId))
       .returning();
     if (updated === undefined) {
-      throw new NotFoundException("Host nicht gefunden.");
+      throw new NotFoundException("Host not found.");
     }
     this.connections.send(hostId, { type: "settings", maxRunners: updated.maxRunners, paused: updated.status === "paused" });
     const [owner] = await this.db.select({ name: users.displayName }).from(users).where(eq(users.id, updated.ownerUserId)).limit(1);
@@ -132,7 +132,7 @@ export class HostsService {
     return toHost(updated, owner?.name ?? "", active.get(hostId) ?? 0);
   }
 
-  /** FR-HOST-06: widerruft das Token, stoppt die Runner und trennt die Verbindung. Besitzer, Owner und Admins dürfen das. */
+  /** FR-HOST-06: revokes the token, stops the runners and closes the connection. Owner, owners and admins may do that. */
   async revoke(membership: WorkspaceMembership, hostId: string): Promise<OkResponse> {
     const current = await this.findManageable(membership, hostId);
     const stopped = await this.db.transaction((tx) => this.revokeHosts(tx, [current], membership));
@@ -141,8 +141,8 @@ export class HostsService {
   }
 
   /**
-   * Widerruft in der Transaktion alle Hosts eines Benutzers im Workspace (der Benutzer wird gerade entfernt). Das
-   * Ergebnis geht nach dem Commit an `finishRevocation`.
+   * Revokes in the transaction all hosts of a user in the workspace (the user is being removed). The
+   * result goes to `finishRevocation` after the commit.
    */
   async revokeAllOfUser(tx: Transaction, workspaceId: string, userId: string, actorUserId: string): Promise<RevokedHosts> {
     const owned = await tx
@@ -153,10 +153,10 @@ export class HostsService {
     return { hostIds: owned.map((host) => host.id), runners: stopped.flat() };
   }
 
-  /** Nach dem Commit: Verbindung trennen (auch auf anderen Replikas), Runner stoppen, Jobs neu einplanen. */
+  /** After the commit: close the connection (also on other replicas), stop runners, reschedule jobs. */
   async finishRevocation({ hostIds, runners: stopped }: RevokedHosts): Promise<void> {
     for (const hostId of hostIds) {
-      this.connections.disconnect(hostId, HostCloseCode.revoked, "Der Host wurde entfernt, das Token ist ungültig.");
+      this.connections.disconnect(hostId, HostCloseCode.revoked, "The host was removed, the token is invalid.");
       await this.pubsub.publish({ type: "hostDisconnect", hostId });
     }
     for (const runner of stopped) {
@@ -165,11 +165,11 @@ export class HostsService {
     }
     await this.jobs.releaseRunners(
       stopped.map((runner) => runner.id),
-      "Host entfernt",
+      "Host removed",
     );
   }
 
-  /** Setzt `revokedAt`, stoppt die aktiven Runner und schreibt das Audit-Log; liefert je Host die gestoppten Runner. */
+  /** Sets `revokedAt`, stops the active runners and writes the audit log; returns the stopped runners per host. */
   private async revokeHosts(tx: Transaction, targets: readonly HostRow[], actor: Pick<WorkspaceMembership, "workspaceId" | "userId">): Promise<StoppedRunner[][]> {
     const result: StoppedRunner[][] = [];
     for (const host of targets) {
@@ -191,12 +191,12 @@ export class HostsService {
     return result;
   }
 
-  /** `true`, wenn der letzte Heartbeat innerhalb des Offline-Timeouts liegt. */
+  /** `true` if the last heartbeat is within the offline timeout. */
   private isFresh(host: HostRow): boolean {
     return host.lastSeenAt !== null && Date.now() - host.lastSeenAt.getTime() < this.config.hostOfflineTimeoutMs;
   }
 
-  /** Host im Workspace und nicht widerrufen, sonst 404; gehört er einem anderen Mitglied, 403. */
+  /** Host in the workspace and not revoked, otherwise 404; if it belongs to another member, 403. */
   private async findOwned(membership: WorkspaceMembership, hostId: string): Promise<HostRow> {
     const [row] = await this.db
       .select()
@@ -204,15 +204,15 @@ export class HostsService {
       .where(and(eq(hosts.id, hostId), eq(hosts.workspaceId, membership.workspaceId), isNull(hosts.revokedAt)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Host nicht gefunden.");
+      throw new NotFoundException("Host not found.");
     }
     if (row.ownerUserId !== membership.userId) {
-      throw new ForbiddenException("Das ist nicht Ihr Host. Nur der Besitzer kann ihn ändern.");
+      throw new ForbiddenException("This is not your host. Only the owner can change it.");
     }
     return row;
   }
 
-  /** Wie `findOwned`, aber auch Owner und Admins des Workspace dürfen den Host eines anderen Mitglieds verwalten. */
+  /** Like `findOwned`, but owners and admins of the workspace may also manage another member's host. */
   private async findManageable(membership: WorkspaceMembership, hostId: string): Promise<HostRow> {
     if (!MANAGER_ROLES.includes(membership.role)) {
       return this.findOwned(membership, hostId);
@@ -223,7 +223,7 @@ export class HostsService {
       .where(and(eq(hosts.id, hostId), eq(hosts.workspaceId, membership.workspaceId), isNull(hosts.revokedAt)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Host nicht gefunden.");
+      throw new NotFoundException("Host not found.");
     }
     return row;
   }

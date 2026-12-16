@@ -10,9 +10,9 @@ import { assertMayGrantFull } from "./permission-rules.js";
 import { toProjectTeam } from "./team-views.js";
 
 /**
- * Teams eines Projekts (FR-TEAM-03). Eine Vorlage wird kopiert und danach im Projekt angepasst. Handles von Teams,
- * Agents und Mitgliedern teilen sich einen Namensraum (@mentions, FR-TEAM-05); die Eindeutigkeit prüft die
- * Transaktion unter einer Zeilensperre auf dem Projekt, der Unique-Index pro Tabelle ist die letzte Absicherung.
+ * Teams of a project (FR-TEAM-03). A template is copied and then adapted in the project. Handles of teams,
+ * agents and members share one namespace (@mentions, FR-TEAM-05); uniqueness is checked by the
+ * transaction under a row lock on the project, the unique index per table is the last safeguard.
  */
 @Injectable()
 export class ProjectTeamsService {
@@ -25,7 +25,7 @@ export class ProjectTeamsService {
     return rows.map((row) => toProjectTeam(row, agents.filter((agent) => agent.teamId === row.id)));
   }
 
-  /** Kopiert die Vorlage (Team und Agents) ins Projekt. 409, wenn ein Handle im Projekt schon vergeben ist. */
+  /** Copies the template (team and agents) into the project. 409 if a handle is already taken in the project. */
   async instantiate(role: WorkspaceRole, workspaceId: string, projectId: string, request: InstantiateTemplateRequest): Promise<ProjectTeam> {
     await requireProject(this.db, workspaceId, projectId);
     const teamId = await this.guarded(() =>
@@ -37,7 +37,7 @@ export class ProjectTeamsService {
           .where(and(eq(teamTemplates.id, request.templateId), eq(teamTemplates.workspaceId, workspaceId)))
           .limit(1);
         if (template === undefined) {
-          throw new NotFoundException("Team-Vorlage nicht gefunden.");
+          throw new NotFoundException("Team template not found.");
         }
         const agents = await tx.select().from(teamTemplateAgents).where(eq(teamTemplateAgents.templateId, template.id)).orderBy(asc(teamTemplateAgents.position));
         const handle = request.handle ?? template.handle;
@@ -48,7 +48,7 @@ export class ProjectTeamsService {
           .values({ projectId, templateId: template.id, name: template.name, handle, task: template.task, goal: template.goal, description: template.description, workingMode: template.workingMode })
           .returning({ id: projectTeams.id });
         if (team === undefined) {
-          throw new Error("Team nicht angelegt.");
+          throw new Error("Team not created.");
         }
         if (agents.length > 0) {
           await tx.insert(projectAgents).values(
@@ -73,7 +73,7 @@ export class ProjectTeamsService {
     return this.get(workspaceId, projectId, teamId);
   }
 
-  /** Projektspezifische Anpassung: ersetzt die Felder des Teams und gleicht die Agents ab (Agents mit `id` werden aktualisiert, neue angelegt, fehlende entfernt). */
+  /** Project-specific adaptation: replaces the team's fields and reconciles the agents (agents with `id` are updated, new ones created, missing ones removed). */
   async update(role: WorkspaceRole, workspaceId: string, projectId: string, teamId: string, input: TeamInput): Promise<ProjectTeam> {
     await requireProject(this.db, workspaceId, projectId);
     await this.guarded(() =>
@@ -85,7 +85,7 @@ export class ProjectTeamsService {
           .where(and(eq(projectTeams.id, teamId), eq(projectTeams.projectId, projectId)))
           .limit(1);
         if (team === undefined) {
-          throw new NotFoundException("Team nicht gefunden.");
+          throw new NotFoundException("Team not found.");
         }
         await assertNotCoordinatorTeam(tx, teamId);
         const existing = await tx.select({ id: projectAgents.id, mode: projectAgents.permissionMode }).from(projectAgents).where(eq(projectAgents.teamId, teamId));
@@ -104,7 +104,7 @@ export class ProjectTeamsService {
         const keptIds = new Set<string>();
         for (const [position, agent] of input.agents.entries()) {
           if (agent.id !== undefined && !existingIds.has(agent.id)) {
-            throw new BadRequestException("Unbekannter Agent in diesem Team.");
+            throw new BadRequestException("Unknown agent in this team.");
           }
           const values = {
             name: agent.name,
@@ -141,7 +141,7 @@ export class ProjectTeamsService {
       .where(and(eq(projectTeams.id, teamId), eq(projectTeams.projectId, projectId)))
       .returning({ id: projectTeams.id });
     if (removed.length === 0) {
-      throw new NotFoundException("Team nicht gefunden.");
+      throw new NotFoundException("Team not found.");
     }
     return { ok: true };
   }
@@ -149,7 +149,7 @@ export class ProjectTeamsService {
   private async get(workspaceId: string, projectId: string, teamId: string): Promise<ProjectTeam> {
     const team = (await this.list(workspaceId, projectId)).find((candidate) => candidate.id === teamId);
     if (team === undefined) {
-      throw new NotFoundException("Team nicht gefunden.");
+      throw new NotFoundException("Team not found.");
     }
     return team;
   }
@@ -163,14 +163,14 @@ export class ProjectTeamsService {
       return await run();
     } catch (error) {
       if (isUniqueViolation(error)) {
-        throw new ConflictException("Ein Handle ist in diesem Projekt schon vergeben.");
+        throw new ConflictException("A handle is already taken in this project.");
       }
       throw error;
     }
   }
 }
 
-/** Das Koordinator-Team und sein Agent werden über die Projekteinstellungen gepflegt (FR-KOOR-01), nicht hier. */
+/** The coordinator team and its agent are maintained via the project settings (FR-KOOR-01), not here. */
 async function assertNotCoordinatorTeam(executor: Database | Transaction, teamId: string): Promise<void> {
   const [coordinator] = await executor
     .select({ id: projectAgents.id })
@@ -178,6 +178,6 @@ async function assertNotCoordinatorTeam(executor: Database | Transaction, teamId
     .where(and(eq(projectAgents.teamId, teamId), eq(projectAgents.coordinator, true)))
     .limit(1);
   if (coordinator !== undefined) {
-    throw new ConflictException("Das Koordinator-Team wird über die Projekteinstellungen gepflegt.");
+    throw new ConflictException("The coordinator team is maintained via the project settings.");
   }
 }

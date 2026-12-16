@@ -21,22 +21,22 @@ import {
   usageLimitReason,
 } from "./scheduling.js";
 
-/** Obergrenze für Jobs, die ein Durchlauf anfasst; Rest folgt beim nächsten Auslöser. */
+/** Upper limit for jobs that one pass touches; the rest follows at the next trigger. */
 const PASS_LIMIT = 50;
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
 
-/** Kapazität eines Runners: Projekt-Einstellung, begrenzt durch die Obergrenze der Instanz (mindestens 1). */
+/** Capacity of a runner: project setting, limited by the instance's upper limit (at least 1). */
 export function runnerCapacity(projectMaxParallelJobs: number | undefined, instanceMax: number): number {
   return Math.max(1, Math.min(projectMaxParallelJobs ?? instanceMax, instanceMax));
 }
 
 /**
- * Plätze je Runner für Koordinator-Läufe, zusätzlich zu den parallelen Jobs des Projekts. Koordinator-Läufe ändern keine
- * Dateien und sind kurz; eine Frage wie «Sind alle Jobs durch?» soll nicht warten, bis ein Arbeitsjob fertig ist.
+ * Slots per runner for coordinator runs, in addition to the project's parallel jobs. Coordinator runs change no
+ * files and are short; a question like "Are all jobs done?" should not wait until a work job is finished.
  */
 export const COORDINATOR_SLOTS_PER_RUNNER = 2;
 
-/** Eine Zuweisung, die nach dem Commit an den Host geht. */
+/** An assignment that goes to the host after the commit. */
 export interface Assignment {
   readonly jobId: string;
   readonly hostId: string;
@@ -45,17 +45,17 @@ export interface Assignment {
 interface PassOutcome {
   readonly scanned: number;
   readonly assignments: Assignment[];
-  /** Job-Status-Nachrichten nach dem Commit (Warte-Grund, Zuweisung). */
+  /** Job status messages after the commit (reason for waiting, assignment). */
   readonly notices: { readonly job: JobRow; readonly body: string }[];
 }
 
 /**
- * Scheduling (FR-JOB-03/04): Ordnet wartende Jobs eines Projekts passenden Runnern zu.
+ * Scheduling (FR-JOB-03/04): assigns a project's waiting jobs to suitable runners.
  *
- * Ein Durchlauf läuft in einer Transaktion. Die wartenden Jobs werden mit `FOR UPDATE SKIP LOCKED` gesperrt, die
- * Runner des Projekts mit `FOR UPDATE`, damit zwei Replikas die Kapazität eines Runners nicht doppelt belegen.
- * Nachrichten und Zuweisungen gehen erst nach dem Commit hinaus; `hostAssignJob` läuft über Pub/Sub, weil der Socket
- * des Hosts an einer bestimmten Replika hängt.
+ * A pass runs in one transaction. The waiting jobs are locked with `FOR UPDATE SKIP LOCKED`, the project's
+ * runners with `FOR UPDATE`, so that two replicas do not occupy a runner's capacity twice.
+ * Messages and assignments only go out after the commit; `hostAssignJob` runs via pub/sub because the host's socket
+ * is attached to a specific replica.
  */
 @Injectable()
 export class JobScheduler {
@@ -66,7 +66,7 @@ export class JobScheduler {
     private readonly chat: ChatService,
   ) {}
 
-  /** Plant die wartenden Jobs des Projekts ein. Wird nach jedem Auslöser aufgerufen (Schedule-Trigger, siehe Modul). */
+  /** Schedules the project's waiting jobs. Called after every trigger (schedule trigger, see module). */
   async schedule(projectId: string): Promise<void> {
     for (;;) {
       const outcome = await this.db.transaction((tx) => this.pass(tx, projectId));
@@ -78,14 +78,14 @@ export class JobScheduler {
         await this.pubsub.publish({ type: "jobUpdated", projectId, jobId: assignment.jobId });
         await this.pubsub.publish({ type: "hostAssignJob", hostId: assignment.hostId, jobId: assignment.jobId });
       }
-      // Ein voller Durchlauf mit Zuweisungen kann weitere wartende Jobs übrig lassen: nochmal.
+      // A full pass with assignments can leave further waiting jobs: once more.
       if (outcome.scanned < PASS_LIMIT || outcome.assignments.length === 0) {
         return;
       }
     }
   }
 
-  /** Ein Durchlauf: wartende Jobs den Runnern zuweisen oder den Grund der Wartezeit festhalten. */
+  /** One pass: assign waiting jobs to the runners or record the reason for waiting. */
   private async pass(tx: Transaction, projectId: string): Promise<PassOutcome> {
     const queued = await tx
       .select()
@@ -97,8 +97,8 @@ export class JobScheduler {
     if (queued.length === 0) {
       return { scanned: 0, assignments: [], notices: [] };
     }
-    // Abhängigkeiten (FR-JOB-12): Ein Job wartet, bis alle Vorgänger erfolgreich sind; ein fehlgeschlagener Vorgänger
-    // hält ihn dauerhaft in der Queue, bis der Vorgänger neu gestartet oder der Job umverteilt wird.
+    // Dependencies (FR-JOB-12): a job waits until all predecessors have succeeded; a failed predecessor
+    // keeps it in the queue permanently until the predecessor is restarted or the job is redistributed.
     const blockers = await tx
       .select({ jobId: jobDependencies.jobId, number: jobs.number, status: jobs.status })
       .from(jobDependencies)
@@ -126,7 +126,7 @@ export class JobScheduler {
       .where(and(eq(jobs.projectId, projectId), inArray(jobs.status, ACTIVE_JOB_STATUSES)))
       .groupBy(jobs.runnerId, jobs.coordinator);
 
-    // Nur Hosts, die online sind (nicht pausiert, nicht offline) kommen in Frage.
+    // Only hosts that are online (not paused, not offline) come into question.
     const available: SchedulingRunner[] = candidates
       .filter((candidate) => candidate.hostStatus === "online")
       .map((candidate) => ({
@@ -139,7 +139,7 @@ export class JobScheduler {
         capabilities: candidate.hostCapabilities,
         logins: candidate.hostLogins,
       }));
-    // Arbeitsjobs und Koordinator-Läufe zählen getrennt (s. COORDINATOR_SLOTS_PER_RUNNER).
+    // Work jobs and coordinator runs are counted separately (see COORDINATOR_SLOTS_PER_RUNNER).
     const load = new Map<string, number>();
     const coordinatorLoad = new Map<string, number>();
     for (const row of busy) {
@@ -150,7 +150,7 @@ export class JobScheduler {
     const [project] = await tx.select({ maxParallelJobs: projects.maxParallelJobs }).from(projects).where(eq(projects.id, projectId)).limit(1);
     const capacity = runnerCapacity(project?.maxParallelJobs, this.config.runnerMaxConcurrentJobs);
 
-    // Hosts, deren CLI ihr Nutzungslimit erreicht hat: Jobs der Capability starten dort erst nach der Rücksetzung.
+    // Hosts whose CLI has reached its usage limit: jobs of the capability only start there after the reset.
     const now = new Date();
     const limitRows = await tx
       .select({ hostId: usageLimits.hostId, capability: usageLimits.capability, resetsAt: usageLimits.resetsAt })
@@ -166,7 +166,7 @@ export class JobScheduler {
       if (firstWaiting !== undefined) {
         const failedWaiting = waitingFor.find((blocker) => blocker.status === "failed" || blocker.status === "cancelled");
         const reason =
-          failedWaiting === undefined ? `Wartet auf #${String(firstWaiting.number)}` : `Wartet auf #${String(failedWaiting.number)} (fehlgeschlagen)`;
+          failedWaiting === undefined ? `Waiting for #${String(firstWaiting.number)}` : `Waiting for #${String(failedWaiting.number)} (failed)`;
         if (job.queueReason !== reason || job.usageLimitUntil !== null || job.waitingForLogin !== null) {
           await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
@@ -176,7 +176,7 @@ export class JobScheduler {
         continue;
       }
       const capable = available.filter((runner) => hostHasCapability(runner, job.capability));
-      // Ein Runner, dessen Host für diese Capability abgemeldet ist, bekommt den Job nicht (er würde gleich wieder scheitern).
+      // A runner whose host is signed out for this capability does not get the job (it would fail again right away).
       const signedIn = capable.filter((runner) => !loginExpired(runner, job.capability));
       const allowed = signedIn.filter((runner) => policyAllows(runner, job.createdByUserId));
       const slots = job.coordinator ? coordinatorLoad : load;
@@ -187,7 +187,7 @@ export class JobScheduler {
         if (job.queueReason !== reason || job.usageLimitUntil?.getTime() !== resetsAt.getTime() || job.waitingForLogin !== null) {
           await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: resetsAt, waitingForLogin: null }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
-            notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
+            notices.push({ job, body: `Job #${String(job.number)} is waiting: ${reason}` });
           }
         }
         continue;
@@ -200,7 +200,7 @@ export class JobScheduler {
         if (job.queueReason !== reason || job.usageLimitUntil !== null || (job.waitingForLogin === null) !== (waiting === null)) {
           await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: waiting }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
-            notices.push({ job, body: `Job #${String(job.number)} wartet: ${reason}` });
+            notices.push({ job, body: `Job #${String(job.number)} is waiting: ${reason}` });
           }
         }
         continue;
@@ -215,7 +215,7 @@ export class JobScheduler {
       }
       slots.set(target.id, (slots.get(target.id) ?? 0) + 1);
       assignments.push({ jobId: job.id, hostId: target.hostId });
-      notices.push({ job, body: `Job #${String(job.number)} dem Runner von ${target.ownerName} auf Host ${target.hostName} zugewiesen.` });
+      notices.push({ job, body: `Job #${String(job.number)} assigned to the runner of ${target.ownerName} on host ${target.hostName}.` });
     }
     return { scanned: queued.length, assignments, notices };
   }

@@ -4,22 +4,22 @@ import { describe, expect, it } from "vitest";
 const BASE_AGENT = { name: "Coder", handle: "coder", capability: "claude" };
 const BASE_TEAM = { name: "Code", handle: "code", agents: [BASE_AGENT] };
 
-describe("Berechtigungen je Agent (FR-TEAM-02, Schritt 7a)", () => {
-  it("kennt genau die vier Modi", () => {
+describe("Permissions per agent (FR-TEAM-02, step 7a)", () => {
+  it("knows exactly the four modes", () => {
     expect(PermissionMode.options).toEqual(["read_only", "edit", "edit_and_run", "full"]);
   });
 
-  it("gibt Agents ohne Angabe den Modus edit ohne Befehle", () => {
+  it("gives agents without a value the mode edit without commands", () => {
     expect(AgentInput.parse(BASE_AGENT).permissions).toEqual({ mode: "edit", allowedCommands: [] });
     expect(DEFAULT_AGENT_PERMISSIONS).toEqual({ mode: "edit", allowedCommands: [] });
   });
 
-  it("nimmt freigegebene Befehle an und trimmt sie", () => {
+  it("accepts approved commands and trims them", () => {
     const parsed = AgentPermissions.parse({ mode: "edit_and_run", allowedCommands: ["  pnpm test ", "npm run build"] });
     expect(parsed.allowedCommands).toEqual(["pnpm test", "npm run build"]);
   });
 
-  it("lehnt Befehle mit Zeilenumbruch, Shell-Operatoren oder über 200 Zeichen ab", () => {
+  it("rejects commands with a line break, shell operators or over 200 characters", () => {
     expect(AgentPermissions.safeParse({ mode: "edit_and_run", allowedCommands: ["pnpm test\nrm -rf /"] }).success).toBe(false);
     expect(AgentPermissions.safeParse({ mode: "edit_and_run", allowedCommands: ["pnpm test; rm -rf /"] }).success).toBe(false);
     expect(AgentPermissions.safeParse({ mode: "edit_and_run", allowedCommands: ["pnpm $HOME"] }).success).toBe(false);
@@ -28,28 +28,28 @@ describe("Berechtigungen je Agent (FR-TEAM-02, Schritt 7a)", () => {
     expect(AgentPermissions.safeParse({ mode: "edit_and_run", allowedCommands: ["a".repeat(200)] }).success).toBe(true);
   });
 
-  it("begrenzt die Anzahl freigegebener Befehle auf 50", () => {
+  it("limits the number of approved commands to 50", () => {
     const fifty = Array.from({ length: 50 }, (_, index) => `tool${String(index)}`);
     expect(AgentPermissions.safeParse({ mode: "edit_and_run", allowedCommands: fifty }).success).toBe(true);
-    expect(AgentPermissions.safeParse({ mode: "edit_and_run", allowedCommands: [...fifty, "eins-zu-viel"] }).success).toBe(false);
+    expect(AgentPermissions.safeParse({ mode: "edit_and_run", allowedCommands: [...fifty, "one-too-many"] }).success).toBe(false);
   });
 
-  it("lehnt unbekannte Modi ab", () => {
+  it("rejects unknown modes", () => {
     expect(AgentPermissions.safeParse({ mode: "root", allowedCommands: [] }).success).toBe(false);
   });
 
-  it("verbietet edit_and_run für Codex-Agents im Team mit einem klaren Hinweis", () => {
+  it("forbids edit_and_run for Codex agents in the team with a clear note", () => {
     const codex = { ...BASE_AGENT, capability: "codex", permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } };
     const result = TeamInput.safeParse({ ...BASE_TEAM, agents: [codex] });
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.issues.map((issue) => issue.message).join(" ")).toContain("für Codex-Agents noch nicht verfügbar");
+      expect(result.error.issues.map((issue) => issue.message).join(" ")).toContain("not yet available for Codex agents");
     }
     expect(TeamInput.safeParse({ ...BASE_TEAM, agents: [{ ...codex, permissions: { mode: "edit", allowedCommands: [] } }] }).success).toBe(true);
   });
 });
 
-describe("assignJob mit Capability und Berechtigungen (Protokoll Version 5)", () => {
+describe("assignJob with capability and permissions (protocol version 5)", () => {
   const assign = {
     type: "assignJob",
     jobId: "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d",
@@ -63,14 +63,14 @@ describe("assignJob mit Capability und Berechtigungen (Protokoll Version 5)", ()
     commitTrailer: "Orca-Job: #3",
   };
 
-  it("verlangt capability und permissions", () => {
+  it("requires capability and permissions", () => {
     expect(AssignJobMessage.safeParse(assign).success).toBe(false);
     const parsed = AssignJobMessage.parse({ ...assign, capability: "codex", permissions: { mode: "read_only", allowedCommands: [] } });
     expect(parsed.capability).toBe("codex");
     expect(parsed.permissions.mode).toBe("read_only");
   });
 
-  it("gehört in den Server-zu-Host-Strom", () => {
+  it("belongs to the server-to-host stream", () => {
     const message = ServerToHostMessage.parse({ ...assign, capability: "claude", permissions: { mode: "full", allowedCommands: [] } });
     expect(message.type).toBe("assignJob");
   });

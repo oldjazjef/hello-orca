@@ -4,12 +4,12 @@ import { Runner } from "./host-api.js";
 import { Job } from "./jobs.js";
 import { LoginCode } from "./logins.js";
 
-// Echtzeit: Browser-WebSocket (`/api/projects/stream`) und interner Pub/Sub-Bus (FR-SRV-04b).
+// Realtime: browser WebSocket (`/api/projects/stream`) and internal pub/sub bus (FR-SRV-04b).
 
-/** Pfad des Browser-WebSockets (derselbe Origin und Port wie die API). Authentifizierung per Session-Cookie. */
+/** Path of the browser WebSocket (same origin and port as the API). Authentication via session cookie. */
 export const PROJECT_STREAM_PATH = "/api/projects/stream";
 
-/** Höchstzahl Projekte, die ein Client in einer Nachricht abonnieren darf. */
+/** Maximum number of projects a client may subscribe to in one message. */
 export const MAX_SUBSCRIBED_PROJECTS = 50;
 
 // ---------------------------------------------------------------- Browser → Server
@@ -28,7 +28,7 @@ export type ProjectClientMessage = z.infer<typeof ProjectClientMessage>;
 export const MessageCreatedEvent = z.object({ type: z.literal("messageCreated"), projectId: z.uuid(), message: ChatMessage });
 export type MessageCreatedEvent = z.infer<typeof MessageCreatedEvent>;
 
-/** Eine bestehende Nachricht hat sich geändert, z. B. eine Frage eines Agents wurde beantwortet. */
+/** An existing message has changed, e.g. an agent's question was answered. */
 export const MessageUpdatedEvent = z.object({ type: z.literal("messageUpdated"), projectId: z.uuid(), message: ChatMessage });
 export type MessageUpdatedEvent = z.infer<typeof MessageUpdatedEvent>;
 
@@ -38,23 +38,23 @@ export type JobUpdatedEvent = z.infer<typeof JobUpdatedEvent>;
 export const RunnerUpdatedEvent = z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runner: Runner });
 export type RunnerUpdatedEvent = z.infer<typeof RunnerUpdatedEvent>;
 
-/** Neue Ausgabe eines Jobs (FR-JOB-06). Nur IDs: der Browser lädt die Blöcke ab seinem letzten `seq` nach. */
+/** New output of a job (FR-JOB-06). IDs only: the browser fetches the blocks from its last `seq` onward. */
 export const JobOutputEvent = z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) });
 export type JobOutputEvent = z.infer<typeof JobOutputEvent>;
 
-/** Das Board des Projekts hat sich geändert. Nur die Version: der Browser lädt die Änderungen ab seiner Version nach. */
+/** The project's board has changed. Only the version: the browser fetches the changes from its version onward. */
 export const BoardChangedEvent = z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) });
 export type BoardChangedEvent = z.infer<typeof BoardChangedEvent>;
 
-/** Die eigenen Chats des Projekts haben sich geändert (neu, umbenannt, archiviert, neue Nachricht). Der Browser lädt die Liste neu. */
+/** The project's separate chats changed (new, renamed, archived, new message). The browser reloads the list. */
 export const ChatsChangedEvent = z.object({ type: z.literal("chatsChanged"), projectId: z.uuid() });
 export type ChatsChangedEvent = z.infer<typeof ChatsChangedEvent>;
 
-/** Das Projekt wurde gelöscht. Offene Ansichten verlassen es; weitere Ereignisse kommen nicht mehr. */
+/** The project was deleted. Open views leave it; no further events arrive. */
 export const ProjectDeletedEvent = z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() });
 export type ProjectDeletedEvent = z.infer<typeof ProjectDeletedEvent>;
 
-/** Ereignisse eines Projekts, die der Server an abonnierte Browser sendet. */
+/** Events of a project that the server sends to subscribed browsers. */
 export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, ChatsChangedEvent, ProjectDeletedEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
@@ -64,7 +64,7 @@ export type SubscribedMessage = z.infer<typeof SubscribedMessage>;
 export const StreamErrorCode = z.enum(["forbidden", "invalid_message"]);
 export type StreamErrorCode = z.infer<typeof StreamErrorCode>;
 
-/** Fehler zu einer Client-Nachricht (z. B. Abo eines Projekts, in dem der Benutzer kein Mitglied ist); die Verbindung bleibt offen. */
+/** Error for a client message (e.g. subscribing to a project the user is not a member of); the connection stays open. */
 export const StreamErrorMessage = z.object({
   type: z.literal("error"),
   code: StreamErrorCode,
@@ -87,17 +87,17 @@ export const ProjectServerMessage = z.discriminatedUnion("type", [
 ]);
 export type ProjectServerMessage = z.infer<typeof ProjectServerMessage>;
 
-// ---------------------------------------------------------------- Interner Pub/Sub
+// ---------------------------------------------------------------- Internal pub/sub
 
-/** Name des PostgreSQL-Kanals für `LISTEN`/`NOTIFY`. */
+/** Name of the PostgreSQL channel for `LISTEN`/`NOTIFY`. */
 export const PUBSUB_CHANNEL = "orca_events";
 
-/** Obergrenze für die Nutzlast einer Benachrichtigung; PostgreSQL erlaubt höchstens 8000 Bytes. */
+/** Upper limit for the payload of a notification; PostgreSQL allows at most 8000 bytes. */
 export const PUBSUB_MAX_PAYLOAD_BYTES = 7500;
 
 /**
- * Ereignisse zwischen Server-Replikas. Sie enthalten nur IDs; die Empfänger laden die Daten aus der Datenbank
- * (FR-SRV-04b), damit die Nutzlast klein bleibt.
+ * Events between server replicas. They contain only IDs; the recipients load the data from the database
+ * (FR-SRV-04b) so that the payload stays small.
  */
 export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("messageCreated"), projectId: z.uuid(), messageId: z.uuid() }),
@@ -107,38 +107,38 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) }),
   z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) }),
   z.object({ type: z.literal("chatsChanged"), projectId: z.uuid() }),
-  /** Das Projekt ist gelöscht; die Daten gibt es nicht mehr, darum trägt das Ereignis nur die ID. */
+  /** The project is deleted; the data no longer exists, so the event carries only the ID. */
   z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: `assignJob` für den Job senden. */
+  /** To the replica holding the host's socket: send `assignJob` for the job. */
   z.object({ type: z.literal("hostAssignJob"), hostId: z.uuid(), jobId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: `cancelJob` für den Job senden. */
+  /** To the replica holding the host's socket: send `cancelJob` for the job. */
   z.object({ type: z.literal("hostCancelJob"), hostId: z.uuid(), jobId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: `mergeChangeSet` für das Change Set senden (FR-MERGE-03). */
+  /** To the replica holding the host's socket: send `mergeChangeSet` for the change set (FR-MERGE-03). */
   z.object({ type: z.literal("hostMergeChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: `refreshChangeSet` für das Change Set senden (FR-CHAT-06). */
+  /** To the replica holding the host's socket: send `refreshChangeSet` for the change set (FR-CHAT-06). */
   z.object({ type: z.literal("hostRefreshChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: `stopRunner` senden (z. B. beim Löschen des Projekts, die Zeile ist dann schon weg). */
+  /** To the replica holding the host's socket: send `stopRunner` (e.g. when deleting the project, the row is already gone then). */
   z.object({ type: z.literal("hostStopRunner"), hostId: z.uuid(), runnerId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: `runnerLimits` mit den aktuellen Grenzen des Projekts senden (Plugin «Sandbox»). */
+  /** To the replica holding the host's socket: send `runnerLimits` with the project's current limits ("Sandbox" plugin). */
   z.object({ type: z.literal("hostRunnerLimits"), hostId: z.uuid(), runnerId: z.uuid(), projectId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: das gespeicherte `agentResponse` zu dieser Anfrage senden. */
+  /** To the replica holding the host's socket: send the stored `agentResponse` for this request. */
   z.object({ type: z.literal("hostAgentResponse"), hostId: z.uuid(), jobId: z.uuid(), requestId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: `startLogin` senden (Anbieter steht im Ablauf in der Datenbank). */
+  /** To the replica holding the host's socket: send `startLogin` (the provider is in the flow in the database). */
   z.object({ type: z.literal("hostStartLogin"), hostId: z.uuid(), flowId: z.uuid() }),
   /**
-   * An die Replika, die den Socket des Hosts hält: den Bestätigungscode weiterreichen. Der Code geht nur durch dieses
-   * flüchtige NOTIFY (und nur, wenn eine andere Replika den Socket hält), nie in eine Tabelle.
+   * To the replica holding the host's socket: pass on the confirmation code. The code only travels through this
+   * ephemeral NOTIFY (and only if another replica holds the socket), never into a table.
    */
   z.object({ type: z.literal("hostLoginCode"), hostId: z.uuid(), flowId: z.uuid(), code: LoginCode }),
   z.object({ type: z.literal("hostCancelLogin"), hostId: z.uuid(), flowId: z.uuid() }),
   z.object({ type: z.literal("hostRecheckLogins"), hostId: z.uuid() }),
-  /** An die Replika, die den Socket des Hosts hält: die Verbindung trennen (Host widerrufen oder Besitzer aus dem Workspace entfernt). */
+  /** To the replica holding the host's socket: close the connection (host revoked or owner removed from the workspace). */
   z.object({ type: z.literal("hostDisconnect"), hostId: z.uuid() }),
-  /** An alle Replikas: die Session ist beendet (Abmeldung); Browser-Streams dieser Session werden geschlossen. */
+  /** To all replicas: the session has ended (sign-out); browser streams of this session are closed. */
   z.object({ type: z.literal("sessionRevoked"), sessionId: z.string().min(1).max(128) }),
-  /** An alle Replikas: alle Sessions des Benutzers (ausser `exceptSessionId`) sind beendet; deren Browser-Streams werden geschlossen. */
+  /** To all replicas: all of the user's sessions (except `exceptSessionId`) have ended; their browser streams are closed. */
   z.object({ type: z.literal("userSessionsRevoked"), userId: z.uuid(), exceptSessionId: z.string().min(1).max(128).optional() }),
-  /** An alle Replikas: der Benutzer ist nicht mehr Mitglied des Workspace; seine Abos auf dessen Projekte enden. */
+  /** To all replicas: the user is no longer a member of the workspace; their subscriptions to its projects end. */
   z.object({ type: z.literal("workspaceMemberRemoved"), workspaceId: z.uuid(), userId: z.uuid() }),
 ]);
 export type PubSubEvent = z.infer<typeof PubSubEvent>;

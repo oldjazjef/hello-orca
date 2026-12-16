@@ -7,7 +7,7 @@ const ErrorBody = z.object({ message: z.string() });
 
 export type FetchFn = (input: string, init: RequestInit) => Promise<Response>;
 
-/** `POST /api/hosts/enroll`: tauscht den einmaligen Token gegen Host-ID und Host-Token (FR-HOST-02). */
+/** `POST /api/hosts/enroll`: exchanges the one-time token for host ID and host token (FR-HOST-02). */
 export async function enrollHost(link: JoinLink, name: string, fetchFn: FetchFn = fetch): Promise<EnrollHostResponse> {
   let response: Response;
   try {
@@ -17,16 +17,16 @@ export async function enrollHost(link: JoinLink, name: string, fetchFn: FetchFn 
       body: JSON.stringify({ registrationToken: link.token, name }),
     });
   } catch (error) {
-    throw new CliError(`Der Server ${link.serverUrl} ist nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`);
+    throw new CliError(`The server ${link.serverUrl} is not reachable: ${error instanceof Error ? error.message : String(error)}`);
   }
   const body: unknown = await response.json().catch(() => undefined);
   if (!response.ok) {
     const message = ErrorBody.safeParse(body);
-    throw new CliError(`Beitritt abgelehnt (${String(response.status)}): ${message.success ? message.data.message : response.statusText}`);
+    throw new CliError(`Join rejected (${String(response.status)}): ${message.success ? message.data.message : response.statusText}`);
   }
   const parsed = EnrollHostResponse.safeParse(body);
   if (!parsed.success) {
-    throw new CliError("Der Server hat eine unerwartete Antwort gesendet. Sind Server und orca-host in kompatiblen Versionen?");
+    throw new CliError("The server sent an unexpected response. Are the server and orca-host on compatible versions?");
   }
   return parsed.data;
 }

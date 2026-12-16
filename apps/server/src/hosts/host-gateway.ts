@@ -35,22 +35,22 @@ import { HostLoginsService } from "./host-logins.service.js";
 import { RunnersService } from "./runners.service.js";
 
 const ACTIVE_STATES = ["starting", "running"] as const;
-/** Grösste akzeptierte Nachricht; Hello und Heartbeats sind klein. */
+/** Largest accepted message; hello and heartbeats are small. */
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 const SHUTDOWN_GRACE_MS = 2000;
 
-/** Verbindungszustand eines Sockets; vor dem `hello` ist `hostId` nicht gesetzt. */
+/** Connection state of a socket; before the `hello`, `hostId` is not set. */
 interface ConnectionState {
   hostId: string | undefined;
 }
 
 /**
- * WebSocket-Endpunkt `/api/hosts/connect` (FR-SRV-08). Ein rohes `ws`-Server-Objekt (`noServer`) hängt am
- * `upgrade`-Ereignis des Nest-HTTP-Servers; damit läuft die Verbindung auf demselben Port wie die API und geht
- * unverändert durch Caddy. Jede Nachricht wird mit den Zod-Schemas aus `@orca/protocol` geparst.
+ * WebSocket endpoint `/api/hosts/connect` (FR-SRV-08). A raw `ws` server object (`noServer`) hangs on the
+ * `upgrade` event of the Nest HTTP server; the connection thus runs on the same port as the API and passes
+ * through Caddy unchanged. Every message is parsed with the Zod schemas from `@orca/protocol`.
  *
- * Die Datenbank ist die Quelle der Wahrheit (FR-SRV-04b): Der Gateway schreibt Status und Heartbeats dorthin; die
- * Sockets selbst liegen nur als Transport-Handle in `HostConnections`.
+ * The database is the source of truth (FR-SRV-04b): the gateway writes status and heartbeats there; the
+ * sockets themselves exist only as a transport handle in `HostConnections`.
  */
 @Injectable()
 export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -81,25 +81,25 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         this.accept(ws);
       });
     });
-    // Zuweisungen und Abbrüche gehen an die Replika, die den Socket des Hosts hält (FR-SRV-04b).
+    // Assignments and cancellations go to the replica that holds the host's socket (FR-SRV-04b).
     this.unsubscribe = this.pubsub.subscribe((event) => this.onPubSub(event));
     this.sweeper = setInterval(() => {
       this.sweep().catch((error: unknown) => {
-        this.logger.error(`Offline-Prüfung fehlgeschlagen: ${errorText(error)}`);
+        this.logger.error(`Offline check failed: ${errorText(error)}`);
       });
     }, this.config.hostSweepIntervalMs);
     this.sweeper.unref();
   }
 
-  /** Vor dem Schliessen des HTTP-Servers: dieser wartet sonst auf die offenen WebSockets. */
+  /** Before closing the HTTP server: it would otherwise wait for the open WebSockets. */
   beforeApplicationShutdown(): void {
     if (this.sweeper !== undefined) {
       clearInterval(this.sweeper);
     }
     this.unsubscribe?.();
-    this.connections.closeAll(1001, "Server wird beendet.");
+    this.connections.closeAll(1001, "Server is shutting down.");
     this.wss.close();
-    // Hosts, die das Close nicht beantworten, werden nach kurzer Frist hart getrennt.
+    // Hosts that do not answer the close are disconnected hard after a short grace period.
     const stragglers = setTimeout(() => {
       for (const client of this.wss.clients) {
         client.terminate();
@@ -109,9 +109,9 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   /**
-   * FR-RUN-06: Hosts ohne Heartbeat innerhalb des Timeouts werden `offline`, ihre Runner `stopped`
-   * (das Neu-Einplanen laufender Jobs kommt mit den Jobs). Läuft rein über die Datenbank und ist damit
-   * auch mit mehreren Replikas idempotent.
+   * FR-RUN-06: hosts without a heartbeat within the timeout become `offline`, their runners `stopped`
+   * (rescheduling running jobs comes with the jobs). Runs purely via the database and is therefore
+   * idempotent even with multiple replicas.
    */
   async sweep(now: Date = new Date()): Promise<void> {
     const cutoff = new Date(now.getTime() - this.config.hostOfflineTimeoutMs);
@@ -119,18 +119,18 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     await this.db.update(hosts).set({ status: "offline" }).where(and(eq(hosts.status, "online"), stale));
     const affected = and(inArray(runners.state, ACTIVE_STATES), inArray(runners.hostId, this.db.select({ id: hosts.id }).from(hosts).where(stale)));
     const stopped = await this.db.select({ id: runners.id, projectId: runners.projectId }).from(runners).where(affected);
-    await this.db.update(runners).set({ state: "stopped", stoppedAt: now, error: "Host nicht mehr erreichbar." }).where(affected);
+    await this.db.update(runners).set({ state: "stopped", stoppedAt: now, error: "Host no longer reachable." }).where(affected);
     for (const runner of stopped) {
       await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
     }
-    // FR-RUN-06: laufende Jobs dieser Runner werden neu eingeplant.
+    // FR-RUN-06: running jobs of these runners are rescheduled.
     await this.jobs.releaseRunners(
       stopped.map((runner) => runner.id),
-      "Host nicht mehr erreichbar",
+      "Host no longer reachable",
     );
   }
 
-  /** Ereignisse aus dem Pub/Sub, die den Socket dieser Replika betreffen. */
+  /** Events from pub/sub that concern this replica's socket. */
   private async onPubSub(event: PubSubEvent): Promise<void> {
     switch (event.type) {
       case "hostAssignJob": {
@@ -206,7 +206,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         return;
       }
       case "hostDisconnect":
-        this.connections.disconnect(event.hostId, HostCloseCode.revoked, "Der Host wurde entfernt, das Token ist ungültig.");
+        this.connections.disconnect(event.hostId, HostCloseCode.revoked, "The host was removed, the token is invalid.");
         return;
       case "hostLoginCode":
         this.connections.send(event.hostId, { type: "loginCode", flowId: event.flowId, code: event.code });
@@ -225,19 +225,19 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
   private accept(ws: WebSocket): void {
     const state: ConnectionState = { hostId: undefined };
     const helloTimer = setTimeout(() => {
-      this.reject(ws, "protocol_violation", `Kein hello innerhalb von ${String(HELLO_TIMEOUT_MS / 1000)} Sekunden.`, HostCloseCode.protocolViolation);
+      this.reject(ws, "protocol_violation", `No hello within ${String(HELLO_TIMEOUT_MS / 1000)} seconds.`, HostCloseCode.protocolViolation);
     }, HELLO_TIMEOUT_MS);
-    // Nachrichten eines Sockets werden nacheinander verarbeitet, damit z. B. Heartbeat und Hello sich nicht überholen.
+    // Messages of a socket are processed one after another so that e.g. heartbeat and hello do not overtake each other.
     let queue: Promise<void> = Promise.resolve();
     ws.on("error", (error) => {
-      this.logger.warn(`Socket-Fehler: ${error.message}`);
+      this.logger.warn(`Socket error: ${error.message}`);
     });
     ws.on("message", (data, isBinary) => {
       queue = queue
         .then(() => this.onMessage(ws, state, data, isBinary, helloTimer))
         .catch((error: unknown) => {
-          this.logger.error(`Nachricht nicht verarbeitet: ${errorText(error)}`);
-          ws.close(1011, "Interner Fehler.");
+          this.logger.error(`Message not processed: ${errorText(error)}`);
+          ws.close(1011, "Internal error.");
         });
     });
     ws.on("close", () => {
@@ -253,7 +253,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       return;
     }
     if (isBinary || !Buffer.isBuffer(data)) {
-      this.reject(ws, "protocol_violation", "Es sind nur Textnachrichten (JSON) erlaubt.", HostCloseCode.protocolViolation);
+      this.reject(ws, "protocol_violation", "Only text messages (JSON) are allowed.", HostCloseCode.protocolViolation);
       return;
     }
     const raw = data.toString("utf8");
@@ -264,12 +264,12 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     }
     const message = parseWireMessage(HostToServerMessage, raw);
     if (message === undefined) {
-      this.reject(ws, "protocol_violation", "Ungültige Nachricht.", HostCloseCode.protocolViolation);
+      this.reject(ws, "protocol_violation", "Invalid message.", HostCloseCode.protocolViolation);
       return;
     }
     switch (message.type) {
       case "hello":
-        this.reject(ws, "protocol_violation", "hello ist nur einmal erlaubt.", HostCloseCode.protocolViolation);
+        this.reject(ws, "protocol_violation", "hello is only allowed once.", HostCloseCode.protocolViolation);
         return;
       case "heartbeat":
         await this.handleHeartbeat(state.hostId, message);
@@ -300,8 +300,8 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         await this.logins.applyFlow(state.hostId, message);
         return;
       case "agentRequest": {
-        // Antwort sofort, außer bei einer offenen Frage: die kommt, sobald ein Mensch geantwortet hat (`hostAgentResponse`).
-        // Koordinator-Werkzeuge (FR-MCP-04, FR-KOOR-03) laufen über ihren eigenen Dienst; die übrigen über `AgentToolsService`.
+        // Answer immediately, except for an open question: it comes as soon as a human has answered (`hostAgentResponse`).
+        // Coordinator tools (FR-MCP-04, FR-KOOR-03) run via their own service; the others via `AgentToolsService`.
         const response =
           message.call.tool === "request_job" || message.call.tool === "propose_plan" || message.call.tool === "retry_job" || message.call.tool === "release_job" ||
           message.call.tool === "close_job" || message.call.tool === "close_plan" || message.call.tool === "merge_change_set" || message.call.tool === "memory_write"
@@ -315,25 +315,25 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     }
   }
 
-  /** Prüft Protokollversion und Token, registriert den Socket und gleicht die Runner ab. Liefert die Host-ID. */
+  /** Checks protocol version and token, registers the socket and reconciles the runners. Returns the host ID. */
   private async handleHello(ws: WebSocket, raw: string): Promise<string | undefined> {
     const envelope = parseWireMessage(HelloEnvelope, raw);
     if (envelope === undefined) {
-      this.reject(ws, "protocol_violation", "Die erste Nachricht muss ein gültiges hello sein.", HostCloseCode.protocolViolation);
+      this.reject(ws, "protocol_violation", "The first message must be a valid hello.", HostCloseCode.protocolViolation);
       return undefined;
     }
     if (envelope.protocolVersion !== HOST_PROTOCOL_VERSION) {
       this.reject(
         ws,
         "incompatible_version",
-        `Inkompatible Protokollversion: Der Host spricht Version ${String(envelope.protocolVersion)}, der Server Version ${String(HOST_PROTOCOL_VERSION)}. Bitte orca-host bzw. den Server aktualisieren.`,
+        `Incompatible protocol version: the host speaks version ${String(envelope.protocolVersion)}, the server version ${String(HOST_PROTOCOL_VERSION)}. Please update orca-host or the server.`,
         HostCloseCode.incompatibleVersion,
       );
       return undefined;
     }
     const hello = parseWireMessage(HelloMessage, raw);
     if (hello === undefined) {
-      this.reject(ws, "protocol_violation", "Ungültiges hello.", HostCloseCode.protocolViolation);
+      this.reject(ws, "protocol_violation", "Invalid hello.", HostCloseCode.protocolViolation);
       return undefined;
     }
     const [row] = await this.db
@@ -344,12 +344,12 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       .limit(1);
     const host = row?.host;
     if (host === undefined || !tokenMatches(host, hello.token)) {
-      this.reject(ws, "unauthorized", "Unbekannter Host oder ungültiges Token. Bitte erneut mit `orca-host join` beitreten.", HostCloseCode.unauthorized);
+      this.reject(ws, "unauthorized", "Unknown host or invalid token. Please join again with `orca-host join`.", HostCloseCode.unauthorized);
       return undefined;
     }
-    // Ein Host, dessen Besitzer nicht mehr Mitglied des Workspace ist, gilt als widerrufen.
+    // A host whose owner is no longer a member of the workspace counts as revoked.
     if (host.revokedAt !== null || row?.ownerIsMember === null) {
-      this.reject(ws, "revoked", "Dieser Host wurde entfernt. Bitte erneut mit `orca-host join` beitreten.", HostCloseCode.revoked);
+      this.reject(ws, "revoked", "This host was removed. Please join again with `orca-host join`.", HostCloseCode.revoked);
       return undefined;
     }
     const status = host.status === "paused" ? "paused" : "online";
@@ -371,7 +371,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
 
   private async handleHeartbeat(hostId: string, heartbeat: HeartbeatMessage): Promise<void> {
     const now = new Date();
-    // Ein pausierter Host bleibt `paused`; sonst wird ein zwischenzeitlich `offline` gesetzter Host wieder `online`.
+    // A paused host stays `paused`; otherwise a host that was set `offline` in the meantime becomes `online` again.
     await this.db
       .update(hosts)
       .set({ lastSeenAt: now, status: "online" })
@@ -384,8 +384,8 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   /**
-   * Abgleich nach dem Verbinden: Was der Host meldet, gilt für bekannte Runner; fehlende laufende Runner gelten als
-   * gestoppt, verlorene Startaufträge werden erneut gesendet, unbekannte oder bereits gestoppte Container werden gestoppt.
+   * Reconciliation after connecting: what the host reports applies to known runners; missing running runners count as
+   * stopped, lost start orders are sent again, unknown or already stopped containers are stopped.
    */
   private async reconcile(hostId: string, reports: readonly RunnerReport[]): Promise<void> {
     const reported = new Map(reports.map((report) => [report.runnerId, report]));
@@ -400,7 +400,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       if (runner.state === "starting") {
         this.connections.send(hostId, await this.runnersService.startMessage(runner));
       } else {
-        const reason = "Der Container existiert auf dem Host nicht mehr.";
+        const reason = "The container no longer exists on the host.";
         await this.db.update(runners).set({ state: "stopped", stoppedAt: new Date(), error: reason }).where(eq(runners.id, runner.id));
         await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
         await this.jobs.releaseRunners([runner.id], reason);
@@ -411,7 +411,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     }
   }
 
-  /** Übernimmt den vom Host gemeldeten Zustand; für nicht (mehr) aktive Runner wird der Container gestoppt. */
+  /** Takes over the state reported by the host; for runners that are not (or no longer) active the container is stopped. */
   private async applyReport(hostId: string, report: RunnerReport): Promise<void> {
     const [runner] = await this.db
       .select()
@@ -442,7 +442,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       await this.scheduler.schedule(runner.projectId);
     }
     if (!reportedActive) {
-      await this.jobs.releaseRunners([runner.id], report.error ?? "Runner gestoppt");
+      await this.jobs.releaseRunners([runner.id], report.error ?? "Runner stopped");
     }
   }
 

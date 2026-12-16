@@ -1,29 +1,29 @@
 import { z } from "zod";
 
-// Modell pro Agent (FR-TEAM-02): optional; ohne Angabe nimmt die CLI im Runner ihr eigenes Standardmodell. Der Host
-// übergibt den Namen unverändert an die CLI (`claude --model <name>`, `codex exec --model <name>`), siehe
-// `apps/host/src/job-plan.ts` und `apps/host/src/codex-plan.ts`.
+// Model per agent (FR-TEAM-02): optional; without one the CLI in the runner uses its own default model. The host
+// passes the name unchanged to the CLI (`claude --model <name>`, `codex exec --model <name>`), see
+// `apps/host/src/job-plan.ts` and `apps/host/src/codex-plan.ts`.
 
-/** Höchstlänge eines Modellnamens. */
+/** Maximum length of a model name. */
 export const AGENT_MODEL_MAX_LENGTH = 100;
 
 /**
- * Name eines Modells, wie ihn die CLI erwartet: ein Alias (`sonnet`, `opus`) oder ein voller Name
- * (`claude-sonnet-5-5`, `gpt-6.2-sol`). Erlaubt sind Buchstaben, Ziffern und `. _ : / @ [ ] -`, am Anfang ein Buchstabe
- * oder eine Ziffer, damit der Name nie als Option der CLI gelesen wird. Leerzeichen und Shell-Zeichen sind verboten.
+ * Name of a model as the CLI expects it: an alias (`sonnet`, `opus`) or a full name
+ * (`claude-sonnet-5-5`, `gpt-6.2-sol`). Allowed are letters, digits and `. _ : / @ [ ] -`, starting with a letter
+ * or digit so the name is never read as a CLI option. Spaces and shell characters are forbidden.
  */
 export const AgentModel = z
   .string()
   .trim()
-  .min(1, { error: "Der Modellname ist leer." })
-  .max(AGENT_MODEL_MAX_LENGTH, { error: `Höchstens ${String(AGENT_MODEL_MAX_LENGTH)} Zeichen erlaubt.` })
+  .min(1, { error: "The model name is empty." })
+  .max(AGENT_MODEL_MAX_LENGTH, { error: `At most ${String(AGENT_MODEL_MAX_LENGTH)} characters allowed.` })
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]*$/, {
-    error: "Nur Buchstaben, Ziffern und die Zeichen . _ : / @ [ ] - (keine Leerzeichen).",
+    error: "Only letters, digits and the characters . _ : / @ [ ] - (no spaces).",
   });
 export type AgentModel = z.infer<typeof AgentModel>;
 
 /**
- * Modell eines Agents in Formularen: leer oder fehlend heisst «Standard der CLI» (`null`), sonst ein gültiger Name.
+ * Model of an agent in forms: empty or missing means "CLI default" (`null`), otherwise a valid name.
  */
 export const OptionalAgentModel = z
   .union([z.null(), z.string()])
@@ -33,17 +33,17 @@ export const OptionalAgentModel = z
 export type OptionalAgentModel = z.output<typeof OptionalAgentModel>;
 
 /**
- * Vorschläge für das Modellfeld je Capability. Es sind nur Vorschläge: Das Feld nimmt jeden gültigen Namen, damit neue
- * Modelle ohne hello-orca-Update nutzbar sind.
- * - `claude`: die Aliase aus `claude --help` (Claude Code 2.1.339); sie zeigen immer auf das neueste Modell der Familie.
- * - `codex`: die mitgelieferten Modelle der Codex CLI 0.174.0 (Version im Runner-Image), neueste zuerst.
+ * Suggestions for the model field per capability. They are only suggestions: the field accepts any valid name so that new
+ * models can be used without a hello-orca update.
+ * - `claude`: the aliases from `claude --help` (Claude Code 2.1.339); they always point to the newest model of the family.
+ * - `codex`: the bundled models of Codex CLI 0.174.0 (version in the runner image), newest first.
  */
 export const AGENT_MODEL_SUGGESTIONS: Readonly<Record<string, readonly string[]>> = {
   claude: ["fable", "opus", "sonnet", "haiku"],
   codex: ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra"],
 };
 
-/** Vorschläge für eine Capability; leer bei Capabilities ohne bekannte CLI. */
+/** Suggestions for a capability; empty for capabilities without a known CLI. */
 export function modelSuggestionsFor(capability: string): readonly string[] {
   return AGENT_MODEL_SUGGESTIONS[capability] ?? [];
 }

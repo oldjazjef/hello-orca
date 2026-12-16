@@ -1,6 +1,6 @@
 import type { ScheduleEntry } from "@orca/protocol";
 
-/** Die Uhrzeit von `now` in der Zeitzone: Datum (`2026-12-09`), Stunde, Minute und Wochentag (0 = Sonntag). */
+/** The time of `now` in the time zone: date (`2026-12-09`), hour, minute and weekday (0 = Sunday). */
 export function zonedParts(now: Date, timeZone: string): { readonly date: string; readonly hour: number; readonly minute: number; readonly weekday: number } {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" }).formatToParts(now);
   const value = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? "";
@@ -14,9 +14,9 @@ export function zonedParts(now: Date, timeZone: string): { readonly date: string
 }
 
 /**
- * Der Zeitfenster-Schlüssel, in dem ein Eintrag gerade fällig ist; `undefined`, wenn er jetzt nicht fällig ist. Ein
- * Eintrag startet höchstens einmal je Schlüssel (Stunde bzw. Tag), auch wenn der Server mehrmals nachsieht oder zwischendurch
- * ausfiel: Sobald der Server wieder da ist und die Zeit des Tages vorbei ist, startet er den Eintrag einmal.
+ * The time-window key in which an entry is currently due; `undefined` if it is not due now. An
+ * entry starts at most once per key (hour or day), even if the server checks several times or went down in between:
+ * as soon as the server is back and the time of day has passed, it starts the entry once.
  */
 export function dueSlot(entry: ScheduleEntry, now: Date): string | undefined {
   const at = zonedParts(now, entry.timezone);

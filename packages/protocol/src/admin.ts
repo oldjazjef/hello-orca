@@ -3,11 +3,11 @@ import { HostStatus, RunnerPolicy } from "./host-api.js";
 import { RunnerState, JobStatus } from "./host.js";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Server-Status für Instanz-Admins (`GET /api/admin/status`): Informationen, Zähler, Hosts mit Runnern und Jobs.
+// Server status for instance admins (`GET /api/admin/status`): information, counters, hosts with runners and jobs.
 
 const Count = z.number().int().nonnegative();
 
-/** Anzahl Runner je Zustand; jeder Zustand ist immer vorhanden (0, wenn es keinen gibt). */
+/** Number of runners per state; every state is always present (0 if there are none). */
 export const RunnerStateCounts = z.object({
   starting: Count,
   running: Count,
@@ -16,7 +16,7 @@ export const RunnerStateCounts = z.object({
 });
 export type RunnerStateCounts = z.infer<typeof RunnerStateCounts>;
 
-/** Anzahl Jobs je Status; jeder Status ist immer vorhanden (0, wenn es keinen gibt). */
+/** Number of jobs per status; every status is always present (0 if there are none). */
 export const JobStatusCounts = z.object({
   queued: Count,
   assigned: Count,
@@ -30,15 +30,15 @@ export type JobStatusCounts = z.infer<typeof JobStatusCounts>;
 
 export const ServerDatabaseStatus = z.object({
   ok: z.boolean(),
-  /** Dauer einer einfachen Abfrage in Millisekunden; `null`, wenn die Datenbank nicht antwortet. */
+  /** Duration of a simple query in milliseconds; `null` if the database does not respond. */
   latencyMs: z.number().nonnegative().nullable(),
-  /** Grösse der Datenbank in Byte; `null`, wenn nicht ermittelbar. */
+  /** Size of the database in bytes; `null` if it cannot be determined. */
   sizeBytes: Count.nullable(),
 });
 export type ServerDatabaseStatus = z.infer<typeof ServerDatabaseStatus>;
 
 export const ServerInfo = z.object({
-  /** Wert von `ORCA_VERSION`, sonst `dev`. */
+  /** Value of `ORCA_VERSION`, otherwise `dev`. */
   version: z.string(),
   startedAt: IsoTimestamp,
   uptimeSeconds: Count,
@@ -54,12 +54,12 @@ export const ServerCounts = z.object({
   hosts: z.object({ online: Count, total: Count }),
   runners: RunnerStateCounts,
   jobs: JobStatusCounts,
-  /** Jobs, die in den letzten 24 Stunden beendet wurden. */
+  /** Jobs that finished in the last 24 hours. */
   jobsLast24h: z.object({ finished: Count, failed: Count }),
 });
 export type ServerCounts = z.infer<typeof ServerCounts>;
 
-/** Der Job, den ein Runner gerade bearbeitet. */
+/** The job a runner is currently working on. */
 export const AdminRunnerJob = z.object({
   id: z.uuid(),
   number: z.number().int(),
@@ -89,7 +89,7 @@ export const AdminHost = z.object({
   ownerName: z.string(),
   version: z.string().nullable(),
   maxRunners: z.number().int(),
-  /** Runner in den Zuständen `starting` und `running`. */
+  /** Runners in the states `starting` and `running`. */
   runners: z.array(AdminRunner),
 });
 export type AdminHost = z.infer<typeof AdminHost>;
@@ -110,22 +110,22 @@ export const AdminJob = z.object({
   createdAt: IsoTimestamp,
   startedAt: IsoTimestamp.nullable(),
   finishedAt: IsoTimestamp.nullable(),
-  /** Dauer von Start bis Ende in Millisekunden; `null`, solange der Job nicht gestartet und beendet ist. */
+  /** Duration from start to end in milliseconds; `null` as long as the job has not started and finished. */
   durationMs: z.number().int().nonnegative().nullable(),
 });
 export type AdminJob = z.infer<typeof AdminJob>;
 
-/** Antwort von `GET /api/admin/status`. */
+/** Response of `GET /api/admin/status`. */
 export const ServerStatus = z.object({
   info: ServerInfo,
   counts: ServerCounts,
   hosts: z.array(AdminHost),
-  /** Jobs in den Status `queued`, `assigned`, `running` und `waiting_for_input`, älteste zuerst. */
+  /** Jobs in the statuses `queued`, `assigned`, `running` and `waiting_for_input`, oldest first. */
   activeJobs: z.array(AdminJob),
-  /** Die zuletzt beendeten Jobs (höchstens 20), neueste zuerst. */
+  /** The most recently finished jobs (at most 20), newest first. */
   recentJobs: z.array(AdminJob),
 });
 export type ServerStatus = z.infer<typeof ServerStatus>;
 
-/** Anzahl der zuletzt beendeten Jobs in `ServerStatus.recentJobs`. */
+/** Number of the most recently finished jobs in `ServerStatus.recentJobs`. */
 export const ADMIN_RECENT_JOBS_LIMIT = 20;

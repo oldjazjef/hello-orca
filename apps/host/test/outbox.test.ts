@@ -7,7 +7,7 @@ const output = (seq: number): JobReportMessage => ({ type: "jobOutput", jobId: J
 const status: JobReportMessage = { type: "jobStatus", jobId: JOB_ID, status: "running" };
 
 describe("Outbox", () => {
-  it("gibt die gepufferten Nachrichten in der Reihenfolge ab und leert sich", () => {
+  it("hands out the buffered messages in order and empties itself", () => {
     const outbox = new Outbox(10);
     outbox.enqueue(status);
     outbox.enqueue(output(1));
@@ -17,7 +17,7 @@ describe("Outbox", () => {
     expect(outbox.size).toBe(0);
   });
 
-  it("verwirft bei voller Kapazität zuerst Live-Ausgabe, nicht Status", () => {
+  it("discards live output first at full capacity, not status", () => {
     const outbox = new Outbox(3);
     outbox.enqueue(status);
     outbox.enqueue(output(1));

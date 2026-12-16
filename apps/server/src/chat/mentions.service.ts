@@ -4,10 +4,10 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { type ProjectAgentRow, projectAgents, type ProjectTeamRow, projectTeams, users, workspaceMembers } from "../db/schema.js";
 
-/** Aufgelöste @mentions einer Nachricht, in der Reihenfolge ihres Auftretens. */
+/** Resolved @mentions of a message, in the order of their occurrence. */
 export interface ResolvedMentions {
   readonly mentions: Mention[];
-  /** Agents bzw. Teams, auf die Mentions zeigen (gleiche Reihenfolge wie `mentions`). */
+  /** Agents or teams that mentions point to (same order as `mentions`). */
   readonly targets: readonly MentionTarget[];
 }
 
@@ -16,9 +16,9 @@ export type MentionTarget =
   | { readonly kind: "team"; readonly team: ProjectTeamRow; readonly agents: readonly ProjectAgentRow[] };
 
 /**
- * Löst `@handle` gegen die Handles im Projekt auf (FR-TEAM-05, FR-CHAT-03): Agents, Teams und Mitglieder des Workspace
- * (Benutzer-Handle, aus dem Anzeigenamen abgeleitet). Bei Gleichheit gewinnt Agent vor Team vor Mitglied; die
- * Eindeutigkeit beim Anlegen von Teams und Agents verhindert solche Doppelungen weitgehend.
+ * Resolves `@handle` against the handles in the project (FR-TEAM-05, FR-CHAT-03): agents, teams and members of the workspace
+ * (user handle, derived from the display name). On a tie, agent beats team beats member; the
+ * uniqueness when creating teams and agents largely prevents such duplicates.
  */
 @Injectable()
 export class MentionsService {
@@ -68,7 +68,7 @@ export class MentionsService {
     return { mentions, targets };
   }
 
-  /** Vorschläge für die Vervollständigung im Composer: Mitglieder, Teams und Agents des Projekts. */
+  /** Suggestions for completion in the composer: members, teams and agents of the project. */
   async candidates(workspaceId: string, projectId: string): Promise<MentionCandidate[]> {
     const members = await this.db
       .select({ handle: users.handle, name: users.displayName, role: workspaceMembers.role })
@@ -84,9 +84,9 @@ export class MentionsService {
       .where(eq(projectAgents.projectId, projectId))
       .orderBy(asc(projectAgents.name));
     return [
-      ...agents.map((row): MentionCandidate => ({ kind: "agent", handle: row.agent.handle, label: row.agent.name, detail: `Agent im Team ${row.teamName} (${row.agent.capability})` })),
+      ...agents.map((row): MentionCandidate => ({ kind: "agent", handle: row.agent.handle, label: row.agent.name, detail: `Agent in team ${row.teamName} (${row.agent.capability})` })),
       ...teams.map((team): MentionCandidate => ({ kind: "team", handle: team.handle, label: team.name, detail: "Team" })),
-      ...members.map((member): MentionCandidate => ({ kind: "user", handle: member.handle, label: member.name, detail: "Mitglied" })),
+      ...members.map((member): MentionCandidate => ({ kind: "user", handle: member.handle, label: member.name, detail: "Member" })),
     ];
   }
 }

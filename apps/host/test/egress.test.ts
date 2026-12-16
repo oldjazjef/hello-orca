@@ -5,8 +5,8 @@ import { egressNetworkArgs, egressProxyArgs, egressProxyUrl, proxyEnv } from "..
 const line = (host: string, reason: string, event = "deny"): string => JSON.stringify({ ts: "t", event, method: "CONNECT", host, port: 443, reason });
 
 describe("parseDeniedHosts", () => {
-  it("zählt abgelehnte Hosts, häufigste zuerst, und übergeht erlaubte, unlesbare und DNS-Fehler", () => {
-    const logs = [line("a.example.com", "not_allowed"), line("b.example.com", "not_allowed"), line("b.example.com", "not_allowed"), line("c.example.com", "allow", "allow"), "{kaputt", "", line("d.example.com", "dns_failed"), line("169.254.169.254", "ip_literal")].join("\n");
+  it("counts rejected hosts, most frequent first, and skips allowed, unreadable and DNS errors", () => {
+    const logs = [line("a.example.com", "not_allowed"), line("b.example.com", "not_allowed"), line("b.example.com", "not_allowed"), line("c.example.com", "allow", "allow"), "{broken", "", line("d.example.com", "dns_failed"), line("169.254.169.254", "ip_literal")].join("\n");
     expect(parseDeniedHosts(logs)).toEqual([
       { host: "b.example.com", count: 2, allowable: true },
       { host: "169.254.169.254", count: 1, allowable: false },
@@ -16,32 +16,32 @@ describe("parseDeniedHosts", () => {
 });
 
 describe("deniedHostsNote", () => {
-  it("nennt nichts, wenn nichts blockiert wurde", () => {
+  it("names nothing if nothing was blocked", () => {
     expect(deniedHostsNote([])).toBeUndefined();
   });
 
-  it("nennt Hosts mit Anzahl und den Hinweis auf das Plugin", () => {
-    expect(deniedHostsNote([{ host: "example.com", count: 3, allowable: true }])).toBe("Netzwerk: blockiert wurden example.com (3×) — im Plugin «Netzwerk» freigeben");
+  it("names hosts with count and the note about the plugin", () => {
+    expect(deniedHostsNote([{ host: "example.com", count: 3, allowable: true }])).toBe("Network: blocked: example.com (3×) — approve in the \"Network\" plugin");
   });
 
-  it("trennt freigebbare Hosts von grundsätzlich gesperrten und kürzt lange Listen", () => {
+  it("separates approvable hosts from those blocked on principle and shortens long lists", () => {
     const many = Array.from({ length: 10 }, (_, index) => ({ host: `h${String(index)}.example.com`, count: 1, allowable: true }));
     const note = deniedHostsNote([...many, { host: "10.0.0.1", count: 2, allowable: false }]);
-    expect(note).toContain("und 2 weitere");
-    expect(note).toContain("gesperrt (IP-Adressen, interne Adressen, andere Ports): 10.0.0.1 (2×)");
+    expect(note).toContain("and 2 more");
+    expect(note).toContain("blocked (IP addresses, internal addresses, other ports): 10.0.0.1 (2×)");
   });
 
-  it("ersetzt Steuerzeichen im Hostnamen", () => {
+  it("replaces control characters in the hostname", () => {
     expect(deniedHostsNote([{ host: "a\u001b[31mb", count: 1, allowable: true }])).not.toContain("\u001b");
   });
 });
 
-describe("Docker-Argumente des Egress-Proxys", () => {
-  it("legt ein internes Netzwerk mit Labels an", () => {
+describe("Docker arguments of the egress proxy", () => {
+  it("creates an internal network with labels", () => {
     expect(egressNetworkArgs("r1")).toEqual(["network", "create", "--internal", "--label", "orca.egress-network=true", "--label", "orca.runner-id=r1", "orca-net-r1"]);
   });
 
-  it("startet den Proxy gehärtet, im internen Netzwerk, ohne orca.managed", () => {
+  it("starts the proxy hardened, in the internal network, without orca.managed", () => {
     const args = egressProxyArgs({ runnerId: "r1", image: "orca-runner", allow: ["a.example.com"] });
     expect(args.slice(0, 2)).toEqual(["run", "--detach"]);
     for (const expected of [["--network", "orca-net-r1"], ["--name", "orca-proxy-r1"], ["--cap-drop", "ALL"], ["--security-opt", "no-new-privileges"], ["--memory", "128m"], ["--pids-limit", "128"], ["--entrypoint", "node"], ["--env", 'ORCA_EGRESS_ALLOW=["a.example.com"]']]) {
@@ -53,7 +53,7 @@ describe("Docker-Argumente des Egress-Proxys", () => {
     expect(args.slice(-2)).toEqual(["orca-runner", "/opt/orca/egress-proxy/dist/index.js"]);
   });
 
-  it("setzt die Proxy-Umgebung mit dem Containernamen als Adresse", () => {
+  it("sets the proxy environment with the container name as address", () => {
     expect(egressProxyUrl("r1")).toBe("http://orca-proxy-r1:3128");
     expect(proxyEnv(egressProxyUrl("r1"))).toMatchObject({ HTTPS_PROXY: "http://orca-proxy-r1:3128", NO_PROXY: "localhost,127.0.0.1" });
   });

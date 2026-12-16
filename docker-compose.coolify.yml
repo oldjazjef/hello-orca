@@ -1,10 +1,10 @@
-# hello-orca-Server für Coolify (Build Pack «Docker Compose» aus diesem Git-Repository).
-# Anleitung: deploy/coolify/README.md
+# hello-orca server for Coolify (build pack "Docker Compose" from this Git repository).
+# Instructions: deploy/coolify/README.md
 #
-# Unterschiede zu docker-compose.yml:
-#   - kein Caddy und keine `ports`: HTTPS, Zertifikat und Domain macht Coolifys Proxy (Traefik/Caddy).
-#   - keine .env-Datei: Werte kommen aus Coolify (Environment Variables); Passwörter erzeugt Coolify selbst.
-#   - ORCA_SETUP_TOKEN schützt die Ersteinrichtung, solange die frische Instanz öffentlich erreichbar ist.
+# Differences from docker-compose.yml:
+#   - no Caddy and no `ports`: HTTPS, certificate and domain are handled by Coolify's proxy (Traefik/Caddy).
+#   - no .env file: values come from Coolify (Environment Variables); Coolify generates passwords itself.
+#   - ORCA_SETUP_TOKEN protects the initial setup as long as the fresh instance is publicly reachable.
 services:
   server:
     build:
@@ -12,13 +12,13 @@ services:
       dockerfile: docker/server.Dockerfile
     restart: unless-stopped
     environment:
-      # Domain-Routing in Coolify: Service «server», interner Port 3000.
+      # Domain routing in Coolify: service "server", internal port 3000.
       SERVICE_URL_SERVER_3000:
-      # Öffentliche Adresse mit https://, z. B. https://orca.example.ch (für Links: Einladung, Host-Beitritt).
+      # Public address with https://, e.g. https://orca.example.com (for links: invitation, host join).
       ORCA_PUBLIC_URL: ${ORCA_PUBLIC_URL:?}
-      # TLS endet an Coolifys Proxy; der Server spricht intern nur HTTP.
+      # TLS terminates at Coolify's proxy; the server speaks only HTTP internally.
       ORCA_TLS_MODE: "off"
-      # Setup-Code für die Ersteinrichtung; in Coolify unter Environment Variables sichtbar.
+      # Setup code for the initial setup; visible in Coolify under Environment Variables.
       ORCA_SETUP_TOKEN: ${SERVICE_PASSWORD_SETUP}
       DATABASE_URL: postgres://orca:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/orca
     depends_on:

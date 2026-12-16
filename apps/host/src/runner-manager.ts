@@ -23,7 +23,7 @@ import type { GitSidecar } from "./git-sidecar.js";
 import { mirrorSyncArgv } from "./job-plan.js";
 
 export const CONTAINER_PREFIX = "orca-runner-";
-/** Datei, die der Entrypoint des Runner-Images anlegt, sobald alle Repositories geklont sind. */
+/** File that the runner image's entrypoint creates as soon as all repositories are cloned. */
 export const READY_FILE = "/tmp/orca-ready";
 
 export interface Logger {
@@ -35,24 +35,24 @@ export interface Logger {
 export interface RunnerManagerOptions {
   readonly docker: DockerAdapter;
   readonly image: string;
-  /** Zusätzliche Bind-Mounts je Runner (CLI-Logins, Job-Sockets); wird beim Start des Containers ausgewertet. Nie Git-, SSH- oder GitHub-Zugangsdaten. */
+  /** Additional bind mounts per runner (CLI logins, job sockets); evaluated when the container starts. Never git, SSH or GitHub credentials. */
   readonly mounts: (runnerId: string) => readonly BindMount[];
-  /** Git-Sidecar: legt vor dem Start des Containers den Mirror der Repositories an (mit den Zugangsdaten des Hosts). */
+  /** Git sidecar: creates the repositories' mirror before the container starts (with the host's credentials). */
   readonly git: GitSidecar;
-  /** Commit-Identität (`user.name`/`user.email` des Hosts); ohne Angabe die neutrale Identität. */
+  /** Commit identity (`user.name`/`user.email` of the host); without it the neutral identity. */
   readonly identity?: () => Promise<GitIdentity>;
-  /** Mount für `/etc/passwd`, wenn die uid des Host-Benutzers dem Image unbekannt ist (siehe `passwd.ts`). */
+  /** Mount for `/etc/passwd` if the host user's uid is unknown to the image (see `passwd.ts`). */
   readonly passwd?: () => Promise<BindMount | undefined>;
-  /** `uid:gid` des Host-Benutzers (nicht unter Windows). */
+  /** `uid:gid` of the host user (not on Windows). */
   readonly user: string | undefined;
-  /** `--security-opt` je Runner aus der Konfiguration (`runnerSecurityOpts`). */
+  /** `--security-opt` per runner from the configuration (`runnerSecurityOpts`). */
   readonly securityOpts?: readonly string[];
   readonly logger: Logger;
-  /** Wird bei jeder Zustandsänderung eines Runners aufgerufen (z. B. um `runnerStatus` zu senden). */
+  /** Called on every state change of a runner (e.g. to send `runnerStatus`). */
   readonly onReport: (report: RunnerReport) => void;
-  /** Wird aufgerufen, nachdem der Container eines Runners per `stopRunner` entfernt wurde (Aufräumen von Host-Ordnern). */
+  /** Called after a runner's container was removed via `stopRunner` (cleaning up host folders). */
   readonly onRemoved?: (runnerId: string) => void;
-  /** Anfangswert für das Limit, bis der Server per `welcome` das echte Limit mitteilt. */
+  /** Initial value for the limit until the server announces the real limit via `welcome`. */
   readonly maxRunners?: number;
 }
 
@@ -65,22 +65,22 @@ export function containerName(runnerId: string): string {
   return `${CONTAINER_PREFIX}${runnerId}`;
 }
 
-/** Befehl zum Bauen des Runner-Images. Der Build-Kontext ist das Repo-Root, weil das Image den Runner-MCP-Server enthält. */
+/** Command for building the runner image. The build context is the repo root because the image contains the runner MCP server. */
 export function imageBuildCommand(image: string): string {
   return `docker build -f images/runner/Dockerfile -t ${image} .`;
 }
 
 /**
- * Startet und überwacht die Runner-Container dieses Hosts (FR-RUN-02/03). Hält den Zustand pro Runner und meldet
- * nur Änderungen. Das Limit gleichzeitiger Runner (FR-HOST-05) wird hier lokal durchgesetzt, unabhängig vom Server.
+ * Starts and monitors this host's runner containers (FR-RUN-02/03). Holds the state per runner and reports
+ * only changes. The limit of concurrent runners (FR-HOST-05) is enforced here locally, independent of the server.
  */
 export class RunnerManager implements EgressView {
   private readonly runners = new Map<string, Tracked>();
-  /** Runner, deren `docker run` noch läuft: Der Abgleich fasst sie nicht an, sonst gelten sie als gestoppt, bevor der Container existiert. */
+  /** Runners whose `docker run` is still running: reconciliation does not touch them, otherwise they would count as stopped before the container exists. */
   private readonly launching = new Set<string>();
-  /** Runner mit Netzwerk-Allowlist: Adresse des Egress-Proxys. Runner mit offenem Netzwerk stehen nicht darin. */
+  /** Runners with a network allowlist: address of the egress proxy. Runners with an open network are not in it. */
   private readonly proxies = new Map<string, string>();
-  /** Läuft gerade ein Abgleich? Ein langsames Docker (z. B. Rancher Desktop) darf Abgleiche nicht überlappen lassen. */
+  /** Is a reconciliation running? A slow Docker (e.g. Rancher Desktop) must not let reconciliations overlap. */
   private polling = false;
   private maxRunners: number;
   private paused = false;
@@ -94,12 +94,12 @@ export class RunnerManager implements EgressView {
     this.paused = settings.paused;
   }
 
-  /** Aktueller Zustand aller bekannten Runner (für `hello` und Heartbeats). */
+  /** Current state of all known runners (for `hello` and heartbeats). */
   reports(): RunnerReport[] {
     return [...this.runners].map(([runnerId, tracked]) => toReport(runnerId, tracked));
   }
 
-  /** Entfernt beendete Runner aus dem Gedächtnis, sobald der Server sie per Heartbeat-Bestätigung kennt. */
+  /** Removes finished runners from memory as soon as the server knows them via heartbeat acknowledgement. */
   pruneTerminal(): void {
     for (const [runnerId, tracked] of [...this.runners]) {
       if (!isActive(tracked.state)) {
@@ -113,16 +113,16 @@ export class RunnerManager implements EgressView {
   }
 
   /**
-   * Übernimmt Container, die schon laufen (Neustart des Daemons), damit sie weiter überwacht werden. Container aus einer
-   * älteren Version (ohne Label `orca.layout`) haben die Zugangsdaten des Hosts im Container des Agents und werden nicht
-   * übernommen, sondern samt Volumes entfernt; der Server startet den Runner bei Bedarf neu. Laufende Jobs darauf gehen verloren.
+   * Adopts containers that are already running (daemon restart) so that they keep being monitored. Containers from an
+   * older version (without the label `orca.layout`) have the host's credentials in the agent's container and are not
+   * adopted but removed together with their volumes; the server restarts the runner as needed. Running jobs on them are lost.
    */
   async adoptExisting(): Promise<void> {
     const adopted = new Set<string>();
     for (const container of await this.options.docker.listManaged()) {
       const current = container.layout === RUNNER_LAYOUT;
       const usable = container.status === "running" || container.status === "created" || container.status === "restarting";
-      // Mit Allowlist muss der Proxy noch laufen; sonst hätte der Runner keinen Weg nach draussen und wird neu gestartet.
+      // With an allowlist the proxy must still be running; otherwise the runner would have no way out and is restarted.
       const proxyOk = container.egress !== "allowlist" || (await this.proxyRunning(container.runnerId));
       if (current && usable && proxyOk) {
         this.runners.set(container.runnerId, { state: stateOf(container), error: undefined });
@@ -132,14 +132,14 @@ export class RunnerManager implements EgressView {
         adopted.add(container.runnerId);
       } else {
         if (!current) {
-          this.options.logger.warn(`Runner ${container.runnerId}: Container aus einer älteren Version (mit Zugangsdaten im Container oder offenem Netzwerk) wird entfernt.`);
+          this.options.logger.warn(`Runner ${container.runnerId}: container from an older version (with credentials in the container or open network) is being removed.`);
         }
         await this.options.docker.stopAndRemove(container.name);
         await this.removeEgress(container.runnerId);
         await this.removeVolumes(container.runnerId);
       }
     }
-    // Proxy-Container und Netzwerke ohne übernommenen Runner (z. B. nach einem Absturz mitten im Start) aufräumen.
+    // Clean up proxy containers and networks without an adopted runner (e.g. after a crash in the middle of starting).
     try {
       for (const runnerId of await this.options.docker.listEgressRunnerIds()) {
         if (!adopted.has(runnerId)) {
@@ -147,7 +147,7 @@ export class RunnerManager implements EgressView {
         }
       }
     } catch (error) {
-      this.options.logger.warn(`Egress-Reste nicht aufgeräumt (${errorText(error)}).`);
+      this.options.logger.warn(`Egress leftovers not cleaned up (${errorText(error)}).`);
     }
   }
 
@@ -177,7 +177,7 @@ export class RunnerManager implements EgressView {
     try {
       return parseDeniedHosts(await this.options.docker.logsSince(egressProxyName(runnerId), since));
     } catch (error) {
-      this.options.logger.warn(`Runner ${runnerId}: Blockierte Hosts nicht lesbar (${errorText(error)}).`);
+      this.options.logger.warn(`Runner ${runnerId}: blocked hosts not readable (${errorText(error)}).`);
       return [];
     }
   }
@@ -185,38 +185,38 @@ export class RunnerManager implements EgressView {
   async handleStart(message: StartRunnerMessage): Promise<void> {
     const existing = this.runners.get(message.runnerId);
     if (existing !== undefined && isActive(existing.state)) {
-      this.options.onReport(toReport(message.runnerId, existing)); // doppelt zugestellt (z. B. nach Reconnect): idempotent
+      this.options.onReport(toReport(message.runnerId, existing)); // delivered twice (e.g. after a reconnect): idempotent
       return;
     }
     if (this.paused) {
-      this.fail(message.runnerId, "Der Host ist pausiert.");
+      this.fail(message.runnerId, "The host is paused.");
       return;
     }
     if (this.activeCount() >= this.maxRunners) {
-      this.fail(message.runnerId, `Das lokale Limit von ${String(this.maxRunners)} gleichzeitigen Runnern ist erreicht.`);
+      this.fail(message.runnerId, `The local limit of ${String(this.maxRunners)} concurrent runners has been reached.`);
       return;
     }
-    // Dieselbe Prüfung wie der Server: nur https, ssh oder git@host:pfad, nie etwas, das git als Option oder Transport deutet.
+    // The same check as the server: only https, ssh or git@host:path, never anything git interprets as an option or transport.
     const unsafe = message.repositories.find((repository) => !isValidGitUrl(repository.url));
     if (unsafe !== undefined) {
-      this.fail(message.runnerId, `Ungültige Repository-URL für «${unsafe.alias}».`);
+      this.fail(message.runnerId, `Invalid repository URL for "${unsafe.alias}".`);
       return;
     }
     this.launching.add(message.runnerId);
     this.set(message.runnerId, { state: "starting", error: undefined });
     try {
       if (!(await this.options.docker.imageExists(this.options.image))) {
-        throw new Error(`Das Docker-Image «${this.options.image}» existiert nicht. Bitte bauen: ${imageBuildCommand(this.options.image)}`);
+        throw new Error(`The Docker image "${this.options.image}" does not exist. Please build it: ${imageBuildCommand(this.options.image)}`);
       }
-      // Zuerst der Mirror: Der Sidecar klont mit den Zugangsdaten des Hosts; der Container des Agents klont danach vom Mirror.
+      // The mirror first: the sidecar clones with the host's credentials; the agent's container then clones from the mirror.
       await this.syncMirrors(message);
-      // Netzwerk-Allowlist: erst Proxy und internes Netzwerk, dann der Runner, der nur in diesem Netzwerk hängt.
+      // Network allowlist: first proxy and internal network, then the runner, which is attached only to this network.
       if (message.network.mode === "allowlist") {
         await this.options.docker.startEgress({ runnerId: message.runnerId, image: this.options.image, allow: message.network.allow });
         this.proxies.set(message.runnerId, egressProxyUrl(message.runnerId));
       }
       await this.options.docker.start(await this.specFor(message));
-      this.options.logger.info(`Runner ${message.runnerId} gestartet (${containerName(message.runnerId)}).`);
+      this.options.logger.info(`Runner ${message.runnerId} started (${containerName(message.runnerId)}).`);
     } catch (error) {
       await this.removeEgress(message.runnerId);
       await this.removeVolumes(message.runnerId);
@@ -226,22 +226,22 @@ export class RunnerManager implements EgressView {
     }
   }
 
-  /** Plugin «Sandbox»: Neue Grenzen für einen laufenden Runner (`docker update`). Fehler werden protokolliert; der Runner läuft weiter. */
+  /** "Sandbox" plugin: new limits for a running runner (`docker update`). Errors are logged; the runner keeps running. */
   async handleLimits(message: RunnerLimitsMessage): Promise<void> {
     try {
       await this.options.docker.updateLimits(containerName(message.runnerId), message.limits);
-      this.options.logger.info(`Runner ${message.runnerId}: Grenzen aktualisiert.`);
+      this.options.logger.info(`Runner ${message.runnerId}: limits updated.`);
     } catch (error) {
-      this.options.logger.warn(`Runner ${message.runnerId}: Grenzen nicht aktualisiert (${errorText(error)}).`);
+      this.options.logger.warn(`Runner ${message.runnerId}: limits not updated (${errorText(error)}).`);
     }
   }
 
-  /** Stoppt und entfernt den Container; meldet `stopped`, auch wenn er nicht (mehr) existierte. */
+  /** Stops and removes the container; reports `stopped` even if it did not (or no longer) exist. */
   async handleStop(runnerId: string): Promise<void> {
     try {
       await this.options.docker.stopAndRemove(containerName(runnerId));
     } catch (error) {
-      this.options.logger.error(`Runner ${runnerId} konnte nicht gestoppt werden: ${errorText(error)}`);
+      this.options.logger.error(`Runner ${runnerId} could not be stopped: ${errorText(error)}`);
       this.fail(runnerId, errorText(error));
       return;
     }
@@ -251,12 +251,12 @@ export class RunnerManager implements EgressView {
     try {
       this.options.onRemoved?.(runnerId);
     } catch (error) {
-      this.options.logger.warn(`Runner ${runnerId}: Ordner nicht aufgeräumt (${errorText(error)}).`);
+      this.options.logger.warn(`Runner ${runnerId}: folder not cleaned up (${errorText(error)}).`);
     }
-    this.options.logger.info(`Runner ${runnerId} gestoppt.`);
+    this.options.logger.info(`Runner ${runnerId} stopped.`);
   }
 
-  /** Gleicht den Zustand mit Docker ab: `starting` -> `running` (Healthcheck), beendete Container -> `stopped`/`failed`. */
+  /** Reconciles the state with Docker: `starting` -> `running` (healthcheck), finished containers -> `stopped`/`failed`. */
   async poll(): Promise<void> {
     if (this.polling) {
       return;
@@ -279,11 +279,11 @@ export class RunnerManager implements EgressView {
     try {
       container = await this.options.docker.inspect(containerName(runnerId));
     } catch (error) {
-      // Docker hat nicht geantwortet: Zustand behalten und beim nächsten Abgleich erneut fragen.
-      this.options.logger.warn(`Runner ${runnerId}: Zustand nicht abfragbar (${errorText(error)}).`);
+      // Docker did not respond: keep the state and ask again on the next reconciliation.
+      this.options.logger.warn(`Runner ${runnerId}: state not queryable (${errorText(error)}).`);
       return;
     }
-    // Während des Abfragens kann sich der Runner geändert haben (Stopp, neuer Start): dann gilt der neuere Zustand.
+    // While querying the runner may have changed (stop, new start): then the newer state applies.
     if (this.runners.get(runnerId) !== tracked || this.launching.has(runnerId)) {
       return;
     }
@@ -302,44 +302,44 @@ export class RunnerManager implements EgressView {
   }
 
   private async finish(runnerId: string, container: ContainerInfo): Promise<void> {
-    // Der Runner läuft nicht mehr: Der Proxy wird nicht mehr gebraucht.
+    // The runner is no longer running: the proxy is no longer needed.
     await this.removeEgress(runnerId);
     if (container.exitCode === 0) {
       this.set(runnerId, { state: "stopped", error: undefined });
       return;
     }
     const logs = await this.options.docker.logsTail(container.name, 15).catch(() => "");
-    this.fail(runnerId, `Der Container ist mit Code ${String(container.exitCode)} beendet.${logs === "" ? "" : `\n${logs}`}`);
+    this.fail(runnerId, `The container exited with code ${String(container.exitCode)}.${logs === "" ? "" : `\n${logs}`}`);
   }
 
-  /** Legt den Mirror jedes Repositories im Git-Sidecar an; ein Fehler (z. B. fehlende Berechtigung) bricht den Start ab. */
+  /** Creates the mirror of each repository in the git sidecar; an error (e.g. missing permission) aborts the start. */
   private async syncMirrors(message: StartRunnerMessage): Promise<void> {
     for (const repository of message.repositories) {
       const result = await this.options.git.start(message.runnerId, mirrorSyncArgv(repository.alias, repository.url, repository.defaultBranch)).finished;
       if (result.exitCode !== 0) {
         const output = (result.stderr.trim() || result.stdout.trim()).slice(-1000);
-        throw new Error(`Das Repository «${repository.alias}» konnte nicht geladen werden${output === "" ? ` (Code ${String(result.exitCode)})` : `: ${output}`}`);
+        throw new Error(`The repository "${repository.alias}" could not be loaded${output === "" ? ` (code ${String(result.exitCode)})` : `: ${output}`}`);
       }
     }
   }
 
-  /** Entfernt Proxy-Container und internes Netzwerk eines Runners (nach dem Runner-Container, der am Netzwerk hängt); Fehler werden nur protokolliert. */
+  /** Removes the proxy container and internal network of a runner (after the runner container that is attached to the network); errors are only logged. */
   private async removeEgress(runnerId: string): Promise<void> {
     this.proxies.delete(runnerId);
     try {
       await this.options.docker.removeEgress(runnerId);
     } catch (error) {
-      this.options.logger.warn(`Runner ${runnerId}: Netzwerk-Proxy nicht entfernt (${errorText(error)}).`);
+      this.options.logger.warn(`Runner ${runnerId}: network proxy not removed (${errorText(error)}).`);
     }
   }
 
-  /** Entfernt die Docker-Volumes eines Runners (Mirror, Klone, Worktrees); Fehler werden nur protokolliert. */
+  /** Removes a runner's Docker volumes (mirror, clones, worktrees); errors are only logged. */
   private async removeVolumes(runnerId: string): Promise<void> {
     const volumes = runnerVolumes(runnerId);
     try {
       await this.options.docker.removeVolumes([volumes.mirror, volumes.project, volumes.work]);
     } catch (error) {
-      this.options.logger.warn(`Runner ${runnerId}: Volumes nicht entfernt (${errorText(error)}).`);
+      this.options.logger.warn(`Runner ${runnerId}: volumes not removed (${errorText(error)}).`);
     }
   }
 
@@ -354,18 +354,18 @@ export class RunnerManager implements EgressView {
       env: {
         ORCA_RUNNER_ID: message.runnerId,
         ORCA_PROJECT_ID: message.projectId,
-        // Ohne URLs: Der Agent klont vom Mirror und braucht die Adresse des Remotes nicht.
+        // Without URLs: the agent clones from the mirror and does not need the remote's address.
         ORCA_REPOSITORIES: JSON.stringify(message.repositories.map((repository) => ({ alias: repository.alias, defaultBranch: repository.defaultBranch }))),
         HOME: "/home/runner",
         GIT_TERMINAL_PROMPT: "0",
         ...identityEnv(identity),
-        // Nur über den Proxy gibt es einen Weg nach draussen; was ihn ignoriert, hat keine Route.
+        // Only via the proxy is there a way out; anything that ignores it has no route.
         ...(message.network.mode === "allowlist" ? proxyEnv(egressProxyUrl(message.runnerId)) : {}),
       },
       mounts: [
         ...this.options.mounts(message.runnerId),
         ...(passwd === undefined ? [] : [passwd]),
-        // Der Agent sieht den Mirror nur lesend; schreiben kann ihn nur der Git-Sidecar.
+        // The agent sees the mirror read-only; only the git sidecar can write it.
         { hostPath: volumes.mirror, containerPath: "/orca/mirror", readOnly: true },
         { hostPath: volumes.project, containerPath: "/project", readOnly: false },
         { hostPath: volumes.work, containerPath: "/work", readOnly: false },

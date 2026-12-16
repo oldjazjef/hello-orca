@@ -2,29 +2,29 @@ import { z } from "zod";
 import { DisplayName, Email, Password, UserProfile, WorkspaceRole } from "./auth.js";
 import { HarnessPluginId } from "./harness.js";
 
-/** Allgemeine Bestätigung ohne Nutzdaten (z. B. nach dem Löschen). */
+/** General confirmation without payload (e.g. after deleting). */
 export const OkResponse = z.object({ ok: z.literal(true) });
 export type OkResponse = z.infer<typeof OkResponse>;
 
-/** Zeitstempel als ISO-8601-String (UTC), wie ihn `Date#toISOString` liefert. */
+/** Timestamp as an ISO-8601 string (UTC), as `Date#toISOString` returns it. */
 export const IsoTimestamp = z.iso.datetime();
 
-/** Handle eines Teams, Agents oder Benutzers für @mentions (FR-TEAM-05): Kleinbuchstaben, Ziffern, Bindestrich. */
+/** Handle of a team, agent or user for @mentions (FR-TEAM-05): lowercase letters, digits, hyphen. */
 export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
-/** Name eines Workspaces, Projekts usw.: nicht leer, höchstens 100 Zeichen. */
+/** Name of a workspace, project etc.: not empty, at most 100 characters. */
 const entityName = (label: string) =>
   z
     .string()
     .trim()
-    .min(1, { error: `Bitte ${label} eingeben.` })
-    .max(100, { error: "Höchstens 100 Zeichen erlaubt." });
+    .min(1, { error: `Please enter ${label}.` })
+    .max(100, { error: "At most 100 characters allowed." });
 
 // ---------------------------------------------------------------- Workspaces (FR-WS-01, 04, 05)
 
-export const WorkspaceName = entityName("einen Workspace-Namen");
+export const WorkspaceName = entityName("a workspace name");
 
-/** Body von `POST /api/workspaces`. */
+/** Body of `POST /api/workspaces`. */
 export const CreateWorkspaceRequest = z.object({ name: WorkspaceName });
 export type CreateWorkspaceRequest = z.infer<typeof CreateWorkspaceRequest>;
 
@@ -32,13 +32,13 @@ export const WorkspaceMember = z.object({
   userId: z.uuid(),
   email: z.string(),
   displayName: z.string(),
-  /** Handle für @mentions (eindeutig pro Instanz, aus dem Anzeigenamen abgeleitet). */
+  /** Handle for @mentions (unique per instance, derived from the display name). */
   handle: z.string(),
   role: WorkspaceRole,
 });
 export type WorkspaceMember = z.infer<typeof WorkspaceMember>;
 
-/** Antwort von `GET /api/workspaces/:id`: der Workspace mit der eigenen Rolle und allen Mitgliedern. */
+/** Response of `GET /api/workspaces/:id`: the workspace with the user's own role and all members. */
 export const WorkspaceDetail = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -47,19 +47,19 @@ export const WorkspaceDetail = z.object({
 });
 export type WorkspaceDetail = z.infer<typeof WorkspaceDetail>;
 
-/** Body von `PATCH /api/workspaces/:id/members/:userId`. */
+/** Body of `PATCH /api/workspaces/:id/members/:userId`. */
 export const UpdateMemberRoleRequest = z.object({ role: WorkspaceRole });
 export type UpdateMemberRoleRequest = z.infer<typeof UpdateMemberRoleRequest>;
 
-// ---------------------------------------------------------------- Einladungen (FR-SRV-07, FR-WS-02/03)
+// ---------------------------------------------------------------- Invitations (FR-SRV-07, FR-WS-02/03)
 
-/** Rolle, die eine Einladung vergibt; Owner werden nicht per Link eingeladen. */
+/** Role an invitation grants; owners are not invited by link. */
 export const InvitationRole = z.enum(["member", "admin"]);
 export type InvitationRole = z.infer<typeof InvitationRole>;
 
 export const INVITATION_DEFAULT_EXPIRY_DAYS = 7;
 
-/** Body von `POST /api/workspaces/:id/invitations`; alle Felder haben Standardwerte (Member, 7 Tage, 1 Nutzung). */
+/** Body of `POST /api/workspaces/:id/invitations`; all fields have defaults (member, 7 days, 1 use). */
 export const CreateInvitationRequest = z.object({
   role: InvitationRole.default("member"),
   expiresInDays: z.number().int().min(1).max(90).default(INVITATION_DEFAULT_EXPIRY_DAYS),
@@ -74,7 +74,7 @@ export type InvitationStatus = z.infer<typeof InvitationStatus>;
 export const Invitation = z.object({
   id: z.uuid(),
   role: InvitationRole,
-  /** Anzeigename des Erstellers; `null`, wenn das Konto nicht mehr existiert. */
+  /** Display name of the creator; `null` if the account no longer exists. */
   createdByName: z.string().nullable(),
   createdAt: IsoTimestamp,
   expiresAt: IsoTimestamp,
@@ -85,32 +85,32 @@ export const Invitation = z.object({
 });
 export type Invitation = z.infer<typeof Invitation>;
 
-/** Antwort von `POST /api/workspaces/:id/invitations`: der volle Link wird nur hier einmalig ausgegeben. */
+/** Response of `POST /api/workspaces/:id/invitations`: the full link is output only here, once. */
 export const CreateInvitationResponse = z.object({ invitation: Invitation, link: z.string() });
 export type CreateInvitationResponse = z.infer<typeof CreateInvitationResponse>;
 
 export const InvitationListResponse = z.object({ invitations: z.array(Invitation) });
 export type InvitationListResponse = z.infer<typeof InvitationListResponse>;
 
-/** Antwort von `GET /api/invitations/:token` (öffentlich). */
+/** Response of `GET /api/invitations/:token` (public). */
 export const InvitationPreview = z.object({
   instanceName: z.string(),
   workspaceName: z.string(),
-  /** `true`, wenn die Anfrage keine gültige Session hat und der Beitritt ein neues Konto verlangt. */
+  /** `true` if the request has no valid session and joining requires a new account. */
   requiresRegistration: z.boolean(),
 });
 export type InvitationPreview = z.infer<typeof InvitationPreview>;
 
-/** Konto-Angaben, mit denen eine Einladung ohne Anmeldung angenommen wird (einziger Registrierungsweg). */
+/** Account details with which an invitation is accepted without signing in (the only registration path). */
 export const InvitationRegistration = z.object({ email: Email, displayName: DisplayName, password: Password });
 export type InvitationRegistration = z.infer<typeof InvitationRegistration>;
 export type InvitationRegistrationInput = z.input<typeof InvitationRegistration>;
 
-/** Body von `POST /api/invitations/:token/accept` für Angemeldete: leer. */
+/** Body of `POST /api/invitations/:token/accept` for signed-in users: empty. */
 export const AcceptInvitationJoinRequest = z.object({});
 export type AcceptInvitationJoinRequest = z.infer<typeof AcceptInvitationJoinRequest>;
 
-/** Antwort von `POST /api/invitations/:token/accept`. */
+/** Response of `POST /api/invitations/:token/accept`. */
 export const AcceptInvitationResponse = z.object({
   user: UserProfile,
   workspaceId: z.uuid(),
@@ -118,26 +118,26 @@ export const AcceptInvitationResponse = z.object({
 });
 export type AcceptInvitationResponse = z.infer<typeof AcceptInvitationResponse>;
 
-// ---------------------------------------------------------------- Projekte (FR-PRJ-01/02)
+// ---------------------------------------------------------------- Projects (FR-PRJ-01/02)
 
-export const ProjectName = entityName("einen Projekt-Namen");
+export const ProjectName = entityName("a project name");
 
 export const CreateProjectRequest = z.object({
   name: ProjectName,
   description: z
     .string()
     .trim()
-    .max(2000, { error: "Höchstens 2000 Zeichen erlaubt." })
+    .max(2000, { error: "At most 2000 characters allowed." })
     .default(""),
 });
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequest>;
 export type CreateProjectRequestInput = z.input<typeof CreateProjectRequest>;
 
 /**
- * Body von `DELETE /api/workspaces/:id/projects/:projectId`: Zur Sicherheit muss der Projektname genau so mitgeschickt
- * werden, wie er heisst (Leerzeichen am Rand zählen nicht). Nur Owner und Admins.
+ * Body of `DELETE /api/workspaces/:id/projects/:projectId`: for safety the project name must be sent exactly
+ * as it is called (spaces at the edges do not count). Owners and admins only.
  */
-export const DeleteProjectRequest = z.object({ confirmName: z.string().trim().min(1, { error: "Bitte den Projektnamen eintippen." }).max(200) });
+export const DeleteProjectRequest = z.object({ confirmName: z.string().trim().min(1, { error: "Please type the project name." }).max(200) });
 export type DeleteProjectRequest = z.infer<typeof DeleteProjectRequest>;
 export type DeleteProjectRequestInput = z.input<typeof DeleteProjectRequest>;
 
@@ -156,18 +156,18 @@ export type ProjectListResponse = z.infer<typeof ProjectListResponse>;
 
 // ---------------------------------------------------------------- Repositories (FR-REPO-01/02)
 
-/** Alias eines Repositories; dient im Runner als Ordnername (FR-REPO-02). */
+/** Alias of a repository; serves as the folder name in the runner (FR-REPO-02). */
 export const REPOSITORY_ALIAS_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 export const RepositoryAlias = z.string().trim().regex(REPOSITORY_ALIAS_PATTERN, {
-  error: "Nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 63 Zeichen, nicht mit Bindestrich beginnen.",
+  error: "Lowercase letters, digits and hyphens only, at most 63 characters, must not start with a hyphen.",
 });
 
-/** `git@host:pfad/repo.git` (SCP-Schreibweise), ohne Passwort und ohne Leerraum. */
+/** `git@host:path/repo.git` (SCP notation), without password and without whitespace. */
 const SCP_GIT_URL = /^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$/;
 
 /**
- * Prüft, ob `value` eine zulässige Git-URL ist: `https://host/pfad`, `ssh://[benutzer@]host[:port]/pfad` oder
- * `git@host:pfad`. Zugangsdaten in der URL (`benutzer:passwort@`, Token) sind verboten, es werden keine Geheimnisse gespeichert.
+ * Checks whether `value` is a permissible Git URL: `https://host/path`, `ssh://[user@]host[:port]/path` or
+ * `git@host:path`. Credentials in the URL (`user:password@`, token) are forbidden; no secrets are stored.
  */
 export function isValidGitUrl(value: string): boolean {
   if (/\s/.test(value) || value.length > 500) {
@@ -192,18 +192,18 @@ export function isValidGitUrl(value: string): boolean {
 export const GitUrl = z
   .string()
   .trim()
-  .refine(isValidGitUrl, { error: "Bitte eine https://- oder ssh-Adresse (z. B. git@github.com:firma/repo.git) ohne Zugangsdaten eingeben." });
+  .refine(isValidGitUrl, { error: "Please enter an https:// or ssh address (e.g. git@github.com:company/repo.git) without credentials." });
 
 export const DefaultBranch = z
   .string()
   .trim()
   .max(200)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, { error: "Ungültiger Branch-Name." })
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, { error: "Invalid branch name." })
   .refine((value) => !value.includes("..") && !value.includes("//") && !value.endsWith("/") && !value.endsWith(".lock"), {
-    error: "Ungültiger Branch-Name.",
+    error: "Invalid branch name.",
   });
 
-/** Body von `POST /api/workspaces/:id/projects/:projectId/repositories`. */
+/** Body of `POST /api/workspaces/:id/projects/:projectId/repositories`. */
 export const AddRepositoryRequest = z.object({
   url: GitUrl,
   alias: RepositoryAlias,
@@ -225,10 +225,10 @@ export type Repository = z.infer<typeof Repository>;
 export const RepositoryListResponse = z.object({ repositories: z.array(Repository) });
 export type RepositoryListResponse = z.infer<typeof RepositoryListResponse>;
 
-/** Antwort von `GET /api/workspaces/:id/projects/:projectId`. */
+/** Response of `GET /api/workspaces/:id/projects/:projectId`. */
 export const ProjectDetail = Project.extend({
   repositories: z.array(Repository),
-  /** Die eingeschalteten Harness-Plugins des Projekts (z. B. `scratchpad` für den Reiter «Ablage»). */
+  /** The project's enabled harness plugins (e.g. `scratchpad` for the "Files" tab). */
   plugins: z.array(HarnessPluginId),
 });
 export type ProjectDetail = z.infer<typeof ProjectDetail>;
@@ -261,7 +261,7 @@ export const AuditAction = z.enum([
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 
-/** Betroffene Objekte einer Aktion, z. B. `{ userId, from, to }`; nur flache Werte. */
+/** Objects affected by an action, e.g. `{ userId, from, to }`; only flat values. */
 export const AuditTarget = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
 export type AuditTarget = z.infer<typeof AuditTarget>;
 

@@ -16,14 +16,14 @@ const CLAUDE_EXPIRED: AgentLoginStatus[] = SIGNED_IN.map((login) => (login.provi
 const CLAUDE_ORCA: AgentLoginStatus[] = SIGNED_IN.map((login) => (login.provider === "claude" ? { provider: "claude", source: "orca", state: "ok", expiresAt: "2027-12-08T12:00:00.000Z" } : login));
 
 describe("renewedProviders", () => {
-  it("meldet nur Anbieter, die vorher abgelaufen waren und jetzt nicht mehr", () => {
+  it("reports only providers that had expired before and no longer have", () => {
     expect(renewedProviders(CLAUDE_EXPIRED, CLAUDE_ORCA)).toEqual(["claude"]);
     expect(renewedProviders(SIGNED_IN, CLAUDE_EXPIRED)).toEqual([]);
     expect(renewedProviders(null, SIGNED_IN)).toEqual([]);
   });
 });
 
-describe.skipIf(databaseUrl === undefined)("Anmeldungen der CLIs auf dem Host (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Sign-ins of the CLIs on the host (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -49,7 +49,7 @@ describe.skipIf(databaseUrl === undefined)("Anmeldungen der CLIs auf dem Host (m
     projectId = await createProject(server, owner, workspaceId);
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
-    host = await enrollHost(server, owner, workspaceId, "Mein-PC");
+    host = await enrollHost(server, owner, workspaceId, "Eme_Mini_Home");
     socket = await connectHost(server, host);
     sockets.push(socket);
     await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
@@ -68,13 +68,13 @@ describe.skipIf(databaseUrl === undefined)("Anmeldungen der CLIs auf dem Host (m
     return Job.parse(res.body);
   }
 
-  it("zeigt den gemeldeten Anmeldestatus am Host", async () => {
+  it("shows the reported sign-in status on the host", async () => {
     expect((await hostView())?.logins).toBeNull();
     socket.send({ type: "agentLogins", logins: SIGNED_IN });
     await expect.poll(async () => (await hostView())?.logins, { timeout: 2000 }).toEqual(SIGNED_IN);
   });
 
-  it("führt eine Anmeldung durch: Host bekommt Start und Code, das Web-UI sieht Link und Ergebnis; nur der Besitzer darf", async () => {
+  it("performs a sign-in: host gets start and code, the web UI sees link and result; only the owner may", async () => {
     const before = await server.request("POST", loginsPath(), { body: { provider: "claude" }, cookie: owner });
     expect(before.status).toBe(409);
     socket.send({ type: "agentLogins", logins: SIGNED_IN });
@@ -106,10 +106,10 @@ describe.skipIf(databaseUrl === undefined)("Anmeldungen der CLIs auf dem Host (m
     await socket.waitFor("recheckLogins");
   });
 
-  it("ein abgewiesener Login lässt den Job warten statt fehlschlagen; nach der Anmeldung läuft er weiter", async () => {
+  it("a rejected login makes the job wait instead of failing; after the sign-in it continues", async () => {
     socket.send({ type: "agentLogins", logins: SIGNED_IN });
     await expect.poll(async () => (await hostView())?.logins !== null, { timeout: 2000 }).toBe(true);
-    const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe das Modul");
+    const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check the module");
     const jobId = String(message.jobId);
     await socket.waitFor("assignJob");
     socket.send({ type: "jobStatus", jobId, status: "running" });
@@ -119,20 +119,20 @@ describe.skipIf(databaseUrl === undefined)("Anmeldungen der CLIs auf dem Host (m
       type: "jobResult",
       jobId,
       status: "failed",
-      error: "Claude ist auf diesem Host nicht mehr angemeldet.",
+      error: "Claude is no longer signed in on this host.",
       repositories: [],
       loginRequired: { provider: "claude" },
     });
     await expect.poll(async () => (await job(jobId)).status, { timeout: 2000 }).toBe("queued");
     const waiting = await job(jobId);
-    expect(waiting).toMatchObject({ error: null, runnerId: null, queueReason: "Wartet auf Anmeldung: Claude auf Host Mein-PC" });
-    expect(waiting.waitingForLogin).toEqual({ hostId: host.hostId, hostName: "Mein-PC", provider: "claude" });
+    expect(waiting).toMatchObject({ error: null, runnerId: null, queueReason: "Waiting for sign-in: Claude on host Eme_Mini_Home" });
+    expect(waiting.waitingForLogin).toEqual({ hostId: host.hostId, hostName: "Eme_Mini_Home", provider: "claude" });
     const main = await listMessages(server, owner, workspaceId, projectId);
-    expect(main.messages.some((entry) => entry.kind === "system" && entry.body.includes("Claude ist auf Host Mein-PC abgemeldet"))).toBe(true);
+    expect(main.messages.some((entry) => entry.kind === "system" && entry.body.includes("Claude is signed out on host Eme_Mini_Home"))).toBe(true);
     const recoveries = await server.sql`SELECT id FROM jobs WHERE recovers_job_id IS NOT NULL`;
     expect(recoveries).toHaveLength(0);
 
-    // Der Host meldet sich neu an: der wartende Job wird ihm wieder zugewiesen.
+    // The host signs in again: the waiting job is assigned to it again.
     const before = socket.messages.filter((entry) => entry.type === "assignJob").length;
     socket.send({ type: "agentLogins", logins: CLAUDE_ORCA });
     await expect.poll(() => socket.messages.filter((entry) => entry.type === "assignJob").length, { timeout: 3000 }).toBe(before + 1);

@@ -5,7 +5,7 @@ import { parseOrBadRequest } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { BoardService } from "./board.service.js";
 
-/** Board (Kreativboard) eines Projekts für Menschen: lesen, Änderungen seit einer Version, Operationen. Jedes Mitglied. */
+/** Board of a project for humans: read, changes since a version, operations. Any member. */
 @Controller("workspaces/:workspaceId/projects/:projectId/board")
 @UseGuards(WorkspaceAccessGuard)
 export class BoardController {

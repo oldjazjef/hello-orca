@@ -19,14 +19,14 @@ import { parseOrBadRequest, ZodBody } from "../common/zod-validation.pipe.js";
 import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { InvitationsService } from "./invitations.service.js";
 
-/** Einladungen verwalten (Owner/Admin). */
+/** Manage invitations (owner/admin). */
 @Controller("workspaces/:workspaceId/invitations")
 @UseGuards(WorkspaceAccessGuard)
 @RequireRole(...MANAGER_ROLES)
 export class WorkspaceInvitationsController {
   constructor(private readonly invitations: InvitationsService) {}
 
-  /** Gibt den vollständigen Link einmalig zurück; der Token ist danach nirgends mehr lesbar. */
+  /** Returns the full link once; the token is not readable anywhere afterwards. */
   @Post()
   create(@Membership() membership: WorkspaceMembership, @ZodBody(CreateInvitationRequest) body: CreateInvitationRequest): Promise<CreateInvitationResponse> {
     return this.invitations.create(membership, body);
@@ -44,7 +44,7 @@ export class WorkspaceInvitationsController {
   }
 }
 
-/** Öffentliche Endpunkte rund um den Einladungslink; ob jemand angemeldet ist, wird optional aus dem Cookie gelesen. */
+/** Public endpoints around the invitation link; whether someone is signed in is read optionally from the cookie. */
 @Public()
 @Controller("invitations")
 export class InvitationLinksController {
@@ -59,7 +59,7 @@ export class InvitationLinksController {
     return this.invitations.preview(token, await this.currentUser(request));
   }
 
-  /** Angemeldet: tritt bei (Body `{}`). Nicht angemeldet: Body mit E-Mail, Name und Passwort legt das Konto an. */
+  /** Signed in: joins (body `{}`). Not signed in: a body with email, name and password creates the account. */
   @Post(":token/accept")
   @HttpCode(200)
   async accept(

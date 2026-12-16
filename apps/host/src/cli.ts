@@ -2,19 +2,19 @@ import { parseArgs } from "node:util";
 import { type CommandContext, joinCommand, runCommand, statusCommand } from "./commands.js";
 import { CliError } from "./errors.js";
 
-export const USAGE = `orca-host – verbindet diese Maschine mit einer hello-orca-Instanz
+export const USAGE = `orca-host – connects this machine to a hello-orca instance
 
-Aufruf:
+Usage:
   orca-host join <link> [--name <name>] [--capability <name[=version]>]... [--image <image>] [--security-opt <opt>]...
-      Tritt einer Instanz bei (Link aus dem Web-UI unter «Hosts»). --security-opt geht an jeden Runner
-      (docker run), z. B. seccomp=unconfined für die Sandbox der Codex-CLI.
+      Joins an instance (link from the web UI under "Hosts"). --security-opt is passed to every runner
+      (docker run), e.g. seccomp=unconfined for the Codex CLI sandbox.
   orca-host run [--server <url>]
-      Verbindet sich mit der Instanz und führt Runner-Container aus.
+      Connects to the instance and runs runner containers.
   orca-host status
-      Zeigt beigetretene Instanzen, Verbindungsstand und Docker.
+      Shows joined instances, connection state and Docker.
   orca-host --help | --version
 
-Umgebung: ORCA_HOST_CONFIG_DIR überschreibt den Konfigurationsordner (Standard ~/.config/orca-host).`;
+Environment: ORCA_HOST_CONFIG_DIR overrides the configuration folder (default ~/.config/orca-host).`;
 
 export interface ParsedCommand {
   readonly command: "join" | "run" | "status" | "help" | "version";
@@ -26,7 +26,7 @@ export interface ParsedCommand {
   readonly securityOpts?: readonly string[];
 }
 
-/** Parst die Argumente typisiert mit `node:util.parseArgs`; Fehler werden zu `CliError`. */
+/** Parses the arguments typed with `node:util.parseArgs`; errors become `CliError`. */
 export function parseCli(argv: readonly string[]): ParsedCommand {
   let parsed;
   try {
@@ -65,20 +65,20 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     case "join": {
       const [link, ...extra] = rest;
       if (link === undefined || extra.length > 0) {
-        throw new CliError(`join erwartet genau einen Link.\n\n${USAGE}`);
+        throw new CliError(`join expects exactly one link.\n\n${USAGE}`);
       }
       return { command: "join", link, capabilities, securityOpts: values["security-opt"] ?? [], ...optional };
     }
     case "run":
     case "status":
       if (rest.length > 0) {
-        throw new CliError(`Unerwartetes Argument «${rest[0] ?? ""}».\n\n${USAGE}`);
+        throw new CliError(`Unexpected argument "${rest[0] ?? ""}".\n\n${USAGE}`);
       }
       return { command, capabilities, ...optional };
     case undefined:
       return { command: "help", capabilities };
     default:
-      throw new CliError(`Unbekannter Befehl «${command}».\n\n${USAGE}`);
+      throw new CliError(`Unknown command "${command}".\n\n${USAGE}`);
   }
 }
 

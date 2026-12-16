@@ -21,7 +21,7 @@ import { FakeGit, JOB_ID } from "./fakes-job.js";
 
 const HOST_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
 
-/** Ein Fake-Server: protokolliert Verbindungen und empfangene (geparste) Nachrichten, `onConnection` steuert das Verhalten. */
+/** A fake server: records connections and received (parsed) messages, `onConnection` controls the behavior. */
 class FakeServer {
   readonly connections: WebSocket[] = [];
   readonly received: HostToServerMessage[] = [];
@@ -38,7 +38,7 @@ class FakeServer {
     });
     const address = wss.address();
     if (address === null || typeof address === "string") {
-      throw new Error("Unerwartete Adresse");
+      throw new Error("Unexpected address");
     }
     const server = new FakeServer(wss, `http://127.0.0.1:${String(address.port)}`);
     wss.on("connection", (ws) => {
@@ -78,7 +78,7 @@ async function waitUntil(condition: () => boolean, timeoutMs = 5000): Promise<vo
   const start = Date.now();
   while (!condition()) {
     if (Date.now() - start > timeoutMs) {
-      throw new Error("Zeitüberschreitung im Test");
+      throw new Error("Timeout in the test");
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -136,7 +136,7 @@ function setup(server: FakeServer, backoff = { initialMs: 20, maxMs: 80, factor:
 }
 
 describe("backoffDelay", () => {
-  it("wächst exponentiell, ist gedeckelt und streut mit Jitter", () => {
+  it("grows exponentially, is capped and scatters with jitter", () => {
     const options = { initialMs: 1000, maxMs: 10_000, factor: 2, jitter: 0 };
     expect([0, 1, 2, 3, 4, 5].map((attempt) => backoffDelay(attempt, options))).toEqual([1000, 2000, 4000, 8000, 10_000, 10_000]);
     const jittery = { ...options, jitter: 0.2 };
@@ -146,14 +146,14 @@ describe("backoffDelay", () => {
     expect(DEFAULT_BACKOFF.maxMs).toBe(60_000);
   });
 
-  it("macht aus der Server-URL die WebSocket-URL", () => {
+  it("turns the server URL into the WebSocket URL", () => {
     expect(connectUrl("https://orca.example.com")).toBe("wss://orca.example.com/api/hosts/connect");
     expect(connectUrl("http://localhost:3000")).toBe("ws://localhost:3000/api/hosts/connect");
   });
 });
 
 describe("HostClient", () => {
-  it("sendet ein gültiges hello, nimmt welcome an und schickt Heartbeats", async () => {
+  it("sends a valid hello, accepts welcome and sends heartbeats", async () => {
     const server = await FakeServer.start((ws) => {
       ws.on("message", (data: RawData) => {
         const message = parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
@@ -179,13 +179,13 @@ describe("HostClient", () => {
     expect(statuses.some((s) => s.state === "connected")).toBe(true);
   });
 
-  it("verbindet nach Abbruch mit Backoff neu und zeigt den Status", async () => {
+  it("reconnects with backoff after a drop and shows the status", async () => {
     const times: number[] = [];
     const server = await FakeServer.start((ws, index) => {
       times.push(Date.now());
       ws.on("message", () => {
         if (index < 2) {
-          ws.close(1011, "kaputt"); // die ersten beiden Verbindungen brechen ab, ohne welcome
+          ws.close(1011, "broken"); // the first two connections drop without welcome
         } else {
           send(ws, welcome);
         }
@@ -196,13 +196,13 @@ describe("HostClient", () => {
     expect(server.connections).toHaveLength(3);
     const gaps = [(times[1] ?? 0) - (times[0] ?? 0), (times[2] ?? 0) - (times[1] ?? 0)];
     expect(gaps[0]).toBeGreaterThanOrEqual(15);
-    expect(gaps[1]).toBeGreaterThanOrEqual(35); // zweite Wartezeit ist länger (40 statt 20 ms)
+    expect(gaps[1]).toBeGreaterThanOrEqual(35); // the second wait time is longer (40 instead of 20 ms)
     const disconnected = statuses.filter((s) => s.state === "disconnected");
     expect(disconnected.length).toBeGreaterThanOrEqual(2);
-    expect(disconnected[0]?.detail).toContain("Neuer Versuch");
+    expect(disconnected[0]?.detail).toContain("New attempt");
   });
 
-  it("verbindet neu, wenn der Server nach dem welcome wegbricht, und sendet dann wieder hello mit dem Runner-Stand", async () => {
+  it("reconnects if the server drops after welcome, and then sends hello again with the runner state", async () => {
     const server = await FakeServer.start((ws, index) => {
       ws.on("message", (data: RawData) => {
         const message = parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
@@ -222,11 +222,11 @@ describe("HostClient", () => {
     expect(docker.started).toHaveLength(1);
     const second = server.received.filter((m) => m.type === "hello")[1];
     expect(HelloMessage.parse(second).runners).toEqual([{ runnerId: RUNNER_A, state: "starting" }]);
-    // Der Statuswechsel wurde als runnerStatus gemeldet.
+    // The state change was reported as runnerStatus.
     expect(server.received.some((m) => m.type === "runnerStatus" && m.runnerId === RUNNER_A && m.state === "starting")).toBe(true);
   });
 
-  it("führt stopRunner aus und übernimmt settings", async () => {
+  it("executes stopRunner and adopts settings", async () => {
     const server = await FakeServer.start((ws) => {
       ws.on("message", (data: RawData) => {
         if (parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "")?.type === "hello") {
@@ -239,7 +239,7 @@ describe("HostClient", () => {
     await waitUntil(() => docker.started.length === 1);
     const ws = server.connections[0];
     if (ws === undefined) {
-      throw new Error("keine Verbindung");
+      throw new Error("no connection");
     }
     send(ws, { type: "settings", maxRunners: 1, paused: true });
     send(ws, { type: "stopRunner", runnerId: RUNNER_A });
@@ -248,7 +248,7 @@ describe("HostClient", () => {
     expect(manager.activeCount()).toBe(0);
   });
 
-  it("nimmt assignJob an und meldet running, dann failed mit dem Platzhalter-Grund (JobExecutorStub)", async () => {
+  it("accepts assignJob and reports running, then failed with the placeholder reason (JobExecutorStub)", async () => {
     const jobId = "7d2b9c2a-0b20-4e75-8b8f-3f4a5b6c7d8e";
     const server = await FakeServer.start((ws) => {
       ws.on("message", (data: RawData) => {
@@ -262,7 +262,7 @@ describe("HostClient", () => {
             runnerId: RUNNER_A,
             branch: "orca/job-1",
             repositories: [],
-            prompt: { team: "", agent: "", instruction: "hallo" },
+            prompt: { team: "", agent: "", instruction: "hello" },
             limits: { timeoutMs: 60_000, maxTurns: 5 },
             capability: "claude",
             permissions: { mode: "edit", allowedCommands: [] },
@@ -276,11 +276,11 @@ describe("HostClient", () => {
     const reports = server.received.filter((m) => m.type === "jobStatus");
     expect(reports).toEqual([
       { type: "jobStatus", jobId, status: "running" },
-      { type: "jobStatus", jobId, status: "failed", error: "Ausführung folgt in einem späteren Schritt" },
+      { type: "jobStatus", jobId, status: "failed", error: "Execution follows in a later step" },
     ]);
   });
 
-  it("puffert Job-Nachrichten ohne Verbindung und liefert sie nach dem welcome in Reihenfolge nach (FR-SRV-09)", async () => {
+  it("buffers job messages without a connection and delivers them in order after welcome (FR-SRV-09)", async () => {
     const jobId = "7d2b9c2a-0b20-4e75-8b8f-3f4a5b6c7d8e";
     const holder: { send?: JobSender } = {};
     const jobs: JobExecutor = {
@@ -293,7 +293,7 @@ describe("HostClient", () => {
     const server = await FakeServer.start((ws) => {
       ws.on("message", (data: RawData) => {
         if (parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "")?.type === "hello") {
-          // Kein welcome: der Host gilt als nicht verbunden, bis der Test es sendet.
+          // No welcome: the host counts as not connected until the test sends it.
           send(ws, {
             type: "assignJob",
             jobId,
@@ -302,7 +302,7 @@ describe("HostClient", () => {
             runnerId: RUNNER_A,
             branch: "orca/job-1",
             repositories: [],
-            prompt: { team: "", agent: "", instruction: "hallo" },
+            prompt: { team: "", agent: "", instruction: "hello" },
             limits: { timeoutMs: 60_000, maxTurns: 5 },
             capability: "claude",
             permissions: { mode: "edit", allowedCommands: [] },
@@ -314,28 +314,28 @@ describe("HostClient", () => {
     setup(server, undefined, jobs);
     await waitUntil(() => holder.send !== undefined);
     holder.send?.({ type: "jobStatus", jobId, status: "running" });
-    holder.send?.({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hallo" }] });
+    holder.send?.({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hello" }] });
     holder.send?.({ type: "jobResult", jobId, status: "succeeded", repositories: [] });
     expect(server.received.some((m) => m.type === "jobResult")).toBe(false);
 
     const socket = server.connections[0];
     if (socket === undefined) {
-      throw new Error("Keine Verbindung");
+      throw new Error("No connection");
     }
     send(socket, welcome);
     await waitUntil(() => server.received.some((m) => m.type === "jobResult"));
     expect(server.received.filter((m) => m.type === "jobStatus" || m.type === "jobOutput" || m.type === "jobResult")).toEqual([
       { type: "jobStatus", jobId, status: "running" },
-      { type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hallo" }] },
+      { type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hello" }] },
       { type: "jobResult", jobId, status: "succeeded", repositories: [] },
     ]);
   });
 
-  it("beendet sich bei einem endgültigen reject (falsches Token) und versucht nicht erneut", async () => {
+  it("ends on a final reject (wrong token) and does not retry", async () => {
     const server = await FakeServer.start((ws) => {
       ws.on("message", () => {
-        send(ws, { type: "reject", code: "unauthorized", reason: "Ungültiges Token." });
-        ws.close(4401, "Ungültiges Token.");
+        send(ws, { type: "reject", code: "unauthorized", reason: "Invalid token." });
+        ws.close(4401, "Invalid token.");
       });
     });
     const { done } = setup(server);
@@ -344,11 +344,11 @@ describe("HostClient", () => {
     expect(server.connections).toHaveLength(1);
   });
 
-  it("wartet bei einem reject wegen Protokollfehlern nicht endgültig, sondern verbindet neu", async () => {
+  it("does not give up on a reject because of protocol errors but reconnects", async () => {
     const server = await FakeServer.start((ws, index) => {
       ws.on("message", () => {
         if (index === 0) {
-          send(ws, { type: "reject", code: "protocol_violation", reason: "Ungültig." });
+          send(ws, { type: "reject", code: "protocol_violation", reason: "Invalid." });
           ws.close(4400);
         } else {
           send(ws, welcome);
@@ -360,11 +360,11 @@ describe("HostClient", () => {
     expect(server.connections.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("erkennt einen toten Server ohne Antworten (Watchdog) und verbindet neu", async () => {
+  it("detects a dead server without responses (watchdog) and reconnects", async () => {
     const server = await FakeServer.start((ws) => {
       ws.on("message", (data: RawData) => {
         if (parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "")?.type === "hello") {
-          send(ws, welcome); // danach nie wieder eine Antwort auf Heartbeats
+          send(ws, welcome); // afterwards never a response to heartbeats again
         }
       });
     });
@@ -372,7 +372,7 @@ describe("HostClient", () => {
     await waitUntil(() => server.connections.length >= 2, 6000);
   });
 
-  it("endet sauber, wenn abgebrochen wird", async () => {
+  it("ends cleanly when aborted", async () => {
     const server = await FakeServer.start((ws) => {
       ws.on("message", () => {
         send(ws, welcome);
@@ -386,8 +386,8 @@ describe("HostClient", () => {
   });
 });
 
-describe("HostClient mit Werkzeugkanal (FR-MCP-01)", () => {
-  it("sendet einen unbeantworteten Werkzeugaufruf nach dem Reconnect erneut und reicht die Antwort an den Job weiter", async () => {
+describe("HostClient with tool channel (FR-MCP-01)", () => {
+  it("sends an unanswered tool call again after the reconnect and passes the response on to the job", async () => {
     const runsDir = mkdtempSync(join(tmpdir(), "orca-client-relay-"));
     const agents = new AgentRelay({ runsDir, logger: silentLogger() });
     const messageId = randomUUID();
@@ -404,9 +404,9 @@ describe("HostClient mit Werkzeugkanal (FR-MCP-01)", () => {
       mcp.once("error", reject);
     });
     const requestId = randomUUID();
-    mcp.write(`${JSON.stringify({ requestId, call: { tool: "post_message", input: { text: "Hallo" } } })}\n`);
+    mcp.write(`${JSON.stringify({ requestId, call: { tool: "post_message", input: { text: "Hello" } } })}\n`);
 
-    // Der erste Server bricht die Verbindung nach der Anfrage ab; der zweite beantwortet sie.
+    // The first server drops the connection after the request; the second answers it.
     const server = await FakeServer.start((ws, index) => {
       ws.on("message", (data: RawData) => {
         const message = parseWireMessage(HostToServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");

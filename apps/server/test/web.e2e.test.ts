@@ -23,7 +23,7 @@ const silentLogger = { warn: () => undefined, log: () => undefined };
 async function createTestApp(webDistDir: string): Promise<{ app: NestExpressApplication; sql: postgres.Sql }> {
   const config = parseConfig({ DATABASE_URL: "postgres://orca:x@127.0.0.1:1/orca", WEB_DIST_DIR: webDistDir });
   const sql = postgres(config.databaseUrl, { connect_timeout: 2, max: 1 });
-  // NestFactory statt Test.createTestingModule: ServeStatic wählt den Loader anhand des beim Erzeugen vorhandenen HTTP-Adapters.
+  // NestFactory instead of Test.createTestingModule: ServeStatic picks the loader based on the HTTP adapter present at creation.
   @Module({
     imports: [TerminusModule, ServeStaticModule.forRoot(...webStaticOptions(config, silentLogger))],
     controllers: [HealthController],
@@ -37,7 +37,7 @@ async function createTestApp(webDistDir: string): Promise<{ app: NestExpressAppl
   return { app, sql };
 }
 
-describe("Auslieferung der Web-Oberfläche", () => {
+describe("Serving the web UI", () => {
   let dir: string;
   let app: NestExpressApplication;
   let sql: postgres.Sql;
@@ -57,41 +57,41 @@ describe("Auslieferung der Web-Oberfläche", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("liefert index.html unter /", async () => {
+  it("serves index.html at /", async () => {
     const res = await fetch(`${baseUrl}/`);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(indexHtml);
   });
 
-  it("liefert Asset-Dateien direkt", async () => {
+  it("serves asset files directly", async () => {
     const res = await fetch(`${baseUrl}/main.js`);
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("console.log");
   });
 
-  it("fällt bei unbekannten Pfaden auf index.html zurück (SPA)", async () => {
+  it("falls back to index.html for unknown paths (SPA)", async () => {
     const res = await fetch(`${baseUrl}/some/deep/route`);
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(indexHtml);
   });
 
-  it("lässt /api/health unberührt (JSON, 503 ohne Datenbank)", async () => {
+  it("leaves /api/health untouched (JSON, 503 without a database)", async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     expect(res.status).toBe(503);
     expect(HealthResponse.parse(await res.json()).status).toBe("error");
   });
 
-  it("liefert für unbekannte /api-Pfade kein index.html", async () => {
-    const res = await fetch(`${baseUrl}/api/unbekannt`);
+  it("serves no index.html for unknown /api paths", async () => {
+    const res = await fetch(`${baseUrl}/api/unknown`);
     expect(res.status).toBe(404);
     expect(res.headers.get("content-type")).not.toContain("text/html");
   });
 });
 
-describe("webStaticOptions ohne Build", () => {
-  it("liefert keine Optionen und warnt, wenn der Ordner fehlt", () => {
+describe("webStaticOptions without a build", () => {
+  it("returns no options and warns when the folder is missing", () => {
     const warnings: string[] = [];
-    const config = parseConfig({ DATABASE_URL: "postgres://orca:x@127.0.0.1:1/orca", WEB_DIST_DIR: "/gibt/es/nicht" });
+    const config = parseConfig({ DATABASE_URL: "postgres://orca:x@127.0.0.1:1/orca", WEB_DIST_DIR: "/does/not/exist" });
     const options = webStaticOptions(config, { warn: (m: string) => warnings.push(m), log: () => undefined });
     expect(options).toEqual([]);
     expect(warnings).toHaveLength(1);

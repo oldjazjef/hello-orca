@@ -3,7 +3,7 @@ import { PostgresPubSub } from "./postgres-pubsub.js";
 import { PUBSUB } from "./pubsub.js";
 import { UpgradeRouter } from "./upgrade-router.js";
 
-/** Pub/Sub-Bus (PostgreSQL LISTEN/NOTIFY) und Upgrade-Verteiler; global, weil fast alle Module Ereignisse senden. */
+/** Pub/sub bus (PostgreSQL LISTEN/NOTIFY) and upgrade router; global because almost all modules send events. */
 @Global()
 @Module({
   providers: [PostgresPubSub, { provide: PUBSUB, useExisting: PostgresPubSub }, UpgradeRouter],

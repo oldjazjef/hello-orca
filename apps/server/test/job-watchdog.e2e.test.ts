@@ -4,13 +4,13 @@ import { connectHost, enrollHost, TestHostSocket, type EnrolledHost } from "./ho
 import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { agentBody, createProject, createTemplate, instantiate, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
 
-// Kurzes Prüfintervall und keine Nachfrist; das Zeitlimit selbst bleibt beim Protokoll-Minimum (eine Stunde Standard).
+// Short check interval and no grace period; the time limit itself stays at the protocol minimum (one hour default).
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 process.env["ORCA_JOB_WATCHDOG_INTERVAL_MS"] = "50";
 process.env["ORCA_JOB_WATCHDOG_GRACE_MS"] = "0";
 process.env["ORCA_JOB_MAX_TURNS"] = "7";
 
-describe.skipIf(databaseUrl === undefined)("Zeit- und Rundenlimit (FR-JOB-09, mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Time and round limit (FR-JOB-09, with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -18,10 +18,10 @@ describe.skipIf(databaseUrl === undefined)("Zeit- und Rundenlimit (FR-JOB-09, mi
   let host: EnrolledHost;
   let socket: TestHostSocket | undefined;
 
-  /** Der Test-Host der laufenden Testfälle; ohne Verbindung ist ein Fehler im Aufbau passiert. */
+  /** The test host of the running test cases; without a connection an error happened in the setup. */
   function current(): TestHostSocket {
     if (socket === undefined) {
-      throw new Error("Kein Test-Host verbunden.");
+      throw new Error("No test host connected.");
     }
     return socket;
   }
@@ -48,19 +48,19 @@ describe.skipIf(databaseUrl === undefined)("Zeit- und Rundenlimit (FR-JOB-09, mi
     await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, connected);
   });
 
-  it("schickt die Limits des Servers an den Host (Rundenlimit aus der Konfiguration)", async () => {
+  it("sends the server's limits to the host (round limit from the configuration)", async () => {
     await postMessage(server, owner, workspaceId, projectId, "@code-reviewer Limits");
     const assigned: AssignJobMessage = await current().waitFor("assignJob");
     expect(assigned.limits).toEqual({ timeoutMs: 3_600_000, maxTurns: 7 });
   });
 
-  it("markiert einen Job ohne Ergebnis nach dem Zeitlimit als fehlgeschlagen und stoppt ihn auf dem Host", async () => {
-    const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer hängt");
+  it("marks a job without a result after the time limit as failed and stops it on the host", async () => {
+    const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer hangs");
     const assigned = await current().waitFor("assignJob");
     current().send({ type: "jobStatus", jobId: assigned.jobId, status: "running" });
     await expect.poll(async () => (await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${assigned.jobId}`, { cookie: owner })).status, { timeout: 2000 }).toBe(200);
 
-    // Der Zeitpunkt der Zuweisung liegt weit in der Vergangenheit: das Limit ist überschritten.
+    // The assignment time is far in the past: the limit is exceeded.
     await server.sql`UPDATE jobs SET assigned_at = now() - interval '2 hours' WHERE id = ${assigned.jobId}`;
 
     await expect
@@ -73,15 +73,15 @@ describe.skipIf(databaseUrl === undefined)("Zeit- und Rundenlimit (FR-JOB-09, mi
       )
       .toBe("failed");
     const failed = Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${assigned.jobId}`, { cookie: owner })).body);
-    expect(failed.error).toBe("Zeitlimit von 3600 Sekunden überschritten; der Host hat kein Ergebnis gemeldet.");
+    expect(failed.error).toBe("Time limit of 3600 seconds exceeded; the host reported no result.");
     const cancel = await current().waitFor("cancelJob");
     expect(cancel).toMatchObject({ type: "cancelJob", jobId: assigned.jobId });
     const thread = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/messages?threadId=${message.id}`, { cookie: owner });
-    expect(JSON.stringify(thread.body)).toContain("Zeitlimit von 3600 Sekunden überschritten");
+    expect(JSON.stringify(thread.body)).toContain("Time limit of 3600 seconds exceeded");
   });
 
-  it("lässt einen Job ohne abgelaufene Zeit und einen Job mit Ergebnis unberührt", async () => {
-    await postMessage(server, owner, workspaceId, projectId, "@code-reviewer läuft");
+  it("leaves a job without elapsed time and a job with a result untouched", async () => {
+    await postMessage(server, owner, workspaceId, projectId, "@code-reviewer runs");
     const running = await current().waitFor("assignJob");
     current().send({ type: "jobStatus", jobId: running.jobId, status: "running" });
     await new Promise((resolve) => setTimeout(resolve, 200));

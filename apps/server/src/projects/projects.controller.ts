@@ -16,8 +16,8 @@ import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type Work
 import { ProjectsService } from "./projects.service.js";
 
 /**
- * Projekte und ihre Repositories; Owner, Admins und Members dürfen alles ausser Löschen (nur Owner und Admins),
- * Nicht-Mitglieder bekommen 404.
+ * Projects and their repositories; owners, admins and members may do everything except delete (owners and admins only),
+ * non-members get 404.
  */
 @Controller("workspaces/:workspaceId/projects")
 @UseGuards(WorkspaceAccessGuard)
@@ -39,7 +39,7 @@ export class ProjectsController {
     return this.projects.get(membership.workspaceId, projectId);
   }
 
-  /** Löscht das Projekt endgültig; der Body muss den Projektnamen als Bestätigung enthalten. */
+  /** Deletes the project permanently; the body must contain the project name as confirmation. */
   @Delete(":projectId")
   @HttpCode(200)
   @RequireRole(...MANAGER_ROLES)
@@ -52,8 +52,8 @@ export class ProjectsController {
   }
 
   /**
-   * Fügt ein Repository hinzu. Nur Owner und Admins: Der Host klont es mit den Git-Zugangsdaten seines Besitzers, ein Member
-   * könnte sonst jede beliebige URL mit diesen Zugangsdaten ansprechen lassen.
+   * Adds a repository. Owners and admins only: the host clones it with the git credentials of its owner, a member
+   * could otherwise have any URL contacted with those credentials.
    */
   @Post(":projectId/repositories")
   @RequireRole(...MANAGER_ROLES)

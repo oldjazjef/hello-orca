@@ -18,21 +18,21 @@ interface NewChatMessageBase {
 }
 
 /**
- * Eine neue Nachricht: im Thread (der Chat ergibt sich aus der Wurzel) oder im Hauptkanal eines Chats. Im Hauptkanal
- * muss der Chat genannt sein (`null` = Hauptchat), damit Meldungen dort landen, wo der Auftrag herkam.
+ * A new message: in the thread (the chat follows from the root) or in a chat's main channel. In the main channel
+ * the chat must be named (`null` = main chat) so that notices land where the task came from.
  */
 export type NewChatMessage = NewChatMessageBase & ({ readonly threadId: string; readonly chatId?: undefined } | { readonly threadId: null; readonly chatId: string | null });
 
-/** Was eine Seite Nachrichten auswählt: Hauptkanal oder Thread, optional nur Erwähnungen eines Agents (FR-MCP-05). */
+/** What a page of messages selects: main channel or thread, optionally only mentions of an agent (FR-MCP-05). */
 export type MessageScope = {
   readonly projectId: string;
   readonly mentionsAgentId?: string | undefined;
 } & (
-  | { /** Die Thread-Wurzel. */ readonly threadId: string }
-  | { /** Hauptkanal eines Chats (`chatId` `null` = Hauptchat); ein Fork schliesst den übernommenen Verlauf ein. */ readonly threadId: null; readonly chatId: string | null }
+  | { /** The thread root. */ readonly threadId: string }
+  | { /** Main channel of a chat (`chatId` `null` = main chat); a fork includes the inherited history. */ readonly threadId: null; readonly chatId: string | null }
 );
 
-/** Ein Abschnitt des Verlaufs eines Chats: Nachrichten des Chats `chatId` bis einschliesslich `maxSeq`. */
+/** A section of a chat's history: messages of the chat `chatId` up to and including `maxSeq`. */
 interface HistorySegment {
   readonly chatId: string | null;
   readonly maxSeq: number | null;
@@ -43,7 +43,7 @@ export interface MessagePageQuery {
   readonly limit: number;
 }
 
-/** Nachrichten des Projekt-Chats (FR-CHAT-01..04): speichern, laden, paginieren und Ereignisse senden. */
+/** Messages of the project chat (FR-CHAT-01..04): store, load, paginate and send events. */
 @Injectable()
 export class ChatService {
   constructor(
@@ -51,7 +51,7 @@ export class ChatService {
     @Inject(PUBSUB) private readonly pubsub: PubSub,
   ) {}
 
-  /** Speichert eine Nachricht; in einer Transaktion aufrufbar. Das Ereignis folgt mit `announce` nach dem Commit. */
+  /** Stores a message; callable in a transaction. The event follows with `announce` after the commit. */
   async insert(executor: Database | Transaction, message: NewChatMessage): Promise<ChatMessageRow> {
     const place = message.threadId === null ? { threadId: null, chatId: message.chatId } : await threadPlaceOf(executor, message.threadId);
     const [row] = await executor
@@ -69,7 +69,7 @@ export class ChatService {
       })
       .returning();
     if (row === undefined) {
-      throw new Error("Nachricht nicht gespeichert.");
+      throw new Error("Message not stored.");
     }
     if (row.chatId !== null) {
       await executor.update(projectChats).set({ lastMessageAt: row.createdAt }).where(eq(projectChats.id, row.chatId));
@@ -77,21 +77,21 @@ export class ChatService {
     return row;
   }
 
-  /** Meldet neue Nachrichten allen Replikas (und damit den abonnierten Browsern). */
+  /** Announces new messages to all replicas (and thus to the subscribed browsers). */
   async announce(rows: readonly Pick<ChatMessageRow, "id" | "projectId">[]): Promise<void> {
     for (const row of rows) {
       await this.pubsub.publish({ type: "messageCreated", projectId: row.projectId, messageId: row.id });
     }
   }
 
-  /** Meldet eine geänderte Nachricht (z. B. eine beantwortete Frage) allen Replikas. */
+  /** Announces a changed message (e.g. an answered question) to all replicas. */
   async announceUpdated(rows: readonly Pick<ChatMessageRow, "id" | "projectId">[]): Promise<void> {
     for (const row of rows) {
       await this.pubsub.publish({ type: "messageUpdated", projectId: row.projectId, messageId: row.id });
     }
   }
 
-  /** Speichert und meldet eine einzelne Nachricht (z. B. Status- und Systemnachrichten). */
+  /** Stores and announces a single message (e.g. status and system messages). */
   async post(message: NewChatMessage): Promise<ChatMessageRow> {
     const row = await this.insert(this.db, message);
     await this.announce([row]);
@@ -109,8 +109,8 @@ export class ChatService {
   }
 
   /**
-   * Hauptkanal (ohne `threadId`) oder Thread eines Jobs. Cursor-Paginierung über die fortlaufende `seq`:
-   * die neueste Seite zuerst, `before` holt ältere Nachrichten.
+   * Main channel (without `threadId`) or a job's thread. Cursor pagination over the running `seq`:
+   * the newest page first, `before` fetches older messages.
    */
   async list(workspaceId: string, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
     await requireProject(this.db, workspaceId, projectId);
@@ -125,11 +125,11 @@ export class ChatService {
   }
 
   /**
-   * Eine Seite Nachrichten eines Projekts, ohne Prüfung der Berechtigung (der Aufrufer prüft sie). Die neueste Seite
-   * zuerst gelesen, aufsteigend geliefert; `nextCursor` holt die davor liegenden Nachrichten.
+   * A page of messages of a project, without a permission check (the caller checks it). The newest page is
+   * read first, delivered ascending; `nextCursor` fetches the messages before it.
    */
   async page(scope: MessageScope, query: MessagePageQuery): Promise<ChatMessageListResponse> {
-    // Im Thread gehört die Wurzelnachricht selbst dazu (sie ist die auslösende Nachricht des Jobs).
+    // In a thread the root message itself belongs to it (it is the job's triggering message).
     const threadScope =
       scope.threadId === null
         ? and(isNull(chatMessages.threadId), historyCondition(await this.historyOf(scope.projectId, scope.chatId)))
@@ -161,8 +161,8 @@ export class ChatService {
   }
 
   /**
-   * Die neuesten Bilder aus Job-Threads des Projekts (ohne Bytes), aufsteigend nach Zeit. Der Hauptkanal zeigt sie als
-   * Vorschau an der Job-Karte, damit Ergebnisse wie generierte Bilder nicht nur im Thread zu finden sind.
+   * The newest images from the project's job threads (without bytes), ascending by time. The main channel shows them as a
+   * preview on the job card so that results like generated images are not only found in the thread.
    */
   async threadImages(workspaceId: string, projectId: string): Promise<ThreadImageListResponse> {
     await requireProject(this.db, workspaceId, projectId);
@@ -189,7 +189,7 @@ export class ChatService {
     return { images };
   }
 
-  /** Ein Bild samt Bytes; 404, wenn es nicht zu einer Nachricht dieses Projekts gehört. */
+  /** An image with its bytes; 404 if it does not belong to a message of this project. */
   async attachment(workspaceId: string, projectId: string, attachmentId: string): Promise<MessageAttachmentRow> {
     await requireProject(this.db, workspaceId, projectId);
     const [row] = await this.db
@@ -199,12 +199,12 @@ export class ChatService {
       .where(and(eq(messageAttachments.id, attachmentId), eq(chatMessages.projectId, projectId)))
       .limit(1);
     if (row === undefined) {
-      throw new NotFoundException("Bild nicht gefunden.");
+      throw new NotFoundException("Image not found.");
     }
     return row.attachment;
   }
 
-  /** Eigenen Chat prüfen: er gehört zu diesem Projekt (archiviert ist erlaubt, er bleibt lesbar). */
+  /** Check a separate chat: it belongs to this project (archived is allowed, it stays readable). */
   async requireChat(projectId: string, chatId: string): Promise<ProjectChatRow> {
     const [chat] = await this.db
       .select()
@@ -212,14 +212,14 @@ export class ChatService {
       .where(and(eq(projectChats.id, chatId), eq(projectChats.projectId, projectId)))
       .limit(1);
     if (chat === undefined) {
-      throw new NotFoundException("Chat nicht gefunden.");
+      throw new NotFoundException("Chat not found.");
     }
     return chat;
   }
 
   /**
-   * Der Verlauf eines Chats als Abschnitte: der Chat selbst, bei einem Fork dazu sein Ursprung bis zur geforkten
-   * Nachricht, dessen Ursprung bis zu seiner usw. Ein Ring (darf nicht entstehen) bricht die Kette ab.
+   * A chat's history as sections: the chat itself, for a fork also its origin up to the forked message, that
+   * origin's origin up to its own, and so on. A cycle (must not occur) breaks the chain.
    */
   async historyOf(projectId: string, chatId: string | null): Promise<HistorySegment[]> {
     const segments: HistorySegment[] = [{ chatId, maxSeq: null }];
@@ -243,7 +243,7 @@ export class ChatService {
     return segments;
   }
 
-  /** Thread-Wurzel prüfen: eine Hauptkanal-Nachricht dieses Projekts. */
+  /** Check the thread root: a main channel message of this project. */
   async requireThreadRoot(projectId: string, threadId: string): Promise<void> {
     const [root] = await this.db
       .select({ id: chatMessages.id })
@@ -251,11 +251,11 @@ export class ChatService {
       .where(and(eq(chatMessages.id, threadId), eq(chatMessages.projectId, projectId), isNull(chatMessages.threadId)))
       .limit(1);
     if (root === undefined) {
-      throw new NotFoundException("Thread nicht gefunden.");
+      throw new NotFoundException("Thread not found.");
     }
   }
 
-  /** Hängt Dateien der Ablage an eine Nachricht (in der Transaktion, die sie speichert); Reihenfolge wie übergeben. */
+  /** Attaches files from Files to a message (in the transaction that stores it); order as passed. */
   async insertFiles(executor: Database | Transaction, messageId: string, files: readonly ProjectFile[]): Promise<void> {
     if (files.length === 0) {
       return;
@@ -273,7 +273,7 @@ export class ChatService {
     );
   }
 
-  /** Angehängte Dateien je Nachricht, in der Reihenfolge beim Senden. */
+  /** Attached files per message, in the order they were sent. */
   async filesOf(messageIds: readonly string[]): Promise<Map<string, ChatFile[]>> {
     const byMessage = new Map<string, ChatFile[]>();
     if (messageIds.length === 0) {
@@ -297,7 +297,7 @@ export class ChatService {
     return byMessage;
   }
 
-  /** Metadaten der Bilder (ohne Bytes) je Nachricht; eine eigene Abfrage, damit kein Join die Zeilen vervielfacht. */
+  /** Metadata of the images (without bytes) per message; a separate query so that no join multiplies the rows. */
   private async attachmentsOf(messageIds: readonly string[]): Promise<Map<string, ChatAttachment[]>> {
     const byMessage = new Map<string, ChatAttachment[]>();
     if (messageIds.length === 0) {
@@ -326,22 +326,22 @@ export class ChatService {
       .from(chatMessages)
       .leftJoin(users, eq(users.id, chatMessages.authorUserId))
       .leftJoin(projectAgents, eq(projectAgents.id, chatMessages.authorAgentId))
-      // Eine Frage steht im Thread (`message_id`) und als Kopie im Hauptchat (`main_message_id`); beide zeigen denselben Stand.
+      // A question appears in the thread (`message_id`) and as a copy in the main chat (`main_message_id`); both show the same state.
       .leftJoin(agentQuestions, or(eq(agentQuestions.messageId, chatMessages.id), eq(agentQuestions.mainMessageId, chatMessages.id)))
       .leftJoin(jobs, eq(jobs.id, agentQuestions.jobId))
       .leftJoin(plans, or(eq(plans.messageId, chatMessages.id), eq(plans.pointerMessageId, chatMessages.id)));
   }
 }
 
-/** Anzeigename einer angehängten Datei: der letzte Pfadteil, bei Chat-Uploads ohne die vorangestellte Kurz-ID. */
+/** Display name of an attached file: the last path part, for chat uploads without the leading short ID. */
 export function displayNameOf(path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1);
   return path.startsWith(`${CHAT_UPLOAD_PREFIX}/`) ? name.replace(/^[0-9a-f]{8}-/, "") : name;
 }
 
 /**
- * Der Zustand einer Frage aus ihrer Zeile: beantwortet, geschlossen oder offen, mit Optionen und Antwort. `messageId` ist
- * die Nachricht, an der die Frage gezeigt wird: die Kopie im Hauptchat trägt `mirror`.
+ * The state of a question from its row: answered, closed or open, with options and answer. `messageId` is
+ * the message the question is shown on: the copy in the main chat carries `mirror`.
  */
 export function questionStateOf(
   row: Pick<AgentQuestionRow, "id" | "messageId" | "answeredAt" | "closedAt" | "answeredMessageId" | "options" | "recommended" | "answerChoice" | "answerText" | "answeredByName">,
@@ -390,15 +390,15 @@ function toChatMessage(
 }
 
 /**
- * Threads haben eine Ebene: Ist das Ziel selbst eine Antwort in einem Thread (z. B. die Wurzel eines Koordinator-Laufs,
- * der im Thread eines Jobs antwortet), landet die Nachricht im Thread dieser Antwort.
+ * Threads have one level: if the target is itself a reply in a thread (e.g. the root of a coordinator run
+ * that answers in a job's thread), the message lands in that reply's thread.
  */
 async function threadPlaceOf(executor: Database | Transaction, threadId: string): Promise<{ readonly threadId: string; readonly chatId: string | null }> {
   const [parent] = await executor.select({ threadId: chatMessages.threadId, chatId: chatMessages.chatId }).from(chatMessages).where(eq(chatMessages.id, threadId)).limit(1);
   return { threadId: parent?.threadId ?? threadId, chatId: parent?.chatId ?? null };
 }
 
-/** Bedingung für die Nachrichten eines Verlaufs: je Abschnitt Chat (oder Hauptchat) und höchstens `maxSeq`. */
+/** Condition for the messages of a history: per section the chat (or main chat) and at most `maxSeq`. */
 function historyCondition(segments: readonly HistorySegment[]): SQL {
   const parts = segments.map((segment) =>
     and(segment.chatId === null ? isNull(chatMessages.chatId) : eq(chatMessages.chatId, segment.chatId), segment.maxSeq === null ? undefined : lte(chatMessages.seq, segment.maxSeq)),

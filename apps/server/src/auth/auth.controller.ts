@@ -20,8 +20,8 @@ export class AuthController {
   ) {}
 
   /**
-   * Rate-Limit pro IP (siehe `ORCA_LOGIN_RATE_LIMIT`). Der Zähler liegt im Arbeitsspeicher des Prozesses und
-   * ist damit bei mehreren Replikas nicht gemeinsam; für die Einzel-Instanz genügt das vorerst.
+   * Rate limit per IP (see `ORCA_LOGIN_RATE_LIMIT`). The counter lives in the process's memory and
+   * is therefore not shared across multiple replicas; for the single instance that is enough for now.
    */
   @Public()
   @UseGuards(ThrottlerGuard)
@@ -34,7 +34,7 @@ export class AuthController {
     return user;
   }
 
-  /** Passwortwechsel; mit demselben Rate-Limit pro IP wie die Anmeldung, beendet alle anderen Sessions. */
+  /** Password change; with the same rate limit per IP as sign-in, ends all other sessions. */
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: () => loadConfig().loginRateLimit, ttl: 60_000 } })
   @Post("password")
@@ -52,7 +52,7 @@ export class AuthController {
     return { ok: true };
   }
 
-  /** FR-AUTH-03: beendet alle Sessions des Benutzers, auch auf anderen Geräten. */
+  /** FR-AUTH-03: ends all sessions of the user, including on other devices. */
   @Post("logout-all")
   @HttpCode(200)
   async logoutAll(@CurrentUser() user: AuthenticatedUser, @Res({ passthrough: true }) response: Response): Promise<LogoutResponse> {

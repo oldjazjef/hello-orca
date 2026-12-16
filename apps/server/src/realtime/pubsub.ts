@@ -1,21 +1,21 @@
 import { PubSubEvent } from "@orca/protocol";
 
-/** Empfänger eines Ereignisses; Fehler werden vom Bus abgefangen und protokolliert, damit ein Empfänger die anderen nicht stört. */
+/** Receiver of an event; errors are caught by the bus and logged so that one receiver does not disturb the others. */
 export type PubSubHandler = (event: PubSubEvent) => void | Promise<void>;
 
 /**
- * Austauschbarer Pub/Sub-Bus zwischen Server-Replikas (FR-SRV-04b). Ereignisse tragen nur IDs; die Empfänger laden
- * die Daten aus der Datenbank. Jede Replika (auch die sendende) erhält jedes Ereignis genau einmal.
+ * Exchangeable pub/sub bus between server replicas (FR-SRV-04b). Events carry only IDs; the receivers load
+ * the data from the database. Every replica (including the sending one) receives each event exactly once.
  */
 export interface PubSub {
   publish(event: PubSubEvent): Promise<void>;
-  /** Registriert einen Empfänger; die Rückgabe meldet ihn wieder ab. */
+  /** Registers a receiver; the return value unregisters it again. */
   subscribe(handler: PubSubHandler): () => void;
 }
 
 export const PUBSUB = Symbol("ORCA_PUBSUB");
 
-/** Verteilt ein bereits geparstes Ereignis an die Empfänger; Fehler eines Empfängers gehen an `onError`. */
+/** Distributes an already parsed event to the receivers; errors of a receiver go to `onError`. */
 export async function deliver(handlers: Iterable<PubSubHandler>, event: PubSubEvent, onError: (error: unknown) => void): Promise<void> {
   await Promise.all(
     [...handlers].map(async (handler) => {
@@ -28,7 +28,7 @@ export async function deliver(handlers: Iterable<PubSubHandler>, event: PubSubEv
   );
 }
 
-/** Bus im Arbeitsspeicher für Unit-Tests und Einzelprozess-Tests. Das Ereignis geht durch das Schema wie auf dem Draht. */
+/** In-memory bus for unit tests and single-process tests. The event goes through the schema as on the wire. */
 export class InMemoryPubSub implements PubSub {
   private readonly handlers = new Set<PubSubHandler>();
   readonly errors: unknown[] = [];

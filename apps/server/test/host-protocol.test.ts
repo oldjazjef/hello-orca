@@ -22,41 +22,41 @@ const hello = {
   type: "hello",
   protocolVersion: HOST_PROTOCOL_VERSION,
   hostId,
-  token: "geheim",
+  token: "secret",
   version: "0.0.0",
   capabilities: [{ name: "claude", version: "2.1.0" }, { name: "gpu" }],
   resources: { cpus: 8, memoryMb: 16000 },
   runners: [{ runnerId, state: "running" }],
 };
 
-describe("Host-Protokoll (Host -> Server)", () => {
-  it("akzeptiert hello, heartbeat und runnerStatus", () => {
+describe("Host protocol (host -> server)", () => {
+  it("accepts hello, heartbeat and runnerStatus", () => {
     expect(HostToServerMessage.parse(hello).type).toBe("hello");
     expect(HostToServerMessage.parse({ type: "heartbeat" })).toEqual({ type: "heartbeat", runners: [] });
-    expect(HostToServerMessage.parse({ type: "runnerStatus", runnerId, state: "failed", error: "kaputt" })).toMatchObject({ state: "failed" });
+    expect(HostToServerMessage.parse({ type: "runnerStatus", runnerId, state: "failed", error: "broken" })).toMatchObject({ state: "failed" });
   });
 
-  it("lehnt unbekannte Typen, fehlende und falsche Felder ab", () => {
-    expect(HostToServerMessage.safeParse({ type: "unbekannt" }).success).toBe(false);
-    expect(HostToServerMessage.safeParse({ ...hello, hostId: "keine-uuid" }).success).toBe(false);
-    expect(HostToServerMessage.safeParse({ ...hello, capabilities: [{ name: "Gross Buchstaben" }] }).success).toBe(false);
+  it("rejects unknown types, missing and wrong fields", () => {
+    expect(HostToServerMessage.safeParse({ type: "unknown" }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ ...hello, hostId: "not-a-uuid" }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ ...hello, capabilities: [{ name: "Capital Letters" }] }).success).toBe(false);
     expect(HostToServerMessage.safeParse({ ...hello, resources: { cpus: 0, memoryMb: 1 } }).success).toBe(false);
-    expect(HostToServerMessage.safeParse({ type: "runnerStatus", runnerId, state: "kaputt" }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ type: "runnerStatus", runnerId, state: "bogus" }).success).toBe(false);
   });
 
-  it("liest die Protokollversion auch aus einem hello mit anderem Aufbau", () => {
-    expect(HelloEnvelope.parse({ type: "hello", protocolVersion: 99, irgendwas: true }).protocolVersion).toBe(99);
+  it("reads the protocol version even from a hello with a different structure", () => {
+    expect(HelloEnvelope.parse({ type: "hello", protocolVersion: 99, anything: true }).protocolVersion).toBe(99);
   });
 });
 
-describe("Host-Protokoll (Server -> Host)", () => {
-  it("akzeptiert welcome, reject, startRunner und stopRunner", () => {
+describe("Host protocol (server -> host)", () => {
+  it("accepts welcome, reject, startRunner and stopRunner", () => {
     const repositories = [{ alias: "game-client", url: "https://github.com/octocat/Hello-World.git", defaultBranch: "master" }];
     expect(ServerToHostMessage.parse({ type: "welcome", protocolVersion: 1, heartbeatIntervalMs: 15000, settings: { maxRunners: 2, paused: false } }).type).toBe("welcome");
     expect(ServerToHostMessage.parse({ type: "reject", code: "incompatible_version", reason: "zu alt", serverProtocolVersion: 2 }).type).toBe("reject");
     expect(ServerToHostMessage.parse({ type: "startRunner", runnerId, projectId: hostId, repositories, network: { mode: "open" } }).type).toBe("startRunner");
     expect(ServerToHostMessage.parse({ type: "startRunner", runnerId, projectId: hostId, repositories, network: { mode: "allowlist", allow: ["api.example.com"] } }).type).toBe("startRunner");
-    // Ohne Netzwerkrichtlinie (älterer Server) oder mit ungültigem Host nimmt der Host den Start nicht an.
+    // Without a network policy (older server) or with an invalid host the host does not accept the start.
     expect(ServerToHostMessage.safeParse({ type: "startRunner", runnerId, projectId: hostId, repositories }).success).toBe(false);
     expect(ServerToHostMessage.safeParse({ type: "startRunner", runnerId, projectId: hostId, repositories, network: { mode: "allowlist", allow: ["10.0.0.1"] } }).success).toBe(false);
     expect(ServerToHostMessage.parse({ type: "stopRunner", runnerId }).type).toBe("stopRunner");
@@ -66,16 +66,16 @@ describe("Host-Protokoll (Server -> Host)", () => {
 
 const jobId = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
 
-describe("Job-Nachrichten (Protokoll Version 3)", () => {
-  it("nimmt jobOutput mit Chunks und seq an und lehnt seq 0 und unbekannte Chunk-Arten ab", () => {
-    const output = { type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hallo" }, { kind: "tool", text: "Read {}" }] };
+describe("Job messages (protocol version 3)", () => {
+  it("accepts jobOutput with chunks and seq and rejects seq 0 and unknown chunk kinds", () => {
+    const output = { type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Hello" }, { kind: "tool", text: "Read {}" }] };
     expect(HostToServerMessage.parse(output).type).toBe("jobOutput");
     expect(HostToServerMessage.safeParse({ ...output, seq: 0 }).success).toBe(false);
     expect(HostToServerMessage.safeParse({ ...output, chunks: [{ kind: "shell", text: "x" }] }).success).toBe(false);
     expect(HostToServerMessage.safeParse({ ...output, chunks: [] }).success).toBe(false);
   });
 
-  it("begrenzt jobOutput auf 16 KB UTF-8 insgesamt (nicht nur Zeichen)", () => {
+  it("limits jobOutput to 16 KB UTF-8 in total (not just characters)", () => {
     const fits = "a".repeat(JOB_OUTPUT_MAX_BYTES);
     expect(JobOutputMessage.safeParse({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: fits }] }).success).toBe(true);
     const tooMany = "ä".repeat(JOB_OUTPUT_MAX_BYTES / 2 + 1);
@@ -93,31 +93,31 @@ describe("Job-Nachrichten (Protokoll Version 3)", () => {
     ).toBe(false);
   });
 
-  it("nimmt jobResult mit Repositories, PR- und Vergleichslinks an", () => {
+  it("accepts jobResult with repositories, PR and compare links", () => {
     const result = {
       type: "jobResult",
       jobId,
       status: "succeeded",
-      summary: "Fertig.",
+      summary: "Done.",
       repositories: [
         { alias: "app", branch: "orca/job-142", pushed: true, commitCount: 2, pullRequestUrl: "https://github.com/o/app/pull/7" },
         { alias: "api", branch: "orca/job-142", pushed: true, commitCount: 1, compareUrl: "https://gitlab.com/o/api/-/merge_requests/new" },
-        { alias: "web", branch: "orca/job-142", pushed: false, commitCount: 0, error: "Push fehlgeschlagen" },
+        { alias: "web", branch: "orca/job-142", pushed: false, commitCount: 0, error: "Push failed" },
       ],
     };
     expect(HostToServerMessage.parse(result).type).toBe("jobResult");
     expect(JobResultMessage.parse(result).repositories).toHaveLength(3);
     expect(HostToServerMessage.safeParse({ ...result, status: "running" }).success).toBe(false);
     expect(HostToServerMessage.safeParse({ ...result, repositories: [{ alias: "app", branch: "b", pushed: true, commitCount: -1 }] }).success).toBe(false);
-    expect(HostToServerMessage.safeParse({ ...result, repositories: [{ alias: "app", branch: "b", pushed: true, commitCount: 0, compareUrl: "kein link" }] }).success).toBe(false);
+    expect(HostToServerMessage.safeParse({ ...result, repositories: [{ alias: "app", branch: "b", pushed: true, commitCount: 0, compareUrl: "no link" }] }).success).toBe(false);
   });
 
-  it("hält jobStatus für running und waiting_for_input bereit und lässt jobResult dafür nicht zu", () => {
+  it("keeps jobStatus ready for running and waiting_for_input and does not allow jobResult for them", () => {
     expect(HostToServerMessage.parse({ type: "jobStatus", jobId, status: "waiting_for_input" }).type).toBe("jobStatus");
     expect(HostToServerMessage.safeParse({ type: "jobResult", jobId, status: "running", repositories: [] }).success).toBe(false);
   });
 
-  it("verlangt in assignJob Limits und den Commit-Trailer", () => {
+  it("requires limits and the commit trailer in assignJob", () => {
     const assign = {
       type: "assignJob",
       jobId,
@@ -126,7 +126,7 @@ describe("Job-Nachrichten (Protokoll Version 3)", () => {
       runnerId: "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c",
       branch: "orca/job-142",
       repositories: [],
-      prompt: { team: "", agent: "", instruction: "Auftrag" },
+      prompt: { team: "", agent: "", instruction: "Task" },
       limits: { timeoutMs: 60_000, maxTurns: 5 },
       capability: "claude",
       permissions: { mode: "edit", allowedCommands: [] },
@@ -139,15 +139,15 @@ describe("Job-Nachrichten (Protokoll Version 3)", () => {
 });
 
 describe("parseWireMessage", () => {
-  it("liefert undefined bei ungültigem JSON und bei Schemaverstössen", () => {
-    expect(parseWireMessage(HostToServerMessage, "{kaputt")).toBeUndefined();
+  it("returns undefined on invalid JSON and on schema violations", () => {
+    expect(parseWireMessage(HostToServerMessage, "{broken")).toBeUndefined();
     expect(parseWireMessage(HostToServerMessage, JSON.stringify({ type: "nope" }))).toBeUndefined();
     expect(parseWireMessage(HostToServerMessage, JSON.stringify({ type: "heartbeat" }))?.type).toBe("heartbeat");
   });
 });
 
-describe("REST-Schemas für Hosts", () => {
-  it("prüft Enrollment- und Update-Bodies", () => {
+describe("REST schemas for hosts", () => {
+  it("checks enrollment and update bodies", () => {
     expect(EnrollHostRequest.parse({ registrationToken: "abc", name: "  Laptop " }).name).toBe("Laptop");
     expect(EnrollHostRequest.safeParse({ registrationToken: "abc", name: "" }).success).toBe(false);
     expect(UpdateHostRequest.safeParse({}).success).toBe(false);

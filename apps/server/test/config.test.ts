@@ -4,7 +4,7 @@ import { ConfigError, defaultBaseUrl, parseConfig } from "../src/config/env.js";
 const validEnv = { DATABASE_URL: "postgres://orca:secret@localhost:5432/orca" };
 
 describe("parseConfig", () => {
-  it("übernimmt Defaults, wenn nur DATABASE_URL gesetzt ist", () => {
+  it("takes defaults if only DATABASE_URL is set", () => {
     const config = parseConfig(validEnv);
     expect(config.webDistDir).toMatch(/apps[\\/]web[\\/]dist[\\/]web[\\/]browser$/);
     expect(config.dataDir).toMatch(/apps[\\/]server[\\/]data$/);
@@ -35,7 +35,7 @@ describe("parseConfig", () => {
     });
   });
 
-  it("parst alle Variablen und coerct PORT zur Zahl", () => {
+  it("parses all variables and coerces PORT to a number", () => {
     const config = parseConfig({
       ...validEnv,
       PORT: "8080",
@@ -52,33 +52,33 @@ describe("parseConfig", () => {
     expect(config.adminEmail).toBe("admin@example.com");
   });
 
-  it("liest ORCA_VERSION und nutzt sonst «dev»", () => {
+  it("reads ORCA_VERSION and otherwise uses \"dev\"", () => {
     expect(parseConfig({ ...validEnv, ORCA_VERSION: "1.4.2" }).version).toBe("1.4.2");
     expect(parseConfig({ ...validEnv, ORCA_VERSION: "" }).version).toBe("dev");
   });
 
-  it("liest die Host-Zeitgrenzen und lehnt zu kleine Werte ab", () => {
+  it("reads the host time limits and rejects too small values", () => {
     const config = parseConfig({ ...validEnv, ORCA_HOST_HEARTBEAT_INTERVAL_MS: "200", ORCA_HOST_OFFLINE_TIMEOUT_MS: "900", ORCA_HOST_SWEEP_INTERVAL_MS: "100" });
     expect([config.hostHeartbeatIntervalMs, config.hostOfflineTimeoutMs, config.hostSweepIntervalMs]).toEqual([200, 900, 100]);
     expect(() => parseConfig({ ...validEnv, ORCA_HOST_OFFLINE_TIMEOUT_MS: "1" })).toThrow(ConfigError);
   });
 
-  it("liest ORCA_SETUP_TOKEN getrimmt, behandelt leer als nicht gesetzt und verlangt mindestens 16 Zeichen", () => {
+  it("reads ORCA_SETUP_TOKEN trimmed, treats empty as not set and requires at least 16 characters", () => {
     expect(parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "  0123456789abcdef  " }).setupToken).toBe("0123456789abcdef");
     expect(parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "" }).setupToken).toBeUndefined();
-    expect(() => parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "kurz" })).toThrow(ConfigError);
+    expect(() => parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "short" })).toThrow(ConfigError);
     expect(() => parseConfig({ ...validEnv, ORCA_SETUP_TOKEN: "              x  " })).toThrow(ConfigError);
   });
 
-  it("behandelt leere Variablen als nicht gesetzt", () => {
+  it("treats empty variables as not set", () => {
     const config = parseConfig({ ...validEnv, ORCA_ADMIN_EMAIL: "", PORT: "" });
     expect(config.adminEmail).toBeUndefined();
     expect(config.port).toBe(3000);
   });
 
-  it("listet alle ungültigen Variablen im Fehler auf", () => {
+  it("lists all invalid variables in the error", () => {
     const run = (): unknown =>
-      parseConfig({ PORT: "99999", ORCA_TLS_MODE: "bogus", ORCA_ADMIN_EMAIL: "kein-email", NODE_ENV: "staging" });
+      parseConfig({ PORT: "99999", ORCA_TLS_MODE: "bogus", ORCA_ADMIN_EMAIL: "not-an-email", NODE_ENV: "staging" });
     expect(run).toThrow(ConfigError);
     try {
       run();
@@ -91,13 +91,13 @@ describe("parseConfig", () => {
     }
   });
 
-  it("lehnt eine DATABASE_URL mit falschem Protokoll ab", () => {
+  it("rejects a DATABASE_URL with the wrong protocol", () => {
     expect(() => parseConfig({ DATABASE_URL: "mysql://localhost/db" })).toThrow(/DATABASE_URL/);
   });
 });
 
 describe("defaultBaseUrl", () => {
-  it("wählt das Schema nach dem TLS-Modus und lässt ein angegebenes Schema stehen", () => {
+  it("chooses the scheme by the TLS mode and leaves a given scheme alone", () => {
     expect(defaultBaseUrl("orca.example.com", "auto")).toBe("https://orca.example.com");
     expect(defaultBaseUrl("orca.example.com", "internal")).toBe("https://orca.example.com");
     expect(defaultBaseUrl("localhost", "off")).toBe("http://localhost");

@@ -9,7 +9,7 @@ import { FilesService } from "../files/files.service.js";
 import { AuthenticatedHost, HostAuthGuard } from "../files/host-auth.guard.js";
 import { BoardService } from "./board.service.js";
 
-/** Query von `…/board/view`: Ausschnitt (alle vier Werte) oder Element-IDs (Komma-getrennt). */
+/** Query of `…/board/view`: region (all four values) or element IDs (comma-separated). */
 const ViewQuery = z
   .object({
     x: z.coerce.number().optional(),
@@ -21,20 +21,20 @@ const ViewQuery = z
   .transform((query, ctx) => {
     const ids = query.ids === undefined || query.ids === "" ? undefined : query.ids.split(",");
     if (ids !== undefined && !ids.every((id) => z.uuid().safeParse(id).success)) {
-      ctx.addIssue({ code: "custom", message: "Ungültige Element-ID." });
+      ctx.addIssue({ code: "custom", message: "Invalid element ID." });
     }
     const hasRegion = query.x !== undefined || query.y !== undefined || query.w !== undefined || query.h !== undefined;
     const region = hasRegion ? BoardRegion.safeParse({ x: query.x, y: query.y, w: query.w, h: query.h }) : undefined;
     if (region !== undefined && !region.success) {
-      ctx.addIssue({ code: "custom", message: "Der Ausschnitt braucht x, y, w und h (w und h mindestens 1)." });
+      ctx.addIssue({ code: "custom", message: "The region needs x, y, w and h (w and h at least 1)." });
     }
     return { region: region?.success === true ? region.data : undefined, ids };
   });
 
 /**
- * Board für die Agents eines Hosts: Der Host führt die MCP-Werkzeuge `board_read`, `board_view` und `board_edit` eines Jobs
- * über diese Endpunkte aus. Nur für Jobs, die auf einem Runner dieses Hosts laufen. Änderungen tragen den Agent des Jobs
- * als Urheber.
+ * Board for a host's agents: the host executes a job's MCP tools `board_read`, `board_view` and `board_edit`
+ * via these endpoints. Only for jobs that run on a runner of this host. Changes carry the job's agent
+ * as author.
  */
 @Controller("host/jobs/:jobId/board")
 @Public()
