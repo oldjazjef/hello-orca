@@ -472,11 +472,15 @@ class PostMessageRequest {
   const PostMessageRequest({
     required this.body,
     this.threadId,
+    this.chatId,
     this.fileIds = const <String>[],
   });
 
   final String body;
   final String? threadId;
+
+  /// Separate chat in which the message lands (`null` = main chat); ignored in a thread.
+  final String? chatId;
 
   /// Files from Files (uploaded beforehand with `PUT .../chat-uploads`), at most ten.
   final List<String> fileIds;
@@ -484,6 +488,8 @@ class PostMessageRequest {
   Map<String, Object?> toJson() => {
     'body': body,
     'threadId': threadId,
+    // Older servers do not know `chatId`; send it only for a separate chat.
+    if (chatId != null && threadId == null) 'chatId': chatId,
     'fileIds': fileIds,
   };
 }
