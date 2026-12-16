@@ -3,7 +3,7 @@ import { databaseUrl, setupAdmin, startServer, type TestServer, validSetup } fro
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "3";
 
-describe.skipIf(databaseUrl === undefined)("Login-Rate-Limit (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Login rate limit (with Postgres)", () => {
   let server: TestServer;
 
   beforeAll(async () => {
@@ -14,9 +14,9 @@ describe.skipIf(databaseUrl === undefined)("Login-Rate-Limit (mit Postgres)", ()
     await server.close();
   });
 
-  it("antwortet nach dem Limit mit 429, auch bei korrektem Passwort", async () => {
+  it("answers with 429 after the limit, even with a correct password", async () => {
     expect((await server.request("POST", "/api/setup", { body: validSetup })).status).toBe(201);
-    const wrong = { email: "admin@example.com", password: "falsches-passwort" };
+    const wrong = { email: "admin@example.com", password: "wrong-password" };
     const statuses: number[] = [];
     for (let i = 0; i < 3; i++) {
       statuses.push((await server.request("POST", "/api/auth/login", { body: wrong })).status);
@@ -26,12 +26,12 @@ describe.skipIf(databaseUrl === undefined)("Login-Rate-Limit (mit Postgres)", ()
     expect(blocked.status).toBe(429);
   });
 
-  it("begrenzt auch den Passwortwechsel pro IP (eigener Zähler)", async () => {
+  it("also limits the password change per IP (separate counter)", async () => {
     await server.truncate();
     const { cookie } = await setupAdmin(server);
     const statuses: number[] = [];
     for (let i = 0; i < 4; i++) {
-      statuses.push((await server.request("POST", "/api/auth/password", { body: { currentPassword: "falsch-falsch", newPassword: "ein-neues-passwort" }, cookie })).status);
+      statuses.push((await server.request("POST", "/api/auth/password", { body: { currentPassword: "wrong-wrong", newPassword: "a-new-password" }, cookie })).status);
     }
     expect(statuses).toEqual([400, 400, 400, 429]);
   });

@@ -112,7 +112,7 @@ export function recoveryTeamPrompt(teams: readonly TeamOverview[], failedJobNumb
     "",
     "Your last message appears in the chat: one or two sentences on what the cause was and what you did; in case 4, what a human has to do.",
     "",
-    "Teams und Agents für target:",
+    "Teams and agents for target:",
   ];
   for (const overview of teams) {
     const agents = overview.agents.map((agent) => `@${agent.handle}`).join(", ");
@@ -147,7 +147,7 @@ export function threadReplyInstruction(message: string, facts: ThreadJobFacts): 
     `A human writes in the thread of job #${String(facts.number)} (@${facts.agentHandle}${facts.attempt > 1 ? `, attempt ${String(facts.attempt)}` : ""}):`,
     message,
     "",
-    `Stand von #${String(facts.number)}: ${facts.status}${facts.queueReason === null ? "" : ` (${facts.queueReason})`}.`,
+    `State of #${String(facts.number)}: ${facts.status}${facts.queueReason === null ? "" : ` (${facts.queueReason})`}.`,
   ];
   if (facts.error !== null && facts.error !== "") {
     lines.push(`Error: ${tail(facts.error, 1500)}`);
@@ -178,7 +178,7 @@ export function threadReplyTeamPrompt(teams: readonly TeamOverview[]): string {
     "",
     "Your last message appears in the thread: one to three sentences on what the state is and what you did.",
     "",
-    "Teams und Agents:",
+    "Teams and agents:",
   ];
   for (const overview of teams) {
     const agents = overview.agents.map((agent) => `@${agent.handle}`).join(", ");

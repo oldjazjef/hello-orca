@@ -173,7 +173,7 @@ export class HarnessService implements OnModuleInit {
         workspaceId: membership.workspaceId,
         actorUserId: membership.userId,
         action: "harness.changed",
-        target: { projectId, plugin: id, enabled: next.enabled ? "an" : "aus" },
+        target: { projectId, plugin: id, enabled: next.enabled ? "on" : "off" },
       });
     });
     if (next.id === "schedule") {

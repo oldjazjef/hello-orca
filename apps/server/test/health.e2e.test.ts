@@ -13,7 +13,7 @@ import { TerminusModule } from "@nestjs/terminus";
 
 const databaseUrl = process.env["DATABASE_URL"];
 
-describe("GET /api/health (Datenbank nicht erreichbar)", () => {
+describe("GET /api/health (database not reachable)", () => {
   let app: INestApplication;
   const sql = postgres("postgres://orca:x@127.0.0.1:1/orca", { connect_timeout: 2, max: 1 });
 
@@ -33,7 +33,7 @@ describe("GET /api/health (Datenbank nicht erreichbar)", () => {
     await sql.end({ timeout: 1 });
   });
 
-  it("antwortet mit 503 und status=error", async () => {
+  it("answers 503 and status=error", async () => {
     const res = await fetch(`${await app.getUrl()}/api/health`);
     expect(res.status).toBe(503);
     const body = HealthResponse.parse(await res.json());
@@ -42,22 +42,22 @@ describe("GET /api/health (Datenbank nicht erreichbar)", () => {
   });
 });
 
-describe.skipIf(databaseUrl === undefined)("GET /api/health (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("GET /api/health (with Postgres)", () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    // Die Config liest process.env einmalig; DATABASE_URL ist hier gesetzt (skipIf).
+    // The config reads process.env once; DATABASE_URL is set here (skipIf).
     parseConfig(process.env);
     const { createApp } = await import("../src/app.js");
     app = await createApp();
-    await app.listen(0); // init() führt auch die Migrationen aus
+    await app.listen(0); // init() also runs the migrations
   });
 
   afterAll(async () => {
     await app.close();
   });
 
-  it("antwortet mit 200 und status=ok", async () => {
+  it("answers 200 and status=ok", async () => {
     const res = await fetch(`${await app.getUrl()}/api/health`);
     expect(res.status).toBe(200);
     const body = HealthResponse.parse(await res.json());

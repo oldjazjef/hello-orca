@@ -166,7 +166,7 @@ export const projects = pgTable(
     jobCounter: integer("job_counter").notNull().default(0),
     /** Merge order of the repository aliases (FR-MERGE-04); those not named follow alphabetically. */
     mergeOrder: jsonb("merge_order").$type<string[]>().notNull().default([]),
-    /** Merge-Methode der Change Sets (Standard `squash`). */
+    /** Merge method of the change sets (default `squash`). */
     mergeMethod: mergeMethodEnum("merge_method").notNull().default("squash"),
     /** Members may approve and merge change sets of their own jobs (default: no, FR-MERGE-03). */
     membersMayMerge: boolean("members_may_merge").notNull().default(false),
@@ -302,7 +302,7 @@ export const hostRegistrationTokens = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    /** SHA-256 (hex) des Tokens im Join-Link. */
+    /** SHA-256 (hex) of the token in the join link. */
     tokenHash: text("token_hash").notNull(),
     expiresAt: timestamptz("expires_at")
       .notNull()

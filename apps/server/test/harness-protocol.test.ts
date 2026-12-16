@@ -5,35 +5,35 @@ import { dueSlot, zonedParts } from "../src/harness/schedule-slots.js";
 const entry = (repeat: ScheduleEntry["repeat"], timezone = "Europe/Zurich"): ScheduleEntry =>
   ScheduleEntry.parse({ id: "x", title: "T", instruction: "Tu was", target: "coder", repeat, timezone });
 
-describe("Harness-Protokoll", () => {
-  it("kennt alle zwölf Plugins mit Standard", () => {
+describe("Harness protocol", () => {
+  it("knows all twelve plugins with defaults", () => {
     expect(HARNESS_PLUGINS.map((plugin) => plugin.id).sort()).toEqual(
       ["board", "browser", "environment", "mcp-servers", "memory", "network", "sandbox", "schedule", "scratchpad", "session", "usage", "verify"],
     );
     expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "network", "scratchpad", "session", "usage"]);
   });
 
-  it("prüft Konfigurationen und sperrt reservierte Variablen", () => {
+  it("checks configurations and blocks reserved variables", () => {
     expect(parseHarnessState("verify", true, { command: "pnpm test", maxRepairRounds: 9 }).ok).toBe(false);
     expect(parseHarnessState("verify", true, { command: "pnpm test", maxRepairRounds: 2 }).ok).toBe(true);
     expect(isReservedEnvName("PATH")).toBe(true);
-    expect(isReservedEnvName("MEIN_TOKEN")).toBe(false);
+    expect(isReservedEnvName("MY_TOKEN")).toBe(false);
   });
 
-  it("ersetzt Variablenverweise, unbekannte bleiben leer", () => {
+  it("replaces variable references, unknown ones stay empty", () => {
     expect(expandVariableRefs("a=${A} b=${B}", new Map([["A", "1"]]))).toBe("a=1 b=");
   });
 });
 
-describe("Plugin «Netzwerk»", () => {
-  it.each(["api.example.com", "*.example.com", "a-b.example.co.uk", "xn--mnchen-3ya.de", "example.test"])("erlaubt %s", (host) => {
+describe("Plugin \"Network\"", () => {
+  it.each(["api.example.com", "*.example.com", "a-b.example.co.uk", "xn--mnchen-3ya.de", "example.test"])("allows %s", (host) => {
     expect(networkHostProblem(host)).toBeUndefined();
   });
 
   it.each([
     "Example.com",
     "https://example.com",
-    "example.com/pfad",
+    "example.com/path",
     "example.com:443",
     "user@example.com",
     "127.0.0.1",
@@ -52,11 +52,11 @@ describe("Plugin «Netzwerk»", () => {
     "example.com.",
     "",
     `${"a".repeat(64)}.example.com`,
-  ])("lehnt %j ab", (host) => {
+  ])("rejects %j", (host) => {
     expect(networkHostProblem(host)).toBeDefined();
   });
 
-  it("prüft die Konfiguration: höchstens 100 Einträge, keine Doppelten, keine fremden Felder", () => {
+  it("checks the configuration: at most 100 entries, no duplicates, no foreign fields", () => {
     expect(NetworkConfig.parse({})).toEqual({ allow: [] });
     expect(NetworkConfig.safeParse({ allow: Array.from({ length: 100 }, (_, index) => `h${String(index)}.example.com`) }).success).toBe(true);
     expect(NetworkConfig.safeParse({ allow: Array.from({ length: 101 }, (_, index) => `h${String(index)}.example.com`) }).success).toBe(false);
@@ -65,32 +65,32 @@ describe("Plugin «Netzwerk»", () => {
     expect(parseHarnessState("network", true, { allow: ["http://x.com"] }).ok).toBe(false);
   });
 
-  it("bildet die Richtlinie: an = eingebaute Liste plus Projekt ohne Doppelte, aus = offen", () => {
+  it("forms the policy: on = built-in list plus project without duplicates, off = open", () => {
     expect(networkPolicyOf(false, { allow: ["a.example.com"] })).toEqual({ mode: "open" });
     const policy = networkPolicyOf(true, { allow: ["a.example.com", "api.anthropic.com"] });
     expect(policy).toEqual({ mode: "allowlist", allow: [...NETWORK_DEFAULT_ALLOW, "a.example.com"] });
   });
 
-  it("hat nur gültige Einträge in der eingebauten Liste", () => {
+  it("has only valid entries in the built-in list", () => {
     expect(NETWORK_DEFAULT_ALLOW.filter((host) => networkHostProblem(host) !== undefined)).toEqual([]);
     expect(new Set(NETWORK_DEFAULT_ALLOW).size).toBe(NETWORK_DEFAULT_ALLOW.length);
   });
 });
 
-describe("Zeitfenster geplanter Jobs", () => {
-  const winter = new Date("2026-12-09T08:30:00Z"); // 09:30 in Zürich, Mittwoch
+describe("Time windows of scheduled jobs", () => {
+  const winter = new Date("2026-12-09T08:30:00Z"); // 09:30 in Zurich, Wednesday
 
-  it("rechnet in die Zeitzone des Eintrags um", () => {
+  it("converts into the entry's time zone", () => {
     expect(zonedParts(winter, "Europe/Zurich")).toEqual({ date: "2026-12-09", hour: 9, minute: 30, weekday: 3 });
     expect(zonedParts(winter, "America/New_York").hour).toBe(3);
   });
 
-  it("ist täglich erst ab der Uhrzeit fällig und liefert je Tag einen Schlüssel", () => {
+  it("is due daily only from the time of day and returns one key per day", () => {
     expect(dueSlot(entry({ every: "day", hour: 9, minute: 0 }), winter)).toBe("2026-12-09");
     expect(dueSlot(entry({ every: "day", hour: 10, minute: 0 }), winter)).toBeUndefined();
   });
 
-  it("ist stündlich ab der Minute fällig, wöchentlich nur am Wochentag", () => {
+  it("is due hourly from the minute, weekly only on the weekday", () => {
     expect(dueSlot(entry({ every: "hour", minute: 15 }), winter)).toBe("2026-12-09T09");
     expect(dueSlot(entry({ every: "hour", minute: 45 }), winter)).toBeUndefined();
     expect(dueSlot(entry({ every: "week", weekday: 3, hour: 9, minute: 0 }), winter)).toBe("2026-12-09");
@@ -99,7 +99,7 @@ describe("Zeitfenster geplanter Jobs", () => {
 });
 
 describe("isEnvReference", () => {
-  it("erkennt reine ${NAME}-Verweise und hält feste Werte für Geheimnisse", () => {
+  it("recognizes pure ${NAME} references and treats fixed values as secrets", () => {
     expect(isEnvReference("${SENTRY_TOKEN}")).toBe(true);
     expect(isEnvReference("${A}${B}")).toBe(true);
     expect(isEnvReference("sntrys_abc")).toBe(false);

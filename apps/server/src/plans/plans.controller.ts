@@ -8,7 +8,7 @@ import { PlansService } from "./plans.service.js";
 /**
  * Coordinator plans (FR-KOOR-03/04) and the coordinator's settings per project (FR-KOOR-01). All members
  * see and approve plans; editing is checked by the service (owners, admins, requester). Only
- * Owner und Admins.
+ * owners and admins.
  */
 @Controller("workspaces/:workspaceId/projects/:projectId")
 @UseGuards(WorkspaceAccessGuard)

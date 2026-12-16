@@ -407,7 +407,7 @@ function describeForAgent(data: BoardElementData): string {
   switch (data.kind) {
     case "note":
     case "text":
-      return data.text.trim() === "" ? "" : `: «${quote(data.text)}»`;
+      return data.text.trim() === "" ? "" : `: "${quote(data.text)}"`;
     case "comment":
       return `: "${quote(data.text)}"${data.replies.length === 0 ? "" : ` (${String(data.replies.length)} replies)`}`;
     case "image":

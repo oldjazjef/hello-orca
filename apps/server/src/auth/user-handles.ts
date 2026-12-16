@@ -9,7 +9,7 @@ const HANDLE_LOCK_KEY = 7_041_002;
 
 /**
  * Allocates the handles for user @mentions. The handle is derived once from the display name
- * (`Ada Müller` → `ada-muller`) and is unique per instance; duplicates get a counter (`ada-2`).
+ * (`Ada Mueller` → `ada-mueller`) and is unique per instance; duplicates get a counter (`ada-2`).
  * A transactional advisory lock serializes parallel account creation; the unique index remains as a last safeguard.
  */
 @Injectable()

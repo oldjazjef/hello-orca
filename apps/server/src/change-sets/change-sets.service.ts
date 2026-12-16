@@ -329,7 +329,7 @@ export class ChangeSetsService {
         projectId: context.project.id,
         threadId: context.job.threadRootMessageId,
         kind: "job_status",
-        body: `Merge «${report.alias}»: ${repositoryResultText(report)}`,
+        body: `Merge "${report.alias}": ${repositoryResultText(report)}`,
         jobId: context.job.id,
       });
     }
@@ -341,7 +341,7 @@ export class ChangeSetsService {
       jobId: context.job.id,
     });
     if (status === "conflict" && context.project.autoMerge) {
-      const alias = message.repositories.find((report) => report.prState === "conflict")?.alias ?? message.repositories[0]?.alias ?? "ein Repository";
+      const alias = message.repositories.find((report) => report.prState === "conflict")?.alias ?? message.repositories[0]?.alias ?? "a repository";
       await this.noticeAutoMerge(context, changeSet, conflictReason(alias), true);
     }
     await this.jobs.announce(context.project.id, context.job.id);
@@ -763,7 +763,7 @@ function repositoryResultText(report: ChangeSetRepositoryReport): string {
 }
 
 function finalMergeText(number: number, message: MergeResultMessage): string {
-  const label = `Change Set #${String(number)}`;
+  const label = `Change set #${String(number)}`;
   switch (message.status) {
     case "merged":
       return `${label}: fully merged.`;

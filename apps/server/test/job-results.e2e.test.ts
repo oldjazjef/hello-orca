@@ -18,7 +18,7 @@ const RepositoryRow = z.object({
   error: z.string().nullable(),
 });
 
-describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Output, result and change set (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -56,8 +56,8 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
 
   const jobsPath = () => `/api/workspaces/${workspaceId}/projects/${projectId}/jobs`;
 
-  /** Legt einen Job an und wartet auf seine Zuweisung an den Host. */
-  async function assignedJob(body = "@code-reviewer prüfe das Modul"): Promise<{ jobId: string; threadId: string; number: number }> {
+  /** Creates a job and waits for its assignment to the host. */
+  async function assignedJob(body = "@code-reviewer check the module"): Promise<{ jobId: string; threadId: string; number: number }> {
     const message: ChatMessage = await postMessage(server, owner, workspaceId, projectId, body);
     const assigned = await socket.waitFor("assignJob", 3000);
     const jobId = String(message.jobId);
@@ -98,21 +98,21 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
     return received;
   }
 
-  describe("Ausgabe (FR-JOB-06, FR-SRV-09)", () => {
-    it("speichert Blöcke je seq, ignoriert Duplikate und liefert sie seitenweise", async () => {
+  describe("Output (FR-JOB-06, FR-SRV-09)", () => {
+    it("stores blocks per seq, ignores duplicates and returns them page by page", async () => {
       const { jobId, threadId } = await assignedJob();
       socket.send({ type: "jobStatus", jobId, status: "running" });
-      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "status", text: "Lauf gestartet." }] });
-      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "Ich prüfe" }, { kind: "tool", text: "Read src/a.ts" }] });
-      // Nach einem Reconnect kommt seq 2 erneut: der Server darf den Inhalt nicht überschreiben oder verdoppeln.
-      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "ANDERS" }] });
-      socket.send({ type: "jobOutput", jobId, seq: 3, chunks: [{ kind: "text", text: "Fertig." }] });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "status", text: "Run started." }] });
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "I am checking" }, { kind: "tool", text: "Read src/a.ts" }] });
+      // After a reconnect seq 2 arrives again: the server must not overwrite or duplicate the content.
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "DIFFERENT" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 3, chunks: [{ kind: "text", text: "Done." }] });
 
       await expect.poll(async () => (await outputPage(jobId)).entries.length, { timeout: 2000 }).toBe(3);
       const all = await outputPage(jobId);
       expect(all.entries.map((entry) => entry.seq)).toEqual([1, 2, 3]);
       expect(all.entries[1]?.chunks).toEqual([
-        { kind: "text", text: "Ich prüfe" },
+        { kind: "text", text: "I am checking" },
         { kind: "tool", text: "Read src/a.ts" },
       ]);
       expect(all.nextAfterSeq).toBeNull();
@@ -124,32 +124,32 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       expect(rest.entries.map((entry) => entry.seq)).toEqual([3]);
       expect(rest.nextAfterSeq).toBeNull();
 
-      // Die Ausgabe landet nicht als Chat-Nachricht im Thread (nur der Auftrag und die Statusmeldungen).
+      // The output does not land as a chat message in the thread (only the task and the status messages).
       const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(thread.messages.some((message) => message.body.includes("Ich prüfe"))).toBe(false);
+      expect(thread.messages.some((message) => message.body.includes("I am checking"))).toBe(false);
       expect(JobOutputQuery.parse({})).toEqual({ afterSeq: 0, limit: 100 });
     });
 
-    it("zeigt am Job, woran er gerade arbeitet, und meldet nur Änderungen", async () => {
+    it("shows on the job what it is currently working on, and reports only changes", async () => {
       const { jobId } = await assignedJob();
       socket.send({ type: "jobStatus", jobId, status: "running" });
       expect((await jobDetail(jobId)).activity).toBeNull();
-      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Ich prüfe" }, { kind: "tool", text: 'Read {"file_path":"/work/hello/src/a.ts"}' }] });
-      await expect.poll(async () => (await jobDetail(jobId)).activity, { timeout: 2000 }).toBe("Liest a.ts");
-      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "tool", text: 'Bash {"command":"pnpm test","description":"Führt die Tests aus"}' }] });
-      await expect.poll(async () => (await jobDetail(jobId)).activity, { timeout: 2000 }).toBe("Führt die Tests aus");
-      // Ein Block ohne Tätigkeit (nur Laufende) lässt die letzte stehen.
-      socket.send({ type: "jobOutput", jobId, seq: 3, chunks: [{ kind: "status", text: "Lauf beendet." }] });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "I am checking" }, { kind: "tool", text: 'Read {"file_path":"/work/hello/src/a.ts"}' }] });
+      await expect.poll(async () => (await jobDetail(jobId)).activity, { timeout: 2000 }).toBe("Reads a.ts");
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "tool", text: 'Bash {"command":"pnpm test","description":"Runs the tests"}' }] });
+      await expect.poll(async () => (await jobDetail(jobId)).activity, { timeout: 2000 }).toBe("Runs the tests");
+      // A block without an activity (only the end of the run) leaves the last one.
+      socket.send({ type: "jobOutput", jobId, seq: 3, chunks: [{ kind: "status", text: "Run ended." }] });
       await expect.poll(async () => (await outputPage(jobId)).entries.length, { timeout: 2000 }).toBe(3);
-      expect((await jobDetail(jobId)).activity).toBe("Führt die Tests aus");
+      expect((await jobDetail(jobId)).activity).toBe("Runs the tests");
     });
 
-    it("liefert jobOutput-Ereignisse nur einmal je seq über den Browser-Stream", async () => {
+    it("delivers jobOutput events only once per seq over the browser stream", async () => {
       const received = await openStream();
       const { jobId } = await assignedJob();
-      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "eins" }] });
-      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "eins" }] });
-      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "zwei" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "one" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "one" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "two" }] });
 
       await expect.poll(() => received.filter((message) => message.type === "jobOutput").length, { timeout: 2000 }).toBe(2);
       const events = received.filter((message) => message.type === "jobOutput");
@@ -160,15 +160,15 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
     });
   });
 
-  describe("Ergebnis und Change Set (FR-MERGE-01/02, FR-CHAT-04)", () => {
-    it("speichert die Repositories, schreibt Zusammenfassung und Stand je Repository in den Thread", async () => {
+  describe("Result and change set (FR-MERGE-01/02, FR-CHAT-04)", () => {
+    it("stores the repositories, writes summary and state per repository into the thread", async () => {
       const { jobId, threadId } = await assignedJob();
-      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Zwischenstand" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Interim state" }] });
       socket.send({
         type: "jobResult",
         jobId,
         status: "succeeded",
-        summary: "Modul geprüft, ein Fehler behoben.",
+        summary: "Module checked, one bug fixed.",
         repositories: [
           {
             alias: "hello",
@@ -185,8 +185,8 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("succeeded");
       const detail = await jobDetail(jobId);
       expect(detail.finishedAt).not.toBeNull();
-      expect(detail.summaryLength).toBe("Modul geprüft, ein Fehler behoben.".length);
-      // Ohne Änderungen kein PR und keine Freigabe; der PR-Stand kommt erst nach der Abfrage des Hosts.
+      expect(detail.summaryLength).toBe("Module checked, one bug fixed.".length);
+      // Without changes no PR and no approval; the PR state only comes after the host's query.
       const noPr = { prNumber: null, prState: null, mergeable: null, mergeCommitSha: null, mergeError: null, mergeOrder: null };
       expect(detail.repositories).toEqual([
         {
@@ -222,31 +222,31 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
 
       const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
       const agentMessages = thread.messages.filter((message) => message.kind === "agent");
-      expect(agentMessages.map((message) => message.body)).toEqual(["Modul geprüft, ein Fehler behoben."]);
+      expect(agentMessages.map((message) => message.body)).toEqual(["Module checked, one bug fixed."]);
       const status = thread.messages.filter((message) => message.kind === "job_status").at(-1);
-      expect(status?.body).toContain("Job #1 ist erfolgreich abgeschlossen.");
+      expect(status?.body).toContain("Job #1 finished successfully.");
       expect(status?.body).toContain("- hello: PR: https://github.com/octocat/Hello-World/pull/7");
-      expect(status?.body).toContain("- docs: keine Änderungen");
+      expect(status?.body).toContain("- docs: no changes");
 
     });
 
-    it("nimmt ohne Zusammenfassung den letzten Text der Ausgabe als Agent-Nachricht", async () => {
+    it("takes the last text of the output as the agent message without a summary", async () => {
       const { jobId, threadId } = await assignedJob();
-      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "Erste Notiz" }, { kind: "tool", text: "Bash ls" }] });
-      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "Letzter Stand" }, { kind: "status", text: "Lauf beendet." }] });
+      socket.send({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "First note" }, { kind: "tool", text: "Bash ls" }] });
+      socket.send({ type: "jobOutput", jobId, seq: 2, chunks: [{ kind: "text", text: "Latest state" }, { kind: "status", text: "Run ended." }] });
       socket.send({ type: "jobResult", jobId, status: "succeeded", repositories: [] });
 
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("succeeded");
       const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(thread.messages.filter((message) => message.kind === "agent").map((message) => message.body)).toEqual(["Letzter Stand"]);
+      expect(thread.messages.filter((message) => message.kind === "agent").map((message) => message.body)).toEqual(["Latest state"]);
       const detail = await jobDetail(jobId);
       expect(detail.summaryLength).toBeNull();
-      // Die Antwort steht auch an der Job-Karte im Hauptkanal.
-      expect(detail.latestReply?.body).toBe("Letzter Stand");
+      // The answer is also on the job card in the main channel.
+      expect(detail.latestReply?.body).toBe("Latest state");
       expect(detail.latestReply?.messageId).toBe(thread.messages.find((message) => message.kind === "agent")?.id);
     });
 
-    it("ignoriert ein Ergebnis zu einem abgebrochenen Job", async () => {
+    it("ignores a result for a cancelled job", async () => {
       const { jobId } = await assignedJob();
       const cancelled = await server.request("POST", `${jobsPath()}/${jobId}/cancel`, { body: {}, cookie: owner });
       expect(Job.parse(cancelled.body).status).toBe("cancelled");
@@ -255,7 +255,7 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
         type: "jobResult",
         jobId,
         status: "succeeded",
-        summary: "Zu spät",
+        summary: "Too late",
         repositories: [{ alias: "hello", branch: "orca/job-1", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/octocat/Hello-World/pull/9" }],
       });
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -263,71 +263,71 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
       expect(z.array(RepositoryRow).parse(await server.sql`SELECT alias, pushed, commit_count, pull_request_url, compare_url, error FROM job_repositories WHERE job_id = ${jobId}`)).toEqual([]);
     });
 
-    it("stellt den Job bei einem Nutzungslimit zurück in die Queue und lässt weitere Jobs der Capability warten (FR-RUN-09)", async () => {
+    it("puts the job back in the queue on a usage limit and lets further jobs of the capability wait (FR-RUN-09)", async () => {
       const { jobId, threadId, number } = await assignedJob();
       const resetsAt = new Date(Date.now() + 2 * 3_600_000);
       socket.send({
         type: "jobResult",
         jobId,
         status: "failed",
-        error: "Nutzungslimit erreicht: Die CLI hat ihr Nutzungslimit erreicht.",
+        error: "Usage limit reached: The CLI has reached its usage limit.",
         usageLimit: { resetsAt: resetsAt.toISOString() },
-        repositories: [{ alias: "hello", branch: "orca/job-1", pushed: false, commitCount: 1, error: "Push fehlgeschlagen" }],
+        repositories: [{ alias: "hello", branch: "orca/job-1", pushed: false, commitCount: 1, error: "Push failed" }],
       });
 
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("queued");
       const detail = await jobDetail(jobId);
       expect(detail).toMatchObject({ number, error: null, runnerId: null, activity: null, startedAt: null, finishedAt: null });
-      expect(detail.queueReason).toMatch(/^Wartet auf Nutzungsvolumen \(Claude\) bis ca\. .* UTC$/);
-      // Zeitpunkt der Rücksetzung plus eine Minute Nachfrist.
+      expect(detail.queueReason).toMatch(/^Waiting for usage allowance \(Claude\) until approx\. .* UTC$/);
+      // Reset time plus one minute of grace.
       expect(new Date(detail.usageLimitUntil ?? "").getTime()).toBe(resetsAt.getTime() + 60_000);
 
       const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(thread.messages.filter((message) => message.kind === "job_status").some((message) => message.body.startsWith(`Nutzungsvolumen von Claude aufgebraucht. Job #${String(number)} wartet`))).toBe(true);
+      expect(thread.messages.filter((message) => message.kind === "job_status").some((message) => message.body.startsWith(`Usage allowance of Claude used up. Job #${String(number)} is waiting`))).toBe(true);
       expect(thread.messages.some((message) => message.body.includes("- hello:"))).toBe(false);
       expect(await server.sql`SELECT 1 FROM job_repositories WHERE job_id = ${jobId}`).toHaveLength(0);
 
-      // Ein zweiter Job derselben Capability startet nicht und löst keine zweite Systemnachricht aus.
-      const second = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer noch ein Job");
+      // A second job of the same capability does not start and triggers no second system message.
+      const second = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer another job");
       const secondId = String(second.jobId);
-      await expect.poll(async () => (await jobDetail(secondId)).queueReason, { timeout: 2000 }).toMatch(/^Wartet auf Nutzungsvolumen \(Claude\)/);
+      await expect.poll(async () => (await jobDetail(secondId)).queueReason, { timeout: 2000 }).toMatch(/^Waiting for usage allowance \(Claude\)/);
       expect((await jobDetail(secondId)).status).toBe("queued");
       expect((await jobDetail(secondId)).usageLimitUntil).toBe(detail.usageLimitUntil);
       expect(socket.messages.filter((message) => message.type === "assignJob")).toHaveLength(1);
 
       const main = await listMessages(server, owner, workspaceId, projectId);
-      const notices = main.messages.filter((message) => message.kind === "system" && message.body.includes("hat das Nutzungsvolumen aufgebraucht"));
+      const notices = main.messages.filter((message) => message.kind === "system" && message.body.includes("has used up its usage allowance"));
       expect(notices).toHaveLength(1);
-      expect(notices[0]?.body).toBe("Claude hat das Nutzungsvolumen aufgebraucht. Betroffene Jobs warten und laufen automatisch weiter, sobald es wieder verfügbar ist; die Uhrzeit steht an den Jobs.");
+      expect(notices[0]?.body).toBe("Claude has used up its usage allowance. Affected jobs wait and continue automatically as soon as it is available again; the time is shown on the jobs.");
 
-      // Läuft das Limit ab, gibt der Zeitwächter die Jobs wieder frei: Beide laufen mit derselben Nummer erneut an.
+      // When the limit expires, the time watchdog releases the jobs again: both start again with the same number.
       await server.sql`UPDATE usage_limits SET resets_at = now() - interval '1 second'`;
       await expect.poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber), { timeout: 5000 }).toEqual([number, number, number + 1]);
       expect(await jobDetail(jobId)).toMatchObject({ status: "assigned", usageLimitUntil: null, queueReason: null });
       expect(await server.sql`SELECT 1 FROM usage_limits`).toHaveLength(0);
     });
 
-    it("behandelt die Meldung älterer Hosts (nur Fehlertext, ohne usageLimit) ebenso", async () => {
+    it("treats the message of older hosts (error text only, without usageLimit) the same way", async () => {
       const { jobId } = await assignedJob();
-      socket.send({ type: "jobResult", jobId, status: "failed", error: "Nutzungslimit erreicht: Bitte später erneut versuchen.", repositories: [] });
+      socket.send({ type: "jobResult", jobId, status: "failed", error: "Usage limit reached: Please try again later.", repositories: [] });
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("queued");
-      // Ohne Zeitangabe gilt die Wartezeit aus der Konfiguration (30 Minuten) plus Nachfrist.
+      // Without a time the wait time from the configuration (30 minutes) plus grace applies.
       const until = new Date((await jobDetail(jobId)).usageLimitUntil ?? "").getTime();
       expect(until - Date.now()).toBeGreaterThan(30 * 60_000);
       expect(until - Date.now()).toBeLessThanOrEqual(31 * 60_000 + 1000);
     });
   });
 
-  describe("Erneuter Versuch (FR-JOB-10)", () => {
-    it("startet einen fehlgeschlagenen Job neu: dieselbe Nummer als Versuch 2, derselbe Branch, Verweis auf den Ursprung, Zuweisung", async () => {
+  describe("Retry (FR-JOB-10)", () => {
+    it("restarts a failed job: same number as attempt 2, same branch, reference to the origin, assignment", async () => {
       const { jobId, threadId, number } = await assignedJob();
-      socket.send({ type: "jobResult", jobId, status: "failed", error: "CLI beendet mit Code 1", repositories: [] });
+      socket.send({ type: "jobResult", jobId, status: "failed", error: "CLI ended with code 1", repositories: [] });
       await expect.poll(async () => (await jobDetail(jobId)).status, { timeout: 2000 }).toBe("failed");
 
       const res = await server.request("POST", `${jobsPath()}/${jobId}/retry`, { body: {}, cookie: owner });
       expect(res.status).toBe(201);
       const retried = Job.parse(res.body);
-      expect(retried).toMatchObject({ number, attempt: 2, branch: `orca/job-${String(number)}`, retryOfJobId: jobId, agentHandle: "code-reviewer", instruction: "@code-reviewer prüfe das Modul" });
+      expect(retried).toMatchObject({ number, attempt: 2, branch: `orca/job-${String(number)}`, retryOfJobId: jobId, agentHandle: "code-reviewer", instruction: "@code-reviewer check the module" });
       expect(retried.threadRootMessageId).not.toBe(threadId);
 
       await expect
@@ -335,17 +335,17 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
         .toEqual([number, number]);
 
       const origin = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(origin.messages.some((message) => message.kind === "system" && message.body === `Neuer Versuch gestartet: #${String(number)}, Versuch 2.`)).toBe(true);
+      expect(origin.messages.some((message) => message.kind === "system" && message.body === `New attempt started: #${String(number)}, attempt 2.`)).toBe(true);
       const main = await listMessages(server, owner, workspaceId, projectId);
       expect(main.messages.some((message) => message.id === retried.threadRootMessageId && message.kind === "system")).toBe(true);
     });
 
-    it("erlaubt den Neustart abgebrochener Jobs, aber nicht laufender; Unberechtigte bekommen 403", async () => {
+    it("allows restarting cancelled jobs, but not running ones; unauthorized users get 403", async () => {
       const { jobId } = await assignedJob();
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
-      // Der Job läuft (noch nicht fehlgeschlagen): kein erneuter Versuch.
+      // The job is running (not yet failed): no retry.
       expect((await server.request("POST", `${jobsPath()}/${jobId}/retry`, { body: {}, cookie: owner })).status).toBe(409);
-      // Mia ist weder Ersteller noch Runner-Besitzer und kein Admin.
+      // Mia is neither creator nor runner owner nor admin.
       expect((await server.request("POST", `${jobsPath()}/${jobId}/cancel`, { body: {}, cookie: mia.cookie })).status).toBe(403);
 
       await server.request("POST", `${jobsPath()}/${jobId}/cancel`, { body: {}, cookie: owner });
@@ -356,7 +356,7 @@ describe.skipIf(databaseUrl === undefined)("Ausgabe, Ergebnis und Change Set (mi
   });
 });
 
-describe.skipIf(databaseUrl === undefined)("Nutzungslimit je Capability (FR-RUN-09, mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Usage limit per capability (FR-RUN-09, with Postgres)", () => {
   let server: TestServer;
   let socket: TestHostSocket | undefined;
 
@@ -369,7 +369,7 @@ describe.skipIf(databaseUrl === undefined)("Nutzungslimit je Capability (FR-RUN-
     await server.close();
   });
 
-  it("hält nur Jobs der erschöpften Capability an; Jobs der anderen Capability laufen weiter", async () => {
+  it("holds only jobs of the exhausted capability; jobs of the other capability keep running", async () => {
     await server.truncate();
     const { cookie: owner, workspaceId } = await setupAdmin(server);
     const projectId = await createProject(server, owner, workspaceId);
@@ -383,16 +383,16 @@ describe.skipIf(databaseUrl === undefined)("Nutzungslimit je Capability (FR-RUN-
     await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, connected);
     const detailOf = async (jobId: string): Promise<JobDetail> => JobDetail.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}`, { cookie: owner })).body);
 
-    const first = await postMessage(server, owner, workspaceId, projectId, "@coder baue es");
+    const first = await postMessage(server, owner, workspaceId, projectId, "@coder build it");
     const assigned = await connected.waitFor("assignJob", 3000);
     expect(assigned.jobId).toBe(String(first.jobId));
-    connected.send({ type: "jobResult", jobId: assigned.jobId, status: "failed", error: "Nutzungslimit erreicht: Bitte später erneut versuchen.", usageLimit: { resetsAt: null }, repositories: [] });
-    await expect.poll(async () => (await detailOf(assigned.jobId)).queueReason, { timeout: 2000 }).toMatch(/^Wartet auf Nutzungsvolumen \(Codex\)/);
+    connected.send({ type: "jobResult", jobId: assigned.jobId, status: "failed", error: "Usage limit reached: Please try again later.", usageLimit: { resetsAt: null }, repositories: [] });
+    await expect.poll(async () => (await detailOf(assigned.jobId)).queueReason, { timeout: 2000 }).toMatch(/^Waiting for usage allowance \(Codex\)/);
 
-    const codex = await postMessage(server, owner, workspaceId, projectId, "@coder noch einer");
-    const claude = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer prüfe");
+    const codex = await postMessage(server, owner, workspaceId, projectId, "@coder another one");
+    const claude = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check");
     await expect.poll(async () => (await detailOf(String(claude.jobId))).status, { timeout: 3000 }).toBe("assigned");
-    await expect.poll(async () => (await detailOf(String(codex.jobId))).queueReason, { timeout: 3000 }).toMatch(/^Wartet auf Nutzungsvolumen \(Codex\)/);
+    await expect.poll(async () => (await detailOf(String(codex.jobId))).queueReason, { timeout: 3000 }).toMatch(/^Waiting for usage allowance \(Codex\)/);
     expect((await detailOf(String(codex.jobId))).status).toBe("queued");
   });
 });

@@ -8,7 +8,7 @@ import { AuditService } from "./audit.service.js";
 export class AuditController {
   constructor(private readonly audit: AuditService) {}
 
-  /** FR-AUD-03: Audit-Log des Workspaces, nur für Owner und Admins. */
+  /** FR-AUD-03: audit log of the workspace, owners and admins only. */
   @Get()
   @RequireRole(...MANAGER_ROLES)
   async list(@Membership() membership: WorkspaceMembership): Promise<AuditListResponse> {

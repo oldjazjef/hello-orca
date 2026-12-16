@@ -31,23 +31,23 @@ const repo: JobRepository = {
   mergeOrder: 0,
 };
 
-describe("Job-Ausgabe und Change Set (Protokoll)", () => {
-  it("JobOutputMessage verlangt seq ab 1 und höchstens 16 KB Text", () => {
+describe("Job output and change set (protocol)", () => {
+  it("JobOutputMessage requires seq from 1 and at most 16 KB of text", () => {
     expect(JobOutputMessage.safeParse({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "ok" }] }).success).toBe(true);
     expect(JobOutputMessage.safeParse({ type: "jobOutput", jobId, seq: 0, chunks: [{ kind: "text", text: "ok" }] }).success).toBe(false);
     expect(JobOutputMessage.safeParse({ type: "jobOutput", jobId, seq: 1, chunks: [{ kind: "text", text: "x".repeat(20_000) }] }).success).toBe(false);
   });
 
-  it("JobResultMessage akzeptiert Repositories mit PR, Vergleich oder ohne Änderungen und lehnt ungültige URLs ab", () => {
-    // Der Host lässt nicht vorhandene URLs weg (optional), statt `null` zu senden.
+  it("JobResultMessage accepts repositories with PR, comparison or without changes and rejects invalid URLs", () => {
+    // The host omits non-existent URLs (optional) instead of sending `null`.
     const hostRepo = { alias: "hello", branch: "orca/job-3", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/o/r/pull/1" };
     const base = { type: "jobResult", jobId, status: "succeeded", repositories: [hostRepo, { alias: "docs", branch: "orca/job-3", pushed: false, commitCount: 0 }] };
     expect(JobResultMessage.safeParse(base).success).toBe(true);
-    expect(JobResultMessage.safeParse({ ...base, repositories: [{ ...hostRepo, pullRequestUrl: "keine url" }] }).success).toBe(false);
+    expect(JobResultMessage.safeParse({ ...base, repositories: [{ ...hostRepo, pullRequestUrl: "no url" }] }).success).toBe(false);
     expect(HostToServerMessage.safeParse(base).success).toBe(true);
   });
 
-  it("JobRepository und JobDetail beschreiben den Change Set", () => {
+  it("JobRepository and JobDetail describe the change set", () => {
     expect(JobRepository.parse(repo)).toEqual(repo);
     const detail = {
       id: jobId,
@@ -55,11 +55,11 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
       number: 3,
       agentId: null,
       agentHandle: "code-reviewer",
-      agentName: "Prüfer",
+      agentName: "Reviewer",
       teamId: null,
       teamName: "Code",
       model: null,
-      instruction: "prüfe",
+      instruction: "check",
       repositoryAliases: ["hello"],
       createdById: null,
       createdByName: "Ada",
@@ -98,21 +98,21 @@ describe("Job-Ausgabe und Change Set (Protokoll)", () => {
     expect(JobDetail.safeParse({ ...detail, summaryLength: -1 }).success).toBe(false);
   });
 
-  it("JobOutputQuery paginiert mit Standardwerten und Grenzen", () => {
+  it("JobOutputQuery paginates with defaults and limits", () => {
     expect(JobOutputQuery.parse({})).toEqual({ afterSeq: 0, limit: 100 });
     expect(JobOutputQuery.parse({ afterSeq: "5", limit: "20" })).toEqual({ afterSeq: 5, limit: 20 });
     expect(JobOutputQuery.safeParse({ limit: "0" }).success).toBe(false);
     expect(JobOutputQuery.safeParse({ limit: "201" }).success).toBe(false);
   });
 
-  it("JobOutputPage und JobOutputEntry sind geschlossen typisiert", () => {
+  it("JobOutputPage and JobOutputEntry are closed-typed", () => {
     const entry = { seq: 1, chunks: [{ kind: "tool", text: "Read a.ts" }], createdAt: "2026-12-06T10:00:00.000Z" };
     expect(JobOutputEntry.parse(entry)).toEqual(entry);
     expect(JobOutputPage.parse({ entries: [entry], nextAfterSeq: 1 }).nextAfterSeq).toBe(1);
-    expect(JobOutputEntry.safeParse({ ...entry, chunks: [{ kind: "unbekannt", text: "x" }] }).success).toBe(false);
+    expect(JobOutputEntry.safeParse({ ...entry, chunks: [{ kind: "unknown", text: "x" }] }).success).toBe(false);
   });
 
-  it("das jobOutput-Ereignis trägt nur IDs und geht über Pub/Sub und Browser-Stream", () => {
+  it("the jobOutput event carries only IDs and goes via pub/sub and browser stream", () => {
     const event = { type: "jobOutput", projectId, jobId, seq: 7 };
     expect(JobOutputEvent.parse(event)).toEqual(event);
     expect(PubSubEvent.parse(event)).toEqual(event);

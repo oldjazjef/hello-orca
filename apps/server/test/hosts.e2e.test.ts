@@ -4,12 +4,12 @@ import { connectHost, enrollHost, helloFor, registrationTokenOf, TestHostSocket 
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
-// Kurze Zeiten, damit der Heartbeat-Timeout im Test schnell greift.
+// Short times so that the heartbeat timeout takes effect quickly in the test.
 process.env["ORCA_HOST_OFFLINE_TIMEOUT_MS"] = "800";
 process.env["ORCA_HOST_SWEEP_INTERVAL_MS"] = "100";
 process.env["ORCA_HOST_HEARTBEAT_INTERVAL_MS"] = "200";
 
-describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Hosts and runners (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -44,7 +44,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
   }
 
   async function createProject(): Promise<string> {
-    const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects`, { body: { name: "Spiel" }, cookie: owner });
+    const res = await server.request("POST", `/api/workspaces/${workspaceId}/projects`, { body: { name: "Game" }, cookie: owner });
     const project = Project.parse(res.body);
     await server.request("POST", `/api/workspaces/${workspaceId}/projects/${project.id}/repositories`, {
       body: { url: "https://github.com/octocat/Hello-World.git", alias: "hello", defaultBranch: "master" },
@@ -56,7 +56,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
   const runnersPath = (projectId: string) => `/api/workspaces/${workspaceId}/projects/${projectId}/runners`;
 
   describe("Enrollment", () => {
-    it("gibt einen Join-Befehl zurück und speichert nur Hashes; der Token ist einmalig verwendbar", async () => {
+    it("returns a join command and stores only hashes; the token can be used once", async () => {
       const res = await server.request("POST", `${hostsPath()}/registration-tokens`, { body: {}, cookie: owner });
       expect(res.status).toBe(201);
       const { join, expiresAt } = CreateRegistrationTokenResponse.parse(res.body);
@@ -68,9 +68,9 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
 
       const first = await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: token, name: "Laptop" } });
       expect(first.status).toBe(201);
-      const second = await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: token, name: "Nochmal" } });
+      const second = await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: token, name: "Again" } });
       expect(second.status).toBe(410);
-      expect((await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: "unbekannt", name: "X" } })).status).toBe(404);
+      expect((await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: "unknown", name: "X" } })).status).toBe(404);
       expect((await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: token } })).status).toBe(400);
 
       const rows = await server.sql`SELECT token_hash, max_runners, status FROM hosts`;
@@ -80,25 +80,25 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect(audit).toHaveLength(1);
     });
 
-    it("lehnt abgelaufene Tokens mit 410 ab", async () => {
+    it("rejects expired tokens with 410", async () => {
       const res = await server.request("POST", `${hostsPath()}/registration-tokens`, { body: {}, cookie: owner });
       const token = registrationTokenOf(CreateRegistrationTokenResponse.parse(res.body).join);
       await server.sql`UPDATE host_registration_tokens SET expires_at = now() - interval '1 minute'`;
-      expect((await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: token, name: "Spät" } })).status).toBe(410);
+      expect((await server.request("POST", "/api/hosts/enroll", { body: { registrationToken: token, name: "Late" } })).status).toBe(410);
     });
 
-    it("verlangt Anmeldung, Mitgliedschaft und JSON für den Token-Endpunkt", async () => {
+    it("requires sign-in, membership and JSON for the token endpoint", async () => {
       expect((await server.request("POST", `${hostsPath()}/registration-tokens`, { body: {} })).status).toBe(401);
-      const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
+      const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
       const otherId = Project.pick({ id: true }).parse(other.body).id;
-      const stranger = await registerMember(server, owner, otherId, "member", "fremd@example.com");
+      const stranger = await registerMember(server, owner, otherId, "member", "stranger@example.com");
       expect((await server.request("POST", `${hostsPath()}/registration-tokens`, { body: {}, cookie: stranger.cookie })).status).toBe(404);
       expect((await server.request("GET", hostsPath(), { cookie: stranger.cookie })).status).toBe(404);
     });
   });
 
   describe("WebSocket", () => {
-    it("akzeptiert ein gültiges hello, meldet welcome und setzt Status, Capabilities und Ressourcen", async () => {
+    it("accepts a valid hello, reports welcome and sets status, capabilities and resources", async () => {
       const host = await enrollHost(server, owner, workspaceId, "Laptop");
       const socket = await connected(host);
       const welcome = await socket.waitFor("welcome");
@@ -116,18 +116,18 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       });
     });
 
-    it("weist ein falsches Token ab und schliesst", async () => {
+    it("rejects a wrong token and closes", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await TestHostSocket.connect(server.baseUrl);
       sockets.push(socket);
-      socket.send(helloFor({ ...host, hostToken: "falsch" }));
+      socket.send(helloFor({ ...host, hostToken: "wrong" }));
       const reject = await socket.waitFor("reject");
       expect(reject).toMatchObject({ code: "unauthorized" });
       expect(await socket.waitForClose()).toBe(4401);
       expect((await hostsOf())[0]?.status).toBe("offline");
     });
 
-    it("weist unbekannte Hosts und einen anderen Host mit fremdem Token ab", async () => {
+    it("rejects unknown hosts and another host with a foreign token", async () => {
       const a = await enrollHost(server, owner, workspaceId, "A");
       const b = await enrollHost(server, owner, workspaceId, "B");
       const socket = await TestHostSocket.connect(server.baseUrl);
@@ -136,7 +136,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect((await socket.waitFor("reject")).code).toBe("unauthorized");
     });
 
-    it("weist widerrufene Hosts ab und trennt bestehende Verbindungen beim Widerruf", async () => {
+    it("rejects revoked hosts and closes existing connections on revocation", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const live = await connected(host);
       const removed = await server.request("DELETE", `${hostsPath()}/${host.hostId}`, { body: {}, cookie: owner });
@@ -153,21 +153,21 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect(audit).toHaveLength(1);
     });
 
-    it("weist eine falsche protocolVersion mit klarer Begründung ab", async () => {
+    it("rejects a wrong protocolVersion with a clear reason", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await TestHostSocket.connect(server.baseUrl);
       sockets.push(socket);
-      const foreign: Record<string, unknown> = { type: "hello", protocolVersion: 999, irgendwas: "anderes Format" };
+      const foreign: Record<string, unknown> = { type: "hello", protocolVersion: 999, anything: "other format" };
       socket.send(foreign);
       const reject = await socket.waitFor("reject");
       expect(reject.code).toBe("incompatible_version");
-      expect(reject.reason).toContain("Version 999");
+      expect(reject.reason).toContain("version 999");
       expect(reject.serverProtocolVersion).toBe(HOST_PROTOCOL_VERSION);
       expect(await socket.waitForClose()).toBe(4426);
       expect(host.hostId).toBeDefined();
     });
 
-    it("schliesst bei ungültigen Nachrichten und wenn nicht mit hello begonnen wird", async () => {
+    it("closes on invalid messages and if it does not start with hello", async () => {
       const first = await TestHostSocket.connect(server.baseUrl);
       sockets.push(first);
       first.send({ type: "heartbeat" });
@@ -176,11 +176,11 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
 
       const host = await enrollHost(server, owner, workspaceId);
       const live = await connected(host);
-      live.send({ type: "gibtsnicht" });
+      live.send({ type: "doesnotexist" });
       expect(await live.waitForClose()).toBe(4400);
     });
 
-    it("ersetzt eine bestehende Verbindung desselben Hosts", async () => {
+    it("replaces an existing connection of the same host", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const old = await connected(host);
       const fresh = await connected(host);
@@ -189,7 +189,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       await fresh.waitFor("heartbeatAck");
     });
 
-    it("markiert Hosts ohne Heartbeat als offline und stoppt deren Runner; Heartbeats halten sie online", async () => {
+    it("marks hosts without a heartbeat as offline and stops their runners; heartbeats keep them online", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await connected(host);
       const projectId = await createProject();
@@ -197,27 +197,27 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect(started.status).toBe(201);
       await socket.waitFor("startRunner");
 
-      // Heartbeats halten den Host länger als den Timeout online.
+      // Heartbeats keep the host online longer than the timeout.
       for (let i = 0; i < 6; i += 1) {
         socket.send({ type: "heartbeat" });
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
       expect((await hostsOf())[0]?.status).toBe("online");
 
-      // Ohne Heartbeat: offline, Runner gestoppt.
+      // Without a heartbeat: offline, runner stopped.
       await expect.poll(async () => (await hostsOf())[0]?.status, { timeout: 4000, interval: 100 }).toBe("offline");
       const runners = RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners;
       expect(runners[0]).toMatchObject({ state: "stopped" });
       expect(runners[0]?.stoppedAt).not.toBeNull();
 
-      // Ein neuer Heartbeat macht den Host wieder online.
+      // A new heartbeat makes the host online again.
       socket.send({ type: "heartbeat" });
       await expect.poll(async () => (await hostsOf())[0]?.status, { timeout: 2000, interval: 50 }).toBe("online");
     });
   });
 
-  describe("Host verwalten", () => {
-    it("pausiert, ändert das Limit und pusht die Einstellungen; nur der Besitzer darf", async () => {
+  describe("Managing hosts", () => {
+    it("pauses, changes the limit and pushes the settings; only the owner may", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await connected(host);
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
@@ -234,13 +234,13 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect((await server.request("DELETE", `${hostsPath()}/${host.hostId}`, { body: {}, cookie: mia.cookie })).status).toBe(403);
       expect((await server.request("PATCH", `${hostsPath()}/${host.hostId}`, { body: {}, cookie: owner })).status).toBe(400);
       expect((await server.request("PATCH", `${hostsPath()}/${host.hostId}`, { body: { maxRunners: 0 }, cookie: owner })).status).toBe(400);
-      // Andere Mitglieder sehen den Host mit Besitzer.
+      // Other members see the host with its owner.
       expect((await hostsOf(mia.cookie))[0]).toMatchObject({ ownerName: "Ada Admin" });
     });
   });
 
   describe("Runner", () => {
-    it("startet einen Runner auf dem eigenen Host und sendet startRunner mit den Repositories", async () => {
+    it("starts a runner on its own host and sends startRunner with the repositories", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await connected(host);
       const projectId = await createProject();
@@ -254,11 +254,11 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
         runnerId: runner.id,
         projectId,
         repositories: [{ alias: "hello", url: "https://github.com/octocat/Hello-World.git", defaultBranch: "master" }],
-        // Plugin «Netzwerk» ist standardmässig an: Allowlist mit der eingebauten Liste.
+        // The "Network" plugin is on by default: allowlist with the built-in list.
         network: { mode: "allowlist", allow: [...NETWORK_DEFAULT_ALLOW] },
       });
 
-      // Der Host meldet den Fortschritt.
+      // The host reports progress.
       socket.send({ type: "runnerStatus", runnerId: runner.id, state: "running" });
       await expect
         .poll(async () => RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners[0]?.state, { timeout: 2000 })
@@ -266,23 +266,23 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect((await hostsOf())[0]?.activeRunners).toBe(1);
     });
 
-    it("verweigert Runner auf fremden Hosts (403), unbekannten Hosts (404) und Nicht-Mitgliedern (404)", async () => {
+    it("denies runners on foreign hosts (403), unknown hosts (404) and non-members (404)", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       await connected(host);
       const projectId = await createProject();
       const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
       expect((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: mia.cookie })).status).toBe(403);
       expect((await server.request("POST", runnersPath(projectId), { body: { hostId: "00000000-0000-4000-8000-000000000000" }, cookie: owner })).status).toBe(404);
-      const other = await server.request("POST", "/api/workspaces", { body: { name: "Anderer" }, cookie: owner });
+      const other = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
       const otherId = Project.pick({ id: true }).parse(other.body).id;
-      const stranger = await registerMember(server, owner, otherId, "member", "fremd@example.com");
+      const stranger = await registerMember(server, owner, otherId, "member", "stranger@example.com");
       expect((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: stranger.cookie })).status).toBe(404);
       expect((await server.request("GET", runnersPath(projectId), { cookie: stranger.cookie })).status).toBe(404);
-      // Mitglieder sehen die Runner des Projekts.
+      // Members see the project's runners.
       expect((await server.request("GET", runnersPath(projectId), { cookie: mia.cookie })).status).toBe(200);
     });
 
-    it("verweigert Runner auf offline oder pausierten Hosts und über dem Limit", async () => {
+    it("denies runners on offline or paused hosts and above the limit", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const projectId = await createProject();
       expect((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner })).status).toBe(409);
@@ -291,12 +291,12 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner })).status).toBe(409);
       await server.request("PATCH", `${hostsPath()}/${host.hostId}`, { body: { paused: false, maxRunners: 1 }, cookie: owner });
       expect((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner })).status).toBe(201);
-      // Zweiter Runner im selben Projekt auf demselben Host und Limit 1.
+      // Second runner in the same project on the same host and limit 1.
       expect((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner })).status).toBe(409);
       await socket.waitFor("startRunner");
     });
 
-    it("ändert die Policy nur als Besitzer (mit Audit) und stoppt Runner", async () => {
+    it("changes the policy only as the owner (with audit) and stops runners", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await connected(host);
       const projectId = await createProject();
@@ -304,7 +304,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       const runner = Runner.parse((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner })).body);
 
       expect((await server.request("PATCH", `${runnersPath(projectId)}/${runner.id}`, { body: { policy: "everyone" }, cookie: mia.cookie })).status).toBe(403);
-      expect((await server.request("PATCH", `${runnersPath(projectId)}/${runner.id}`, { body: { policy: "alle" }, cookie: owner })).status).toBe(400);
+      expect((await server.request("PATCH", `${runnersPath(projectId)}/${runner.id}`, { body: { policy: "all" }, cookie: owner })).status).toBe(400);
       const changed = await server.request("PATCH", `${runnersPath(projectId)}/${runner.id}`, { body: { policy: "approval" }, cookie: owner });
       expect(Runner.parse(changed.body).policy).toBe("approval");
       const audit = await server.sql`SELECT target FROM audit_log WHERE action = 'runner.policy_changed'`;
@@ -316,7 +316,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts und Runner (mit Postgres)", ()
       expect(await socket.waitFor("stopRunner")).toEqual({ type: "stopRunner", runnerId: runner.id });
     });
 
-    it("gleicht beim hello ab: verlorene Starts werden erneut gesendet, unbekannte Container gestoppt", async () => {
+    it("reconciles on hello: lost starts are sent again, unknown containers stopped", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const first = await connected(host);
       const projectId = await createProject();

@@ -11,7 +11,7 @@ import {
 import { WebSocket } from "ws";
 import type { TestServer } from "./helpers.js";
 
-/** Ein Test-Host: verbindet sich per WebSocket und sammelt die geparsten Nachrichten des Servers. */
+/** A test host: connects via WebSocket and collects the parsed messages of the server. */
 export class TestHostSocket {
   readonly messages: ServerToHostMessage[] = [];
   closeCode: number | undefined;
@@ -22,7 +22,7 @@ export class TestHostSocket {
       const text = Buffer.isBuffer(data) ? data.toString("utf8") : "";
       const parsed = parseWireMessage(ServerToHostMessage, text);
       if (parsed === undefined) {
-        throw new Error(`Ungültige Server-Nachricht: ${text}`);
+        throw new Error(`Invalid server message: ${text}`);
       }
       this.messages.push(parsed);
       this.notify();
@@ -48,19 +48,19 @@ export class TestHostSocket {
     this.ws.send(JSON.stringify(message));
   }
 
-  /** Wartet, bis eine Nachricht des Typs eingetroffen ist, und liefert die erste dieses Typs. */
+  /** Waits until a message of the type has arrived and returns the first of that type. */
   async waitFor<T extends ServerToHostMessage["type"]>(type: T, timeoutMs = 3000): Promise<Extract<ServerToHostMessage, { type: T }>> {
     const isType = (message: ServerToHostMessage): message is Extract<ServerToHostMessage, { type: T }> => message.type === type;
-    await this.until(() => this.messages.some(isType), timeoutMs, `Nachricht ${type}`);
+    await this.until(() => this.messages.some(isType), timeoutMs, `message ${type}`);
     const found = this.messages.find(isType);
     if (found === undefined) {
-      throw new Error("unerreichbar");
+      throw new Error("unreachable");
     }
     return found;
   }
 
   async waitForClose(timeoutMs = 3000): Promise<number> {
-    await this.until(() => this.closeCode !== undefined, timeoutMs, "Schliessen der Verbindung");
+    await this.until(() => this.closeCode !== undefined, timeoutMs, "closing of the connection");
     return this.closeCode ?? 0;
   }
 
@@ -71,7 +71,7 @@ export class TestHostSocket {
   private until(condition: () => boolean, timeoutMs: number, what: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error(`Zeitüberschreitung beim Warten auf ${what}`));
+        reject(new Error(`Timeout while waiting for ${what}`));
       }, timeoutMs);
       const check = (): void => {
         if (condition()) {
@@ -98,26 +98,26 @@ export interface EnrolledHost {
   readonly hostToken: string;
 }
 
-/** Erzeugt einen Registrierungs-Token und tauscht ihn gegen ein Host-Token (wie `orca-host join`). */
+/** Creates a registration token and exchanges it for a host token (like `orca-host join`). */
 export async function enrollHost(server: TestServer, cookie: string, workspaceId: string, name = "Test-Host"): Promise<EnrolledHost> {
   const tokenRes = await server.request("POST", `/api/workspaces/${workspaceId}/hosts/registration-tokens`, { body: {}, cookie });
   if (tokenRes.status !== 201) {
-    throw new Error(`Token fehlgeschlagen: ${String(tokenRes.status)}`);
+    throw new Error(`Token failed: ${String(tokenRes.status)}`);
   }
   const registrationToken = registrationTokenOf(CreateRegistrationTokenResponse.parse(tokenRes.body).join);
   const res = await server.request("POST", "/api/hosts/enroll", { body: { registrationToken, name } });
   if (res.status !== 201) {
-    throw new Error(`Enrollment fehlgeschlagen: ${String(res.status)}`);
+    throw new Error(`Enrollment failed: ${String(res.status)}`);
   }
   const parsed = EnrollHostResponse.parse(res.body);
   return { hostId: parsed.hostId, hostToken: parsed.hostToken };
 }
 
-/** Das Token am Ende eines `orca-host join <url>/hosts/join/<token>`-Befehls. */
+/** The token at the end of an `orca-host join <url>/hosts/join/<token>` command. */
 export function registrationTokenOf(join: string): string {
   const token = join.split("/hosts/join/")[1];
   if (token === undefined) {
-    throw new Error("Join-Befehl ohne Token");
+    throw new Error("Join command without a token");
   }
   return token;
 }
@@ -136,7 +136,7 @@ export function helloFor(host: EnrolledHost, overrides: Partial<HelloMessage> = 
   };
 }
 
-/** Verbindet einen Test-Host und wartet auf das `welcome`. */
+/** Connects a test host and waits for the `welcome`. */
 export async function connectHost(server: TestServer, host: EnrolledHost): Promise<TestHostSocket> {
   const socket = await TestHostSocket.connect(server.baseUrl);
   socket.send(helloFor(host));

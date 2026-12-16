@@ -6,7 +6,7 @@ import { agentBody, createProject, createTemplate, instantiate, postMessage, run
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
-describe.skipIf(databaseUrl === undefined)("Entfernte Mitglieder und ihre Hosts (mit Postgres)", () => {
+describe.skipIf(databaseUrl === undefined)("Removed members and their hosts (with Postgres)", () => {
   let server: TestServer;
   let owner: string;
   let workspaceId: string;
@@ -46,15 +46,15 @@ describe.skipIf(databaseUrl === undefined)("Entfernte Mitglieder und ihre Hosts 
     return fetch(`${server.baseUrl}/api/host/jobs/${jobId}/files`, { headers: { [HOST_ID_HEADER]: host.hostId, authorization: `Bearer ${host.hostToken}` } });
   }
 
-  it("widerruft beim Entfernen eines Mitglieds dessen Hosts: Token ungültig, Socket getrennt, Runner gestoppt, Job neu eingeplant", async () => {
+  it("revokes a member's hosts on removal: token invalid, socket closed, runner stopped, job rescheduled", async () => {
     const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
-    const host = await enrollHost(server, member.cookie, workspaceId, "Mias Laptop");
+    const host = await enrollHost(server, member.cookie, workspaceId, "Mia's laptop");
     const socket = await connected(host);
     const runnerId = await startRunningRunner(server, member.cookie, workspaceId, projectId, host.hostId, socket);
     await server.request("PATCH", `${runnersPath()}/${runnerId}`, { body: { policy: "everyone" }, cookie: member.cookie });
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
-    const posted = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer bitte prüfen");
+    const posted = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer please check");
     await socket.waitFor("assignJob");
     expect((await hostFetch(host)).status).not.toBe(401);
 
@@ -78,9 +78,9 @@ describe.skipIf(databaseUrl === undefined)("Entfernte Mitglieder und ihre Hosts 
     expect((await again.waitFor("reject")).code).toBe("revoked");
   });
 
-  it("behandelt einen Host als widerrufen, dessen Besitzer nicht mehr Mitglied ist (Mitgliedschaft direkt gelöscht)", async () => {
+  it("treats a host as revoked whose owner is no longer a member (membership deleted directly)", async () => {
     const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
-    const host = await enrollHost(server, member.cookie, workspaceId, "Mias Laptop");
+    const host = await enrollHost(server, member.cookie, workspaceId, "Mia's laptop");
     await server.sql`DELETE FROM workspace_members WHERE user_id = ${member.userId}`;
     expect((await hostFetch(host)).status).toBe(401);
     const socket = await TestHostSocket.connect(server.baseUrl);
@@ -89,17 +89,17 @@ describe.skipIf(databaseUrl === undefined)("Entfernte Mitglieder und ihre Hosts 
     expect((await socket.waitFor("reject")).code).toBe("revoked");
   });
 
-  it("lässt Admins und Owner Hosts und Runner anderer widerrufen bzw. stoppen, normale Mitglieder nicht", async () => {
+  it("lets admins and owners revoke or stop other people's hosts and runners, ordinary members not", async () => {
     const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
     const admin = await registerMember(server, owner, workspaceId, "admin", "admin2@example.com");
     const other = await registerMember(server, owner, workspaceId, "member", "otto@example.com");
-    const host = await enrollHost(server, mia.cookie, workspaceId, "Mias Laptop");
+    const host = await enrollHost(server, mia.cookie, workspaceId, "Mia's laptop");
     const socket = await connected(host);
     const runnerId = await startRunningRunner(server, mia.cookie, workspaceId, projectId, host.hostId, socket);
 
     expect((await server.request("POST", `${runnersPath()}/${runnerId}/stop`, { body: {}, cookie: other.cookie })).status).toBe(403);
     expect((await server.request("DELETE", `${hostsPath()}/${host.hostId}`, { cookie: other.cookie })).status).toBe(403);
-    // Andere Änderungen bleiben dem Besitzer vorbehalten.
+    // Other changes stay reserved for the owner.
     expect((await server.request("PATCH", `${hostsPath()}/${host.hostId}`, { body: { paused: true }, cookie: admin.cookie })).status).toBe(403);
     expect((await server.request("PATCH", `${runnersPath()}/${runnerId}`, { body: { policy: "everyone" }, cookie: admin.cookie })).status).toBe(403);
 
@@ -114,9 +114,9 @@ describe.skipIf(databaseUrl === undefined)("Entfernte Mitglieder und ihre Hosts 
     expect((await hostFetch(host)).status).toBe(401);
   });
 
-  it("lässt den Owner den Host eines Mitglieds widerrufen", async () => {
+  it("lets the owner revoke a member's host", async () => {
     const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
-    const host = await enrollHost(server, mia.cookie, workspaceId, "Mias Laptop");
+    const host = await enrollHost(server, mia.cookie, workspaceId, "Mia's laptop");
     expect((await server.request("DELETE", `${hostsPath()}/${host.hostId}`, { cookie: owner })).status).toBe(200);
     expect((await server.request("DELETE", `${hostsPath()}/${host.hostId}`, { cookie: owner })).status).toBe(404);
   });

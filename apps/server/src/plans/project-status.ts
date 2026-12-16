@@ -228,7 +228,7 @@ const PR_STATE_LABEL: Readonly<Record<PullRequestState, string>> = {
 const CHECKS_LABEL: Readonly<Record<ChecksState, string>> = {
   pending: "checks running",
   passing: "checks green",
-  failing: "Checks rot",
+  failing: "checks red",
   none: "no checks",
 };
 
@@ -353,7 +353,7 @@ function jobLine(job: StatusJob, now: Date): string {
   }
   if (job.changeSet !== null) {
     const error = job.changeSet.error === null ? "" : ` (${snippet(job.changeSet.error, MAX_SNIPPET)})`;
-    parts.push(`– Change Set: ${CHANGE_SET_LABEL[job.changeSet.status]}${error}`);
+    parts.push(`– Change set: ${CHANGE_SET_LABEL[job.changeSet.status]}${error}`);
   }
   return parts.join(" ");
 }

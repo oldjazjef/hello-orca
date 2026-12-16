@@ -8,5 +8,5 @@ export function formatUtcClock(date: Date, now: Date): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
   const clock = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
   const sameDay = date.getUTCFullYear() === now.getUTCFullYear() && date.getUTCMonth() === now.getUTCMonth() && date.getUTCDate() === now.getUTCDate();
-  return sameDay ? clock : `${String(date.getUTCDate())}.${String(date.getUTCMonth() + 1)}. ${clock}`;
+  return sameDay ? clock : `${String(date.getUTCMonth() + 1)}/${String(date.getUTCDate())} ${clock}`;
 }

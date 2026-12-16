@@ -84,7 +84,7 @@ export class MentionsService {
       .where(eq(projectAgents.projectId, projectId))
       .orderBy(asc(projectAgents.name));
     return [
-      ...agents.map((row): MentionCandidate => ({ kind: "agent", handle: row.agent.handle, label: row.agent.name, detail: `Agent im Team ${row.teamName} (${row.agent.capability})` })),
+      ...agents.map((row): MentionCandidate => ({ kind: "agent", handle: row.agent.handle, label: row.agent.name, detail: `Agent in team ${row.teamName} (${row.agent.capability})` })),
       ...teams.map((team): MentionCandidate => ({ kind: "team", handle: team.handle, label: team.name, detail: "Team" })),
       ...members.map((member): MentionCandidate => ({ kind: "user", handle: member.handle, label: member.name, detail: "Member" })),
     ];

@@ -57,7 +57,7 @@ export interface ReviewFacts {
 
 /** First message in the main chat: the coordinator announces that it takes over the approval. */
 export function reviewRootText(facts: Pick<ReviewFacts, "number" | "agentHandle" | "trigger" | "creatorHandle">): string {
-  const subject = `Change Set #${String(facts.number)} von ${facts.agentHandle}`;
+  const subject = `Change set #${String(facts.number)} from ${facts.agentHandle}`;
   if (facts.trigger.kind === "ready") {
     const who = facts.creatorHandle === null ? "" : `@${facts.creatorHandle} `;
     return `${who}${subject} is ready for approval. I will look at it and get back here with a recommendation.`;

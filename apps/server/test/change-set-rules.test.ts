@@ -38,8 +38,8 @@ function repo(alias: string, overrides: Partial<JobRepositoryRow> = {}): JobRepo
   };
 }
 
-describe("Change-Set-Regeln (FR-MERGE-01..04)", () => {
-  it("liest die PR-Nummer aus der URL", () => {
+describe("Change set rules (FR-MERGE-01..04)", () => {
+  it("reads the PR number from the URL", () => {
     expect(pullRequestNumber("https://github.com/o/r/pull/7")).toBe(7);
     expect(pullRequestNumber("https://github.com/o/r/pull/7/")).toBe(7);
     expect(pullRequestNumber("https://github.com/o/r/compare/main...b")).toBeNull();
@@ -47,7 +47,7 @@ describe("Change-Set-Regeln (FR-MERGE-01..04)", () => {
     expect(pullRequestNumber(null)).toBeNull();
   });
 
-  it("besteht nur aus gepushten Repositories und ist nur mit PR für alle mergebar", () => {
+  it("consists only of pushed repositories and is only mergeable with a PR for all", () => {
     const rows = [repo("hello"), repo("docs", { pushed: false, commitCount: 0, pullRequestUrl: null, prNumber: null, prState: null, mergeable: null })];
     expect(changeSetMembers(rows).map((row) => row.alias)).toEqual(["hello"]);
     expect(mergeableByOrca(changeSetMembers(rows))).toBe(true);
@@ -56,20 +56,20 @@ describe("Change-Set-Regeln (FR-MERGE-01..04)", () => {
     expect(mergeableByOrca([])).toBe(false);
   });
 
-  it("sortiert nach der Merge-Reihenfolge; nicht genannte Repositories folgen alphabetisch", () => {
+  it("sorts by the merge order; repositories not named follow alphabetically", () => {
     const rows = [repo("game-client"), repo("assets"), repo("docs"), repo("backend")];
     expect(inMergeOrder(rows, ["assets", "game-client"]).map((row) => row.alias)).toEqual(["assets", "game-client", "backend", "docs"]);
     expect(inMergeOrder(rows, []).map((row) => row.alias)).toEqual(["assets", "backend", "docs", "game-client"]);
   });
 
-  it("ist bereit, wenn alle PRs offen und mergebar sind", () => {
+  it("is ready when all PRs are open and mergeable", () => {
     expect(isReadyForApproval([repo("hello"), repo("assets")])).toBe(true);
     expect(isReadyForApproval([repo("hello", { mergeable: null })])).toBe(false);
     expect(isReadyForApproval([repo("hello", { prState: "conflict", mergeable: false })])).toBe(false);
     expect(isReadyForApproval([repo("hello", { prNumber: null, prState: null, pullRequestUrl: null })])).toBe(false);
   });
 
-  it("bestimmt den Status nach einer Aktualisierung; laufende Merges bleiben unverändert", () => {
+  it("determines the status after an update; running merges stay unchanged", () => {
     expect(statusAfterRefresh("open", [repo("a", { prState: "conflict" })], true)).toBe("conflict");
     expect(statusAfterRefresh("open", [repo("a", { prState: "closed" })], true)).toBe("closed");
     expect(statusAfterRefresh("failed", [repo("a")], true)).toBe("open");
@@ -79,43 +79,43 @@ describe("Change-Set-Regeln (FR-MERGE-01..04)", () => {
     expect(statusAfterRefresh("approved", [repo("a")], true)).toBe("approved");
   });
 
-  it("übernimmt den Ausgang eines Merge-Laufs und beschriftet Zustände auf Deutsch", () => {
+  it("takes over the outcome of a merge run and labels states in English", () => {
     expect(statusAfterMerge("partially_merged")).toBe("partially_merged");
     const states: PullRequestState[] = ["open", "merged", "closed", "conflict", "unknown"];
-    expect(states.map(prStateLabel)).toEqual(["offen", "gemergt", "geschlossen", "Konflikt", "unbekannt"]);
-    expect(changeSetStatusLabel("partially_merged")).toBe("teilweise gemergt");
-    expect(prStateLabel(null)).toBe("kein Pull Request");
+    expect(states.map(prStateLabel)).toEqual(["open", "merged", "closed", "conflict", "unknown"]);
+    expect(changeSetStatusLabel("partially_merged")).toBe("partly merged");
+    expect(prStateLabel(null)).toBe("no pull request");
   });
 });
 
-describe("autoMergeDecision: Auto-Merge eines offenen Change Sets", () => {
-  it("mergt bei mergebaren PRs mit grünen Checks, ohne Checks oder mit unbekanntem Stand der Checks (älterer Host)", () => {
+describe("autoMergeDecision: auto-merge of an open change set", () => {
+  it("merges with mergeable PRs and green checks, without checks or with an unknown check state (older host)", () => {
     expect(autoMergeDecision([repo("a", { checks: "passing" }), repo("b", { checks: "none" })], null)).toEqual({ kind: "merge" });
     expect(autoMergeDecision([repo("a", { checks: null })], null)).toEqual({ kind: "merge" });
   });
 
-  it("wartet, solange Checks laufen oder die Mergeability unbekannt ist", () => {
+  it("waits as long as checks are running or the mergeability is unknown", () => {
     expect(autoMergeDecision([repo("a", { checks: "pending" })], null)).toMatchObject({ kind: "wait", until: "github" });
     expect(autoMergeDecision([repo("a", { mergeable: null })], null)).toMatchObject({ kind: "wait", until: "github" });
     expect(autoMergeDecision([repo("a", { prState: "unknown", mergeable: null })], null)).toMatchObject({ kind: "wait" });
   });
 
-  it("blockiert bei Konflikt, roten Checks, geschlossenem oder gemergtem PR und fehlendem PR", () => {
-    expect(autoMergeDecision([repo("hello", { prState: "conflict", mergeable: false })], null)).toEqual({ kind: "blocked", reason: "«hello» hat einen Merge-Konflikt" });
+  it("blocks on a conflict, red checks, a closed or merged PR and a missing PR", () => {
+    expect(autoMergeDecision([repo("hello", { prState: "conflict", mergeable: false })], null)).toEqual({ kind: "blocked", reason: "\"hello\" has a merge conflict" });
     expect(autoMergeDecision([repo("hello", { mergeable: false })], null)).toMatchObject({ kind: "blocked" });
-    expect(autoMergeDecision([repo("hello", { checks: "failing" })], null)).toEqual({ kind: "blocked", reason: "Checks in «hello» sind rot" });
+    expect(autoMergeDecision([repo("hello", { checks: "failing" })], null)).toEqual({ kind: "blocked", reason: "checks in \"hello\" are red" });
     expect(autoMergeDecision([repo("hello", { prState: "closed", mergeable: null })], null)).toMatchObject({ kind: "blocked" });
     expect(autoMergeDecision([repo("hello", { prState: "merged", mergeable: null })], null)).toMatchObject({ kind: "blocked" });
     expect(autoMergeDecision([repo("hello", { prNumber: null, prState: null })], null)).toMatchObject({ kind: "blocked" });
     expect(autoMergeDecision([], null)).toMatchObject({ kind: "blocked" });
   });
 
-  it("stellt Blockaden vor das Warten: Konflikt in einem Repository, Checks laufen im anderen", () => {
+  it("puts blocks before waiting: a conflict in one repository, checks running in the other", () => {
     expect(autoMergeDecision([repo("a", { checks: "pending" }), repo("b", { prState: "conflict", mergeable: false })], null).kind).toBe("blocked");
     expect(autoMergeDecision([repo("a", { checks: "failing" }), repo("b", { mergeable: null })], null).kind).toBe("blocked");
   });
 
-  it("richtet sich bei Plänen nach dem Stand des Plans", () => {
+  it("follows the plan's state for plans", () => {
     expect(autoMergeDecision([repo("a")], "done")).toEqual({ kind: "merge" });
     expect(autoMergeDecision([repo("a")], "executing")).toMatchObject({ kind: "wait", until: "plan" });
     expect(autoMergeDecision([repo("a", { prState: "conflict", mergeable: false })], "executing")).toMatchObject({ kind: "wait", until: "plan" });
@@ -123,7 +123,7 @@ describe("autoMergeDecision: Auto-Merge eines offenen Change Sets", () => {
     expect(autoMergeDecision([repo("a", { checks: "failing" })], "done")).toMatchObject({ kind: "blocked" });
   });
 
-  it("gibt nach zwei Stunden seit der Erstellung auf", () => {
+  it("gives up after two hours since creation", () => {
     const created = new Date("2026-01-01T10:00:00Z");
     expect(autoMergeGivenUp(created, new Date(created.getTime() + AUTO_MERGE_GIVE_UP_MS - 1))).toBe(false);
     expect(autoMergeGivenUp(created, new Date(created.getTime() + AUTO_MERGE_GIVE_UP_MS))).toBe(true);
