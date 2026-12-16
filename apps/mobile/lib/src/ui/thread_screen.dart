@@ -255,6 +255,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               : _chat.jobById(message.jobId!),
                           showJobCard: message.jobId != widget.jobId,
                           imageLoader: _chat.imageBytes,
+                          questionActions: _chat,
                           fileLoader: _chat.fileBytes,
                           planBuilder: (planId) => PlanCard(
                             planId: planId,

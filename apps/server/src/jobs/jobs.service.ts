@@ -41,6 +41,7 @@ import { formatUtcClock, toIso } from "../common/time.js";
 import { teamPromptText } from "../teams/team-views.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import {
+  agentQuestions,
   type ChatMessageRow,
   changeSets,
   chatMessages,
@@ -1626,7 +1627,8 @@ function toRepository(row: JobRepositoryRow): JobRepository {
 const LatestReplyRow = z.object({ id: z.uuid(), body: z.string(), createdAt: z.number() }).nullable();
 
 /**
- * Unterabfrage: die neueste Agent-Nachricht des Jobs in seinem Thread, ohne Plan-Nachrichten (die zeigt die Plan-Karte).
+ * Unterabfrage: die neueste Agent-Nachricht des Jobs in seinem Thread, ohne Plan-Nachrichten (die zeigt die Plan-Karte)
+ * und ohne Fragen (die stehen als eigene Karte im Hauptchat).
  * Index `chat_messages_thread_id_idx` deckt die Suche über den Thread ab.
  */
 function latestReplyColumn(): SQL {
@@ -1635,6 +1637,7 @@ function latestReplyColumn(): SQL {
     from ${chatMessages} m
     where m.thread_id = ${jobs.threadRootMessageId} and m.job_id = ${jobs.id} and m.kind = 'agent'
       and not exists (select 1 from ${plans} p where p.message_id = m.id)
+      and not exists (select 1 from ${agentQuestions} q where q.message_id = m.id)
     order by m.seq desc
     limit 1
   )`;

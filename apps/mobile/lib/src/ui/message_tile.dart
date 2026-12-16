@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/ui/chat_image.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
+import 'package:orca_mobile/src/ui/question_card.dart';
 import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -19,6 +21,7 @@ class MessageTile extends StatelessWidget {
     this.fileLoader,
     this.previews = const <ChatAttachment>[],
     this.showJobCard = true,
+    this.questionActions,
     this.now,
     super.key,
   });
@@ -45,6 +48,9 @@ class MessageTile extends StatelessWidget {
 
   /// Die Job-Karte zeigen; im Thread desselben Jobs entfällt sie.
   final bool showJobCard;
+
+  /// Beantwortet Fragen über ihre Karte; ohne ihn zeigt die Karte nur den Stand.
+  final QuestionActions? questionActions;
 
   /// Uhrzeit für Laufzeiten (Tests); sonst jetzt.
   final DateTime? now;
@@ -140,25 +146,17 @@ class MessageTile extends StatelessWidget {
         ),
       if (question != null)
         Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            switch (question.status) {
-              QuestionStatus.pending =>
-                'Wartet auf Antwort: im Thread antworten',
-              QuestionStatus.answered => 'Beantwortet',
-              QuestionStatus.closed => 'Ohne Antwort beendet',
-            },
-            style: textTheme.bodySmall?.copyWith(
-              color: question.status == QuestionStatus.pending
-                  ? colors.warning.foreground
-                  : colors.mutedForeground,
-              fontWeight: question.status == QuestionStatus.pending
-                  ? FontWeight.w600
-                  : null,
-            ),
+          padding: const EdgeInsets.only(top: 8),
+          child: QuestionCard(
+            question: question,
+            actions: questionActions,
+            threadLabel: job == null ? null : 'Thread von #${job!.number}',
+            onOpenThread: question.mirror && jobId != null && onOpenJob != null
+                ? () => onOpenJob!(jobId)
+                : null,
           ),
         ),
-      if (jobId != null && showJobCard) ...[
+      if (jobId != null && showJobCard && question?.mirror != true) ...[
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: JobCard(

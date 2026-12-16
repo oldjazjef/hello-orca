@@ -60,9 +60,37 @@ class Mention {
   final String handle;
 }
 
-/// Frage eines Agents (`ChatQuestion`), wenn die Nachricht eine `ask_human`-Frage ist.
+/// Eine vorgegebene Antwort auf eine Frage (`QuestionOption`): kurzer Titel und ein Satz, was dann geschieht.
+class QuestionOption {
+  const QuestionOption({required this.label, required this.description});
+
+  factory QuestionOption.fromJson(Object? json) => switch (json) {
+    {'label': String label, 'description': String description} =>
+      QuestionOption(label: label, description: description),
+    {'label': String label} => QuestionOption(label: label, description: ''),
+    _ => throw ApiFormatException.shape('QuestionOption'),
+  };
+
+  final String label;
+  final String description;
+}
+
+/// Frage eines Agents oder des Koordinators (`ChatQuestion`), wenn die Nachricht eine `ask_human`-Frage ist. Sie steht
+/// im Thread und als Kopie (`mirror`) im Hauptchat; beantwortet werden kann sie an beiden Stellen. Ältere Server senden
+/// nur `status` und `answerMessageId`.
 class ChatQuestion {
-  const ChatQuestion({required this.status, required this.answerMessageId});
+  const ChatQuestion({
+    required this.status,
+    required this.answerMessageId,
+    this.id,
+    this.options = const <QuestionOption>[],
+    this.recommended,
+    this.choice,
+    this.answerText,
+    this.answeredBy,
+    this.threadId,
+    this.mirror = false,
+  });
 
   factory ChatQuestion.fromJson(Object? json) => switch (json) {
     {'status': String status, 'answerMessageId': String? answerMessageId}
@@ -70,13 +98,67 @@ class ChatQuestion {
       ChatQuestion(
         status: QuestionStatus.fromWire(status),
         answerMessageId: answerMessageId,
+        id: _uuidOrNull(json['id']),
+        options: switch (json['options']) {
+          final List<Object?> options =>
+            options.map(QuestionOption.fromJson).toList(),
+          _ => const <QuestionOption>[],
+        },
+        recommended: switch (json['recommended']) {
+          final int index => index,
+          _ => null,
+        },
+        choice: switch (json['choice']) {
+          final int index => index,
+          _ => null,
+        },
+        answerText: switch (json['answerText']) {
+          final String text => text,
+          _ => null,
+        },
+        answeredBy: switch (json['answeredBy']) {
+          final String name => name,
+          _ => null,
+        },
+        threadId: _uuidOrNull(json['threadId']),
+        mirror: json['mirror'] == true,
       ),
     _ => throw ApiFormatException.shape('ChatQuestion'),
   };
 
   final QuestionStatus status;
   final String? answerMessageId;
+
+  /// ID der Frage (für `POST …/questions/:questionId/answer`); `null` bei älteren Servern.
+  final String? id;
+
+  /// Vorgegebene Antworten (2 bis 4); leer, wenn nur frei geantwortet wird.
+  final List<QuestionOption> options;
+
+  /// Index der empfohlenen Option.
+  final int? recommended;
+
+  /// Index der gewählten Option, sobald beantwortet.
+  final int? choice;
+
+  /// Freier Text der Antwort.
+  final String? answerText;
+
+  /// Wer geantwortet hat.
+  final String? answeredBy;
+
+  /// Thread der Frage (Wurzel des Jobs).
+  final String? threadId;
+
+  /// `true` für die Kopie im Hauptchat.
+  final bool mirror;
+
+  /// Beantworten geht nur, solange die Frage offen ist und der Server ihre ID liefert.
+  bool get canAnswer => status == QuestionStatus.pending && id != null;
 }
+
+String? _uuidOrNull(Object? value) =>
+    value is String && isUuid(value) ? value : null;
 
 /// Bildtypen, die der Chat anzeigt (`ImageMimeType`; kein SVG).
 enum ImageMimeType {

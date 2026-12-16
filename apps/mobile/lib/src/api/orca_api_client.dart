@@ -168,6 +168,23 @@ class OrcaApiClient {
     return ChatMessage.fromJson(json);
   }
 
+  /// `POST .../questions/:questionId/answer`: beantwortet eine Frage mit einer Option und/oder freiem Text; die Antwort
+  /// gilt im Hauptchat und im Thread.
+  Future<ChatMessage> answerQuestion(
+    String workspaceId,
+    String projectId,
+    String questionId, {
+    int? choice,
+    String text = '',
+  }) async {
+    final json = (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/questions/$questionId/answer',
+      body: <String, Object?>{'choice': choice, 'text': text},
+    )).json;
+    return ChatMessage.fromJson(json);
+  }
+
   /// `PUT .../chat-uploads?name=…`: legt eine Datei für den Chat in der Ablage ab; die ID geht mit der Nachricht mit.
   Future<UploadedFile> uploadChatFile(
     String workspaceId,

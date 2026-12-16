@@ -276,7 +276,21 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         jobId: JOB_ID,
         mentions: [],
         createdAt: "2026-12-06T10:02:00.000Z",
-        question: { status: "pending", answerMessageId: null },
+        question: {
+          id: "abababab-abab-4bab-8bab-abababababab",
+          status: "pending",
+          answerMessageId: null,
+          options: [
+            { label: "Ein Branch", description: "Alles landet in einem PR." },
+            { label: "Zwei Branches", description: "Server und Web getrennt." },
+          ],
+          recommended: 0,
+          choice: null,
+          answerText: null,
+          answeredBy: null,
+          threadId: ROOT_ID,
+          mirror: false,
+        },
         planId: null,
         attachments: [],
         files: [],
@@ -288,6 +302,14 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(message?.classList.contains("message--question")).toBe(true);
     expect(query("[data-testid=question-heading]")?.textContent).toContain("Frage von @coder");
     expect(query("[data-testid=question-status]")?.textContent).toContain("Wartet auf Antwort");
+    const options = hostElement(fixture).querySelectorAll<HTMLButtonElement>("[data-testid=question-option]");
+    expect(options.length).toBe(2);
+    expect(options[0]?.textContent).toContain("Empfohlen");
+    expect(options[1]?.textContent).toContain("Server und Web getrennt.");
+    options[1]?.click();
+    const answer = http.expectOne(`${PROJECT_URL}/questions/abababab-abab-4bab-8bab-abababababab/answer`);
+    expect(answer.request.method).toBe("POST");
+    expect(answer.request.body).toEqual({ choice: 1 });
   });
 
   it("zeigt Bilder einer Agent-Nachricht, die sich in einem neuen Tab öffnen lassen; ohne Text entfällt der Textabsatz", () => {

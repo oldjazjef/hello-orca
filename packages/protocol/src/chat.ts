@@ -25,12 +25,67 @@ export const MESSAGE_MAX_PAGE_SIZE = 100;
 export const QuestionStatus = z.enum(["pending", "answered", "closed"]);
 export type QuestionStatus = z.infer<typeof QuestionStatus>;
 
+/** Mindest- und Höchstzahl Antwortoptionen einer Frage (wie die Entscheidungskarten in Claude Desktop). */
+export const QUESTION_OPTIONS_MIN = 2;
+export const QUESTION_OPTIONS_MAX = 4;
+export const QUESTION_OPTION_LABEL_MAX = 80;
+export const QUESTION_OPTION_DESCRIPTION_MAX = 200;
+
+/** Eine vorgegebene Antwort auf eine Frage: kurzer Titel und ein Satz, was dann geschieht. */
+export const QuestionOption = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, { error: "Eine Option hat keinen Titel." })
+    .max(QUESTION_OPTION_LABEL_MAX, { error: `Der Titel einer Option hat höchstens ${String(QUESTION_OPTION_LABEL_MAX)} Zeichen.` }),
+  description: z
+    .string()
+    .trim()
+    .max(QUESTION_OPTION_DESCRIPTION_MAX, { error: `Die Beschreibung einer Option hat höchstens ${String(QUESTION_OPTION_DESCRIPTION_MAX)} Zeichen.` })
+    .default(""),
+});
+export type QuestionOption = z.infer<typeof QuestionOption>;
+
+/**
+ * Eine Frage eines Agents oder des Koordinators. Sie steht im Thread des Jobs und als Kopie im Hauptchat; beantwortet
+ * werden kann sie an beiden Stellen, die Antwort gilt überall. Ältere Server senden nur `status` und `answerMessageId`.
+ */
 export const ChatQuestion = z.object({
+  /** ID der Frage (für `POST …/questions/:questionId/answer`). */
+  id: z.uuid().optional(),
   status: QuestionStatus,
-  /** Die Antwort-Nachricht, sobald beantwortet. */
+  /** Die Antwort-Nachricht im Thread, sobald beantwortet. */
   answerMessageId: z.uuid().nullable(),
+  /** Vorgegebene Antworten; leer, wenn nur frei geantwortet wird. */
+  options: z.array(QuestionOption).default([]),
+  /** Index der empfohlenen Option; `null` ohne Empfehlung. */
+  recommended: z.number().int().min(0).nullable().default(null),
+  /** Index der gewählten Option, sobald beantwortet; `null` bei einer freien Antwort. */
+  choice: z.number().int().min(0).nullable().default(null),
+  /** Freier Text der Antwort (zusätzlich zur Wahl oder allein); `null`, solange offen. */
+  answerText: z.string().nullable().default(null),
+  /** Wer geantwortet hat; `null`, solange offen. */
+  answeredBy: z.string().nullable().default(null),
+  /** Thread der Frage (Wurzel des Jobs); `null` bei älteren Servern. */
+  threadId: z.uuid().nullable().default(null),
+  /** `true` für die Kopie der Frage im Hauptchat; das Original steht im Thread. */
+  mirror: z.boolean().default(false),
 });
 export type ChatQuestion = z.infer<typeof ChatQuestion>;
+
+/** Body von `POST …/questions/:questionId/answer`: eine Option wählen, frei antworten oder beides. */
+export const AnswerQuestionRequest = z
+  .object({
+    choice: z.number().int().min(0).max(QUESTION_OPTIONS_MAX - 1).nullable().default(null),
+    text: z
+      .string()
+      .trim()
+      .max(MESSAGE_MAX_LENGTH, { error: `Höchstens ${String(MESSAGE_MAX_LENGTH)} Zeichen erlaubt.` })
+      .default(""),
+  })
+  .refine((request) => request.choice !== null || request.text !== "", { error: "Bitte eine Antwort wählen oder schreiben.", path: ["text"] });
+export type AnswerQuestionRequest = z.output<typeof AnswerQuestionRequest>;
+export type AnswerQuestionRequestInput = z.input<typeof AnswerQuestionRequest>;
 
 /** Bildtypen, die der Chat anzeigt (kein SVG: darin kann Skript stecken). */
 export const ImageMimeType = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp"]);
