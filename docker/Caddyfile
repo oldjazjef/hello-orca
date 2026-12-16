@@ -17,7 +17,8 @@
 }
 
 (site_off) {
-	http://{$ORCA_PUBLIC_URL:localhost} {
+	# Every host name on port 80 (localhost, the LAN IP, a Tailscale name): without TLS the name protects nothing.
+	http:// {
 		reverse_proxy server:3000
 	}
 }
