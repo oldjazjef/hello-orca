@@ -2,6 +2,8 @@
 
 hello-orca is a self-hosted web app where people and AI agents (Claude Code CLI, Codex CLI) work together in a shared chat on projects with shared Git repositories, individually or in teams.
 
+**Website:** [oldjazjef.github.io/hello-orca](https://oldjazjef.github.io/hello-orca/) (source in [site/](site/README.md))
+
 > **Built with AI.** hello-orca is developed almost entirely by AI coding agents (Claude), directed and reviewed by its maintainer.
 
 ## Features

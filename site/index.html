@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hello-orca – people and AI agents, one shared chat</title>
+    <meta
+      name="description"
+      content="Self-hosted web app where people and AI coding agents (Claude Code, Codex) work together in a shared chat on projects with Git repositories."
+    />
+    <meta name="theme-color" content="#1572a1" />
+    <meta property="og:title" content="hello-orca" />
+    <meta property="og:description" content="People and AI agents, one shared chat. Self-hosted." />
+    <meta property="og:image" content="assets/orca-icon-1024.png" />
+    <link rel="icon" href="assets/orca-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/orca-icon-1024.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap topbar-inner">
+        <a class="brand" href="#top">
+          <img src="assets/orca-icon.svg" alt="" width="32" height="32" />
+          <span>hello-orca</span>
+        </a>
+        <nav class="nav">
+          <a href="#features" data-i18n="nav.features">Features</a>
+          <a href="#screenshots" data-i18n="nav.screenshots">Screenshots</a>
+          <a href="#download" data-i18n="nav.download">Download</a>
+          <a href="https://github.com/oldjazjef/hello-orca" data-i18n="nav.github">GitHub</a>
+        </nav>
+        <div class="lang" role="group" data-i18n-aria="lang.label" aria-label="Language">
+          <button type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang="de" aria-pressed="false">DE</button>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <section class="hero">
+        <div class="wrap hero-inner">
+          <div class="hero-text">
+            <h1 data-i18n="hero.title">People and AI agents, one shared chat.</h1>
+            <p class="lead" data-i18n="hero.lead">
+              hello-orca is a self-hosted web app where people and AI coding agents (Claude Code, Codex) work together on
+              projects with shared Git repositories, on your own machines.
+            </p>
+            <div class="actions">
+              <a class="btn btn-primary" href="#download" data-i18n="hero.download">Download</a>
+              <a class="btn btn-ghost" href="https://github.com/oldjazjef/hello-orca" data-i18n="hero.source">View on GitHub</a>
+            </div>
+            <div class="stores">
+              <a class="store is-soon" data-store="googlePlay" aria-disabled="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5v17l14-8.5z" fill="currentColor" /></svg>
+                <span><small data-i18n="store.googlePlay.small">Get it on</small><b data-i18n="store.googlePlay.big">Google Play</b></span>
+                <em data-i18n="store.soon">Coming soon</em>
+              </a>
+              <a class="store is-soon" data-store="appStore" aria-disabled="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" /><circle cx="12" cy="18" r="1.2" fill="currentColor" /></svg>
+                <span><small data-i18n="store.appStore.small">Download on the</small><b data-i18n="store.appStore.big">App Store</b></span>
+                <em data-i18n="store.soon">Coming soon</em>
+              </a>
+            </div>
+            <p class="ai-note"><span class="badge">AI</span> <span data-i18n="hero.builtWithAi">Built with AI: hello-orca is developed almost entirely by AI coding agents (Claude), directed and reviewed by its maintainer.</span></p>
+          </div>
+          <div class="hero-visual">
+            <img class="hero-logo" src="assets/orca-icon.svg" alt="hello-orca logo" width="160" height="160" />
+            <img class="hero-shot" src="assets/screenshots/chat-plan.png" alt="" width="2160" height="1350" />
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="wrap">
+          <h2 data-i18n="features.title">What hello-orca does</h2>
+          <div class="grid features">
+            <article><h3 data-i18n="features.chat.title">Chat as control center</h3><p data-i18n="features.chat.text"></p></article>
+            <article><h3 data-i18n="features.coordinator.title">Coordinator and plans</h3><p data-i18n="features.coordinator.text"></p></article>
+            <article><h3 data-i18n="features.jobs.title">Jobs with live output</h3><p data-i18n="features.jobs.text"></p></article>
+            <article><h3 data-i18n="features.changeSets.title">Change sets and merge</h3><p data-i18n="features.changeSets.text"></p></article>
+            <article><h3 data-i18n="features.hosts.title">Your own machines</h3><p data-i18n="features.hosts.text"></p></article>
+            <article><h3 data-i18n="features.harness.title">Harness as plugins</h3><p data-i18n="features.harness.text"></p></article>
+            <article><h3 data-i18n="features.selfHosted.title">Self-hosted</h3><p data-i18n="features.selfHosted.text"></p></article>
+            <article><h3 data-i18n="features.clients.title">Web, desktop and mobile</h3><p data-i18n="features.clients.text"></p></article>
+          </div>
+        </div>
+      </section>
+
+      <section id="screenshots" class="section section-alt">
+        <div class="wrap">
+          <h2 data-i18n="shots.title">Screenshots</h2>
+          <p class="muted" data-i18n="shots.note">A demo instance with made-up data.</p>
+          <div class="grid shots">
+            <figure class="shot"><img src="assets/screenshots/uebersicht.png" loading="lazy" width="2160" height="1725" data-i18n-alt="shots.overview" alt="" /><figcaption data-i18n="shots.overview"></figcaption></figure>
+            <figure class="shot"><img src="assets/screenshots/chat-plan.png" loading="lazy" width="2160" height="1350" data-i18n-alt="shots.chatPlan" alt="" /><figcaption data-i18n="shots.chatPlan"></figcaption></figure>
+            <figure class="shot"><img src="assets/screenshots/job-thread.png" loading="lazy" width="2160" height="1350" data-i18n-alt="shots.jobThread" alt="" /><figcaption data-i18n="shots.jobThread"></figcaption></figure>
+            <figure class="shot"><img src="assets/screenshots/change-set.png" loading="lazy" width="2160" height="1350" data-i18n-alt="shots.changeSet" alt="" /><figcaption data-i18n="shots.changeSet"></figcaption></figure>
+            <figure class="shot"><img src="assets/screenshots/board.png" loading="lazy" width="2160" height="1725" data-i18n-alt="shots.board" alt="" /><figcaption data-i18n="shots.board"></figcaption></figure>
+            <figure class="shot"><img src="assets/screenshots/hosts.png" loading="lazy" width="2160" height="1725" data-i18n-alt="shots.hosts" alt="" /><figcaption data-i18n="shots.hosts"></figcaption></figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="section">
+        <div class="wrap">
+          <h2 data-i18n="download.title">Download</h2>
+          <p class="muted">
+            <span data-i18n="download.lead">All files come from the latest GitHub release.</span>
+            <span hidden> <span data-i18n="download.version">Latest release:</span> <strong id="release-version"></strong></span>
+          </p>
+          <div class="grid downloads">
+            <article class="card">
+              <h3 data-i18n="download.server.title">Server</h3>
+              <p data-i18n="download.server.text"></p>
+              <div class="card-actions">
+                <a class="btn btn-primary" data-asset="serverWindows" data-i18n="download.server.windows">Windows installer</a>
+                <a class="btn btn-ghost" data-asset="serverLinux" data-i18n="download.server.linux">Linux install script</a>
+              </div>
+            </article>
+            <article class="card">
+              <h3 data-i18n="download.desktop.title">Desktop app</h3>
+              <p data-i18n="download.desktop.text"></p>
+              <div class="card-actions">
+                <a class="btn btn-primary" data-asset="desktopWindows" data-i18n="download.desktop.windows">Windows installer</a>
+              </div>
+            </article>
+            <article class="card">
+              <h3 data-i18n="download.mobile.title">Mobile app</h3>
+              <p data-i18n="download.mobile.text"></p>
+              <div class="card-actions">
+                <a class="btn btn-primary" data-asset="androidApk" data-i18n="download.mobile.apk">Android APK</a>
+              </div>
+              <div class="stores stores-small">
+                <a class="store is-soon" data-store="googlePlay" aria-disabled="true">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5v17l14-8.5z" fill="currentColor" /></svg>
+                  <span><small data-i18n="store.googlePlay.small">Get it on</small><b data-i18n="store.googlePlay.big">Google Play</b></span>
+                  <em data-i18n="store.soon">Coming soon</em>
+                </a>
+                <a class="store is-soon" data-store="appStore" aria-disabled="true">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" /><circle cx="12" cy="18" r="1.2" fill="currentColor" /></svg>
+                  <span><small data-i18n="store.appStore.small">Download on the</small><b data-i18n="store.appStore.big">App Store</b></span>
+                  <em data-i18n="store.soon">Coming soon</em>
+                </a>
+              </div>
+            </article>
+          </div>
+          <p class="all-files"><a data-release-page href="https://github.com/oldjazjef/hello-orca/releases/latest" data-i18n="download.all">All release files</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap footer-inner">
+        <span class="brand"><img src="assets/orca-icon.svg" alt="" width="24" height="24" /> hello-orca</span>
+        <p><span data-i18n="footer.license">Source available under the PolyForm Noncommercial License 1.0.0: free to use, not for commercial purposes.</span> <strong data-i18n="footer.builtWithAi">Built with AI.</strong> © <span id="year">2026</span></p>
+      </div>
+    </footer>
+
+    <dialog id="lightbox"><img alt="" /></dialog>
+  </body>
+</html>
