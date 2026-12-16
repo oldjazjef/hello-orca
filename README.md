@@ -184,7 +184,7 @@ docker build -f images/runner/Dockerfile -t orca-runner .
 
 Jedes Release enthält Installer für den Server und die Docker-Images als Dateien: `orca-server-image-<version>.tar.gz` (Server) und `orca-host-images-<version>.tar.gz` (`orca-host` und `orca-runner`, für Host-Maschinen). Die Images werden zusätzlich nach GHCR gepusht, die Installation braucht das aber nicht. Der Server lässt sich ohne Checkout und ohne Registry-Anmeldung installieren und starten; die Image-Datei vorher von Hand herunterladen:
 
-- **Windows:** `Orca-Server-Setup-<version>.exe` (fragt die Image-Datei ab, vorausgefüllt, wenn sie neben dem Setup liegt; Docker Desktop nötig; fehlt es, bietet das Setup die Installation mit winget an). Das Setup ist noch nicht signiert, Windows SmartScreen warnt: **Weitere Informationen** → **Trotzdem ausführen**.
+- **Windows:** `Orca-Server-Setup-<version>.exe` (fragt die Image-Datei ab, vorausgefüllt, wenn sie neben dem Setup liegt; braucht eine Docker-Engine: Docker Desktop, Rancher Desktop mit dockerd oder Podman; fehlt jede, bietet das Setup Docker Desktop mit winget an). Das Setup ist noch nicht signiert, Windows SmartScreen warnt: **Weitere Informationen** → **Trotzdem ausführen**.
 - **Linux:** `sudo bash orca-server-install.sh --image-file <pfad>` (installiert bei Bedarf Docker und richtet den systemd-Dienst `orca-server.service` ein).
 - **Manuell:** `orca-server-<version>.zip` entpacken, dann `./orca-server.sh install --image-file <pfad>` und `./orca-server.sh start` (unter Windows `.\orca-server.ps1`).
 

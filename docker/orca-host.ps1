@@ -1,4 +1,4 @@
-﻿# orca-host unter Windows als Container betreiben (Docker Desktop, Rancher Desktop im dockerd-Modus oder andere
+# orca-host unter Windows als Container betreiben (Docker Desktop, Rancher Desktop im dockerd-Modus oder andere
 # Docker-kompatible Engine). Hintergrund und Grenzen: apps/host/README.md, Abschnitt «Windows (Docker Desktop)».
 #
 #   .\docker\orca-host.ps1 join <link> [-SecurityOpt seccomp=unconfined]   einmalig: Host beitreten lassen
@@ -48,6 +48,23 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 $ErrorActionPreference = "Continue"
 $infoOutput = (docker info 2>&1 | Out-String).Trim()
 $infoCode = $LASTEXITCODE
+if ($infoCode -ne 0 -and -not $env:DOCKER_HOST -and -not $env:DOCKER_CONTEXT) {
+  # Docker Desktop und Rancher Desktop installiert: Der aktive Kontext zeigt oft auf die Engine, die nicht läuft.
+  # Bekannte Engine-Kontexte probieren und den ersten, der antwortet, für diesen Prozess verwenden.
+  $current = (docker context show 2>$null | Out-String).Trim()
+  $names = @(docker context ls --format "{{.Name}}" 2>$null | ForEach-Object { "$_".Trim().TrimEnd("*").Trim() } | Where-Object { $_ })
+  foreach ($name in (@("rancher-desktop", "default", "desktop-linux") + @($names | Where-Object { $_ -match "^podman" }))) {
+    if ($name -eq $current -or -not ($names -contains $name)) { continue }
+    $null = docker --context $name info --format "{{.OperatingSystem}}" 2>&1
+    if ($LASTEXITCODE -eq 0) {
+      $env:DOCKER_CONTEXT = $name
+      Write-Host "Kontext «${current}» antwortet nicht, verwende «${name}»."
+      $infoOutput = (docker info 2>&1 | Out-String).Trim()
+      $infoCode = $LASTEXITCODE
+      break
+    }
+  }
+}
 $ErrorActionPreference = "Stop"
 if ($infoCode -ne 0) {
   $detail = $infoOutput

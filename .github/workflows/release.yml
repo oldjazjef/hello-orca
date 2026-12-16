@@ -172,8 +172,8 @@ jobs:
           dann mit dem Installer, der Docker prüft, das Image lädt, alles einrichtet und den Server
           startet.
 
-          - **Windows:** `Orca-Server-Setup-@VERSION@.exe` (braucht Docker Desktop; fehlt es, bietet das
-            Setup die Installation mit winget an; die Image-Datei wählt man im Setup aus, sie ist
+          - **Windows:** `Orca-Server-Setup-@VERSION@.exe` (braucht eine Docker-Engine: Docker Desktop, Rancher Desktop mit dockerd
+            oder Podman; fehlt jede, bietet das Setup Docker Desktop mit winget an; die Image-Datei wählt man im Setup aus, sie ist
             vorausgefüllt, wenn sie neben dem Setup liegt). Das Setup ist **noch nicht signiert**: SmartScreen
             warnt, **Weitere Informationen** → **Trotzdem ausführen**.
           - **Linux:** `sudo bash orca-server-install.sh --image-file <pfad>` (richtet bei Bedarf Docker ein und legt den
