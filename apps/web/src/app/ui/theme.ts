@@ -1,11 +1,12 @@
 import { DOCUMENT } from "@angular/common";
 import { computed, inject, Injectable, signal } from "@angular/core";
+import type { MessageKey } from "../i18n/i18n";
 
 export type ThemeMode = "light" | "dark" | "system";
 
 export const THEME_STORAGE_KEY = "orca.theme";
 
-export const THEME_LABELS: Record<ThemeMode, string> = { light: "Hell", dark: "Dunkel", system: "System" };
+export const THEME_LABEL_KEYS = { light: "shell.theme.light", dark: "shell.theme.dark", system: "shell.theme.system" } as const satisfies Record<ThemeMode, MessageKey>;
 
 function isThemeMode(value: unknown): value is ThemeMode {
   return value === "light" || value === "dark" || value === "system";
