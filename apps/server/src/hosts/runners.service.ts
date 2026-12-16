@@ -5,6 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { AuditService } from "../audit/audit.service.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
+import { ModelProvidersService } from "../providers/model-providers.service.js";
 import { hosts, projectRepositories, projects, type Runner as RunnerRow, runners, users } from "../db/schema.js";
 import { MANAGER_ROLES, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
@@ -26,6 +27,7 @@ export class RunnersService {
     private readonly scheduler: JobScheduler,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly harness: HarnessService,
+    private readonly providers: ModelProvidersService,
   ) {}
 
   /** FR-RUN-01: start a runner on an own, online connected host; the host gets `startRunner`. */
@@ -118,7 +120,10 @@ export class RunnersService {
       .where(eq(projectRepositories.projectId, runner.projectId))
       .orderBy(asc(projectRepositories.alias));
     const limits = await this.harness.runnerLimits(runner.projectId);
-    const network = await this.harness.networkPolicy(runner.projectId);
+    const policy = await this.harness.networkPolicy(runner.projectId);
+    // The hosts of the model providers that the project's agents use are allowed in addition (FR-PROV-03).
+    const providerHosts = policy.mode === "allowlist" ? await this.providers.allowHosts(runner.projectId) : [];
+    const network = policy.mode === "allowlist" ? { mode: policy.mode, allow: [...new Set([...policy.allow, ...providerHosts])] } : policy;
     return { type: "startRunner", runnerId: runner.id, projectId: runner.projectId, repositories, ...(Object.keys(limits).length === 0 ? {} : { limits }), network };
   }
 

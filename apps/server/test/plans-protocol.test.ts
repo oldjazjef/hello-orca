@@ -92,13 +92,14 @@ describe("Coordinator plans: schemas and rules (FR-KOOR-03, FR-MCP-04)", () => {
         maxParallelJobs: 3,
         prompt: "Prompt",
         model: null,
+        providerId: null,
       });
       expect(UpdateCoordinatorSettingsRequest.parse({ planApprovalRequired: true, maxParallelJobs: 1, prompt: "x", model: " opus " }).model).toBe("opus");
       expect(UpdateCoordinatorSettingsRequest.safeParse({ planApprovalRequired: true, maxParallelJobs: 1, prompt: "x", model: "-x" }).success).toBe(false);
       expect(UpdateCoordinatorSettingsRequest.safeParse({ planApprovalRequired: false, maxParallelJobs: 0, prompt: "x" }).success).toBe(false);
       expect(UpdateCoordinatorSettingsRequest.safeParse({ planApprovalRequired: false, maxParallelJobs: 9, prompt: "x" }).success).toBe(false);
       expect(UpdateCoordinatorSettingsRequest.safeParse({ planApprovalRequired: false, maxParallelJobs: 1.5, prompt: "x" }).success).toBe(false);
-      expect(CoordinatorSettings.safeParse({ planApprovalRequired: true, maxParallelJobs: 3, prompt: "x", handle: "koordinator", capability: "claude", model: null }).success).toBe(true);
+      expect(CoordinatorSettings.safeParse({ planApprovalRequired: true, maxParallelJobs: 3, prompt: "x", handle: "koordinator", capability: "claude", model: null, providerId: null }).success).toBe(true);
     });
 
     it("a plan has status, subtasks and permissions", () => {

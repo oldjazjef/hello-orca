@@ -156,6 +156,9 @@ Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C*
 | FR-TEAM-04 | Teams can also be created directly in the project without a template. | S |
 | FR-TEAM-05 | Teams and agents can be addressed in the chat by @mention (e.g. `@graphics`, `@code-reviewer`). | M |
 | FR-TEAM-06 | Changes to templates can optionally be applied to existing project instances. | C |
+| FR-PROV-01 | Owners and admins manage model providers per workspace: Anthropic API, OpenAI API (API key) and Anthropic- or OpenAI-compatible endpoints (base URL, optional key; e.g. Ollama, LM Studio, vLLM, OpenRouter). Keys are stored encrypted and never returned. | S |
+| FR-PROV-02 | Per agent (and for the coordinator) a provider can be chosen instead of the CLI login on the host. Anthropic kinds run with Claude Code (`ANTHROPIC_API_KEY` or `ANTHROPIC_BASE_URL`), OpenAI kinds with Codex (own `model_providers` entry, Responses API). | S |
+| FR-PROV-03 | Jobs on a provider need neither the host's login nor its usage allowance; the provider's public host is added to the runner's network allowlist. | S |
 
 ### 4.9 Coordinator
 

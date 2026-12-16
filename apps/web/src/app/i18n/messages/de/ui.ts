@@ -28,6 +28,7 @@ export const ui: Messages["ui"] = {
     serverStatus: "Server-Status – hello-orca",
     overview: "Übersicht – hello-orca",
     members: "Mitglieder – hello-orca",
+    modelProviders: "Modell-Anbieter – hello-orca",
     hosts: "Hosts – hello-orca",
     project: "Projekt – hello-orca",
     setup: "hello-orca einrichten",

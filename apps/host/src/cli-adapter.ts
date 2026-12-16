@@ -4,6 +4,7 @@ import { codexStderrOutput, createCodexParser, type CodexLineParser } from "./co
 import type { AgentPaths } from "./job-executor.js";
 import { buildPrompt, claudeArgv, claudeEnv, type LaunchOptions, projectEnv } from "./job-plan.js";
 import { withClaudeToken } from "./login-sync.js";
+import { claudeProviderEnv, codexProviderEnv } from "./provider-plan.js";
 import { errorOutput, type FinalResult, type ParsedLine, parseStreamLine } from "./stream-json.js";
 
 // An interface for the CLIs that hello-orca starts in the runner (FR-JOB-05). The executor only knows this adapter: start,
@@ -72,7 +73,13 @@ export const CLAUDE_ADAPTER: CliAdapter = {
   enforcesTurnLimit: true,
   resumesSessions: true,
   // With a hello-orca login Claude gets its token from the container at start (CLAUDE_CODE_OAUTH_TOKEN), otherwise the adopted login applies.
-  launch: (job, paths, options) => ({ argv: withClaudeToken(claudeArgv(job, paths.mcpConfigPath, options)), env: { ...claudeEnv(), ...projectEnv(job) } }),
+  // With a model provider the API key or endpoint applies instead (no login token, which would otherwise take precedence).
+  launch: (job, paths, options) => {
+    const argv = claudeArgv(job, paths.mcpConfigPath, options);
+    return job.provider === undefined
+      ? { argv: withClaudeToken(argv), env: { ...claudeEnv(), ...projectEnv(job) } }
+      : { argv, env: { ...claudeEnv(), ...projectEnv(job), ...claudeProviderEnv(job) } };
+  },
   createParser: () => ({ parseLine: parseStreamLine }),
   classifyStderr: (line) => errorOutput(line),
   failure: claudeFailure,
@@ -82,7 +89,7 @@ export const CODEX_ADAPTER: CliAdapter = {
   name: "codex",
   enforcesTurnLimit: false,
   resumesSessions: false,
-  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath, options?.proxyUrl), env: { TZ: "UTC", ...projectEnv(job) } }),
+  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath, options?.proxyUrl), env: { TZ: "UTC", ...projectEnv(job), ...codexProviderEnv(job.provider) } }),
   createParser: (): CodexLineParser => createCodexParser(),
   classifyStderr: codexStderrOutput,
   failure: (run) => codexFailure(run),

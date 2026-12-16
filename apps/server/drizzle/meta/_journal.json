@@ -225,6 +225,13 @@
       "when": 1797430189249,
       "tag": "0031_image_review",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797441843564,
+      "tag": "0032_model_providers",
+      "breakpoints": true
     }
   ]
 }

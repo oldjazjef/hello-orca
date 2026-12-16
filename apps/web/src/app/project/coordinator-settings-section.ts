@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, OnInit, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { type CoordinatorSettings, modelSuggestionsFor, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
+import { type CoordinatorSettings, type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
+import { ModelProvidersStore } from "../providers/model-providers-store";
 import type { z } from "zod";
 import { t } from "../i18n/i18n";
 import { FormField } from "../ui/form-field";
@@ -37,6 +38,14 @@ import { apiErrorMessage } from "../api/error-message";
             <orca-form-field [label]="t('project.coordinator.parallelJobs')" inputId="coordinator-max-parallel" [hint]="t('project.coordinator.parallelJobsHint')">
               <input id="coordinator-max-parallel" type="number" min="1" max="8" step="1" formControlName="maxParallelJobs" data-testid="max-parallel-input" />
             </orca-form-field>
+            <orca-form-field [label]="t('providers.agent.label')" inputId="coordinator-provider" [hint]="providerHint(form.controls.providerId.value)">
+              <select id="coordinator-provider" formControlName="providerId" data-testid="coordinator-provider-input">
+                <option value="">{{ t("providers.agent.login") }}</option>
+                @for (provider of providerChoices(current.capability, form.controls.providerId.value); track provider.id) {
+                  <option [value]="provider.id">{{ provider.name }} · {{ kindLabel(provider) }}</option>
+                }
+              </select>
+            </orca-form-field>
             <orca-form-field
               [label]="t('project.coordinator.model')"
               inputId="coordinator-model"
@@ -44,7 +53,7 @@ import { apiErrorMessage } from "../api/error-message";
             >
               <input id="coordinator-model" formControlName="model" autocomplete="off" [attr.placeholder]="t('project.coordinator.modelPlaceholder')" list="coordinator-models" data-testid="coordinator-model-input" />
               <datalist id="coordinator-models">
-                @for (model of suggestions(current.capability); track model) {
+                @for (model of suggestions(current.capability, form.controls.providerId.value); track model) {
                   <option [value]="model"></option>
                 }
               </datalist>
@@ -67,6 +76,8 @@ import { apiErrorMessage } from "../api/error-message";
             <dd data-testid="max-parallel-readonly">{{ current.maxParallelJobs }}</dd>
             <dt>{{ t("project.coordinator.modelShort") }}</dt>
             <dd data-testid="coordinator-model-readonly">{{ current.model ?? t("project.coordinator.modelPlaceholder") }}</dd>
+            <dt>{{ t("providers.agent.label") }}</dt>
+            <dd data-testid="coordinator-provider-readonly">{{ providerName(current.providerId) }}</dd>
           </dl>
         }
       }
@@ -107,7 +118,11 @@ export class CoordinatorSettingsSection implements OnInit {
     maxParallelJobs: 3,
     prompt: "",
     model: "",
+    providerId: "",
   });
+
+  private readonly store = inject(ModelProvidersStore);
+  protected readonly providers = computed<readonly ModelProvider[]>(() => this.store.providers(this.workspaceId())());
 
   ngOnInit(): void {
     this.api
@@ -116,7 +131,7 @@ export class CoordinatorSettingsSection implements OnInit {
       .subscribe({
         next: (settings) => {
           this.settings.set(settings);
-          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt, model: settings.model ?? "" });
+          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt, model: settings.model ?? "", providerId: settings.providerId ?? "" });
         },
         error: (error: unknown) => {
           this.loadError.set(apiErrorMessage(error, t("project.coordinator.loadFailed")));
@@ -176,12 +191,37 @@ export class CoordinatorSettingsSection implements OnInit {
     }
   }
 
-  protected suggestions(capability: string): readonly string[] {
-    return modelSuggestionsFor(capability);
+  protected suggestions(capability: string, providerId: string): readonly string[] {
+    const provider = this.providerById(providerId);
+    return provider === undefined ? modelSuggestionsFor(capability) : PROVIDER_MODEL_SUGGESTIONS[provider.kind];
+  }
+
+  /** Providers for the coordinator's CLI (and the chosen one, so that the select shows it). */
+  protected providerChoices(capability: string, providerId: string): readonly ModelProvider[] {
+    return this.providers().filter((provider) => provider.id === providerId || providerCli(provider.kind) === capability);
+  }
+
+  protected kindLabel(provider: ModelProvider): string {
+    return t(`providers.kinds.${provider.kind}`);
+  }
+
+  protected providerHint(providerId: string): string {
+    const provider = this.providerById(providerId);
+    return provider === undefined
+      ? t("providers.agent.hintLogin")
+      : t("providers.agent.hintProvider", { name: provider.name, kind: this.kindLabel(provider), cli: providerCli(provider.kind) });
+  }
+
+  protected providerName(providerId: string | null): string {
+    return this.providerById(providerId ?? "")?.name ?? t("providers.agent.login");
+  }
+
+  private providerById(providerId: string): ModelProvider | undefined {
+    return providerId === "" ? undefined : this.providers().find((provider) => provider.id === providerId);
   }
 
   private payload(): z.input<typeof UpdateSettingsSchema> {
     const value = this.form.getRawValue();
-    return { planApprovalRequired: value.planApprovalRequired, maxParallelJobs: value.maxParallelJobs, prompt: value.prompt, model: value.model };
+    return { planApprovalRequired: value.planApprovalRequired, maxParallelJobs: value.maxParallelJobs, prompt: value.prompt, model: value.model, providerId: value.providerId === "" ? null : value.providerId };
   }
 }

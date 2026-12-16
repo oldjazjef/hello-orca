@@ -8,6 +8,7 @@ const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
 const PROJECT_ID = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
 const COORDINATOR_URL = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}/coordinator`;
 const WORKSPACE_URL = `/api/workspaces/${WORKSPACE_ID}`;
+const PROVIDERS_URL = `/api/workspaces/${WORKSPACE_ID}/model-providers`;
 
 describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
   let http: HttpTestingController;
@@ -26,13 +27,18 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
   });
 
   function settingsBody(): Record<string, unknown> {
-    return { handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "Plan small.", capability: "claude", model: null };
+    return { handle: "koordinator", planApprovalRequired: true, maxParallelJobs: 3, prompt: "Plan small.", capability: "claude", model: null, providerId: null };
   }
 
   function flushLoad(role: "owner" | "admin" | "member"): void {
     fixture.detectChanges();
     http.expectOne(COORDINATOR_URL).flush(settingsBody());
     http.expectOne(WORKSPACE_URL).flush({ id: WORKSPACE_ID, name: "Company", role, members: [] });
+    fixture.detectChanges();
+    // The provider choice loads the workspace's model providers once it is shown.
+    for (const request of http.match(PROVIDERS_URL)) {
+      request.flush({ providers: [] });
+    }
     fixture.detectChanges();
   }
 
@@ -71,8 +77,8 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
     fixture.detectChanges();
 
     const request = http.expectOne({ method: "PUT", url: COORDINATOR_URL });
-    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", model: "opus" });
-    request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", capability: "claude", model: "opus" });
+    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", model: "opus", providerId: null });
+    request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", capability: "claude", model: "opus", providerId: null });
     fixture.detectChanges();
   });
 

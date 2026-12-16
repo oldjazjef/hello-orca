@@ -39,7 +39,7 @@ import { buildTeamInput, EMPTY_TEAM, newAgentGroup, newTeamGroup, type TeamFormS
         <textarea id="team-working-mode" formControlName="workingMode" rows="2"></textarea>
       </orca-form-field>
 
-      <orca-agents-editor [agents]="form.controls.agents" />
+      <orca-agents-editor [agents]="form.controls.agents" [workspaceId]="workspaceId()" />
 
       @if (issues().length > 0) {
         <ul class="field-error" role="alert" data-testid="team-issues">
@@ -73,6 +73,8 @@ export class TeamEditor implements OnInit {
   readonly initial = input<TeamFormSource>(EMPTY_TEAM);
   readonly submitLabel = input(t("teams.editor.save"));
   readonly busy = input(false);
+  /** Workspace whose model providers the agents can use. */
+  readonly workspaceId = input<string | null>(null);
   readonly saved = output<TeamInput>();
   readonly cancelled = output();
 

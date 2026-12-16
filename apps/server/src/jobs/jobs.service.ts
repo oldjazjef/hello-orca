@@ -45,6 +45,7 @@ import { requireProject } from "../common/project-lookup.js";
 import { formatUtcClock, toIso } from "../common/time.js";
 import { teamPromptText } from "../teams/team-views.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
+import { ModelProvidersService } from "../providers/model-providers.service.js";
 import {
   agentQuestions,
   type ChatMessageRow,
@@ -197,6 +198,7 @@ export class JobsService {
     private readonly planProgress: PlanProgressService,
     private readonly harness: HarnessService,
     private readonly references: ReferencesService,
+    private readonly providers: ModelProvidersService,
   ) {}
 
   /**
@@ -297,6 +299,7 @@ export class JobsService {
         permissionMode: spec.agent.permissionMode,
         allowedCommands: spec.agent.allowedCommands,
         model: spec.agent.model,
+        providerId: spec.agent.providerId,
         teamPrompt: spec.teamPrompt ?? teamPromptText(spec.team),
         agentPrompt: spec.agent.rolePrompt,
         instruction: spec.instruction,
@@ -368,6 +371,7 @@ export class JobsService {
           permissionMode: target.agent.permissionMode,
           allowedCommands: target.agent.allowedCommands,
           model: target.agent.model,
+          providerId: target.agent.providerId,
           teamPrompt: teamPromptText(target.team),
           agentPrompt: target.agent.rolePrompt,
           repositoryAliases: aliases,
@@ -692,6 +696,7 @@ export class JobsService {
         permissionMode: agent?.permissionMode ?? origin.permissionMode,
         allowedCommands: agent?.allowedCommands ?? origin.allowedCommands,
         model: agent === undefined ? origin.model : agent.model,
+        providerId: agent === undefined ? origin.providerId : agent.providerId,
         teamPrompt: team === undefined ? origin.teamPrompt : teamPromptText(team),
         agentPrompt: agent?.rolePrompt ?? origin.agentPrompt,
         instruction: options.instruction ?? origin.instruction,
@@ -1055,6 +1060,7 @@ export class JobsService {
           permissionMode: origin.permissionMode,
           allowedCommands: origin.allowedCommands,
           model: origin.model,
+          providerId: origin.providerId,
           teamPrompt: origin.teamPrompt,
           agentPrompt: origin.agentPrompt,
           instruction: conflictInstruction(origin.branch, defaults),
@@ -1114,11 +1120,18 @@ export class JobsService {
       capability: row.job.capability,
       permissions: { mode: row.job.permissionMode, allowedCommands: row.job.allowedCommands },
       ...(row.job.model === null ? {} : { model: row.job.model }),
+      ...(await this.providerFor(row.job.providerId)),
       commitTrailer: jobCommitTrailer(row.job.number),
       ...(row.job.coordinator ? { coordinator: true } : {}),
       ...(await this.referencesFor(row.job.projectId)),
       harness: await this.harness.resolveForJob(row.job),
     };
+  }
+
+  /** The job's model provider with its key, if the agent runs on one instead of the host's login. */
+  private async providerFor(providerId: string | null): Promise<Pick<AssignJobMessage, "provider">> {
+    const provider = await this.providers.jobProvider(providerId);
+    return provider === undefined ? {} : { provider };
   }
 
   /** The project's references for the job prompt, if Files is on and there are any. */

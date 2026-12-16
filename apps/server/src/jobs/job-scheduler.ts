@@ -21,6 +21,9 @@ import {
   usageLimitReason,
 } from "./scheduling.js";
 
+/** No usage limits: for jobs on a model provider, whose allowance is not the host subscription's. */
+const NO_USAGE_LIMITS: ActiveUsageLimits = new Map();
+
 /** Upper limit for jobs that one pass touches; the rest follows at the next trigger. */
 const PASS_LIMIT = 50;
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
@@ -177,11 +180,13 @@ export class JobScheduler {
       }
       const capable = available.filter((runner) => hostHasCapability(runner, job.capability));
       // A runner whose host is signed out for this capability does not get the job (it would fail again right away).
-      const signedIn = capable.filter((runner) => !loginExpired(runner, job.capability));
+      // Jobs on a model provider (API key, endpoint) need neither the host's login nor its subscription's usage allowance.
+      const usesProvider = job.providerId !== null;
+      const signedIn = usesProvider ? capable : capable.filter((runner) => !loginExpired(runner, job.capability));
       const allowed = signedIn.filter((runner) => policyAllows(runner, job.createdByUserId));
       const slots = job.coordinator ? coordinatorLoad : load;
       const limit = job.coordinator ? COORDINATOR_SLOTS_PER_RUNNER : capacity;
-      const { usable, resetsAt } = splitByUsageLimit(allowed, job.capability, limits);
+      const { usable, resetsAt } = splitByUsageLimit(allowed, job.capability, usesProvider ? NO_USAGE_LIMITS : limits);
       if (resetsAt !== undefined) {
         const reason = usageLimitReason(job.capability, formatUtcClock(resetsAt, now));
         if (job.queueReason !== reason || job.usageLimitUntil?.getTime() !== resetsAt.getTime() || job.waitingForLogin !== null) {
@@ -194,7 +199,7 @@ export class JobScheduler {
       }
       const target = usable.find((runner) => (slots.get(runner.id) ?? 0) < limit);
       if (target === undefined) {
-        const blocked = loginBlock(job.capability, capable, signedIn, job.createdByUserId);
+        const blocked = usesProvider ? undefined : loginBlock(job.capability, capable, signedIn, job.createdByUserId);
         const reason = blocked?.reason ?? reasonFor(job.capability, capable, allowed);
         const waiting = blocked?.waiting ?? null;
         if (job.queueReason !== reason || job.usageLimitUntil !== null || (job.waitingForLogin === null) !== (waiting === null)) {

@@ -29,6 +29,7 @@ export const ui = {
     serverStatus: "Server status – hello-orca",
     overview: "Overview – hello-orca",
     members: "Members – hello-orca",
+    modelProviders: "Model providers – hello-orca",
     hosts: "Hosts – hello-orca",
     project: "Project – hello-orca",
     setup: "Set up hello-orca",

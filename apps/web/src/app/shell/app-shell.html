@@ -173,6 +173,11 @@
               <ng-icon name="lucideUsers" size="18" aria-hidden="true" />{{ t("shell.sidebar.members") }}
             </a>
           </li>
+          <li>
+            <a class="link" [routerLink]="['/w', current.id, 'model-providers']" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="nav-model-providers">
+              <ng-icon name="lucideCpu" size="18" aria-hidden="true" />{{ t("shell.sidebar.modelProviders") }}
+            </a>
+          </li>
           @if (user()?.isInstanceAdmin === true) {
             <li>
               <a class="link" routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="admin-link">

@@ -5,6 +5,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { isUniqueViolation } from "../common/db-errors.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { teamTemplateAgents, teamTemplates } from "../db/schema.js";
+import { ModelProvidersService } from "../providers/model-providers.service.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { toTemplate } from "./team-views.js";
 
@@ -14,6 +15,7 @@ export class TemplatesService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly audit: AuditService,
+    private readonly providers: ModelProvidersService,
   ) {}
 
   async list(workspaceId: string): Promise<TeamTemplate[]> {
@@ -40,7 +42,7 @@ export class TemplatesService {
         if (row === undefined) {
           throw new Error("Template not created.");
         }
-        await this.insertAgents(tx, row.id, input);
+        await this.insertAgents(tx, membership.workspaceId, row.id, input);
         await this.audit.record(tx, { workspaceId: membership.workspaceId, actorUserId: membership.userId, action: "team_template.created", target: { templateId: row.id, name: input.name } });
         return row.id;
       });
@@ -63,7 +65,7 @@ export class TemplatesService {
           throw new NotFoundException("Team template not found.");
         }
         await tx.delete(teamTemplateAgents).where(eq(teamTemplateAgents.templateId, templateId));
-        await this.insertAgents(tx, templateId, input);
+        await this.insertAgents(tx, membership.workspaceId, templateId, input);
         await this.audit.record(tx, { workspaceId: membership.workspaceId, actorUserId: membership.userId, action: "team_template.updated", target: { templateId, name: input.name } });
       });
       return await this.get(membership.workspaceId, templateId);
@@ -87,10 +89,11 @@ export class TemplatesService {
     return { ok: true };
   }
 
-  private async insertAgents(tx: Transaction, templateId: string, input: TeamInput): Promise<void> {
+  private async insertAgents(tx: Transaction, workspaceId: string, templateId: string, input: TeamInput): Promise<void> {
     if (input.agents.length === 0) {
       return;
     }
+    await this.providers.assertAgentProviders(tx, workspaceId, input.agents);
     await tx.insert(teamTemplateAgents).values(
       input.agents.map((agent, position) => ({
         templateId,
@@ -102,6 +105,7 @@ export class TemplatesService {
         permissionMode: agent.permissions.mode,
         allowedCommands: agent.permissions.allowedCommands,
         model: agent.model,
+        providerId: agent.providerId,
         position,
       })),
     );

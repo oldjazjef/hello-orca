@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -17,6 +17,7 @@ export const jobStatusEnum = pgEnum("job_status", JobStatus.enum);
 export const chatMessageKindEnum = pgEnum("chat_message_kind", ChatMessageKind.enum);
 
 export const auditActionEnum = pgEnum("audit_action", AuditAction.enum);
+export const modelProviderKindEnum = pgEnum("model_provider_kind", ModelProviderKind.enum);
 export const sessionClientEnum = pgEnum("session_client", SessionClient.enum);
 export const agentToolEnum = pgEnum("agent_tool", AgentToolName.enum);
 /** Permission mode of an agent (FR-TEAM-02); values from `PermissionMode` in `@orca/protocol`. */
@@ -368,6 +369,31 @@ export type Runner = typeof runners.$inferSelect;
 
 const HANDLE_SQL = sql.raw(`'${HANDLE_PATTERN.source}'`);
 
+/** Model provider of a workspace (FR-PROV-01): API key or compatible endpoint; the key is encrypted (`SecretBox`). */
+export const modelProviders = pgTable(
+  "model_providers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: modelProviderKindEnum("kind").notNull(),
+    /** Own address of a compatible endpoint; `null` for the official APIs. */
+    baseUrl: text("base_url"),
+    /** Encrypted key (`enc:v1:…`); `null` without a key. */
+    apiKey: text("api_key"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (table) => [index("model_providers_workspace_id_idx").on(table.workspaceId), uniqueIndex("model_providers_workspace_name_unique").on(table.workspaceId, table.name)],
+);
+
+export type ModelProviderRow = typeof modelProviders.$inferSelect;
+
 /** Workspace-wide team template (FR-TEAM-01). */
 export const teamTemplates = pgTable(
   "team_templates",
@@ -416,6 +442,8 @@ export const teamTemplateAgents = pgTable(
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     /** Model of the CLI (e.g. `sonnet`); `null` = the CLI's default. */
     model: text("model"),
+    /** Model provider (API key or endpoint); `null` = the CLI's login on the host. */
+    providerId: uuid("provider_id").references(() => modelProviders.id, { onDelete: "set null" }),
     position: integer("position").notNull().default(0),
   },
   (table) => [
@@ -471,6 +499,8 @@ export const projectAgents = pgTable(
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     /** Model of the CLI (e.g. `sonnet`); `null` = the CLI's default. */
     model: text("model"),
+    /** Model provider (API key or endpoint); `null` = the CLI's login on the host. */
+    providerId: uuid("provider_id").references(() => modelProviders.id, { onDelete: "set null" }),
     position: integer("position").notNull().default(0),
     /** The project's coordinator (FR-KOOR-01): exactly one per project, not deletable, fixed rights. */
     coordinator: boolean("coordinator").notNull().default(false),
@@ -587,6 +617,8 @@ export const jobs = pgTable(
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     /** Model of the agent at the time of creation; `null` = the CLI's default. */
     model: text("model"),
+    /** Model provider of the agent at the time of creation; `null` = the CLI's login on the host (or the provider was deleted). */
+    providerId: uuid("provider_id").references(() => modelProviders.id, { onDelete: "set null" }),
     /** Prompt parts at the time of creation; later changes to the team do not affect existing jobs. */
     teamPrompt: text("team_prompt").notNull().default(""),
     agentPrompt: text("agent_prompt").notNull().default(""),

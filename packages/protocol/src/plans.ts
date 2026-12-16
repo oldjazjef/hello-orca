@@ -83,6 +83,8 @@ export const CoordinatorSettings = z.object({
   capability: z.string(),
   /** Model of the coordinator; `null` = CLI default. */
   model: z.string().nullable(),
+  /** Model provider of the coordinator; `null` = the CLI's own login on the host. */
+  providerId: z.uuid().nullable(),
 });
 export type CoordinatorSettings = z.infer<typeof CoordinatorSettings>;
 
@@ -92,6 +94,8 @@ export const UpdateCoordinatorSettingsRequest = z.object({
   prompt: z.string().trim().max(30_000, { error: "At most 30000 characters allowed." }),
   /** Model of the coordinator; empty or missing = CLI default. */
   model: OptionalAgentModel,
+  /** Model provider of the coordinator; missing or `null` = the CLI's own login on the host. */
+  providerId: z.uuid().nullable().default(null),
 });
 export type UpdateCoordinatorSettingsRequest = z.infer<typeof UpdateCoordinatorSettingsRequest>;
 

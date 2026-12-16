@@ -14,6 +14,7 @@ export function toAgent(row: AgentRow): Agent {
     repositoryAliases: row.repositoryAliases,
     permissions: { mode: row.permissionMode, allowedCommands: row.allowedCommands },
     model: row.model,
+    providerId: row.providerId,
   };
 }
 

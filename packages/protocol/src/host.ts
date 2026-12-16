@@ -4,6 +4,7 @@ import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets
 import { AgentLoginStatus, LoginCode, LoginFlowFields, LoginProvider } from "./logins.js";
 import { JobHarness, JobUsage, NetworkPolicy, RunnerLimits } from "./harness.js";
 import { AgentModel } from "./models.js";
+import { JobProvider } from "./providers.js";
 import { AgentPermissions } from "./permissions.js";
 import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
 
@@ -56,10 +57,13 @@ import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
  * Version 12 (network allowlist): `startRunner` carries `network` (open or allowlist). The host enforces the allowlist with an
  * egress proxy and an internal Docker network. An older host would silently ignore the field and give the runner the
  * open network even though the project requires an allowlist; older hosts are therefore rejected.
+ *
+ * Version 13 (model providers): `assignJob` carries `provider` (API key or compatible endpoint). An older host would ignore
+ * it and run the job on its own login with a different model provider than configured; older hosts are therefore rejected.
  */
 
 /** Version of the wire protocol. The server rejects hosts with a different version with a clear message (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 12;
+export const HOST_PROTOCOL_VERSION = 13;
 
 /** Path of the WebSocket endpoint (same origin and port as the API so that the reverse proxy suffices). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -427,6 +431,8 @@ export const AssignJobMessage = z.object({
   permissions: AgentPermissions,
   /** Model of the CLI (`--model`); if absent, the CLI uses its default model. */
   model: AgentModel.optional(),
+  /** Model provider (API key or compatible endpoint) instead of the CLI's login on the host; absent = login. */
+  provider: JobProvider.optional(),
   /** Line that every commit of the job carries as a trailer, e.g. `Orca-Job: #142` (FR-AUD-02). */
   commitTrailer: z.string().min(1).max(200),
   /**
