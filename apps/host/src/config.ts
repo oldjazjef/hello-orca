@@ -8,20 +8,20 @@ import { CliError } from "./errors.js";
 
 export const DEFAULT_RUNNER_IMAGE = "orca-runner";
 
-/** Ein beigetretener Server (FR-SRV-10: pro Server-URL ein Eintrag, damit mehrere Instanzen möglich sind). */
+/** A joined server (FR-SRV-10: one entry per server URL so that several instances are possible). */
 export const InstanceConfig = z.object({
   serverUrl: z.url(),
   hostId: z.uuid(),
-  /** Langlebiges Token; die Datei hat deshalb den Modus 0600. */
+  /** Long-lived token; the file therefore has mode 0600. */
   hostToken: z.string().min(1),
   name: z.string(),
   workspaceId: z.uuid().optional(),
-  /** Eigene Capabilities des Besitzers (FR-HOST-03b), z. B. `gpu`. Die Datei darf von Hand ergänzt werden. */
+  /** The owner's own capabilities (FR-HOST-03b), e.g. `gpu`. The file may be extended by hand. */
   capabilities: z.array(HostCapability).default([]),
   runnerImage: z.string().min(1).default(DEFAULT_RUNNER_IMAGE),
   /**
-   * Zusätzliche `docker run --security-opt` je Runner, z. B. `seccomp=unconfined`, damit die Sandbox der Codex-CLI
-   * (bubblewrap) im Container Namensräume anlegen darf. Schwächt die Abschottung des Runners; nur bewusst setzen.
+   * Additional `docker run --security-opt` per runner, e.g. `seccomp=unconfined`, so that the Codex CLI sandbox
+   * (bubblewrap) may create namespaces in the container. Weakens the runner's isolation; only set deliberately.
    */
   runnerSecurityOpts: z.array(z.string().min(1).regex(/^[a-z][a-z-]*(?:[=:].+)?$/)).default([]),
 });
@@ -33,19 +33,19 @@ const ConfigFile = z.object({
 });
 type ConfigFile = z.infer<typeof ConfigFile>;
 
-/** Normalisiert eine Server-URL zum Schlüssel (nur Origin, kleingeschrieben, ohne Schrägstrich am Ende). */
+/** Normalizes a server URL into the key (origin only, lowercase, without trailing slash). */
 export function normalizeServerUrl(value: string): string {
   if (!URL.canParse(value)) {
-    throw new CliError(`Ungültige Server-Adresse: ${value}`);
+    throw new CliError(`Invalid server address: ${value}`);
   }
   const url = new URL(value);
   if (url.protocol !== "https:" && url.protocol !== "http:") {
-    throw new CliError(`Die Server-Adresse muss mit https:// (oder http:// im lokalen Netz) beginnen: ${value}`);
+    throw new CliError(`The server address must start with https:// (or http:// on the local network): ${value}`);
   }
   return url.origin;
 }
 
-/** Standardordner der Konfiguration: `$ORCA_HOST_CONFIG_DIR`, sonst `$XDG_CONFIG_HOME/orca-host`, sonst `~/.config/orca-host`. */
+/** Default folder of the configuration: `$ORCA_HOST_CONFIG_DIR`, otherwise `$XDG_CONFIG_HOME/orca-host`, otherwise `~/.config/orca-host`. */
 export function defaultConfigDir(env: Readonly<Record<string, string | undefined>> = process.env, home: string = homedir()): string {
   const explicit = env["ORCA_HOST_CONFIG_DIR"];
   if (explicit !== undefined && explicit !== "") {
@@ -55,12 +55,12 @@ export function defaultConfigDir(env: Readonly<Record<string, string | undefined
   return join(xdg !== undefined && xdg !== "" ? xdg : join(home, ".config"), "orca-host");
 }
 
-/** Dateiname der Laufzeitinformationen (Status) eines Servers im Konfigurationsordner. */
+/** File name of the runtime information (status) of a server in the configuration folder. */
 export function stateFileName(serverUrl: string): string {
   return `state-${createHash("sha256").update(normalizeServerUrl(serverUrl)).digest("hex").slice(0, 12)}.json`;
 }
 
-/** Liest und schreibt `config.json` (Modus 0600, Ordner 0700). */
+/** Reads and writes `config.json` (mode 0600, folder 0700). */
 export class ConfigStore {
   constructor(readonly dir: string = defaultConfigDir()) {}
 
@@ -76,16 +76,16 @@ export class ConfigStore {
     try {
       raw = JSON.parse(readFileSync(this.filePath, "utf8"));
     } catch {
-      throw new CliError(`Die Konfiguration ${this.filePath} ist kein gültiges JSON.`);
+      throw new CliError(`The configuration ${this.filePath} is not valid JSON.`);
     }
     const parsed = ConfigFile.safeParse(raw);
     if (!parsed.success) {
-      throw new CliError(`Die Konfiguration ${this.filePath} ist ungültig: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+      throw new CliError(`The configuration ${this.filePath} is invalid: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
     }
     return parsed.data;
   }
 
-  /** Speichert (oder ersetzt) den Eintrag für den Server atomar mit Modus 0600. */
+  /** Saves (or replaces) the entry for the server atomically with mode 0600. */
   save(instance: InstanceConfig): void {
     const file = this.load();
     const key = normalizeServerUrl(instance.serverUrl);
@@ -101,22 +101,22 @@ export class ConfigStore {
     return Object.values(this.load().instances);
   }
 
-  /** Der Eintrag zu `serverUrl`; ohne Angabe der einzige vorhandene (bei mehreren ist `--server` nötig). */
+  /** The entry for `serverUrl`; without it the only existing one (with several, `--server` is required). */
   select(serverUrl: string | undefined): InstanceConfig {
     const all = this.instances();
     if (serverUrl !== undefined) {
       const found = this.load().instances[normalizeServerUrl(serverUrl)];
       if (found === undefined) {
-        throw new CliError(`Kein Eintrag für ${serverUrl}. Bitte zuerst mit \`orca-host join <link>\` beitreten.`);
+        throw new CliError(`No entry for ${serverUrl}. Please join first with \`orca-host join <link>\`.`);
       }
       return found;
     }
     const [only, ...others] = all;
     if (only === undefined) {
-      throw new CliError("Dieser Host ist noch keiner Instanz beigetreten. Bitte zuerst `orca-host join <link>` ausführen.");
+      throw new CliError("This host has not joined an instance yet. Please run `orca-host join <link>` first.");
     }
     if (others.length > 0) {
-      throw new CliError(`Es gibt mehrere Instanzen (${all.map((i) => i.serverUrl).join(", ")}). Bitte mit --server <url> wählen.`);
+      throw new CliError(`There are several instances (${all.map((i) => i.serverUrl).join(", ")}). Please choose with --server <url>.`);
     }
     return only;
   }

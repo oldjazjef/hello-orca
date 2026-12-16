@@ -21,50 +21,50 @@ import { mcpConfigText, type ToolGroup } from "./job-plan.js";
 import type { AgentChannel, AgentPaths } from "./job-executor.js";
 import type { Logger } from "./runner-manager.js";
 
-/** Ordner im Runner-Container, unter dem die Jobs ihren Socket finden; je Runner wird ein Host-Ordner hineingemountet. */
+/** Folder in the runner container under which the jobs find their socket; a host folder is mounted in for each runner. */
 export const CONTAINER_JOBS_DIR = "/orca/jobs";
-/** Name des Sockets je Job und der MCP-Konfiguration im Job-Ordner. */
+/** Name of the socket per job and of the MCP configuration in the job folder. */
 export const AGENT_SOCKET_NAME = "agent.sock";
 export const MCP_CONFIG_NAME = "mcp.json";
-/** Unix-Socket-Pfade sind auf Linux bis 108 Byte lang (macOS 104); mit Reserve. */
+/** Unix socket paths are at most 108 bytes long on Linux (macOS 104); with a reserve. */
 const MAX_SOCKET_PATH = 100;
-/** Grösste Zeile, die ein Werkzeugaufruf über den Socket schicken darf: Platz für ein Bild von 4 MB als Base64 plus JSON. */
+/** Largest line a tool call may send over the socket: room for a 4 MB image as Base64 plus JSON. */
 const MAX_LINE_BYTES = 6 * 1024 * 1024;
 
-/** Ein Job mit seinem Socket auf dem Host. */
+/** A job with its socket on the host. */
 interface JobSocket {
   readonly jobId: string;
   readonly runnerId: string;
   readonly hostDir: string;
   readonly containerConfig: string;
   readonly containerSocket: string;
-  /** Bereitstellungsordner der Ablage auf dem Host (je Runner). */
+  /** Staging folder of Files on the host (per runner). */
   readonly stagingDir: string;
   readonly server: Server;
   readonly connections: Set<Socket>;
 }
 
-/** Eine Anfrage, die an den Server gegangen ist, aber noch keine Antwort hat. */
+/** A request that has gone to the server but has no response yet. */
 interface PendingRequest {
   readonly jobId: string;
   readonly message: AgentRequestMessage;
-  /** Verbindung des MCP-Servers, die auf die Antwort wartet; `undefined`, wenn sie inzwischen geschlossen ist. */
+  /** Connection of the MCP server waiting for the response; `undefined` if it has been closed in the meantime. */
   connection: Socket | undefined;
 }
 
-/** Führt die Werkzeuge der Ablage aus (`FileBridge`); Tests setzen eine Fälschung ein. */
+/** Executes the Files tools (`FileBridge`); tests inject a fake. */
 export interface FileToolHandler {
   handle(jobId: string, stagingDir: string, call: HostToolCall): Promise<AgentSocketOutcome>;
 }
 
-/** Werkzeuge, die der Host selbst per HTTP ausführt: Ablage und Board. */
+/** Tools the host executes itself over HTTP: Files and Board. */
 export type HostToolCall = FileToolCall | BoardToolCall;
 
 export interface AgentRelayOptions {
-  /** Host-Ordner, in dem je Runner ein Unterordner mit den Job-Ordnern liegt (`<Konfiguration>/run`). */
+  /** Host folder in which each runner has a subfolder with the job folders (`<configuration>/run`). */
   readonly runsDir: string;
   readonly logger: Logger;
-  /** Werkzeuge der Ablage; ohne Angabe antworten sie mit einem Fehler. */
+  /** Files tools; without it they respond with an error. */
   readonly files?: FileToolHandler;
 }
 
@@ -75,13 +75,13 @@ function isHostToolCall(call: AgentToolCall | HostToolCall): call is HostToolCal
 }
 
 /**
- * Vermittelt die Werkzeugaufrufe der Jobs (FR-MCP-01..05). Je Job lauscht der Host auf einem eigenen Unix-Socket im Ordner
- * des Runners; der MCP-Server im Container spricht über diesen Socket. Der Host ordnet jede Anfrage dem Job zu, dessen
- * Socket sie kam, und leitet sie als `agentRequest` an den Server weiter. Die Antwort kommt als `agentResponse` zurück und
- * geht an die wartende Verbindung.
+ * Relays the jobs' tool calls (FR-MCP-01..05). For each job the host listens on its own Unix socket in the runner's
+ * folder; the MCP server in the container talks over this socket. The host assigns every request to the job whose
+ * socket it came from and forwards it to the server as `agentRequest`. The response comes back as `agentResponse` and
+ * goes to the waiting connection.
  *
- * Unbeantwortete Anfragen bleiben gemerkt und werden nach jedem `welcome` erneut gesendet (`resend`); der Server
- * dedupliziert über (Job, Anfrage). So geht weder eine Antwort noch eine Anfrage verloren, wenn die Verbindung abbricht.
+ * Unanswered requests stay remembered and are sent again after every `welcome` (`resend`); the server
+ * deduplicates by (job, request). This way neither a response nor a request is lost if the connection drops.
  */
 export class AgentRelay implements AgentChannel {
   private send: ((message: AgentRequestMessage) => void) | undefined;
@@ -90,15 +90,15 @@ export class AgentRelay implements AgentChannel {
 
   constructor(private readonly options: AgentRelayOptions) {}
 
-  /** Der Client, der Anfragen an den Server sendet (wird beim Anlegen des Clients gesetzt). */
+  /** The client that sends requests to the server (set when the client is created). */
   attach(send: (message: AgentRequestMessage) => void): void {
     this.send = send;
   }
 
   /**
-   * Bind-Mounts eines Runners (legt die Ordner an, bevor der Container startet): die Job-Ordner und der
-   * Bereitstellungsordner der Ablage. Letzterer liegt neben dem Runner-Ordner, damit der Container ihn nicht durch einen
-   * Symlink ersetzen kann (ein Mount-Punkt lässt sich nicht umbenennen).
+   * Bind mounts of a runner (creates the folders before the container starts): the job folders and the
+   * staging folder of Files. The latter lies next to the runner folder so that the container cannot replace it with a
+   * symlink (a mount point cannot be renamed).
    */
   mountsFor(runnerId: string): BindMount[] {
     const hostPath = join(this.options.runsDir, runnerId);
@@ -111,7 +111,7 @@ export class AgentRelay implements AgentChannel {
     ];
   }
 
-  /** Entfernt die Ordner eines gestoppten Runners (Job-Sockets, MCP-Konfigurationen, Datei-Staging). */
+  /** Removes the folders of a stopped runner (job sockets, MCP configurations, file staging). */
   removeRunner(runnerId: string): void {
     rmSync(join(this.options.runsDir, runnerId), { recursive: true, force: true });
     rmSync(this.stagingDirOf(runnerId), { recursive: true, force: true });
@@ -122,20 +122,20 @@ export class AgentRelay implements AgentChannel {
   }
 
   /**
-   * Richtet den Socket eines Jobs ein und schreibt seine MCP-Konfiguration. Liefert den Pfad der Konfiguration im Container.
-   * Ein zweiter Aufruf für denselben Job liefert den bestehenden Pfad.
+   * Sets up a job's socket and writes its MCP configuration. Returns the path of the configuration in the container.
+   * A second call for the same job returns the existing path.
    */
   async open(jobId: string, runnerId: string, groups?: readonly ToolGroup[]): Promise<AgentPaths> {
     const existing = this.jobs.get(jobId);
     if (existing !== undefined) {
       return { mcpConfigPath: existing.containerConfig, socketPath: existing.containerSocket };
     }
-    // Ein zufälliger Ordnername statt der Job-ID hält den Pfad kurz (Socket-Limit); der Host ordnet ihn dem Job zu.
+    // A random folder name instead of the job ID keeps the path short (socket limit); the host assigns it to the job.
     const token = randomBytes(8).toString("hex");
     const hostDir = join(this.options.runsDir, runnerId, token);
     const hostSocket = join(hostDir, AGENT_SOCKET_NAME);
     if (hostSocket.length > MAX_SOCKET_PATH) {
-      throw new Error(`Der Pfad des Job-Sockets ist zu lang (${String(hostSocket.length)} Zeichen). Bitte orca-host in einem kürzeren Ordner betreiben.`);
+      throw new Error(`The path of the job socket is too long (${String(hostSocket.length)} characters). Please run orca-host in a shorter folder.`);
     }
     mkdirSync(hostDir, { recursive: true, mode: 0o700 });
     const containerSocket = `${CONTAINER_JOBS_DIR}/${token}/${AGENT_SOCKET_NAME}`;
@@ -166,8 +166,8 @@ export class AgentRelay implements AgentChannel {
   }
 
   /**
-   * Schliesst den Socket eines Jobs, verwirft seine offenen Anfragen und entfernt den Job-Ordner. Ein unbekannter Job ist
-   * kein Fehler.
+   * Closes a job's socket, discards its open requests and removes the job folder. An unknown job is
+   * not an error.
    */
   async close(jobId: string): Promise<void> {
     const job = this.jobs.get(jobId);
@@ -187,7 +187,7 @@ export class AgentRelay implements AgentChannel {
     rmSync(job.hostDir, { recursive: true, force: true });
   }
 
-  /** Nach einem `welcome`: alle Anfragen, auf deren Antwort noch gewartet wird, erneut senden. */
+  /** After a `welcome`: send again all requests whose response is still awaited. */
   resend(): number {
     let count = 0;
     for (const entry of this.pending.values()) {
@@ -197,7 +197,7 @@ export class AgentRelay implements AgentChannel {
     return count;
   }
 
-  /** Eine Antwort des Servers: an die wartende Verbindung des Jobs weiterreichen. Unbekannte oder doppelte Antworten werden ignoriert. */
+  /** A response from the server: pass it on to the job's waiting connection. Unknown or duplicate responses are ignored. */
   deliver(response: AgentResponseMessage): void {
     const entry = this.pending.get(response.requestId);
     if (entry?.jobId !== response.jobId) {
@@ -211,7 +211,7 @@ export class AgentRelay implements AgentChannel {
     entry.connection.write(`${JSON.stringify(line)}\n`);
   }
 
-  /** Anzahl der Anfragen, auf deren Antwort gewartet wird (für Tests und Protokoll). */
+  /** Number of requests whose response is awaited (for tests and logging). */
   get pendingCount(): number {
     return this.pending.size;
   }
@@ -232,7 +232,7 @@ export class AgentRelay implements AgentChannel {
         newline = buffer.indexOf("\n");
       }
       if (Buffer.byteLength(buffer) > MAX_LINE_BYTES) {
-        this.options.logger.warn(`Job ${job.jobId}: Werkzeugaufruf zu gross, Verbindung geschlossen.`);
+        this.options.logger.warn(`Job ${job.jobId}: tool call too large, connection closed.`);
         connection.destroy();
       }
     });
@@ -245,26 +245,26 @@ export class AgentRelay implements AgentChannel {
       }
     });
     connection.on("error", (error) => {
-      this.options.logger.warn(`Job ${job.jobId}: Socket-Fehler: ${error.message}`);
+      this.options.logger.warn(`Job ${job.jobId}: socket error: ${error.message}`);
     });
   }
 
   private onLine(job: JobSocket, connection: Socket, line: string): void {
     const request = parseWireMessage(AgentSocketRequest, line);
     if (request === undefined) {
-      this.options.logger.warn(`Job ${job.jobId}: ungültiger Werkzeugaufruf verworfen.`);
+      this.options.logger.warn(`Job ${job.jobId}: invalid tool call discarded.`);
       connection.destroy();
       return;
     }
     const call = request.call;
     if (isHostToolCall(call)) {
-      // Werkzeuge der Ablage und des Boards führt der Host selbst aus (HTTP); sie gehen nicht über den WebSocket.
+      // The host executes the Files and Board tools itself (HTTP); they do not go over the WebSocket.
       void this.runFileTool(job, connection, request.requestId, call);
       return;
     }
     const existing = this.pending.get(request.requestId);
     if (existing !== undefined) {
-      // Wiederholung desselben Aufrufs: die Antwort geht an die neue Verbindung, der Server wird nicht erneut gefragt.
+      // Repetition of the same call: the response goes to the new connection, the server is not asked again.
       existing.connection = connection;
       return;
     }
@@ -276,7 +276,7 @@ export class AgentRelay implements AgentChannel {
   private async runFileTool(job: JobSocket, connection: Socket, requestId: string, call: HostToolCall): Promise<void> {
     const outcome: AgentSocketOutcome =
       this.options.files === undefined
-        ? { ok: false, error: "Die Ablage ist auf diesem Host nicht verfügbar." }
+        ? { ok: false, error: "Files is not available on this host." }
         : await this.options.files.handle(job.jobId, job.stagingDir, call);
     if (connection.destroyed) {
       return;

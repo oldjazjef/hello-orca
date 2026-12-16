@@ -3,29 +3,29 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { BindMount } from "./docker.js";
 
-// Zwei getrennte Mengen von Zugangsdaten, die nie im selben Container landen:
+// Two separate sets of credentials that never end up in the same container:
 //
-// 1. CLI-Logins (Claude, Codex) für den Container des Agents. Die CLIs brauchen ihren Login, um zu arbeiten. Dieses Restrisiko
-//    bleibt: Der Agent kann seinen eigenen Claude-/Codex-Login lesen. Sichtbar ist aber nur, was der Entrypoint braucht, nicht
-//    der übrige Inhalt von `~/.claude` (z. B. `projects/` mit allen Sitzungsverläufen) oder `~/.codex`.
-// 2. Git-, SSH- und GitHub-Zugangsdaten nur für den Git-Sidecar (`git-sidecar.ts`), nie für den Agent.
+// 1. CLI logins (Claude, Codex) for the agent's container. The CLIs need their login to work. This residual risk
+//    remains: the agent can read its own Claude/Codex login. But only what the entrypoint needs is visible, not
+//    the rest of `~/.claude` (e.g. `projects/` with all session histories) or `~/.codex`.
+// 2. Git, SSH and GitHub credentials only for the git sidecar (`git-sidecar.ts`), never for the agent.
 
-/** Ordner im Container, unter dem die Logins des Hosts read-only erscheinen. */
+/** Folder in the container under which the host's logins appear read-only. */
 export const HOST_LOGIN_DIR = "/orca/host-login";
 
-/** Dateien und Ordner von `~/.claude`, die der Agent bekommt (Zugangsdaten, Einstellungen, eigene Befehle); nicht der Verlauf. */
+/** Files and folders of `~/.claude` that the agent gets (credentials, settings, custom commands); not the history. */
 export const CLAUDE_LOGIN_ITEMS: readonly string[] = [".credentials.json", "settings.json", "settings.local.json", "CLAUDE.md", "commands", "agents"];
-/** Dateien von `~/.codex`, die der Agent bekommt (Login und Einstellungen); nicht Sitzungen oder Logs. */
+/** Files of `~/.codex` that the agent gets (login and settings); not sessions or logs. */
 export const CODEX_LOGIN_ITEMS: readonly string[] = ["auth.json", "config.toml"];
 
 interface StagedItem {
-  /** Pfad relativ zum Home des Hosts. */
+  /** Path relative to the host's home. */
   readonly source: string;
-  /** Pfad relativ zum Staging-Ordner (und damit zu `HOST_LOGIN_DIR`). */
+  /** Path relative to the staging folder (and thus to `HOST_LOGIN_DIR`). */
   readonly target: string;
 }
 
-/** Alle Einträge, die der Agent sehen darf. Mehr landet nicht im Staging-Ordner. */
+/** All entries the agent may see. Nothing more ends up in the staging folder. */
 export function stagedItems(): readonly StagedItem[] {
   return [
     ...CLAUDE_LOGIN_ITEMS.map((item) => ({ source: join(".claude", item), target: join("claude", item) })),
@@ -35,12 +35,12 @@ export function stagedItems(): readonly StagedItem[] {
 }
 
 /**
- * Staging-Ordner der CLI-Logins. Statt `~/.claude` und `~/.codex` ganz zu mounten, kopiert der Host nur die erlaubten
- * Einträge (`stagedItems`) in einen eigenen Ordner und mountet diesen read-only nach `/orca/host-login`. Ein Ordner statt
- * einzelner Datei-Mounts, weil eine Datei, die der Host atomar ersetzt (Token-Erneuerung der CLI), im Container sonst auf den
- * alten Stand zeigt. `refresh` läuft vor jedem Runner-Start und vor jedem Job; Änderungszeiten bleiben erhalten (der
- * Abgleich im Container vergleicht sie, siehe `login-sync.ts`). Symbolische Links werden aufgelöst, es landen nur Dateien im
- * Ordner.
+ * Staging folder of the CLI logins. Instead of mounting `~/.claude` and `~/.codex` entirely, the host copies only the allowed
+ * entries (`stagedItems`) into a folder of its own and mounts it read-only at `/orca/host-login`. A folder instead of
+ * individual file mounts, because a file that the host replaces atomically (token renewal by the CLI) would otherwise point to the
+ * old state in the container. `refresh` runs before every runner start and before every job; modification times are preserved (the
+ * sync in the container compares them, see `login-sync.ts`). Symbolic links are resolved, only files end up in the
+ * folder.
  */
 export class LoginStaging {
   constructor(
@@ -48,12 +48,12 @@ export class LoginStaging {
     private readonly home: string = homedir(),
   ) {}
 
-  /** Der read-only Mount des Staging-Ordners. */
+  /** The read-only mount of the staging folder. */
   mount(): BindMount {
     return { hostPath: this.dir, containerPath: HOST_LOGIN_DIR, readOnly: true };
   }
 
-  /** Gleicht den Staging-Ordner mit dem Home des Hosts ab: Neues kopieren, Entferntes löschen. Fehler einzelner Einträge werden gemeldet. */
+  /** Syncs the staging folder with the host's home: copy what is new, delete what was removed. Errors of individual entries are reported. */
   refresh(): string[] {
     const problems: string[] = [];
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
@@ -75,7 +75,7 @@ export class LoginStaging {
   }
 }
 
-/** Kopiert eine Datei atomar (über eine temporäre Datei) oder einen Ordner; die Änderungszeit der Quelle bleibt erhalten. */
+/** Copies a file atomically (via a temporary file) or a folder; the source's modification time is preserved. */
 function copyEntry(from: string, to: string): void {
   const info = statSync(from);
   if (info.isDirectory()) {
@@ -94,19 +94,19 @@ function copyEntry(from: string, to: string): void {
 }
 
 interface CredentialSource {
-  /** Pfad relativ zum Home des Hosts. */
+  /** Path relative to the host's home. */
   readonly source: string;
-  /** Name unter `HOST_LOGIN_DIR` im Sidecar (muss zu `images/runner/orca-git.sh` passen). */
+  /** Name under `HOST_LOGIN_DIR` in the sidecar (must match `images/runner/orca-git.sh`). */
   readonly target: string;
 }
 
-/** Ziel des gh-Logins unter `HOST_LOGIN_DIR`. */
+/** Target of the gh login under `HOST_LOGIN_DIR`. */
 const GH_TARGET = "gh";
 
 /**
- * Git-, SSH- und GitHub-Zugangsdaten für den Git-Sidecar (FR-REPO-03, FR-MERGE-01). Bewusst ohne `~/.gitconfig`: Die
- * Commit-Identität liefert der Host als Umgebungsvariablen (`git-identity.ts`), und eine fremde Git-Konfiguration hätte im
- * Sidecar nichts zu suchen. Diese Mounts bekommt nie der Container des Agents.
+ * Git, SSH and GitHub credentials for the git sidecar (FR-REPO-03, FR-MERGE-01). Deliberately without `~/.gitconfig`: the
+ * commit identity is supplied by the host as environment variables (`git-identity.ts`), and a foreign git configuration would have
+ * no business in the sidecar. The agent's container never gets these mounts.
  */
 export const CREDENTIAL_SOURCES: readonly CredentialSource[] = [
   { source: ".git-credentials", target: "git-credentials" },
@@ -115,9 +115,9 @@ export const CREDENTIAL_SOURCES: readonly CredentialSource[] = [
 ];
 
 /**
- * Bind-Mounts der vorhandenen Zugangsdaten für den Git-Sidecar. Der gh-Login liegt dort, wohin `GH_CONFIG_DIR` zeigt (wie bei
- * `gh` selbst), sonst in `~/.config/gh`. Unter Windows setzt `orca-host.ps1` `GH_CONFIG_DIR` auf `%APPDATA%\GitHub CLI`, wie der
- * Docker-Daemon es sieht: Ein Pfad unter `~/.config/gh` gibt es dort nicht, der Sidecar bekäme sonst einen leeren Ordner.
+ * Bind mounts of the existing credentials for the git sidecar. The gh login is where `GH_CONFIG_DIR` points (as with
+ * `gh` itself), otherwise in `~/.config/gh`. On Windows `orca-host.ps1` sets `GH_CONFIG_DIR` to `%APPDATA%\GitHub CLI`, as the
+ * Docker daemon sees it: a path under `~/.config/gh` does not exist there, the sidecar would otherwise get an empty folder.
  */
 export function credentialMounts(
   home: string = homedir(),

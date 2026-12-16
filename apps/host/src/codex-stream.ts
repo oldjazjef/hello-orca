@@ -2,31 +2,31 @@ import type { JobOutputChunk } from "@orca/protocol";
 import { z } from "zod";
 import { type FinalResult, isUsageLimitText, type ParsedLine } from "./stream-json.js";
 
-// Auswertung der Ausgabe von `codex exec --json` (JSONL, FR-JOB-06). Jede Zeile ist externe Eingabe und geht nur über
-// Zod-Schemas. Die Ereignisnamen (`thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.started`,
-// `item.completed`, `error`) und die Item-Typen (`agent_message`, `command_execution`, `mcp_tool_call`, `file_change`,
-// `error`) stammen aus dem Binary von @openai/codex 0.174.0. Unbekannte Ereignisse und Item-Typen werden als
-// Status-Eintrag mit ihrem Namen weitergereicht, nicht geraten.
+// Evaluation of the output of `codex exec --json` (JSONL, FR-JOB-06). Every line is external input and goes only through
+// Zod schemas. The event names (`thread.started`, `turn.started`, `turn.completed`, `turn.failed`, `item.started`,
+// `item.completed`, `error`) and the item types (`agent_message`, `command_execution`, `mcp_tool_call`, `file_change`,
+// `error`) come from the binary of @openai/codex 0.174.0. Unknown events and item types are passed on as a
+// status entry with their name, not guessed.
 
-/** Die Formulierung, mit der Codex ein erreichtes Nutzungslimit meldet, zusätzlich zu den Mustern von Claude. */
+/** The wording with which Codex reports a reached usage limit, in addition to Claude's patterns. */
 const CODEX_USAGE_LIMIT_PATTERN = /hit your usage limit|usage limit reached|nutzungslimit/i;
 
-/** Erkennt ein erreichtes Nutzungslimit in einer Codex-Meldung. */
+/** Detects a reached usage limit in a Codex message. */
 export function isCodexUsageLimitText(text: string): boolean {
   return CODEX_USAGE_LIMIT_PATTERN.test(text) || isUsageLimitText(text);
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const RESET_TIME_PATTERN = /try again at (?:([a-z]{3})[a-z]* (\d{1,2})(?:st|nd|rd|th)?, (\d{4}) )?(\d{1,2}):(\d{2})\s*(AM|PM)/i;
-/** Toleranz, bis zu der eine Uhrzeit von heute noch als heute gilt (Uhrenabweichung zwischen Container und Host). */
+/** Tolerance up to which a time of day from today still counts as today (clock deviation between container and host). */
 const SAME_DAY_TOLERANCE_MS = 5 * 60_000;
 const DAY_MS = 24 * 3_600_000;
 
 /**
- * Liest den Zeitpunkt aus der Meldung zum Nutzungslimit von Codex («… try again at 3:04 PM.» bzw. «… at Dec 9th, 2026
- * 3:04 PM.»). Codex nennt die Ortszeit des Containers; hello-orca startet Codex mit `TZ=UTC`, die Zeit gilt also als UTC. Ohne
- * Datum ist heute gemeint, bzw. morgen, wenn die Uhrzeit schon deutlich vorbei ist. Ohne Zeitangabe («try again later»)
- * ist das Ergebnis `undefined`.
+ * Reads the time from Codex's usage limit message ("… try again at 3:04 PM." or "… at Dec 9th, 2026
+ * 3:04 PM."). Codex states the container's local time; hello-orca starts Codex with `TZ=UTC`, so the time counts as UTC. Without a
+ * date today is meant, or tomorrow if the time is already well past. Without a time ("try again later")
+ * the result is `undefined`.
  */
 export function parseCodexResetTime(text: string, now: Date): Date | undefined {
   const match = RESET_TIME_PATTERN.exec(text);
@@ -80,7 +80,7 @@ function text(kind: JobOutputChunk["kind"], value: string): JobOutputChunk {
   return { kind, text: value };
 }
 
-/** Fehler- oder Statuseintrag für eine Codex-Meldung; ein Nutzungslimit wird immer als Fehler mit Schlüsselwort gemeldet (FR-RUN-09). */
+/** Error or status entry for a Codex message; a usage limit is always reported as an error with a keyword (FR-RUN-09). */
 function messageOutput(
   kind: "status" | "error",
   value: string,
@@ -88,7 +88,7 @@ function messageOutput(
   if (isCodexUsageLimitText(value)) {
     const resetsAt = parseCodexResetTime(value, new Date());
     return {
-      chunk: { kind: "error", text: `Nutzungslimit erreicht: ${value}` },
+      chunk: { kind: "error", text: `Usage limit reached: ${value}` },
       usageLimit: true,
       ...(resetsAt === undefined ? {} : { usageLimitResetsAt: resetsAt }),
     };
@@ -96,12 +96,12 @@ function messageOutput(
   return { chunk: text(kind, value), usageLimit: false };
 }
 
-/** Eine Zeile der Standardfehlerausgabe von Codex: Verbindungsprotokoll ist Status, ein Nutzungslimit ist ein Fehler. */
+/** A line of Codex's standard error output: connection log is status, a usage limit is an error. */
 export function codexStderrOutput(line: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean; readonly usageLimitResetsAt?: Date } {
   return messageOutput("status", line);
 }
 
-/** Übersetzt Zeilen von `codex exec --json`; hält als Zustand nur die letzte Agent-Nachricht (Abschlussbericht). */
+/** Translates lines of `codex exec --json`; keeps only the last agent message (final report) as state. */
 export interface CodexLineParser {
   parseLine(line: string): ParsedLine;
 }
@@ -117,23 +117,23 @@ export function createCodexParser(): CodexLineParser {
       return { chunks: body.trim() === "" ? [] : [text("text", body)], final: undefined, usageLimit: false };
     }
     if (kind === "item.completed" && entry.type === "error") {
-      const { chunk, usageLimit, usageLimitResetsAt } = messageOutput("status", entry.message ?? "Unbekannte Meldung von Codex");
+      const { chunk, usageLimit, usageLimitResetsAt } = messageOutput("status", entry.message ?? "Unknown message from Codex");
       return { chunks: [chunk], final: undefined, usageLimit, ...(usageLimitResetsAt === undefined ? {} : { usageLimitResetsAt }) };
     }
     if (kind === "item.started") {
       switch (entry.type) {
         case "command_execution":
-          return { chunks: [text("tool", entry.command ?? "Befehl")], final: undefined, usageLimit: false };
+          return { chunks: [text("tool", entry.command ?? "Command")], final: undefined, usageLimit: false };
         case "mcp_tool_call":
           return { chunks: [text("tool", `${entry.server ?? "mcp"}.${entry.tool ?? "tool"}`)], final: undefined, usageLimit: false };
         case "file_change":
-          return { chunks: [text("tool", "Dateiänderung")], final: undefined, usageLimit: false };
+          return { chunks: [text("tool", "File change")], final: undefined, usageLimit: false };
         case "agent_message":
         case "reasoning":
         case "todo_list":
           return { chunks: [], final: undefined, usageLimit: false };
         default:
-          return { chunks: [text("status", `Ereignis «${kind}»: ${entry.type}`)], final: undefined, usageLimit: false };
+          return { chunks: [text("status", `Event "${kind}": ${entry.type}`)], final: undefined, usageLimit: false };
       }
     }
     return { chunks: [], final: undefined, usageLimit: false };
@@ -150,19 +150,19 @@ export function createCodexParser(): CodexLineParser {
       case "item.completed":
         return item(event);
       case "thread.started":
-        return { chunks: [text("status", "Sitzung gestartet.")], final: undefined, usageLimit: false, ...(event.thread_id === undefined ? {} : { sessionId: event.thread_id }) };
+        return { chunks: [text("status", "Session started.")], final: undefined, usageLimit: false, ...(event.thread_id === undefined ? {} : { sessionId: event.thread_id }) };
       case "turn.started":
         return { chunks: [], final: undefined, usageLimit: false, turnStarted: true };
       case "turn.completed": {
         const final: FinalResult = { isError: false, subtype: "", text: lastMessage, numTurns: undefined };
         const usage = event.usage;
-        // Codex nennt keine Kosten, nur Tokens; zwischengespeicherte Eingabe zählt zu den Cache-Tokens.
+        // Codex states no costs, only tokens; cached input counts toward the cache tokens.
         const reported =
           usage === undefined ? {} : { usage: { inputTokens: (usage.input_tokens ?? 0) - (usage.cached_input_tokens ?? 0), outputTokens: usage.output_tokens ?? 0, cacheTokens: usage.cached_input_tokens ?? 0 } };
-        return { chunks: [text("status", "Lauf beendet.")], final, usageLimit: false, ...reported };
+        return { chunks: [text("status", "Run finished.")], final, usageLimit: false, ...reported };
       }
       case "turn.failed": {
-        const message = event.error?.message ?? "Unbekannter Fehler";
+        const message = event.error?.message ?? "Unknown error";
         const { chunk, usageLimit, usageLimitResetsAt } = messageOutput("error", message);
         return {
           chunks: [chunk],
@@ -172,7 +172,7 @@ export function createCodexParser(): CodexLineParser {
         };
       }
       case "error": {
-        const message = event.message ?? "Unbekannter Fehler";
+        const message = event.message ?? "Unknown error";
         const { chunk, usageLimit, usageLimitResetsAt } = message.startsWith("Reconnecting...") ? messageOutput("status", message) : messageOutput("error", message);
         return { chunks: [chunk], final: undefined, usageLimit, ...(usageLimitResetsAt === undefined ? {} : { usageLimitResetsAt }) };
       }
@@ -200,7 +200,7 @@ export function createCodexParser(): CodexLineParser {
         return parsed;
       }
       const generic = GenericEvent.safeParse(json);
-      const label = generic.success ? `Ereignis «${generic.data.type}»` : "Unbekanntes Ereignis";
+      const label = generic.success ? `Event "${generic.data.type}"` : "Unknown event";
       return { chunks: [text("status", label)], final: undefined, usageLimit: false };
     },
   };

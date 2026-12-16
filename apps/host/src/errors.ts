@@ -1,4 +1,4 @@
-/** Fehler mit einer für Benutzer gedachten deutschen Meldung; die CLI gibt sie ohne Stacktrace aus. */
+/** Error with an English message intended for users; the CLI prints it without a stack trace. */
 export class CliError extends Error {
   constructor(message: string) {
     super(message);

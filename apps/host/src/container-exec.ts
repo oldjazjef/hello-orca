@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 
-/** Ergebnis eines Befehls im Container. Ein Exit-Code ungleich 0 ist kein Ausnahmefehler. */
+/** Result of a command in the container. A non-zero exit code is not an exception. */
 export interface ExecResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -9,32 +9,32 @@ export interface ExecResult {
 }
 
 export interface ExecOptions {
-  /** Arbeitsverzeichnis im Container. */
+  /** Working directory in the container. */
   readonly cwd?: string;
-  /** Zusätzliche Umgebungsvariablen nur für diesen Befehl. */
+  /** Additional environment variables for this command only. */
   readonly env?: Readonly<Record<string, string>>;
-  /** Live-Ausgabe (Textstücke, nicht unbedingt Zeilen). */
+  /** Live output (pieces of text, not necessarily lines). */
   readonly onStdout?: (text: string) => void;
   readonly onStderr?: (text: string) => void;
-  /** Text für die Standardeingabe (z. B. Zugangsdaten, damit sie nie in einer Argumentliste stehen). */
+  /** Text for standard input (e.g. credentials, so they never appear in an argument list). */
   readonly stdin?: string;
 }
 
-/** Ein laufender Befehl. `kill` beendet nur den lokalen Client-Prozess; den Prozess im Container stoppt der Aufrufer. */
+/** A running command. `kill` only ends the local client process; the caller stops the process in the container. */
 export interface ExecProcess {
   readonly finished: Promise<ExecResult>;
   kill(): void;
 }
 
 /**
- * Führt Befehle in einem laufenden Runner-Container aus. Argumente kommen immer als Array (kein Shell-String); der
- * Container-Benutzer ist der des Containers (`docker exec` ohne `--user`).
+ * Runs commands in a running runner container. Arguments always come as an array (no shell string); the
+ * container user is the container's own (`docker exec` without `--user`).
  */
 export interface ContainerExec {
   start(container: string, argv: readonly string[], options?: ExecOptions): ExecProcess;
 }
 
-/** Argumente für `docker exec`; rein, damit der Aufbau testbar ist. */
+/** Arguments for `docker exec`; pure so that the construction is testable. */
 export function dockerExecArgs(
   container: string,
   argv: readonly string[],
@@ -47,12 +47,12 @@ export function dockerExecArgs(
 }
 
 /**
- * Startet `docker <args>` ohne Shell und liefert Ausgabe und Exit-Code. Mit `stdin` wird die Standardeingabe (docker
- * braucht dafür `--interactive` in `args`) geschrieben und geschlossen.
+ * Starts `docker <args>` without a shell and returns output and exit code. With `stdin` standard input is written (docker
+ * needs `--interactive` in `args` for that) and closed.
  */
 export function spawnDocker(args: readonly string[], options: Pick<ExecOptions, "onStdout" | "onStderr" | "stdin">): ExecProcess {
   const child = spawn("docker", [...args], { stdio: ["pipe", "pipe", "pipe"] });
-  // Ohne `--interactive` liest docker die Standardeingabe nicht; sie wird gleich geschlossen.
+  // Without `--interactive` docker does not read standard input; it is closed immediately.
   child.stdin.on("error", () => undefined);
   child.stdin.end(options.stdin ?? "");
   const outDecoder = new StringDecoder("utf8");
@@ -76,7 +76,7 @@ export function spawnDocker(args: readonly string[], options: Pick<ExecOptions, 
     child.on("close", (code, signal) => {
       stdout += outDecoder.end();
       stderr += errDecoder.end();
-      // Ohne Exit-Code wurde der Client durch ein Signal beendet.
+      // Without an exit code the client was terminated by a signal.
       resolve({ exitCode: code ?? (signal === null ? 1 : 128), stdout, stderr });
     });
   });
@@ -88,7 +88,7 @@ export function spawnDocker(args: readonly string[], options: Pick<ExecOptions, 
   };
 }
 
-/** `ContainerExec` über das `docker`-CLI (`spawn` ohne Shell). */
+/** `ContainerExec` via the `docker` CLI (`spawn` without a shell). */
 export class DockerExec implements ContainerExec {
   start(container: string, argv: readonly string[], options: ExecOptions = {}): ExecProcess {
     const interactive = options.stdin !== undefined;

@@ -4,7 +4,7 @@ import type { GitSidecar } from "../src/git-sidecar.js";
 import type { AgentChannel, AgentPaths } from "../src/job-executor.js";
 import { PROJECT, RUNNER_A } from "./fakes.js";
 
-/** Kanal zum Runner-MCP im Speicher: liefert einen festen Pfad und protokolliert Öffnen und Schliessen. */
+/** In-memory channel to the runner MCP: delivers a fixed path and logs opening and closing. */
 export class FakeAgents implements AgentChannel {
   readonly opened: { jobId: string; runnerId: string }[] = [];
   readonly closed: string[] = [];
@@ -22,7 +22,7 @@ export class FakeAgents implements AgentChannel {
 
 export const JOB_ID = "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d";
 
-/** Ein Job mit einem Repository auf GitHub; Tests verändern Felder über `overrides`. */
+/** A job with one repository on GitHub; tests change fields via `overrides`. */
 export function assignment(overrides: Partial<AssignJobMessage> = {}): AssignJobMessage {
   return {
     type: "assignJob",
@@ -32,7 +32,7 @@ export function assignment(overrides: Partial<AssignJobMessage> = {}): AssignJob
     runnerId: RUNNER_A,
     branch: "orca/job-142",
     repositories: [{ alias: "app", url: "https://github.com/owner/app.git", defaultBranch: "main" }],
-    prompt: { team: "Team-Prompt", agent: "Agent-Prompt", instruction: "Füge eine Funktion hinzu\nMit Details" },
+    prompt: { team: "Team prompt", agent: "Agent prompt", instruction: "Add a function\nWith details" },
     limits: { timeoutMs: 60_000, maxTurns: 10 },
     capability: "claude",
     permissions: { mode: "edit", allowedCommands: [] },
@@ -41,7 +41,7 @@ export function assignment(overrides: Partial<AssignJobMessage> = {}): AssignJob
   };
 }
 
-/** Antwort eines Befehls im Fake; `lines` werden als Stdout-Zeilen gestreamt, `hang` lässt den Befehl laufen bis zum Signal. */
+/** Response of a command in the fake; `lines` are streamed as stdout lines, `hang` lets the command run until the signal. */
 export interface Script {
   readonly exitCode?: number;
   readonly stdout?: string;
@@ -57,7 +57,7 @@ export interface RecordedCall {
   readonly env: Readonly<Record<string, string>>;
 }
 
-/** `ContainerExec` im Speicher: die Antwort kommt aus `script(argv)`, alle Aufrufe werden protokolliert. */
+/** In-memory `ContainerExec`: the response comes from `script(argv)`, all calls are logged. */
 export class FakeExec implements ContainerExec {
   readonly calls: RecordedCall[] = [];
   private hanging: { resolve: (result: ExecResult) => void }[] = [];
@@ -98,7 +98,7 @@ export class FakeExec implements ContainerExec {
     };
   }
 
-  /** Alle Aufrufe, deren argv `part` (als Element) enthält. */
+  /** All calls whose argv has `part` (as an element). */
   callsWith(part: string): RecordedCall[] {
     return this.calls.filter((call) => call.argv.includes(part));
   }
@@ -108,18 +108,18 @@ function isTermSignal(argv: readonly string[]): boolean {
   return argv[0] === "sh" && argv.length === 5 && argv[4] === "TERM";
 }
 
-/** Alle Ausgabe-Chunks als Texte, in Reihenfolge. */
+/** All output chunks as texts, in order. */
 export function outputTexts(messages: readonly JobReportMessage[]): string[] {
   return messages.flatMap((message) => (message.type === "jobOutput" ? message.chunks.map((chunk) => chunk.text) : []));
 }
 
 export interface RecordedGitCall {
-  /** Runner, dessen Volumes der Sidecar bekommt; `undefined` bei `gh`. */
+  /** Runner whose volumes the sidecar gets; `undefined` for `gh`. */
   readonly runnerId: string | undefined;
   readonly argv: readonly string[];
 }
 
-/** `GitSidecar` im Speicher: die Antwort kommt aus `script(argv)`, alle Aufrufe werden protokolliert. */
+/** In-memory `GitSidecar`: the response comes from `script(argv)`, all calls are logged. */
 export class FakeGit implements GitSidecar {
   readonly calls: RecordedGitCall[] = [];
 
@@ -136,7 +136,7 @@ export class FakeGit implements GitSidecar {
     return { finished, kill: () => undefined };
   }
 
-  /** Alle Aufrufe des Sidecar-Befehls `command` (erstes Argument: `mirror-sync`, `push`, `gh`). */
+  /** All calls of the sidecar command `command` (first argument: `mirror-sync`, `push`, `gh`). */
   callsOf(command: string): RecordedGitCall[] {
     return this.calls.filter((call) => call.argv[0] === command);
   }

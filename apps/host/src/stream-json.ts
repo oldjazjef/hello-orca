@@ -1,9 +1,9 @@
 import type { JobOutputChunk, JobOutputKind } from "@orca/protocol";
 import { z } from "zod";
 
-// Auswertung der Ausgabe von `claude -p --output-format stream-json --verbose` (FR-JOB-06).
-// Bekannte Ereignisse werden typisiert übersetzt; alles andere wird nicht geraten, sondern als allgemeiner Statuseintrag
-// weitergereicht. Jede Zeile ist externe Eingabe und geht nur über Zod-Schemas (keine Assertions).
+// Evaluation of the output of `claude -p --output-format stream-json --verbose` (FR-JOB-06).
+// Known events are translated in a typed way; everything else is not guessed but passed on as a general status entry.
+// Every line is external input and goes only through Zod schemas (no assertions).
 
 const TextBlock = z.looseObject({ type: z.literal("text"), text: z.string() });
 const ToolUseBlock = z.looseObject({ type: z.literal("tool_use"), name: z.string(), input: z.unknown() });
@@ -16,13 +16,13 @@ const AssistantEvent = z.looseObject({
     content: z.array(ContentBlock).optional(),
     error: z.string().optional(),
   }),
-  /** Fehlerart der CLI (z. B. `rate_limit`); steht auf der Ebene des Ereignisses, neben `message`. */
+  /** Error kind of the CLI (e.g. `rate_limit`); at the level of the event, next to `message`. */
   error: z.string().optional(),
 });
 
 const RateLimitStatus = z.enum(["allowed", "allowed_warning", "rejected"]);
 
-/** Zustand des Abonnement-Limits; `resetsAt` sind Unix-Sekunden. */
+/** State of the subscription limit; `resetsAt` is Unix seconds. */
 const RateLimitEvent = z.looseObject({
   type: z.literal("rate_limit_event"),
   rate_limit_info: z.looseObject({
@@ -35,7 +35,7 @@ const RateLimitEvent = z.looseObject({
 
 const SystemEvent = z.looseObject({ type: z.literal("system"), subtype: z.string().optional(), session_id: z.string().optional() });
 
-/** Token-Zähler im `result`-Ereignis von Claude. */
+/** Token counters in Claude's `result` event. */
 const ClaudeUsage = z.looseObject({
   input_tokens: z.number().optional(),
   output_tokens: z.number().optional(),
@@ -57,7 +57,7 @@ const ResultEvent = z.looseObject({
 const KnownEvent = z.union([AssistantEvent, SystemEvent, ResultEvent, RateLimitEvent]);
 const GenericEvent = z.looseObject({ type: z.string() });
 
-/** Abschluss eines Laufs, aus dem `result`-Ereignis. */
+/** Completion of a run, from the `result` event. */
 export interface FinalResult {
   readonly isError: boolean;
   readonly subtype: string;
@@ -65,7 +65,7 @@ export interface FinalResult {
   readonly numTurns: number | undefined;
 }
 
-/** Verbrauch eines Laufs, den eine Zeile meldet (Claude: einmal im `result`; Codex: je Runde); der Executor summiert. */
+/** Consumption of a run that a line reports (Claude: once in the `result`; Codex: per round); the executor sums it up. */
 export interface UsageDelta {
   readonly costUsd?: number;
   readonly inputTokens: number;
@@ -74,17 +74,17 @@ export interface UsageDelta {
 }
 
 export interface ParsedLine {
-  /** Sitzung der CLI, falls die Zeile sie nennt (zum Fortsetzen). */
+  /** Session of the CLI, if the line names it (for resuming). */
   readonly sessionId?: string;
-  /** Kosten und Tokens, falls die Zeile sie nennt. */
+  /** Costs and tokens, if the line names them. */
   readonly usage?: UsageDelta;
   readonly chunks: readonly JobOutputChunk[];
   readonly final: FinalResult | undefined;
-  /** Die Zeile meldet ein erreichtes Nutzungslimit der CLI (FR-RUN-09). */
+  /** The line reports a reached usage limit of the CLI (FR-RUN-09). */
   readonly usageLimit: boolean;
-  /** Zeitpunkt, an dem das Nutzungslimit zurückgesetzt wird, soweit die Zeile ihn nennt. */
+  /** Time at which the usage limit is reset, as far as the line names it. */
   readonly usageLimitResetsAt?: Date;
-  /** Die Zeile beginnt eine neue Runde (nur für CLIs, die das Rundenlimit nicht selbst durchsetzen). */
+  /** The line starts a new round (only for CLIs that do not enforce the round limit themselves). */
   readonly turnStarted?: boolean;
 }
 
@@ -92,15 +92,15 @@ const USAGE_LIMIT_PATTERN =
   /usage limit reached|nutzungslimit|claude ai usage limit|you['’]ve hit your (?:usage )?limit|you['’]ve reached your .*limit/i;
 const MAX_TOOL_SUMMARY = 160;
 
-/** Erkennt die Meldung, dass das Nutzungslimit der CLI erreicht ist. */
+/** Detects the message that the CLI's usage limit is reached. */
 export function isUsageLimitText(text: string): boolean {
   return USAGE_LIMIT_PATTERN.test(text);
 }
 
-/** Fehler-Chunk für einen Text; bei einem Nutzungslimit mit dem Schlüsselwort «Nutzungslimit» (FR-RUN-09). */
+/** Error chunk for a text; on a usage limit with the keyword "Usage limit" (FR-RUN-09). */
 export function errorOutput(text: string): { readonly chunk: JobOutputChunk; readonly usageLimit: boolean } {
   if (isUsageLimitText(text)) {
-    return { chunk: { kind: "error", text: `Nutzungslimit erreicht: ${text}` }, usageLimit: true };
+    return { chunk: { kind: "error", text: `Usage limit reached: ${text}` }, usageLimit: true };
   }
   return { chunk: { kind: "error", text }, usageLimit: false };
 }
@@ -109,13 +109,13 @@ function chunk(kind: JobOutputKind, text: string): JobOutputChunk {
   return { kind, text };
 }
 
-/** `JSON.stringify` für beliebige Werte; `undefined` für Werte ohne JSON-Form (z. B. eine Funktion). */
+/** `JSON.stringify` for arbitrary values; `undefined` for values without a JSON form (e.g. a function). */
 function stringifyOrUndefined(value: unknown): string | undefined {
   const json: string | undefined = JSON.stringify(value);
   return json;
 }
 
-/** Kurze, lesbare Zusammenfassung der Werkzeug-Eingabe; unlesbare Werte werden weggelassen. */
+/** Short, readable summary of the tool input; unreadable values are omitted. */
 export function summarizeToolInput(input: unknown): string {
   const json = stringifyOrUndefined(input);
   if (json === undefined || json === "{}" || json === "null") {
@@ -125,8 +125,8 @@ export function summarizeToolInput(input: unknown): string {
 }
 
 /**
- * Übersetzt eine Zeile der Stream-Ausgabe. Leere Zeilen liefern nichts; Nicht-JSON-Zeilen werden als Text bzw. (bei
- * Nutzungslimit) als Fehler weitergegeben. Unbekannte JSON-Ereignisse werden als Status-Chunk mit ihrem Typ notiert.
+ * Translates a line of the stream output. Empty lines yield nothing; non-JSON lines are passed on as text or (on a
+ * usage limit) as an error. Unknown JSON events are noted as a status chunk with their type.
  */
 export function parseStreamLine(line: string): ParsedLine {
   const trimmed = line.trim();
@@ -151,7 +151,7 @@ export function parseStreamLine(line: string): ParsedLine {
         return assistantLine(event);
       case "system":
         return {
-          chunks: event.subtype === "init" ? [chunk("status", "Sitzung gestartet.")] : [],
+          chunks: event.subtype === "init" ? [chunk("status", "Session started.")] : [],
           final: undefined,
           usageLimit: false,
           ...(event.subtype === "init" && event.session_id !== undefined ? { sessionId: event.session_id } : {}),
@@ -164,7 +164,7 @@ export function parseStreamLine(line: string): ParsedLine {
   }
 
   const generic = GenericEvent.safeParse(json);
-  const label = generic.success ? `Ereignis «${generic.data.type}»` : "Unbekanntes Ereignis";
+  const label = generic.success ? `Event "${generic.data.type}"` : "Unknown event";
   return { chunks: [chunk("status", label)], final: undefined, usageLimit: false };
 }
 
@@ -189,18 +189,18 @@ function assistantLine(event: z.infer<typeof AssistantEvent>): ParsedLine {
   }
   const errors = [event.message.error, event.error].filter((error) => error !== undefined);
   for (const error of errors) {
-    const { chunk: errorOut, usageLimit: limit } = errorOutput(`Fehler der CLI: ${error}`);
+    const { chunk: errorOut, usageLimit: limit } = errorOutput(`CLI error: ${error}`);
     chunks.push(errorOut);
     usageLimit ||= limit;
   }
-  // `error: "rate_limit"` allein kann auch eine kurzzeitige Drosselung sein: Erst der Text der Meldung macht es zum Limit.
+  // `error: "rate_limit"` alone can also be a brief throttling: only the message text makes it a limit.
   if (errors.length > 0 && !usageLimit) {
     usageLimit = texts.some((text) => isUsageLimitText(text));
   }
   return { chunks, final: undefined, usageLimit };
 }
 
-/** Das Ereignis `rate_limit_event`: nur eine abgewiesene Anfrage ohne Zusatznutzung ist ein Nutzungslimit. */
+/** The event `rate_limit_event`: only a rejected request without extra usage is a usage limit. */
 function rateLimitLine(event: z.infer<typeof RateLimitEvent>): ParsedLine {
   const info = event.rate_limit_info;
   const covered = info.overageStatus === "allowed" || info.overageStatus === "allowed_warning";
@@ -210,9 +210,9 @@ function rateLimitLine(event: z.infer<typeof RateLimitEvent>): ParsedLine {
   const resetsAt = info.resetsAt === undefined ? undefined : new Date(info.resetsAt * 1000);
   const valid = resetsAt !== undefined && !Number.isNaN(resetsAt.getTime()) ? resetsAt : undefined;
   const type = info.rateLimitType === undefined ? "" : ` (${info.rateLimitType})`;
-  const reset = valid === undefined ? "" : `, Rücksetzung ${valid.toISOString()}`;
+  const reset = valid === undefined ? "" : `, reset ${valid.toISOString()}`;
   return {
-    chunks: [chunk("error", `Nutzungslimit erreicht${type}${reset}`)],
+    chunks: [chunk("error", `Usage limit reached${type}${reset}`)],
     final: undefined,
     usageLimit: true,
     ...(valid === undefined ? {} : { usageLimitResetsAt: valid }),
@@ -238,14 +238,14 @@ function resultLine(event: z.infer<typeof ResultEvent>): ParsedLine {
         }),
   };
   if (!isError) {
-    return { chunks: [chunk("status", "Lauf beendet.")], final, usageLimit: false, ...reported };
+    return { chunks: [chunk("status", "Run finished.")], final, usageLimit: false, ...reported };
   }
-  const text = event.result ?? (subtype === "" ? "Unbekannter Fehler" : subtype);
+  const text = event.result ?? (subtype === "" ? "Unknown error" : subtype);
   const { chunk: errorOut, usageLimit } = errorOutput(text);
   return { chunks: [errorOut], final, usageLimit, ...reported };
 }
 
-/** Zerlegt eingehende Textstücke in vollständige Zeilen; der Rest wartet auf das nächste Stück. */
+/** Splits incoming pieces of text into complete lines; the rest waits for the next piece. */
 export class LineSplitter {
   private pending = "";
 
@@ -255,7 +255,7 @@ export class LineSplitter {
     return parts;
   }
 
-  /** Gibt den unvollständigen Rest am Ende des Prozesses zurück. */
+  /** Returns the incomplete remainder at the end of the process. */
   flush(): string[] {
     const rest = this.pending;
     this.pending = "";

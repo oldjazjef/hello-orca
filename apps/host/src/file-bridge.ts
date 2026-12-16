@@ -19,34 +19,34 @@ import {
 import { z } from "zod";
 import type { HostToolCall } from "./agent-relay.js";
 
-/** Ordner im Runner-Container, in dem MCP-Server und Host Dateien der Ablage bereitlegen (eigener Bind-Mount je Runner). */
+/** Folder in the runner container in which the MCP server and host stage Files files (own bind mount per runner). */
 export const CONTAINER_FILES_DIR = "/orca/files";
 
 export interface FileBridgeOptions {
   readonly serverUrl: string;
   readonly hostId: string;
   readonly hostToken: string;
-  /** Für Tests austauschbar. */
+  /** Replaceable for tests. */
   readonly fetch?: typeof fetch;
 }
 
-/** Fehlerantwort des Servers (Nest), z. B. `{ message, issues: [{ path, message }] }`. */
+/** Error response of the server (Nest), e.g. `{ message, issues: [{ path, message }] }`. */
 const ErrorBody = z.object({
   message: z.string().min(1),
   issues: z.array(z.object({ message: z.string() })).optional(),
 });
 
-/** Ein Fehler, dessen Meldung Claude als Antwort des Werkzeugs sehen soll. */
+/** An error whose message Claude should see as the tool's response. */
 class FileToolError extends Error {}
 
 /**
- * Führt die Werkzeuge der Ablage (`list_files`, `read_file`, `write_file`) für einen Job aus: per HTTP gegen den Server,
- * mit dem Host-Token. Die Bytes liegen im Bereitstellungsordner des Runners (`stagingDir`, im Container
- * `/orca/files`); sie gehen nie durch den Job-Socket oder den WebSocket.
+ * Executes the Files tools (`list_files`, `read_file`, `write_file`) for a job: over HTTP against the server,
+ * with the host token. The bytes are in the runner's staging folder (`stagingDir`, `/orca/files`
+ * in the container); they never go through the job socket or the WebSocket.
  *
- * Der Container kann in seinem Bereitstellungsordner beliebige Einträge anlegen. Deshalb öffnet der Host eine bereitgelegte
- * Datei nur ohne Symlinks zu folgen und nur, wenn sie eine normale Datei ist; neue Dateien legt er exklusiv unter einem
- * zufälligen Namen an. Der Ordner selbst ist ein Mount-Punkt im Container und kann dort nicht ersetzt werden.
+ * The container can create arbitrary entries in its staging folder. The host therefore opens a staged
+ * file only without following symlinks and only if it is a regular file; it creates new files exclusively under a
+ * random name. The folder itself is a mount point in the container and cannot be replaced there.
  */
 export class FileBridge {
   private readonly fetchImpl: typeof fetch;
@@ -55,7 +55,7 @@ export class FileBridge {
     this.fetchImpl = options.fetch ?? fetch;
   }
 
-  /** Führt einen Aufruf aus; Fehler kommen als `ok: false` mit deutscher Meldung, nie als Ausnahme. */
+  /** Executes a call; errors come as `ok: false` with an English message, never as an exception. */
   async handle(jobId: string, stagingDir: string, call: HostToolCall): Promise<AgentSocketOutcome> {
     try {
       switch (call.tool) {
@@ -113,7 +113,7 @@ export class FileBridge {
     return BoardOpsResponse.parse(await response.json());
   }
 
-  /** Lädt das Bild des Boards und legt es exklusiv im Bereitstellungsordner ab. */
+  /** Loads the board's image and stores it exclusively in the staging folder. */
   private async viewBoard(jobId: string, stagingDir: string, input: BoardViewInput): Promise<{ staged: string; region: BoardRegion; width: number; height: number }> {
     const params = new URLSearchParams();
     if (input.region !== undefined) {
@@ -136,16 +136,16 @@ export class FileBridge {
     } finally {
       await handle.close();
     }
-    // Breite und Höhe stehen im IHDR-Block des PNG.
+    // Width and height are in the PNG's IHDR block.
     return { staged, region, width: bytes.length >= 24 ? bytes.readUInt32BE(16) : 0, height: bytes.length >= 24 ? bytes.readUInt32BE(20) : 0 };
   }
 
-  /** Metadaten einer Datei über die Liste (der Download liefert nur die Bytes). */
+  /** Metadata of a file via the list (the download delivers only the bytes). */
   private async find(jobId: string, path: string): Promise<ProjectFile> {
     const response = await this.request(jobId, `?prefix=${encodeURIComponent(path)}`);
     const file = ProjectFileListResponse.parse(await response.json()).files.find((entry) => entry.path === path);
     if (file === undefined) {
-      throw new FileToolError(`In der Ablage gibt es keine Datei «${path}».`);
+      throw new FileToolError(`There is no file "${path}" in Files.`);
     }
     return file;
   }
@@ -167,7 +167,7 @@ export class FileBridge {
         ...(body === undefined ? {} : { body }),
       });
     } catch (error: unknown) {
-      throw new FileToolError(`Der hello-orca-Server ist nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`);
+      throw new FileToolError(`The hello-orca server is not reachable: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (!response.ok) {
       throw new FileToolError(await errorText(response));
@@ -176,32 +176,32 @@ export class FileBridge {
   }
 }
 
-/** Öffnet eine vom Container bereitgelegte Datei, ohne einem Symlink zu folgen, und nur, wenn sie eine normale Datei ist. */
+/** Opens a file staged by the container without following a symlink, and only if it is a regular file. */
 async function openStaged(path: string) {
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch {
-    throw new FileToolError("Die bereitgelegte Datei fehlt oder ist keine normale Datei.");
+    throw new FileToolError("The staged file is missing or is not a regular file.");
   }
   const stat = await handle.stat();
   if (!stat.isFile()) {
     await handle.close();
-    throw new FileToolError("Die bereitgelegte Datei ist keine normale Datei.");
+    throw new FileToolError("The staged file is not a regular file.");
   }
   return handle;
 }
 
-/** Schreibt den Inhalt einer Antwort exklusiv in eine neue Datei (nie über einen vorhandenen Eintrag oder Symlink). */
+/** Writes the content of a response exclusively into a new file (never over an existing entry or symlink). */
 async function writeStaged(path: string, response: Response): Promise<void> {
   if (response.body === null) {
-    throw new FileToolError("Der Server hat keinen Inhalt geliefert.");
+    throw new FileToolError("The server delivered no content.");
   }
   let handle;
   try {
     handle = await open(path, "wx", 0o644);
   } catch (error: unknown) {
-    throw new FileToolError(`Die Datei konnte nicht bereitgelegt werden: ${error instanceof Error ? error.message : String(error)}`);
+    throw new FileToolError(`The file could not be staged: ${error instanceof Error ? error.message : String(error)}`);
   }
   try {
     const reader = response.body.getReader();
@@ -215,7 +215,7 @@ async function writeStaged(path: string, response: Response): Promise<void> {
   } catch (error: unknown) {
     await handle.close();
     await rm(path, { force: true });
-    throw new FileToolError(`Die Datei konnte nicht vollständig geladen werden: ${error instanceof Error ? error.message : String(error)}`);
+    throw new FileToolError(`The file could not be loaded completely: ${error instanceof Error ? error.message : String(error)}`);
   }
   await handle.close();
 }
@@ -229,15 +229,15 @@ async function errorText(response: Response): Promise<string> {
       return [parsed.data.message, ...details].join(" ").slice(0, 1000);
     }
   } catch {
-    // keine JSON-Antwort
+    // no JSON response
   }
-  return `Der Server hat die Anfrage abgelehnt (HTTP ${String(response.status)}).`;
+  return `The server rejected the request (HTTP ${String(response.status)}).`;
 }
 
 function messageOf(error: unknown): string {
   if (error instanceof FileToolError) {
     return error.message;
   }
-  return `Fehler in der Ablage: ${error instanceof Error ? error.message : String(error)}`.slice(0, 2000);
+  return `Error in Files: ${error instanceof Error ? error.message : String(error)}`.slice(0, 2000);
 }
 

@@ -1,18 +1,18 @@
 import type { AssignJobMessage, CancelJobMessage, JobReportMessage } from "@orca/protocol";
 import type { ToolGroup } from "./job-plan.js";
 
-/** Nimmt Nachrichten zu einem Job entgegen (Status, Ausgabe, Ergebnis); der Client sendet oder puffert sie. */
+/** Receives messages about a job (status, output, result); the client sends or buffers them. */
 export type JobSender = (message: JobReportMessage) => void;
 
-/** Pfade im Container: die MCP-Konfiguration für Claude und der Socket, den Codex per `-c` angibt. */
+/** Paths in the container: the MCP configuration for Claude and the socket that Codex is given via `-c`. */
 export interface AgentPaths {
   readonly mcpConfigPath: string;
   readonly socketPath: string;
 }
 
 /**
- * Der Kanal zwischen dem Runner-MCP-Server eines Jobs und dem Server (FR-MCP-01). `open` richtet den Socket des Jobs ein
- * und liefert die Pfade im Container; `close` entfernt Socket und Ordner, wenn der Job endet.
+ * The channel between a job's runner MCP server and the server (FR-MCP-01). `open` sets up the job's socket
+ * and returns the paths in the container; `close` removes socket and folder when the job ends.
  */
 export interface AgentChannel {
   open(jobId: string, runnerId: string, groups?: readonly ToolGroup[]): Promise<AgentPaths>;
@@ -20,22 +20,22 @@ export interface AgentChannel {
 }
 
 /**
- * Führt Jobs auf diesem Host aus (FR-JOB-05/06). Der Client reicht `assignJob` und `cancelJob` an diese Schnittstelle
- * weiter. `assign` kehrt zurück, sobald der Job angenommen ist; die Ausführung läuft im Hintergrund und meldet sich über
- * `send`. So blockiert ein langer Job nicht die Verarbeitung von `cancelJob`.
+ * Runs jobs on this host (FR-JOB-05/06). The client passes `assignJob` and `cancelJob` on to this interface.
+ * `assign` returns as soon as the job is accepted; execution runs in the background and reports back via
+ * `send`. This way a long job does not block the processing of `cancelJob`.
  */
 export interface JobExecutor {
-  /** Der Server hat den Job diesem Runner zugewiesen. */
+  /** The server has assigned the job to this runner. */
   assign(job: AssignJobMessage, send: JobSender): Promise<void>;
-  /** Der Server verlangt den Abbruch (FR-JOB-08). */
+  /** The server demands cancellation (FR-JOB-08). */
   cancel(job: CancelJobMessage): Promise<void>;
 }
 
-export const EXECUTION_NOT_IMPLEMENTED_MESSAGE = "Ausführung folgt in einem späteren Schritt";
+export const EXECUTION_NOT_IMPLEMENTED_MESSAGE = "Execution follows in a later step";
 
 /**
- * Platzhalter ohne echte Ausführung: meldet `running` und danach `failed` mit einem verständlichen Grund. Abbrechen ist
- * ein No-op. Der Host verwendet ihn nur, wenn kein Executor übergeben wird (Tests); im Betrieb ist es `DockerJobExecutor`.
+ * Placeholder without real execution: reports `running` and then `failed` with an understandable reason. Cancelling is
+ * a no-op. The host uses it only when no executor is passed (tests); in operation it is `DockerJobExecutor`.
  */
 export class JobExecutorStub implements JobExecutor {
   assign(job: AssignJobMessage, send: JobSender): Promise<void> {

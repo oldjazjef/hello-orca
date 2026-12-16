@@ -2,36 +2,36 @@ import { type AssignJobMessage, AgentToolName, BoardToolName, DEFAULT_JOB_HARNES
 import { z } from "zod";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 
-// Reine Funktionen für die Schritte eines Jobs: Pfade, Argumentlisten (ohne Shell), Prompt, Commit-Texte und Links.
-// Nichts hier führt etwas aus; das macht `DockerJobExecutor`.
+// Pure functions for a job's steps: paths, argument lists (without a shell), prompt, commit texts and links.
+// Nothing here executes anything; `DockerJobExecutor` does that.
 
-/** Ordner im Container, in dem die Repositories geklont liegen (vom Entrypoint des Runner-Images angelegt). */
+/** Folder in the container in which the repositories are cloned (created by the runner image's entrypoint). */
 export const PROJECT_ROOT = "/project";
-/** Ordner im Container für die Worktrees der Jobs (vom Runner-Image angelegt, beschreibbar). */
+/** Folder in the container for the jobs' worktrees (created by the runner image, writable). */
 export const WORK_ROOT = "/work";
 
-/** Name des hello-orca-MCP-Servers in der MCP-Konfiguration; Claude nennt seine Werkzeuge `mcp__<name>__<tool>`. */
+/** Name of the hello-orca MCP server in the MCP configuration; Claude calls its tools `mcp__<name>__<tool>`. */
 export const ORCA_MCP_SERVER = "orca";
-/** Ort des Runner-MCP-Servers im Runner-Image (siehe `images/runner/Dockerfile`). */
+/** Location of the runner MCP server in the runner image (see `images/runner/Dockerfile`). */
 export const ORCA_MCP_ENTRY = "/opt/orca/runner-mcp/dist/index.js";
 /**
- * Name des eingebauten Browsers in der MCP-Konfiguration: Playwright MCP (`@playwright/mcp`) mit einer Chromium Headless
- * Shell im Runner-Image. Claude nennt seine Werkzeuge `mcp__browser__browser_navigate` usw.
+ * Name of the built-in browser in the MCP configuration: Playwright MCP (`@playwright/mcp`) with a Chromium headless
+ * shell in the runner image. Claude calls its tools `mcp__browser__browser_navigate` etc.
  */
 export const BROWSER_MCP_SERVER = "browser";
-/** Befehl des Playwright-MCP-Servers im Runner-Image (globales npm-Paket `@playwright/mcp`). */
+/** Command of the Playwright MCP server in the runner image (global npm package `@playwright/mcp`). */
 export const BROWSER_MCP_COMMAND = "playwright-mcp";
-/** Feste Verknüpfung auf die Chromium Headless Shell im Runner-Image (unabhängig von Playwright-Revision und Architektur). */
+/** Fixed link to the Chromium headless shell in the runner image (independent of Playwright revision and architecture). */
 export const BROWSER_EXECUTABLE = "/usr/local/bin/orca-headless-shell";
-/** Werkzeuge des Runner-MCP, die Claude ohne Rückfrage nutzen darf (FR-MCP-02/03/05). */
+/** Tools of the runner MCP that Claude may use without asking (FR-MCP-02/03/05). */
 export const ORCA_TOOLS = [...AgentToolName.options, ...FileToolName.options, ...BoardToolName.options] as const;
 
-/** Der aufgelöste Harness des Jobs; ältere Server schicken keinen, dann gelten die eingebauten Funktionen als an. */
+/** The job's resolved harness; older servers send none, then the built-in functions count as on. */
 export function harnessOf(job: Pick<AssignJobMessage, "harness">): JobHarness {
   return job.harness ?? DEFAULT_JOB_HARNESS;
 }
 
-/** Gruppen der hello-orca-Werkzeuge, die ein Plugin ein- oder ausschaltet. */
+/** Groups of hello-orca tools that a plugin switches on or off. */
 export type ToolGroup = "scratchpad" | "board" | "memory";
 
 function groupOfTool(tool: (typeof ORCA_TOOLS)[number]): ToolGroup | undefined {
@@ -44,7 +44,7 @@ function groupOfTool(tool: (typeof ORCA_TOOLS)[number]): ToolGroup | undefined {
   return tool === "memory_write" ? "memory" : undefined;
 }
 
-/** Die Werkzeug-Gruppen, die im Job angeboten werden: Ablage und Board nach Plugin, das Gedächtnis nur dem Koordinator. */
+/** The tool groups offered in the job: Files and Board per plugin, memory only for the coordinator. */
 export function toolGroupsOf(job: Pick<AssignJobMessage, "harness" | "coordinator">): ToolGroup[] {
   const harness = harnessOf(job);
   const groups: ToolGroup[] = [];
@@ -60,7 +60,7 @@ export function toolGroupsOf(job: Pick<AssignJobMessage, "harness" | "coordinato
   return groups;
 }
 
-/** Die hello-orca-Werkzeuge, die dieser Job nutzen darf. */
+/** The hello-orca tools this job may use. */
 export function orcaToolsOf(job: Pick<AssignJobMessage, "harness" | "coordinator">): (typeof ORCA_TOOLS)[number][] {
   const groups = toolGroupsOf(job);
   return ORCA_TOOLS.filter((tool) => {
@@ -69,19 +69,19 @@ export function orcaToolsOf(job: Pick<AssignJobMessage, "harness" | "coordinator
   });
 }
 
-/** Umgebungsvariablen des Projekts als Tabelle (Name → Wert). */
+/** The project's environment variables as a table (name → value). */
 export function projectEnv(job: Pick<AssignJobMessage, "harness">): Record<string, string> {
   return Object.fromEntries(harnessOf(job).env.map((variable) => [variable.name, variable.value]));
 }
 
-/** Die geheimen Werte des Projekts; der Host schwärzt sie in der Ausgabe. */
+/** The project's secret values; the host redacts them in the output. */
 export function secretValues(job: Pick<AssignJobMessage, "harness">): string[] {
   return harnessOf(job)
     .env.filter((variable) => variable.secret && variable.value.length >= 4)
     .map((variable) => variable.value);
 }
 
-/** Eigene MCP-Server des Projekts mit eingesetzten `${NAME}`-Verweisen (Variablen des Projekts). */
+/** The project's custom MCP servers with `${NAME}` references substituted (the project's variables). */
 export function customMcpServers(job: Pick<AssignJobMessage, "harness">): { name: string; command: string; args: string[]; env: Record<string, string> }[] {
   const variables = new Map(harnessOf(job).env.map((variable) => [variable.name, variable.value]));
   return harnessOf(job).mcpServers.map((server) => ({
@@ -93,37 +93,37 @@ export function customMcpServers(job: Pick<AssignJobMessage, "harness">): { name
 }
 
 /**
- * Obergrenze für einen Werkzeugaufruf, bevor Claude ihn abbricht. Eine Frage an einen Menschen kann lange offen sein;
- * deshalb eine Stunde. Das Zeitlimit des Jobs gilt weiter (es zählt auch während einer Frage).
+ * Upper limit for a tool call before Claude aborts it. A question to a human can stay open for a long time;
+ * hence one hour. The job's time limit still applies (it also counts during a question).
  */
 export const MCP_TOOL_TIMEOUT_MS = 60 * 60 * 1000;
 /**
- * Startvorlage innerhalb von `setsid`: Der Befehl ist danach Anführer seiner eigenen Prozessgruppe. Seine PID steht in
- * `$0` und ist zugleich die Gruppen-ID; ersetzt sich dann durch den Befehl `$@` (kein Shell-Parsing von Benutzerdaten).
+ * Start template within `setsid`: the command is then the leader of its own process group. Its PID is in
+ * `$0` and is at the same time the group ID; then replaces itself with the command `$@` (no shell parsing of user data).
  */
 const LAUNCH_SCRIPT = 'echo $$ > "$0" && exec "$@"';
-/** Sendet das Signal `$1` an die ganze Prozessgruppe aus der PID-Datei `$0` (inkl. Kindprozessen); fehlt sie, ist das kein Fehler. */
+/** Sends the signal `$1` to the whole process group from the PID file `$0` (incl. child processes); if it is missing, that is not an error. */
 const SIGNAL_SCRIPT = 'pid="$(cat "$0")" && kill -s "$1" -- "-$pid" 2>/dev/null; exit 0';
 
-/** Git-Refs und Branch-Namen, die als Argument übergeben werden: kein Bindestrich vorne, keine Leerzeichen, keine `..`. */
+/** Git refs and branch names passed as an argument: no leading hyphen, no spaces, no `..`. */
 const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 export function isSafeRef(value: string): boolean {
   return SAFE_REF.test(value) && !value.includes("..") && !value.endsWith("/") && !value.endsWith(".lock");
 }
 
-/** Prüft die Eingaben eines Jobs, bevor etwas im Container passiert; `undefined`, wenn alles passt. */
+/** Checks a job's inputs before anything happens in the container; `undefined` if everything fits. */
 export function validateJob(job: AssignJobMessage): string | undefined {
   if (!isSafeRef(job.branch)) {
-    return `Ungültiger Branch-Name «${job.branch}».`;
+    return `Invalid branch name "${job.branch}".`;
   }
   const unsafe = job.repositories.find((repository) => !isSafeRef(repository.defaultBranch));
   if (unsafe !== undefined) {
-    return `Ungültiger Standard-Branch für «${unsafe.alias}».`;
+    return `Invalid default branch for "${unsafe.alias}".`;
   }
   const unsafeBase = job.baseBranches?.find((base) => !isSafeRef(base));
   if (unsafeBase !== undefined) {
-    return `Ungültiger Basis-Branch «${unsafeBase}».`;
+    return `Invalid base branch "${unsafeBase}".`;
   }
   return undefined;
 }
@@ -141,8 +141,8 @@ export function worktreePath(jobNumber: number, alias: string): string {
 }
 
 /**
- * Ordner für Screenshots, Seiten-Snapshots und Downloads des Browsers. Er liegt im Job-Ordner, aber ausserhalb jedes
- * Worktrees, landet also nie in einem Commit, und wird mit dem Job-Ordner aufgeräumt.
+ * Folder for screenshots, page snapshots and downloads of the browser. It lies in the job folder but outside every
+ * worktree, so it never ends up in a commit, and is cleaned up with the job folder.
  */
 export function browserOutputDir(jobNumber: number): string {
   return `${jobWorkDir(jobNumber)}/.browser`;
@@ -152,7 +152,7 @@ export function pidFilePath(jobNumber: number): string {
   return `/tmp/orca-job-${String(jobNumber)}.pid`;
 }
 
-/** Arbeitsverzeichnis der CLI: bei einem Repository dessen Worktree, sonst der Job-Ordner mit einem Unterordner je Repository. */
+/** Working directory of the CLI: for one repository its worktree, otherwise the job folder with a subfolder per repository. */
 export function workingDirectory(job: AssignJobMessage): string {
   const [only, ...others] = job.repositories;
   if (only !== undefined && others.length === 0) {
@@ -161,64 +161,64 @@ export function workingDirectory(job: AssignJobMessage): string {
   return jobWorkDir(job.jobNumber);
 }
 
-/** Erster Zeile des Auftrags, gekürzt; Grundlage für Commit-Betreff und PR-Titel. */
+/** First line of the task, shortened; basis for commit subject and PR title. */
 export function instructionHeadline(instruction: string): string {
   const first = instruction.split("\n")[0]?.trim() ?? "";
   if (first === "") {
-    return "Auftrag";
+    return "Task";
   }
   return first.length > 72 ? `${first.slice(0, 71)}…` : first;
 }
 
-/** Betreff jedes Commits des Jobs (FR-AUD-02): `Orca-Job #<n>: <Auftrag>`. */
+/** Subject of every commit of the job (FR-AUD-02): `Orca-Job #<n>: <task>`. */
 export function commitSubject(job: AssignJobMessage): string {
   return `Orca-Job #${String(job.jobNumber)}: ${instructionHeadline(job.prompt.instruction)}`;
 }
 
-/** Name eines Werkzeugs, wie Claude es in `--allowedTools` und im Prompt sieht. */
+/** Name of a tool as Claude sees it in `--allowedTools` and in the prompt. */
 export function mcpToolName(tool: (typeof ORCA_TOOLS)[number]): string {
   return `mcp__${ORCA_MCP_SERVER}__${tool}`;
 }
 
 /**
- * Werkzeuge von Claude Code, die nichts im Repository ändern und in jedem Modus ohne Rückfrage laufen: Websuche, Webseiten
- * abrufen, Unteragents (`Agent`) und die Aufgabenliste. Damit kann jeder Agent wie Claude Code selbst
- * recherchieren und Arbeit aufteilen; Unteragents haben höchstens die Werkzeuge ihres Jobs.
+ * Claude Code tools that change nothing in the repository and run without asking in every mode: web search, fetching web pages,
+ * subagents (`Agent`) and the task list. With them every agent can research like Claude Code itself
+ * and split up work; subagents have at most the tools of their job.
  */
 export const CLAUDE_HELPER_TOOLS: readonly string[] = ["WebSearch", "WebFetch", "Agent", "TodoWrite"];
 
 /**
- * Werkzeuge, die Claude im Modus `read_only` überhaupt zur Verfügung stehen (`--tools`): Lesen und die Hilfswerkzeuge.
- * Schreibende Werkzeuge (Edit, Write, MultiEdit, NotebookEdit) und Bash fehlen dann ganz; die CLI kann sie also nicht
- * aufrufen, auch wenn das Modell es versuchte. Die Orca-Werkzeuge kommen über `--allowedTools` dazu.
+ * Tools that Claude has available at all in mode `read_only` (`--tools`): reading and the helper tools.
+ * Writing tools (Edit, Write, MultiEdit, NotebookEdit) and Bash are missing entirely; the CLI cannot
+ * call them even if the model tried. The hello-orca tools are added via `--allowedTools`.
  */
 export const CLAUDE_READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", ...CLAUDE_HELPER_TOOLS];
 
 /**
- * Befehle, die der Koordinator trotz voller Werkzeuge nicht ausführen darf: Er veröffentlicht nichts selbst. Codeänderungen
- * gehen als Plan an die Teams, gemergt wird nur über `merge_change_set`, wo Orca Rechte und Checks prüft.
+ * Commands the coordinator must not run despite full tools: it publishes nothing itself. Code changes
+ * go to the teams as a plan, merging happens only via `merge_change_set`, where hello-orca checks permissions and checks.
  */
 export const COORDINATOR_DENIED_COMMANDS: readonly string[] = ["git push", "gh pr create", "gh pr merge"];
 
-/** Regel für `--allowedTools`, die einen freigegebenen Befehlsprefix erlaubt, z. B. `Bash(pnpm test:*)`. */
+/** Rule for `--allowedTools` that allows an approved command prefix, e.g. `Bash(pnpm test:*)`. */
 export function bashRuleFor(prefix: string): string {
   return `Bash(${prefix}:*)`;
 }
 
-/** Was Claude über die Berechtigungen eines Jobs wissen muss: der Modus des Agents und ob es ein Koordinator-Lauf ist. */
+/** What Claude needs to know about a job's permissions: the agent's mode and whether it is a coordinator run. */
 export type PermissionContext = Pick<AssignJobMessage, "permissions" | "coordinator" | "harness">;
 
 /**
- * Flags, mit denen Claude den Berechtigungsmodus des Agents durchsetzt (FR-TEAM-02). Keine Shell, jedes Element ist ein
+ * Flags with which Claude enforces the agent's permission mode (FR-TEAM-02). No shell, every element is one
  * Argument:
- * - Koordinator: `--dangerously-skip-permissions` wie `full`, also Shell, Dateien, Web und Unteragents im isolierten
- *   Runner, damit er kleine Aufgaben (ausprobieren, Screenshots, Abhängigkeiten installieren) selbst erledigt. Er
- *   bleibt `read_only`: Orca committet und pusht nach seinem Lauf nichts, und Veröffentlichen ist ihm verboten
- *   (`--disallowedTools`, siehe `claudeDisallowedTools`).
- * - `read_only`: nur Lese- und Hilfswerkzeuge (`--tools`) und `dontAsk`, also nichts außerhalb der Freigabeliste.
- * - `edit`: `acceptEdits` und die ganze Shell (`Bash` in `--allowedTools`): Befehle laufen im isolierten Runner.
- * - `edit_and_run`: `acceptEdits`, aber nur je freigegebenem Prefix eine `Bash(<prefix>:*)`-Regel.
- * - `full`: `--dangerously-skip-permissions`; der Runner ist ein isolierter Container (siehe README des Hosts).
+ * - Coordinator: `--dangerously-skip-permissions` like `full`, i.e. shell, files, web and subagents in the isolated
+ *   runner so that it handles small tasks (trying things out, screenshots, installing dependencies) itself. It
+ *   stays `read_only`: hello-orca commits and pushes nothing after its run, and publishing is forbidden for it
+ *   (`--disallowedTools`, see `claudeDisallowedTools`).
+ * - `read_only`: only reading and helper tools (`--tools`) and `dontAsk`, i.e. nothing outside the approved list.
+ * - `edit`: `acceptEdits` and the whole shell (`Bash` in `--allowedTools`): commands run in the isolated runner.
+ * - `edit_and_run`: `acceptEdits`, but only one `Bash(<prefix>:*)` rule per approved prefix.
+ * - `full`: `--dangerously-skip-permissions`; the runner is an isolated container (see the host's README).
  */
 export function claudePermissionArgs(job: PermissionContext): string[] {
   if (job.coordinator === true) {
@@ -236,10 +236,10 @@ export function claudePermissionArgs(job: PermissionContext): string[] {
 }
 
 /**
- * Werkzeuge, die Claude ohne Rückfrage nutzen darf: die Orca-Werkzeuge, alle Werkzeuge des Browsers (eine Regel ohne
- * Werkzeugnamen gilt für den ganzen MCP-Server), die Hilfswerkzeuge (Web, Unteragents, Aufgabenliste) und, im Modus
- * `edit` die ganze Shell und in `edit_and_run` die freigegebenen Befehle. Browser und Hilfswerkzeuge sind in jedem Modus erlaubt, auch in `read_only`: Sie ändern
- * keine Dateien im Repository und laufen isoliert im Runner-Container.
+ * Tools Claude may use without asking: the hello-orca tools, all tools of the browser (a rule without a
+ * tool name applies to the whole MCP server), the helper tools (web, subagents, task list) and, in mode
+ * `edit` the whole shell and in `edit_and_run` the approved commands. Browser and helper tools are allowed in every mode, also in `read_only`: they change
+ * no files in the repository and run isolated in the runner container.
  */
 export function claudeAllowedTools(job: PermissionContext): string[] {
   const { permissions } = job;
@@ -254,20 +254,20 @@ export function claudeAllowedTools(job: PermissionContext): string[] {
   ];
 }
 
-/** Verbotene Befehle (`--disallowedTools`); Verbote gelten auch mit `--dangerously-skip-permissions`. Nur beim Koordinator. */
+/** Forbidden commands (`--disallowedTools`); prohibitions also apply with `--dangerously-skip-permissions`. Only for the coordinator. */
 export function claudeDisallowedTools(job: PermissionContext): string[] {
   return job.coordinator === true ? COORDINATOR_DENIED_COMMANDS.map(bashRuleFor) : [];
 }
 
 /**
- * Argumente für den Playwright-MCP-Server eines Jobs:
- * - `--headless` und die Headless Shell (`--executable-path`): kein Bildschirm im Container, kleineres Image.
- * - `--isolated`: das Browserprofil lebt nur im Speicher; kein Job sieht Cookies oder Anmeldungen eines anderen.
- * - `--no-sandbox`: Chromiums eigene Sandbox braucht Benutzer-Namensräume, die das Standard-seccomp-Profil von Docker
- *   verbietet. Die Isolation übernimmt der Runner-Container.
- * - `--output-dir`: Screenshots und Snapshots landen in `browserOutputDir`.
- * - `--proxy-server` (nur mit Netzwerk-Allowlist): Chromium geht über den Egress-Proxy des Runners, ohne Ausnahmen
- *   (`--proxy-bypass` bleibt leer); der Browser erreicht nur erlaubte Hosts.
+ * Arguments for a job's Playwright MCP server:
+ * - `--headless` and the headless shell (`--executable-path`): no screen in the container, smaller image.
+ * - `--isolated`: the browser profile lives in memory only; no job sees another's cookies or sign-ins.
+ * - `--no-sandbox`: Chromium's own sandbox needs user namespaces, which Docker's default seccomp profile
+ *   forbids. The runner container provides the isolation.
+ * - `--output-dir`: screenshots and snapshots end up in `browserOutputDir`.
+ * - `--proxy-server` (only with a network allowlist): Chromium goes through the runner's egress proxy, without exceptions
+ *   (`--proxy-bypass` stays empty); the browser only reaches allowed hosts.
  */
 export function browserMcpArgs(jobNumber: number, proxyUrl?: string): string[] {
   return [
@@ -282,14 +282,14 @@ export function browserMcpArgs(jobNumber: number, proxyUrl?: string): string[] {
   ];
 }
 
-/** MCP-Konfiguration des Browsers als JSON-Zeichenkette; `claude --mcp-config` nimmt Dateien und JSON-Zeichenketten. */
+/** MCP configuration of the browser as a JSON string; `claude --mcp-config` takes files and JSON strings. */
 export function browserMcpConfigText(jobNumber: number, proxyUrl?: string): string {
   return JSON.stringify({ mcpServers: { [BROWSER_MCP_SERVER]: { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(jobNumber, proxyUrl) } } });
 }
 
 /**
- * Inhalt der MCP-Konfiguration für `claude --mcp-config`: startet den Runner-MCP-Server und übergibt ihm den Socket des
- * Jobs und den Bereitstellungsordner der Ablage. Der Server bekommt keine Zugangsdaten; er spricht nur mit dem Host über
+ * Content of the MCP configuration for `claude --mcp-config`: starts the runner MCP server and passes it the job's socket
+ * and the staging folder of Files. The server gets no credentials; it only talks to the host over
  * den Socket.
  */
 export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[]): string {
@@ -298,7 +298,7 @@ export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[])
       [ORCA_MCP_SERVER]: {
         command: "node",
         args: [ORCA_MCP_ENTRY],
-        // Ohne Angabe bietet der MCP-Server alle Werkzeuge an (alte Konfigurationen); mit Angabe nur die genannten Gruppen.
+        // Without it the MCP server offers all tools (old configurations); with it only the named groups.
         env: { ORCA_MCP_SOCKET: socketPath, ORCA_MCP_FILES_DIR: CONTAINER_FILES_DIR, ...(groups === undefined ? {} : { ORCA_MCP_GROUPS: groups.join(",") }) },
       },
     },
@@ -307,8 +307,8 @@ export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[])
 }
 
 /**
- * Zweite MCP-Konfiguration (JSON-Zeichenkette): der Browser, wenn das Plugin an ist, und die eigenen MCP-Server des
- * Projekts. `undefined`, wenn beides fehlt.
+ * Second MCP configuration (JSON string): the browser if the plugin is on, and the project's custom MCP servers.
+ * `undefined` if both are missing.
  */
 export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobNumber">, proxyUrl?: string): string | undefined {
   const servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> = {};
@@ -321,21 +321,21 @@ export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobN
   return Object.keys(servers).length === 0 ? undefined : JSON.stringify({ mcpServers: servers });
 }
 
-/** Umgebung für `claude` im Container: das Zeitlimit für Werkzeugaufrufe (Frage an einen Menschen). */
+/** Environment for `claude` in the container: the time limit for tool calls (question to a human). */
 export function claudeEnv(): Record<string, string> {
   return { MCP_TOOL_TIMEOUT: String(MCP_TOOL_TIMEOUT_MS) };
 }
 
-/** Hinweis an die CLI: Ordnerstruktur, Commit-Trailer, Werkzeuge von hello-orca und dass nicht gepusht wird. */
+/** Note to the CLI: folder structure, commit trailer, hello-orca tools and that nothing is pushed. */
 export function orcaNote(job: AssignJobMessage): string {
-  const lines = ["Hinweise von hello-orca:"];
+  const lines = ["Notes from hello-orca:"];
   if (job.repositories.length === 0) {
-    lines.push(`- Du arbeitest in ${jobWorkDir(job.jobNumber)}. Es ist kein Repository mit dem Job verknüpft.`);
+    lines.push(`- You are working in ${jobWorkDir(job.jobNumber)}. No repository is linked to the job.`);
   } else if (job.repositories.length === 1) {
     const [only] = job.repositories;
-    lines.push(`- Du arbeitest im Git-Worktree des Repositories «${only?.alias ?? ""}» auf dem Branch «${localBranchOf(job)}».`);
+    lines.push(`- You are working in the git worktree of the repository "${only?.alias ?? ""}" on the branch "${localBranchOf(job)}".`);
   } else {
-    lines.push(`- Das Arbeitsverzeichnis enthält je ein Git-Worktree-Verzeichnis pro Repository, alle auf dem Branch «${localBranchOf(job)}»:`);
+    lines.push(`- The working directory contains one git worktree directory per repository, all on the branch "${localBranchOf(job)}":`);
     for (const repository of job.repositories) {
       lines.push(`  - ${repository.alias}/`);
     }
@@ -344,74 +344,74 @@ export function orcaNote(job: AssignJobMessage): string {
     const others = otherBaseBranches(job);
     lines.push(
       others.length > 0
-        ? `- Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs (Branches: ${others.join(", ")}).`
-        : "- Dein Branch enthält bereits die Ergebnisse der Vorgänger-Jobs.",
+        ? `- Your branch already contains the results of the predecessor jobs (branches: ${others.join(", ")}).`
+        : "- Your branch already contains the results of the predecessor jobs.",
     );
   }
-  lines.push(`- Werkzeuge von hello-orca: ${mcpToolName("post_message")} schreibt eine Nachricht in den Thread dieses Auftrags. ${mcpToolName("post_image")} zeigt ein Bild (PNG, JPEG, GIF oder WebP, höchstens 4 MB) aus einer Datei, z. B. einen Screenshot, mit optionaler Bildunterschrift im Thread. ${mcpToolName("ask_human")} stellt einem Menschen eine Frage; du wartest dann auf seine Antwort, die als Ergebnis des Werkzeugs zurückkommt. ${mcpToolName("read_messages")} liest weiteren Chatverlauf des Projekts; nutze es nur, wenn du ihn brauchst.`);
+  lines.push(`- hello-orca tools: ${mcpToolName("post_message")} writes a message into this task's thread. ${mcpToolName("post_image")} shows an image (PNG, JPEG, GIF or WebP, at most 4 MB) from a file, e.g. a screenshot, with an optional caption in the thread. ${mcpToolName("ask_human")} asks a human a question; you then wait for the answer, which comes back as the result of the tool. ${mcpToolName("read_messages")} reads further chat history of the project; use it only if you need it.`);
   lines.push(
-    "- Menschen lesen deine Nachrichten und deine letzte Antwort im Chat. Schreib kurz und gegliedert: zuerst das Ergebnis in einem Satz (z. B. «PR 116 ist konfliktfrei, Tests grün.»), danach höchstens ein paar Punkte als Liste. Keine langen Absätze, keine Wiederholung des Auftrags. Befehle, Pfade, Branches und Dateinamen in `Backticks`, längeren Code oder Ausgaben in ```-Blöcken mit Sprache (z. B. ```ts). Markdown wird dargestellt.",
+    "- Humans read your messages and your last answer in the chat. Write briefly and structured: first the result in one sentence (e.g. \"PR 116 is conflict-free, tests green.\"), then at most a few points as a list. No long paragraphs, no repeating the task. Put commands, paths, branches and file names in `backticks`, longer code or output in ```-blocks with a language (e.g. ```ts). Markdown is rendered. Reply in the language the user writes in.",
   );
-  lines.push(`- ${mcpToolName("request_job")} beauftragt ein anderes Team oder einen anderen Agent des Projekts (target: Handle ohne @, title: kurzer Titel für Menschen). Der Auftrag läuft als eigener Job; mit dependsOnCurrent startet er erst nach deinem Erfolg. Nutze es nur, wenn du für eine Teilaufgabe wirklich ein anderes Team brauchst.`);
+  lines.push(`- ${mcpToolName("request_job")} assigns a task to another team or agent of the project (target: handle without @, title: short title for humans). The task runs as its own job; with dependsOnCurrent it only starts after you succeed. Use it only if you really need another team for a subtask.`);
   const harness = harnessOf(job);
   if (harness.scratchpad) {
-    lines.push(`- Ablage des Projekts: ein gemeinsamer Dateispeicher aller Agents und Menschen des Projekts, unabhängig vom Repository (z. B. Entwürfe, Bilder, Notizen, Zwischenergebnisse für andere Teams). ${mcpToolName("write_file")} legt eine Datei aus dem Container unter einem Pfad ab (ersetzt eine bestehende), ${mcpToolName("list_files")} zeigt den Inhalt, ${mcpToolName("read_file")} holt eine Datei in den Container. Lege dort nur ab, was andere sehen sollen; Code gehört ins Repository.`);
+    lines.push(`- Files of the project: a shared file storage for all agents and humans of the project, independent of the repository (e.g. drafts, images, notes, interim results for other teams). ${mcpToolName("write_file")} puts a file from the container under a path (replaces an existing one), ${mcpToolName("list_files")} shows the contents, ${mcpToolName("read_file")} fetches a file into the container. Only put there what others should see; code belongs in the repository.`);
   }
   if (harness.board) {
-    lines.push(`- Board des Projekts: eine gemeinsame Zeichenfläche (Kreativboard) der Menschen und Agents mit Zeichnungen, Formen, Texten, Notizen, Bildern und Kommentaren. ${mcpToolName("board_read")} liefert alle Elemente als JSON (Weltkoordinaten in Pixeln, y nach unten) und wer sie zuletzt geändert hat, ${mcpToolName("board_view")} zeigt das Board oder einen Ausschnitt als Bild, ${mcpToolName("board_edit")} legt Elemente an, verschiebt, ändert, löscht und beantwortet Kommentare. ${harness.scratchpad ? `Bilder legst du mit ${mcpToolName("write_file")} in der Ablage ab und platzierst sie mit der Operation add_image. ` : ""}Nutze das Board, wenn Menschen dich darauf hinweisen oder du Ideen, Skizzen oder Entwürfe sichtbar machen willst.`);
+    lines.push(`- Board of the project: a shared canvas of humans and agents with drawings, shapes, texts, notes, images and comments. ${mcpToolName("board_read")} returns all elements as JSON (world coordinates in pixels, y pointing down) and who last changed them, ${mcpToolName("board_view")} shows the board or a region as an image, ${mcpToolName("board_edit")} creates, moves, changes and deletes elements and answers comments. ${harness.scratchpad ? `You put images into Files with ${mcpToolName("write_file")} and place them with the operation add_image. ` : ""}Use the board when humans point you to it or you want to make ideas, sketches or drafts visible.`);
   }
   if (harness.browser) {
-    lines.push(`- Eingebauter Browser: Die Werkzeuge mcp__${BROWSER_MCP_SERVER}__* steuern einen Chromium ohne Bildschirm in deinem Container (Seiten öffnen, klicken, Formulare ausfüllen, Screenshots). Ein Server, den du im Container startest, ist unter http://localhost:<port> erreichbar. Screenshots und Snapshots legt er in ${browserOutputDir(job.jobNumber)} ab, aber nur, wenn du beim Screenshot keinen Dateinamen angibst oder einen absoluten Pfad in diesem Ordner: Ein relativer Dateiname landet im Repository und damit im Commit. Einen Screenshot zeigst du im Thread mit ${mcpToolName("post_image")} und seinem Pfad.`);
+    lines.push(`- Built-in browser: the tools mcp__${BROWSER_MCP_SERVER}__* control a headless Chromium in your container (open pages, click, fill in forms, screenshots). A server you start in the container is reachable at http://localhost:<port>. It stores screenshots and snapshots in ${browserOutputDir(job.jobNumber)}, but only if you give no file name for the screenshot or an absolute path in this folder: a relative file name ends up in the repository and thus in the commit. You show a screenshot in the thread with ${mcpToolName("post_image")} and its path.`);
   }
   if (harness.mcpServers.length > 0) {
-    lines.push(`- Weitere MCP-Server dieses Projekts: ${harness.mcpServers.map((server) => `mcp__${server.name}__*`).join(", ")}. Nutze sie, wenn der Auftrag es verlangt.`);
+    lines.push(`- Further MCP servers of this project: ${harness.mcpServers.map((server) => `mcp__${server.name}__*`).join(", ")}. Use them if the task requires it.`);
   }
   if (harness.env.length > 0) {
-    lines.push(`- Umgebungsvariablen des Projekts sind gesetzt: ${harness.env.map((variable) => variable.name).join(", ")}. Ihre Werte sind vertraulich: schreib sie nie in den Chat, in Dateien oder in Commits.`);
+    lines.push(`- The project's environment variables are set: ${harness.env.map((variable) => variable.name).join(", ")}. Their values are confidential: never write them into the chat, files or commits.`);
   }
   if (job.coordinator === true && harness.memoryEnabled === true) {
-    lines.push(`- Projektgedächtnis: ${mcpToolName("memory_write")} ersetzt den ganzen Text (höchstens ${String(MEMORY_MAX_CHARS)} Zeichen). Halte darin kurz fest, was jeder Job über das Projekt wissen sollte (Entscheidungen, Konventionen, Stolpersteine, Befehle); lies den aktuellen Stand im Abschnitt «Projektgedächtnis» oben, und lösche Überholtes.`);
+    lines.push(`- Project memory: ${mcpToolName("memory_write")} replaces the whole text (at most ${String(MEMORY_MAX_CHARS)} characters). Briefly record in it what every job should know about the project (decisions, conventions, pitfalls, commands); read the current state in the "Project memory" section above, and delete what is outdated.`);
   }
   lines.push(
     job.capability === "codex"
-      ? "- Du hast Websuche: Schau im Web nach, wenn du aktuelle Informationen oder Dokumentation brauchst."
-      : `- Weitere Werkzeuge wie in Claude Code: Websuche und Webseiten abrufen (WebSearch, WebFetch), Unteragents für Teilaufgaben (Agent) und eine Aufgabenliste (TodoWrite).${job.permissions.mode === "full" || job.permissions.mode === "edit" || job.coordinator === true ? " Dazu die Shell (Bash): Abhängigkeiten installieren, Server starten, Tests und Skripte ausführen." : ""}`,
+      ? "- You have web search: look on the web if you need current information or documentation."
+      : `- Further tools as in Claude Code: web search and fetching web pages (WebSearch, WebFetch), subagents for subtasks (Agent) and a task list (TodoWrite).${job.permissions.mode === "full" || job.permissions.mode === "edit" || job.coordinator === true ? " Also the shell (Bash): install dependencies, start servers, run tests and scripts." : ""}`,
   );
   if (job.coordinator === true) {
     lines.push(
-      "- Du bist der Koordinator und hast im Runner alle Werkzeuge: Shell, Dateien, Web, Browser und Unteragents. Erledige kleine Aufgaben ohne Codeänderung selbst, statt zu sagen, dass du es nicht kannst: etwas ausprobieren, Abhängigkeiten installieren (`npm install`, `pnpm install`), einen Dev-Server starten, Screenshots mit dem Browser machen, in die Ablage legen oder aufs Board setzen, im Web nachsehen.",
+      "- You are the coordinator and have all tools in the runner: shell, files, web, browser and subagents. Handle small tasks without a code change yourself instead of saying you cannot: try something out, install dependencies (`npm install`, `pnpm install`), start a dev server, take screenshots with the browser, put them into Files or on the board, look things up on the web.",
     );
     lines.push(
-      "- Was du im Arbeitsverzeichnis änderst, übernimmt hello-orca nicht: Es gibt keinen Commit und keinen Pull Request. Codeänderungen am Repository schlägst du als Plan vor. Push nicht und öffne oder merge keinen Pull Request selbst.",
+      "- What you change in the working directory is not adopted by hello-orca: there is no commit and no pull request. You propose code changes to the repository as a plan. Do not push and do not open or merge a pull request yourself.",
     );
   } else if (job.permissions.mode === "read_only") {
-    lines.push("- Du hast nur Lesezugriff: Ändere keine Dateien und committe nichts. hello-orca erstellt für diesen Auftrag keinen Commit und keinen Pull Request.");
+    lines.push("- You have read access only: do not change any files and do not commit anything. hello-orca creates no commit and no pull request for this task.");
   } else {
-    lines.push(`- Committe deine Änderungen. Jeder Commit soll die Zeile «${job.commitTrailer}» als Trailer enthalten.`);
-    lines.push(`- Bleib auf diesem Branch: Leg keinen eigenen Branch an und wechsle nicht. Push nicht und öffne keinen Pull Request. hello-orca veröffentlicht deine Commits nach deinem Lauf als «${job.branch}» und erstellt oder aktualisiert den Pull Request dazu; andere Aufträge desselben Plans landen im selben Pull Request.`);
-    lines.push("- Hast du nichts geändert (z. B. bei einer reinen Prüfung), committe nichts; dann entsteht auch kein Pull Request.");
+    lines.push(`- Commit your changes. Every commit should contain the line "${job.commitTrailer}" as a trailer.`);
+    lines.push(`- Stay on this branch: do not create a branch of your own and do not switch. Do not push and do not open a pull request. hello-orca publishes your commits after your run as "${job.branch}" and creates or updates the pull request for it; other tasks of the same plan end up in the same pull request.`);
+    lines.push("- If you changed nothing (e.g. on a pure check), commit nothing; then no pull request is created either.");
   }
   return lines.join("\n");
 }
 
-/** Prompt der CLI: Team-Prompt, Agent-Prompt, Auftrag und der hello-orca-Hinweis (FR-JOB-05). */
+/** Prompt of the CLI: team prompt, agent prompt, task and the hello-orca note (FR-JOB-05). */
 export function buildPrompt(job: AssignJobMessage): string {
   const sections = [job.prompt.team, job.prompt.agent, job.prompt.instruction].map((section) => section.trim()).filter((section) => section !== "");
   const memory = harnessOf(job).memory;
   if (memory !== undefined && memory.trim() !== "") {
-    sections.push(`Projektgedächtnis (Notizen zu diesem Projekt, gepflegt von Menschen und dem Koordinator):\n${memory.trim()}`);
+    sections.push(`Project memory (notes about this project, maintained by humans and the coordinator):\n${memory.trim()}`);
   }
   sections.push(orcaNote(job));
   return sections.join("\n\n");
 }
 
 /**
- * Argumente für `claude` im Headless-Modus. Nur der hello-orca-MCP-Server (Datei `mcpConfigPath`) und der Browser (JSON-Zeichenkette)
- * sind geladen (`--strict-mcp-config`); ihre Werkzeuge sind ohne Rückfrage erlaubt, dazu je nach Modus die freigegebenen Befehle (`claudePermissionArgs`). Der Prompt steht
- * nach `--`, damit ein Prompt, der mit `-` beginnt, nicht als Option gelesen wird. Es gibt keinen Shell-String: jedes
- * Element ist ein eigenes Argument.
+ * Arguments for `claude` in headless mode. Only the hello-orca MCP server (file `mcpConfigPath`) and the browser (JSON string)
+ * are loaded (`--strict-mcp-config`); their tools are allowed without asking, plus depending on the mode the approved commands (`claudePermissionArgs`). The prompt comes
+ * after `--` so that a prompt beginning with `-` is not read as an option. There is no shell string: every
+ * element is its own argument.
  */
-/** `--model <name>` für Claude, wenn der Agent ein Modell vorgibt; sonst nichts (Standardmodell der CLI). */
+/** `--model <name>` for Claude if the agent specifies a model; otherwise nothing (CLI default model). */
 export function claudeModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
   return job.model === undefined ? [] : ["--model", job.model];
 }
@@ -421,13 +421,13 @@ function disallowedToolsArgs(job: PermissionContext): string[] {
   return denied.length === 0 ? [] : ["--disallowedTools", ...denied];
 }
 
-/** Weitere Angaben für einen Lauf der CLI: Sitzung fortsetzen und anderer Prompt (Reparaturrunde). */
+/** Further details for a run of the CLI: resume session and a different prompt (repair round). */
 export interface LaunchOptions {
-  /** Sitzung der CLI, die der Lauf fortsetzt; der Server nennt die des Vorgänger-Jobs, der Host die eigene für Reparaturrunden. */
+  /** Session of the CLI that the run resumes; the server names the predecessor job's, the host its own for repair rounds. */
   readonly resumeSessionId?: string | undefined;
-  /** Prompt statt des gewöhnlichen (Reparaturrunde nach rotem Prüfbefehl). */
+  /** Prompt instead of the usual one (repair round after a red verify command). */
   readonly prompt?: string | undefined;
-  /** Egress-Proxy des Runners (Netzwerk-Allowlist); der eingebaute Browser geht dann darüber. */
+  /** Egress proxy of the runner (network allowlist); the built-in browser then goes through it. */
   readonly proxyUrl?: string | undefined;
 }
 
@@ -459,14 +459,14 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string, options
 }
 
 /**
- * Startet einen Befehl als eigene Prozessgruppe (`setsid -w`, wartet und liefert den Exit-Code des Befehls). Die PID der
- * Gruppe landet in `pidFile`, damit Zeitlimit und Abbruch die ganze Gruppe beenden können.
+ * Starts a command as its own process group (`setsid -w`, waits and returns the command's exit code). The group's PID
+ * ends up in `pidFile` so that time limit and cancellation can end the whole group.
  */
 export function launchArgv(pidFile: string, command: readonly string[]): string[] {
   return ["setsid", "-w", "sh", "-c", LAUNCH_SCRIPT, pidFile, ...command];
 }
 
-/** Sendet `signal` (z. B. `TERM`, `KILL`) an die Prozessgruppe aus `pidFile`. */
+/** Sends `signal` (e.g. `TERM`, `KILL`) to the process group from `pidFile`. */
 export function signalArgv(pidFile: string, signal: "TERM" | "KILL"): string[] {
   return ["sh", "-c", SIGNAL_SCRIPT, pidFile, signal];
 }
@@ -479,7 +479,7 @@ export function removeTreeArgv(path: string): string[] {
   return ["rm", "-rf", "--", path];
 }
 
-/** Git im Container des Agents ohne interaktive Nachfragen. Dort gibt es keine Zugangsdaten; `origin` ist der Mirror unter /orca/mirror. */
+/** Git in the agent's container without interactive prompts. There are no credentials there; `origin` is the mirror under /orca/mirror. */
 function gitArgv(repo: string, args: readonly string[]): string[] {
   return ["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", repo, ...args];
 }
@@ -488,54 +488,54 @@ export function pruneArgv(repo: string): string[] {
   return ["git", "-C", repo, "worktree", "prune"];
 }
 
-/** Holt `origin` des Klons im Agent-Container. `origin` ist der Mirror; ihn aktualisiert vorher der Git-Sidecar (`mirrorSyncArgv`). */
+/** Fetches `origin` of the clone in the agent container. `origin` is the mirror; the git sidecar updates it beforehand (`mirrorSyncArgv`). */
 export function fetchArgv(repo: string): string[] {
   return gitArgv(repo, ["fetch", "origin"]);
 }
 
-/** Holt einen einzelnen Branch vom Mirror (aktualisiert `origin/<branch>`), z. B. vor dem Zusammenführen paralleler Jobs. */
+/** Fetches a single branch from the mirror (updates `origin/<branch>`), e.g. before merging parallel jobs. */
 export function fetchBranchArgv(repo: string, branch: string): string[] {
   return gitArgv(repo, ["fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`]);
 }
 
 /**
- * Worktree auf dem lokalen Branch `localBranch` (`-B` setzt einen gleichnamigen, verwaisten Branch zurück) ab
- * `origin/<startBranch>`: dem veröffentlichten Branch des Jobs, wenn es ihn schon gibt, sonst dem Standard-Branch.
+ * Worktree on the local branch `localBranch` (`-B` resets an orphaned branch of the same name) from
+ * `origin/<startBranch>`: the job's published branch if it already exists, otherwise the default branch.
  */
 export function worktreeAddArgv(repo: string, localBranch: string, path: string, startBranch: string): string[] {
   return ["git", "-C", repo, "worktree", "add", "-B", localBranch, path, `origin/${startBranch}`];
 }
 
 /**
- * Lokaler Branch des Worktrees: immer `orca/job-<n>`. Mehrere Jobs desselben Plans veröffentlichen auf denselben Branch;
- * Git erlaubt einen Branch aber nur in einem Worktree, darum arbeitet jeder Job lokal auf seinem eigenen.
+ * Local branch of the worktree: always `orca/job-<n>`. Several jobs of the same plan publish to the same branch;
+ * git allows a branch in only one worktree, so every job works locally on its own.
  */
 export function localBranchOf(job: Pick<AssignJobMessage, "jobNumber">): string {
   return jobBranchName(job.jobNumber);
 }
 
-/** Branches der Vorgänger, die zusammengeführt werden müssen: ohne den eigenen Branch (gemeinsamer Branch eines Plans). */
+/** Predecessors' branches that must be merged: without the job's own branch (shared branch of a plan). */
 export function otherBaseBranches(job: Pick<AssignJobMessage, "baseBranches" | "branch">): string[] {
   return (job.baseBranches ?? []).filter((branch) => branch !== job.branch);
 }
 
-/** Der Commit, auf dem der Worktree steht (`git rev-parse HEAD`). */
+/** The commit the worktree is on (`git rev-parse HEAD`). */
 export function headArgv(worktree: string): string[] {
   return ["git", "-C", worktree, "rev-parse", "HEAD"];
 }
 
-/** Ein vollständiger Commit-Hash, wie `git rev-parse HEAD` ihn ausgibt. */
+/** A complete commit hash as `git rev-parse HEAD` outputs it. */
 export const CommitHash = z
   .string()
   .trim()
   .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
-/** Prüft, ob `origin/<branch>` im Repository existiert (Exit-Code 0); nach dem Fetch, ohne Ausgabe. */
+/** Checks whether `origin/<branch>` exists in the repository (exit code 0); after the fetch, without output. */
 export function remoteBranchExistsArgv(repo: string, branch: string): string[] {
   return ["git", "-C", repo, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`];
 }
 
-/** Führt den Branch eines Vorgänger-Jobs (`origin/<branch>`) in den Worktree ein; die Commit-Identität kommt wie bei `commitArgv` aus der Git-Konfiguration im Container. */
+/** Merges a predecessor job's branch (`origin/<branch>`) into the worktree; the commit identity comes from the git configuration in the container, as with `commitArgv`. */
 export function mergeBaseBranchArgv(worktree: string, branch: string): string[] {
   return ["git", "-C", worktree, "merge", "--no-edit", `origin/${branch}`];
 }
@@ -560,37 +560,37 @@ export function commitArgv(worktree: string, subject: string, trailer: string): 
   return ["git", "-C", worktree, "commit", "-m", subject, "-m", trailer];
 }
 
-/** Zahl der Commits, die der Job selbst beigetragen hat: von seinem Startpunkt (`start`, ein Commit-Hash) bis `HEAD`. */
+/** Number of commits the job contributed itself: from its start point (`start`, a commit hash) to `HEAD`. */
 export function ownCommitCountArgv(worktree: string, start: string): string[] {
   return ["git", "-C", worktree, "rev-list", "--count", `${start}..HEAD`];
 }
 
-// --- Befehle des Git-Sidecars (`orca-git`, siehe images/runner/orca-git.sh) ---------------------------------------------------
-// Alles mit Zugangsdaten läuft dort, nie im Container des Agents. Die Listen sind die Argumente von `orca-git`.
+// --- Git sidecar commands (`orca-git`, see images/runner/orca-git.sh) ---------------------------------------------------
+// Everything with credentials runs there, never in the agent's container. The lists are the arguments of `orca-git`.
 
-/** Mirror eines Repositories im Sidecar anlegen bzw. aktualisieren (clone/fetch von der echten URL, mit Zugangsdaten). */
+/** Create or update a repository's mirror in the sidecar (clone/fetch from the real URL, with credentials). */
 export function mirrorSyncArgv(alias: string, url: string, defaultBranch: string): string[] {
   return ["mirror-sync", alias, url, defaultBranch];
 }
 
 /**
- * Veröffentlicht `HEAD` des Worktrees von Job `jobNumber` als `<branch>` auf der URL des Repositories. Der Sidecar holt den
- * Commit zuerst in seinen eigenen Mirror und pusht von dort gehärtet an die ausdrückliche URL; ein Git-Befehl mit Zugangsdaten
- * läuft nie in einem Repository, das der Agent verändern kann. `HEAD` statt des lokalen Branch-Namens: Hat der Agent trotz
- * Hinweis auf einem eigenen Branch gearbeitet, landen seine Commits trotzdem im Branch des Jobs.
+ * Publishes `HEAD` of job `jobNumber`'s worktree as `<branch>` to the repository's URL. The sidecar first fetches the
+ * commit into its own mirror and pushes from there hardened to the explicit URL; a git command with credentials
+ * never runs in a repository the agent can modify. `HEAD` instead of the local branch name: if the agent worked on a branch
+ * of its own despite the note, its commits still end up in the job's branch.
  */
 export function pushArgv(jobNumber: number, alias: string, url: string, branch: string): string[] {
   return ["push", String(jobNumber), alias, url, branch];
 }
 
-/** Abgewiesener Push, weil `origin/<branch>` inzwischen weiter ist (paralleler Job desselben Plans). */
+/** Rejected push because `origin/<branch>` has moved on in the meantime (parallel job of the same plan). */
 export function isPushRejected(stderr: string): boolean {
   return /\[rejected\]|non-fast-forward|fetch first|failed to push some refs/i.test(stderr);
 }
 
 /**
- * `[HOST/]OWNER/REPO` für `gh --repo`, abgeleitet aus der Git-URL (`https://github.com/o/r(.git)`, `git@github.com:o/r(.git)`,
- * `ssh://git@github.com/o/r(.git)`). Für github.com ohne Host. `undefined`, wenn die URL nicht genau `owner/repo` hat.
+ * `[HOST/]OWNER/REPO` for `gh --repo`, derived from the git URL (`https://github.com/o/r(.git)`, `git@github.com:o/r(.git)`,
+ * `ssh://git@github.com/o/r(.git)`). For github.com without host. `undefined` if the URL does not have exactly `owner/repo`.
  */
 export function ghRepoOf(remoteUrl: string): string | undefined {
   const base = webBaseOf(remoteUrl);
@@ -606,27 +606,27 @@ export function ghRepoOf(remoteUrl: string): string | undefined {
   return url.hostname === "github.com" ? slug : `${url.host}/${slug}`;
 }
 
-/** Prüft, ob `gh` im Sidecar angemeldet ist (Exit-Code 0). */
+/** Checks whether `gh` is signed in in the sidecar (exit code 0). */
 export function ghAuthArgv(): string[] {
   return ["gh", "auth", "status"];
 }
 
-/** Offene PRs des Repositories `repo` (`OWNER/REPO`) mit `<branch>` als Kopf (`gh pr list --head`); höchstens einer, als JSON. */
+/** Open PRs of the repository `repo` (`OWNER/REPO`) with `<branch>` as head (`gh pr list --head`); at most one, as JSON. */
 export function openPrOfBranchArgv(repo: string, branch: string): string[] {
   return ["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "open", "--json", "url", "--limit", "1"];
 }
 
-/** Antwort von `openPrOfBranchArgv`. */
+/** Response of `openPrOfBranchArgv`. */
 export const GhOpenPrList = z.array(z.object({ url: z.string().regex(/^https:\/\/github\.com\/[^\s]+\/pull\/\d+$/).max(500) })).max(1);
 
 export function prCreateArgv(repo: string, branch: string, base: string, title: string, body: string): string[] {
   return ["gh", "pr", "create", "--repo", repo, "--head", branch, "--base", base, "--title", title, "--body", body];
 }
 
-/** Die URL eines Pull Requests auf GitHub, wie `gh pr create` sie ausgibt. */
+/** The URL of a pull request on GitHub as `gh pr create` outputs it. */
 export const GithubPullRequestUrl = z.string().regex(/^https:\/\/github\.com\/[^\s]+\/pull\/\d+$/);
 
-/** Liest die PR-URL aus der Ausgabe von `gh pr create` (letzte Zeile mit einer https-Adresse). */
+/** Reads the PR URL from the output of `gh pr create` (last line with an https address). */
 export function parsePullRequestUrl(stdout: string): string | undefined {
   const line = stdout
     .split("\n")
@@ -637,7 +637,7 @@ export function parsePullRequestUrl(stdout: string): string | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** Zahl aus der Ausgabe eines Befehls (z. B. `git rev-list --count`). */
+/** Number from the output of a command (e.g. `git rev-list --count`). */
 export const CountOutput = z
   .string()
   .trim()
@@ -647,8 +647,8 @@ export const CountOutput = z
 const SCP_LIKE_REMOTE = /^(?:[^@/\s]+@)?(?<host>[^:/\s]+):(?!\/\/)(?<path>[^\s]+)$/;
 
 /**
- * Web-Adresse eines Repositories aus seiner Git-URL: `https://host/owner/repo`, `ssh://git@host/owner/repo.git` und
- * die scp-ähnliche Form `git@host:owner/repo.git` ergeben alle `https://host/owner/repo`. Andere Formen: `undefined`.
+ * Web address of a repository from its git URL: `https://host/owner/repo`, `ssh://git@host/owner/repo.git` and
+ * the scp-like form `git@host:owner/repo.git` all yield `https://host/owner/repo`. Other forms: `undefined`.
  */
 export function webBaseOf(remoteUrl: string): string | undefined {
   let host: string;
@@ -658,7 +658,7 @@ export function webBaseOf(remoteUrl: string): string | undefined {
       return undefined;
     }
     const url = new URL(remoteUrl);
-    // Bei ssh ist der Port der SSH-Port, nicht der des Webs; bei https bleibt er erhalten.
+    // With ssh the port is the SSH port, not the web's; with https it is kept.
     host = url.protocol === "https:" ? url.host : url.hostname;
     path = url.pathname;
   } else {
@@ -679,8 +679,8 @@ export function webBaseOf(remoteUrl: string): string | undefined {
 }
 
 /**
- * Link zum Vergleichen eines Branches mit dem Standard-Branch, ohne PR (FR-MERGE-01). GitLab bekommt die Adresse für
- * eine neue Merge-Request, GitHub und Gitea/Forgejo die Vergleichsseite.
+ * Link for comparing a branch with the default branch, without a PR (FR-MERGE-01). GitLab gets the address for
+ * a new merge request, GitHub and Gitea/Forgejo the comparison page.
  */
 export function compareUrlFor(remoteUrl: string, defaultBranch: string, branch: string): string | undefined {
   const base = webBaseOf(remoteUrl);
@@ -696,7 +696,7 @@ export function compareUrlFor(remoteUrl: string, defaultBranch: string, branch: 
   return host === "github.com" ? `${base}/compare/${range}?expand=1` : `${base}/compare/${range}`;
 }
 
-/** Ist das Repository auf GitHub (dort erstellt hello-orca einen PR mit `gh`)? */
+/** Is the repository on GitHub (hello-orca creates a PR there with `gh`)? */
 export function isGithubRemote(repository: RepositorySpec): boolean {
   const base = webBaseOf(repository.url);
   return base !== undefined && new URL(base).hostname === "github.com";

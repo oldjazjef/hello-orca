@@ -36,13 +36,13 @@ export interface BackoffOptions {
   readonly initialMs: number;
   readonly maxMs: number;
   readonly factor: number;
-  /** Anteil Zufall (0–1) auf die Wartezeit, damit nicht alle Hosts gleichzeitig verbinden. */
+  /** Share of randomness (0–1) on the wait time so that not all hosts connect at the same time. */
   readonly jitter: number;
 }
 
 export const DEFAULT_BACKOFF: BackoffOptions = { initialMs: 1000, maxMs: 60_000, factor: 2, jitter: 0.2 };
 
-/** Wartezeit vor dem Versuch Nr. `attempt` (ab 0): exponentiell, gedeckelt, mit Jitter. `random` liefert 0–1. */
+/** Wait time before attempt no. `attempt` (from 0): exponential, capped, with jitter. `random` returns 0–1. */
 export function backoffDelay(attempt: number, options: BackoffOptions, random: () => number = Math.random): number {
   const base = Math.min(options.maxMs, options.initialMs * options.factor ** attempt);
   const spread = base * options.jitter;
@@ -60,26 +60,26 @@ export interface HostClientOptions {
   readonly logger: Logger;
   readonly onStatus: (update: StatusUpdate) => void;
   readonly backoff?: BackoffOptions;
-  /** Wie lange auf `welcome` gewartet wird. */
+  /** How long to wait for `welcome`. */
   readonly welcomeTimeoutMs?: number;
-  /** Ausführung der Jobs; Standard ist der Platzhalter `JobExecutorStub`. */
+  /** Execution of the jobs; default is the placeholder `JobExecutorStub`. */
   readonly jobs?: JobExecutor;
-  /** Wie viele Job-Nachrichten während einer Unterbrechung gepuffert werden. */
+  /** How many job messages are buffered during an interruption. */
   readonly outboxLimit?: number;
-  /** Werkzeugkanal der Jobs (Runner-MCP); ohne ihn gibt es keine Werkzeugaufrufe. */
+  /** Tool channel of the jobs (runner MCP); without it there are no tool calls. */
   readonly agents?: AgentRelay;
-  /** Change Sets (FR-MERGE-03, FR-CHAT-06): PR-Stand abfragen und mergen; ohne ihn melden Merges einen Fehler. */
+  /** Change sets (FR-MERGE-03, FR-CHAT-06): query PR state and merge; without it merges report an error. */
   readonly changeSets?: ChangeSetExecutor;
-  /** Anmeldungen der CLIs (Status und Anmelden aus hello-orca); ohne sie meldet der Host keinen Anmeldestatus. */
+  /** Sign-ins of the CLIs (status and signing in from hello-orca); without them the host reports no sign-in status. */
   readonly logins?: { readonly store: LoginStore; readonly flows: LoginFlowManager };
-  /** Wie oft der Anmeldestatus neu bestimmt wird (Login auf dem Rechner erneuert, Ablauf naht). */
+  /** How often the sign-in status is determined again (login on the machine renewed, expiry approaching). */
   readonly loginPollMs?: number;
 }
 
-/** Standard: Anmeldestatus alle 30 Sekunden neu bestimmen; gesendet wird nur bei einer Änderung. */
+/** Default: determine the sign-in status every 30 seconds; it is sent only on a change. */
 const DEFAULT_LOGIN_POLL_MS = 30_000;
 
-/** `reject`-Gründe, bei denen ein erneuter Verbindungsversuch nichts ändert; der Daemon endet mit einer Meldung. */
+/** `reject` reasons for which another connection attempt changes nothing; the daemon ends with a message. */
 const FATAL_REJECTIONS: ReadonlySet<string> = new Set(["unauthorized", "revoked", "incompatible_version"]);
 
 interface SessionOutcome {
@@ -95,7 +95,7 @@ export class FatalHostError extends Error {
   }
 }
 
-/** URL des WebSocket-Endpunkts zu einer Server-URL (http -> ws, https -> wss). */
+/** URL of the WebSocket endpoint for a server URL (http -> ws, https -> wss). */
 export function connectUrl(serverUrl: string): string {
   const url = new URL(HOST_CONNECT_PATH, serverUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -103,9 +103,9 @@ export function connectUrl(serverUrl: string): string {
 }
 
 /**
- * Hält die ausgehende Verbindung zum Server (FR-SRV-08/09): verbindet, authentifiziert per `hello`, sendet Heartbeats,
- * reicht `startRunner`/`stopRunner` an den `RunnerManager` und verbindet bei Abbruch mit exponentiellem Backoff neu.
- * Reicht `assignJob`/`cancelJob` an den `JobExecutor` weiter. Jede empfangene Nachricht wird mit `ServerToHostMessage` geparst.
+ * Holds the outbound connection to the server (FR-SRV-08/09): connects, authenticates via `hello`, sends heartbeats,
+ * passes `startRunner`/`stopRunner` to the `RunnerManager` and reconnects with exponential backoff on a drop.
+ * Passes `assignJob`/`cancelJob` on to the `JobExecutor`. Every received message is parsed with `ServerToHostMessage`.
  */
 export class HostClient {
   private socket: WebSocket | undefined;
@@ -114,7 +114,7 @@ export class HostClient {
   private readonly jobs: JobExecutor;
   private readonly changeSets: ChangeSetExecutor | undefined;
   private readonly outbox: Outbox;
-  /** Zuletzt gesendeter Anmeldestatus (JSON), damit nur Änderungen rausgehen. */
+  /** Most recently sent sign-in status (JSON) so that only changes go out. */
   private lastLogins: string | undefined;
 
   constructor(private readonly options: HostClientOptions) {
@@ -130,7 +130,7 @@ export class HostClient {
     });
   }
 
-  /** Sendet den Anmeldestatus, wenn er sich seit dem letzten Senden geändert hat (oder `force`). */
+  /** Sends the sign-in status if it has changed since the last send (or `force`). */
   private reportLogins(force: boolean): void {
     const logins = this.options.logins;
     if (logins === undefined || !this.connected) {
@@ -140,7 +140,7 @@ export class HostClient {
     try {
       statuses = logins.store.statuses();
     } catch (error) {
-      this.options.logger.warn(`Anmeldestatus nicht lesbar: ${errorText(error)}`);
+      this.options.logger.warn(`Sign-in status not readable: ${errorText(error)}`);
       return;
     }
     const json = JSON.stringify(statuses);
@@ -151,7 +151,7 @@ export class HostClient {
     this.send({ type: "agentLogins", logins: statuses });
   }
 
-  /** Läuft bis `signal` abbricht oder die Verbindung endgültig abgewiesen wird (dann `FatalHostError`). */
+  /** Runs until `signal` aborts or the connection is finally rejected (then `FatalHostError`). */
   async run(signal: AbortSignal): Promise<void> {
     let attempt = 0;
     while (!isAborted(signal)) {
@@ -167,13 +167,13 @@ export class HostClient {
       attempt = outcome.welcomed ? 0 : attempt;
       const delay = backoffDelay(attempt, this.backoff);
       attempt += 1;
-      this.status("disconnected", `${outcome.reason} Neuer Versuch in ${String(Math.ceil(delay / 1000))} s.`);
+      this.status("disconnected", `${outcome.reason} New attempt in ${String(Math.ceil(delay / 1000))} s.`);
       await sleep(delay, signal);
     }
-    this.status("stopped", "Beendet.");
+    this.status("stopped", "Stopped.");
   }
 
-  /** Merge eines Change Sets (FR-MERGE-03); ohne Change-Set-Ausführung meldet der Host `failed`. */
+  /** Merge of a change set (FR-MERGE-03); without change set execution the host reports `failed`. */
   private async mergeChangeSet(message: MergeChangeSetMessage): Promise<void> {
     if (this.changeSets === undefined) {
       this.sendJobReport(unsupportedMerge(message));
@@ -184,7 +184,7 @@ export class HostClient {
     });
   }
 
-  /** Abfrage des PR-Stands (FR-CHAT-06). */
+  /** Query of the PR state (FR-CHAT-06). */
   private async refreshChangeSet(message: RefreshChangeSetMessage): Promise<void> {
     if (this.changeSets === undefined) {
       return;
@@ -194,7 +194,7 @@ export class HostClient {
     });
   }
 
-  /** Sendet eine Nachricht, wenn verbunden; sonst verfällt sie (der nächste `hello` enthält den vollen Zustand). */
+  /** Sends a message if connected; otherwise it lapses (the next `hello` contains the full state). */
   send(message: HostToServerMessage): void {
     if (this.connected && this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
@@ -202,8 +202,8 @@ export class HostClient {
   }
 
   /**
-   * Sendet eine Job-Nachricht (Status, Ausgabe, Ergebnis). Ohne Verbindung wird sie gepuffert und nach dem nächsten
-   * `welcome` nachgeliefert (FR-SRV-09); der Server dedupliziert über `seq`.
+   * Sends a job message (status, output, result). Without a connection it is buffered and delivered after the next
+   * `welcome` (FR-SRV-09); the server deduplicates by `seq`.
    */
   sendJobReport(message: JobReportMessage): void {
     if (this.connected && this.socket?.readyState === WebSocket.OPEN) {
@@ -212,7 +212,7 @@ export class HostClient {
     }
     const dropped = this.outbox.enqueue(message);
     if (dropped > 0) {
-      this.options.logger.warn(`Puffer für Job-Nachrichten voll: ${String(dropped)} ältere Ausgabe(n) verworfen.`);
+      this.options.logger.warn(`Buffer for job messages full: ${String(dropped)} older output(s) discarded.`);
     }
   }
 
@@ -220,8 +220,8 @@ export class HostClient {
     return new Promise((resolve) => {
       const ws = new WebSocket(connectUrl(this.options.serverUrl), { handshakeTimeout: 15_000 });
       this.socket = ws;
-      // Ein veränderliches Ergebnisobjekt: die Event-Handler unten füllen es, `close` liefert es ab.
-      const outcome: SessionOutcome = { reason: "Verbindung getrennt.", welcomed: false, fatal: undefined };
+      // A mutable result object: the event handlers below fill it, `close` delivers it.
+      const outcome: SessionOutcome = { reason: "Connection closed.", welcomed: false, fatal: undefined };
       let heartbeat: NodeJS.Timeout | undefined;
       let watchdog: NodeJS.Timeout | undefined;
       let loginPoll: NodeJS.Timeout | undefined;
@@ -237,17 +237,17 @@ export class HostClient {
         signal.removeEventListener("abort", onAbort);
       };
       const onAbort = (): void => {
-        ws.close(1000, "Host wird beendet.");
+        ws.close(1000, "Host is shutting down.");
       };
       signal.addEventListener("abort", onAbort);
 
       ws.on("open", () => {
         this.sendHello(ws).catch((error: unknown) => {
-          outcome.reason = `hello fehlgeschlagen: ${errorText(error)}`;
+          outcome.reason = `hello failed: ${errorText(error)}`;
           ws.close();
         });
         welcomeTimer = setTimeout(() => {
-          outcome.reason = "Der Server hat nicht mit welcome geantwortet.";
+          outcome.reason = "The server did not respond with welcome.";
           ws.terminate();
         }, this.options.welcomeTimeoutMs ?? 10_000);
       });
@@ -256,7 +256,7 @@ export class HostClient {
         lastMessageAt = Date.now();
         const message = parseWireMessage(ServerToHostMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
         if (message === undefined) {
-          this.options.logger.warn("Ungültige Nachricht vom Server ignoriert.");
+          this.options.logger.warn("Invalid message from the server ignored.");
           return;
         }
         switch (message.type) {
@@ -265,17 +265,17 @@ export class HostClient {
             outcome.welcomed = true;
             this.connected = true;
             this.options.manager.applySettings(message.settings);
-            this.status("connected", `Verbunden (Heartbeat alle ${String(Math.round(message.heartbeatIntervalMs / 1000))} s).`);
+            this.status("connected", `Connected (heartbeat every ${String(Math.round(message.heartbeatIntervalMs / 1000))} s).`);
             const resent = this.outbox.drain((item) => {
               ws.send(JSON.stringify(item));
             });
             if (resent > 0) {
-              this.options.logger.info(`${String(resent)} während der Unterbrechung gepufferte Job-Nachricht(en) nachgeliefert.`);
+              this.options.logger.info(`${String(resent)} job message(s) buffered during the interruption delivered.`);
             }
-            // Werkzeugaufrufe ohne Antwort (auch offene Fragen) gehen erneut raus; der Server antwortet mit dem Gespeicherten.
+            // Tool calls without a response (also open questions) go out again; the server responds with the stored answer.
             const repeated = this.options.agents?.resend() ?? 0;
             if (repeated > 0) {
-              this.options.logger.info(`${String(repeated)} Werkzeugaufruf(e) ohne Antwort erneut gesendet.`);
+              this.options.logger.info(`${String(repeated)} tool call(s) without a response sent again.`);
             }
             this.reportLogins(true);
             if (this.options.logins !== undefined) {
@@ -287,10 +287,10 @@ export class HostClient {
             heartbeat = setInterval(() => {
               this.send({ type: "heartbeat", runners: this.options.manager.reports() });
             }, interval);
-            // Der Server antwortet auf jeden Heartbeat; bleibt das drei Intervalle aus, gilt die Verbindung als tot.
+            // The server responds to every heartbeat; if that stays out for three intervals, the connection counts as dead.
             watchdog = setInterval(() => {
               if (Date.now() - lastMessageAt > interval * 3) {
-                outcome.reason = "Der Server antwortet nicht mehr.";
+                outcome.reason = "The server no longer responds.";
                 ws.terminate();
               }
             }, interval);
@@ -364,7 +364,7 @@ export class HostClient {
       });
 
       ws.on("error", (error) => {
-        outcome.reason = `Verbindungsfehler: ${error.message}`;
+        outcome.reason = `Connection error: ${error.message}`;
       });
 
       ws.on("close", (code, closeReason) => {
@@ -372,8 +372,8 @@ export class HostClient {
         this.connected = false;
         this.socket = undefined;
         const text = closeReason.toString("utf8");
-        if (outcome.fatal === undefined && text !== "" && outcome.reason === "Verbindung getrennt.") {
-          outcome.reason = `Verbindung getrennt (${String(code)}: ${text}).`;
+        if (outcome.fatal === undefined && text !== "" && outcome.reason === "Connection closed.") {
+          outcome.reason = `Connection closed (${String(code)}: ${text}).`;
         }
         resolve(outcome);
       });
@@ -382,7 +382,7 @@ export class HostClient {
 
   private loginFlows(): LoginFlowManager | undefined {
     if (this.options.logins === undefined) {
-      this.options.logger.warn("Anmeldung angefragt, aber dieser Host verwaltet keine Anmeldungen.");
+      this.options.logger.warn("Sign-in requested, but this host does not manage sign-ins.");
     }
     return this.options.logins?.flows;
   }
@@ -403,7 +403,7 @@ export class HostClient {
 
   private logFailure(what: string): (error: unknown) => void {
     return (error) => {
-      this.options.logger.error(`${what} fehlgeschlagen: ${errorText(error)}`);
+      this.options.logger.error(`${what} failed: ${errorText(error)}`);
     };
   }
 
@@ -412,7 +412,7 @@ export class HostClient {
   }
 }
 
-/** `signal.aborted` als Funktion, damit TypeScript den Wert nach `await` nicht als unveränderlich annimmt. */
+/** `signal.aborted` as a function so that TypeScript does not assume the value is immutable after `await`. */
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
@@ -435,7 +435,7 @@ function unsupportedMerge(message: MergeChangeSetMessage): MergeResultMessage {
     jobId: message.jobId,
     changeSetId: message.changeSetId,
     status: "failed",
-    error: "Dieser Host kann Change Sets nicht mergen.",
+    error: "This host cannot merge change sets.",
     repositories: [],
   };
 }

@@ -12,20 +12,20 @@ const CONFIG: JobExecutorConfig = { ...DEFAULT_JOB_EXECUTOR_CONFIG, outputBatchI
 
 const SUCCESS_LINES = [
   '{"type":"system","subtype":"init","session_id":"s"}',
-  '{"type":"assistant","message":{"content":[{"type":"text","text":"Ich ändere die Datei."},{"type":"tool_use","name":"Edit","input":{"file_path":"a.ts"}}]}}',
+  '{"type":"assistant","message":{"content":[{"type":"text","text":"I change the file."},{"type":"tool_use","name":"Edit","input":{"file_path":"a.ts"}}]}}',
   '{"type":"rate_limit_event","x":1}',
-  '{"type":"result","subtype":"success","is_error":false,"result":"Die Funktion ist da.","num_turns":2}',
+  '{"type":"result","subtype":"success","is_error":false,"result":"The function is there.","num_turns":2}',
 ];
 
 const CODEX_LINES = [
   '{"type":"thread.started","thread_id":"t"}',
   '{"type":"turn.started"}',
   '{"type":"item.started","item":{"id":"i1","type":"command_execution","command":"ls"}}',
-  '{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"Die Datei ist geändert."}}',
+  '{"type":"item.completed","item":{"id":"i2","type":"agent_message","text":"The file is changed."}}',
   '{"type":"turn.completed","usage":{"input_tokens":1}}',
 ];
 
-/** Skript für einen Lauf: Git-Befehle gelingen, `claude` liefert `claude`, `gh`-Verhalten und Commit-Zahl sind steuerbar. */
+/** Script for a run: git commands succeed, `claude` delivers `claude`, `gh` behavior and commit count are controllable. */
 interface Scenario {
   readonly claude?: Script;
   readonly codex?: Script;
@@ -36,14 +36,14 @@ interface Scenario {
   readonly prStdout?: string;
   readonly prExit?: number;
   readonly failFetch?: boolean;
-  /** Branches, die es im Repository auf dem Remote nicht gibt (`rev-parse` schlägt fehl). */
+  /** Branches that do not exist on the remote in the repository (`rev-parse` fails). */
   readonly missingRemote?: readonly string[];
-  /** Gibt es den Branch des Jobs schon auf dem Remote (Plan, Folgeauftrag)? Standard: nein. */
+  /** Does the job's branch already exist on the remote (plan, follow-up task)? Default: no. */
   readonly branchPublished?: boolean;
   readonly mergeConflict?: boolean;
-  /** Ausgabe von `gh pr list --head` (offene PRs des Branches); Standard: keiner. */
+  /** Output of `gh pr list --head` (open PRs of the branch); default: none. */
   readonly openPrs?: string;
-  /** Antworten der Push-Versuche der Reihe nach; danach gelingt jeder Push. */
+  /** Responses of the push attempts in order; after that every push succeeds. */
   readonly pushSequence?: readonly Script[];
 }
 
@@ -109,7 +109,7 @@ function setup(scenario: Scenario = {}, config: JobExecutorConfig = CONFIG) {
 function resultOf(sent: readonly JobReportMessage[]): JobResultMessage {
   const found = sent.find((message): message is JobResultMessage => message.type === "jobResult");
   if (found === undefined) {
-    throw new Error("Kein jobResult gesendet");
+    throw new Error("No jobResult sent");
   }
   return found;
 }
@@ -121,15 +121,15 @@ async function runJob(scenario: Scenario, overrides: Parameters<typeof assignmen
   return env;
 }
 
-describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
-  it("legt Worktree an, startet Claude, committet, pusht und liefert den Vergleichslink ohne PR", async () => {
+describe("DockerJobExecutor: success with changes", () => {
+  it("creates the worktree, starts Claude, commits, pushes and delivers the compare link without a PR", async () => {
     const { exec, git, sent } = await runJob({});
     const result = resultOf(sent);
     expect(result).toEqual({
       type: "jobResult",
       jobId: JOB_ID,
       status: "succeeded",
-      summary: "Die Funktion ist da.",
+      summary: "The function is there.",
       sessionId: "s",
       repositories: [
         {
@@ -143,23 +143,23 @@ describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
     });
     expect(sent[0]).toEqual({ type: "jobStatus", jobId: JOB_ID, status: "running" });
 
-    // Alle Befehle laufen im richtigen Container; Git mit festen Argumenten.
+    // All commands run in the right container; git with fixed arguments.
     expect(exec.calls.every((call) => call.container === CONTAINER)).toBe(true);
     const add = exec.callsWith("worktree").find((call) => call.argv.includes("-B"));
     expect(add?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/main"]);
     const commit = exec.callsWith("commit")[0];
-    expect(commit?.argv.slice(-4)).toEqual(["-m", "Orca-Job #142: Füge eine Funktion hinzu", "-m", "Orca-Job: #142"]);
-    // Netzwerk und Zugangsdaten nur im Git-Sidecar: Mirror-Update vor dem Fetch des Agents, Push mit URL und Jobnummer.
+    expect(commit?.argv.slice(-4)).toEqual(["-m", "Orca-Job #142: Add a function", "-m", "Orca-Job: #142"]);
+    // Network and credentials only in the git sidecar: mirror update before the agent's fetch, push with URL and job number.
     expect(git.callsOf("mirror-sync")[0]).toEqual({ runnerId: RUNNER_A, argv: ["mirror-sync", "app", "https://github.com/owner/app.git", "main"] });
     expect(git.callsOf("push")).toEqual([{ runnerId: RUNNER_A, argv: ["push", "142", "app", "https://github.com/owner/app.git", "orca/job-142"] }]);
     expect(exec.callsWith("push")).toHaveLength(0);
     expect(exec.callsWith("fetch")[0]?.argv).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/project/app", "fetch", "origin"]);
-    // Aufräumen: Worktree entfernt, Branch bleibt (kein branch -D).
+    // Cleanup: worktree removed, branch stays (no branch -D).
     expect(exec.callsWith("remove").length).toBe(1);
     expect(exec.calls.some((call) => call.argv.includes("-D"))).toBe(false);
   });
 
-  it("startet Claude im Worktree mit den Argumenten aus job-plan, ohne Shell-Interpolation des Prompts", async () => {
+  it("starts Claude in the worktree with the arguments from job-plan, without shell interpolation of the prompt", async () => {
     const { exec } = await runJob({});
     const launch = exec.calls.find((call) => call.argv.includes("claude"));
     expect(launch?.cwd).toBe("/work/job-142/app");
@@ -167,17 +167,17 @@ describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
     expect(launch?.argv).toContain("--output-format");
     expect(launch?.argv).toContain("acceptEdits");
     const prompt = launch?.argv.at(-1) ?? "";
-    expect(prompt).toContain("Team-Prompt");
+    expect(prompt).toContain("Team prompt");
     expect(prompt).toContain("Orca-Job: #142");
   });
 
-  it("streamt Text, Werkzeuge und Status; unbekannte Ereignisse erscheinen als Status", async () => {
+  it("streams text, tools and status; unknown events appear as status", async () => {
     const { sent } = await runJob({});
     const texts = outputTexts(sent);
-    expect(texts).toContain("Sitzung gestartet.");
-    expect(texts).toContain("Ich ändere die Datei.");
+    expect(texts).toContain("Session started.");
+    expect(texts).toContain("I change the file.");
     expect(texts.some((text) => text.startsWith('Edit {"file_path"'))).toBe(true);
-    expect(texts).toContain("Ereignis «rate_limit_event»");
+    expect(texts).toContain("Event \"rate_limit_event\"");
     const seqs = sent.flatMap((message) => (message.type === "jobOutput" ? [message.seq] : []));
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
     expect(new Set(seqs).size).toBe(seqs.length);
@@ -185,7 +185,7 @@ describe("DockerJobExecutor: Erfolgsfall mit Änderungen", () => {
 });
 
 describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
-  it("erstellt keinen PR und keinen Push, wenn es keine Änderungen gibt", async () => {
+  it("creates no PR and no push if there are no changes", async () => {
     const { exec, sent } = await runJob({ dirty: false, ahead: "0" });
     expect(resultOf(sent).repositories).toEqual([{ alias: "app", branch: "orca/job-142", pushed: false, commitCount: 0 }]);
     expect(exec.callsWith("commit")).toHaveLength(0);
@@ -193,11 +193,11 @@ describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
     expect(exec.callsWith("pr")).toHaveLength(0);
   });
 
-  it("erstellt bei verfügbarem und angemeldetem gh einen PR und lässt den Vergleichslink weg", async () => {
+  it("creates a PR and omits the compare link if gh is available and signed in", async () => {
     const { exec, git, sent } = await runJob({ ghAuthExit: 0 });
     const [entry] = resultOf(sent).repositories;
     expect(entry).toEqual({ alias: "app", branch: "orca/job-142", pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/owner/app/pull/7" });
-    // gh läuft im Sidecar ohne Volumes und ohne Checkout, mit --repo aus der URL.
+    // gh runs in the sidecar without volumes and without a checkout, with --repo from the URL.
     const list = git.calls.find((call) => call.argv[1] === "pr" && call.argv[2] === "list");
     expect(list).toEqual({ runnerId: undefined, argv: ["gh", "pr", "list", "--repo", "owner/app", "--head", "orca/job-142", "--state", "open", "--json", "url", "--limit", "1"] });
     const pr = git.calls.find((call) => call.argv[2] === "create");
@@ -206,17 +206,17 @@ describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
     expect(exec.calls.some((call) => call.argv[0] === "gh")).toBe(false);
   });
 
-  it("meldet einen fehlgeschlagenen PR-Aufruf mit Vergleichslink als Ausweichlösung", async () => {
+  it("reports a failed PR call with the compare link as a fallback", async () => {
     const { sent } = await runJob({ ghAuthExit: 0, prExit: 1, prStdout: "" });
     const result = resultOf(sent);
     expect(result.status).toBe("succeeded");
     const [entry] = result.repositories;
     expect(entry?.pullRequestUrl).toBeUndefined();
     expect(entry?.compareUrl).toContain("/compare/main...orca/job-142");
-    expect(entry?.error).toContain("Pull Request konnte nicht erstellt werden");
+    expect(entry?.error).toContain("Pull request could not be created");
   });
 
-  it("erzeugt für einen Nicht-GitHub-Remote nur den Vergleichslink, auch wenn gh angemeldet wäre", async () => {
+  it("produces only the compare link for a non-GitHub remote, even if gh were signed in", async () => {
     const { exec, sent } = await runJob({ ghAuthExit: 0 }, { repositories: [{ alias: "app", url: "https://gitlab.com/team/app.git", defaultBranch: "main" }] });
     expect(resultOf(sent).repositories[0]).toMatchObject({
       pushed: true,
@@ -225,17 +225,17 @@ describe("DockerJobExecutor: Commit, Push und PR (FR-MERGE-01)", () => {
     expect(exec.callsWith("pr")).toHaveLength(0);
   });
 
-  it("markiert ein Repository mit fehlgeschlagenem Push als Fehler und den Job als failed", async () => {
+  it("marks a repository with a failed push as an error and the job as failed", async () => {
     const { sent } = await runJob({ pushExit: 1 });
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
     expect(result.repositories[0]).toMatchObject({ pushed: false, commitCount: 1 });
-    expect(result.repositories[0]?.error).toContain("Push fehlgeschlagen");
+    expect(result.repositories[0]?.error).toContain("Push failed");
     expect(result.error).toContain("app");
   });
 });
 
-describe("DockerJobExecutor: abgelaufener Login", () => {
+describe("DockerJobExecutor: expired login", () => {
   const EXPIRED = ['{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}'];
 
   function withLogins() {
@@ -256,7 +256,7 @@ describe("DockerJobExecutor: abgelaufener Login", () => {
     return { calls, logins };
   }
 
-  it("bringt die Logins vor dem Job in den Runner und holt danach Erneuerungen zurück", async () => {
+  it("brings the logins into the runner before the job and fetches renewals back afterwards", async () => {
     const { calls, logins } = withLogins();
     const exec = new FakeExec(scriptFor({}));
     const executor = new DockerJobExecutor({ exec, git: new FakeGit(scriptFor({})), config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
@@ -265,7 +265,7 @@ describe("DockerJobExecutor: abgelaufener Login", () => {
     expect(calls).toEqual([`prepare ${CONTAINER}`, `collect ${CONTAINER}`]);
   });
 
-  it("meldet einen abgewiesenen Login als «wartet auf Anmeldung» und führt den Job bei erneuter Zuweisung wirklich neu aus", async () => {
+  it("reports a rejected login as \"waiting for sign-in\" and really re-runs the job on reassignment", async () => {
     const { calls, logins } = withLogins();
     const exec = new FakeExec(scriptFor({ claude: { lines: EXPIRED } }));
     const executor = new DockerJobExecutor({ exec, git: new FakeGit(scriptFor({})), config: CONFIG, logger: silentLogger(), agents: new FakeAgents(), logins });
@@ -274,7 +274,7 @@ describe("DockerJobExecutor: abgelaufener Login", () => {
     await executor.drain();
     const result = resultOf(sent);
     expect(result.loginRequired).toEqual({ provider: "claude" });
-    expect(result.error).toContain("nicht mehr angemeldet");
+    expect(result.error).toContain("no longer signed in");
     expect(calls).toContain("reject claude: Failed to authenticate: OAuth session expired and could not be refreshed");
     expect(exec.callsWith("commit")).toHaveLength(0);
 
@@ -285,27 +285,27 @@ describe("DockerJobExecutor: abgelaufener Login", () => {
   });
 });
 
-describe("DockerJobExecutor: Fehlerfälle", () => {
-  it("schlägt fehl, wenn Claude mit Fehlercode endet, und committet dann nichts", async () => {
-    const { exec, sent } = await runJob({ claude: { exitCode: 1, stderr: "boom\nletzte Zeile" } });
+describe("DockerJobExecutor: error cases", () => {
+  it("fails if Claude ends with an error code, and then commits nothing", async () => {
+    const { exec, sent } = await runJob({ claude: { exitCode: 1, stderr: "boom\nlast line" } });
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("Claude beendete sich mit Code 1");
-    expect(result.error).toContain("letzte Zeile");
+    expect(result.error).toContain("Claude exited with code 1");
+    expect(result.error).toContain("last line");
     expect(exec.callsWith("commit")).toHaveLength(0);
     expect(exec.callsWith("remove").length).toBe(1);
   });
 
-  it("meldet ein erreichtes Nutzungslimit mit dem Schlüsselwort «Nutzungslimit»", async () => {
+  it("reports a reached usage limit with the keyword \"Usage limit\"", async () => {
     const lines = ['{"type":"result","subtype":"error","is_error":true,"result":"Claude AI usage limit reached|1767000000"}'];
     const { sent } = await runJob({ claude: { exitCode: 1, lines } });
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("Nutzungslimit");
-    expect(outputTexts(sent).some((text) => text.includes("Nutzungslimit"))).toBe(true);
+    expect(result.error).toContain("Usage limit");
+    expect(outputTexts(sent).some((text) => text.includes("Usage limit"))).toBe(true);
   });
 
-  it("meldet das Nutzungslimit aus rate_limit_event mit Rücksetzzeit an den Server", async () => {
+  it("reports the usage limit from rate_limit_event to the server with the reset time", async () => {
     const lines = [
       '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1767000000,"rateLimitType":"five_hour"}}',
       '{"type":"assistant","message":{"content":[{"type":"text","text":"You\'ve hit your limit · resets 3pm (UTC)"}]},"error":"rate_limit"}',
@@ -317,10 +317,10 @@ describe("DockerJobExecutor: Fehlerfälle", () => {
     expect(exec.callsWith("commit")).toHaveLength(0);
   });
 
-  it("ein abgewiesenes Limit, nach dem Claude erfolgreich weiterarbeitet, ist kein Nutzungslimit", async () => {
+  it("a rejected limit after which Claude continues successfully is not a usage limit", async () => {
     const lines = [
       '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1767000000,"rateLimitType":"seven_day_opus"}}',
-      '{"type":"result","subtype":"success","is_error":false,"result":"Fertig."}',
+      '{"type":"result","subtype":"success","is_error":false,"result":"Done."}',
     ];
     const { sent } = await runJob({ claude: { exitCode: 0, lines } });
     const result = resultOf(sent);
@@ -328,31 +328,31 @@ describe("DockerJobExecutor: Fehlerfälle", () => {
     expect(result.usageLimit).toBeUndefined();
   });
 
-  it("meldet ein erreichtes Rundenlimit als Fehler", async () => {
+  it("reports a reached round limit as an error", async () => {
     const lines = ['{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}'];
     const { sent } = await runJob({ claude: { exitCode: 0, lines } }, { limits: { timeoutMs: 60_000, maxTurns: 3 } });
-    expect(resultOf(sent).error).toBe("Das Rundenlimit von 3 Runden wurde erreicht.");
+    expect(resultOf(sent).error).toBe("The round limit of 3 rounds was reached.");
   });
 
-  it("bricht mit failed ab, wenn ein Git-Schritt scheitert", async () => {
+  it("aborts with failed if a git step fails", async () => {
     const { exec, sent } = await runJob({ failFetch: true });
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("Mirror-Update von «app» fehlgeschlagen");
+    expect(result.error).toContain("Mirror update of \"app\" failed");
     expect(exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
     expect(exec.callsWith("remove").length).toBe(1);
   });
 
-  it("lehnt ungültige Eingaben ab, ohne etwas im Container zu tun", async () => {
+  it("rejects invalid input without doing anything in the container", async () => {
     const { exec, sent, executor } = setup({});
     await executor.assign(assignment({ branch: "--evil" }), (message) => sent.push(message));
-    expect(sent).toEqual([{ type: "jobResult", jobId: JOB_ID, status: "failed", error: "Ungültiger Branch-Name «--evil».", repositories: [] }]);
+    expect(sent).toEqual([{ type: "jobResult", jobId: JOB_ID, status: "failed", error: "Invalid branch name \"--evil\".", repositories: [] }]);
     expect(exec.calls).toHaveLength(0);
   });
 });
 
-describe("DockerJobExecutor: Abbruch und Zeitlimit (FR-JOB-08/09)", () => {
-  it("beendet Claude bei Abbruch im Container und meldet cancelled", async () => {
+describe("DockerJobExecutor: cancellation and time limit (FR-JOB-08/09)", () => {
+  it("terminates Claude in the container on cancellation and reports cancelled", async () => {
     const env = setup({ claude: { hang: true } });
     await env.executor.assign(assignment(), env.send);
     await waitFor(() => env.exec.calls.some((call) => call.argv.includes("claude")));
@@ -362,25 +362,25 @@ describe("DockerJobExecutor: Abbruch und Zeitlimit (FR-JOB-08/09)", () => {
     expect(result.status).toBe("cancelled");
     expect(result.error).toBeUndefined();
     expect(env.exec.callsWith("push")).toHaveLength(0);
-    // Der Prozess im Container bekommt SIGTERM über die PID-Datei.
+    // The process in the container gets SIGTERM via the PID file.
     expect(env.exec.calls.some((call) => call.argv[0] === "sh" && call.argv.at(-1) === "TERM")).toBe(true);
   });
 
-  it("beendet Claude beim Zeitlimit im Container und meldet failed mit dem Zeitlimit-Grund", async () => {
+  it("terminates Claude in the container at the time limit and reports failed with the time limit reason", async () => {
     const env = setup({ claude: { hang: true } });
-    // Der Server garantiert mindestens eine Minute; der Test verkürzt das Limit direkt am Typ `number`.
+    // The server guarantees at least one minute; the test shortens the limit directly on the `number` type.
     await env.executor.assign(assignment({ limits: { timeoutMs: 50, maxTurns: 10 } }), env.send);
     await env.executor.drain();
     const result = resultOf(env.sent);
     expect(result.status).toBe("failed");
-    expect(result.error).toBe("Das Zeitlimit des Jobs wurde überschritten.");
+    expect(result.error).toBe("The job's time limit was exceeded.");
     expect(env.exec.calls.some((call) => call.argv[0] === "sh" && call.argv.at(-1) === "TERM")).toBe(true);
     expect(env.exec.callsWith("push")).toHaveLength(0);
   });
 });
 
-describe("DockerJobExecutor: Wiederholte Zuweisung", () => {
-  it("führt einen bereits beendeten Job nicht noch einmal aus, sondern sendet sein Ergebnis erneut", async () => {
+describe("DockerJobExecutor: repeated assignment", () => {
+  it("does not run an already finished job again, but resends its result", async () => {
     const env = await runJob({});
     const claudeRuns = env.exec.calls.filter((call) => call.argv.includes("claude")).length;
     const later: JobReportMessage[] = [];
@@ -390,19 +390,19 @@ describe("DockerJobExecutor: Wiederholte Zuweisung", () => {
   });
 });
 
-/** Wartet, bis `condition` gilt (kurze Abfrage für laufende Hintergrundaufgaben). */
+/** Waits until `condition` holds (short polling for running background tasks). */
 async function waitFor(condition: () => boolean): Promise<void> {
   const start = Date.now();
   while (!condition()) {
     if (Date.now() - start > 3000) {
-      throw new Error("Zeitüberschreitung im Test");
+      throw new Error("Timeout in test");
     }
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
 
-describe("Werkzeugkanal im Job", () => {
-  it("öffnet den Kanal vor dem Lauf, startet Claude mit der MCP-Konfiguration und schliesst den Kanal danach", async () => {
+describe("Tool channel in the job", () => {
+  it("opens the channel before the run, starts Claude with the MCP configuration and closes the channel afterwards", async () => {
     const { exec, agents, sent } = await runJob({});
     expect(agents.opened).toEqual([{ jobId: JOB_ID, runnerId: RUNNER_A }]);
     expect(agents.closed).toEqual([JOB_ID]);
@@ -413,7 +413,7 @@ describe("Werkzeugkanal im Job", () => {
     expect(resultOf(sent).status).toBe("succeeded");
   });
 
-  it("meldet einen Fehler, wenn der Kanal nicht geöffnet werden kann, und startet Claude nicht", async () => {
+  it("reports an error if the channel cannot be opened, and does not start Claude", async () => {
     const env = setup({});
     const broken = new DockerJobExecutor({
       exec: env.exec,
@@ -421,19 +421,19 @@ describe("Werkzeugkanal im Job", () => {
       config: CONFIG,
       logger: silentLogger(),
       agents: {
-        open: () => Promise.reject(new Error("Socket belegt")),
+        open: () => Promise.reject(new Error("Socket busy")),
         close: () => Promise.resolve(),
       },
     });
     await broken.assign(assignment(), env.send);
     await broken.drain();
-    expect(resultOf(env.sent)).toMatchObject({ status: "failed", error: "Socket belegt" });
+    expect(resultOf(env.sent)).toMatchObject({ status: "failed", error: "Socket busy" });
     expect(env.exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
   });
 });
 
 describe("dockerExecArgs", () => {
-  it("baut docker exec ohne Shell und mit Arbeitsverzeichnis als eigenes Argument", () => {
+  it("builds docker exec without a shell and with the working directory as its own argument", () => {
     expect(dockerExecArgs("orca-runner-x", ["git", "status"], "/work/job-1/app")).toEqual([
       "exec",
       "--workdir",
@@ -446,10 +446,10 @@ describe("dockerExecArgs", () => {
   });
 });
 
-describe("DockerJobExecutor: Berechtigungsmodi und CLI-Auswahl (Schritt 7a)", () => {
+describe("DockerJobExecutor: permission modes and CLI selection (step 7a)", () => {
   const READ_ONLY: AgentPermissions = { mode: "read_only", allowedCommands: [] };
 
-  it("read_only: startet Claude nur mit Lesewerkzeugen, committet und pusht nicht", async () => {
+  it("read_only: starts Claude with read tools only, does not commit or push", async () => {
     const { exec, sent } = await runJob({}, { permissions: READ_ONLY });
     const launch = exec.calls.find((call) => call.argv.includes("claude"));
     expect(launch?.argv).toContain("dontAsk");
@@ -462,48 +462,48 @@ describe("DockerJobExecutor: Berechtigungsmodi und CLI-Auswahl (Schritt 7a)", ()
     expect(result.repositories[0]?.commitCount).toBe(0);
   });
 
-  it("edit mit Änderungen committet und pusht wie bisher", async () => {
+  it("edit with changes commits and pushes as before", async () => {
     const { exec, sent } = await runJob({}, { permissions: { mode: "edit", allowedCommands: [] } });
     expect(exec.callsWith("commit").length).toBeGreaterThan(0);
     expect(resultOf(sent).status).toBe("succeeded");
   });
 
-  it("startet mit capability codex die CLI codex im Worktree und committet wie bei Claude", async () => {
+  it("starts the codex CLI in the worktree with the capability codex and commits as with Claude", async () => {
     const { exec, sent } = await runJob({}, { capability: "codex", permissions: { mode: "edit", allowedCommands: [] } });
     const launch = exec.calls.find((call) => call.argv.includes("codex"));
     expect(launch?.cwd).toBe("/work/job-142/app");
     expect(launch?.argv).not.toContain("claude");
     expect(launch?.argv).toContain("workspace-write");
     expect(exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
-    expect(outputTexts(sent)).toContain("Die Datei ist geändert.");
-    expect(resultOf(sent).summary).toBe("Die Datei ist geändert.");
+    expect(outputTexts(sent)).toContain("The file is changed.");
+    expect(resultOf(sent).summary).toBe("The file is changed.");
     expect(exec.callsWith("commit").length).toBeGreaterThan(0);
     expect(resultOf(sent).status).toBe("succeeded");
   });
 
-  it("codex mit read_only committet nie", async () => {
+  it("codex with read_only never commits", async () => {
     const { exec, sent } = await runJob({}, { capability: "codex", permissions: READ_ONLY });
     expect(exec.callsWith("codex")).not.toHaveLength(0);
     expect(exec.callsWith("commit")).toHaveLength(0);
     expect(resultOf(sent).status).toBe("succeeded");
   });
 
-  it("schlägt fehl, wenn für die Capability keine CLI existiert, und legt nichts an", async () => {
+  it("fails if there is no CLI for the capability, and creates nothing", async () => {
     const { exec, sent, agents } = await runJob({}, { capability: "gpu" });
     expect(resultOf(sent).status).toBe("failed");
-    expect(resultOf(sent).error).toContain("keine CLI für die Capability «gpu»");
+    expect(resultOf(sent).error).toContain("no CLI for the capability \"gpu\"");
     expect(agents.opened).toHaveLength(0);
     expect(exec.calls.some((call) => call.argv.includes("claude") || call.argv.includes("codex"))).toBe(false);
   });
 
-  it("codex mit edit_and_run wird vor dem Start abgelehnt", async () => {
+  it("codex with edit_and_run is rejected before the start", async () => {
     const { exec, sent } = await runJob({}, { capability: "codex", permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
     expect(resultOf(sent).status).toBe("failed");
-    expect(resultOf(sent).error).toContain("nicht unterstützt");
+    expect(resultOf(sent).error).toContain("not supported");
     expect(exec.calls.some((call) => call.argv.includes("codex"))).toBe(false);
   });
 
-  it("bricht Codex beim Überschreiten des Rundenlimits ab, weil die CLI es nicht selbst durchsetzt", async () => {
+  it("aborts Codex when the round limit is exceeded, because the CLI does not enforce it itself", async () => {
     const lines = [
       '{"type":"turn.started"}',
       '{"type":"turn.started"}',
@@ -512,65 +512,65 @@ describe("DockerJobExecutor: Berechtigungsmodi und CLI-Auswahl (Schritt 7a)", ()
     ];
     const { sent } = await runJob({ codex: { lines } }, { capability: "codex", limits: { timeoutMs: 60_000, maxTurns: 2 } });
     expect(resultOf(sent).status).toBe("failed");
-    expect(resultOf(sent).error).toBe("Das Rundenlimit von 2 Runden wurde erreicht.");
+    expect(resultOf(sent).error).toBe("The round limit of 2 rounds was reached.");
   });
 
-  it("meldet einen Codex-Fehler mit dem Grund aus turn.failed", async () => {
-    const lines = ['{"type":"turn.failed","error":{"message":"Modell weg"}}'];
+  it("reports a Codex error with the reason from turn.failed", async () => {
+    const lines = ['{"type":"turn.failed","error":{"message":"Model gone"}}'];
     const { sent } = await runJob({ codex: { exitCode: 1, lines } }, { capability: "codex" });
-    expect(resultOf(sent).error).toBe("Codex meldete einen Fehler: Modell weg");
+    expect(resultOf(sent).error).toBe("Codex reported an error: Model gone");
   });
 
-  it("meldet ein Codex-Nutzungslimit mit dem Schlüsselwort «Nutzungslimit»", async () => {
+  it("reports a Codex usage limit with the keyword \"Usage limit\"", async () => {
     const lines = ['{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}'];
     const { sent } = await runJob({ codex: { exitCode: 1, lines } }, { capability: "codex" });
-    expect(resultOf(sent).error).toContain("Nutzungslimit");
+    expect(resultOf(sent).error).toContain("Usage limit");
   });
 
-  it("full startet Claude mit --dangerously-skip-permissions", async () => {
+  it("full starts Claude with --dangerously-skip-permissions", async () => {
     const { exec } = await runJob({}, { permissions: { mode: "full", allowedCommands: [] } });
     const launch = exec.calls.find((call) => call.argv.includes("claude"));
     expect(launch?.argv).toContain("--dangerously-skip-permissions");
   });
 
-  it("edit_and_run übergibt die freigegebenen Befehle als Bash-Regeln", async () => {
+  it("edit_and_run passes the approved commands as Bash rules", async () => {
     const { exec } = await runJob({}, { permissions: { mode: "edit_and_run", allowedCommands: ["pnpm test"] } });
     const launch = exec.calls.find((call) => call.argv.includes("claude"));
     expect(launch?.argv).toContain("Bash(pnpm test:*)");
   });
 });
 
-describe("DockerJobExecutor: Branches der Vorgänger-Jobs", () => {
-  it("führt vorhandene Vorgänger-Branches nach dem Anlegen des Worktrees zusammen und überspringt fehlende", async () => {
+describe("DockerJobExecutor: branches of predecessor jobs", () => {
+  it("merges existing predecessor branches after creating the worktree and skips missing ones", async () => {
     const { exec, sent } = await runJob({ missingRemote: ["orca/job-8"] }, { baseBranches: ["orca/job-7", "orca/job-8"] });
     const merges = exec.callsWith("merge").map((call) => call.argv);
     expect(merges).toEqual([["git", "-C", "/work/job-142/app", "merge", "--no-edit", "origin/orca/job-7"]]);
     const order = exec.calls.map((call) => call.argv.join(" "));
     expect(order.findIndex((line) => line.includes("worktree add"))).toBeLessThan(order.findIndex((line) => line.includes(" merge ")));
     expect(resultOf(sent).status).toBe("succeeded");
-    expect(outputTexts(sent).join("\n")).not.toContain("Konflikt");
+    expect(outputTexts(sent).join("\n")).not.toContain("conflict");
   });
 
-  it("bricht bei einem Konflikt das Merge ab und lässt den Job mit klarer Meldung fehlschlagen", async () => {
+  it("aborts the merge on a conflict and lets the job fail with a clear message", async () => {
     const { exec, sent } = await runJob({ mergeConflict: true }, { baseBranches: ["orca/job-7"] });
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("«orca/job-7»");
-    expect(result.error).toContain("«app»");
+    expect(result.error).toContain("\"orca/job-7\"");
+    expect(result.error).toContain("\"app\"");
     expect(exec.callsWith("merge").some((call) => call.argv.includes("--abort"))).toBe(true);
     expect(exec.calls.some((call) => call.argv.includes("claude"))).toBe(false);
   });
 
-  it("führt bei einem Konfliktjob auf bestehendem Branch nichts zusammen", async () => {
+  it("merges nothing for a conflict job on an existing branch", async () => {
     const { exec } = await runJob({}, { existingBranch: true, baseBranches: ["orca/job-7"] });
     expect(exec.callsWith("merge")).toEqual([]);
   });
 });
 
-describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, Konfliktjob)", () => {
+describe("DockerJobExecutor: continue an existing branch (plan, follow-up task, conflict job)", () => {
   const PR = "https://github.com/owner/app/pull/7";
 
-  it("setzt einen veröffentlichten Branch fort und nutzt dessen offenen PR, statt einen neuen anzulegen", async () => {
+  it("continues a published branch and uses its open PR instead of creating a new one", async () => {
     const { exec, sent } = await runJob({ ghAuthExit: 0, branchPublished: true, openPrs: JSON.stringify([{ url: PR }]) }, { existingBranch: true });
     const worktree = exec.calls.find((call) => call.argv.includes("worktree") && call.argv.includes("add"));
     expect(worktree?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/orca/job-142"]);
@@ -578,26 +578,26 @@ describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, 
     expect(resultOf(sent).repositories[0]?.pullRequestUrl).toBe(PR);
   });
 
-  it("schlägt fehl, wenn der Branch eines Konfliktjobs auf dem Remote fehlt", async () => {
+  it("fails if the branch of a conflict job is missing on the remote", async () => {
     const { sent } = await runJob({}, { existingBranch: true });
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
-    expect(result.error).toContain("Der Branch «orca/job-142» fehlt");
+    expect(result.error).toContain("The branch \"orca/job-142\" is missing");
   });
 
-  it("Plan: arbeitet lokal auf orca/job-<n>, startet vom gemeinsamen Branch und pusht dorthin, ohne ihn mit sich selbst zu mergen", async () => {
+  it("plan: works locally on orca/job-<n>, starts from the shared branch and pushes there, without merging it with itself", async () => {
     const { exec, git, sent } = await runJob({ ghAuthExit: 0, openPrs: JSON.stringify([{ url: PR }]) }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
     const worktree = exec.calls.find((call) => call.argv.includes("worktree") && call.argv.includes("add"));
     expect(worktree?.argv).toEqual(["git", "-C", "/project/app", "worktree", "add", "-B", "orca/job-142", "/work/job-142/app", "origin/orca/plan-3"]);
     expect(exec.calls.filter((call) => call.argv.includes("merge"))).toHaveLength(0);
     expect(git.callsOf("push")[0]?.argv).toEqual(["push", "142", "app", "https://github.com/owner/app.git", "orca/plan-3"]);
     expect(resultOf(sent).repositories[0]).toEqual({ alias: "app", branch: "orca/plan-3", pushed: true, commitCount: 1, pullRequestUrl: PR });
-    // Der Prompt nennt den lokalen Branch und den veröffentlichten.
+    // The prompt names the local branch and the published one.
     const launch = exec.calls.find((call) => call.argv.includes("claude"));
-    expect(launch?.argv.join(" ")).toContain("«orca/plan-3»");
+    expect(launch?.argv.join(" ")).toContain("\"orca/plan-3\"");
   });
 
-  it("zählt nur eigene Commits: ohne Änderungen wird nichts gepusht und kein PR geöffnet (reine Prüfung)", async () => {
+  it("counts only own commits: without changes nothing is pushed and no PR is opened (pure check)", async () => {
     const { exec, git, sent } = await runJob({ ghAuthExit: 0, dirty: false, ahead: "0" }, { branch: "orca/plan-3", baseBranches: ["orca/plan-3"] });
     const ahead = exec.callsWith("rev-list")[0];
     expect(ahead?.argv.at(-1)).toBe(`${START}..HEAD`);
@@ -608,29 +608,29 @@ describe("DockerJobExecutor: bestehenden Branch fortsetzen (Plan, Folgeauftrag, 
     expect(result.repositories[0]).toEqual({ alias: "app", branch: "orca/plan-3", pushed: false, commitCount: 0 });
   });
 
-  it("führt bei abgewiesenem Push den neueren Stand eines parallelen Jobs zusammen und pusht erneut", async () => {
+  it("merges the newer state of a parallel job on a rejected push and pushes again", async () => {
     const rejected = { exitCode: 1, stderr: " ! [rejected]        HEAD -> orca/plan-3 (fetch first)\nerror: failed to push some refs" };
     const { exec, git, sent } = await runJob({ pushSequence: [rejected] }, { branch: "orca/plan-3" });
     expect(git.callsOf("push")).toHaveLength(2);
-    // Vor dem zweiten Push wird der Mirror im Sidecar aktualisiert, dann holt der Agent daraus.
+    // Before the second push the mirror in the sidecar is updated, then the agent fetches from it.
     expect(git.callsOf("mirror-sync")).toHaveLength(2);
     expect(exec.calls.some((call) => call.argv.includes("refs/heads/orca/plan-3:refs/remotes/origin/orca/plan-3"))).toBe(true);
     expect(exec.calls.find((call) => call.argv.includes("merge"))?.argv).toEqual(["git", "-C", "/work/job-142/app", "merge", "--no-edit", "origin/orca/plan-3"]);
     expect(resultOf(sent).repositories[0]).toMatchObject({ pushed: true, branch: "orca/plan-3" });
   });
 
-  it("meldet einen Konflikt mit dem parallelen Job als Push-Fehler", async () => {
+  it("reports a conflict with the parallel job as a push error", async () => {
     const rejected = { exitCode: 1, stderr: " ! [rejected]        HEAD -> orca/plan-3 (fetch first)" };
     const { exec, git, sent } = await runJob({ pushSequence: [rejected], mergeConflict: true }, { branch: "orca/plan-3" });
     expect(git.callsOf("push")).toHaveLength(1);
     expect(exec.calls.some((call) => call.argv.includes("--abort"))).toBe(true);
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
-    expect(result.repositories[0]?.error).toContain("nicht ohne Konflikt");
+    expect(result.repositories[0]?.error).toContain("without a conflict");
   });
 });
 
-describe("DockerJobExecutor: Netzwerk-Allowlist", () => {
+describe("DockerJobExecutor: network allowlist", () => {
   function withEgress(denied: readonly { host: string; count: number; allowable: boolean }[], proxyUrl: string | null = "http://orca-proxy-x:3128") {
     const queries: Date[] = [];
     const egress: EgressView = {
@@ -647,26 +647,26 @@ describe("DockerJobExecutor: Netzwerk-Allowlist", () => {
     return { exec, executor, sent, queries, send: (message: JobReportMessage) => sent.push(message) };
   }
 
-  it("hängt am Jobende einen Hinweis auf blockierte Hosts an die Ausgabe", async () => {
+  it("appends a note about blocked hosts to the output at the end of the job", async () => {
     const env = withEgress([{ host: "example.com", count: 3, allowable: true }]);
     await env.executor.assign(assignment(), env.send);
     await env.executor.drain();
-    expect(outputTexts(env.sent)).toContain("Netzwerk: blockiert wurden example.com (3×) — im Plugin «Netzwerk» freigeben");
+    expect(outputTexts(env.sent)).toContain("Network: blocked: example.com (3×) — approve in the \"Network\" plugin");
     expect(env.queries).toEqual([new Date("2026-01-01T00:00:00Z")]);
   });
 
-  it("schreibt nichts, wenn nichts blockiert wurde, und fragt ohne Proxy nicht nach", async () => {
+  it("writes nothing if nothing was blocked, and does not ask without a proxy", async () => {
     const quiet = withEgress([]);
     await quiet.executor.assign(assignment(), quiet.send);
     await quiet.executor.drain();
-    expect(outputTexts(quiet.sent)).not.toContain("Netzwerk:");
+    expect(outputTexts(quiet.sent)).not.toContain("Network:");
     const open = withEgress([{ host: "x.example.com", count: 1, allowable: true }], null);
     await open.executor.assign(assignment(), open.send);
     await open.executor.drain();
     expect(open.queries).toEqual([]);
   });
 
-  it("startet Claude mit dem Proxy für den Browser", async () => {
+  it("starts Claude with the proxy for the browser", async () => {
     const env = withEgress([]);
     await env.executor.assign(assignment(), env.send);
     await env.executor.drain();

@@ -1,6 +1,6 @@
 import { type JobOutputChunk, type JobOutputKind, type JobOutputMessage, JOB_OUTPUT_MAX_BYTES } from "@orca/protocol";
 
-/** Maximale Zahl Chunks je `jobOutput` (Protokollgrenze). */
+/** Maximum number of chunks per `jobOutput` (protocol limit). */
 const MAX_CHUNKS_PER_MESSAGE = 256;
 
 export interface OutputBatcherOptions {
@@ -8,18 +8,18 @@ export interface OutputBatcherOptions {
   readonly send: (message: JobOutputMessage) => void;
   readonly intervalMs: number;
   readonly maxBytes: number;
-  /** Schwärzt Geheimnisse im Text, bevor er den Host verlässt (Plugin «Umgebung und Geheimnisse»). */
+  /** Redacts secrets in the text before it leaves the host ("Environment and secrets" plugin). */
   readonly mask?: ((text: string) => string) | undefined;
 }
 
-/** UTF-8-Länge eines Textes in Bytes. */
+/** UTF-8 length of a text in bytes. */
 export function byteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
 }
 
 /**
- * Zerlegt einen Text in Stücke von höchstens `maxBytes` UTF-8-Bytes, ohne Zeichen zu trennen. Leere Texte liefern keine
- * Stücke.
+ * Splits a text into pieces of at most `maxBytes` UTF-8 bytes without splitting characters. Empty texts yield no
+ * pieces.
  */
 export function splitText(text: string, maxBytes: number): string[] {
   const pieces: string[] = [];
@@ -42,9 +42,9 @@ export function splitText(text: string, maxBytes: number): string[] {
 }
 
 /**
- * Sammelt die Ausgabe eines Jobs und sendet sie gebündelt als `jobOutput` (FR-JOB-06): spätestens nach `intervalMs`,
- * vorher, sobald eine Nachricht voll wäre. `seq` zählt ab 1 und steigt ohne Lücke; der Server dedupliziert damit nach
- * einem Reconnect.
+ * Collects a job's output and sends it bundled as `jobOutput` (FR-JOB-06): after `intervalMs` at the latest,
+ * earlier as soon as a message would be full. `seq` counts from 1 and rises without gaps; the server deduplicates with it after
+ * a reconnect.
  */
 export class JobOutputBatcher {
   private pending: JobOutputChunk[] = [];
@@ -74,7 +74,7 @@ export class JobOutputBatcher {
     }
   }
 
-  /** Sendet, was gesammelt ist; leer ist kein Fehler und erzeugt keine Nachricht. */
+  /** Sends what has been collected; empty is not an error and produces no message. */
   flush(): void {
     if (this.timer !== undefined) {
       clearTimeout(this.timer);

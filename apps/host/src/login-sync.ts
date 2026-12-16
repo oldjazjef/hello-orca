@@ -4,26 +4,26 @@ import { errorText } from "./errors.js";
 import { codexLastRefresh, type LoginStore } from "./login-store.js";
 import type { Logger } from "./runner-manager.js";
 
-// Logins vor jedem Job frisch in den Runner bringen. Bisher kopierte der Entrypoint die Logins nur einmal beim Start des
-// Containers; erneuerte die CLI auf dem Rechner danach ihre Sitzung (Claude rotiert dabei das Refresh-Token), war die
-// Kopie im Runner tot («OAuth session expired and could not be refreshed»).
+// Bring logins fresh into the runner before every job. Previously the entrypoint copied the logins only once at container
+// start; if the CLI on the machine renewed its session afterwards (Claude rotates the refresh token in the process), the
+// copy in the runner was dead ("OAuth session expired and could not be refreshed").
 //
-// - hello-orca-Login (in hello-orca angemeldet): Der Host schreibt die Zugangsdaten per Standardeingabe in den Container (nie in eine
-//   Argumentliste). Claude bekommt sein Token beim Start als CLAUDE_CODE_OAUTH_TOKEN (aus einer Datei im Container).
-//   Codex erneuert sein Token selbst; ein neuerer Stand im Container wird nach dem Job zurück auf den Host übernommen.
-// - Login auf dem Rechner: Der Host kopiert nur die erlaubten Dateien in den Staging-Ordner (`LoginStaging`, `mounts.ts`),
-//   der read-only als `/orca/host-login` im Container liegt. Der Container übernimmt sie, sobald sie dort neuer sind
-//   als die letzte Übernahme. Erneuert der Runner selbst, bleibt sein Stand, bis der Rechner wieder erneuert.
-// - GitHub-Login: gehört nicht in den Container des Agents. Er liegt nur im Git-Sidecar (`git-sidecar.ts`).
+// - hello-orca login (signed in within hello-orca): the host writes the credentials via standard input into the container (never into an
+//   argument list). Claude gets its token at start as CLAUDE_CODE_OAUTH_TOKEN (from a file in the container).
+//   Codex renews its token itself; a newer state in the container is adopted back to the host after the job.
+// - Login on the machine: the host copies only the allowed files into the staging folder (`LoginStaging`, `mounts.ts`),
+//   which lies read-only as `/orca/host-login` in the container. The container adopts them as soon as they are newer there
+//   than the last adoption. If the runner renews itself, its state stays until the machine renews again.
+// - GitHub login: does not belong in the agent's container. It lives only in the git sidecar (`git-sidecar.ts`).
 
-/** Ordner im Container (unter `$HOME`) für hello-orca-Logins und Zeitstempel der Übernahmen. */
+/** Folder in the container (under `$HOME`) for hello-orca logins and timestamps of the adoptions. */
 export const CONTAINER_LOGIN_DIR = ".orca-login";
-/** Datei im Container mit dem Claude-Token des hello-orca-Logins. */
+/** File in the container with the Claude token of the hello-orca login. */
 export const CLAUDE_TOKEN_FILE = `${CONTAINER_LOGIN_DIR}/claude-token`;
 
 /**
- * Übernimmt Logins vom Rechner, die neuer sind als die letzte Übernahme. Argumente: je Anbieter (Claude, Codex) `1`
- * (übernehmen) oder `0` (hello-orca-Login hat Vorrang). `touch -r` gibt dem Zeitstempel die Zeit der Quelle, `-nt` vergleicht damit.
+ * Adopts logins from the machine that are newer than the last adoption. Arguments: per provider (Claude, Codex) `1`
+ * (adopt) or `0` (hello-orca login takes precedence). `touch -r` gives the timestamp the time of the source, `-nt` compares with it.
  */
 export const HOST_LOGIN_SYNC_SCRIPT = [
   'set -u; L=/orca/host-login; O="$HOME/.orca-login"; mkdir -p "$O"; chmod 700 "$O"',
@@ -32,27 +32,27 @@ export const HOST_LOGIN_SYNC_SCRIPT = [
   'if [ "$2" = 1 ]; then take "$L/codex/auth.json" "$HOME/.codex/auth.json" codex; fi',
 ].join("\n");
 
-/** Schreibt die Standardeingabe atomar nach `$HOME/<pfad>` (Modus 0600). */
+/** Writes standard input atomically to `$HOME/<path>` (mode 0600). */
 export const WRITE_FILE_SCRIPT = 'umask 077; f="$HOME/$1"; mkdir -p "$(dirname "$f")"; cat > "$f.orca-tmp" && mv -f "$f.orca-tmp" "$f"';
 
-/** Gibt `$HOME/<pfad>` aus, falls vorhanden (sonst nichts, Exit-Code 0). */
+/** Prints `$HOME/<path>` if present (otherwise nothing, exit code 0). */
 export const READ_FILE_SCRIPT = 'f="$HOME/$1"; if [ -f "$f" ]; then cat "$f"; fi';
 
-/** Setzt CLAUDE_CODE_OAUTH_TOKEN aus der Datei des hello-orca-Logins (falls vorhanden) und startet dann den Befehl. */
+/** Sets CLAUDE_CODE_OAUTH_TOKEN from the hello-orca login's file (if present) and then starts the command. */
 export const CLAUDE_TOKEN_WRAPPER = `t="$HOME/${CLAUDE_TOKEN_FILE}"; if [ -s "$t" ]; then CLAUDE_CODE_OAUTH_TOKEN="$(cat "$t")"; export CLAUDE_CODE_OAUTH_TOKEN; fi; exec "$@"`;
 
-/** Startbefehl von Claude mit dem Token des hello-orca-Logins. */
+/** Start command of Claude with the hello-orca login's token. */
 export function withClaudeToken(argv: readonly string[]): string[] {
   return ["sh", "-c", CLAUDE_TOKEN_WRAPPER, "orca-claude", ...argv];
 }
 
-/** Was ein Job über die Logins wissen muss. */
+/** What a job needs to know about the logins. */
 export interface JobLogins {
-  /** Bringt die Logins vor dem Job in den Container. Fehler werden protokolliert, der Job läuft trotzdem. */
+  /** Brings the logins into the container before the job. Errors are logged, the job runs anyway. */
   prepare(container: string): Promise<void>;
-  /** Übernimmt nach dem Job, was die CLI im Container erneuert hat (Codex). */
+  /** Adopts after the job what the CLI renewed in the container (Codex). */
   collect(container: string): Promise<void>;
-  /** Die CLI wurde abgewiesen: Status `expired`, bis neu angemeldet wird. */
+  /** The CLI was rejected: status `expired` until signed in again. */
   reject(provider: LoginProvider, detail: string): void;
 }
 
@@ -61,14 +61,14 @@ export class RunnerLoginSync implements JobLogins {
     private readonly store: LoginStore,
     private readonly exec: ContainerExec,
     private readonly logger: Logger,
-    /** Gleicht vor jedem Job den Staging-Ordner der CLI-Logins mit dem Home des Hosts ab (`LoginStaging.refresh`). */
+    /** Before every job syncs the staging folder of the CLI logins with the host's home (`LoginStaging.refresh`). */
     private readonly refreshStaging: () => readonly string[] = () => [],
   ) {}
 
   async prepare(container: string): Promise<void> {
     try {
       for (const problem of this.refreshStaging()) {
-        this.logger.warn(`CLI-Login nicht übernommen (${problem}).`);
+        this.logger.warn(`CLI login not adopted (${problem}).`);
       }
       const fromHost = (provider: LoginProvider): string => (this.store.source(provider) === "orca" ? "0" : "1");
       await this.must(container, ["sh", "-c", HOST_LOGIN_SYNC_SCRIPT, "orca-login", fromHost("claude"), fromHost("codex")]);
@@ -78,7 +78,7 @@ export class RunnerLoginSync implements JobLogins {
       }
       await this.syncCodex(container);
     } catch (error) {
-      this.logger.warn(`Logins konnten nicht in den Runner übernommen werden: ${errorText(error)}`);
+      this.logger.warn(`Logins could not be adopted into the runner: ${errorText(error)}`);
     }
   }
 
@@ -86,7 +86,7 @@ export class RunnerLoginSync implements JobLogins {
     try {
       await this.syncCodex(container);
     } catch (error) {
-      this.logger.warn(`Codex-Login aus dem Runner nicht übernommen: ${errorText(error)}`);
+      this.logger.warn(`Codex login from the runner not adopted: ${errorText(error)}`);
     }
   }
 
@@ -94,7 +94,7 @@ export class RunnerLoginSync implements JobLogins {
     this.store.reject(provider, detail);
   }
 
-  /** Codex rotiert sein Refresh-Token: Der neuere Stand (Host oder Container) gewinnt und wird auf die andere Seite kopiert. */
+  /** Codex rotates its refresh token: the newer state (host or container) wins and is copied to the other side. */
   private async syncCodex(container: string): Promise<void> {
     const stored = this.store.secret("codex");
     if (stored === undefined) {
@@ -122,13 +122,13 @@ export class RunnerLoginSync implements JobLogins {
   private async must(container: string, argv: readonly string[], stdin?: string): Promise<ExecResult> {
     const result = await this.exec.start(container, argv, stdin === undefined ? {} : { stdin }).finished;
     if (result.exitCode !== 0) {
-      throw new Error(`${argv.slice(0, 3).join(" ")} endete mit Code ${String(result.exitCode)}${result.stderr.trim() === "" ? "" : `: ${result.stderr.trim().slice(0, 300)}`}`);
+      throw new Error(`${argv.slice(0, 3).join(" ")} ended with code ${String(result.exitCode)}${result.stderr.trim() === "" ? "" : `: ${result.stderr.trim().slice(0, 300)}`}`);
     }
     return result;
   }
 }
 
-/** Meldungen, mit denen die CLIs einen abgelaufenen oder ungültigen Login quittieren (an den gepinnten Versionen). */
+/** Messages with which the CLIs acknowledge an expired or invalid login (against the pinned versions). */
 const LOGIN_FAILURE_PATTERNS: Readonly<Record<"claude" | "codex", RegExp>> = {
   claude:
     /failed to authenticate|oauth (session|token) (has )?(expired|been revoked)|oauth session expired|authentication_error|invalid api key|invalid bearer token|please run \/login|not logged in|\b401\b[^\n]*(unauthori[sz]ed|auth)/i,
@@ -137,8 +137,8 @@ const LOGIN_FAILURE_PATTERNS: Readonly<Record<"claude" | "codex", RegExp>> = {
 };
 
 /**
- * Ob ein fehlgeschlagener Lauf an der Anmeldung gescheitert ist; liefert dann die Zeile mit dem Grund. Nur für Claude und
- * Codex (die Capabilities mit eigener CLI).
+ * Whether a failed run failed because of the sign-in; then returns the line with the reason. Only for Claude and
+ * Codex (the capabilities with their own CLI).
  */
 export function detectLoginFailure(provider: "claude" | "codex", texts: readonly (string | undefined)[]): string | undefined {
   for (const text of texts) {
