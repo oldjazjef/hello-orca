@@ -3,6 +3,7 @@ import { computed, DestroyRef, effect, inject, Injectable, signal, untracked } f
 import type { Project, SidebarJob, SidebarSchedule } from "@orca/protocol";
 import type { Subscription } from "rxjs";
 import { ApiClient } from "../../api/api-client";
+import { AttentionSettings } from "../../attention/attention-settings";
 import { ProjectStream } from "../../realtime/project-stream";
 import { Clock } from "../../ui/clock";
 import { type RunGroupKey, applyRunUpdate, runGroups } from "./runs";
@@ -43,7 +44,8 @@ export class RunsState {
   /** Switched-on schedules of the workspace's projects, the next run first. */
   readonly schedules = computed(() => this.scheduleList().filter((schedule) => this.projectNames().has(schedule.projectId)));
   private readonly projectNames = computed(() => new Map(this.projects().map((project) => [project.id, project.name])));
-  readonly groups = computed(() => runGroups(this.jobs(), this.projectNames(), this.clock.now()));
+  private readonly attentionSettings = inject(AttentionSettings);
+  readonly groups = computed(() => runGroups(this.jobs(), this.projectNames(), this.clock.now(), this.attentionSettings.value()));
   readonly activeCount = computed(() => this.groups().find((group) => group.key === "active")?.items.length ?? 0);
   readonly attentionCount = computed(() => this.groups().reduce((sum, group) => sum + group.items.filter((item) => item.attention).length, 0));
 

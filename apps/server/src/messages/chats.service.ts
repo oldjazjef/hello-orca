@@ -1,12 +1,13 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { ChatActivity, ChatActivityResponse, ChatActivityState, CreateChatRequest, ListChatsQuery, ProjectChat, ProjectChatListResponse, UpdateChatRequest } from "@orca/protocol";
-import { ACTIVE_JOB_STATUSES, CHAT_TITLE_MAX_LENGTH } from "@orca/protocol";
-import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import type { ChatActivity, ChatActivityResponse, CreateChatRequest, ListChatsQuery, ProjectChat, ProjectChatListResponse, UpdateChatRequest } from "@orca/protocol";
+import { ACTIVE_JOB_STATUSES, AttentionReason, CHAT_TITLE_MAX_LENGTH } from "@orca/protocol";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { pendingDecisionColumn, toPendingDecision } from "../change-sets/pending-decision.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { type ChatMessageRow, chatMessages, jobs, plans, type ProjectChatRow, projectChats, projects } from "../db/schema.js";
+import { changeSets, type ChatMessageRow, chatMessages, jobs, plans, type ProjectChatRow, projectChats, projects } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
@@ -36,8 +37,10 @@ export class ChatsService {
   }
 
   /**
-   * What is going on in the chats of all projects of the workspace: "attention" if a job is waiting for an answer or a
-   * sign-in, or a plan for approval; otherwise "working" as long as a job is open.
+   * What is going on in the chats of all projects of the workspace. A chat waits for a human ("attention") if a job asks
+   * a question or needs a sign-in, a plan waits for approval, or a finished change set waits for a decision
+   * (`Job.pendingDecision`); otherwise it is "working" as long as a job is open. `reasons` lists why, so that clients
+   * can let people choose what counts as "waiting on you".
    */
   async activity(workspaceId: string): Promise<ChatActivityResponse> {
     const workspaceProjects = this.db.select({ id: projects.id }).from(projects).where(eq(projects.workspaceId, workspaceId));
@@ -50,20 +53,54 @@ export class ChatsService {
       .from(plans)
       .innerJoin(jobs, eq(jobs.id, plans.coordinatorJobId))
       .where(and(inArray(plans.projectId, workspaceProjects), eq(plans.status, "proposed"), isNull(jobs.closedAt)));
-    const byChat = new Map<string, ChatActivity>();
-    const note = (projectId: string, chatId: string | null, state: ChatActivityState): void => {
+    const pending = pendingDecisionColumn();
+    const decisions = await this.db
+      .select({ projectId: jobs.projectId, chatId: jobs.chatId, decision: pending })
+      .from(jobs)
+      .innerJoin(changeSets, eq(changeSets.jobId, jobs.id))
+      .where(
+        and(
+          inArray(jobs.projectId, workspaceProjects),
+          eq(jobs.status, "succeeded"),
+          isNull(jobs.closedAt),
+          inArray(changeSets.status, ["open", "conflict"]),
+          sql`${pending} is not null`,
+        ),
+      );
+    const byChat = new Map<string, { projectId: string; chatId: string | null; reasons: Set<AttentionReason>; working: boolean }>();
+    const entry = (projectId: string, chatId: string | null) => {
       const key = `${projectId}/${chatId ?? ""}`;
-      if (byChat.get(key)?.state !== "attention") {
-        byChat.set(key, { projectId, chatId, state });
+      let found = byChat.get(key);
+      if (found === undefined) {
+        found = { projectId, chatId, reasons: new Set(), working: false };
+        byChat.set(key, found);
       }
+      return found;
     };
     for (const job of openJobs) {
-      note(job.projectId, job.chatId, job.status === "waiting_for_input" || job.waitingForLogin !== null ? "attention" : "working");
+      const chat = entry(job.projectId, job.chatId);
+      chat.working = true;
+      if (job.status === "waiting_for_input") {
+        chat.reasons.add("question");
+      }
+      if (job.waitingForLogin !== null) {
+        chat.reasons.add("login");
+      }
     }
     for (const plan of proposed) {
-      note(plan.projectId, plan.chatId, "attention");
+      entry(plan.projectId, plan.chatId).reasons.add("plan");
     }
-    return { activity: [...byChat.values()] };
+    for (const row of decisions) {
+      const decision = toPendingDecision(row.decision);
+      if (decision !== null) {
+        entry(row.projectId, row.chatId).reasons.add(decision);
+      }
+    }
+    const activity: ChatActivity[] = [...byChat.values()].map((chat) => {
+      const reasons = AttentionReason.options.filter((reason) => chat.reasons.has(reason));
+      return { projectId: chat.projectId, chatId: chat.chatId, state: reasons.length > 0 ? "attention" : "working", reasons, working: chat.working };
+    });
+    return { activity };
   }
 
   /** New, empty chat or fork of a chat from a message of its main channel (including inherited ones). */

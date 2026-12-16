@@ -2,6 +2,7 @@ import { computed, DestroyRef, inject, Injectable, signal } from "@angular/core"
 import type { ChatActivity, ChatActivityState } from "@orca/protocol";
 import { debounceTime, filter, type Subscription } from "rxjs";
 import { ApiClient } from "../api/api-client";
+import { AttentionSettings, effectiveState } from "../attention/attention-settings";
 import { ProjectStream } from "../realtime/project-stream";
 
 /** Delay with which events are collected before the status is reloaded. */
@@ -35,7 +36,19 @@ export class ChatActivityStore {
   private workspaceId: string | undefined;
   private request: Subscription | undefined;
 
-  readonly activity = signal<readonly ChatActivity[]>([]);
+  private readonly settings = inject(AttentionSettings);
+  /** As the server reports it, with all reasons. */
+  readonly raw = signal<readonly ChatActivity[]>([]);
+  /** Under the person's settings (what counts as "waiting on you"); chats with nothing going on drop out. */
+  readonly activity = computed<readonly ChatActivity[]>(() => {
+    const settings = this.settings.value();
+    return this.raw().flatMap((entry) => {
+      const state = effectiveState(entry, settings);
+      return state === undefined ? [] : [{ ...entry, state }];
+    });
+  });
+  /** Chats waiting on you (yellow), for the tab title and notifications. */
+  readonly attention = computed(() => this.activity().filter((entry) => entry.state === "attention"));
   readonly byChat = computed(() => new Map(this.activity().map((entry) => [chatKey(entry.projectId, entry.chatId), entry.state])));
 
   constructor() {
@@ -59,7 +72,7 @@ export class ChatActivityStore {
       return;
     }
     this.workspaceId = workspaceId;
-    this.activity.set([]);
+    this.raw.set([]);
     this.reload();
   }
 
@@ -72,7 +85,7 @@ export class ChatActivityStore {
     this.request = this.api.getChatActivity(workspaceId).subscribe({
       next: (response) => {
         if (this.workspaceId === workspaceId) {
-          this.activity.set(response.activity);
+          this.raw.set(response.activity);
         }
       },
       error: () => {

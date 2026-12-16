@@ -2,7 +2,8 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { Component } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import { provideRouter } from "@angular/router";
+import { provideRouter, TitleStrategy } from "@angular/router";
+import { AttentionTitleStrategy } from "../attention/attention-title";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { AuthState } from "../auth/auth-state";
 import { fakeStreamProviders } from "../realtime/stream-test-helpers";
@@ -54,6 +55,7 @@ describe("AppShell", () => {
         ...fakeStreamProviders().providers,
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: TitleStrategy, useExisting: AttentionTitleStrategy },
         provideRouter([
           {
             path: "",
@@ -120,6 +122,34 @@ describe("AppShell", () => {
     expect(hosts[0]?.textContent).toContain("2/4");
   });
 
+  it("counts change sets to approve as waiting on you unless switched off in «Waiting on you»", async () => {
+    const CHAT = "55555555-5555-4555-8555-555555555555";
+    const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}?chat=${CHAT}`, false, [
+      { projectId: PROJECT_TWO, chatId: null, state: "working", reasons: [], working: true },
+      { projectId: PROJECT_TWO, chatId: CHAT, state: "attention", reasons: ["approval"], working: false },
+    ]);
+    flushChats([{ id: CHAT, projectId: PROJECT_TWO, title: "Rebuild login", createdByUserId: ME, forkedFrom: null, archived: false, createdAt: "2026-12-16T09:00:00.000Z", lastMessageAt: "2026-12-16T09:05:00.000Z" }]);
+    const chatStates = () => Array.from(root.querySelectorAll("[data-testid=nav-chat-activity]")).map((icon) => icon.getAttribute("aria-label"));
+    expect(chatStates()).toEqual(["Working right now", "Your input is needed"]);
+    expect(document.title).toMatch(/^\(1\)/);
+
+    // The dialog from the user menu switches approvals off: the chat no longer shows anything, the tab no number.
+    root.querySelector<HTMLButtonElement>("[data-testid=user-menu]")?.click();
+    harness.detectChanges();
+    root.querySelector<HTMLButtonElement>("[data-testid=attention-settings]")?.click();
+    harness.detectChanges();
+    const approval = document.querySelector<HTMLInputElement>("[data-testid=attention-reason-approval]");
+    expect(approval?.checked).toBe(true);
+    approval?.click();
+    harness.detectChanges();
+    expect(chatStates()).toEqual(["Working right now"]);
+    expect(document.title).not.toMatch(/^\(\d+\)/);
+    expect(JSON.parse(localStorage.getItem("hello-orca.attention") ?? "{}")).toMatchObject({ reasons: { approval: false, plan: true, conflict: true } });
+    document.querySelector<HTMLButtonElement>("[data-testid=attention-close]")?.click();
+    harness.detectChanges();
+    expect(document.querySelector("[data-testid=attention-reason-approval]")).toBeNull();
+  });
+
   it("marks the active entry with aria-current", async () => {
     const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}`);
     flushChats([]);
@@ -135,9 +165,9 @@ describe("AppShell", () => {
   it("shows the main chat and the chats below the open project; the selected one is marked", async () => {
     const CHAT = "55555555-5555-4555-8555-555555555555";
     const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}?chat=${CHAT}`, false, [
-      { projectId: PROJECT_TWO, chatId: null, state: "working" },
-      { projectId: PROJECT_TWO, chatId: CHAT, state: "attention" },
-      { projectId: PROJECT_ID, chatId: null, state: "working" },
+      { projectId: PROJECT_TWO, chatId: null, state: "working", reasons: [], working: true },
+      { projectId: PROJECT_TWO, chatId: CHAT, state: "attention", reasons: ["approval"], working: false },
+      { projectId: PROJECT_ID, chatId: null, state: "working", reasons: [], working: true },
     ]);
     flushChats([
       {

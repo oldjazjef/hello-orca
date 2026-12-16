@@ -60,6 +60,16 @@ enum ChangeSetStatus {
       enumFromWire(values, value, 'ChangeSetStatus', (status) => status.wire);
 }
 
+/// A decision about a finished change set that waits for a human (`PendingDecision`).
+enum PendingDecision {
+  approval('approval'),
+  conflict('conflict');
+
+  const PendingDecision(this.wire);
+
+  final String wire;
+}
+
 /// State of a pull request per repository (`PullRequestState`).
 enum PullRequestState {
   open('open'),
@@ -118,6 +128,7 @@ class Job {
     required this.closeReason,
     this.dependsOnJobIds = const <String>[],
     this.flowArchivedAt,
+    this.pendingDecision,
   });
 
   factory Job.fromJson(Object? json) => switch (json) {
@@ -224,6 +235,7 @@ class Job {
         closeReason: closeReason,
         dependsOnJobIds: _dependsOnOf(json),
         flowArchivedAt: _flowArchivedAtOf(json),
+        pendingDecision: _pendingDecisionOf(json),
       ),
     _ => throw ApiFormatException.shape('Job'),
   };
@@ -269,6 +281,7 @@ class Job {
     closeReason: closeReason,
     dependsOnJobIds: dependsOnJobIds,
     flowArchivedAt: flowArchivedAt,
+    pendingDecision: pendingDecision,
   );
 
   /// `dependsOnJobIds` is optional so that older servers still work.
@@ -285,6 +298,16 @@ class Job {
               )
               .toList(),
         _ => throw ApiFormatException.shape('Job.dependsOnJobIds'),
+      };
+
+  /// `pendingDecision` is optional so that older servers still work; unknown values count as nothing pending.
+  static PendingDecision? _pendingDecisionOf(Object? json) =>
+      switch (json is Map ? json['pendingDecision'] : null) {
+        String value =>
+          PendingDecision.values
+              .where((decision) => decision.wire == value)
+              .firstOrNull,
+        _ => null,
       };
 
   static DateTime? _flowArchivedAtOf(Object? json) =>
@@ -357,6 +380,9 @@ class Job {
 
   /// Flow archived in the web app's "Jobs" tab (display only).
   final DateTime? flowArchivedAt;
+
+  /// A decision only a human can make about the change set: approve it, or resolve a conflict nobody handles.
+  final PendingDecision? pendingDecision;
 }
 
 /// A repository of the change set of a job (`JobRepository`).

@@ -1,6 +1,7 @@
 import type { ChangeSetStatus, SidebarJob, SidebarPullRequest } from "@orca/protocol";
 import { t } from "../../i18n/i18n";
 import { jobProgressText, jobStatusDisplay, jobTitle } from "../../chat/job-labels";
+import { type AttentionSettingsValue, DEFAULT_ATTENTION_SETTINGS, decisionCounts } from "../../attention/attention-settings";
 
 /**
  * Groups of the «Runs» sidebar, as in Claude: «Active» is working right now or needs you, «Inactive» has been waiting
@@ -15,7 +16,7 @@ export interface RunItem {
   readonly job: SidebarJob;
   readonly group: RunGroupKey;
   readonly icon: RunIcon;
-  /** Waiting on you: a reply in the thread or an agent sign-in. */
+  /** Waiting on you: a reply in the thread, an agent sign-in, or (per settings) a change set to approve or a conflict. */
   readonly attention: boolean;
   readonly badge: string | undefined;
   readonly title: string;
@@ -70,12 +71,12 @@ export function applyRunUpdate(list: readonly SidebarJob[], job: Omit<SidebarJob
  * Assigns a job to a group. `jobs` is needed for predecessors the job still waits for. An archived flow counts as done
  * unless the job is working right now.
  */
-export function runGroupOf(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: number): RunGroupKey {
-  const group = baseGroup(job, jobs, now);
+export function runGroupOf(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: number, settings: AttentionSettingsValue = DEFAULT_ATTENTION_SETTINGS): RunGroupKey {
+  const group = baseGroup(job, jobs, now, settings);
   return group === "inactive" && job.flowArchivedAt !== null ? "resolved" : group;
 }
 
-function baseGroup(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: number): RunGroupKey {
+function baseGroup(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: number, settings: AttentionSettingsValue): RunGroupKey {
   if (job.closedAt !== null) {
     return "resolved";
   }
@@ -97,6 +98,10 @@ function baseGroup(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: 
     case "failed":
       return "inactive";
     case "succeeded":
+      // A change set that waits for your decision needs you now, like a question.
+      if (decisionCounts(job.pendingDecision, settings)) {
+        return "active";
+      }
       return job.changeSetStatus !== null && OPEN_CHANGE_SETS.includes(job.changeSetStatus) ? "inactive" : "resolved";
     case "cancelled":
       return "resolved";
@@ -104,14 +109,19 @@ function baseGroup(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: 
 }
 
 /** The three groups with their entries. Jobs of unknown projects (e.g. just deleted) are dropped. */
-export function runGroups(jobs: readonly SidebarJob[], projectNames: ReadonlyMap<string, string>, now: number): readonly RunGroup[] {
+export function runGroups(
+  jobs: readonly SidebarJob[],
+  projectNames: ReadonlyMap<string, string>,
+  now: number,
+  settings: AttentionSettingsValue = DEFAULT_ATTENTION_SETTINGS,
+): readonly RunGroup[] {
   const byId = new Map(jobs.map((job) => [job.id, job]));
   const buckets: Record<RunGroupKey, RunItem[]> = { active: [], inactive: [], resolved: [] };
   for (const job of jobs) {
     const projectName = projectNames.get(job.projectId);
     if (projectName !== undefined) {
-      const group = runGroupOf(job, byId, now);
-      buckets[group].push(runItem(job, group, projectName, now));
+      const group = runGroupOf(job, byId, now, settings);
+      buckets[group].push(runItem(job, group, projectName, now, settings));
     }
   }
   buckets.active.sort((a, b) => activeRank(a) - activeRank(b) || a.job.createdAt.localeCompare(b.job.createdAt));
@@ -133,18 +143,28 @@ export function compactDuration(ms: number): string {
   return hours < 24 ? t("shell.runs.duration.hours", { count: hours }) : t("shell.runs.duration.days", { count: Math.floor(hours / 24) });
 }
 
-function runItem(job: SidebarJob, group: RunGroupKey, projectName: string, now: number): RunItem {
-  const attention = group === "active" && (job.status === "waiting_for_input" || job.waitingForLogin !== null);
+function runItem(job: SidebarJob, group: RunGroupKey, projectName: string, now: number, settings: AttentionSettingsValue): RunItem {
+  const decision = decisionCounts(job.pendingDecision, settings) ? job.pendingDecision : null;
+  const attention = group === "active" && (job.status === "waiting_for_input" || job.waitingForLogin !== null || decision !== null);
   return {
     job,
     group,
     icon: runIcon(job, group, attention),
     attention,
-    badge: job.waitingForLogin !== null ? t("shell.runs.badge.login") : attention ? t("shell.runs.badge.attention") : undefined,
+    badge:
+      job.waitingForLogin !== null
+        ? t("shell.runs.badge.login")
+        : decision === "approval"
+          ? t("shell.runs.badge.approval")
+          : decision === "conflict"
+            ? t("shell.runs.badge.conflict")
+            : attention
+              ? t("shell.runs.badge.attention")
+              : undefined,
     title: jobTitle(job),
     meta: `${projectName} · ${job.coordinator ? t("shell.runs.coordinator") : job.agentName} #${String(job.number)}`,
-    detail: runDetail(job, group, now),
-    time: group === "active" ? compactDuration(now - Date.parse(job.startedAt ?? job.createdAt)) : t("shell.runs.ago", { duration: compactDuration(now - lastChange(job)) }),
+    detail: decision === "approval" ? t("shell.runs.detail.approvalNeeded") : decision === "conflict" ? t("shell.runs.detail.conflictNeeded") : runDetail(job, group, now),
+    time: group === "active" && decision === null ? compactDuration(now - Date.parse(job.startedAt ?? job.createdAt)) : t("shell.runs.ago", { duration: compactDuration(now - lastChange(job)) }),
     pullRequests: job.pullRequests,
   };
 }

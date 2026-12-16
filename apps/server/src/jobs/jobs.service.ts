@@ -38,6 +38,7 @@ import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import { changeSetViewOf, loadChangeSetContext } from "../change-sets/change-set-loader.js";
 import { pullRequestNumber } from "../change-sets/change-set-rules.js";
+import { pendingDecisionColumn, toPendingDecision } from "../change-sets/pending-decision.js";
 import type { MentionTarget } from "../chat/mentions.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
@@ -1696,8 +1697,16 @@ export class JobsService {
   }
 
   /** Reports a job as changed (stream subscribers reload it). */
+  /**
+   * Reports the job as changed. For a coordinator approval run also the assessed job: whether its change set waits for
+   * a human (`pendingDecision`) depends on whether the run is still active.
+   */
   async announce(projectId: string, jobId: string): Promise<void> {
     await this.pubsub.publish({ type: "jobUpdated", projectId, jobId });
+    const [row] = await this.db.select({ reviewsJobId: jobs.reviewsJobId }).from(jobs).where(eq(jobs.id, jobId)).limit(1);
+    if (row?.reviewsJobId != null) {
+      await this.pubsub.publish({ type: "jobUpdated", projectId, jobId: row.reviewsJobId });
+    }
   }
 
   /** The job with host and owner of the runner; 404 if it does not exist in the project. */
@@ -1762,6 +1771,7 @@ export class JobsService {
         createdByName: creators.displayName,
         latestReply: latestReplyColumn(),
         changeSetStatus: changeSets.status,
+        pendingDecision: pendingDecisionColumn(),
         dependsOnJobIds: dependsOnColumn(),
         plannedByJobId: plannedByColumn(),
         scheduleTitle: projectSchedules.title,
@@ -1861,6 +1871,7 @@ export function toJob(row: {
   createdByName: string | null;
   latestReply?: unknown;
   changeSetStatus?: ChangeSetStatus | null;
+  pendingDecision?: unknown;
   dependsOnJobIds?: unknown;
   plannedByJobId?: unknown;
   scheduleTitle?: string | null;
@@ -1898,6 +1909,7 @@ export function toJob(row: {
     activity: job.activity,
     latestReply: toReply(row.latestReply),
     changeSetStatus: row.changeSetStatus ?? null,
+    pendingDecision: toPendingDecision(row.pendingDecision ?? null),
     dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
     plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
     schedule: job.scheduleId === null || row.scheduleTitle === undefined || row.scheduleTitle === null ? null : { id: job.scheduleId, title: row.scheduleTitle },
