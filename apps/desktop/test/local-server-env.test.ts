@@ -62,7 +62,7 @@ describe("buildEnv", () => {
   });
 
   it("keeps comments of the template", () => {
-    expect(buildEnv(template, config, "abc123")).toContain("# Optional: E-Mail des Instanz-Admins");
+    expect(buildEnv(template, config, "abc123")).toContain("# Optional: email of the instance admin");
   });
 
   it("rejects passwords with special characters", () => {
