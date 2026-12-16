@@ -15,6 +15,8 @@ This is not a pnpm package and is excluded in `pnpm-workspace.yaml`.
 
 ## Install (Android)
 
+Step-by-step guide with screenshots (German): [docs/app-anleitung](../../docs/app-anleitung/README.md).
+
 Every release attaches `Orca-<version>.apk` (workflow `_mobile.yml`, called by `release.yml`). Open the APK on the
 phone and install it; on first start enter the server address (`https://…` or, on a home network,
 `http://192.168.…`). In addition there is `Orca-<version>-debug.apk`, a debug build without its own signing key.
