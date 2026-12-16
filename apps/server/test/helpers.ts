@@ -24,6 +24,8 @@ export interface TestResponse {
 
 export interface TestServer {
   readonly baseUrl: string;
+  /** The Nest app, for services a test drives directly (e.g. the scheduler's tick). */
+  readonly app: NestExpressApplication;
   readonly sql: postgres.Sql;
   request(method: string, path: string, options?: { body?: unknown; cookie?: string; contentType?: string | null }): Promise<TestResponse>;
   truncate(): Promise<void>;
@@ -44,6 +46,7 @@ export async function startServer(): Promise<TestServer> {
   await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
   return {
     baseUrl,
+    app,
     sql,
     async request(method, path, options = {}) {
       const headers: Record<string, string> = {};

@@ -70,4 +70,37 @@
       }
     </section>
   }
+  @if (state.schedules().length > 0) {
+    <section class="group" data-testid="runs-group-scheduled">
+      <button type="button" class="group-toggle" [attr.aria-expanded]="!state.scheduledCollapsed()" (click)="state.toggleScheduled()">
+        <span>{{ t("schedules.sidebar.group") }} · {{ state.schedules().length }}</span>
+        <ng-icon [name]="state.scheduledCollapsed() ? 'lucideChevronRight' : 'lucideChevronDown'" size="14" aria-hidden="true" />
+      </button>
+      @if (!state.scheduledCollapsed()) {
+        <ul class="list">
+          @for (schedule of state.schedules(); track schedule.id) {
+            <li class="item" data-testid="run-schedule">
+              <span class="icon icon--scheduled" aria-hidden="true"><ng-icon name="lucideCalendarClock" size="15" /></span>
+              <div class="text">
+                <a
+                  class="link"
+                  [routerLink]="['/w', state.workspaceId(), 'p', schedule.projectId]"
+                  [queryParams]="{ tab: 'settings', section: 'schedules' }"
+                  [attr.title]="schedule.title"
+                  (click)="followed()"
+                >
+                  <span class="line">
+                    <span class="name truncate">{{ schedule.title }}</span>
+                    <span class="time">{{ schedule.nextRunAt === null ? "" : until(schedule.nextRunAt) }}</span>
+                  </span>
+                  <span class="meta truncate">{{ projectName(schedule.projectId) }} · {{ "@" + schedule.target }}</span>
+                  <span class="detail truncate">{{ describe(schedule) }}</span>
+                </a>
+              </div>
+            </li>
+          }
+        </ul>
+      }
+    </section>
+  }
 </div>

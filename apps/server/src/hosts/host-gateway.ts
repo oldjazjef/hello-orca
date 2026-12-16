@@ -14,6 +14,7 @@ import {
   type RejectMessage,
   type RejectReasonCode,
   type RunnerReport,
+  isCoordinatorToolName,
 } from "@orca/protocol";
 import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
@@ -302,9 +303,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       case "agentRequest": {
         // Answer immediately, except for an open question: it comes as soon as a human has answered (`hostAgentResponse`).
         // Coordinator tools (FR-MCP-04, FR-KOOR-03) run via their own service; the others via `AgentToolsService`.
-        const response =
-          message.call.tool === "request_job" || message.call.tool === "propose_plan" || message.call.tool === "retry_job" || message.call.tool === "release_job" ||
-          message.call.tool === "close_job" || message.call.tool === "close_plan" || message.call.tool === "merge_change_set" || message.call.tool === "memory_write"
+        const response = isCoordinatorToolName(message.call.tool)
             ? await this.coordinatorTools.handle(state.hostId, message)
             : await this.agents.handle(state.hostId, message);
         if (response !== undefined) {

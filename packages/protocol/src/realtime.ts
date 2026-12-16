@@ -50,12 +50,16 @@ export type BoardChangedEvent = z.infer<typeof BoardChangedEvent>;
 export const ChatsChangedEvent = z.object({ type: z.literal("chatsChanged"), projectId: z.uuid() });
 export type ChatsChangedEvent = z.infer<typeof ChatsChangedEvent>;
 
+/** The project's schedules changed (new, changed, deleted, started). The browser reloads them. */
+export const SchedulesChangedEvent = z.object({ type: z.literal("schedulesChanged"), projectId: z.uuid() });
+export type SchedulesChangedEvent = z.infer<typeof SchedulesChangedEvent>;
+
 /** The project was deleted. Open views leave it; no further events arrive. */
 export const ProjectDeletedEvent = z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() });
 export type ProjectDeletedEvent = z.infer<typeof ProjectDeletedEvent>;
 
 /** Events of a project that the server sends to subscribed browsers. */
-export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, ChatsChangedEvent, ProjectDeletedEvent]);
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, ChatsChangedEvent, SchedulesChangedEvent, ProjectDeletedEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
 export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
@@ -81,6 +85,7 @@ export const ProjectServerMessage = z.discriminatedUnion("type", [
   JobOutputEvent,
   BoardChangedEvent,
   ChatsChangedEvent,
+  SchedulesChangedEvent,
   ProjectDeletedEvent,
   SubscribedMessage,
   StreamErrorMessage,
@@ -107,6 +112,7 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) }),
   z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) }),
   z.object({ type: z.literal("chatsChanged"), projectId: z.uuid() }),
+  z.object({ type: z.literal("schedulesChanged"), projectId: z.uuid() }),
   /** The project is deleted; the data no longer exists, so the event carries only the ID. */
   z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() }),
   /** To the replica holding the host's socket: send `assignJob` for the job. */

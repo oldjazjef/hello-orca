@@ -1,5 +1,5 @@
 {
-  "id": "61d37de1-bcfd-42e5-8db8-91f1fd218656",
+  "id": "d0354a33-55ec-4ab1-8950-92529d40397e",
   "prevId": "0e5b1096-4261-45c2-b555-a8c7ccc8edbe",
   "version": "7",
   "dialect": "postgresql",
@@ -996,66 +996,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.harness_schedule_state": {
-      "name": "harness_schedule_state",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entry_id": {
-          "name": "entry_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_slot": {
-          "name": "last_slot",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_run_at": {
-          "name": "last_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "harness_schedule_state_project_id_projects_id_fk": {
-          "name": "harness_schedule_state_project_id_projects_id_fk",
-          "tableFrom": "harness_schedule_state",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "harness_schedule_state_pk": {
-          "name": "harness_schedule_state_pk",
-          "columns": [
-            "project_id",
-            "entry_id"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -2300,51 +2240,35 @@
           "primaryKey": false,
           "notNull": false
         },
-        "verify_ok": {
-          "name": "verify_ok",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verify_repair_rounds": {
-          "name": "verify_repair_rounds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verify_command": {
-          "name": "verify_command",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "verify_output": {
-          "name": "verify_output",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chain_root_job_id": {
-          "name": "chain_root_job_id",
+        "schedule_id": {
+          "name": "schedule_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "chain_extensions": {
-          "name": "chain_extensions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "chain_held_at": {
-          "name": "chain_held_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
       },
       "indexes": {
+        "jobs_schedule_idx": {
+          "name": "jobs_schedule_idx",
+          "columns": [
+            {
+              "expression": "schedule_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "jobs_project_number_attempt_unique": {
           "name": "jobs_project_number_attempt_unique",
           "columns": [
@@ -2443,21 +2367,6 @@
           "columns": [
             {
               "expression": "reviews_job_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "jobs_chain_root_idx": {
-          "name": "jobs_chain_root_idx",
-          "columns": [
-            {
-              "expression": "chain_root_job_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -2639,12 +2548,12 @@
           "onDelete": "set null",
           "onUpdate": "no action"
         },
-        "jobs_chain_root_job_id_jobs_id_fk": {
-          "name": "jobs_chain_root_job_id_jobs_id_fk",
+        "jobs_schedule_id_project_schedules_id_fk": {
+          "name": "jobs_schedule_id_project_schedules_id_fk",
           "tableFrom": "jobs",
-          "tableTo": "jobs",
+          "tableTo": "project_schedules",
           "columnsFrom": [
-            "chain_root_job_id"
+            "schedule_id"
           ],
           "columnsTo": [
             "id"
@@ -4033,6 +3942,212 @@
       },
       "isRLSEnabled": false
     },
+    "public.project_schedules": {
+      "name": "project_schedules",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "instruction": {
+          "name": "instruction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target": {
+          "name": "target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "trigger": {
+          "name": "trigger",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "timezone": {
+          "name": "timezone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "overlap": {
+          "name": "overlap",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'skip'"
+        },
+        "catch_up": {
+          "name": "catch_up",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'once'"
+        },
+        "pause_after_failures": {
+          "name": "pause_after_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 3
+        },
+        "paused_reason": {
+          "name": "paused_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failures_since": {
+          "name": "failures_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "next_run_at": {
+          "name": "next_run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_run_at": {
+          "name": "last_run_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_skip_reason": {
+          "name": "last_skip_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_coordinator": {
+          "name": "created_by_coordinator",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "project_schedules_project_idx": {
+          "name": "project_schedules_project_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_schedules_due_idx": {
+          "name": "project_schedules_due_idx",
+          "columns": [
+            {
+              "expression": "enabled",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "next_run_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_schedules_project_id_projects_id_fk": {
+          "name": "project_schedules_project_id_projects_id_fk",
+          "tableFrom": "project_schedules",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "project_schedules_created_by_user_id_users_id_fk": {
+          "name": "project_schedules_created_by_user_id_users_id_fk",
+          "tableFrom": "project_schedules",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.project_teams": {
       "name": "project_teams",
       "schema": "",
@@ -4270,6 +4385,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "coordinator_schedules": {
+          "name": "coordinator_schedules",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -5133,7 +5255,9 @@
         "close_plan",
         "merge_change_set",
         "memory_write",
-        "request_review"
+        "request_review",
+        "save_schedule",
+        "delete_schedule"
       ]
     },
     "public.audit_action": {
@@ -5165,7 +5289,8 @@
         "coordinator.settings_changed",
         "project.deleted",
         "harness.changed",
-        "project.remote_work_changed"
+        "project.remote_work_changed",
+        "schedule.changed"
       ]
     },
     "public.change_set_status": {

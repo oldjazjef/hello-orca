@@ -64,6 +64,7 @@ import {
   jobs,
   plans,
   planTasks,
+  projectSchedules,
   projectAgents,
   type ProjectAgentRow,
   type ProjectTeamRow,
@@ -158,6 +159,8 @@ export interface NewJobSpec {
    * `recoversJobId` or `reviewsJobId`; `null` = a human started the job, it begins a chain of its own.
    */
   readonly chainFromJobId?: string | null | undefined;
+  /** Recurring job: the schedule that started it. */
+  readonly scheduleId?: string | undefined;
 }
 
 /** An approval run of the coordinator for a job's change set (`startChangeSetReview`). */
@@ -328,6 +331,7 @@ export class JobsService {
         recoversJobId: spec.recoversJobId ?? null,
         reviewsJobId: spec.reviewsJobId ?? null,
         continuesJobId: spec.continuesJobId ?? null,
+        scheduleId: spec.scheduleId ?? null,
       })
       .returning();
     if (job === undefined) {
@@ -1842,6 +1846,7 @@ export class JobsService {
         pendingDecision: pendingDecisionColumn(),
         dependsOnJobIds: dependsOnColumn(),
         plannedByJobId: plannedByColumn(),
+        scheduleTitle: projectSchedules.title,
       })
       .from(jobs)
       .leftJoin(runners, eq(runners.id, jobs.runnerId))
@@ -1849,6 +1854,7 @@ export class JobsService {
       .leftJoin(owners, eq(owners.id, runners.ownerUserId))
       .leftJoin(creators, eq(creators.id, jobs.createdByUserId))
       .leftJoin(changeSets, eq(changeSets.jobId, jobs.id))
+      .leftJoin(projectSchedules, eq(projectSchedules.id, jobs.scheduleId))
       .where(where);
   }
 }
@@ -1940,6 +1946,7 @@ export function toJob(row: {
   pendingDecision?: unknown;
   dependsOnJobIds?: unknown;
   plannedByJobId?: unknown;
+  scheduleTitle?: string | null;
 }): Job {
   const { job } = row;
   return {
@@ -1979,6 +1986,7 @@ export function toJob(row: {
     pendingDecision: toPendingDecision(row.pendingDecision ?? null),
     dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
     plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
+    schedule: job.scheduleId === null || row.scheduleTitle === undefined || row.scheduleTitle === null ? null : { id: job.scheduleId, title: row.scheduleTitle },
     reviewsJobId: job.reviewsJobId,
     usage:
       job.inputTokens === null || job.outputTokens === null

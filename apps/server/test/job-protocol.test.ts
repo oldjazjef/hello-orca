@@ -86,6 +86,7 @@ describe("Job output and change set (protocol)", () => {
       pendingDecision: null,
       dependsOnJobIds: [],
       plannedByJobId: null,
+      schedule: null,
       reviewsJobId: null,
       closedAt: null,
       closeReason: null,

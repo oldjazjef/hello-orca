@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState } from "@orca/protocol";
+import { type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -182,6 +182,8 @@ export const projects = pgTable(
     autoMerge: boolean("auto_merge").notNull().default(false),
     /** Remote work (writes from the mobile app) is allowed (default: yes); otherwise app sessions may only read. */
     remoteWorkAllowed: boolean("remote_work_allowed").notNull().default(true),
+    /** The coordinator may create, change and delete schedules (default: no). */
+    coordinatorSchedules: boolean("coordinator_schedules").notNull().default(false),
   },
   (table) => [index("projects_workspace_id_idx").on(table.workspaceId)],
 );
@@ -702,8 +704,11 @@ export const jobs = pgTable(
     chainExtensions: integer("chain_extensions").notNull().default(0),
     /** The job waits because its chain has reached a limit; set by the scheduler, cleared on "continue". */
     chainHeldAt: timestamptz("chain_held_at"),
+    /** The schedule that started the job (recurring job); `null` for all other jobs. */
+    scheduleId: uuid("schedule_id").references((): AnyPgColumn => projectSchedules.id, { onDelete: "set null" }),
   },
   (table) => [
+    index("jobs_schedule_idx").on(table.scheduleId, table.createdAt),
     uniqueIndex("jobs_project_number_attempt_unique").on(table.projectId, table.number, table.attempt),
     uniqueIndex("jobs_thread_root_unique").on(table.threadRootMessageId),
     index("jobs_project_status_idx").on(table.projectId, table.status),
@@ -1055,16 +1060,43 @@ export const projectHarnessPlugins = pgTable(
 
 export type ProjectHarnessPluginRow = typeof projectHarnessPlugins.$inferSelect;
 
-/** When a scheduled job (plugin "Scheduled jobs") was last started; `lastSlot` prevents double starts. */
-export const harnessScheduleState = pgTable(
-  "harness_schedule_state",
+/**
+ * Schedules: recurring jobs per project. The scheduler starts every schedule whose `nextRunAt` has passed and then
+ * computes the next time; a conditional update on `nextRunAt` makes sure that with several servers exactly one starts.
+ */
+export const projectSchedules = pgTable(
+  "project_schedules",
   {
+    id: uuid("id").primaryKey().defaultRandom(),
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    entryId: text("entry_id").notNull(),
-    lastSlot: text("last_slot").notNull(),
-    lastRunAt: timestamptz("last_run_at").notNull().defaultNow(),
+    title: text("title").notNull(),
+    instruction: text("instruction").notNull(),
+    /** Handle of an agent or team, without `@`. */
+    target: text("target").notNull(),
+    trigger: jsonb("trigger").$type<ScheduleTrigger>().notNull(),
+    timezone: text("timezone").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    overlap: text("overlap").$type<ScheduleOverlap>().notNull().default("skip"),
+    catchUp: text("catch_up").$type<ScheduleCatchUp>().notNull().default("once"),
+    pauseAfterFailures: integer("pause_after_failures").notNull().default(3),
+    /** Set when the scheduler switched the schedule off itself. */
+    pausedReason: text("paused_reason").$type<SchedulePausedReason>(),
+    /** Failed runs only count from here on (set when switching on or changing). */
+    failuresSince: timestamptz("failures_since").notNull().defaultNow(),
+    /** Next planned start; `null` = not yet computed (new or migrated) or switched off. */
+    nextRunAt: timestamptz("next_run_at"),
+    lastRunAt: timestamptz("last_run_at"),
+    lastSkipReason: text("last_skip_reason"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Created by the coordinator (`save_schedule`). */
+    createdByCoordinator: boolean("created_by_coordinator").notNull().default(false),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
-  (table) => [primaryKey({ name: "harness_schedule_state_pk", columns: [table.projectId, table.entryId] })],
+  (table) => [index("project_schedules_project_idx").on(table.projectId), index("project_schedules_due_idx").on(table.enabled, table.nextRunAt)],
 );
+
+export type ProjectScheduleRow = typeof projectSchedules.$inferSelect;
+

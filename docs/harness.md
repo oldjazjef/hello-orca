@@ -11,12 +11,13 @@ The harness is everything hello-orca puts around the agent: tools in the runner,
 | Variables and secrets (`environment`) | off | Environment variables for all jobs. Secrets are write-only in the UI; the host masks them in the output. |
 | Verify loop (`verify`) | on | Checks run before the PR in every changed repository: your own command, or detected from the repository (package.json scripts `typecheck`/`lint`/`test`, `build` only without them, dependencies installed first; `cargo test`; `go vet` + `go test`; `pytest`; `flutter`/`dart analyze` + `test`; otherwise `make check`/`make test`; only tools installed in the runner). On red, the same agent gets the output and repairs, up to N rounds (default 2, at most 5); after that the job fails or the PR carries a warning. The result is shown on the job ("Checks") and red checks block auto-merge, also in repositories without CI. |
 | Resume session (`session`) | on | Follow-up questions and retries resume the Claude session. |
-| Scheduled jobs (`schedule`) | off | Hourly, daily, or weekly, in the chosen time zone. A new entry does not start immediately. |
 | Project memory (`memory`) | off | Notes that go into every prompt; the Coordinator maintains them with `memory_write`. |
 | Usage and costs (`usage`) | on | Tokens and costs per job in the thread; optionally a cap per job (Claude). |
 | Loop protection (`limits`) | on | Upper limits per automatic chain: jobs (default 25), run time of the agents (default 6 h), optionally costs and tokens. A chain starts with a job a human started (message, follow-up, retry, reply) and contains everything hello-orca or the coordinator starts from it on its own (plan steps, `request_job`, failure analyses, new attempts, automatic conflict jobs, approval runs). At the limit, further jobs of the chain wait; the main chat says so and the job card offers "Continue chain" (limits apply once more) or "Stop chain" (waiting jobs are cancelled). Running jobs are not interrupted. |
 | Network (`network`) | on | Allowlist for the runners' network access: built-in list (Anthropic, OpenAI, package sources, GitHub read-only) plus custom hosts (`api.example.com` or `*.example.com`). Enforced by the host via an internal Docker network and an egress proxy; WebFetch and browser reach only allowed hosts, web search (server-side at Anthropic) keeps working. Blocked hosts are listed at the end of the job output. Applies from the runner's next start. Off: open network. |
 | Sandbox limits (`sandbox`) | off | CPU, memory, processes per runner; also apply to running runners. |
+
+Recurring jobs used to be the plugin "Scheduled jobs"; they are now schedules of their own under **Settings → Schedules** (see [schedules.md](schedules.md)). Existing entries were moved there by the migration.
 
 ## Limits and open points
 

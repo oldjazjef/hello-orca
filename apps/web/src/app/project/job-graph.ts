@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideArchive, lucideArchiveRestore } from "@ng-icons/lucide";
+import { lucideArchive, lucideArchiveRestore, lucideCalendarClock } from "@ng-icons/lucide";
 import type { Job } from "@orca/protocol";
 import { ChatStore } from "../chat/chat-store";
 import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "../chat/job-labels";
@@ -114,7 +114,7 @@ const FLOW_PAGE = 8;
 @Component({
   selector: "orca-job-graph",
   imports: [EmptyState, NgIcon],
-  providers: [provideIcons({ lucideArchive, lucideArchiveRestore })],
+  providers: [provideIcons({ lucideArchive, lucideArchiveRestore, lucideCalendarClock })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (flows().length === 0) {
@@ -167,6 +167,11 @@ const FLOW_PAGE = 8;
         >
           <header class="flow-header">
             <h3 class="flow-title">{{ view.title }}</h3>
+            @if (view.flow.root.schedule; as schedule) {
+              <span class="flow-schedule" data-testid="flow-schedule" [attr.title]="t('project.jobGraph.scheduledTitle')">
+                <ng-icon name="lucideCalendarClock" size="13" aria-hidden="true" />{{ t("project.jobGraph.scheduled", { title: schedule.title }) }}
+              </span>
+            }
             <span class="flow-side">
               <span class="flow-meta">
                 {{ view.flow.nodes.length === 1 ? t("project.jobGraph.jobCountOne", { count: view.flow.nodes.length }) : t("project.jobGraph.jobCountMany", { count: view.flow.nodes.length }) }}
@@ -371,6 +376,20 @@ const FLOW_PAGE = 8;
       font-weight: 600;
       overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .flow-schedule {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      flex: none;
+      margin-inline-end: auto;
+      padding: 0.0625rem 0.5rem;
+      border-radius: var(--pill-radius);
+      background: var(--info-bg);
+      color: var(--info-fg);
+      font-size: var(--text-xs);
+      font-weight: 600;
       white-space: nowrap;
     }
     .flow--archived {

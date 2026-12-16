@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 // Harness as a plugin system: everything around running the agents (tools, Files, board, browser, custom MCP servers,
-// environment and secrets, verify command, sessions, costs, scheduled jobs, project memory, sandbox) is a plugin that is
+// environment and secrets, verify command, sessions, costs, project memory, sandbox) is a plugin that is
 // switched on or off and configured per project. When assigning a job the server resolves the settings into a
-// `JobHarness`; the host only knows this resolved result, not plugins.
+// `JobHarness`; the host only knows this resolved result, not plugins. Recurring jobs are no plugin but schedules
+// of their own (`schedules.ts`).
 
 /** The harness plugins. */
-export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "schedule", "memory", "sandbox", "network", "limits"]);
+export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "memory", "sandbox", "network", "limits"]);
 export type HarnessPluginId = z.infer<typeof HarnessPluginId>;
 
 // ---------------------------------------------------------------- Konfigurationen
@@ -127,49 +128,6 @@ export const VerifyConfig = z.strictObject({
   timeoutSec: z.number().int().min(30).max(3600).default(600),
 });
 export type VerifyConfig = z.infer<typeof VerifyConfig>;
-
-/** Recurrence of a scheduled job; times apply in `timezone`. `weekday`: 0 = Sunday. */
-export const ScheduleRepeat = z.discriminatedUnion("every", [
-  z.object({ every: z.literal("hour"), minute: z.number().int().min(0).max(59) }),
-  z.object({ every: z.literal("day"), hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59) }),
-  z.object({ every: z.literal("week"), weekday: z.number().int().min(0).max(6), hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59) }),
-]);
-export type ScheduleRepeat = z.infer<typeof ScheduleRepeat>;
-
-/** Whether `zone` is a known IANA time zone name. */
-export function isTimeZone(zone: string): boolean {
-  try {
-    new Intl.DateTimeFormat("de-CH", { timeZone: zone });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export const ScheduleEntry = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, { error: "Identifier: lowercase letters, digits, hyphen." }),
-  title: z.string().trim().min(1, { error: "The title is missing." }).max(120),
-  /** Task for the agent; like a message in the chat. */
-  instruction: z.string().trim().min(1, { error: "The task is missing." }).max(4000),
-  /** Handle of an agent or team of the project, without `@`. */
-  target: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/, { error: "Invalid handle." }),
-  repeat: ScheduleRepeat,
-  timezone: z.string().max(60).refine(isTimeZone, { error: "Unknown time zone." }).default("Europe/Zurich"),
-  enabled: z.boolean().default(true),
-});
-export type ScheduleEntry = z.infer<typeof ScheduleEntry>;
-
-export const SCHEDULE_ENTRIES_MAX = 10;
-
-/** Scheduled jobs: hello-orca starts the task at the configured time as if someone had written it in the chat. */
-export const ScheduleConfig = z.strictObject({
-  entries: z
-    .array(ScheduleEntry)
-    .max(SCHEDULE_ENTRIES_MAX)
-    .default([])
-    .refine((entries) => new Set(entries.map((entry) => entry.id)).size === entries.length, { error: "An identifier appears twice." }),
-});
-export type ScheduleConfig = z.infer<typeof ScheduleConfig>;
 
 export const MEMORY_MAX_CHARS = 8000;
 
@@ -319,7 +277,6 @@ export const HARNESS_CONFIG_SCHEMAS = {
   "mcp-servers": McpServersConfig,
   environment: EnvironmentConfig,
   verify: VerifyConfig,
-  schedule: ScheduleConfig,
   memory: MemoryConfig,
   sandbox: SandboxLimits,
   network: NetworkConfig,
@@ -360,7 +317,6 @@ export const HARNESS_PLUGINS: readonly HarnessPluginInfo[] = [
   { id: "environment", title: "Environment and secrets", summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "verify", title: "Verify loop", summary: "Tests, lint and build run before the pull request (detected from the repository or your own command). If they are red, the agent repairs them first.", category: "run", defaultEnabled: true, clis: "all" },
   { id: "session", title: "Resume session", summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.", category: "run", defaultEnabled: true, clis: "claude" },
-  { id: "schedule", title: "Scheduled jobs", summary: "Tasks that hello-orca starts regularly, e.g. a nightly test run.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "memory", title: "Project memory", summary: "Notes about the project that every job gets in its prompt. The coordinator maintains them.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "usage", title: "Costs and tokens", summary: "Shows costs and tokens per job and project. Optionally with an upper limit per job.", category: "safety", defaultEnabled: true, clis: "all" },
   { id: "network", title: "Network", summary: "The runner only reaches allowed hosts (Anthropic, OpenAI, package registries, GitHub read-only and the project's hosts). When disabled the network is open.", category: "safety", defaultEnabled: true, clis: "all" },
@@ -388,7 +344,6 @@ export const HarnessPluginState = z.discriminatedUnion("id", [
   z.object({ id: z.literal("mcp-servers"), enabled: z.boolean(), config: McpServersConfig }),
   z.object({ id: z.literal("environment"), enabled: z.boolean(), config: EnvironmentConfig }),
   z.object({ id: z.literal("verify"), enabled: z.boolean(), config: VerifyConfig }),
-  z.object({ id: z.literal("schedule"), enabled: z.boolean(), config: ScheduleConfig }),
   z.object({ id: z.literal("memory"), enabled: z.boolean(), config: MemoryConfig }),
   z.object({ id: z.literal("sandbox"), enabled: z.boolean(), config: SandboxLimits }),
   z.object({ id: z.literal("network"), enabled: z.boolean(), config: NetworkConfig }),

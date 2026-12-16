@@ -1,7 +1,7 @@
-import type { ChangeSetStatus, ChecksState, JobStatus, PlanStatus, PullRequestState } from "@orca/protocol";
+import type { ChangeSetStatus, ChecksState, JobStatus, PlanStatus, PullRequestState, ScheduleOverlap, ScheduleTrigger } from "@orca/protocol";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { HandleExecutor } from "../common/project-handles.js";
-import { changeSets, jobRepositories, jobs, plans, planTasks } from "../db/schema.js";
+import { changeSets, jobRepositories, jobs, plans, planTasks, projectSchedules, projects } from "../db/schema.js";
 
 // Project state for the coordinator: jobs, plans, pull requests and change sets from hello-orca's data. The coordinator
 // should answer questions like "Are all jobs done?" with it instead of guessing in the code. The state is only built on assignment
@@ -78,6 +78,21 @@ export interface ProjectStatus {
   /** Jobs that were omitted beyond the upper limit. */
   readonly omittedJobs: number;
   readonly plans: readonly StatusPlan[];
+  readonly schedules: readonly StatusSchedule[];
+  /** The coordinator may change schedules with `save_schedule`/`delete_schedule`. */
+  readonly coordinatorMayManageSchedules: boolean;
+}
+
+/** A schedule (recurring job) of the project. */
+export interface StatusSchedule {
+  readonly id: string;
+  readonly title: string;
+  readonly target: string;
+  readonly trigger: ScheduleTrigger;
+  readonly timezone: string;
+  readonly enabled: boolean;
+  readonly overlap: ScheduleOverlap;
+  readonly nextRunAt: Date | null;
 }
 
 /**
@@ -190,12 +205,21 @@ export async function loadProjectStatus(db: HandleExecutor, projectId: string, o
       })),
   }));
 
+  const scheduleRows = await db
+    .select({ id: projectSchedules.id, title: projectSchedules.title, target: projectSchedules.target, trigger: projectSchedules.trigger, timezone: projectSchedules.timezone, enabled: projectSchedules.enabled, overlap: projectSchedules.overlap, nextRunAt: projectSchedules.nextRunAt })
+    .from(projectSchedules)
+    .where(eq(projectSchedules.projectId, projectId))
+    .orderBy(asc(projectSchedules.createdAt));
+  const [project] = await db.select({ coordinatorSchedules: projects.coordinatorSchedules }).from(projects).where(eq(projects.id, projectId)).limit(1);
+
   return {
     now,
     totals,
     jobs: statusJobs,
     omittedJobs: Math.max(0, (relevantCount?.value ?? shown.length) - shown.length),
     plans: statusPlans,
+    schedules: scheduleRows,
+    coordinatorMayManageSchedules: project?.coordinatorSchedules ?? false,
   };
 }
 
@@ -316,6 +340,19 @@ export function projectStatusText(status: ProjectStatus): string {
     lines.push(planLine(plan, status.now));
   }
 
+  lines.push("", "### Schedules (recurring jobs hello-orca starts by itself)");
+  if (status.schedules.length === 0) {
+    lines.push("- none");
+  }
+  for (const schedule of status.schedules) {
+    lines.push(scheduleLine(schedule, status.now));
+  }
+  lines.push(
+    status.coordinatorMayManageSchedules
+      ? "You may create, change (with id) and delete schedules with save_schedule and delete_schedule when humans ask for recurring work."
+      : "Only humans manage schedules in this project (Settings → Schedules); save_schedule and delete_schedule are not allowed.",
+  );
+
   const open = workJobs.filter(needsAttention);
   lines.push(
     "",
@@ -324,6 +361,21 @@ export function projectStatusText(status: ProjectStatus): string {
       : `Data conclusion: still open are ${open.map((job) => `#${String(job.number)}`).join(", ") || "no jobs"}${openPlansText(status.plans)}.`,
   );
   return lines.join("\n");
+}
+
+function scheduleLine(schedule: StatusSchedule, now: Date): string {
+  const when = schedule.trigger.kind === "cron" ? `cron "${schedule.trigger.expression}" (${schedule.timezone})` : `every ${String(schedule.trigger.minutes)} min`;
+  const next = !schedule.enabled ? "off" : schedule.nextRunAt === null ? "next run being planned" : schedule.nextRunAt.getTime() <= now.getTime() ? "due now" : `next run in ${until(schedule.nextRunAt, now)}`;
+  return `- "${schedule.title}" (id ${schedule.id}) for @${schedule.target}: ${when}, overlap ${schedule.overlap}, ${next}`;
+}
+
+function until(then: Date, now: Date): string {
+  const minutes = Math.round((then.getTime() - now.getTime()) / 60_000);
+  if (minutes < 60) {
+    return `${String(minutes)} min`;
+  }
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${String(hours)} h` : `${String(Math.round(hours / 24))} days`;
 }
 
 function totalsText(totals: ProjectStatus["totals"]): string {

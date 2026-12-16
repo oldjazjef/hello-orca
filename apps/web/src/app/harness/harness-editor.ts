@@ -12,7 +12,7 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { t } from "../i18n/i18n";
 import { checkedOf } from "./form-helpers";
-import { McpServersPluginForm, MemoryPluginForm, EnvironmentPluginForm, NetworkPluginForm, LimitsPluginForm, SandboxPluginForm, SchedulePluginForm, SessionPluginForm, UsagePluginForm, VerifyPluginForm } from "./plugin-forms";
+import { McpServersPluginForm, MemoryPluginForm, EnvironmentPluginForm, NetworkPluginForm, LimitsPluginForm, SandboxPluginForm, SessionPluginForm, UsagePluginForm, VerifyPluginForm } from "./plugin-forms";
 
 /** A category of the editor with its plugins. */
 interface Group {
@@ -28,7 +28,7 @@ interface Group {
 @Component({
   selector: "orca-harness-editor",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [UsagePluginForm, SessionPluginForm, VerifyPluginForm, LimitsPluginForm, SandboxPluginForm, NetworkPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm, SchedulePluginForm],
+  imports: [UsagePluginForm, SessionPluginForm, VerifyPluginForm, LimitsPluginForm, SandboxPluginForm, NetworkPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm],
   template: `
     <section class="stack" aria-labelledby="harness-heading" data-testid="harness-editor">
       <div>
@@ -91,9 +91,6 @@ interface Group {
                 }
                 @if (entry.state.id === "environment") {
                   <orca-environment-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
-                }
-                @if (entry.state.id === "schedule") {
-                  <orca-schedule-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
                 }
               }
               @if (!hasForm(entry.info.id) && errorId() === entry.info.id && error(); as message) {
@@ -271,8 +268,6 @@ function pluginTitle(id: HarnessPluginId): string {
       return t("harness.plugins.verify.title");
     case "session":
       return t("harness.plugins.session.title");
-    case "schedule":
-      return t("harness.plugins.schedule.title");
     case "memory":
       return t("harness.plugins.memory.title");
     case "usage":
@@ -302,8 +297,6 @@ function pluginSummary(id: HarnessPluginId): string {
       return t("harness.plugins.verify.summary");
     case "session":
       return t("harness.plugins.session.summary");
-    case "schedule":
-      return t("harness.plugins.schedule.summary");
     case "memory":
       return t("harness.plugins.memory.summary");
     case "usage":
