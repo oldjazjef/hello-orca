@@ -95,6 +95,11 @@ export const project = {
     incomingRetry: "new attempt of {from}",
     incomingRequest: "follow-up task of {from}",
   },
+  filesViews: {
+    label: "Files views",
+    list: "Files",
+    references: "References",
+  },
   files: {
     heading: "Files",
     description:

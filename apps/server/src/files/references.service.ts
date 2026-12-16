@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   groupReferenceFiles,
-  isReferenceImage,
+  isReferenceSheet,
   type ProjectReference,
   type ProjectReferenceListResponse,
   REFERENCES_DIR,
@@ -20,9 +20,9 @@ import { FilesService } from "./files.service.js";
 const SHEET_MAX_BYTES = 64 * 1024;
 
 /**
- * References of a project (character sheets, style guides): folders `references/<slug>/` in Files with a sheet
- * `reference.json` and images. Images are uploaded and deleted through Files; this service reads and writes the
- * sheets and lists the references.
+ * References of a project (style guides, brands, characters, places, templates…): folders `references/<slug>/` in
+ * Files with a sheet `reference.json` and reference files. Files are uploaded and deleted through Files; this service
+ * reads and writes the sheets and lists the references.
  */
 @Injectable()
 export class ReferencesService {
@@ -48,8 +48,8 @@ export class ReferencesService {
   }
 
   /**
-   * Copies an image from Files into a reference (e.g. an approved review image). Keeps the file name; if the
-   * reference already has a file of that name, a suffix is added.
+   * Copies a file from Files into a reference (e.g. an approved review image or a guide PDF). Keeps the file name; if
+   * the reference already has a file of that name, a suffix is added.
    */
   async addImageByMember(workspaceId: string, projectId: string, userId: string, slug: ReferenceSlug, fileId: string): Promise<ProjectReference> {
     await requireProject(this.db, workspaceId, projectId);
@@ -61,8 +61,8 @@ export class ReferencesService {
     if (file === undefined) {
       throw new NotFoundException("File not found.");
     }
-    if (!isReferenceImage(file)) {
-      throw new BadRequestException("Only images (PNG, JPEG, GIF, WebP) can become reference images.");
+    if (isReferenceSheet(file)) {
+      throw new BadRequestException("A reference sheet cannot become a reference file.");
     }
     const prefix = referencePrefix(slug);
     if (file.path.startsWith(prefix)) {
@@ -73,7 +73,7 @@ export class ReferencesService {
       throw new NotFoundException("File not found.");
     }
     const name = file.path.slice(file.path.lastIndexOf("/") + 1);
-    const taken = new Set(reference.images.map((image) => image.path));
+    const taken = new Set([...reference.images, ...reference.files].map((entry) => entry.path));
     const dot = name.lastIndexOf(".");
     const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
     let path = `${prefix}${name}`;
@@ -83,12 +83,12 @@ export class ReferencesService {
     await this.files.writeBytes(projectId, path, bytes, { kind: "user", userId });
     const saved = (await this.list(projectId)).find((entry) => entry.slug === slug);
     if (saved === undefined) {
-      throw new Error("The reference is missing after adding an image.");
+      throw new Error("The reference is missing after adding a file.");
     }
     return saved;
   }
 
-  /** Deletes the reference folder with its sheet and all images. */
+  /** Deletes the reference folder with its sheet and all files. */
   async removeByMember(workspaceId: string, projectId: string, slug: ReferenceSlug): Promise<void> {
     await requireProject(this.db, workspaceId, projectId);
     if ((await this.files.removeByPrefix(projectId, referencePrefix(slug))) === 0) {
@@ -99,7 +99,7 @@ export class ReferencesService {
   /** Short list for the job prompt: only references with a valid sheet. */
   async summaries(projectId: string): Promise<ReferenceSummary[]> {
     return (await this.list(projectId)).flatMap((reference) =>
-      reference.sheet === null ? [] : [{ slug: reference.slug, name: reference.sheet.name, kind: reference.sheet.kind, imageCount: reference.images.length }],
+      reference.sheet === null ? [] : [{ slug: reference.slug, name: reference.sheet.name, kind: reference.sheet.kind, imageCount: reference.images.length, fileCount: reference.files.length }],
     );
   }
 

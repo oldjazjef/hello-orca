@@ -38,6 +38,14 @@ export const SETTINGS_SECTIONS = [
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 
+/** Sub-views of the files tab; `references` appears in the URL as `?view=references`. */
+export type FilesView = "list" | "references";
+
+/** Resolves `?view=` of the files tab; anything unknown is the file list. */
+export function filesViewOf(view: string | null): FilesView {
+  return view === "references" ? "references" : "list";
+}
+
 export interface ProjectLocation {
   readonly tab: ProjectTab;
   readonly section: SettingsSection;

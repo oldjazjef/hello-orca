@@ -323,7 +323,7 @@ describe("Comparison link without a PR (FR-MERGE-01)", () => {
 
 describe("References in the prompt", () => {
   it("lists the project's references and asks to follow them", () => {
-    const note = orcaNote(assignment({ references: [{ slug: "mira", name: "Mira", kind: "character", imageCount: 3 }] }));
+    const note = orcaNote(assignment({ references: [{ slug: "mira", name: "Mira", kind: "character", imageCount: 3, fileCount: 0 }] }));
     expect(note).toContain("This project has: Mira (character, slug mira, 3 images).");
     expect(note).toContain("call mcp__orca__read_reference and follow it strictly");
   });

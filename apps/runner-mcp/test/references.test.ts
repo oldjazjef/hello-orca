@@ -78,13 +78,13 @@ describe("Runner MCP: references", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("returns sheet, filled template and images, and copies the images into the container", async () => {
+  it("returns sheet, filled template and images, and copies all reference files into the container", async () => {
     const caller = new FilesCaller(
       filesDir,
       storeOf([
         ["references/mira/reference.json", "application/json", sheet],
         ["references/mira/front.png", "image/png", "PNG-FRONT"],
-        ["references/mira/notes.txt", "text/plain", "ignore me"],
+        ["references/mira/notes.txt", "text/plain", "style notes"],
       ]),
     );
     const result = CallToolResultSchema.parse(await readReference(caller, filesDir, readDir, "unavailable", { reference: "MIRA", values: { pose: "running" } }));
@@ -96,6 +96,8 @@ describe("Runner MCP: references", () => {
     expect(text).toContain("Palette (use only these colours): #d9452b");
     expect(text).toContain("(open placeholders: {mood}):\nSprite of Mira, running, {mood}.");
     expect(readFileSync(join(readDir, "references", "mira", "front.png"), "utf8")).toBe("PNG-FRONT");
+    expect(readFileSync(join(readDir, "references", "mira", "notes.txt"), "utf8")).toBe("style notes");
+    expect(text).toContain(`Other reference files (read them, e.g. guides or templates):\n- ${join(readDir, "references", "mira", "notes.txt")}`);
     // Staged copies are cleaned up.
     expect(readdirSync(filesDir)).toEqual([]);
   });
@@ -108,7 +110,7 @@ describe("Runner MCP: references", () => {
   });
 
   it("finds a reference by slug or display name", () => {
-    const reference = { slug: "old-bob", sheet: { version: 1 as const, name: "Old Bob", kind: "character" as const, description: "", traits: [], palette: [], promptTemplate: "" }, problem: null, images: [], updatedAt: "2026-12-16T10:00:00.000Z" };
+    const reference = { slug: "old-bob", sheet: { version: 1 as const, name: "Old Bob", kind: "character" as const, description: "", traits: [], palette: [], promptTemplate: "" }, problem: null, images: [], files: [], updatedAt: "2026-12-16T10:00:00.000Z" };
     expect(findReference([reference], "old-bob")).toBe(reference);
     expect(findReference([reference], " old bob ")).toBe(reference);
     expect(findReference([reference], "bob")).toBeUndefined();

@@ -411,7 +411,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       {
         title: "List references",
         description:
-          "Lists the project's references: character sheets, style guides and places (folders references/<slug>/ in Files) that keep images consistent. Read one with read_reference before you create an image about it.",
+          "Lists the project's references: style guides, brands, characters, places, objects, templates… (folders references/<slug>/ in Files) that keep work consistent across tasks. Read one with read_reference before you work on something it applies to.",
         inputSchema: {},
       },
       async () => listReferences(caller, options.filesDir, FILES_UNAVAILABLE),
@@ -424,7 +424,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       "read_reference",
       {
         title: "Read reference",
-        description: `Shows a reference (character sheet, style guide, place): description, fixed traits, palette, the prompt template filled with values, and the reference images. The images are also copied to ${DEFAULT_READ_DIR}/references/<slug>/ for image tools. Follow it strictly for every image about this reference.`,
+        description: `Shows a reference (style guide, brand, character, place, template…): description, fixed rules, palette, the prompt template filled with values, and the reference images. All reference files (images, PDFs, texts…) are also copied to ${DEFAULT_READ_DIR}/references/<slug>/. Follow it strictly for all work it applies to.`,
         inputSchema: ReadReferenceToolInput.shape,
       },
       async (input) => readReference(caller, options.filesDir, DEFAULT_READ_DIR, FILES_UNAVAILABLE, input),

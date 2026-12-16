@@ -2,9 +2,10 @@ import { z } from "zod";
 import { ProjectFile } from "./files.js";
 import { IsoTimestamp } from "./workspaces.js";
 
-// References of a project: character sheets, style guides and places that keep images consistent across many
-// pictures (e.g. the same figure in every panel). A reference is a folder in Files, `references/<slug>/`, with a sheet
-// `reference.json` (description, fixed traits, palette, prompt template) and any number of reference images next to it.
+// References of a project: anything work should stay consistent with across many tasks, e.g. a style guide, a brand, a
+// character, a place, an object or a template. A reference is a folder in Files, `references/<slug>/`, with a sheet
+// `reference.json` (description, fixed rules, palette, prompt template) and any number of reference files next to it
+// (images are shown as images; other files such as PDFs or text are listed).
 // Because it lives in Files, agents and humans already see it there and on the board; the server only reads and
 // validates the sheets, and agents fetch a whole reference (sheet + images) with the MCP tool `read_reference`.
 
@@ -19,8 +20,8 @@ export const REFERENCE_TOOL_IMAGES_MAX = 8;
 /** Largest image that `read_reference` hands to the agent as image content (bigger ones stay files only). */
 export const REFERENCE_TOOL_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 
-/** Kind of a reference. */
-export const ReferenceKind = z.enum(["character", "style", "place", "object"]);
+/** Kind of a reference (only a label; every kind works the same way). */
+export const ReferenceKind = z.enum(["style", "brand", "character", "place", "object", "template", "other"]);
 export type ReferenceKind = z.infer<typeof ReferenceKind>;
 
 /** Folder name of a reference: lowercase letters, digits and dashes, e.g. `mira` or `old-bob`. */
@@ -42,29 +43,31 @@ export type HexColor = z.infer<typeof HexColor>;
 export const ReferenceSheet = z.object({
   /** Format version of the sheet. */
   version: z.literal(1).default(1),
-  /** Display name, e.g. "Mira". */
+  /** Display name, e.g. "House style" or "Mira". */
   name: z.string().trim().min(1).max(80),
   kind: ReferenceKind,
-  /** Who or what this is, in a few sentences. */
+  /** What this reference is and when it applies, in a few sentences. */
   description: z.string().max(2000).default(""),
-  /** Traits that must never change, e.g. "red hair with fringe", "8×11 px sprite". */
+  /** Rules that must always hold, e.g. "1 px outline", "logo always top left", "red hair with fringe". */
   traits: z.array(z.string().trim().min(1).max(200)).max(30).default([]),
   /** Only these colours may be used; empty = no fixed palette. */
   palette: z.array(HexColor).max(64).default([]),
-  /** Prompt every image task about this reference starts from; `{placeholders}` are filled per task. */
+  /** Prompt every task about this reference starts from; `{placeholders}` are filled per task. */
   promptTemplate: z.string().max(4000).default(""),
 });
 export type ReferenceSheet = z.infer<typeof ReferenceSheet>;
 /** Sheet as it is written (defaults may be omitted). */
 export type ReferenceSheetInput = z.input<typeof ReferenceSheet>;
 
-/** A reference with its sheet and images (as files in Files). */
+/** A reference with its sheet, images and other files (as files in Files). */
 export const ProjectReference = z.object({
   slug: ReferenceSlug,
   /** `null` if the folder has no valid sheet (yet); `problem` then says why. */
   sheet: ReferenceSheet.nullable(),
   problem: z.string().nullable(),
   images: z.array(ProjectFile),
+  /** Other reference files (PDF, text, …), without the sheet. */
+  files: z.array(ProjectFile).default([]),
   updatedAt: IsoTimestamp,
 });
 export type ProjectReference = z.infer<typeof ProjectReference>;
@@ -78,6 +81,7 @@ export const ReferenceSummary = z.object({
   name: z.string().max(80),
   kind: ReferenceKind,
   imageCount: z.number().int().min(0),
+  fileCount: z.number().int().min(0).default(0),
 });
 export type ReferenceSummary = z.infer<typeof ReferenceSummary>;
 
@@ -116,6 +120,11 @@ export function slugifyReferenceName(name: string): ReferenceSlug | undefined {
 
 /** Image types a reference image may have. */
 export const REFERENCE_IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/** Whether a file is the sheet of a reference. */
+export function isReferenceSheet(file: Pick<ProjectFile, "path">): boolean {
+  return file.path.endsWith(`/${REFERENCE_SHEET_FILE}`);
+}
 
 /** Whether a file in a reference folder is a reference image. */
 export function isReferenceImage(file: Pick<ProjectFile, "path" | "mimeType">): boolean {
@@ -161,6 +170,7 @@ export function groupReferenceFiles(files: readonly ProjectFile[], sheets: Reado
       sheet: parsed?.success === true ? parsed.data : null,
       problem: raw === undefined ? `${REFERENCE_SHEET_FILE} is missing.` : parsed?.success === true ? null : `${REFERENCE_SHEET_FILE} is not valid.`,
       images: folder.filter(isReferenceImage),
+      files: folder.filter((file) => !isReferenceImage(file) && !isReferenceSheet(file)),
       updatedAt,
     });
   }

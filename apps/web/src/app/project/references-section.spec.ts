@@ -26,6 +26,7 @@ const mira: ProjectReference = {
       updatedAt: "2026-12-16T10:00:00.000Z",
     },
   ],
+  files: [],
   updatedAt: "2026-12-16T10:00:00.000Z",
 };
 
@@ -118,11 +119,11 @@ describe("ReferencesSection", () => {
     button("[data-testid=reference-save]").click();
     const request = http.expectOne(`${BASE}/old-bob`);
     expect(request.request.method).toBe("PUT");
-    expect(request.request.body).toEqual({ version: 1, name: "Old Bob", kind: "character", description: "", traits: ["grey beard", "brown hat"], palette: ["#d9452b"], promptTemplate: "" });
+    expect(request.request.body).toEqual({ version: 1, name: "Old Bob", kind: "style", description: "", traits: ["grey beard", "brown hat"], palette: ["#d9452b"], promptTemplate: "" });
     request.flush({ ...mira, slug: "old-bob", images: [], sheet: { ...mira.sheet, name: "Old Bob" } });
     fixture.detectChanges();
     expect(hostElement(fixture).querySelectorAll("[data-testid=reference-card]")).toHaveLength(1);
-    expect(hostElement(fixture).textContent).toContain("Add images");
+    expect(hostElement(fixture).textContent).toContain("Add files");
   });
 
   it("refuses a name whose folder exists already", () => {

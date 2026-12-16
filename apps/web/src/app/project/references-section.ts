@@ -3,7 +3,6 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
   type ProjectFile,
   type ProjectReference,
-  REFERENCE_IMAGE_TYPES,
   ReferenceKind,
   type ReferenceSheet,
   type ReferenceSlug,
@@ -26,7 +25,7 @@ interface Draft {
   readonly promptTemplate: string;
 }
 
-const EMPTY_DRAFT: Draft = { name: "", kind: "character", description: "", traits: "", palette: [], promptTemplate: "" };
+const EMPTY_DRAFT: Draft = { name: "", kind: "style", description: "", traits: "", palette: [], promptTemplate: "" };
 
 /** Form fields → sheet (empty lines and surrounding spaces of the traits dropped, colours in lowercase). */
 export function draftToSheet(draft: Draft): ReferenceSheet {
@@ -52,7 +51,7 @@ export function sheetToDraft(sheet: ReferenceSheet): Draft {
 const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "#ffffff", "#3fa34d", "#f2c230"];
 
 /**
- * References of a project (character sheets, style guides, places) above the Files list: a card per reference and an
+ * References of a project (style guides, brands, characters, templates…) in the "References" view of Files: a card per reference and an
  * editor for sheet and images. Sheets and images live in Files under `references/<slug>/`.
  */
 @Component({
@@ -104,6 +103,9 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
                       <orca-pill variant="warning">{{ t("references.invalid") }}</orca-pill>
                     }
                     <span class="hint">{{ imageCount(reference.images.length) }}</span>
+                    @if (reference.files.length > 0) {
+                      <span class="hint">{{ fileCount(reference.files.length) }}</span>
+                    }
                   </span>
                 </button>
               </li>
@@ -181,13 +183,28 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
                       ×
                     </button>
                   </figure>
-                } @empty {
+                }
+                @for (file of reference.files; track file.id) {
+                  <span class="file-chip" data-testid="reference-file">
+                    <a class="mono" [href]="contentUrl(file)" target="_blank" rel="noopener">{{ nameOf(file.path) }}</a>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-ghost danger"
+                      (click)="removeImage(file)"
+                      [disabled]="busy()"
+                      [attr.aria-label]="t('references.form.removeImage', { name: nameOf(file.path) })"
+                    >
+                      ×
+                    </button>
+                  </span>
+                }
+                @if (reference.images.length === 0 && reference.files.length === 0) {
                   <p class="hint">{{ t("references.form.noImages") }}</p>
                 }
               </div>
               <label class="btn btn-sm upload">
                 {{ t("references.form.addImages") }}
-                <input type="file" multiple [attr.accept]="imageTypes" (change)="addImages($event)" [disabled]="busy()" data-testid="reference-image-input" />
+                <input type="file" multiple (change)="addImages($event)" [disabled]="busy()" data-testid="reference-image-input" />
               </label>
             } @else {
               <p class="hint">{{ t("references.form.imagesAfterSave") }}</p>
@@ -231,14 +248,14 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
 
           <label class="field">
             {{ t("references.form.template") }}
-            <span class="hint">{{ t("references.form.templateHint", { example: "{pose}" }) }}</span>
+            <span class="hint">{{ t("references.form.templateHint", { example: "{subject}" }) }}</span>
             <textarea
               [rows]="rowsFor(draft().promptTemplate, 3)"
               class="mono"
               maxlength="4000"
               [value]="draft().promptTemplate"
               (input)="patch({ promptTemplate: value($event) })"
-              [attr.placeholder]="t('references.form.templatePlaceholder', { example: '{pose}' })"
+              [attr.placeholder]="t('references.form.templatePlaceholder', { example: '{subject}' })"
               data-testid="reference-template"
             ></textarea>
           </label>
@@ -390,6 +407,22 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
       gap: calc(var(--spacing) * 3);
       flex-wrap: wrap;
     }
+    .file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 1);
+      align-self: start;
+      max-inline-size: 16rem;
+      padding: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
+      font-size: var(--text-sm);
+    }
+    .file-chip a {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .image {
       position: relative;
       margin: 0;
@@ -479,7 +512,6 @@ export class ReferencesSection implements OnInit {
 
   protected readonly t = t;
   protected readonly kinds = ReferenceKind.options;
-  protected readonly imageTypes = REFERENCE_IMAGE_TYPES.join(",");
   protected readonly references = signal<ProjectReference[] | undefined>(undefined);
   protected readonly loadError = signal<string | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
@@ -518,6 +550,10 @@ export class ReferencesSection implements OnInit {
 
   protected imageCount(count: number): string {
     return count === 1 ? t("references.images.one", { count }) : t("references.images.other", { count });
+  }
+
+  protected fileCount(count: number): string {
+    return count === 1 ? t("references.otherFiles.one", { count }) : t("references.otherFiles.other", { count });
   }
 
   protected contentUrl(file: ProjectFile): string {
@@ -638,11 +674,6 @@ export class ReferencesSection implements OnInit {
     }
     const files = Array.from(target.files ?? []);
     target.value = "";
-    const notImage = files.find((file) => !REFERENCE_IMAGE_TYPES.includes(file.type));
-    if (notImage !== undefined) {
-      this.error.set(t("references.form.notImage", { name: notImage.name }));
-      return;
-    }
     this.error.set(undefined);
     this.busy.set(true);
     this.uploadNext(slug, files, 0);
@@ -672,7 +703,7 @@ export class ReferencesSection implements OnInit {
       this.reload();
       return;
     }
-    const name = file.name.replace(/[/\\]/g, "-").trim() || `image-${String(index + 1)}`;
+    const name = file.name.replace(/[/\\]/g, "-").trim() || `file-${String(index + 1)}`;
     this.api
       .uploadFile(this.workspaceId(), this.projectId(), `${referencePrefix(slug)}${name}`, file)
       .pipe(takeUntilDestroyed(this.destroyRef))

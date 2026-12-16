@@ -75,6 +75,7 @@ describe.skipIf(databaseUrl === undefined)("References of a project (with Postgr
     const [reference, ...rest] = await list();
     expect(rest).toEqual([]);
     expect(reference?.images.map((image) => image.path)).toEqual(["references/mira/front.png"]);
+    expect(reference?.files.map((file) => file.path)).toEqual(["references/mira/notes.txt"]);
     expect(reference?.sheet?.traits).toEqual(["red hair with fringe", "blue cloak"]);
 
     const files = ProjectFileListResponse.parse((await server.request("GET", `${base()}/files?prefix=references/`, { cookie: owner })).body);
@@ -224,6 +225,6 @@ describe.skipIf(databaseUrl === undefined)("References of a project (with Postgr
     await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
     await postMessage(server, owner, workspaceId, projectId, "@artist draw Mira running");
     const assign = await socket.waitFor("assignJob");
-    expect(assign.references).toEqual([{ slug: "mira", name: "Mira", kind: "character", imageCount: 1 }]);
+    expect(assign.references).toEqual([{ slug: "mira", name: "Mira", kind: "character", imageCount: 1, fileCount: 0 }]);
   });
 });
