@@ -19,12 +19,26 @@ export function readCookie(header: string | undefined, name: string): string | u
   return undefined;
 }
 
+/**
+ * Whether the session cookie gets `Secure`: only in production and only when the request came over HTTPS (`req.secure`,
+ * behind the reverse proxy via `trust proxy` and `X-Forwarded-Proto`). Browsers drop `Secure` cookies from plain-HTTP
+ * origins other than localhost, so a server in the home network (`http://192.168.1.20`, ORCA_TLS_MODE=off) could not
+ * keep a session otherwise.
+ */
+export function secureCookie(production: boolean, requestSecure: boolean): boolean {
+  return production && requestSecure;
+}
+
 @Injectable()
 export class SessionCookieService {
-  private readonly secure: boolean;
+  private readonly production: boolean;
 
   constructor(@Inject(CONFIG) config: AppConfig) {
-    this.secure = config.nodeEnv === "production";
+    this.production = config.nodeEnv === "production";
+  }
+
+  private secure(response: Response): boolean {
+    return secureCookie(this.production, response.req.secure);
   }
 
   read(request: Request): string | undefined {
@@ -36,13 +50,13 @@ export class SessionCookieService {
     response.cookie(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: this.secure,
+      secure: this.secure(response),
       path: "/",
       expires: expiresAt,
     });
   }
 
   clear(response: Response): void {
-    response.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, sameSite: "lax", secure: this.secure, path: "/" });
+    response.clearCookie(SESSION_COOKIE_NAME, { httpOnly: true, sameSite: "lax", secure: this.secure(response), path: "/" });
   }
 }
