@@ -1,7 +1,7 @@
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Status eines Jobs (`JobStatus`).
+/// Status of a job (`JobStatus`).
 enum JobStatus {
   queued('queued'),
   assigned('assigned'),
@@ -18,7 +18,7 @@ enum JobStatus {
   static JobStatus fromWire(String value) =>
       enumFromWire(values, value, 'JobStatus', (status) => status.wire);
 
-  /// Noch nicht abgeschlossen (`ACTIVE_JOB_STATUSES` im Server).
+  /// Not finished yet (`ACTIVE_JOB_STATUSES` on the server).
   bool get isActive =>
       this == queued ||
       this == assigned ||
@@ -26,7 +26,7 @@ enum JobStatus {
       this == waitingForInput;
 }
 
-/// Art eines Ausgabe-Blocks (`JobOutputKind`).
+/// Kind of an output block (`JobOutputKind`).
 enum JobOutputKind {
   text('text'),
   tool('tool'),
@@ -41,7 +41,7 @@ enum JobOutputKind {
       enumFromWire(values, value, 'JobOutputKind', (kind) => kind.wire);
 }
 
-/// Zustand eines Change Sets (`ChangeSetStatus`).
+/// State of a change set (`ChangeSetStatus`).
 enum ChangeSetStatus {
   open('open'),
   approved('approved'),
@@ -60,7 +60,7 @@ enum ChangeSetStatus {
       enumFromWire(values, value, 'ChangeSetStatus', (status) => status.wire);
 }
 
-/// Stand eines Pull Requests je Repository (`PullRequestState`).
+/// State of a pull request per repository (`PullRequestState`).
 enum PullRequestState {
   open('open'),
   merged('merged'),
@@ -76,7 +76,7 @@ enum PullRequestState {
       enumFromWire(values, value, 'PullRequestState', (state) => state.wire);
 }
 
-/// Ein Job (`Job`): Auftrag an einen Agent, ausgeführt auf einem Runner.
+/// A job (`Job`): a task for an agent, executed on a runner.
 class Job {
   const Job({
     required this.id,
@@ -224,7 +224,7 @@ class Job {
     _ => throw ApiFormatException.shape('Job'),
   };
 
-  /// Derselbe Job mit [reply] als neuester Antwort des Agents.
+  /// The same job with [reply] as the agent's newest reply.
   Job withLatestReply(JobReply reply) => Job(
     id: id,
     projectId: projectId,
@@ -268,7 +268,7 @@ class Job {
   final String id;
   final String projectId;
 
-  /// Fortlaufende Nummer pro Projekt (`#142`).
+  /// Sequential number per project (`#142`).
   final int number;
   final String? agentId;
   final String agentHandle;
@@ -295,36 +295,36 @@ class Job {
   final DateTime? startedAt;
   final DateTime? finishedAt;
 
-  /// Modell, mit dem der Job läuft; `null` = Standard der CLI.
+  /// Model the job runs with; `null` = the CLI's default.
   final String? model;
 
-  /// Versuch (ab 1): Ein erneuter Versuch behält die Nummer, nur `attempt` zählt hoch.
+  /// Attempt (from 1): a retry keeps the number, only `attempt` counts up.
   final int attempt;
 
-  /// Woran der Job gerade arbeitet («Liest README.md»); `null` vor der ersten Ausgabe.
+  /// What the job is working on right now ("Reading README.md"); `null` before the first output.
   final String? activity;
 
-  /// Neueste Agent-Nachricht im Thread (ohne Plan-Nachrichten).
+  /// Newest agent message in the thread (without plan messages).
   final JobReply? latestReply;
 
-  /// Stand des Change Sets, z. B. Konflikt; `null` ohne Change Set.
+  /// State of the change set, e.g. conflict; `null` without a change set.
   final ChangeSetStatus? changeSetStatus;
 
-  /// Wartet auf Nutzungsvolumen bis zu diesem Zeitpunkt.
+  /// Waiting for usage until this point in time.
   final DateTime? usageLimitUntil;
 
-  /// Wartet, weil die CLI auf diesem Host abgemeldet ist.
+  /// Waiting because the CLI is signed out on this host.
   final WaitingForLogin? waitingForLogin;
 
-  /// Koordinator-Lauf, der das Change Set dieses Jobs beurteilt.
+  /// Coordinator run that judges this job's change set.
   final String? reviewsJobId;
 
-  /// Vom Koordinator geschlossen (erledigt, ersetzt oder nicht mehr nötig).
+  /// Closed by the coordinator (done, replaced, or no longer needed).
   final DateTime? closedAt;
   final String? closeReason;
 }
 
-/// Ein Repository des Change Sets eines Jobs (`JobRepository`).
+/// A repository of the change set of a job (`JobRepository`).
 class JobRepository {
   const JobRepository({
     required this.alias,
@@ -394,7 +394,7 @@ class JobRepository {
   final int? mergeOrder;
 }
 
-/// Change Set eines Jobs (`ChangeSet`). `canApprove` gilt für den anfragenden Benutzer.
+/// Change set of a job (`ChangeSet`). `canApprove` applies to the requesting user.
 class ChangeSet {
   const ChangeSet({
     required this.id,
@@ -462,7 +462,7 @@ class ChangeSet {
   final bool canResolveConflicts;
 }
 
-/// Detailansicht eines Jobs (`JobDetail`): Job plus Repositories, Change Set und Länge der Zusammenfassung.
+/// Detail view of a job (`JobDetail`): job plus repositories, change set and length of the summary.
 class JobDetail {
   const JobDetail({
     required this.job,
@@ -493,7 +493,7 @@ class JobDetail {
   final int? summaryLength;
 }
 
-/// Antwort von `GET .../jobs`.
+/// Response of `GET .../jobs`.
 class JobListResponse {
   const JobListResponse({required this.jobs});
 
@@ -507,7 +507,7 @@ class JobListResponse {
   final List<Job> jobs;
 }
 
-/// Ein Ausgabe-Block eines Jobs (`JobOutputChunk`).
+/// An output block of a job (`JobOutputChunk`).
 class JobOutputChunk {
   const JobOutputChunk({required this.kind, required this.text});
 
@@ -523,7 +523,7 @@ class JobOutputChunk {
   final String text;
 }
 
-/// Gespeicherter Ausgabe-Block mit Sequenznummer (`JobOutputEntry`).
+/// Stored output block with sequence number (`JobOutputEntry`).
 class JobOutputEntry {
   const JobOutputEntry({
     required this.seq,
@@ -551,7 +551,7 @@ class JobOutputEntry {
   final DateTime createdAt;
 }
 
-/// Eine Seite der Ausgabe (`JobOutputPage`); `nextAfterSeq` ist `null` am Ende.
+/// A page of the output (`JobOutputPage`); `nextAfterSeq` is `null` at the end.
 class JobOutputPage {
   const JobOutputPage({required this.entries, required this.nextAfterSeq});
 
@@ -574,7 +574,7 @@ String _stringOf(Object? value) => switch (value) {
   _ => throw ApiFormatException.shape('Job.repositoryAliases'),
 };
 
-/// Neueste Antwort des Agents im Thread eines Jobs (`JobReply`).
+/// The agent's newest reply in a job's thread (`JobReply`).
 class JobReply {
   const JobReply({
     required this.messageId,
@@ -602,8 +602,8 @@ class JobReply {
   final DateTime createdAt;
 }
 
-/// Der Job wartet auf eine neue Anmeldung der CLI auf einem Host.
-/// Anbieter einer Anmeldung auf einem Host (`LoginProvider`).
+/// The job is waiting for a new sign-in of the CLI on a host.
+/// Provider of a sign-in on a host (`LoginProvider`).
 enum LoginProvider {
   claude('claude', 'Claude'),
   codex('codex', 'Codex'),

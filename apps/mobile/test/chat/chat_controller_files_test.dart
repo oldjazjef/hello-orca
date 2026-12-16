@@ -46,7 +46,7 @@ ProjectChatController controllerWith(List<http.Request> seen) {
 
 void main() {
   test(
-    'Senden mit Fotos lädt sie zuerst hoch und schickt ihre IDs mit',
+    'sending with photos uploads them first and sends their IDs along',
     () async {
       final seen = <http.Request>[];
       final chat = controllerWith(seen);
@@ -77,7 +77,7 @@ void main() {
   );
 
   test(
-    'neue Agent-Nachricht im Job-Thread wird die neueste Antwort der Karte',
+    "a new agent message in the job thread becomes the card's newest reply",
     () {
       final chat = controllerWith(<http.Request>[]);
       chat.handleEvent(
@@ -97,19 +97,19 @@ void main() {
       chat.handleEvent(
         MessageCreatedEvent(
           projectId: projectId,
-          message: message('agent', 'Fertig: **PR** offen'),
+          message: message('agent', 'Done: **PR** open'),
         ),
       );
-      expect(chat.jobById(jobId)?.latestReply?.body, 'Fertig: **PR** offen');
+      expect(chat.jobById(jobId)?.latestReply?.body, 'Done: **PR** open');
 
-      // Nachrichten von Menschen zählen nicht.
+      // Messages from humans do not count.
       chat.handleEvent(
         MessageCreatedEvent(
           projectId: projectId,
           message: message('human', 'Danke'),
         ),
       );
-      expect(chat.jobById(jobId)?.latestReply?.body, 'Fertig: **PR** offen');
+      expect(chat.jobById(jobId)?.latestReply?.body, 'Done: **PR** open');
     },
   );
 }

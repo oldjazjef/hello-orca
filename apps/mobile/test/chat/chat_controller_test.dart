@@ -39,7 +39,7 @@ void main() {
   }
 
   test(
-    'lädt den Hauptkanal und merkt sich den Cursor für ältere Nachrichten',
+    'loads the main channel and remembers the cursor for older messages',
     () async {
       final chat = controllerFor((url) {
         if (url.path.endsWith('/messages')) {
@@ -63,7 +63,7 @@ void main() {
   );
 
   test(
-    'Live-Nachricht wird nur in geladenen Kanälen eingefügt und dedupliziert',
+    'a live message is inserted only into loaded channels and deduplicated',
     () async {
       final chat = controllerFor(
         (_) => {
@@ -96,7 +96,7 @@ void main() {
     },
   );
 
-  test('Ausgabe-Ereignisse merken die höchste Sequenz je Job', () {
+  test('output events remember the highest sequence per job', () {
     final chat = controllerFor(
       (_) => {'messages': <Object?>[], 'nextCursor': null},
     );

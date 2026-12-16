@@ -1,38 +1,42 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/chat/mentions.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
+import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
-/// Maximale Länge einer Nachricht (`MESSAGE_MAX_LENGTH` im Server).
+/// Maximum length of a message (`MESSAGE_MAX_LENGTH` on the server).
 const int messageMaxLength = 10000;
 
-/// Höchstens so viele Dateien je Nachricht (`MESSAGE_FILES_MAX` im Server).
+/// At most this many files per message (`MESSAGE_FILES_MAX` on the server).
 const int messageFilesMax = 10;
 
-/// Eingabefeld mit @mention-Vervollständigung (FR-MOB-05). Die Vorschläge kommen vom Server.
+/// Input field with @mention completion (FR-MOB-05). The suggestions come from the server.
 class Composer extends StatefulWidget {
   const Composer({
     required this.candidates,
     required this.onSend,
-    this.hintText =
-        'Nachricht schreiben, mit @ einen Agenten oder ein Team ansprechen',
+    this.hintText,
     this.status,
     this.onPickFiles,
     super.key,
   });
 
   final List<MentionCandidate> candidates;
-  final String hintText;
 
-  /// Kurzer Hinweis unter dem Feld, z. B. «Live verbunden».
+  /// Placeholder text; `null` uses the default hint.
+  final String? hintText;
+
+  /// Short note below the field, e.g. “Connected live”.
   final String? status;
 
-  /// Sendet den getrimmten Text mit den angehängten Dateien. Wirft die Methode, zeigt das Feld den Fehler. `null`:
-  /// Senden ist gesperrt.
+  /// Sends the trimmed text with the attached files. If it throws, the field shows the error. `null`: sending is
+  /// disabled.
   final Future<void> Function(String body, List<PendingFile> files)? onSend;
 
-  /// Wählt Fotos oder Dateien aus (Kamera, Galerie); ohne ihn gibt es keinen «Foto»-Knopf.
+  /// Picks photos or files (camera, gallery); without it there is no "Photo" button.
   final Future<List<PendingFile>> Function()? onPickFiles;
 
   @override
@@ -70,7 +74,7 @@ class _ComposerState extends State<Composer> {
     setState(() {});
   }
 
-  /// Setzt ein `@` an die Cursorposition, damit die Vorschläge erscheinen.
+  /// Inserts an `@` at the cursor position so that the suggestions appear.
   void _insertAt() {
     final selection = _text.selection;
     final offset = selection.isValid ? selection.baseOffset : _text.text.length;
@@ -92,13 +96,14 @@ class _ComposerState extends State<Composer> {
     if (send == null) {
       return;
     }
+    final l10n = AppLocalizations.of(context);
     final body = _text.text.trim();
     if (body.isEmpty && _files.isEmpty) {
-      setState(() => _error = 'Bitte eine Nachricht eingeben.');
+      setState(() => _error = l10n.composerEmpty);
       return;
     }
     if (body.length > messageMaxLength) {
-      setState(() => _error = 'Höchstens $messageMaxLength Zeichen erlaubt.');
+      setState(() => _error = l10n.composerTooLong(messageMaxLength));
       return;
     }
     setState(() {
@@ -113,7 +118,11 @@ class _ComposerState extends State<Composer> {
       }
     } on Object catch (error) {
       if (mounted) {
-        setState(() => _error = error.toString());
+        setState(
+          () => _error = error is OrcaException
+              ? localizedErrorText(l10n, error)
+              : error.toString(),
+        );
       }
     } finally {
       if (mounted) {
@@ -136,7 +145,7 @@ class _ComposerState extends State<Composer> {
         final room = messageFilesMax - _files.length;
         _files.addAll(picked.take(room));
         _error = picked.length > room
-            ? 'Höchstens $messageFilesMax Dateien je Nachricht.'
+            ? AppLocalizations.of(context).composerTooManyFiles(messageFilesMax)
             : null;
       });
     } on Object catch (error) {
@@ -148,6 +157,7 @@ class _ComposerState extends State<Composer> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final query = _activeQuery;
     final suggestions = query == null
         ? const <MentionCandidate>[]
@@ -252,7 +262,7 @@ class _ComposerState extends State<Composer> {
                     maxLength: messageMaxLength,
                     textCapitalization: TextCapitalization.sentences,
                     decoration: InputDecoration(
-                      hintText: widget.hintText,
+                      hintText: widget.hintText ?? l10n.composerHint,
                       hintMaxLines: 2,
                       filled: false,
                       border: InputBorder.none,
@@ -274,7 +284,7 @@ class _ComposerState extends State<Composer> {
                             foregroundColor: colors.foreground,
                           ),
                           icon: const Icon(Icons.alternate_email, size: 18),
-                          label: const Text('Erwähnen'),
+                          label: Text(l10n.composerMention),
                         ),
                         if (widget.onPickFiles != null)
                           TextButton.icon(
@@ -289,7 +299,7 @@ class _ComposerState extends State<Composer> {
                               Icons.add_photo_alternate_outlined,
                               size: 18,
                             ),
-                            label: const Text('Foto'),
+                            label: Text(l10n.composerPhoto),
                           ),
                         const Spacer(),
                         FilledButton(
@@ -311,7 +321,7 @@ class _ComposerState extends State<Composer> {
                                     color: colors.primaryForeground,
                                   ),
                                 )
-                              : const Text('Senden'),
+                              : Text(l10n.composerSend),
                         ),
                       ],
                     ),

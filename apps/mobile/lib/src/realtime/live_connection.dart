@@ -1,16 +1,16 @@
-/// Eine offene WebSocket-Verbindung, unabhängig von der Plattform (in Tests durch eine Fake-Verbindung ersetzbar).
+/// An open WebSocket connection, independent of the platform (replaceable by a fake connection in tests).
 abstract interface class LiveConnection {
-  /// Eingehende Textnachrichten.
+  /// Incoming text messages.
   Stream<Object?> get messages;
 
-  /// Sendet eine Textnachricht.
+  /// Sends a text message.
   void add(String text);
 
-  /// Schliesst die Verbindung.
+  /// Closes the connection.
   Future<void> close();
 }
 
-/// Baut eine Verbindung auf und wirft, wenn der Aufbau fehlschlägt. Die Header (`Cookie`, `Origin`) gelten nur nativ.
+/// Opens a connection and throws if it fails. The headers (`Cookie`, `Origin`) apply only natively.
 typedef LiveConnector = Future<LiveConnection> Function(
   Uri uri,
   Map<String, String> headers,

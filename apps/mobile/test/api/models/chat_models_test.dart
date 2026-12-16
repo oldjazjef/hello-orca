@@ -6,7 +6,7 @@ import '../../support/fixtures.dart';
 
 void main() {
   group('ChatMessage.fromJson', () {
-    test('liest eine Nachricht aller Typen', () {
+    test('reads a message of every kind', () {
       for (final kind in ['human', 'agent', 'job_status', 'system']) {
         final message = ChatMessage.fromJson(messageJson(kind: kind));
         expect(message.kind.wire, kind);
@@ -15,7 +15,7 @@ void main() {
       }
     });
 
-    test('liest Thread, Job, Plan und Frage', () {
+    test('reads thread, job, plan and question', () {
       final message = ChatMessage.fromJson(
         messageJson(
           kind: 'agent',
@@ -32,7 +32,7 @@ void main() {
       expect(message.question?.answerMessageId, isNull);
     });
 
-    test('liest Bilder einer Nachricht', () {
+    test('reads images of a message', () {
       final message = ChatMessage.fromJson(
         messageJson(kind: 'agent', attachments: [attachmentJson()]),
       );
@@ -43,7 +43,7 @@ void main() {
       expect(image.sizeBytes, 1234);
     });
 
-    test('lehnt Bildtypen ausser PNG, JPEG, GIF und WebP ab (kein SVG)', () {
+    test('rejects image types other than PNG, JPEG, GIF and WebP (no SVG)', () {
       expect(
         () => ChatMessage.fromJson(
           messageJson(attachments: [attachmentJson(mimeType: 'image/svg+xml')]),
@@ -52,7 +52,7 @@ void main() {
       );
     });
 
-    test('liest Bilder aus Job-Threads', () {
+    test('reads images from job threads', () {
       final images = ThreadImageListResponse.fromJson({
         'images': [
           {
@@ -73,7 +73,7 @@ void main() {
       );
     });
 
-    test('lehnt Zeitstempel ohne UTC-Zeichen ab (Zod: nur Z)', () {
+    test('rejects timestamps without the UTC marker (Zod: Z only)', () {
       final json = messageJson()..['createdAt'] = '2026-01-02T03:04:05+01:00';
       expect(
         () => ChatMessage.fromJson(json),
@@ -89,7 +89,7 @@ void main() {
       );
     });
 
-    test('lehnt eine Frage mit unbekanntem Status ab', () {
+    test('rejects a question with an unknown status', () {
       final json = messageJson(
         question: {'status': 'offen', 'answerMessageId': null},
       );
@@ -99,7 +99,7 @@ void main() {
       );
     });
 
-    test('lehnt eine Erwähnung mit fremdem Typ ab', () {
+    test('rejects a mention with a foreign type', () {
       final json = messageJson()
         ..['mentions'] = [
           {'kind': 'robot', 'id': userId, 'handle': 'x'},
@@ -112,7 +112,7 @@ void main() {
   });
 
   group('ChatMessageListResponse', () {
-    test('liest Nachrichten und den Cursor', () {
+    test('reads messages and the cursor', () {
       final response = ChatMessageListResponse.fromJson({
         'messages': [messageJson()],
         'nextCursor': '42',
@@ -121,7 +121,7 @@ void main() {
       expect(response.nextCursor, '42');
     });
 
-    test('erlaubt null als Cursor am Ende', () {
+    test('allows null as the cursor at the end', () {
       final response = ChatMessageListResponse.fromJson({
         'messages': <Object?>[],
         'nextCursor': null,
@@ -129,7 +129,7 @@ void main() {
       expect(response.nextCursor, isNull);
     });
 
-    test('lehnt fehlenden Cursor-Schlüssel ab', () {
+    test('rejects a missing cursor key', () {
       expect(
         () => ChatMessageListResponse.fromJson({'messages': <Object?>[]}),
         throwsA(isA<ApiFormatException>()),
@@ -137,8 +137,8 @@ void main() {
     });
   });
 
-  group('MentionCandidate und MentionCandidateListResponse', () {
-    test('liest Vorschläge mit optionalem Detail', () {
+  group('MentionCandidate and MentionCandidateListResponse', () {
+    test('reads suggestions with optional detail', () {
       final response = MentionCandidateListResponse.fromJson({
         'candidates': [
           {'kind': 'team', 'handle': 'code', 'label': 'Code', 'detail': null},
@@ -157,7 +157,7 @@ void main() {
       expect(response.candidates.last.detail, 'Capability claude');
     });
 
-    test('lehnt einen Vorschlag mit fehlendem label ab', () {
+    test('rejects a suggestion with a missing label', () {
       expect(
         () => MentionCandidateListResponse.fromJson({
           'candidates': [
@@ -169,13 +169,13 @@ void main() {
     });
   });
 
-  test('PostMessageRequest serialisiert Body und Thread', () {
+  test('PostMessageRequest serializes body and thread', () {
     expect(
-      const PostMessageRequest(body: 'Hallo', threadId: threadId).toJson(),
-      {'body': 'Hallo', 'threadId': threadId, 'fileIds': <String>[]},
+      const PostMessageRequest(body: 'Hello', threadId: threadId).toJson(),
+      {'body': 'Hello', 'threadId': threadId, 'fileIds': <String>[]},
     );
-    expect(const PostMessageRequest(body: 'Hallo').toJson(), {
-      'body': 'Hallo',
+    expect(const PostMessageRequest(body: 'Hello').toJson(), {
+      'body': 'Hello',
       'threadId': null,
       'fileIds': <String>[],
     });

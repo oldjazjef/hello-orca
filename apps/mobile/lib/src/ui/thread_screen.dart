@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
+import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
@@ -15,7 +17,8 @@ import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
 
-/// Job-Thread: Status, Runner und Ausgabe des Jobs (nur lesend, FR-MOB-06) sowie die Freigabe des Change Sets (FR-MOB-08).
+/// Job thread: status, runner and output of the job (read-only, FR-MOB-06) and the approval of the change set
+/// (FR-MOB-08).
 class ThreadScreen extends StatefulWidget {
   const ThreadScreen({required this.chat, required this.jobId, super.key});
 
@@ -26,10 +29,10 @@ class ThreadScreen extends StatefulWidget {
   State<ThreadScreen> createState() => _ThreadScreenState();
 }
 
-/// Mehr Ausgabe-Seiten als diese Zahl werden beim Öffnen nicht geladen; die Anzeige zeigt ohnehin nur den Schluss.
+/// More output pages than this are not loaded when opening; the view shows only the tail anyway.
 const int _maxOutputPagesPerLoad = 20;
 
-/// Anzahl der Ausgabe-Blöcke, die im Schluss der Ausgabe gehalten werden.
+/// Number of output blocks kept in the tail of the output.
 const int _outputTailLength = 200;
 
 class _ThreadScreenState extends State<ThreadScreen> {
@@ -39,7 +42,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   int _outputSeq = 0;
   bool _loadingOutput = false;
   bool _busy = false;
-  String? _error;
+  OrcaException? _error;
 
   ProjectChatController get _chat => widget.chat;
 
@@ -89,7 +92,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       await _loadOutput();
     } on OrcaException catch (exception) {
       if (mounted) {
-        setState(() => _error = exception.message);
+        setState(() => _error = exception);
       }
     }
   }
@@ -128,28 +131,27 @@ class _ThreadScreenState extends State<ThreadScreen> {
         setState(() {});
       }
     } on OrcaException {
-      // Die Ausgabe ist eine Zugabe: bei Fehlern bleibt der letzte Stand sichtbar.
+      // The output is a bonus: on errors the last state stays visible.
     } finally {
       _loadingOutput = false;
     }
   }
 
   Future<void> _approveAndMerge() async {
+    final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Freigeben und mergen?'),
-        content: const Text(
-          'Die Pull Requests dieses Jobs werden in der Merge-Reihenfolge des Projekts gemergt.',
-        ),
+        title: Text(l10n.approveAndMergeTitle),
+        content: Text(l10n.approveAndMergeBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Abbrechen'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Freigeben und mergen'),
+            child: Text(l10n.approveAndMerge),
           ),
         ],
       ),
@@ -170,7 +172,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
       await _loadDetail();
     } on OrcaException catch (exception) {
       if (mounted) {
-        setState(() => _error = exception.message);
+        setState(() => _error = exception);
       }
     } finally {
       if (mounted) {
@@ -189,9 +191,10 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final detail = _detail;
-    // Live-Stand des Jobs bevorzugen; die Details (Change Set) kommen aus dem letzten Laden.
+    // Prefer the live state of the job; the details (change set) come from the last load.
     final job = _chat.jobById(widget.jobId) ?? detail?.job;
     final threadId = job?.threadRootMessageId;
     final messages = threadId == null
@@ -202,7 +205,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
     );
     return Scaffold(
       appBar: AppBar(
-        title: Text(job == null ? 'Auftrag' : 'Auftrag #${job.number}'),
+        title: Text(
+          job == null ? l10n.taskTitle : l10n.taskTitleNumbered(job.number),
+        ),
       ),
       body: Column(
         children: [
@@ -210,14 +215,11 @@ class _ThreadScreenState extends State<ThreadScreen> {
             MaterialBanner(
               backgroundColor: colors.danger.background,
               content: Text(
-                _error!,
+                localizedErrorText(l10n, _error!),
                 style: TextStyle(color: colors.danger.foreground),
               ),
               actions: [
-                TextButton(
-                  onPressed: _loadDetail,
-                  child: const Text('Erneut laden'),
-                ),
+                TextButton(onPressed: _loadDetail, child: Text(l10n.reload)),
               ],
             ),
           Expanded(
@@ -272,7 +274,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
               color: colors.warning.background,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               child: Text(
-                'Der Agent wartet auf deine Antwort. Sende sie unten in diesem Thread.',
+                l10n.agentWaitingBanner,
                 style: TextStyle(
                   color: colors.warning.foreground,
                   fontWeight: FontWeight.w600,
@@ -282,9 +284,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
           Composer(
             candidates: _chat.candidates,
             hintText: pendingQuestion
-                ? 'Antwort an den Agenten …'
-                : 'Im Thread antworten …',
-            // Ohne geladene Thread-ID darf nichts gesendet werden: sonst landete die Nachricht im Hauptkanal.
+                ? l10n.replyToAgentHint
+                : l10n.replyInThreadHint,
+            // Nothing may be sent without a loaded thread ID: the message would land in the main channel.
             onSend: detail == null ? null : _send,
             onPickFiles: () => pickPhotos(context),
           ),
@@ -294,7 +296,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   }
 }
 
-/// Kopf des Auftrags: Status, Titel, Agent und Team, Branch, Host und Runner.
+/// Header of the task: status, title, agent and team, branch, host and runner.
 class _JobHeader extends StatelessWidget {
   const _JobHeader({
     required this.job,
@@ -308,21 +310,24 @@ class _JobHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final muted = textTheme.bodyMedium?.copyWith(color: colors.mutedForeground);
     final now = DateTime.now().toUtc();
-    final duration = jobDuration(job, now);
-    final status = jobStatusDisplay(job);
-    final progress = jobProgressText(job, now);
+    final duration = jobDuration(l10n, job, now);
+    final status = jobStatusDisplay(l10n, job);
+    final progress = jobProgressText(l10n, job, now);
     final meta = [
       '@${job.agentHandle}',
       job.agentName,
-      'Team ${job.teamName}',
+      l10n.teamName(job.teamName),
       ?duration,
       ...job.repositoryAliases,
     ].join(' · ');
-    final runnerLabel = runner == null ? null : _runnerLabel(runner!);
+    final runnerLabel = runner == null
+        ? null
+        : runnerStateLabel(l10n, runner!.state);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
       decoration: BoxDecoration(
@@ -335,27 +340,29 @@ class _JobHeader extends StatelessWidget {
           Pill(label: status.label, tone: status.tone),
           const SizedBox(height: 8),
           Text(
-            '${jobNumberLabel(job)} ${jobTitle(job)}',
+            '${jobNumberLabel(l10n, job)} ${jobTitle(job)}',
             style: textTheme.titleLarge?.copyWith(fontSize: 20),
           ),
           const SizedBox(height: 4),
           Text(meta, style: muted),
           const SizedBox(height: 12),
-          if (progress != null) _MetaRow(label: 'Stand', value: progress),
-          _MetaRow(label: 'Branch', value: job.branch, mono: true),
-          if (job.model != null) _MetaRow(label: 'Modell', value: job.model!),
+          if (progress != null)
+            _MetaRow(label: l10n.metaProgress, value: progress),
+          _MetaRow(label: l10n.metaBranch, value: job.branch, mono: true),
+          if (job.model != null)
+            _MetaRow(label: l10n.metaModel, value: job.model!),
           if (job.attempt > 1)
-            _MetaRow(label: 'Versuch', value: '${job.attempt}'),
+            _MetaRow(label: l10n.metaAttempt, value: '${job.attempt}'),
           if (job.hostName != null)
-            _MetaRow(label: 'Host', value: job.hostName!),
+            _MetaRow(label: l10n.metaHost, value: job.hostName!),
           if (job.runnerOwnerName != null)
-            _MetaRow(label: 'Runner-Besitzer', value: job.runnerOwnerName!),
+            _MetaRow(label: l10n.metaRunnerOwner, value: job.runnerOwnerName!),
           if (runnerLabel != null)
-            _MetaRow(label: 'Runner', value: runnerLabel),
+            _MetaRow(label: l10n.metaRunner, value: runnerLabel),
           if (job.closedAt != null)
             _MetaRow(
-              label: 'Geschlossen',
-              value: job.closeReason ?? 'vom Koordinator',
+              label: l10n.metaClosed,
+              value: job.closeReason ?? l10n.closedByCoordinator,
             ),
           if (job.error != null)
             Padding(
@@ -417,7 +424,7 @@ class _MetaRow extends StatelessWidget {
   }
 }
 
-/// Change Set des Auftrags (FR-MERGE-02): Repositories mit PR-Links und «Freigeben und mergen» (FR-MOB-08).
+/// Change set of the task (FR-MERGE-02): repositories with PR links and “Approve and merge” (FR-MOB-08).
 class _ChangeSetCard extends StatelessWidget {
   const _ChangeSetCard({
     required this.detail,
@@ -431,6 +438,7 @@ class _ChangeSetCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final changeSet = detail.changeSet;
@@ -442,18 +450,18 @@ class _ChangeSetCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text('Change Set', style: textTheme.titleSmall),
+              Text(l10n.changeSetTitle, style: textTheme.titleSmall),
               const SizedBox(width: 8),
               if (changeSet != null)
                 Pill(
-                  label: changeSetLabel(changeSet.status),
+                  label: changeSetLabel(l10n, changeSet.status),
                   tone: changeSetTone(changeSet.status),
                 ),
             ],
           ),
           const SizedBox(height: 8),
           if (detail.repositories.isEmpty)
-            Text('Noch keine Ergebnisse.', style: muted)
+            Text(l10n.noResultsYet, style: muted)
           else
             for (final repository in detail.repositories)
               Padding(
@@ -475,12 +483,15 @@ class _ChangeSetCard extends StatelessWidget {
                         ),
                         if (repository.prNumber != null) ...[
                           const SizedBox(width: 6),
-                          Text('PR #${repository.prNumber}', style: muted),
+                          Text(
+                            l10n.pullRequestNumber('${repository.prNumber}'),
+                            style: muted,
+                          ),
                         ],
                       ],
                     ),
-                    if (repositoryNote(repository).isNotEmpty)
-                      Text(repositoryNote(repository), style: muted),
+                    if (repositoryNote(l10n, repository).isNotEmpty)
+                      Text(repositoryNote(l10n, repository), style: muted),
                     if (repository.pullRequestUrl ?? repository.compareUrl
                         case final url?)
                       SelectableText(
@@ -508,7 +519,7 @@ class _ChangeSetCard extends StatelessWidget {
                   key: const Key('approve-change-set'),
                   onPressed: busy ? null : onApprove,
                   icon: const Icon(Icons.merge_type, size: 18),
-                  label: const Text('Freigeben und mergen'),
+                  label: Text(l10n.approveAndMerge),
                 ),
               ),
             ),
@@ -518,7 +529,7 @@ class _ChangeSetCard extends StatelessWidget {
   }
 }
 
-/// Live-Ausgabe des Jobs (Schluss), dunkel wie ein Terminal.
+/// Live output of the job (tail), dark like a terminal.
 class _OutputView extends StatelessWidget {
   const _OutputView({required this.output});
 
@@ -530,7 +541,10 @@ class _OutputView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Ausgabe', style: Theme.of(context).textTheme.titleSmall),
+        Text(
+          AppLocalizations.of(context).outputTitle,
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
         const SizedBox(height: 8),
         Container(
           constraints: const BoxConstraints(maxHeight: 260),
@@ -577,10 +591,3 @@ class _OutputView extends StatelessWidget {
     );
   }
 }
-
-String _runnerLabel(Runner runner) => switch (runner.state) {
-  RunnerState.starting => 'startet',
-  RunnerState.running => 'läuft',
-  RunnerState.stopped => 'gestoppt',
-  RunnerState.failed => 'fehlgeschlagen',
-};

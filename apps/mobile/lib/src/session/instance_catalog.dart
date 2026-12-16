@@ -5,7 +5,7 @@ import 'package:orca_mobile/src/core/wire.dart';
 import 'package:orca_mobile/src/session/instance_address.dart';
 import 'package:orca_mobile/src/session/key_value_store.dart';
 
-/// Eine gespeicherte Instanz mit ihrem Session-Cookie (FR-MOB-02: mehrere Instanzen).
+/// A saved instance with its session cookie (FR-MOB-02: several instances).
 class SavedInstance {
   const SavedInstance({
     required this.id,
@@ -23,7 +23,7 @@ class SavedInstance {
   final String id;
   final Uri baseUrl;
 
-  /// Wert des Cookies `orca_session`; `null`, wenn abgemeldet.
+  /// Value of the `orca_session` cookie; `null` if signed out.
   final String? sessionCookie;
 
   String get label => InstanceAddress(baseUrl: baseUrl).label;
@@ -38,7 +38,7 @@ class SavedInstance {
   };
 }
 
-/// Alle gespeicherten Instanzen und die aktive.
+/// All saved instances and the active one.
 class InstanceCatalog {
   const InstanceCatalog({required this.instances, required this.activeId});
 
@@ -100,7 +100,7 @@ class InstanceCatalog {
   };
 }
 
-/// Speichert den Katalog verschlüsselt (ein Schlüssel, damit Änderungen atomar gelten).
+/// Stores the catalog encrypted (a single key so that changes apply atomically).
 class InstanceRepository {
   const InstanceRepository(this._store);
 
@@ -108,7 +108,7 @@ class InstanceRepository {
 
   final KeyValueStore _store;
 
-  /// Lädt den Katalog. Ein unlesbarer Eintrag wird wie ein leerer Katalog behandelt.
+  /// Loads the catalog. An unreadable entry is treated like an empty catalog.
   Future<InstanceCatalog> load() async {
     final raw = await _store.read(storageKey);
     if (raw == null) {

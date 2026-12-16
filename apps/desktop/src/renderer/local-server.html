@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -7,115 +7,117 @@
       content="default-src 'self'; script-src 'self'; style-src 'self'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lokaler Server – hello-orca Desktop</title>
+    <title data-i18n="local.pageTitle">Local server – hello-orca Desktop</title>
     <link rel="stylesheet" href="app.css" />
   </head>
   <body>
     <main class="wide">
       <div class="panel">
-        <h1>Lokaler Server</h1>
-        <p class="muted">
-          Startet und verwaltet einen hello-orca-Server (Server, PostgreSQL, Caddy) mit Docker auf diesem Rechner.
+        <h1 data-i18n="local.heading">Local server</h1>
+        <p class="muted" data-i18n="local.intro">
+          Starts and manages a hello-orca server (server, PostgreSQL, Caddy) with Docker on this computer.
         </p>
 
-        <h2>Docker</h2>
-        <p id="docker-status" class="status" role="status" aria-live="polite">Prüfe Docker …</p>
+        <h2 data-i18n="local.dockerHeading">Docker</h2>
+        <p id="docker-status" class="status" role="status" aria-live="polite" data-i18n="local.dockerChecking">Checking Docker …</p>
         <div class="actions left">
-          <button type="button" id="docker-check-button">Docker erneut prüfen</button>
+          <button type="button" id="docker-check-button" data-i18n="local.dockerRecheck">Check Docker again</button>
         </div>
 
-        <h2>Status</h2>
+        <h2 data-i18n="local.statusHeading">Status</h2>
         <p id="phase" class="status" role="status" aria-live="polite"></p>
         <ul id="services" class="services"></ul>
         <p id="setup-code-row" class="hint" hidden>
-          Setup-Code für die Ersteinrichtung im Browser (das Setup-Formular verlangt ihn): <code id="setup-code"></code>
+          <span data-i18n="local.setupCodeLabel">Setup code for the first-time setup in the browser (the setup form asks for it):</span>
+          <code id="setup-code"></code>
         </p>
-        <p class="hint">Ordner: <code id="server-dir"></code></p>
+        <p class="hint"><span data-i18n="local.folderLabel">Folder:</span> <code id="server-dir"></code></p>
         <div class="actions left">
-          <button type="button" id="start-button" class="primary">Starten</button>
-          <button type="button" id="stop-button">Stoppen</button>
-          <button type="button" id="update-button">Aktualisieren (neue Image-Datei wählen) …</button>
-          <button type="button" id="connect-button" class="primary" disabled>Mit diesem Server verbinden</button>
+          <button type="button" id="start-button" class="primary" data-i18n="local.start">Start</button>
+          <button type="button" id="stop-button" data-i18n="local.stop">Stop</button>
+          <button type="button" id="update-button" data-i18n="local.update">Update (choose a new image file) …</button>
+          <button type="button" id="connect-button" class="primary" data-i18n="local.connect" disabled>Connect to this server</button>
         </div>
 
-        <h2>Einstellungen</h2>
+        <h2 data-i18n="local.settingsHeading">Settings</h2>
         <form id="config-form" novalidate>
           <div class="grid">
             <div>
-              <label for="host">Hostname</label>
+              <label for="host" data-i18n="local.hostLabel">Host name</label>
               <input id="host" type="text" autocomplete="off" spellcheck="false" />
-              <p class="hint">Nur der Name, z. B. <code>localhost</code> oder <code>orca.example.ch</code>.</p>
+              <p class="hint" data-i18n="local.hostHint">Name only, e.g. <code>localhost</code> or <code>orca.example.com</code>.</p>
             </div>
             <div>
-              <label for="tls-mode">TLS</label>
+              <label for="tls-mode" data-i18n="local.tlsLabel">TLS</label>
               <select id="tls-mode">
-                <option value="off">off: nur HTTP (lokal)</option>
-                <option value="internal">internal: selbstsigniert</option>
-                <option value="auto">auto: Let's Encrypt</option>
+                <option value="off" data-i18n="local.tlsOff">off: HTTP only (local)</option>
+                <option value="internal" data-i18n="local.tlsInternal">internal: self-signed</option>
+                <option value="auto" data-i18n="local.tlsAuto">auto: Let's Encrypt</option>
               </select>
-              <p class="hint">Für lokal: off.</p>
+              <p class="hint" data-i18n="local.tlsHint">For local use: off.</p>
             </div>
             <div>
-              <label for="version">Version des Server-Images</label>
+              <label for="version" data-i18n="local.versionLabel">Server image version</label>
               <input id="version" type="text" autocomplete="off" spellcheck="false" />
-              <p class="hint">z. B. <code>1.2.3</code>; wird beim Laden einer Image-Datei übernommen.</p>
+              <p class="hint" data-i18n="local.versionHint">e.g. <code>1.2.3</code>; set automatically when an image file is loaded.</p>
             </div>
             <div>
-              <label for="http-port">HTTP-Port</label>
+              <label for="http-port" data-i18n="local.httpPortLabel">HTTP port</label>
               <input id="http-port" type="number" min="1" max="65535" />
             </div>
             <div>
-              <label for="https-port">HTTPS-Port</label>
+              <label for="https-port" data-i18n="local.httpsPortLabel">HTTPS port</label>
               <input id="https-port" type="number" min="1" max="65535" />
             </div>
           </div>
           <p class="check">
             <input id="autostart" type="checkbox" />
-            <label for="autostart" class="inline">Beim Start der App mitstarten</label>
+            <label for="autostart" class="inline" data-i18n="local.autostartLabel">Start together with the app</label>
           </p>
           <div class="actions left">
-            <button type="submit" id="install-button" class="primary">Installieren</button>
-            <button type="button" id="uninstall-button">Container entfernen</button>
-            <button type="button" id="purge-button" class="danger">Container und Daten löschen…</button>
+            <button type="submit" id="install-button" class="primary" data-i18n="local.install">Install</button>
+            <button type="button" id="uninstall-button" data-i18n="local.uninstall">Remove containers</button>
+            <button type="button" id="purge-button" class="danger" data-i18n="local.purge">Delete containers and data …</button>
           </div>
         </form>
 
-        <h2>Server-Image laden</h2>
-        <p class="hint">
-          Das Server-Image liegt als Datei am Release (<code>orca-server-image-&lt;version&gt;.tar.gz</code>). Eine Anmeldung
-          bei einer Registry ist nicht nötig: Datei von Hand herunterladen, hier wählen und laden. Die Datei muss nicht entpackt werden.
+        <h2 data-i18n="local.imageHeading">Load server image</h2>
+        <p class="hint" data-i18n="local.imageHint">
+          The server image is a file attached to the release (<code>orca-server-image-&lt;version&gt;.tar.gz</code>). No registry
+          sign-in is needed: download the file manually, choose it here and load it. The file does not need to be unpacked.
         </p>
         <div class="grid">
           <div>
-            <label for="image-file">Image-Datei</label>
-            <input id="image-file" type="text" readonly placeholder="Keine Datei gewählt" />
+            <label for="image-file" data-i18n="local.imageFileLabel">Image file</label>
+            <input id="image-file" type="text" readonly placeholder="No file chosen" data-i18n-placeholder="local.imageFilePlaceholder" />
           </div>
         </div>
         <div class="actions left">
-          <button type="button" id="image-pick-button">Image-Datei wählen …</button>
-          <button type="button" id="image-load-button">Image laden</button>
+          <button type="button" id="image-pick-button" data-i18n="local.imagePick">Choose image file …</button>
+          <button type="button" id="image-load-button" data-i18n="local.imageLoad">Load image</button>
         </div>
 
         <p id="message" class="status" role="status" aria-live="polite"></p>
         <p id="hint" class="hint"></p>
-        <pre id="output" class="log" aria-label="Ausgabe"></pre>
+        <pre id="output" class="log" aria-label="Output" data-i18n-aria-label="local.output"></pre>
 
-        <h2>Logs</h2>
+        <h2 data-i18n="local.logsHeading">Logs</h2>
         <div class="actions left">
-          <button type="button" id="logs-button">Logs aktualisieren</button>
+          <button type="button" id="logs-button" data-i18n="local.logsRefresh">Refresh logs</button>
           <span class="check">
             <input id="logs-live" type="checkbox" />
-            <label for="logs-live" class="inline">Live mitlesen</label>
+            <label for="logs-live" class="inline" data-i18n="local.logsLive">Follow live</label>
           </span>
         </div>
-        <pre id="logs" class="log" aria-label="Logs"></pre>
+        <pre id="logs" class="log" aria-label="Logs" data-i18n-aria-label="local.logs"></pre>
 
         <div class="actions">
-          <button type="button" id="settings-button">Server-Adresse ändern</button>
-          <button type="button" id="back-button">Zurück zur App</button>
+          <button type="button" id="settings-button" data-i18n="local.changeServer">Change server address</button>
+          <button type="button" id="back-button" data-i18n="local.back">Back to the app</button>
         </div>
       </div>
     </main>
+    <script src="i18n.js"></script>
     <script src="local-server.js"></script>
   </body>
 </html>

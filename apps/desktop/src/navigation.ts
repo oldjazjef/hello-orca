@@ -1,7 +1,7 @@
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Liegt `url` auf derselben Origin wie der hello-orca-Server? */
+/** Is `url` on the same origin as the hello-orca server? */
 export function isAppUrl(url: string, serverOrigin: string): boolean {
   try {
     const origin = new URL(serverOrigin).origin;
@@ -11,7 +11,7 @@ export function isAppUrl(url: string, serverOrigin: string): boolean {
   }
 }
 
-/** Ist `url` eine http(s)-Adresse, die ausserhalb der App im Browser geöffnet werden darf? */
+/** Is `url` an http(s) address that may be opened in the browser outside the app? */
 export function isExternalHttpUrl(url: string): boolean {
   try {
     const protocol = new URL(url).protocol;
@@ -22,8 +22,8 @@ export function isExternalHttpUrl(url: string): boolean {
 }
 
 /**
- * Ist `url` eine Datei aus dem Renderer-Verzeichnis (Einstellungs- und Offline-Seite)?
- * Vergleicht Dateipfade statt URL-Texte, damit Laufwerksbuchstaben und Gross-/Kleinschreibung unter Windows stimmen.
+ * Is `url` a file from the renderer directory (settings and offline pages)?
+ * Compares file paths instead of URL text so drive letters and letter case are correct on Windows.
  */
 export function isLocalRendererUrl(url: string, rendererDir: string): boolean {
   try {

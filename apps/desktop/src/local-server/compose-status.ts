@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { t } from "../i18n/index.js";
 
 export const SERVICE_NAMES = ["server", "postgres", "caddy"] as const;
 export type ServiceName = (typeof SERVICE_NAMES)[number];
 
-/** Eine Zeile von `docker compose ps --format json` (weitere Felder werden ignoriert). */
+/** One line of `docker compose ps --format json` (other fields are ignored). */
 const PsEntry = z.looseObject({
   Service: z.string(),
   State: z.string(),
@@ -14,7 +15,7 @@ const PsEntry = z.looseObject({
 export interface ComposeService {
   service: string;
   state: string;
-  /** `healthy`, `unhealthy`, `starting` oder `null`, wenn der Dienst keinen Healthcheck hat. */
+  /** `healthy`, `unhealthy`, `starting`, or `null` if the service has no healthcheck. */
   health: string | null;
   detail: string;
 }
@@ -22,7 +23,7 @@ export interface ComposeService {
 export type ParseResult = { ok: true; services: ComposeService[] } | { ok: false; error: string };
 
 /**
- * Compose v2.21+ gibt ein JSON-Objekt pro Zeile aus, ältere Versionen ein JSON-Array. Beides wird gelesen.
+ * Compose v2.21+ prints one JSON object per line, older versions a JSON array. Both are read.
  */
 export function parseComposePs(output: string): ParseResult {
   const text = output.trim();
@@ -34,7 +35,7 @@ export function parseComposePs(output: string): ParseResult {
     if (text.startsWith("[")) {
       const json: unknown = JSON.parse(text);
       if (!Array.isArray(json)) {
-        return { ok: false, error: "Unerwartete Ausgabe von «docker compose ps»." };
+        return { ok: false, error: t("compose.unexpectedOutput") };
       }
       entries = json;
     } else {
@@ -44,13 +45,13 @@ export function parseComposePs(output: string): ParseResult {
         .map((line): unknown => JSON.parse(line));
     }
   } catch {
-    return { ok: false, error: "Die Ausgabe von «docker compose ps» ist kein gültiges JSON." };
+    return { ok: false, error: t("compose.invalidJson") };
   }
   const services: ComposeService[] = [];
   for (const entry of entries) {
     const parsed = PsEntry.safeParse(entry);
     if (!parsed.success) {
-      return { ok: false, error: "Unerwartetes Format in der Ausgabe von «docker compose ps»." };
+      return { ok: false, error: t("compose.unexpectedFormat") };
     }
     const health = parsed.data.Health;
     services.push({
@@ -67,7 +68,7 @@ export type Phase = "stopped" | "starting" | "running" | "degraded";
 
 export interface ServiceInfo {
   service: ServiceName;
-  /** Rohzustand von Compose (`running`, `exited`, …) oder `fehlt`, wenn der Container nicht existiert. */
+  /** Raw Compose state (`running`, `exited`, …) or `missing` if the container does not exist. */
   state: string;
   health: string | null;
   ok: boolean;
@@ -81,12 +82,12 @@ export interface StackSummary {
 
 const UP_STATES = new Set(["running", "restarting", "created"]);
 
-/** Fasst die Dienste zu einem Gesamtzustand zusammen: alle drei laufen und sind (falls geprüft) gesund = `running`. */
+/** Summarizes the services into one overall state: all three running and (if checked) healthy = `running`. */
 export function summarizeStack(services: readonly ComposeService[]): StackSummary {
   const infos: ServiceInfo[] = SERVICE_NAMES.map((name) => {
     const found = services.find((service) => service.service === name);
     if (found === undefined) {
-      return { service: name, state: "fehlt", health: null, ok: false, detail: "" };
+      return { service: name, state: "missing", health: null, ok: false, detail: "" };
     }
     const ok = found.state === "running" && (found.health === null || found.health === "healthy");
     return { service: name, state: found.state, health: found.health, ok, detail: found.detail };

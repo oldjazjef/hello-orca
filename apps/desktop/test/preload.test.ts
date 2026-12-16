@@ -6,9 +6,10 @@ import * as ipc from "../src/ipc.js";
 const preloadSource = readFileSync(join(__dirname, "..", "src", "preload.ts"), "utf8");
 
 describe("preload", () => {
-  it("nutzt dieselben Kanalnamen wie src/ipc.ts", () => {
+  it("uses the same channel names as src/ipc.ts", () => {
     const channels = [
       ipc.CHANNEL_GET_CONFIG,
+      ipc.CHANNEL_GET_MESSAGES,
       ipc.CHANNEL_SAVE_SERVER_URL,
       ipc.CHANNEL_TEST_SERVER,
       ipc.CHANNEL_RETRY,
@@ -22,15 +23,15 @@ describe("preload", () => {
     }
   });
 
-  it("importiert nur das Modul electron zur Laufzeit", () => {
+  it("only imports the electron module at runtime", () => {
     const runtimeImports = preloadSource
       .split(/\r?\n/)
       .filter((line) => /^import\s/.test(line) && !/^import\s+type\s/.test(line));
     expect(runtimeImports).toEqual(['import { contextBridge, ipcRenderer } from "electron";']);
   });
 
-  it("stellt die Funktionen bereit", () => {
-    for (const name of ["getConfig", "saveServerUrl", "testServer", "retry", "openSettings", "openLocalServer", "localServer", "onLocalServerOutput"]) {
+  it("provides the functions", () => {
+    for (const name of ["getConfig", "getMessages", "saveServerUrl", "testServer", "retry", "openSettings", "openLocalServer", "localServer", "onLocalServerOutput"]) {
       expect(preloadSource).toContain(`${name}:`);
     }
   });

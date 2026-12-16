@@ -15,31 +15,31 @@ const template = readFileSync(join(__dirname, "..", "..", "..", "deploy", "serve
 const config: Config = { host: "orca.example.ch", tlsMode: "auto", version: "1.2.3", httpPort: 80, httpsPort: 443 };
 
 describe("setEnvValue / getEnvValue", () => {
-  it("ersetzt eine vorhandene Zeile", () => {
+  it("replaces an existing line", () => {
     expect(setEnvValue("A=1\nB=2\n", "A", "x")).toBe("A=x\nB=2\n");
   });
 
-  it("ersetzt eine auskommentierte Zeile an ihrer Stelle", () => {
+  it("replaces a commented-out line in place", () => {
     expect(setEnvValue("A=1\n# B=2\nC=3\n", "B", "x")).toBe("A=1\nB=x\nC=3\n");
   });
 
-  it("hängt an, entfernt Duplikate und normalisiert CRLF zu LF", () => {
+  it("appends, removes duplicates and normalizes CRLF to LF", () => {
     expect(setEnvValue("A=1\r\nB=2\r\n", "C", "3")).toBe("A=1\nB=2\nC=3\n");
     expect(setEnvValue("A=1\nA=2\nB=2\n", "A", "x")).toBe("A=x\nB=2\n");
   });
 
-  it("lehnt Werte mit Zeilenumbruch ab", () => {
+  it("rejects values containing a line break", () => {
     expect(() => setEnvValue("A=1\n", "A", "x\ny")).toThrow();
   });
 
-  it("liest die letzte aktive Zeile und ignoriert Kommentare", () => {
+  it("reads the last active line and ignores comments", () => {
     expect(getEnvValue("A=1\n# A=9\nA=2\n", "A")).toBe("2");
     expect(getEnvValue("# A=1\n", "A")).toBeNull();
   });
 });
 
 describe("buildEnv", () => {
-  it("erzeugt .env mit Passwort, passender DATABASE_URL und den Einstellungen", () => {
+  it("creates .env with a password, a matching DATABASE_URL and the settings", () => {
     const env = buildEnv(template, config, "abc123");
     expect(getEnvValue(env, "ORCA_VERSION")).toBe("1.2.3");
     expect(getEnvValue(env, "ORCA_PUBLIC_URL")).toBe("orca.example.ch");
@@ -52,7 +52,7 @@ describe("buildEnv", () => {
     expect(env).not.toContain("change-me");
   });
 
-  it("schreibt den Setup-Code in ORCA_SETUP_TOKEN (ersetzt die auskommentierte Zeile) und lehnt kurze oder ungültige Codes ab", () => {
+  it("writes the setup code to ORCA_SETUP_TOKEN (replacing the commented-out line) and rejects short or invalid codes", () => {
     const env = buildEnv(template, config, "abc123", "0123456789abcdef0123456789abcdef");
     expect(getEnvValue(env, "ORCA_SETUP_TOKEN")).toBe("0123456789abcdef0123456789abcdef");
     expect(env).not.toContain("# ORCA_SETUP_TOKEN=");
@@ -61,15 +61,15 @@ describe("buildEnv", () => {
     expect(() => buildEnv(template, config, "abc123", "0123456789abcdef-0123456789")).toThrow();
   });
 
-  it("behält Kommentare der Vorlage", () => {
-    expect(buildEnv(template, config, "abc123")).toContain("# Optional: E-Mail des Instanz-Admins");
+  it("keeps comments of the template", () => {
+    expect(buildEnv(template, config, "abc123")).toContain("# Optional: email of the instance admin");
   });
 
-  it("lehnt Passwörter mit Sonderzeichen ab", () => {
+  it("rejects passwords with special characters", () => {
     expect(() => buildEnv(template, config, "a@b/c")).toThrow();
   });
 
-  it("applyConfig lässt das Passwort unverändert", () => {
+  it("applyConfig leaves the password unchanged", () => {
     const env = buildEnv(template, config, "abc123");
     const changed = applyConfig(env, { ...config, httpPort: 8080 });
     expect(getEnvValue(changed, "ORCA_HTTP_PORT")).toBe("8080");
@@ -78,12 +78,12 @@ describe("buildEnv", () => {
 });
 
 describe("readConfig", () => {
-  it("liest die Einstellungen zurück", () => {
+  it("reads the settings back", () => {
     const env = buildEnv(template, { ...config, httpPort: 8080, httpsPort: 8443 }, "abc123");
     expect(readConfig(env, "latest")).toEqual({ ...config, httpPort: 8080, httpsPort: 8443 });
   });
 
-  it("nutzt die Standardwerte von docker-compose.yml für fehlende Werte", () => {
+  it("uses the defaults of docker-compose.yml for missing values", () => {
     expect(readConfig("ORCA_VERSION=latest\n", "9.9.9")).toEqual({
       host: "localhost",
       tlsMode: "auto",
@@ -94,24 +94,24 @@ describe("readConfig", () => {
     expect(readConfig("", "9.9.9").version).toBe("9.9.9");
   });
 
-  it("ignoriert ungültige Ports", () => {
+  it("ignores invalid ports", () => {
     expect(readConfig("ORCA_HTTP_PORT=abc\nORCA_HTTPS_PORT=99999\n", "latest")).toMatchObject({ httpPort: 80, httpsPort: 443 });
   });
 });
 
 describe("resolveImageVersion", () => {
-  it("übernimmt die App-Version", () => {
+  it("takes over the app version", () => {
     expect(resolveImageVersion("1.4.2")).toBe("1.4.2");
     expect(resolveImageVersion("v1.4.2")).toBe("1.4.2");
   });
 
-  it("nimmt latest für Entwicklungs- und Platzhalterversionen", () => {
+  it("uses latest for development and placeholder versions", () => {
     for (const version of ["0.0.0", "dev", "", "1.2", "1.2.3-beta.1"]) {
       expect(resolveImageVersion(version)).toBe("latest");
     }
   });
 
-  it("liefert die Standardeinstellungen für lokal", () => {
+  it("returns the default settings for local use", () => {
     expect(defaultConfig("2.0.0")).toEqual({ host: "localhost", tlsMode: "off", version: "2.0.0", httpPort: 80, httpsPort: 443 });
   });
 });
@@ -119,16 +119,16 @@ describe("resolveImageVersion", () => {
 describe("LocalServerConfig", () => {
   const valid = { host: "https://Orca.Example.ch/pfad", tlsMode: "internal", version: "v1.2.3", httpPort: 8080, httpsPort: 8443 };
 
-  it("normalisiert Hostname und Version", () => {
+  it("normalizes host name and version", () => {
     expect(LocalServerConfig.parse(valid)).toEqual({ ...valid, host: "orca.example.ch", version: "1.2.3" });
   });
 
-  it("lehnt ungültige Eingaben mit deutscher Meldung ab", () => {
+  it("rejects invalid input", () => {
     const invalid: Record<string, unknown>[] = [
       { ...valid, host: "" },
       { ...valid, host: "localhost:8080" },
       { ...valid, host: "a b" },
-      { ...valid, tlsMode: "ja" },
+      { ...valid, tlsMode: "yes" },
       { ...valid, version: "1.2" },
       { ...valid, httpPort: 0 },
       { ...valid, httpsPort: 70000 },
@@ -142,7 +142,7 @@ describe("LocalServerConfig", () => {
 });
 
 describe("buildPublicUrl", () => {
-  it("wählt das Schema nach TLS-Modus und lässt Standardports weg", () => {
+  it("picks the scheme by TLS mode and omits default ports", () => {
     expect(buildPublicUrl({ ...config, tlsMode: "off", host: "localhost" })).toBe("http://localhost");
     expect(buildPublicUrl({ ...config, tlsMode: "off", host: "localhost", httpPort: 8080 })).toBe("http://localhost:8080");
     expect(buildPublicUrl(config)).toBe("https://orca.example.ch");

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { t } from "./i18n/index.js";
 
 export const SERVER_CHECK_TIMEOUT_MS = 5000;
 
@@ -11,16 +12,16 @@ const HealthBody = z.looseObject({
   version: z.string().optional(),
 });
 
-/** Node-`fetch` meldet nur „fetch failed“; die eigentliche Ursache steckt in `cause`. */
+/** Node `fetch` only reports "fetch failed"; the actual reason is in `cause`. */
 function describeFailure(error: unknown): string {
   if (!(error instanceof Error)) {
-    return "unbekannter Fehler";
+    return t("serverCheck.unknownFailure");
   }
   const cause = error.cause;
   return cause instanceof Error ? cause.message : error.message;
 }
 
-/** Prüft `GET <origin>/api/health` des hello-orca-Servers. */
+/** Checks `GET <origin>/api/health` of the hello-orca server. */
 export async function checkServer(
   url: string,
   fetchFn: FetchFn = fetch,
@@ -30,7 +31,7 @@ export async function checkServer(
   try {
     target = new URL("/api/health", url).toString();
   } catch {
-    return { ok: false, error: "Server nicht erreichbar: ungültige Adresse." };
+    return { ok: false, error: t("serverCheck.invalidAddress") };
   }
 
   const controller = new AbortController();
@@ -40,22 +41,22 @@ export async function checkServer(
   try {
     const response = await fetchFn(target, { signal: controller.signal });
     if (!response.ok) {
-      return { ok: false, error: `Server nicht erreichbar: HTTP ${String(response.status)}.` };
+      return { ok: false, error: t("serverCheck.http", { status: response.status }) };
     }
     const json: unknown = await response.json();
     const body = HealthBody.safeParse(json);
     if (!body.success) {
-      return { ok: false, error: "Server nicht erreichbar: die Antwort ist keine hello-orca-Health-Antwort." };
+      return { ok: false, error: t("serverCheck.notHealth") };
     }
     if (body.data.status !== "ok") {
-      return { ok: false, error: `Server meldet den Status „${body.data.status}“.` };
+      return { ok: false, error: t("serverCheck.status", { status: body.data.status }) };
     }
     return body.data.version === undefined ? { ok: true } : { ok: true, version: body.data.version };
   } catch (error: unknown) {
     if (controller.signal.aborted) {
-      return { ok: false, error: `Server nicht erreichbar: keine Antwort innerhalb von ${String(timeoutMs / 1000)} Sekunden.` };
+      return { ok: false, error: t("serverCheck.timeout", { seconds: timeoutMs / 1000 }) };
     }
-    return { ok: false, error: `Server nicht erreichbar: ${describeFailure(error)}` };
+    return { ok: false, error: t("serverCheck.failure", { detail: describeFailure(error) }) };
   } finally {
     clearTimeout(timer);
   }

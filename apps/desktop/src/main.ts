@@ -15,6 +15,7 @@ import {
 } from "electron";
 import {
   CHANNEL_GET_CONFIG,
+  CHANNEL_GET_MESSAGES,
   CHANNEL_LOCAL_SERVER,
   CHANNEL_LOCAL_SERVER_OUTPUT,
   CHANNEL_OPEN_LOCAL_SERVER,
@@ -29,6 +30,7 @@ import {
   type SaveServerUrlResult,
   type TestServerResult,
 } from "./ipc.js";
+import { flatMessages, getLanguage, resolveLanguage, setLanguage, t } from "./i18n/index.js";
 import { normalizeServerUrl, DEFAULT_SERVER_URL, loadConfig, resolveServerUrl, saveConfig } from "./config.js";
 import { isAppUrl, isExternalHttpUrl, isLocalRendererUrl } from "./navigation.js";
 import { checkServer } from "./server-check.js";
@@ -46,11 +48,12 @@ const ALLOWED_PERMISSIONS = new Set(["notifications", "clipboard-sanitized-write
 const RENDERER_DIR = join(__dirname, "renderer");
 const PRELOAD_FILE = join(__dirname, "preload.js");
 
-// Fester Datenordner (%APPDATA%\Orca Desktop), unabhängig vom Paketnamen; Entwicklungsläufe getrennt davon.
+// Fixed data folder (%APPDATA%\Orca Desktop), independent of the package name; development runs use a separate one.
+// The folder names are artifact names and stay as they are.
 app.setPath("userData", join(app.getPath("appData"), app.isPackaged ? "Orca Desktop" : "Orca Desktop (Entwicklung)"));
 
 let mainWindow: BrowserWindow | null = null;
-/** Gespeicherte Adresse aus config.json (Stand beim Start oder letzten Speichern). */
+/** Stored address from config.json (as of startup or the last save). */
 let storedServerUrl: string | null = null;
 let localServer: LocalServerManager | null = null;
 
@@ -89,7 +92,7 @@ function showLocalServer(win: BrowserWindow): void {
   quietly(win.loadFile(join(RENDERER_DIR, "local-server.html")));
 }
 
-/** Die Statusseite des Servers (`<Adresse>/admin`) im App-Fenster öffnen. */
+/** Opens the status page of the server (`<address>/admin`) in the app window. */
 function openServerStatus(): void {
   const target = activeServerUrl();
   if (mainWindow === null) {
@@ -102,7 +105,7 @@ function openServerStatus(): void {
   quietly(mainWindow.loadURL(new URL("/admin", target).toString()));
 }
 
-/** Übernimmt die Adresse des lokalen Servers als Server der App und lädt sie. */
+/** Takes the address of the local server as the app server and loads it. */
 function connectToLocalServer(url: string): { ok: true } | { ok: false; error: string } {
   const normalized = normalizeServerUrl(url);
   if (!normalized.ok) {
@@ -116,14 +119,14 @@ function connectToLocalServer(url: string): { ok: true } | { ok: false; error: s
   return { ok: true };
 }
 
-/** Dateidialog für die Image-Datei (orca-server-image-<version>.tar.gz); `null`, wenn abgebrochen. */
+/** File dialog for the image file (orca-server-image-<version>.tar.gz); `null` if cancelled. */
 async function pickImageFile(): Promise<string | null> {
   const options: OpenDialogOptions = {
-    title: "Server-Image wählen",
+    title: t("dialog.pickImageTitle"),
     properties: ["openFile"],
     filters: [
-      { name: "Docker-Image (*.tar.gz, *.tar)", extensions: ["gz", "tgz", "tar"] },
-      { name: "Alle Dateien", extensions: ["*"] },
+      { name: t("dialog.filterDockerImage"), extensions: ["gz", "tgz", "tar"] },
+      { name: t("dialog.filterAllFiles"), extensions: ["*"] },
     ],
   };
   const result = mainWindow === null ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(mainWindow, options);
@@ -133,10 +136,10 @@ async function pickImageFile(): Promise<string | null> {
 async function confirmPurge(): Promise<boolean> {
   const options: MessageBoxOptions = {
     type: "warning",
-    title: "Daten löschen",
-    message: "Alle Daten des lokalen Servers unwiderruflich löschen?",
-    detail: "Datenbank, Dateien und Zertifikate (Docker-Volumes) werden gelöscht. Das lässt sich nicht rückgängig machen.",
-    buttons: ["Abbrechen", "Alles löschen"],
+    title: t("dialog.purgeTitle"),
+    message: t("dialog.purgeMessage"),
+    detail: t("dialog.purgeDetail"),
+    buttons: [t("dialog.cancel"), t("dialog.purgeConfirm")],
     defaultId: 0,
     cancelId: 0,
     noLink: true,
@@ -145,7 +148,7 @@ async function confirmPurge(): Promise<boolean> {
   return result.response === 1;
 }
 
-/** Beim Start der App den lokalen Server starten, falls eingerichtet und «Mitstarten» aktiv ist. */
+/** Starts the local server when the app starts, if it is set up and "start with the app" is enabled. */
 function autostartLocalServer(): void {
   if (!loadSettings(localServerSettingsFile()).autostart) {
     return;
@@ -156,7 +159,7 @@ function autostartLocalServer(): void {
   }
   void manager.start().then((result) => {
     if (!result.ok) {
-      console.error("Autostart des lokalen Servers fehlgeschlagen:", result.error);
+      console.error("Autostart of the local server failed:", result.error);
     }
   });
 }
@@ -165,7 +168,7 @@ function configFile(): string {
   return join(app.getPath("userData"), CONFIG_FILE_NAME);
 }
 
-/** Die Adresse, mit der verbunden wird (Umgebungsvariable hat Vorrang). */
+/** The address the app connects to (the environment variable takes precedence). */
 function activeServerUrl(): string | null {
   return resolveServerUrl(storedServerUrl, process.env["ORCA_SERVER_URL"]);
 }
@@ -174,7 +177,7 @@ function currentServerOrigin(): string {
   return activeServerUrl() ?? "";
 }
 
-/** Fehlgeschlagene Ladevorgänge meldet did-fail-load; die Promise darf deshalb nicht unbehandelt bleiben. */
+/** Failed loads are reported by did-fail-load, so the promise must not stay unhandled. */
 function quietly(loading: Promise<void>): void {
   loading.catch(() => undefined);
 }
@@ -187,7 +190,7 @@ function showOffline(win: BrowserWindow, url: string, error: string): void {
   quietly(win.loadFile(join(RENDERER_DIR, "offline.html"), { query: { url, error } }));
 }
 
-/** Lädt den hello-orca-Server, oder die Einstellungen, falls noch keine Adresse gesetzt ist. */
+/** Loads the hello-orca server, or the settings if no address is set yet. */
 function connect(win: BrowserWindow): void {
   const target = activeServerUrl();
   if (target === null) {
@@ -224,10 +227,10 @@ function createWindow(): BrowserWindow {
     }
   });
 
-  // Ladefehler der Hauptseite (z. B. Server nicht gestartet) statt weisser Seite die Offline-Ansicht.
+  // Load errors of the main page (e.g. server not started) show the offline view instead of a white page.
   win.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
     if (!isMainFrame || errorCode === -3 || validatedUrl.startsWith("file:")) {
-      // -3 = abgebrochen, z. B. durch eine weitere Navigation.
+      // -3 = aborted, e.g. by another navigation.
       return;
     }
     showOffline(win, validatedUrl, errorDescription);
@@ -236,11 +239,11 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
-/** Nur die eigenen Einstellungs- und Offline-Seiten dürfen die IPC-Kanäle nutzen. */
+/** Only the app's own settings and offline pages may use the IPC channels. */
 function assertLocalSender(event: IpcMainInvokeEvent): void {
   const frame = event.senderFrame;
   if (frame === null || !isLocalRendererUrl(frame.url, RENDERER_DIR)) {
-    throw new Error("IPC aus diesem Kontext ist nicht erlaubt.");
+    throw new Error(t("errors.ipcForbidden"));
   }
 }
 
@@ -254,7 +257,7 @@ function registerIpc(): void {
     assertLocalSender(event);
     const url = ServerUrlPayload.safeParse(payload);
     if (!url.success) {
-      return { ok: false, error: "Ungültige Eingabe." };
+      return { ok: false, error: t("errors.invalidInput") };
     }
     const normalized = normalizeServerUrl(url.data);
     if (!normalized.ok) {
@@ -272,13 +275,19 @@ function registerIpc(): void {
     assertLocalSender(event);
     const url = ServerUrlPayload.safeParse(payload);
     if (!url.success) {
-      return { ok: false, error: "Ungültige Eingabe." };
+      return { ok: false, error: t("errors.invalidInput") };
     }
     const normalized = normalizeServerUrl(url.data);
     if (!normalized.ok) {
       return { ok: false, error: normalized.error };
     }
     return checkServer(normalized.url);
+  });
+
+  ipcMain.handle(CHANNEL_GET_MESSAGES, (event): { language: string; messages: Record<string, string> } => {
+    assertLocalSender(event);
+    const language = getLanguage();
+    return { language, messages: flatMessages(language) };
   });
 
   ipcMain.handle(CHANNEL_RETRY, (event): void => {
@@ -299,7 +308,7 @@ function registerIpc(): void {
     assertLocalSender(event);
     const request = LocalServerRequest.safeParse(payload);
     if (!request.success) {
-      return { kind: "error", error: request.error.issues[0]?.message ?? "Ungültige Eingabe." };
+      return { kind: "error", error: request.error.issues[0]?.message ?? t("errors.invalidInput") };
     }
     const response = await handleLocalServerRequest(request.data, {
       manager: requireLocalServer(),
@@ -309,9 +318,9 @@ function registerIpc(): void {
       confirmPurge,
       connect: connectToLocalServer,
     });
-    // Die Antwort wird vor dem Senden geprüft, damit die Seite nur gültige Formen sieht.
+    // The response is validated before sending so the page only sees valid shapes.
     const checked = LocalServerResponse.safeParse(response);
-    return checked.success ? checked.data : { kind: "error", error: "Interner Fehler: ungültige Antwort." };
+    return checked.success ? checked.data : { kind: "error", error: t("errors.invalidResponse") };
   });
 
   ipcMain.handle(CHANNEL_OPEN_SETTINGS, (event): void => {
@@ -322,7 +331,7 @@ function registerIpc(): void {
   });
 }
 
-/** Externe Links im Browser öffnen, innerhalb der App nur die Origin des Servers erlauben. */
+/** Opens external links in the browser; inside the app only the origin of the server is allowed. */
 function guardNavigation(contents: WebContents): void {
   const guard = (event: { preventDefault: () => void }, url: string): void => {
     if (isAppUrl(url, currentServerOrigin()) || isLocalRendererUrl(url, RENDERER_DIR)) {
@@ -356,33 +365,33 @@ function buildMenuTemplate(): MenuItemConstructorOptions[] {
     {
       label: "hello-orca",
       submenu: [
-        { label: "Server ändern…", click: openSettings },
-        { label: "Lokaler Server…", click: openLocalServer },
-        { label: "Server-Status öffnen", click: openServerStatus },
-        { label: "Neu laden", role: "reload" },
-        { label: "Entwicklertools", role: "toggleDevTools" },
+        { label: t("menu.changeServer"), click: openSettings },
+        { label: t("menu.localServer"), click: openLocalServer },
+        { label: t("menu.openServerStatus"), click: openServerStatus },
+        { label: t("menu.reload"), role: "reload" },
+        { label: t("menu.devTools"), role: "toggleDevTools" },
         { type: "separator" },
-        { label: "Beenden", accelerator: "CmdOrCtrl+Q", click: () => { app.quit(); } },
+        { label: t("menu.quit"), accelerator: "CmdOrCtrl+Q", click: () => { app.quit(); } },
       ],
     },
     {
-      label: "Bearbeiten",
+      label: t("menu.edit"),
       submenu: [
-        { label: "Rückgängig", role: "undo" },
-        { label: "Wiederholen", role: "redo" },
+        { label: t("menu.undo"), role: "undo" },
+        { label: t("menu.redo"), role: "redo" },
         { type: "separator" },
-        { label: "Ausschneiden", role: "cut" },
-        { label: "Kopieren", role: "copy" },
-        { label: "Einfügen", role: "paste" },
-        { label: "Alles auswählen", role: "selectAll" },
+        { label: t("menu.cut"), role: "cut" },
+        { label: t("menu.copy"), role: "copy" },
+        { label: t("menu.paste"), role: "paste" },
+        { label: t("menu.selectAll"), role: "selectAll" },
       ],
     },
     {
-      label: "Ansicht",
+      label: t("menu.view"),
       submenu: [
-        { label: "Vergrössern", role: "zoomIn" },
-        { label: "Verkleinern", role: "zoomOut" },
-        { label: "Zoom zurücksetzen", role: "resetZoom" },
+        { label: t("menu.zoomIn"), role: "zoomIn" },
+        { label: t("menu.zoomOut"), role: "zoomOut" },
+        { label: t("menu.resetZoom"), role: "resetZoom" },
       ],
     },
   ];
@@ -421,8 +430,10 @@ function registerAppHandlers(): void {
   });
 
   void app.whenReady().then(() => {
+    // Language of all texts: German for German locales, otherwise English.
+    setLanguage(resolveLanguage(app.getLocale()));
     storedServerUrl = loadConfig(configFile())?.serverUrl ?? null;
-    // Nur Benachrichtigungen und Zwischenablage erlauben, alles andere wird abgelehnt.
+    // Only allow notifications and clipboard; everything else is denied.
     session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
       callback(ALLOWED_PERMISSIONS.has(permission));
     });
@@ -432,7 +443,7 @@ function registerAppHandlers(): void {
     connect(mainWindow);
     autostartLocalServer();
   }).catch((error: unknown) => {
-    console.error("hello-orca Desktop konnte nicht starten:", error);
+    console.error("hello-orca Desktop failed to start:", error);
     app.quit();
   });
 }

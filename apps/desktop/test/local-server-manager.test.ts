@@ -28,7 +28,7 @@ class StubRunner implements CommandRunner {
     const override = this.handler([...args]);
     return Promise.resolve({ exitCode: 0, stdout: "", stderr: "", ...override });
   }
-  /** Die Docker-Argumente als Text, ohne die Vorab-Prüfung von Docker. */
+  /** The docker arguments as text, without the preliminary Docker check. */
   commands(): string[] {
     return this.calls.map((call) => call.args.join(" "));
   }
@@ -55,7 +55,7 @@ beforeEach(() => {
   writeFileSync(join(bundleDir, "Caddyfile"), readFileSync(join(repo, "docker", "Caddyfile")));
   runner = new StubRunner();
   lines = [];
-  // Erster Aufruf: Datenbank-Passwort, zweiter: Setup-Code (mindestens 16 Zeichen).
+  // First call: database password, second: setup code (at least 16 characters).
   const randoms = ["deadbeef", "0123456789abcdef0123456789abcdef"];
   manager = new LocalServerManager({
     runner,
@@ -72,33 +72,33 @@ afterEach(() => {
 });
 
 describe("checkDocker", () => {
-  it("prüft docker, compose und Daemon der Reihe nach", async () => {
+  it("checks docker, compose and the daemon in order", async () => {
     runner.setHandler((args) => (args[0] === "--version" ? { stdout: "Docker version 27.0.0\n" } : undefined));
     expect(await manager.checkDocker()).toEqual({ ok: true, version: "Docker version 27.0.0" });
     expect(runner.commands()).toEqual(PREFLIGHT);
   });
 
-  it("meldet fehlendes Docker", async () => {
+  it("reports missing Docker", async () => {
     runner.setHandler(() => ({ exitCode: null, failure: "not-found" }));
     const result = await manager.checkDocker();
     expect(result).toMatchObject({ ok: false });
-    expect(!result.ok && result.error).toContain("Docker wurde nicht gefunden");
+    expect(!result.ok && result.error).toContain("Docker was not found");
     expect(runner.calls).toHaveLength(1);
   });
 
-  it("meldet fehlendes Compose v2", async () => {
+  it("reports missing Compose v2", async () => {
     runner.setHandler((args) => (args[1] === "version" ? { exitCode: 1 } : undefined));
     const result = await manager.checkDocker();
     expect(!result.ok && result.error).toContain("Compose v2");
   });
 
-  it("meldet einen nicht laufenden Daemon", async () => {
+  it("reports a daemon that is not running", async () => {
     runner.setHandler((args) => (args[0] === "info" ? { exitCode: 1, stderr: "Cannot connect to the Docker daemon" } : undefined));
     const result = await manager.checkDocker();
-    expect(!result.ok && result.error).toContain("Docker-Daemon antwortet nicht");
+    expect(!result.ok && result.error).toContain("Docker daemon is not responding");
   });
 
-  it("nennt die Fehlerausgabe von docker info und den Rancher-Hinweis", async () => {
+  it("includes the error output of docker info and the Rancher hint", async () => {
     runner.setHandler((args) =>
       args[0] === "info" ? { exitCode: 1, stderr: "permission denied while trying to connect to the docker API" } : undefined,
     );
@@ -107,12 +107,11 @@ describe("checkDocker", () => {
     expect(error).toContain("permission denied while trying");
     expect(error).toContain("dockerd (moby)");
     expect(error).toContain("containerd");
-    expect(error).not.toContain("ß");
   });
 });
 
 describe("install", () => {
-  it("kopiert die Dateien und schreibt .env mit zufälligem Passwort", async () => {
+  it("copies the files and writes .env with a random password", async () => {
     const result = await manager.install(config);
     expect(result.ok).toBe(true);
     for (const name of ["docker-compose.yml", ".env.example", "Caddyfile"]) {
@@ -132,7 +131,7 @@ describe("install", () => {
     expect(manager.readConfig()).toEqual(config);
   });
 
-  it("behält Passwort einer vorhandenen .env und ändert nur die Einstellungen", async () => {
+  it("keeps the password of an existing .env and only changes the settings", async () => {
     await manager.install(config);
     const result = await manager.install({ ...config, host: "orca.example.ch", tlsMode: "auto" });
     expect(result.ok).toBe(true);
@@ -143,13 +142,13 @@ describe("install", () => {
     expect(getEnvValue(env, "ORCA_TLS_MODE")).toBe("auto");
   });
 
-  it("bricht ohne Docker ab und legt nichts an", async () => {
+  it("aborts without Docker and creates nothing", async () => {
     runner.setHandler(() => ({ exitCode: null, failure: "not-found" }));
     expect((await manager.install(config)).ok).toBe(false);
     expect(existsSync(serverDir)).toBe(false);
   });
 
-  it("meldet fehlende Bundle-Dateien", async () => {
+  it("reports missing bundle files", async () => {
     rmSync(join(bundleDir, "Caddyfile"));
     const result = await manager.install(config);
     expect(!result.ok && result.error).toContain("Caddyfile");
@@ -157,12 +156,12 @@ describe("install", () => {
 });
 
 describe("start", () => {
-  it("verweigert den Start ohne Einrichtung", async () => {
+  it("refuses to start without setup", async () => {
     const result = await manager.start();
     expect(result.ok).toBe(false);
   });
 
-  it("startet mit up -d, wenn alle Images vorhanden sind", async () => {
+  it("starts with up -d when all images are present", async () => {
     await manager.install(config);
     runner.calls.length = 0;
     runner.setHandler((args) => (args.includes("--images") ? { stdout: "ghcr.io/oldjazjef/orca-server:1.2.3\npostgres:17\ncaddy:2\n" } : undefined));
@@ -182,7 +181,7 @@ describe("start", () => {
     }
   });
 
-  it("zieht nur fehlende öffentliche Images (postgres, caddy), das Server-Image nie", async () => {
+  it("only pulls missing public images (postgres, caddy), never the server image", async () => {
     await manager.install(config);
     runner.calls.length = 0;
     runner.setHandler((args) => {
@@ -201,7 +200,7 @@ describe("start", () => {
     expect(lines.join("\n")).toContain("postgres:17");
   });
 
-  it("verweist bei fehlendem Server-Image auf die Image-Datei, ohne zu ziehen oder zu starten", async () => {
+  it("points to the image file when the server image is missing, without pulling or starting", async () => {
     await manager.install(config);
     runner.calls.length = 0;
     runner.setHandler((args) => {
@@ -213,7 +212,7 @@ describe("start", () => {
     const result = await manager.start();
     expect(result.ok).toBe(false);
     expect(!result.ok && result.error).toContain("ghcr.io/oldjazjef/orca-server:1.2.3");
-    expect(!result.ok && result.error).toContain("Image laden");
+    expect(!result.ok && result.error).toContain("Load image");
     expect(runner.commands().some((c) => c.startsWith("pull") || c.endsWith("up -d"))).toBe(false);
   });
 });
@@ -224,12 +223,12 @@ describe("stop, status, logs", () => {
     runner.calls.length = 0;
   });
 
-  it("stoppt mit compose stop", async () => {
+  it("stops with compose stop", async () => {
     expect((await manager.stop()).ok).toBe(true);
     expect(runner.commands()).toEqual([...PREFLIGHT, `${COMPOSE} stop`]);
   });
 
-  it("liest den Status aus compose ps --format json", async () => {
+  it("reads the status from compose ps --format json", async () => {
     const entry = (service: string, health: string): string => JSON.stringify({ Service: service, State: "running", Health: health });
     runner.setHandler(() => ({ stdout: [entry("server", "healthy"), entry("postgres", "healthy"), entry("caddy", "")].join("\n") }));
     const result = await manager.status();
@@ -237,20 +236,20 @@ describe("stop, status, logs", () => {
     expect(runner.commands()).toEqual([`${COMPOSE} ps --all --format json`]);
   });
 
-  it("meldet Fehler der Statusabfrage", async () => {
+  it("reports errors of the status query", async () => {
     runner.setHandler(() => ({ exitCode: 1, stderr: "error during connect: open //./pipe/docker_engine" }));
     const result = await manager.status();
-    expect(!result.ok && result.error).toContain("Docker-Daemon");
+    expect(!result.ok && result.error).toContain("Docker daemon");
   });
 
-  it("liefert ohne Einrichtung den Zustand «nicht installiert» ohne docker aufzurufen", async () => {
+  it("returns the not-installed state without calling docker when not set up", async () => {
     const fresh = new LocalServerManager({ runner, bundleDir, serverDir: join(dir, "leer"), appVersion: "1.2.3" });
     runner.calls.length = 0;
     expect(await fresh.status()).toMatchObject({ ok: true, status: { installed: false, phase: "stopped", url: null, setupToken: null } });
     expect(runner.calls).toHaveLength(0);
   });
 
-  it("liest die letzten Zeilen der Logs und begrenzt die Anzahl", async () => {
+  it("reads the last log lines and limits the count", async () => {
     runner.setHandler(() => ({ stdout: "zeile 1\nzeile 2\n" }));
     expect(await manager.logs(50)).toEqual({ ok: true, text: "zeile 1\nzeile 2" });
     await manager.logs(99999);
@@ -274,10 +273,10 @@ describe("update", () => {
     runner.calls.length = 0;
   });
 
-  it("lädt die Datei, setzt die Version aus dem Image und startet neu, ohne zu ziehen", async () => {
+  it("loads the file, sets the version from the image and restarts without pulling", async () => {
     runner.setHandler(loaded("2.0.0"));
     const result = await manager.update(imageFile);
-    expect(result).toEqual({ ok: true, message: "Aktualisiert auf 2.0.0." });
+    expect(result).toEqual({ ok: true, message: "Updated to 2.0.0." });
     expect(getEnvValue(readFileSync(join(serverDir, ".env"), "utf8"), "ORCA_VERSION")).toBe("2.0.0");
     const commands = runner.commands();
     expect(commands).toContain(`load -i ${imageFile}`);
@@ -285,21 +284,21 @@ describe("update", () => {
     expect(commands.some((c) => c.startsWith("pull") || c.includes(" pull"))).toBe(false);
   });
 
-  it("stellt die alte Version wieder her, wenn der Start fehlschlägt", async () => {
+  it("restores the old version when the start fails", async () => {
     runner.setHandler((args) => (args.includes("up") ? { exitCode: 1, stderr: "port is already allocated" } : loaded("2.0.0")(args)));
     expect((await manager.update(imageFile)).ok).toBe(false);
     expect(getEnvValue(readFileSync(join(serverDir, ".env"), "utf8"), "ORCA_VERSION")).toBe("1.2.3");
   });
 
-  it("meldet eine Datei ohne Server-Image (z. B. die Host-Images)", async () => {
+  it("reports a file without a server image (e.g. the host images)", async () => {
     runner.setHandler((args) => (args[0] === "load" ? { stdout: "Loaded image: ghcr.io/oldjazjef/orca-host:2.0.0\n" } : undefined));
     const result = await manager.update(imageFile);
-    expect(!result.ok && result.error).toContain("kein orca-server-Image");
+    expect(!result.ok && result.error).toContain("does not contain an orca-server image");
     expect(getEnvValue(readFileSync(join(serverDir, ".env"), "utf8"), "ORCA_VERSION")).toBe("1.2.3");
   });
 
-  it("lehnt fehlende Dateien und falsche Endungen ab, ohne docker load aufzurufen", async () => {
-    expect((await manager.update(join(dir, "gibt-es-nicht.tar.gz"))).ok).toBe(false);
+  it("rejects missing files and wrong extensions without calling docker load", async () => {
+    expect((await manager.update(join(dir, "does-not-exist.tar.gz"))).ok).toBe(false);
     expect((await manager.update(join(dir, "image.zip"))).ok).toBe(false);
     expect(runner.commands().some((c) => c.startsWith("load"))).toBe(false);
   });
@@ -311,14 +310,14 @@ describe("saveConfig", () => {
     runner.calls.length = 0;
   });
 
-  it("speichert ohne docker aufzurufen", async () => {
+  it("saves without calling docker", async () => {
     const result = await manager.saveConfig({ ...config, httpPort: 9090 }, false);
     expect(result.ok).toBe(true);
     expect(manager.readConfig()?.httpPort).toBe(9090);
     expect(runner.calls).toHaveLength(0);
   });
 
-  it("wendet die Einstellungen auf einen laufenden Stack mit up -d an", async () => {
+  it("applies the settings to a running stack with up -d", async () => {
     runner.setHandler((args) => {
       if (args.includes("ps")) {
         return {
@@ -331,7 +330,7 @@ describe("saveConfig", () => {
     expect(runner.commands().at(-1)).toBe(`${COMPOSE} up -d`);
   });
 
-  it("startet einen gestoppten Stack nicht", async () => {
+  it("does not start a stopped stack", async () => {
     await manager.saveConfig({ ...config, httpPort: 9090 }, true);
     expect(runner.commands().some((c) => c.endsWith("up -d"))).toBe(false);
   });
@@ -343,12 +342,12 @@ describe("uninstall", () => {
     runner.calls.length = 0;
   });
 
-  it("entfernt Container, behält die Volumes", async () => {
+  it("removes containers and keeps the volumes", async () => {
     expect((await manager.uninstall(false)).ok).toBe(true);
     expect(runner.commands()).toEqual([...PREFLIGHT, `${COMPOSE} down`]);
   });
 
-  it("löscht mit purge auch die Volumes", async () => {
+  it("also deletes the volumes with purge", async () => {
     expect((await manager.uninstall(true)).ok).toBe(true);
     expect(runner.commands().at(-1)).toBe(`${COMPOSE} down --volumes`);
   });
@@ -361,7 +360,7 @@ describe("loadImage", () => {
     writeFileSync(imageFile, "attrappe");
   });
 
-  it("lädt mit docker load -i und meldet die Version, ohne Registry-Zugriff", async () => {
+  it("loads with docker load -i and reports the version, without registry access", async () => {
     runner.setHandler((args) => (args[0] === "load" ? { stdout: "Loaded image: ghcr.io/oldjazjef/orca-server:1.2.3\n" } : undefined));
     const result = await manager.loadImage(imageFile);
     expect(result).toMatchObject({ ok: true, version: "1.2.3" });
@@ -370,30 +369,30 @@ describe("loadImage", () => {
     expect(runner.calls.at(-1)?.options.cwd).toBe(serverDir);
   });
 
-  it("weist bei einer eingerichteten Version darauf hin, dass «Aktualisieren» nötig ist", async () => {
+  it("points out that an update is needed when a version is configured", async () => {
     await manager.install(config);
     runner.setHandler((args) => (args[0] === "load" ? { stdout: "Loaded image: ghcr.io/oldjazjef/orca-server:2.0.0\n" } : undefined));
     const result = await manager.loadImage(imageFile);
-    expect(result.ok && result.message).toContain("Version 1.2.3");
+    expect(result.ok && result.message).toContain("version 1.2.3");
     expect(manager.readConfig()?.version).toBe("1.2.3");
   });
 
-  it("lehnt leere Pfade, falsche Endungen und fehlende Dateien ab", async () => {
+  it("rejects empty paths, wrong extensions and missing files", async () => {
     expect((await manager.loadImage("")).ok).toBe(false);
     expect((await manager.loadImage(join(dir, "x.zip"))).ok).toBe(false);
-    expect((await manager.loadImage(join(dir, "fehlt.tar.gz"))).ok).toBe(false);
+    expect((await manager.loadImage(join(dir, "missing.tar.gz"))).ok).toBe(false);
     expect(runner.commands().some((c) => c.startsWith("load"))).toBe(false);
   });
 
-  it("meldet einen Fehler von docker load", async () => {
+  it("reports an error from docker load", async () => {
     runner.setHandler((args) => (args[0] === "load" ? { exitCode: 1, stderr: "unexpected EOF" } : undefined));
     const result = await manager.loadImage(imageFile);
     expect(!result.ok && result.error).toContain("unexpected EOF");
   });
 });
 
-describe("Sperre", () => {
-  it("lässt nur einen verändernden Vorgang gleichzeitig zu", async () => {
+describe("lock", () => {
+  it("allows only one modifying operation at a time", async () => {
     await manager.install(config);
     const first = manager.stop();
     const second = await manager.stop();

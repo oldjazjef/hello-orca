@@ -1,7 +1,7 @@
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Projekt eines Workspaces (`Project`).
+/// Project of a workspace (`Project`).
 class Project {
   const Project({
     required this.id,
@@ -46,7 +46,7 @@ class Project {
   bool get isArchived => archivedAt != null;
 }
 
-/// Antwort von `GET /api/workspaces/:id/projects`.
+/// Response of `GET /api/workspaces/:id/projects`.
 class ProjectListResponse {
   const ProjectListResponse({required this.projects});
 

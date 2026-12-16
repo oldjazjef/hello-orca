@@ -6,7 +6,7 @@ import '../../support/fixtures.dart';
 
 void main() {
   group('UserProfile.fromJson', () {
-    test('liest einen gültigen Benutzer', () {
+    test('reads a valid user', () {
       final user = UserProfile.fromJson(userJson());
       expect(user.id, userId);
       expect(user.email, 'anna@example.org');
@@ -14,14 +14,14 @@ void main() {
       expect(user.isInstanceAdmin, isFalse);
     });
 
-    test('lehnt keine UUID ab', () {
+    test('rejects a non-UUID', () {
       expect(
-        () => UserProfile.fromJson(userJson(id: 'nicht-eine-uuid')),
+        () => UserProfile.fromJson(userJson(id: 'not-a-uuid')),
         throwsA(isA<ApiFormatException>()),
       );
     });
 
-    test('lehnt fehlende Felder und falsche Typen ab', () {
+    test('rejects missing fields and wrong types', () {
       final missing = userJson()..remove('displayName');
       final wrongType = userJson()..['isInstanceAdmin'] = 'ja';
       expect(
@@ -43,8 +43,8 @@ void main() {
     });
   });
 
-  group('WorkspaceSummary und WorkspaceListResponse', () {
-    test('lesen die Rolle als Enum', () {
+  group('WorkspaceSummary and WorkspaceListResponse', () {
+    test('read the role as an enum', () {
       final summary = WorkspaceSummary.fromJson(workspaceJson());
       expect(summary.role, WorkspaceRole.member);
       expect(summary.name, 'Team Alpha');
@@ -58,7 +58,7 @@ void main() {
       );
     });
 
-    test('lesen die Liste und lehnen eine Liste mit kaputtem Eintrag ab', () {
+    test('read the list and reject a list with a broken entry', () {
       final response = WorkspaceListResponse.fromJson({
         'workspaces': [workspaceJson()],
       });
@@ -76,7 +76,7 @@ void main() {
     });
   });
 
-  test('LoginRequest serialisiert Email und Passwort', () {
+  test('LoginRequest serializes email and password', () {
     const request = LoginRequest(
       email: 'anna@example.org',
       password: 'geheim-geheim',

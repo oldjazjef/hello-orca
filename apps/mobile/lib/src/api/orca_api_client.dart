@@ -14,13 +14,13 @@ import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Kennung, ohne die der Server einen Upload ablehnt (`UPLOAD_HEADER`, Schutz vor fremden Formularen).
+/// Marker without which the server rejects an upload (`UPLOAD_HEADER`, protection against foreign forms).
 const String uploadHeader = 'x-orca-upload';
 
-/// Platzhalter für das Session-Cookie im Web-Build: Dort verwaltet der Browser das httpOnly-Cookie selbst.
+/// Placeholder for the session cookie in the web build: there the browser manages the httpOnly cookie itself.
 const String browserManagedSession = 'browser';
 
-/// Ergebnis einer erfolgreichen Anmeldung: der Benutzer und das Session-Cookie, das die App sicher speichert.
+/// Result of a successful sign-in: the user and the session cookie that the app stores securely.
 class LoginResult {
   const LoginResult({required this.user, required this.sessionCookie});
 
@@ -28,11 +28,11 @@ class LoginResult {
   final String sessionCookie;
 }
 
-/// HTTP-Client der hello-orca-API für eine Instanz (FR-MOB-02..06, 08).
+/// HTTP client of the hello-orca API for one instance (FR-MOB-02..06, 08).
 ///
-/// Der Server verwendet ein httpOnly-Cookie `orca_session`. Die App liest es aus der Antwort von `/api/auth/login`,
-/// hält es im Speicher und sendet es als `Cookie`-Header. Verändernde Anfragen senden immer
-/// `Content-Type: application/json`, weil der Server (`JsonOnlyGuard`) sonst mit 415 antwortet.
+/// The server uses an httpOnly cookie `orca_session`. The app reads it from the response of `/api/auth/login`,
+/// keeps it in memory and sends it as a `Cookie` header. Mutating requests always send
+/// `Content-Type: application/json`, because otherwise the server (`JsonOnlyGuard`) answers with 415.
 class OrcaApiClient {
   OrcaApiClient({
     required this.baseUrl,
@@ -41,23 +41,23 @@ class OrcaApiClient {
     this.timeout = const Duration(seconds: 20),
   }) : _http = httpClient;
 
-  /// Adresse der Instanz, z. B. `https://orca.example.com`.
+  /// Address of the instance, e.g. `https://orca.example.com`.
   final Uri baseUrl;
   final http.Client _http;
   final Duration timeout;
 
-  /// Wert des Session-Cookies; `null` ohne Anmeldung.
+  /// Value of the session cookie; `null` when not signed in.
   String? sessionCookie;
 
-  /// Origin der Instanz, z. B. `https://orca.example.com`. Der Server prüft ihn beim WebSocket-Aufbau.
+  /// Origin of the instance, e.g. `https://orca.example.com`. The server checks it when the WebSocket is opened.
   String get origin => baseUrl.origin;
 
-  /// Adresse des Live-Streams (`wss://…/api/projects/stream` bzw. `ws://…`).
+  /// Address of the live stream (`wss://…/api/projects/stream` or `ws://…`).
   Uri get streamUri =>
       endpoint('/projects/stream')
           .replace(scheme: baseUrl.scheme == 'https' ? 'wss' : 'ws');
 
-  /// Vollständige URL eines Endpunkts unterhalb von `/api`. Ein Pfad der Instanz (z. B. `/orca`) bleibt erhalten.
+  /// Full URL of an endpoint below `/api`. A path of the instance (e.g. `/orca`) is preserved.
   Uri endpoint(String path, [Map<String, String>? query]) {
     final prefix = baseUrl.path.endsWith('/')
         ? baseUrl.path.substring(0, baseUrl.path.length - 1)
@@ -70,7 +70,7 @@ class OrcaApiClient {
 
   // ------------------------------------------------------------------ Auth
 
-  /// `POST /api/auth/login`. Speichert das Session-Cookie aus der Antwort im Client.
+  /// `POST /api/auth/login`. Stores the session cookie from the response in the client.
   Future<LoginResult> login({
     required String email,
     required String password,
@@ -80,13 +80,13 @@ class OrcaApiClient {
       '/auth/login',
       body: LoginRequest(email: email, password: password).toJson(),
     );
-    // Im Browser (Web-Build) liest kein Skript `Set-Cookie`: Das Cookie hält der Browser selbst und sendet es
-    // bei Anfragen an dieselbe Adresse mit. Die App merkt sich dann nur, dass sie angemeldet ist.
+    // In the browser (web build) no script reads `Set-Cookie`: the browser keeps the cookie itself and sends it
+    // with requests to the same address. The app then only remembers that it is signed in.
     final cookie =
         parseSessionCookie(response.setCookie) ??
         (kIsWeb ? browserManagedSession : null);
     if (cookie == null) {
-      throw ApiFormatException.shape('Session-Cookie fehlt');
+      throw ApiFormatException.shape('session cookie missing');
     }
     sessionCookie = cookie;
     return LoginResult(
@@ -95,11 +95,11 @@ class OrcaApiClient {
     );
   }
 
-  /// `GET /api/auth/me`: der angemeldete Benutzer (401 ohne gültige Session).
+  /// `GET /api/auth/me`: the signed-in user (401 without a valid session).
   Future<UserProfile> me() async =>
       UserProfile.fromJson((await _send('GET', '/auth/me')).json);
 
-  /// `POST /api/auth/logout`. Verwirft das Cookie auch dann, wenn der Server nicht antwortet.
+  /// `POST /api/auth/logout`. Discards the cookie even if the server does not answer.
   Future<void> logout() async {
     try {
       await _send('POST', '/auth/logout');
@@ -108,14 +108,14 @@ class OrcaApiClient {
     }
   }
 
-  // ------------------------------------------------------------------ Workspaces und Projekte (FR-MOB-03/04)
+  // ------------------------------------------------------------------ Workspaces and projects (FR-MOB-03/04)
 
   /// `GET /api/workspaces`.
   Future<List<WorkspaceSummary>> listWorkspaces() async =>
       WorkspaceListResponse.fromJson((await _send('GET', '/workspaces')).json)
           .workspaces;
 
-  /// `GET /api/workspaces/:id/projects`, ohne archivierte Projekte.
+  /// `GET /api/workspaces/:id/projects`, without archived projects.
   Future<List<Project>> listProjects(String workspaceId) async {
     final response = ProjectListResponse.fromJson(
       (await _send('GET', '/workspaces/$workspaceId/projects')).json,
@@ -125,7 +125,7 @@ class OrcaApiClient {
 
   // ------------------------------------------------------------------ Chat (FR-MOB-05)
 
-  /// `GET .../messages`: Hauptkanal (`threadId` null) oder ein Job-Thread. `before` ist der Cursor für ältere Nachrichten.
+  /// `GET .../messages`: main channel (`threadId` null) or a job thread. `before` is the cursor for older messages.
   Future<ChatMessageListResponse> listMessages(
     String workspaceId,
     String projectId, {
@@ -148,7 +148,7 @@ class OrcaApiClient {
     return ChatMessageListResponse.fromJson(json);
   }
 
-  /// `POST .../messages`. Mit `threadId` antwortet die Nachricht im Thread (beantwortet auch eine offene Frage).
+  /// `POST .../messages`. With `threadId` the message replies in the thread (also answers an open question).
   Future<ChatMessage> postMessage(
     String workspaceId,
     String projectId, {
@@ -168,8 +168,8 @@ class OrcaApiClient {
     return ChatMessage.fromJson(json);
   }
 
-  /// `POST .../questions/:questionId/answer`: beantwortet eine Frage mit einer Option und/oder freiem Text; die Antwort
-  /// gilt im Hauptchat und im Thread.
+  /// `POST .../questions/:questionId/answer`: answers a question with an option and/or free text; the answer
+  /// applies in the main chat and in the thread.
   Future<ChatMessage> answerQuestion(
     String workspaceId,
     String projectId,
@@ -185,7 +185,7 @@ class OrcaApiClient {
     return ChatMessage.fromJson(json);
   }
 
-  /// `PUT .../chat-uploads?name=…`: legt eine Datei für den Chat in der Ablage ab; die ID geht mit der Nachricht mit.
+  /// `PUT .../chat-uploads?name=…`: stores a file for the chat in Files; the ID goes along with the message.
   Future<UploadedFile> uploadChatFile(
     String workspaceId,
     String projectId, {
@@ -201,7 +201,7 @@ class OrcaApiClient {
     return UploadedFile.fromJson(decodeJsonText(response.body));
   }
 
-  /// `GET .../files/:fileId/content`: die Bytes einer Datei aus der Ablage (z. B. ein angehängtes Foto).
+  /// `GET .../files/:fileId/content`: the bytes of a file from Files (e.g. an attached photo).
   Future<Uint8List> fileBytes(
     String workspaceId,
     String projectId,
@@ -211,7 +211,7 @@ class OrcaApiClient {
     '/workspaces/$workspaceId/projects/$projectId/files/$fileId/content',
   )).bodyBytes;
 
-  /// `GET .../thread-images`: Bilder aus Job-Threads (die neuesten, aufsteigend nach Zeit).
+  /// `GET .../thread-images`: images from job threads (the newest, ascending by time).
   Future<List<ThreadImage>> threadImages(
     String workspaceId,
     String projectId,
@@ -223,7 +223,7 @@ class OrcaApiClient {
     return ThreadImageListResponse.fromJson(json).images;
   }
 
-  /// `GET .../attachments/:id`: die Bytes eines Bildes. Die Antwort ist kein JSON; der Typ steht im Anhang.
+  /// `GET .../attachments/:id`: the bytes of an image. The response is not JSON; the type is given in the attachment.
   Future<Uint8List> attachmentBytes(
     String workspaceId,
     String projectId,
@@ -233,7 +233,7 @@ class OrcaApiClient {
     '/workspaces/$workspaceId/projects/$projectId/attachments/$attachmentId',
   )).bodyBytes;
 
-  /// `GET .../mention-candidates`: Vorschläge für die @mention-Vervollständigung.
+  /// `GET .../mention-candidates`: suggestions for @mention completion.
   Future<List<MentionCandidate>> mentionCandidates(
     String workspaceId,
     String projectId,
@@ -245,9 +245,9 @@ class OrcaApiClient {
     return MentionCandidateListResponse.fromJson(json).candidates;
   }
 
-  // ------------------------------------------------------------------ Jobs und Runner (FR-MOB-06)
+  // ------------------------------------------------------------------ Jobs and runners (FR-MOB-06)
 
-  /// `GET .../jobs`: die neuesten Jobs des Projekts.
+  /// `GET .../jobs`: the newest jobs of the project.
   Future<List<Job>> listJobs(String workspaceId, String projectId) async =>
       JobListResponse.fromJson(
         (await _send(
@@ -256,7 +256,7 @@ class OrcaApiClient {
         )).json,
       ).jobs;
 
-  /// `GET .../jobs/:jobId`: Job mit Repositories und Change Set.
+  /// `GET .../jobs/:jobId`: job with repositories and change set.
   Future<JobDetail> getJob(
     String workspaceId,
     String projectId,
@@ -268,7 +268,7 @@ class OrcaApiClient {
     )).json,
   );
 
-  /// `GET .../jobs/:jobId/output?afterSeq=`: eine Seite der Ausgabe.
+  /// `GET .../jobs/:jobId/output?afterSeq=`: a page of the output.
   Future<JobOutputPage> jobOutput(
     String workspaceId,
     String projectId,
@@ -295,7 +295,7 @@ class OrcaApiClient {
     )).json,
   ).runners;
 
-  // ------------------------------------------------------------------ Freigaben (FR-MOB-08)
+  // ------------------------------------------------------------------ Approvals (FR-MOB-08)
 
   /// `GET .../plans/:planId`.
   Future<Plan> getPlan(
@@ -333,7 +333,7 @@ class OrcaApiClient {
     )).json,
   );
 
-  /// `POST .../jobs/:jobId/change-set/approve-and-merge` ("Freigeben und mergen").
+  /// `POST .../jobs/:jobId/change-set/approve-and-merge` ("Approve and merge").
   Future<ChangeSet> approveAndMerge(
     String workspaceId,
     String projectId,
@@ -360,7 +360,7 @@ class OrcaApiClient {
     );
   }
 
-  /// Sendet eine Anfrage und liefert die erfolgreiche Antwort unverändert; Fehler werden zu [OrcaException].
+  /// Sends a request and returns the successful response unchanged; errors become [OrcaException].
   Future<http.Response> _sendRaw(
     String method,
     String path, {
@@ -375,12 +375,12 @@ class OrcaApiClient {
     }
     final request = http.Request(method, endpoint(path, query));
     if (bytes != null) {
-      // Hochladen in die Ablage: rohe Bytes; der Server nimmt sie nur mit diesem Typ und der Upload-Kennung an.
+      // Upload to Files: raw bytes; the server accepts them only with this type and the upload marker.
       headers['content-type'] = 'application/octet-stream';
       headers[uploadHeader] = '1';
       request.bodyBytes = bytes;
     } else if (method != 'GET') {
-      // JsonOnlyGuard des Servers verlangt diesen Typ bei allen verändernden Methoden, auch ohne Body.
+      // The server's JsonOnlyGuard requires this type for all mutating methods, even without a body.
       headers['content-type'] = 'application/json';
       request.body = jsonEncode(body ?? const <String, Object?>{});
     }
@@ -392,11 +392,13 @@ class OrcaApiClient {
       response = await http.Response.fromStream(streamed).timeout(timeout);
     } on TimeoutException {
       throw const ApiNetworkException(
-        'Die Instanz antwortet nicht. Bitte die Verbindung prüfen.',
+        'The server is not responding. Please check the connection.',
+        code: OrcaErrorCode.timeout,
       );
     } on http.ClientException {
       throw const ApiNetworkException(
-        'Die Instanz ist nicht erreichbar. Bitte die Adresse und das Netz prüfen.',
+        'The server is not reachable. Please check the address and the network.',
+        code: OrcaErrorCode.unreachable,
       );
     }
 
@@ -408,14 +410,16 @@ class OrcaApiClient {
   }
 
   ApiHttpException _httpError(int status, String body) {
-    final message =
-        _errorMessage(body) ?? 'Die Anfrage ist fehlgeschlagen (HTTP $status).';
+    final serverMessage = _errorMessage(body);
+    final message = serverMessage ?? 'The request failed (HTTP $status).';
+    final code = serverMessage == null ? OrcaErrorCode.requestFailed : null;
+    final detail = serverMessage == null ? '$status' : null;
     return status == 401
-        ? ApiUnauthorizedException(message)
-        : ApiHttpException(status, message);
+        ? ApiUnauthorizedException(message, code: code, detail: detail)
+        : ApiHttpException(status, message, code: code, detail: detail);
   }
 
-  /// Die Meldung aus einer Nest-Fehlerantwort (`{"message": "…"}` oder eine Liste); sonst `null`.
+  /// The message from a Nest error response (`{"message": "…"}` or a list); otherwise `null`.
   String? _errorMessage(String body) {
     final Object? json = _tryDecode(body);
     return switch (json) {

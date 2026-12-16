@@ -1,15 +1,17 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
-/// Der Plan des Koordinators direkt im Chat (FR-KOOR-03, FR-MOB-08): Zusammenfassung, Teilaufgaben mit Stand und
-/// – wenn der Server es erlaubt – «Ablehnen» und «Freigeben». Anpassen bleibt der Webapp vorbehalten.
+/// The coordinator's plan right in the chat (FR-KOOR-03, FR-MOB-08): summary, subtasks with their state and, if the
+/// server allows it, “Reject” and “Approve”. Editing stays with the web app.
 class PlanCard extends StatefulWidget {
   const PlanCard({
     required this.planId,
@@ -21,7 +23,7 @@ class PlanCard extends StatefulWidget {
   final String planId;
   final PlanActions actions;
 
-  /// Ändert sich, wenn der Plan neu geladen werden soll (z. B. nach einem Live-Ereignis).
+  /// Changes when the plan should be reloaded (e.g. after a live event).
   final int revision;
 
   @override
@@ -30,8 +32,8 @@ class PlanCard extends StatefulWidget {
 
 class _PlanCardState extends State<PlanCard> {
   Plan? _plan;
-  String? _loadError;
-  String? _actionError;
+  OrcaException? _loadError;
+  OrcaException? _actionError;
   bool _busy = false;
 
   @override
@@ -60,7 +62,7 @@ class _PlanCardState extends State<PlanCard> {
       }
     } on OrcaException catch (exception) {
       if (mounted) {
-        setState(() => _loadError = exception.message);
+        setState(() => _loadError = exception);
       }
     }
   }
@@ -79,7 +81,7 @@ class _PlanCardState extends State<PlanCard> {
       }
     } on OrcaException catch (exception) {
       if (mounted) {
-        setState(() => _actionError = exception.message);
+        setState(() => _actionError = exception);
       }
     } finally {
       if (mounted) {
@@ -90,6 +92,7 @@ class _PlanCardState extends State<PlanCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final plan = _plan;
@@ -103,7 +106,10 @@ class _PlanCardState extends State<PlanCard> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               )
-            : Text(_loadError!, style: TextStyle(color: colors.destructive)),
+            : Text(
+                localizedErrorText(l10n, _loadError!),
+                style: TextStyle(color: colors.destructive),
+              ),
       );
     }
     final muted = textTheme.bodySmall?.copyWith(color: colors.mutedForeground);
@@ -115,10 +121,10 @@ class _PlanCardState extends State<PlanCard> {
         children: [
           Row(
             children: [
-              Text('Plan', style: textTheme.titleSmall),
+              Text(l10n.planTitle, style: textTheme.titleSmall),
               const SizedBox(width: 8),
               Pill(
-                label: planStatusLabel(plan.status),
+                label: planStatusLabel(l10n, plan.status),
                 tone: planStatusTone(plan.status),
               ),
             ],
@@ -126,11 +132,7 @@ class _PlanCardState extends State<PlanCard> {
           const SizedBox(height: 8),
           Text(plan.summary),
           const SizedBox(height: 4),
-          Text(
-            'Angefragt von ${plan.requestedByName ?? 'einem Mitglied'}'
-            '${plan.approvedByName == null ? '' : ' · freigegeben von ${plan.approvedByName}'}',
-            style: muted,
-          ),
+          Text(_requestedText(l10n, plan), style: muted),
           const SizedBox(height: 12),
           for (final (index, task) in plan.tasks.indexed)
             Padding(
@@ -164,13 +166,15 @@ class _PlanCardState extends State<PlanCard> {
                           Text(
                             [
                               if (task.dependsOn.isNotEmpty)
-                                'nach ${task.dependsOn.join(', ')}',
+                                l10n.planAfter(task.dependsOn.join(', ')),
                               if (task.repositories.isNotEmpty)
-                                'Repositories: ${task.repositories.join(', ')}',
+                                l10n.planRepositories(
+                                  task.repositories.join(', '),
+                                ),
                             ].join(' · '),
                             style: muted,
                           ),
-                        Text(planTaskStatus(task), style: muted),
+                        Text(planTaskStatus(l10n, task), style: muted),
                       ],
                     ),
                   ),
@@ -185,23 +189,36 @@ class _PlanCardState extends State<PlanCard> {
                 OutlinedButton(
                   key: const Key('reject-plan'),
                   onPressed: _busy ? null : () => _decide(approve: false),
-                  child: const Text('Ablehnen'),
+                  child: Text(l10n.reject),
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
                   key: const Key('approve-plan'),
                   onPressed: _busy ? null : () => _decide(approve: true),
-                  child: const Text('Freigeben'),
+                  child: Text(l10n.approve),
                 ),
               ],
             ),
           ],
           if (_actionError != null) ...[
             const SizedBox(height: 8),
-            Text(_actionError!, style: TextStyle(color: colors.destructive)),
+            Text(
+              localizedErrorText(l10n, _actionError!),
+              style: TextStyle(color: colors.destructive),
+            ),
           ],
         ],
       ),
     );
   }
+}
+
+String _requestedText(AppLocalizations l10n, Plan plan) {
+  final requested = plan.requestedByName == null
+      ? l10n.planRequestedByMember
+      : l10n.planRequestedBy(plan.requestedByName!);
+  final approver = plan.approvedByName;
+  return approver == null
+      ? requested
+      : l10n.planRequestedByApprovedBy(requested, approver);
 }

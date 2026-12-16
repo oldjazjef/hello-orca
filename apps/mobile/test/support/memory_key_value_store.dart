@@ -1,6 +1,6 @@
 import 'package:orca_mobile/src/session/key_value_store.dart';
 
-/// Speicher im Arbeitsspeicher für Tests.
+/// In-memory store for tests.
 final class MemoryKeyValueStore implements KeyValueStore {
   final Map<String, String> values = <String, String>{};
 

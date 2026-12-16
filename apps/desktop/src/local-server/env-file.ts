@@ -1,5 +1,6 @@
-// Lesen und Schreiben der `.env` des Server-Bundles. Das Format entspricht dem von orca-server.ps1 /
-// orca-server.sh (Zeilen `KEY=VALUE`, UTF-8 ohne BOM, LF), damit beide Werkzeuge denselben Ordner verwalten können.
+// Reading and writing the `.env` of the server bundle. The format matches orca-server.ps1 /
+// orca-server.sh (lines `KEY=VALUE`, UTF-8 without BOM, LF) so both tools can manage the same folder.
+import { t } from "../i18n/index.js";
 import {
   DEFAULT_HOST,
   DEFAULT_HTTP_PORT,
@@ -17,7 +18,7 @@ function splitLines(content: string): string[] {
   return lines;
 }
 
-/** Wert der letzten Zeile `KEY=…`, oder `null`. Auskommentierte Zeilen zählen nicht. */
+/** Value of the last line `KEY=…`, or `null`. Commented-out lines do not count. */
 export function getEnvValue(content: string, key: string): string | null {
   const prefix = `${key}=`;
   let found: string | null = null;
@@ -30,12 +31,12 @@ export function getEnvValue(content: string, key: string): string | null {
 }
 
 /**
- * Setzt `KEY=VALUE`: ersetzt die erste Zeile `KEY=…` oder `# KEY=…`, entfernt weitere Zeilen dieses
- * Schlüssels, sonst wird angehängt (wie `Set-EnvValue` in orca-server.ps1).
+ * Sets `KEY=VALUE`: replaces the first line `KEY=…` or `# KEY=…`, removes further lines of this
+ * key, otherwise appends (like `Set-EnvValue` in orca-server.ps1).
  */
 export function setEnvValue(content: string, key: string, value: string): string {
   if (/[\r\n]/.test(value)) {
-    throw new Error(`Der Wert für ${key} darf keinen Zeilenumbruch enthalten.`);
+    throw new Error(t("env.newlineInValue", { key }));
   }
   const out: string[] = [];
   let done = false;
@@ -55,7 +56,7 @@ export function setEnvValue(content: string, key: string, value: string): string
   return `${out.join("\n")}\n`;
 }
 
-/** Schreibt die Einstellungen (ohne Passwort) in den Inhalt einer `.env`. */
+/** Writes the settings (without password) into the content of an `.env`. */
 export function applyConfig(content: string, config: LocalServerConfig): string {
   let result = content;
   result = setEnvValue(result, "ORCA_VERSION", config.version);
@@ -66,19 +67,19 @@ export function applyConfig(content: string, config: LocalServerConfig): string 
   return result;
 }
 
-/** Mindestlänge des Setup-Codes (wie `ORCA_SETUP_TOKEN` im Server). */
+/** Minimum length of the setup code (like `ORCA_SETUP_TOKEN` in the server). */
 const SETUP_TOKEN_MIN_LENGTH = 16;
 
 /**
- * Erzeugt eine neue `.env` aus der Vorlage `.env.example`, mit Passwort und passender `DATABASE_URL`. Mit `setupToken`
- * steht der Setup-Code in `ORCA_SETUP_TOKEN` (er schützt die Ersteinrichtung im Browser).
+ * Creates a new `.env` from the `.env.example` template, with a password and a matching `DATABASE_URL`. With `setupToken`
+ * the setup code is stored in `ORCA_SETUP_TOKEN` (it protects the first-time setup in the browser).
  */
 export function buildEnv(template: string, config: LocalServerConfig, password: string, setupToken?: string): string {
   if (!/^[A-Za-z0-9]+$/.test(password)) {
-    throw new Error("Das Datenbank-Passwort darf nur Buchstaben und Ziffern enthalten (sonst müsste es in der URL kodiert werden).");
+    throw new Error(t("env.passwordChars"));
   }
   if (setupToken !== undefined && (!/^[A-Za-z0-9]+$/.test(setupToken) || setupToken.length < SETUP_TOKEN_MIN_LENGTH)) {
-    throw new Error(`Der Setup-Code muss aus mindestens ${String(SETUP_TOKEN_MIN_LENGTH)} Buchstaben und Ziffern bestehen.`);
+    throw new Error(t("env.setupCodeFormat", { min: SETUP_TOKEN_MIN_LENGTH }));
   }
   let result = applyConfig(template, config);
   result = setEnvValue(result, "POSTGRES_PASSWORD", password);
@@ -98,7 +99,7 @@ function parsePort(value: string | null, fallback: number): number {
   return port >= 1 && port <= 65535 ? port : fallback;
 }
 
-/** Liest die Einstellungen aus einer `.env`. Fehlende Werte erhalten dieselben Standardwerte wie in docker-compose.yml. */
+/** Reads the settings from an `.env`. Missing values get the same defaults as in docker-compose.yml. */
 export function readConfig(content: string, fallbackVersion: string): LocalServerConfig {
   const tls = TlsMode.safeParse(getEnvValue(content, "ORCA_TLS_MODE"));
   const host = getEnvValue(content, "ORCA_PUBLIC_URL");

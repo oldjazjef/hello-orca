@@ -6,11 +6,15 @@ import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 
+import '../support/localized_app.dart';
+
 void main() {
-  testWidgets('Foto anhängen, entfernen und ohne Text senden', (tester) async {
+  testWidgets('attach a photo, remove it, and send without text', (
+    tester,
+  ) async {
     final sent = <(String, List<PendingFile>)>[];
     await tester.pumpWidget(
-      MaterialApp(
+      localizedApp(
         home: Scaffold(
           body: Composer(
             candidates: const <MentionCandidate>[],

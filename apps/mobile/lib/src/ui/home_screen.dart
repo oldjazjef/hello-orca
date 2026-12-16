@@ -1,18 +1,21 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/auth.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
+import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/instance_sheet.dart';
+import 'package:orca_mobile/src/ui/language_sheet.dart';
 import 'package:orca_mobile/src/ui/project_chat_screen.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
-/// Übersicht nach der Anmeldung: Workspace (FR-MOB-03) und seine Projekte (FR-MOB-04), wie die Startseite der
-/// Webapp. Verwaltung bleibt der Webapp vorbehalten (FR-MOB-09).
+/// Overview after sign-in: workspace (FR-MOB-03) and its projects (FR-MOB-04), like the home page of the web app.
+/// Administration stays with the web app (FR-MOB-09).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({required this.state, super.key});
 
@@ -22,7 +25,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-/// Workspaces und Projekte des gewählten Workspaces.
+/// Workspaces and the projects of the selected workspace.
 typedef _Overview = ({
   List<WorkspaceSummary> workspaces,
   WorkspaceSummary? workspace,
@@ -59,13 +62,14 @@ class _HomeScreenState extends State<HomeScreen> {
   void _reload() => setState(() => _overview = _load());
 
   Future<void> _pickWorkspace(List<WorkspaceSummary> workspaces) async {
+    final l10n = AppLocalizations.of(context);
     final picked = await showModalBottomSheet<String>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const ListTile(title: Text('Workspace wählen')),
+            ListTile(title: Text(l10n.chooseWorkspace)),
             for (final workspace in workspaces)
               ListTile(
                 leading: Icon(
@@ -74,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       : Icons.workspaces_outline,
                 ),
                 title: Text(workspace.name),
-                subtitle: Text(roleLabel(workspace.role)),
+                subtitle: Text(roleLabel(l10n, workspace.role)),
                 onTap: () => Navigator.of(sheetContext).pop(workspace.id),
               ),
           ],
@@ -103,16 +107,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const BrandTitle(title: 'hello-orca'),
+        title: BrandTitle(title: l10n.appTitle),
         actions: [
           PopupMenuButton<String>(
-            tooltip: 'Menü',
+            tooltip: l10n.menuTooltip,
             icon: Avatar(name: widget.state.user?.displayName ?? '?', size: 32),
             onSelected: (choice) async {
               if (choice == 'instance') {
                 await showInstanceSheet(context, widget.state);
+              } else if (choice == 'language') {
+                await showLanguageSheet(context, widget.state);
               } else if (choice == 'logout') {
                 await widget.state.signOut();
               }
@@ -127,11 +134,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     subtitle: Text(user.email),
                   ),
                 ),
-              const PopupMenuItem(
-                value: 'instance',
-                child: Text('Server wechseln'),
-              ),
-              const PopupMenuItem(value: 'logout', child: Text('Abmelden')),
+              PopupMenuItem(value: 'instance', child: Text(l10n.switchServer)),
+              PopupMenuItem(value: 'language', child: Text(l10n.language)),
+              PopupMenuItem(value: 'logout', child: Text(l10n.signOut)),
             ],
           ),
           const SizedBox(width: 8),
@@ -148,8 +153,8 @@ class _HomeScreenState extends State<HomeScreen> {
           if (error != null || overview == null) {
             return ErrorRetry(
               message: error is OrcaException
-                  ? error.message
-                  : 'Die Übersicht konnte nicht geladen werden.',
+                  ? localizedErrorText(l10n, error)
+                  : l10n.overviewLoadFailed,
               onRetry: _reload,
             );
           }
@@ -165,9 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? [
                       _Greeting(name: widget.state.user?.displayName),
                       const SizedBox(height: 16),
-                      const Text(
-                        'Du bist noch in keinem Workspace. Lass dich in der Weboberfläche einladen.',
-                      ),
+                      Text(l10n.noWorkspace),
                     ]
                   : [
                       _WorkspaceLabel(
@@ -180,21 +183,18 @@ class _HomeScreenState extends State<HomeScreen> {
                       _Greeting(name: widget.state.user?.displayName),
                       const SizedBox(height: 4),
                       Text(
-                        'Deine Rolle: ${roleLabel(workspace.role)}',
+                        l10n.yourRole(roleLabel(l10n, workspace.role)),
                         style: TextStyle(
                           color: OrcaColors.of(context).mutedForeground,
                         ),
                       ),
                       const SizedBox(height: 28),
                       Text(
-                        'Projekte',
+                        l10n.projectsTitle,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 12),
-                      if (overview.projects.isEmpty)
-                        const Text(
-                          'Keine Projekte in diesem Workspace. Projekte legst du in der Weboberfläche an.',
-                        ),
+                      if (overview.projects.isEmpty) Text(l10n.noProjects),
                       for (final project in overview.projects)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 12),
@@ -212,22 +212,22 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-String roleLabel(WorkspaceRole role) => switch (role) {
-  WorkspaceRole.owner => 'Eigentümer',
-  WorkspaceRole.admin => 'Administration',
-  WorkspaceRole.member => 'Mitglied',
+String roleLabel(AppLocalizations l10n, WorkspaceRole role) => switch (role) {
+  WorkspaceRole.owner => l10n.roleOwner,
+  WorkspaceRole.admin => l10n.roleAdmin,
+  WorkspaceRole.member => l10n.roleMember,
 };
 
-/// Begrüssung je nach Tageszeit, wie die Startseite der Webapp.
-String greetingFor(DateTime now) {
+/// Greeting depending on the time of day, like the home page of the web app.
+String greetingFor(AppLocalizations l10n, DateTime now) {
   final hour = now.hour;
   if (hour < 11) {
-    return 'Guten Morgen';
+    return l10n.greetingMorning;
   }
   if (hour < 18) {
-    return 'Guten Tag';
+    return l10n.greetingDay;
   }
-  return 'Guten Abend';
+  return l10n.greetingEvening;
 }
 
 class _Greeting extends StatelessWidget {
@@ -237,10 +237,13 @@ class _Greeting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final first = name?.split(' ').first;
-    final greeting = greetingFor(DateTime.now());
+    final greeting = greetingFor(l10n, DateTime.now());
     return Text(
-      first == null || first.isEmpty ? greeting : '$greeting, $first',
+      first == null || first.isEmpty
+          ? greeting
+          : l10n.greetingWithName(greeting, first),
       style: Theme.of(context).textTheme.headlineMedium,
     );
   }
@@ -275,7 +278,7 @@ class _WorkspaceLabel extends StatelessWidget {
   }
 }
 
-/// Karte eines Projekts: «# Name», Beschreibung und Erstellungsdatum.
+/// Card of a project: “# name”, description and creation date.
 class ProjectCard extends StatelessWidget {
   const ProjectCard({required this.project, required this.onTap, super.key});
 
@@ -284,6 +287,7 @@ class ProjectCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     return OrcaCard(
@@ -320,7 +324,11 @@ class ProjectCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Pill(label: 'Erstellt am ${dateLabel(project.createdAt)}'),
+          Pill(
+            label: l10n.createdOn(
+              dateLabel(project.createdAt, l10n.localeName),
+            ),
+          ),
         ],
       ),
     );
