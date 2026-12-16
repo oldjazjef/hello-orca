@@ -61,6 +61,7 @@ const job: Job = {
   reviewsJobId: null,
   closedAt: null,
   closeReason: null,
+  flowArchivedAt: null,
   usage: null,
   createdAt: "2026-12-06T10:00:00.000Z",
   startedAt: "2026-12-06T10:01:00.000Z",
@@ -390,6 +391,36 @@ describe("ProjectPage (Kopfleiste, Reiter, Seitenbereich)", () => {
       expect(element("[data-testid=thread-panel]")).not.toBeNull();
       expect(TestBed.inject(Router).url).toContain(`job=${JOB_ID}`);
       localStorage.removeItem("orca.jobs.view");
+    });
+
+    it("archiviert einen Ablauf, blendet ihn aus und holt ihn über «Archivierte zeigen» zurück", async () => {
+      localStorage.removeItem("orca.jobs.view");
+      const failed: Job = { ...job, status: "failed", error: "Kaputt", activity: null };
+      await open("?tab=jobs", [failed]);
+      expect(element("[data-testid=graph-summary]")?.textContent).toContain("1 fehlgeschlagen");
+
+      element("[data-testid=flow-archive]")?.click();
+      harness.detectChanges();
+      const archive = http.expectOne(`${PROJECT_URL}/jobs/archive-flow`);
+      expect(archive.request.body).toEqual({ jobIds: [JOB_ID], archived: true });
+      const archivedJob: Job = { ...failed, flowArchivedAt: "2026-12-16T09:00:00.000Z" };
+      archive.flush({ jobs: [archivedJob] });
+      await settle({ jobs: [archivedJob] });
+      expect(elements("[data-testid=job-flow]")).toHaveLength(0);
+      expect(element("[data-testid=graph-all-archived]")).not.toBeNull();
+      expect(element("[data-testid=graph-summary]")?.textContent).not.toContain("fehlgeschlagen");
+
+      element("[data-testid=graph-show-archived]")?.click();
+      harness.detectChanges();
+      expect(element("[data-testid=job-flow]")?.getAttribute("data-archived")).toBe("true");
+      element("[data-testid=flow-restore]")?.click();
+      harness.detectChanges();
+      const restore = http.expectOne(`${PROJECT_URL}/jobs/archive-flow`);
+      expect(restore.request.body).toEqual({ jobIds: [JOB_ID], archived: false });
+      restore.flush({ jobs: [failed] });
+      await settle({ jobs: [failed] });
+      expect(element("[data-testid=job-flow]")?.getAttribute("data-archived")).toBe("false");
+      expect(element("[data-testid=graph-show-archived]")).toBeNull();
     });
 
     it("zeigt im Reiter Jobs einen leeren Zustand ohne Jobs", async () => {

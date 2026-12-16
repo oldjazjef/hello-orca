@@ -8,6 +8,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>hello-orca braucht die Kamera, um Fotos im Chat zu teilen.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>hello-orca braucht Zugriff auf deine Fotos, um sie im Chat zu teilen.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

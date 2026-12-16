@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideDownload, lucideFileText } from "@ng-icons/lucide";
-import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job, type QuestionStatus } from "@orca/protocol";
+import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { ChatStore } from "./chat-store";
 import { LoginRequired } from "./login-required";
 import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
 import { PlanCard } from "./plan-card";
+import { QuestionCard } from "./question-card";
 import { RichText } from "./rich-text";
 import { Avatar } from "../ui/avatar";
 import { Clock } from "../ui/clock";
@@ -64,7 +65,7 @@ export function assignmentOf(
 
 /** Thread-Wurzel zur Job-Karte einer Nachricht: der Thread des Jobs, sonst der Thread der Nachricht. */
 export function jobThreadRootId(message: ChatMessage, job: Job | undefined): string {
-  return job?.threadRootMessageId ?? message.threadId ?? message.id;
+  return job?.threadRootMessageId ?? message.question?.threadId ?? message.threadId ?? message.id;
 }
 
 /**
@@ -73,7 +74,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired],
+  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, QuestionCard],
   providers: [provideIcons({ lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -93,7 +94,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           <time [attr.datetime]="message().createdAt">{{ time() }}</time>
         </header>
         @if (question(); as question) {
-          <p class="question-heading" data-testid="question-heading">Frage von &#64;{{ askerHandle() }}</p>
+          <p class="question-heading" data-testid="question-heading">
+            Frage von &#64;{{ askerHandle() }}@if (question.mirror && job(); as current) { · #{{ current.number }} {{ title(current) }}}
+          </p>
         }
         @if (assignment(); as task) {
           @if (task.lead !== "") {
@@ -146,11 +149,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           <orca-plan-card [planId]="planId" />
         }
         @if (question(); as question) {
-          <p class="question-status" [attr.data-status]="question.status" data-testid="question-status">
-            {{ questionStatusLabel(question.status) }}
-          </p>
+          <orca-question-card [question]="question" [jobLabel]="questionJobLabel(question)" (openThread)="openThread.emit(threadRootId())" />
         }
-        @if (message().jobId !== null && showJobCard() && answerJob() === undefined) {
+        @if (message().jobId !== null && showJobCard() && answerJob() === undefined && !isQuestionMirror()) {
           <div
             class="job-card"
             [class.selected]="selected()"
@@ -297,14 +298,6 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
     .question-heading {
       font-weight: 600;
       color: var(--warning-fg);
-    }
-    .question-status {
-      font-size: var(--text-xs);
-      color: var(--muted-foreground);
-    }
-    .question-status[data-status="pending"] {
-      color: var(--warning-fg);
-      font-weight: 600;
     }
     header {
       display: flex;
@@ -682,15 +675,16 @@ export class ChatMessageItem {
     return this.job()?.agentHandle ?? this.message().authorName ?? "Agent";
   }
 
-  protected questionStatusLabel(status: QuestionStatus): string {
-    switch (status) {
-      case "pending":
-        return "Wartet auf Antwort";
-      case "answered":
-        return "Beantwortet";
-      case "closed":
-        return "Ohne Antwort beendet";
+  /** Die Kopie einer Frage im Hauptchat: Sie führt über die Karte in den Thread und braucht keine Job-Karte. */
+  protected readonly isQuestionMirror = computed(() => this.message().question?.mirror === true);
+
+  /** «Job #12 öffnen» an der Kopie im Hauptchat; im Thread nichts. */
+  protected questionJobLabel(question: ChatQuestion): string | null {
+    if (!question.mirror) {
+      return null;
     }
+    const job = this.job();
+    return job === undefined ? "Thread öffnen" : `Thread von #${String(job.number)} öffnen`;
   }
 
   /**

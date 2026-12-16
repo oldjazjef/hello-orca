@@ -2,6 +2,7 @@
   "name": "@orca/desktop",
   "version": "0.0.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "description": "hello-orca Desktop: Electron-Hülle für einen hello-orca-Server (Windows-Installer per NSIS)",
   "main": "dist/main.js",
   "engines": {

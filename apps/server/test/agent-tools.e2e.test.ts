@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type ChatMessage, Job, BoardResponse, JobListResponse, ThreadImageListResponse } from "@orca/protocol";
+import { type AgentOutcome, AskHumanInput, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type ChatMessage, Job, BoardResponse, JobListResponse, ThreadImageListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, type EnrolledHost, TestHostSocket } from "./host-client.js";
 import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -258,6 +258,63 @@ describe.skipIf(databaseUrl === undefined)("Werkzeuge des Runner-MCP (mit Postgr
       expect(after?.question?.answerMessageId).not.toBeNull();
     });
 
+    it("zeigt eine Frage mit Optionen im Thread und im Hauptchat; eine Wahl im Hauptchat gilt an beiden Stellen", async () => {
+      const { jobId, threadId } = await startJob();
+      const requestId = callTool(jobId, {
+        tool: "ask_human",
+        input: {
+          question: "Welche Datenbank?",
+          options: [
+            { label: "Postgres", description: "Bleibt wie bisher." },
+            { label: "SQLite", description: "Einfacher, aber nur lokal." },
+          ],
+          recommended: 0,
+        },
+      });
+      await expectNoResponse(requestId);
+
+      const inThread = (await threadOf(threadId)).find((message) => message.body === "Welche Datenbank?");
+      const inMain = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body === "Welche Datenbank?");
+      expect(inThread?.question).toMatchObject({ status: "pending", recommended: 0, mirror: false, threadId, options: [{ label: "Postgres" }, { label: "SQLite" }] });
+      expect(inMain).toMatchObject({ threadId: null, jobId, question: { status: "pending", mirror: true, threadId } });
+      expect(inMain?.question?.id).toBe(inThread?.question?.id);
+      // Die Frage ist nicht die «neueste Antwort» des Jobs: Sie steht als eigene Karte im Hauptchat.
+      expect((await jobOf(jobId)).latestReply).toBeNull();
+
+      const questionId = inMain?.question?.id ?? "";
+      const answerPath = `/api/workspaces/${workspaceId}/projects/${projectId}/questions/${questionId}/answer`;
+      expect((await server.request("POST", answerPath, { cookie: owner, body: { choice: 3 } })).status).toBe(400);
+      expect((await server.request("POST", answerPath, { cookie: owner, body: {} })).status).toBe(400);
+      const answered = await server.request("POST", answerPath, { cookie: owner, body: { choice: 1, text: "Nur für den Prototyp." } });
+      expect(answered.status).toBe(201);
+      expect(answered.body).toMatchObject({ threadId, kind: "human", body: "Gewählt: **SQLite**\n\nNur für den Prototyp." });
+
+      expect(await awaitOutcome(requestId)).toMatchObject({
+        ok: true,
+        result: { tool: "ask_human", choice: 1, author: OWNER_NAME, answer: "Gewählt: Option 2 «SQLite» (Einfacher, aber nur lokal.)\nDazu geschrieben: Nur für den Prototyp." },
+      });
+      expect((await jobOf(jobId)).status).toBe("running");
+      const mainAfter = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.id === inMain?.id);
+      const threadAfter = (await threadOf(threadId)).find((message) => message.id === inThread?.id);
+      for (const state of [mainAfter?.question, threadAfter?.question]) {
+        expect(state).toMatchObject({ status: "answered", choice: 1, answerText: "Nur für den Prototyp.", answeredBy: OWNER_NAME });
+      }
+
+      // Ein zweites Mal (z. B. gleichzeitig im Thread) geht nicht.
+      const again = await server.request("POST", answerPath, { cookie: owner, body: { choice: 0 } });
+      expect(again.status).toBe(409);
+    });
+
+    it("lehnt eine Empfehlung ohne passende Option ab", () => {
+      expect(AskHumanInput.safeParse({ question: "?", options: [{ label: "A" }, { label: "B" }], recommended: 2 }).success).toBe(false);
+      expect(AskHumanInput.safeParse({ question: "?", recommended: 0 }).success).toBe(false);
+      expect(AskHumanInput.safeParse({ question: "?", options: [{ label: "A" }] }).success).toBe(false);
+      expect(AskHumanInput.parse({ question: "?", options: [{ label: "A" }, { label: "B" }], recommended: 1 }).options).toEqual([
+        { label: "A", description: "" },
+        { label: "B", description: "" },
+      ]);
+    });
+
     it("liefert die Antwort an den neu verbundenen Host, wenn er während der Frage getrennt war", async () => {
       const { jobId, threadId } = await startJob();
       const call: AgentToolCall = { tool: "ask_human", input: { question: "Ja oder nein?" } };
@@ -295,7 +352,7 @@ describe.skipIf(databaseUrl === undefined)("Werkzeuge des Runner-MCP (mit Postgr
       expect(cancelled.status).toBe(200);
       expect(await awaitOutcome(requestId)).toEqual({ ok: false, error: "Der Job wurde abgebrochen." });
       const question = (await threadOf(threadId)).find((message) => message.body === "Bist du noch da?");
-      expect(question?.question).toEqual({ status: "closed", answerMessageId: null });
+      expect(question?.question).toMatchObject({ status: "closed", answerMessageId: null });
     });
 
     it("schliesst eine offene Frage, wenn der Job endet, bevor jemand antwortet", async () => {

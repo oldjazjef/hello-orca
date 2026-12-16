@@ -211,10 +211,10 @@ export function jobProgressText(
 
 /**
  * Der Job mit `message` als neuester Antwort, wenn sie eine neuere Agent-Nachricht in seinem Thread ist (ohne
- * Plan-Nachrichten); sonst derselbe Job.
+ * Plan-Nachrichten und ohne Fragen, die als eigene Karte im Hauptchat stehen); sonst derselbe Job.
  */
 export function withLatestReply(job: Job, message: ChatMessage): Job {
-  const isReply = message.kind === "agent" && message.jobId === job.id && message.threadId === job.threadRootMessageId && message.planId === null;
+  const isReply = message.kind === "agent" && message.jobId === job.id && message.threadId === job.threadRootMessageId && message.planId === null && message.question === null;
   if (!isReply || (job.latestReply !== null && job.latestReply.createdAt > message.createdAt)) {
     return job;
   }

@@ -9,7 +9,7 @@ Not included (still open): `report_artifact` (FR-MCP-06). The Coordinator tools 
 | Tool | Input | Result |
 |---|---|---|
 | `post_message` | `text` | Message in the job's thread (progress, results) |
-| `ask_human` | `question`, optional `mention` | asks the question in the thread and waits until a human answers; the answer comes back as the result |
+| `ask_human` | `question`, optional `mention`, `options` (2–4 × `label`, `description`), `recommended` | asks the question in the thread and in the main chat and waits until a human answers in either place (choose an option and/or write freely); the answer comes back as the result |
 | `read_messages` | `scope` (`thread` or `main`), optional `limit` (default 20, at most 100), `before` (cursor for older pages), `mentionsMe` (only mentions of the agent) | Messages and `nextCursor` |
 | `post_image` | `path` (absolute or relative to the working directory), optional `caption` | shows an image (PNG, JPEG, GIF, WebP, at most 4 MB) in the thread; the type is detected from the magic bytes, other files are rejected |
 | `request_job` | `target` (handle without @), `instruction`, optional `repositories` (aliases), `dependsOnCurrent` (default `false`) | issues a task to another team or agent of the project; result with job number and ID (FR-MCP-04) |

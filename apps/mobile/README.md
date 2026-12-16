@@ -14,8 +14,12 @@ This is not a pnpm package and is excluded in `pnpm-workspace.yaml`.
 
 Every release attaches `Orca-<version>.apk` (workflow `_mobile.yml`, called by `release.yml`). Open the APK on the
 phone and install it; on first start, enter the server address (`https://...` or, on a home network,
-`http://192.168.…`). Every PR that changes `apps/mobile` additionally builds a test APK (artifact `orca-android-ci`
-in the "Mobile check" run, seven days).
+`http://192.168.…`). In addition there is `Orca-<version>-debug.apk`, a debug build without its own signing key.
+
+Debug APK without a release: a new tag (`git tag v1.2.3 && git push origin v1.2.3`) or "Run workflow" under
+Actions → Mobile check checks the app and builds `flutter build apk --debug` (artifact `hello-orca-debug-apk`, 30 days;
+if a release exists for the tag, the APK is attached there too). The GitHub Actions checks run only on new tags, not
+on pull requests.
 
 Signing: With the repository secrets `ORCA_ANDROID_KEYSTORE_BASE64` (keystore as Base64),
 `ORCA_ANDROID_KEYSTORE_PASSWORD`, `ORCA_ANDROID_KEY_ALIAS`, and `ORCA_ANDROID_KEY_PASSWORD`, the release build signs
@@ -125,8 +129,8 @@ State: `ChangeNotifier` with `ListenableBuilder`, without an additional state li
 | FR-MOB-02 Instance, invite link, sign-in, multiple instances | implemented (the invite link provides instance and token; accepting it in the app is open) |
 | FR-MOB-03 Workspaces | implemented |
 | FR-MOB-04 Projects | implemented (archived projects are hidden) |
-| FR-MOB-05 Chat, job threads, older messages, @mentions, live updates, images | implemented |
-| FR-MOB-06 Job and runner status (read-only), end of output | implemented |
+| FR-MOB-05 Chat, job threads, older messages, @mentions, live updates, images, Markdown (code, tables, links), files, sending photos (camera/gallery) | implemented |
+| FR-MOB-06 Job and runner status (read-only), progress and latest reply on the job card, conflict/merged/closed, attempt, model, end of output | implemented |
 | FR-MOB-07 Push notifications | open (needs Firebase or APNs) |
 | FR-MOB-08 Approvals: approve or reject plan (plan card in chat), change set "Approve and merge", answer to `ask_human` in the thread | implemented; editing a plan only in the web app. Approving the runner policy is not implemented server-side and is therefore dropped |
 | FR-MOB-09 no administration | complied with |

@@ -128,7 +128,7 @@ describe("Runner-MCP: Nachrichten zwischen Host und Server", () => {
       createdAt: "2026-12-06T10:00:00.000Z",
     };
     expect(ChatMessage.parse({ ...base, question: null }).question).toBeNull();
-    expect(ChatMessage.parse({ ...base, question: { status: "pending", answerMessageId: null } }).question).toEqual({ status: "pending", answerMessageId: null });
+    expect(ChatMessage.parse({ ...base, question: { status: "pending", answerMessageId: null } }).question).toMatchObject({ status: "pending", answerMessageId: null, options: [], mirror: false });
     expect(ChatMessage.safeParse({ ...base, question: { status: "geklärt", answerMessageId: null } }).success).toBe(false);
   });
 

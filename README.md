@@ -218,3 +218,19 @@ For Windows there is the desktop app [hello-orca Desktop](apps/desktop/README.md
 | Change set | Related PRs of a job across multiple repositories. |
 
 Details and priorities are in [docs/functional-requirements.md](docs/functional-requirements.md).
+
+## Security
+
+Please do not report security vulnerabilities as a public issue, but confidentially: see [SECURITY.md](SECURITY.md).
+
+## License
+
+hello-orca is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).
+
+- **Allowed:** using, trying out, modifying, and sharing hello-orca for personal purposes, learning, research, hobby projects, and for non-profit organizations, schools, and public authorities.
+- **Not allowed:** using hello-orca for commercial purposes, that is, to make money with it, for example as a paid service, in a product that is sold, or in the operation of a company.
+- Anyone who passes hello-orca on must include the license and the "Required Notice" line from [LICENSE](LICENSE).
+
+This makes hello-orca *source-available*: the source code is openly viewable, but the license is not an OSI-approved open-source license. For commercial use, please get in touch via GitHub.
+
+Third-party dependencies (npm, Dart, and Docker packages) keep their own licenses; their notices continue to apply.

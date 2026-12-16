@@ -19,7 +19,8 @@
 
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  /* Navigation | Inhalt | Läufe (rechts, ein- und ausblendbar) */
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) auto;
   min-block-size: 100vh;
 }
 
@@ -74,6 +75,7 @@
 
 .links {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--spacing) * 0.5);
   margin: 0;
   padding: 0;
@@ -145,6 +147,33 @@
 .count {
   color: var(--sidebar-muted);
   font-size: var(--text-xs);
+}
+
+/* «Läufe» schaltet die rechte Seitenleiste; sieht aus wie ein Navigationseintrag. */
+.link--button {
+  inline-size: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.link--button[aria-expanded="true"] {
+  color: var(--sidebar-accent-foreground);
+}
+
+.attention-count {
+  min-inline-size: 1.25rem;
+  padding: 0 calc(var(--spacing) * 1.5);
+  border-radius: var(--pill-radius);
+  background: oklch(0.8 0.11 295);
+  color: var(--sidebar);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
 }
 
 .empty {
@@ -372,4 +401,157 @@
   .main:has(orca-project-page) {
     padding: 0;
   }
+}
+
+/* Chats des offenen Projekts, eingerückt unter dem Projekt. */
+.chats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: calc(var(--spacing) * 0.25);
+  margin: calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 1.5) calc(var(--spacing) * 4.5);
+  padding: 0 0 0 calc(var(--spacing) * 1.5);
+  list-style: none;
+  border-inline-start: var(--border-width) solid var(--sidebar-border);
+}
+
+.chat-link {
+  min-inline-size: 0;
+  min-block-size: 1.875rem;
+  padding-block: calc(var(--spacing) * 1);
+  gap: calc(var(--spacing) * 2);
+  color: var(--sidebar-muted);
+  font-size: var(--text-sm);
+}
+
+.chat-link.active {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-foreground);
+  font-weight: 500;
+}
+
+button.chat-link {
+  inline-size: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.chat-link:hover {
+  background: var(--sidebar-hover);
+}
+
+/* Projektzeile und Chatzeilen: Link, Status, Aktionen rechts. */
+.row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 0.5);
+  min-inline-size: 0;
+}
+
+.row > .link {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+button.project-link {
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.project-link.active {
+  background: var(--sidebar-accent);
+}
+
+.project-link--open {
+  color: var(--sidebar-accent-foreground);
+  font-weight: 600;
+}
+
+.row-action {
+  flex: none;
+  opacity: 0;
+}
+
+.row:hover .row-action,
+.row-action:focus-visible,
+.row-action--shown {
+  opacity: 1;
+}
+
+.activity {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  color: var(--sidebar-muted);
+}
+
+.activity--working ng-icon {
+  animation: activity-spin 1s linear infinite;
+}
+
+.activity--attention::before {
+  content: "";
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  border-radius: 50%;
+  background: oklch(0.83 0.16 85);
+  box-shadow: 0 0 0 3px color-mix(in oklab, oklch(0.83 0.16 85) 25%, transparent);
+}
+
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity--working ng-icon {
+    animation-duration: 3s;
+  }
+}
+
+.chats .row {
+  position: relative;
+}
+
+/* «⋮» liegt über dem Zeilenende und erscheint erst beim Überfahren, damit Titel die volle Breite haben. */
+.chat-menu {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0;
+  inline-size: 2rem;
+  translate: 0 -50%;
+  border-radius: calc(var(--radius) * 0.8);
+  z-index: 2;
+  background: var(--sidebar);
+  color: var(--sidebar-muted);
+  opacity: 0;
+}
+
+.row:hover .chat-menu,
+.chat-menu:focus-within {
+  opacity: 1;
+}
+
+/* Offenes Menü über den folgenden Zeilen. */
+.chat-menu:focus-within {
+  z-index: 50;
+}
+
+.menu-item--danger {
+  color: var(--destructive);
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(var(--spacing) * 2);
 }

@@ -8,6 +8,7 @@ import type { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   type AgentSocketOutcome,
   type AgentSocketResult,
+  AskHumanFields,
   AskHumanInput,
   BOARD_OPS_MAX,
   boardAuthorLabel,
@@ -116,10 +117,16 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Menschen fragen",
       description:
-        "Stellt dem Projekt eine Frage in den Thread dieses Auftrags und wartet, bis ein Mensch im Thread antwortet. Die Antwort kommt als Ergebnis dieses Werkzeugs zurück. Nur nutzen, wenn du ohne Antwort nicht weiterarbeiten kannst.",
-      inputSchema: AskHumanInput.shape,
+        "Stellt den Menschen des Projekts eine Frage und wartet auf die Antwort. Die Frage erscheint im Thread dieses Auftrags und im Hauptchat; beantwortet wird sie an einer der beiden Stellen. Mit options gibst du 2 bis 4 Antworten vor (label: kurzer Titel, höchstens 80 Zeichen; description: ein Satz, was dann geschieht), mit recommended den Index (ab 0) der Option, die du empfiehlst. Menschen können trotzdem frei antworten. Die Antwort (gewählte Option und/oder freier Text) kommt als Ergebnis dieses Werkzeugs zurück. Nur nutzen, wenn du ohne Antwort nicht weiterarbeiten kannst, z. B. bei einer Entscheidung, die das Ziel ändert.",
+      inputSchema: AskHumanFields.shape,
     },
-    async (input) => toToolResult(await caller.call({ tool: "ask_human", input })),
+    async (input) => {
+      const parsed = AskHumanInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "ask_human", input: parsed.data }));
+    },
   );
 
   server.registerTool(
@@ -127,7 +134,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Chatverlauf lesen",
       description:
-        "Liest Nachrichten des Projekts: scope \"thread\" den Thread dieses Auftrags, scope \"main\" den Hauptkanal. Mit mentionsMe nur Nachrichten, die dich erwähnen. Mit before weitere, ältere Seiten. Nur bei Bedarf nutzen.",
+        "Liest Nachrichten des Projekts: scope \"thread\" den Thread dieses Auftrags, scope \"main\" den Chat, aus dem der Auftrag kommt (Hauptchat oder eigener Chat, bei einem Fork samt übernommenem Verlauf). Mit mentionsMe nur Nachrichten, die dich erwähnen. Mit before weitere, ältere Seiten. Nur bei Bedarf nutzen.",
       inputSchema: ReadMessagesInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "read_messages", input })),

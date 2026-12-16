@@ -1,6 +1,11 @@
 import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, signal, viewChild } from "@angular/core";
 import type { ChatMessage, Job } from "@orca/protocol";
+import { ActivatedRoute, Router } from "@angular/router";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideArchive, lucideGitFork, lucideMessageSquare, lucidePencil } from "@ng-icons/lucide";
+import { apiErrorMessage } from "../api/error-message";
 import { ProjectStream } from "../realtime/project-stream";
+import { ProjectChats } from "./project-chats";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatMessageItem, jobThreadRootId } from "./chat-message";
 import { ChatStore } from "./chat-store";
@@ -46,10 +51,39 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
  */
 @Component({
   selector: "orca-project-chat",
-  imports: [ChatMessageItem, ChatComposer],
+  imports: [ChatMessageItem, ChatComposer, NgIcon],
+  providers: [provideIcons({ lucideArchive, lucideGitFork, lucideMessageSquare, lucidePencil })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="chat" aria-label="Chat">
+    <section class="chat" [attr.aria-label]="chatTitle()">
+      <div class="chat-head" data-testid="chat-head">
+        @if (renaming()) {
+          <form class="rename" (submit)="saveTitle($event)">
+            <label class="sr-only" for="chat-title-input">Titel des Chats</label>
+            <input id="chat-title-input" class="input input-sm" [value]="chatTitle()" maxlength="80" #titleInput data-testid="chat-title-input" />
+            <button type="submit" class="btn btn-primary btn-sm" (click)="titleDraft.set(titleInput.value)">Speichern</button>
+            <button type="button" class="btn btn-ghost btn-sm" (click)="renaming.set(false)">Abbrechen</button>
+          </form>
+        } @else {
+          <ng-icon [name]="current()?.forkedFrom ? 'lucideGitFork' : 'lucideMessageSquare'" size="16" aria-hidden="true" />
+          <h2 class="chat-title" data-testid="chat-title">{{ chatTitle() }}</h2>
+          @if (forkOrigin(); as origin) {
+            <span class="hint origin" data-testid="chat-origin">Fork von {{ origin }}</span>
+          }
+          <span class="grow"></span>
+          @if (store.chatId() !== null) {
+            <button type="button" class="btn btn-ghost btn-sm" (click)="renaming.set(true)" data-testid="chat-rename">
+              <ng-icon name="lucidePencil" size="14" aria-hidden="true" />Umbenennen
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" (click)="archive()" data-testid="chat-archive">
+              <ng-icon name="lucideArchive" size="14" aria-hidden="true" />Archivieren
+            </button>
+          }
+        }
+      </div>
+      @if (chatError(); as message) {
+        <p class="field-error chat-error" role="alert">{{ message }}</p>
+      }
       <div class="scroller" #scroller (scroll)="onScroll()" tabindex="-1">
         <div class="inner" #inner>
           @if (store.loadError(); as message) {
@@ -66,7 +100,17 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
               @if (entry.separator; as label) {
                 <li class="separator" role="separator"><span>{{ label }}</span></li>
               }
-              <li>
+              <li class="entry" [class.inherited]="isInherited(entry.message)">
+                <button
+                  type="button"
+                  class="fork-btn btn btn-ghost btn-sm"
+                  [disabled]="forking()"
+                  (click)="fork(entry.message)"
+                  title="Neuen Chat mit dem Verlauf bis hier öffnen"
+                  data-testid="fork-message"
+                >
+                  <ng-icon name="lucideGitFork" size="14" aria-hidden="true" />Ab hier forken
+                </button>
                 <orca-chat-message
                   [message]="entry.message"
                   [job]="jobOf(entry.message.jobId)"
@@ -75,6 +119,9 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
                   (openThread)="store.openThread($event)"
                 />
               </li>
+              @if (entry.message.id === lastInheritedId()) {
+                <li class="separator fork-line" role="separator" data-testid="fork-line"><span>Bis hier übernommen · ab hier nur in diesem Chat</span></li>
+              }
             }
           </ol>
         </div>
@@ -131,6 +178,71 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
     .older {
       justify-self: center;
     }
+    .chat-head {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      min-block-size: 2.75rem;
+      padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 6);
+      border-block-end: var(--border-width) solid var(--border);
+      color: var(--muted-foreground);
+    }
+    .chat-title {
+      margin: 0;
+      color: var(--foreground);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .origin {
+      font-size: var(--text-xs);
+      white-space: nowrap;
+    }
+    .grow {
+      flex: 1;
+    }
+    .chat-head .btn ng-icon {
+      margin-inline-end: calc(var(--spacing) * 1);
+    }
+    .rename {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      flex: 1;
+    }
+    .rename input {
+      flex: 1;
+      max-inline-size: 24rem;
+    }
+    .chat-error {
+      padding-inline: calc(var(--spacing) * 6);
+    }
+    .entry {
+      position: relative;
+    }
+    .entry.inherited {
+      opacity: 0.62;
+    }
+    .fork-btn {
+      position: absolute;
+      inset-block-start: calc(var(--spacing) * 1);
+      inset-inline-end: 0;
+      z-index: 1;
+      display: none;
+      gap: calc(var(--spacing) * 1);
+      background: var(--card, var(--background));
+      border: var(--border-width) solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+    .entry:hover .fork-btn,
+    .fork-btn:focus-visible {
+      display: inline-flex;
+    }
+    .fork-line {
+      color: var(--primary);
+    }
     .empty {
       padding-block: calc(var(--spacing) * 6);
     }
@@ -186,6 +298,9 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
 })
 export class ProjectChat {
   protected readonly store = inject(ChatStore);
+  protected readonly projectChats = inject(ProjectChats);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly stream = inject(ProjectStream);
   private readonly destroyRef = inject(DestroyRef);
   private readonly composer = viewChild.required(ChatComposer);
@@ -193,6 +308,39 @@ export class ProjectChat {
   private readonly inner = viewChild.required<ElementRef<HTMLElement>>("inner");
 
   readonly projectName = input("");
+
+  /** Der angezeigte eigene Chat; `undefined` im Hauptchat (oder solange die Liste lädt). */
+  protected readonly current = computed(() => {
+    const chatId = this.store.chatId();
+    return chatId === null ? undefined : this.projectChats.chats().find((chat) => chat.id === chatId);
+  });
+  protected readonly chatTitle = computed(() => (this.store.chatId() === null ? "Hauptchat" : (this.current()?.title ?? "Chat")));
+  /** Woher ein Fork kommt: «Hauptchat» oder der Titel des Ursprungs. */
+  protected readonly forkOrigin = computed(() => {
+    const origin = this.current()?.forkedFrom;
+    if (origin === undefined || origin === null) {
+      return null;
+    }
+    return origin.chatId === null ? "Hauptchat" : `«${this.projectChats.chats().find((chat) => chat.id === origin.chatId)?.title ?? "einem Chat"}»`;
+  });
+  /** Die letzte übernommene Nachricht eines Forks; danach steht die Trennlinie. */
+  protected readonly lastInheritedId = computed(() => {
+    const chatId = this.store.chatId();
+    if (chatId === null) {
+      return null;
+    }
+    let last: string | null = null;
+    for (const message of this.store.messages()) {
+      if (message.chatId !== chatId) {
+        last = message.id;
+      }
+    }
+    return last;
+  });
+  protected readonly renaming = signal(false);
+  protected readonly titleDraft = signal("");
+  protected readonly forking = signal(false);
+  protected readonly chatError = signal<string | null>(null);
 
   protected readonly entries = computed(() => withSeparators(this.store.messages(), new Date()));
   /** Je Job die neueste Nachricht im Hauptkanal: nur ihre Karte zeigt die Bildvorschau, damit sie nicht doppelt steht. */
@@ -243,6 +391,64 @@ export class ProjectChat {
       }
       this.lastNewest = newest;
     });
+  }
+
+  protected isInherited(message: ChatMessage): boolean {
+    return message.chatId !== this.store.chatId();
+  }
+
+  /** Neuer Chat mit dem Verlauf bis zu dieser Nachricht; öffnet ihn gleich. */
+  protected fork(message: ChatMessage): void {
+    this.chatError.set(null);
+    this.forking.set(true);
+    this.projectChats.fork(this.store.chatId(), message.id)?.subscribe({
+      next: (chat) => {
+        this.forking.set(false);
+        this.openChat(chat.id);
+      },
+      error: (error: unknown) => {
+        this.forking.set(false);
+        this.chatError.set(apiErrorMessage(error, "Der Fork konnte nicht angelegt werden."));
+      },
+    });
+  }
+
+  protected saveTitle(event: Event): void {
+    event.preventDefault();
+    const chatId = this.store.chatId();
+    const title = this.titleDraft().trim();
+    if (chatId === null || title === "") {
+      this.renaming.set(false);
+      return;
+    }
+    this.projectChats.rename(chatId, title)?.subscribe({
+      next: () => {
+        this.renaming.set(false);
+      },
+      error: (error: unknown) => {
+        this.chatError.set(apiErrorMessage(error, "Der Chat konnte nicht umbenannt werden."));
+      },
+    });
+  }
+
+  /** Archiviert den Chat und wechselt in den Hauptchat; der Verlauf bleibt gespeichert. */
+  protected archive(): void {
+    const chatId = this.store.chatId();
+    if (chatId === null) {
+      return;
+    }
+    this.projectChats.archive(chatId)?.subscribe({
+      next: () => {
+        this.openChat(null);
+      },
+      error: (error: unknown) => {
+        this.chatError.set(apiErrorMessage(error, "Der Chat konnte nicht archiviert werden."));
+      },
+    });
+  }
+
+  private openChat(chatId: string | null): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { chat: chatId, job: null }, queryParamsHandling: "merge" });
   }
 
   protected jobOf(jobId: string | null): Job | undefined {

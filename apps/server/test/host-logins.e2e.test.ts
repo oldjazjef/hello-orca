@@ -49,7 +49,7 @@ describe.skipIf(databaseUrl === undefined)("Anmeldungen der CLIs auf dem Host (m
     projectId = await createProject(server, owner, workspaceId);
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
-    host = await enrollHost(server, owner, workspaceId, "Eme_Mini_Home");
+    host = await enrollHost(server, owner, workspaceId, "Mein-PC");
     socket = await connectHost(server, host);
     sockets.push(socket);
     await startRunningRunner(server, owner, workspaceId, projectId, host.hostId, socket);
@@ -125,10 +125,10 @@ describe.skipIf(databaseUrl === undefined)("Anmeldungen der CLIs auf dem Host (m
     });
     await expect.poll(async () => (await job(jobId)).status, { timeout: 2000 }).toBe("queued");
     const waiting = await job(jobId);
-    expect(waiting).toMatchObject({ error: null, runnerId: null, queueReason: "Wartet auf Anmeldung: Claude auf Host Eme_Mini_Home" });
-    expect(waiting.waitingForLogin).toEqual({ hostId: host.hostId, hostName: "Eme_Mini_Home", provider: "claude" });
+    expect(waiting).toMatchObject({ error: null, runnerId: null, queueReason: "Wartet auf Anmeldung: Claude auf Host Mein-PC" });
+    expect(waiting.waitingForLogin).toEqual({ hostId: host.hostId, hostName: "Mein-PC", provider: "claude" });
     const main = await listMessages(server, owner, workspaceId, projectId);
-    expect(main.messages.some((entry) => entry.kind === "system" && entry.body.includes("Claude ist auf Host Eme_Mini_Home abgemeldet"))).toBe(true);
+    expect(main.messages.some((entry) => entry.kind === "system" && entry.body.includes("Claude ist auf Host Mein-PC abgemeldet"))).toBe(true);
     const recoveries = await server.sql`SELECT id FROM jobs WHERE recovers_job_id IS NOT NULL`;
     expect(recoveries).toHaveLength(0);
 

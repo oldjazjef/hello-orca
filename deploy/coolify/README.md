@@ -13,8 +13,9 @@ At the domain provider, create an **A record**, e.g. `orca.yourdomain.com` → t
 
 ## 2. Create the resource in Coolify
 
-1. **Projects → (project) → + New → Private Repository (with GitHub App)** (the repository is private; connect the
-   GitHub App once under *Sources* if you have not done so yet).
+1. **Projects → (project) → + New → Public Repository** (repository URL `https://github.com/oldjazjef/hello-orca`).
+   For your own private fork, use **Private Repository (with GitHub App)** instead and connect the GitHub App once
+   under *Sources*.
 2. Repository `oldjazjef/hello-orca`, branch `main`.
 3. **Build Pack: Docker Compose**, Base Directory `/`, Docker Compose Location `/docker-compose.coolify.yml`.
    **Continue**.

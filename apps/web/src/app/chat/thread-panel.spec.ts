@@ -59,6 +59,7 @@ function jobWith(overrides: Partial<Job>): Job {
     reviewsJobId: null,
     closedAt: null,
     closeReason: null,
+    flowArchivedAt: null,
     usage: null,
     branch: "orca/job-142",
     createdAt: "2026-12-06T10:00:00.000Z",
@@ -142,7 +143,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
 
   it("zeigt im Thread keine Job-Karten, die nur auf denselben Job zeigen", () => {
     show(jobWith({ status: "succeeded" }));
-    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
+    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
     const OTHER_JOB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     store.threadMessages.set([message(ROOT_ID, JOB_ID), message("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", JOB_ID), message("ffffffff-ffff-4fff-8fff-ffffffffffff", OTHER_JOB)]);
     fixture.detectChanges();
@@ -268,6 +269,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
         projectId: PROJECT_ID,
         threadId: ROOT_ID,
+        chatId: null,
         kind: "agent",
         authorUserId: null,
         authorName: "Coder",
@@ -276,7 +278,21 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         jobId: JOB_ID,
         mentions: [],
         createdAt: "2026-12-06T10:02:00.000Z",
-        question: { status: "pending", answerMessageId: null },
+        question: {
+          id: "abababab-abab-4bab-8bab-abababababab",
+          status: "pending",
+          answerMessageId: null,
+          options: [
+            { label: "Ein Branch", description: "Alles landet in einem PR." },
+            { label: "Zwei Branches", description: "Server und Web getrennt." },
+          ],
+          recommended: 0,
+          choice: null,
+          answerText: null,
+          answeredBy: null,
+          threadId: ROOT_ID,
+          mirror: false,
+        },
         planId: null,
         attachments: [],
         files: [],
@@ -288,6 +304,14 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
     expect(message?.classList.contains("message--question")).toBe(true);
     expect(query("[data-testid=question-heading]")?.textContent).toContain("Frage von @coder");
     expect(query("[data-testid=question-status]")?.textContent).toContain("Wartet auf Antwort");
+    const options = hostElement(fixture).querySelectorAll<HTMLButtonElement>("[data-testid=question-option]");
+    expect(options.length).toBe(2);
+    expect(options[0]?.textContent).toContain("Empfohlen");
+    expect(options[1]?.textContent).toContain("Server und Web getrennt.");
+    options[1]?.click();
+    const answer = http.expectOne(`${PROJECT_URL}/questions/abababab-abab-4bab-8bab-abababababab/answer`);
+    expect(answer.request.method).toBe("POST");
+    expect(answer.request.body).toEqual({ choice: 1 });
   });
 
   it("zeigt Bilder einer Agent-Nachricht, die sich in einem neuen Tab öffnen lassen; ohne Text entfällt der Textabsatz", () => {
@@ -298,6 +322,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
         projectId: PROJECT_ID,
         threadId: ROOT_ID,
+        chatId: null,
         kind: "agent",
         authorUserId: null,
         authorName: "Coder",
@@ -334,6 +359,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeef",
         projectId: PROJECT_ID,
         threadId: ROOT_ID,
+        chatId: null,
         kind: "human",
         authorUserId: null,
         authorName: "Ada",

@@ -18,6 +18,10 @@ export class ChatStore {
   private readonly destroyRef = inject(DestroyRef);
   private workspaceId = "";
   private projectId = "";
+  private started = false;
+
+  /** Der Chat, dessen Hauptkanal angezeigt wird: `null` = Hauptchat, sonst ein eigener Chat (bei einem Fork samt übernommenem Verlauf). */
+  readonly chatId = signal<string | null>(null);
 
   readonly messages = signal<readonly ChatMessage[]>([]);
   readonly nextCursor = signal<string | null>(null);
@@ -28,6 +32,8 @@ export class ChatStore {
   readonly candidates = signal<readonly MentionCandidate[]>([]);
   readonly jobs = signal<readonly Job[]>([]);
   readonly jobActionError = signal<string | null>(null);
+  /** Fehler beim Archivieren oder Zurückholen eines Ablaufs (Reiter «Jobs»). */
+  readonly flowArchiveError = signal<string | null>(null);
   /** Läuft gerade eine Aktion am Change Set (Freigabe, Abfrage, Konfliktjob)? */
   readonly changeSetBusy = signal(false);
   /** Zählt jede Änderung an Nachrichten oder Jobs; Pläne im Chat laden dann ihren Stand neu (FR-KOOR-05). */
@@ -96,12 +102,31 @@ export class ChatStore {
           case "jobOutput":
             // Die Ausgabe lädt die Ansicht selbst (`JobOutputStore`).
             break;
+          case "chatsChanged":
+            // Die Liste der Chats führt `ProjectChats`.
+            break;
         }
       });
+    this.started = true;
     this.loadMain();
     this.loadJobs();
     this.loadThreadImages();
     this.refreshCandidates();
+  }
+
+  /** Wechselt den angezeigten Chat (`null` = Hauptchat); lädt dessen Verlauf neu. Jobs und Threads bleiben projektweit. */
+  selectChat(chatId: string | null): void {
+    if (this.chatId() === chatId) {
+      return;
+    }
+    this.chatId.set(chatId);
+    this.messages.set([]);
+    this.nextCursor.set(null);
+    this.loadError.set(null);
+    this.postError.set(null);
+    if (this.started) {
+      this.loadMain();
+    }
   }
 
   /** Vorschläge neu laden, z. B. wenn der Composer den Fokus bekommt (Teams und Agents können sich geändert haben). */
@@ -125,12 +150,16 @@ export class ChatStore {
       return;
     }
     this.loadingOlder.set(true);
+    const chatId = this.chatId();
     this.api
-      .listMessages(this.workspaceId, this.projectId, { before: cursor })
+      .listMessages(this.workspaceId, this.projectId, { before: cursor, ...(chatId === null ? {} : { chatId }) })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
           this.loadingOlder.set(false);
+          if (this.chatId() !== chatId) {
+            return;
+          }
           this.nextCursor.set(response.nextCursor);
           this.messages.update((current) => mergeMessages(response.messages, current));
         },
@@ -157,7 +186,7 @@ export class ChatStore {
     this.posting.set(true);
     this.postError.set(null);
     this.api
-      .postMessage(this.workspaceId, this.projectId, { body, threadId, fileIds: [...fileIds] })
+      .postMessage(this.workspaceId, this.projectId, { body, threadId, chatId: threadId === null ? this.chatId() : null, fileIds: [...fileIds] })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (message) => {
@@ -234,6 +263,30 @@ export class ChatStore {
         },
         error: (error: unknown) => {
           this.jobActionError.set(apiErrorMessage(error, "Der Auftrag konnte nicht umverteilt werden."));
+        },
+      });
+  }
+
+  /**
+   * Ablauf archivieren oder zurückholen (nur Darstellung). Die Jobs werden sofort lokal umgestellt und mit der Antwort
+   * des Servers abgeglichen; schlägt der Aufruf fehl, gilt wieder der alte Stand.
+   */
+  archiveFlow(jobs: readonly Job[], archived: boolean): void {
+    this.flowArchiveError.set(null);
+    const before = new Map(jobs.map((job): [string, Job] => [job.id, job]));
+    const archivedAt = archived ? new Date().toISOString() : null;
+    this.jobs.update((current) => current.map((job) => (before.has(job.id) ? { ...job, flowArchivedAt: archivedAt } : job)));
+    this.api
+      .archiveJobFlow(this.workspaceId, this.projectId, { jobIds: [...before.keys()], archived })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          const updated = new Map(response.jobs.map((job): [string, Job] => [job.id, job]));
+          this.jobs.update((current) => current.map((job) => updated.get(job.id) ?? job));
+        },
+        error: (error: unknown) => {
+          this.jobs.update((current) => current.map((job) => (before.has(job.id) ? { ...job, flowArchivedAt: before.get(job.id)?.flowArchivedAt ?? null } : job)));
+          this.flowArchiveError.set(apiErrorMessage(error, archived ? "Der Ablauf konnte nicht archiviert werden." : "Der Ablauf konnte nicht zurückgeholt werden."));
         },
       });
   }
@@ -322,11 +375,15 @@ export class ChatStore {
   }
 
   private loadMain(): void {
+    const chatId = this.chatId();
     this.api
-      .listMessages(this.workspaceId, this.projectId)
+      .listMessages(this.workspaceId, this.projectId, chatId === null ? {} : { chatId })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (this.chatId() !== chatId) {
+            return;
+          }
           this.messages.set(mergeMessages(response.messages, this.messages()));
           this.nextCursor.set(response.nextCursor);
           this.loadError.set(null);
@@ -368,7 +425,8 @@ export class ChatStore {
   }
 
   private onMessageCreated(message: ChatMessage): void {
-    if (message.threadId === null) {
+    // Neue Nachrichten anderer Chats gehören nicht hierher; eine geänderte übernommene Nachricht (Fork) schon.
+    if (message.threadId === null && (message.chatId === this.chatId() || this.messages().some((existing) => existing.id === message.id))) {
       this.messages.update((current) => mergeMessages([message], current));
     } else if (message.threadId === this.openThreadId()) {
       this.threadMessages.update((current) => mergeMessages([message], current));
