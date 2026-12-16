@@ -608,6 +608,8 @@ export const jobs = pgTable(
     /** Geschlossen vom Koordinator (`close_job`/`close_plan`): erledigt, ersetzt oder nicht mehr nötig. */
     closedAt: timestamptz("closed_at"),
     closeReason: text("close_reason"),
+    /** Ablauf im Reiter «Jobs» archiviert (nur Darstellung, wirkt nicht auf den Job). */
+    flowArchivedAt: timestamptz("flow_archived_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     startedAt: timestamptz("started_at"),
     finishedAt: timestamptz("finished_at"),

@@ -11,6 +11,7 @@ import {
   CoordinatorSettings,
   type EditPlanRequest,
   Plan,
+  type ArchiveJobFlowRequest,
   type RetargetJobRequest,
   type UpdateCoordinatorSettingsRequest,
   type UpdateMergeSettingsRequestInput,
@@ -550,6 +551,13 @@ export class ApiClient {
   }
 
   /** Einem anderen Team bzw. Agent zuweisen (FR-KOOR-04); nur wartende Jobs. */
+  /** Ablauf im Reiter «Jobs» archivieren oder zurückholen (nur Darstellung); liefert die geänderten Jobs. */
+  archiveJobFlow(workspaceId: string, projectId: string, request: ArchiveJobFlowRequest): Observable<JobListResponse> {
+    return this.http
+      .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/archive-flow`, request)
+      .pipe(map((body) => JobListResponse.parse(body)));
+  }
+
   retargetJob(workspaceId: string, projectId: string, jobId: string, request: RetargetJobRequest): Observable<Job> {
     return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retarget`, request).pipe(map((body) => Job.parse(body)));
   }

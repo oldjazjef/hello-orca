@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
+  type ArchiveJobFlowRequest,
   type AssignJobMessage,
   type ChangeSetStatus,
   type CancelJobMessage,
@@ -391,6 +392,28 @@ export class JobsService {
   async list(workspaceId: string, projectId: string): Promise<JobListResponse> {
     await requireProject(this.db, workspaceId, projectId);
     const rows = await this.selectViews(eq(jobs.projectId, projectId)).orderBy(desc(jobs.number), desc(jobs.attempt)).limit(JOB_LIST_LIMIT);
+    return { jobs: rows.map(toJob) };
+  }
+
+  /**
+   * Archiviert einen Ablauf im Reiter «Jobs» oder holt ihn zurück (nur Darstellung): setzt `flow_archived_at` der Jobs.
+   * Status, Branches und Change Sets bleiben unberührt; jedes Mitglied darf das, weil es nur die Ansicht betrifft.
+   */
+  async archiveFlow(workspaceId: string, projectId: string, request: ArchiveJobFlowRequest): Promise<JobListResponse> {
+    await requireProject(this.db, workspaceId, projectId);
+    const jobIds = [...new Set(request.jobIds)];
+    const updated = await this.db
+      .update(jobs)
+      .set({ flowArchivedAt: request.archived ? new Date() : null })
+      .where(and(eq(jobs.projectId, projectId), inArray(jobs.id, jobIds)))
+      .returning({ id: jobs.id });
+    if (updated.length === 0) {
+      throw new NotFoundException("Keiner dieser Jobs gehört zum Projekt.");
+    }
+    for (const row of updated) {
+      await this.announce(projectId, row.id);
+    }
+    const rows = await this.selectViews(and(eq(jobs.projectId, projectId), inArray(jobs.id, updated.map((row) => row.id))));
     return { jobs: rows.map(toJob) };
   }
 
@@ -1711,6 +1734,7 @@ export function toJob(row: {
         : { costUsd: job.costUsd, inputTokens: job.inputTokens, outputTokens: job.outputTokens, cacheTokens: job.cacheTokens ?? 0 },
     closedAt: job.closedAt === null ? null : toIso(job.closedAt),
     closeReason: job.closeReason,
+    flowArchivedAt: job.flowArchivedAt === null ? null : toIso(job.flowArchivedAt),
     createdAt: toIso(job.createdAt),
     startedAt: job.startedAt === null ? null : toIso(job.startedAt),
     finishedAt: job.finishedAt === null ? null : toIso(job.finishedAt),
