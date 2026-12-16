@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { t } from "../i18n/index.js";
 
 export const DEFAULT_HTTP_PORT = 80;
 export const DEFAULT_HTTPS_PORT = 443;
@@ -8,10 +9,10 @@ const HOST_PATTERN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
 const VERSION_PATTERN = /^(latest|\d+\.\d+\.\d+)$/;
 
 export const TLS_MODES = ["off", "internal", "auto"] as const;
-export const TlsMode = z.enum(TLS_MODES, { error: "Ungültiger TLS-Modus (off, internal oder auto)." });
+export const TlsMode = z.enum(TLS_MODES, { error: () => t("localConfig.tlsMode") });
 export type TlsMode = z.infer<typeof TlsMode>;
 
-/** Entfernt Schema, Pfad, Query und Hash und macht den Hostnamen klein (wie orca-server.ps1 `-Url`). */
+/** Removes scheme, path, query and hash and lowercases the host name (like orca-server.ps1 `-Url`). */
 export function normalizeHost(input: string): string {
   return input
     .trim()
@@ -20,14 +21,14 @@ export function normalizeHost(input: string): string {
     .toLowerCase();
 }
 
-/** `v1.2.3` wird zu `1.2.3`, `LATEST` zu `latest`. */
+/** `v1.2.3` becomes `1.2.3`, `LATEST` becomes `latest`. */
 export function normalizeVersion(input: string): string {
   return input.trim().replace(/^v/i, "").toLowerCase();
 }
 
 /**
- * Die Version der Images, die zur App passt: die Version der App, bei Entwicklungs- und
- * Platzhalterversionen (`dev`, `0.0.0`, leer, kein x.y.z) `latest`.
+ * The image version that matches the app: the app version, or `latest` for development and
+ * placeholder versions (`dev`, `0.0.0`, empty, not x.y.z).
  */
 export function resolveImageVersion(appVersion: string): string {
   const version = normalizeVersion(appVersion);
@@ -38,28 +39,28 @@ export function resolveImageVersion(appVersion: string): string {
 }
 
 const Port = z
-  .number({ error: "Der Port muss eine Zahl sein." })
-  .int("Der Port muss eine ganze Zahl sein.")
-  .min(1, "Der Port muss zwischen 1 und 65535 liegen.")
-  .max(65535, "Der Port muss zwischen 1 und 65535 liegen.");
+  .number({ error: () => t("localConfig.portNumber") })
+  .int({ error: () => t("localConfig.portInteger") })
+  .min(1, { error: () => t("localConfig.portRange") })
+  .max(65535, { error: () => t("localConfig.portRange") });
 
-/** Die Einstellungen des lokalen Servers; die Eingabe wird normalisiert und geprüft. */
+/** The settings of the local server; the input is normalized and validated. */
 export const LocalServerConfig = z.object({
   host: z
     .string()
-    .max(253, "Der Hostname ist zu lang.")
+    .max(253, { error: () => t("localConfig.hostTooLong") })
     .transform(normalizeHost)
     .pipe(
       z
         .string()
-        .regex(HOST_PATTERN, "Der Hostname ist ungültig (nur Buchstaben, Ziffern, Punkt und Bindestrich; den Port bitte im eigenen Feld angeben)."),
+        .regex(HOST_PATTERN, { error: () => t("localConfig.hostInvalid") }),
     ),
   tlsMode: TlsMode,
   version: z
     .string()
-    .max(32, "Die Version ist zu lang.")
+    .max(32, { error: () => t("localConfig.versionTooLong") })
     .transform(normalizeVersion)
-    .pipe(z.string().regex(VERSION_PATTERN, "Ungültige Version (erwartet: 1.2.3 oder latest).")),
+    .pipe(z.string().regex(VERSION_PATTERN, { error: () => t("localConfig.versionInvalid") })),
   httpPort: Port,
   httpsPort: Port,
 });
@@ -75,7 +76,7 @@ export function defaultConfig(appVersion: string): LocalServerConfig {
   };
 }
 
-/** Die Adresse, unter der der Server erreichbar ist (Schema nach TLS-Modus, Port nur wenn nicht Standard). */
+/** The address the server is reachable at (scheme by TLS mode, port only if not the default). */
 export function buildPublicUrl(config: LocalServerConfig): string {
   const plain = config.tlsMode === "off";
   const port = plain ? config.httpPort : config.httpsPort;

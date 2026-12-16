@@ -1,6 +1,6 @@
-// Kopiert die HTML- und CSS-Dateien des Renderers nach dist/renderer (tsc kopiert nur .ts) und die
-// Dateien des Server-Bundles nach dist/server-bundle. Die Bundle-Dateien kommen aus deploy/server und
-// docker/ des Repositorys; das Paket (electron-builder) legt sie als extraResources unter resources/server ab.
+// Copies the HTML and CSS files of the renderer to dist/renderer (tsc only emits .ts) and the
+// files of the server bundle to dist/server-bundle. The bundle files come from deploy/server and
+// docker/ of the repository; the package (electron-builder) places them as extraResources under resources/server.
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,7 @@ const bundleFiles = [
 mkdirSync(bundleTo, { recursive: true });
 for (const [source, name] of bundleFiles) {
   if (!existsSync(source)) {
-    throw new Error(`Bundle-Datei fehlt: ${source}`);
+    throw new Error(`Bundle file missing: ${source}`);
   }
   copyFileSync(source, join(bundleTo, name));
 }

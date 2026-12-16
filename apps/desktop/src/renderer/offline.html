@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -7,26 +7,27 @@
       content="default-src 'self'; script-src 'self'; style-src 'self'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>hello-orca Desktop</title>
+    <title data-i18n="offline.pageTitle">hello-orca Desktop</title>
     <link rel="stylesheet" href="app.css" />
   </head>
   <body>
     <main>
       <div class="panel">
-        <h1>hello-orca-Server nicht erreichbar</h1>
-        <p>Die App konnte keine Verbindung zu diesem Server aufbauen:</p>
+        <h1 data-i18n="offline.heading">hello-orca server not reachable</h1>
+        <p data-i18n="offline.intro">The app could not connect to this server:</p>
         <p><code id="server-address"></code></p>
         <p class="muted" id="error-detail"></p>
-        <p class="hint">
-          Läuft der lokale Stack nicht, lässt er sich direkt aus der App starten und einrichten.
+        <p class="hint" data-i18n="offline.hint">
+          If the local stack is not running, you can set it up and start it right from the app.
         </p>
         <div class="actions">
-          <button type="button" id="local-server-button">Keinen Server? Lokalen Server starten</button>
-          <button type="button" id="server-change-button">Server ändern</button>
-          <button type="button" id="retry-button" class="primary">Erneut versuchen</button>
+          <button type="button" id="local-server-button" data-i18n="offline.localServerButton">No server? Start a local server</button>
+          <button type="button" id="server-change-button" data-i18n="offline.changeServerButton">Change server</button>
+          <button type="button" id="retry-button" class="primary" data-i18n="offline.retryButton">Try again</button>
         </div>
       </div>
     </main>
+    <script src="i18n.js"></script>
     <script src="offline.js"></script>
   </body>
 </html>

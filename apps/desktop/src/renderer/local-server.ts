@@ -1,6 +1,9 @@
-// Seite «Lokaler Server» (klassisches Skript, siehe orca-desktop.d.ts). Alle Antworten des
-// Hauptprozesses werden hier geprüft; der Hauptprozess prüft die Anfragen mit Zod.
-(() => {
+// "Local server" page (classic script, see orca-desktop.d.ts). All answers of the
+// main process are validated here; the main process validates the requests with Zod.
+void (async () => {
+  await window.orcaI18n.init();
+  const t = window.orcaI18n.t;
+
   type Phase = "stopped" | "starting" | "running" | "degraded";
 
   interface Config {
@@ -136,7 +139,7 @@
   function requireElement<T extends HTMLElement>(id: string, ctor: new () => T): T {
     const element = document.getElementById(id);
     if (!(element instanceof ctor)) {
-      throw new Error(`Element #${id} fehlt.`);
+      throw new Error(`Element #${id} is missing.`);
     }
     return element;
   }
@@ -173,10 +176,10 @@
   const dockerCheckButton = requireElement("docker-check-button", HTMLButtonElement);
 
   const PHASE_TEXT: Record<Phase, string> = {
-    stopped: "Gestoppt",
-    starting: "Startet …",
-    running: "Läuft",
-    degraded: "Gestört: mindestens ein Dienst ist nicht gesund",
+    stopped: t("local.phaseStopped"),
+    starting: t("local.phaseStarting"),
+    running: t("local.phaseRunning"),
+    degraded: t("local.phaseDegraded"),
   };
 
   let installed = false;
@@ -188,9 +191,9 @@
   async function request(body: Record<string, unknown>): Promise<Response> {
     try {
       const response = readResponse(await api.localServer(body));
-      return response ?? { kind: "error", error: "Unerwartete Antwort der App.", hint: null };
+      return response ?? { kind: "error", error: t("errors.unexpectedResponse"), hint: null };
     } catch {
-      return { kind: "error", error: "Die Anfrage ist fehlgeschlagen.", hint: null };
+      return { kind: "error", error: t("errors.requestFailed"), hint: null };
     }
   }
 
@@ -201,7 +204,7 @@
   }
 
   function updateControls(): void {
-    installButton.textContent = installed ? "Einstellungen speichern" : "Installieren";
+    installButton.textContent = installed ? t("local.saveSettings") : t("local.install");
     installButton.disabled = busy || !dockerOk;
     startButton.disabled = busy || !installed || !dockerOk;
     stopButton.disabled = busy || !installed || !dockerOk;
@@ -244,7 +247,7 @@
     }
     installed = response.installed;
     running = response.phase === "running";
-    phaseText.textContent = installed ? PHASE_TEXT[response.phase] : "Noch nicht eingerichtet";
+    phaseText.textContent = installed ? PHASE_TEXT[response.phase] : t("local.notInstalled");
     phaseText.className = response.phase === "running" ? "status ok" : response.phase === "degraded" ? "status error" : "status";
     setupCodeRow.hidden = !installed || response.setupToken === null;
     setupCode.textContent = response.setupToken ?? "";
@@ -252,8 +255,9 @@
     for (const info of response.services) {
       const item = document.createElement("li");
       const health = info.health === null ? "" : `, ${info.health}`;
-      item.textContent = `${info.service}: ${info.state}${health}`;
-      item.className = info.ok ? "ok" : info.state === "fehlt" || info.state === "exited" ? "" : "bad";
+      const missing = info.state === "missing";
+      item.textContent = `${info.service}: ${missing ? t("local.serviceMissing") : info.state}${health}`;
+      item.className = info.ok ? "ok" : missing || info.state === "exited" ? "" : "bad";
       servicesList.append(item);
     }
     updateControls();
@@ -264,12 +268,12 @@
   }
 
   async function refreshDocker(): Promise<void> {
-    dockerStatus.textContent = "Prüfe Docker …";
+    dockerStatus.textContent = t("local.dockerChecking");
     dockerStatus.className = "status";
     const response = await request({ action: "check-docker" });
     dockerOk = response.kind === "docker";
     if (response.kind === "docker") {
-      dockerStatus.textContent = `${response.version} (Compose v2 und Daemon verfügbar)`;
+      dockerStatus.textContent = t("local.dockerOk", { version: response.version });
       dockerStatus.className = "status ok";
     } else if (response.kind === "error") {
       dockerStatus.textContent = response.error;
@@ -294,7 +298,7 @@
   async function refreshOverview(): Promise<void> {
     const response = await request({ action: "overview" });
     if (response.kind !== "overview") {
-      setMessage(response.kind === "error" ? response.error : "Unerwartete Antwort der App.", "error");
+      setMessage(response.kind === "error" ? response.error : t("errors.unexpectedResponse"), "error");
       return;
     }
     installed = response.installed;
@@ -304,7 +308,7 @@
     updateControls();
   }
 
-  /** Führt einen verändernden Vorgang aus, sperrt dabei die Schaltflächen und zeigt das Ergebnis. */
+  /** Runs a modifying operation, locks the buttons meanwhile and shows the result. */
   async function perform(body: Record<string, unknown>, working: string): Promise<boolean> {
     busy = true;
     updateControls();
@@ -336,9 +340,9 @@
     const config = readForm();
     void (async () => {
       if (!installed) {
-        await perform({ action: "install", config }, "Richte ein …");
+        await perform({ action: "install", config }, t("local.settingUp"));
       } else {
-        await perform({ action: "save-config", config, apply: true }, "Speichere …");
+        await perform({ action: "save-config", config, apply: true }, t("local.saving"));
       }
       await request({ action: "set-autostart", enabled: autostart.checked });
     })();
@@ -355,12 +359,12 @@
   });
 
   startButton.addEventListener("click", () => {
-    void perform({ action: "start" }, "Starte …");
+    void perform({ action: "start" }, t("local.starting"));
   });
   stopButton.addEventListener("click", () => {
-    void perform({ action: "stop" }, "Stoppe …");
+    void perform({ action: "stop" }, t("local.stopping"));
   });
-  /** Öffnet den Dateidialog (Hauptprozess); liefert den Pfad oder `null`. */
+  /** Opens the file dialog (main process); returns the path or `null`. */
   async function pickImage(): Promise<string | null> {
     const response = await request({ action: "pick-image" });
     if (response.kind === "file") {
@@ -379,24 +383,24 @@
         return;
       }
       imageFileInput.value = file;
-      await perform({ action: "update", file }, "Aktualisiere (Image-Datei wird geladen) …");
+      await perform({ action: "update", file }, t("local.updating"));
     })();
   });
   uninstallButton.addEventListener("click", () => {
-    void perform({ action: "uninstall", purge: false }, "Entferne Container …");
+    void perform({ action: "uninstall", purge: false }, t("local.removing"));
   });
   purgeButton.addEventListener("click", () => {
-    void perform({ action: "uninstall", purge: true }, "Lösche Container und Daten …");
+    void perform({ action: "uninstall", purge: true }, t("local.purging"));
   });
   connectButton.addEventListener("click", () => {
-    void perform({ action: "connect" }, "Verbinde …");
+    void perform({ action: "connect" }, t("local.connecting"));
   });
 
   imagePickButton.addEventListener("click", () => {
     void pickImage().then((file) => {
       if (file !== null) {
         imageFileInput.value = file;
-        setMessage("Image-Datei gewählt. Jetzt «Image laden».", "neutral");
+        setMessage(t("local.imagePicked"), "neutral");
         updateControls();
       }
     });
@@ -406,7 +410,7 @@
       busy = true;
       updateControls();
       output.textContent = "";
-      setMessage("Lade Image-Datei (das kann einige Minuten dauern) …", "neutral");
+      setMessage(t("local.imageLoading"), "neutral");
       const response = await request({ action: "load-image", file: imageFileInput.value });
       busy = false;
       if (response.kind === "image-loaded") {

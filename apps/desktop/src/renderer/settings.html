@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -7,16 +7,16 @@
       content="default-src 'self'; script-src 'self'; style-src 'self'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>hello-orca Desktop</title>
+    <title data-i18n="settings.pageTitle">hello-orca Desktop</title>
     <link rel="stylesheet" href="app.css" />
   </head>
   <body>
     <main>
       <div class="panel">
-        <h1>hello-orca Desktop</h1>
-        <p>Mit welchem hello-orca-Server soll sich die App verbinden?</p>
+        <h1 data-i18n="settings.heading">hello-orca Desktop</h1>
+        <p data-i18n="settings.intro">Which hello-orca server should the app connect to?</p>
         <form id="settings-form" novalidate>
-          <label for="server-url">Server-Adresse</label>
+          <label for="server-url" data-i18n="settings.serverUrlLabel">Server address</label>
           <input
             id="server-url"
             type="text"
@@ -25,17 +25,18 @@
             spellcheck="false"
           />
           <p class="hint">
-            Für den lokalen Docker-Stack: <code>http://localhost</code>. Noch keinen Server?
-            <a href="#" id="local-server-link">Lokalen Server einrichten</a>
+            <span data-i18n="settings.hintLocal">For the local Docker stack: <code>http://localhost</code>. No server yet?</span>
+            <a href="#" id="local-server-link" data-i18n="settings.localServerLink">Set up a local server</a>
           </p>
           <div class="actions">
-            <button type="button" id="test-button">Verbindung testen</button>
-            <button type="submit" id="save-button" class="primary">Speichern und verbinden</button>
+            <button type="button" id="test-button" data-i18n="settings.testButton">Test connection</button>
+            <button type="submit" id="save-button" class="primary" data-i18n="settings.saveButton">Save and connect</button>
           </div>
           <p id="status" class="status" role="status" aria-live="polite"></p>
         </form>
       </div>
     </main>
+    <script src="i18n.js"></script>
     <script src="settings.js"></script>
   </body>
 </html>

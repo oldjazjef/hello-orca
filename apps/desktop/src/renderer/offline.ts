@@ -1,9 +1,11 @@
-// Offline-Seite (klassisches Skript, siehe orca-desktop.d.ts).
-(() => {
+// Offline page (classic script, see orca-desktop.d.ts).
+void (async () => {
+  await window.orcaI18n.init();
+
   function requireElement<T extends HTMLElement>(id: string, ctor: new () => T): T {
     const element = document.getElementById(id);
     if (!(element instanceof ctor)) {
-      throw new Error(`Element #${id} fehlt.`);
+      throw new Error(`Element #${id} is missing.`);
     }
     return element;
   }

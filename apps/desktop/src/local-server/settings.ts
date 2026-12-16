@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 
-/** App-Einstellungen zum lokalen Server (Datei `local-server.json` im Benutzerprofil). */
+/** App settings for the local server (file `local-server.json` in the user profile). */
 export const LocalServerSettings = z.object({
   autostart: z.boolean(),
 });
