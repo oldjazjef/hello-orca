@@ -69,7 +69,8 @@ class ProjectFile {
   /// File name without folders.
   String get name => path.substring(path.lastIndexOf('/') + 1);
 
-  bool get isImage => mimeType.startsWith('image/') && mimeType != 'image/svg+xml';
+  bool get isImage =>
+      mimeType.startsWith('image/') && mimeType != 'image/svg+xml';
 
   /// Text the app can show directly (plain text, Markdown, JSON, code …).
   bool get isText =>

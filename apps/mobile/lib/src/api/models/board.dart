@@ -75,7 +75,12 @@ sealed class BoardElementData {
       'color': String color,
     } =>
       BoardNote(
-        rect: Rect.fromLTWH(x.toDouble(), y.toDouble(), w.toDouble(), h.toDouble()),
+        rect: Rect.fromLTWH(
+          x.toDouble(),
+          y.toDouble(),
+          w.toDouble(),
+          h.toDouble(),
+        ),
         text: text,
         color: parseBoardColor(color),
       ),
@@ -89,19 +94,19 @@ sealed class BoardElementData {
     }
         when isUuid(fileId) =>
       BoardImage(
-        rect: Rect.fromLTWH(x.toDouble(), y.toDouble(), w.toDouble(), h.toDouble()),
+        rect: Rect.fromLTWH(
+          x.toDouble(),
+          y.toDouble(),
+          w.toDouble(),
+          h.toDouble(),
+        ),
         fileId: fileId,
         path: switch (json['path']) {
           String path => path,
           _ => null,
         },
       ),
-    {
-      'kind': 'comment',
-      'x': num x,
-      'y': num y,
-      'text': String text,
-    } =>
+    {'kind': 'comment', 'x': num x, 'y': num y, 'text': String text} =>
       BoardComment(
         position: Offset(x.toDouble(), y.toDouble()),
         text: text,
@@ -148,7 +153,11 @@ final class BoardStroke extends BoardElementData {
 
   @override
   Rect get bounds {
-    var rect = Rect.fromCenter(center: origin + points.first, width: 0, height: 0);
+    var rect = Rect.fromCenter(
+      center: origin + points.first,
+      width: 0,
+      height: 0,
+    );
     for (final point in points) {
       rect = rect.expandToInclude(
         Rect.fromCenter(center: origin + point, width: 0, height: 0),
@@ -221,7 +230,10 @@ final class BoardText extends BoardElementData {
   Rect get bounds {
     // Rough estimate; good enough to fit the view.
     final lines = text.split('\n');
-    final longest = lines.fold<int>(0, (max, line) => line.length > max ? line.length : max);
+    final longest = lines.fold<int>(
+      0,
+      (max, line) => line.length > max ? line.length : max,
+    );
     final w = width ?? longest * fontSize * 0.6;
     return Rect.fromLTWH(x, y, w, lines.length * fontSize * 1.3);
   }
@@ -229,7 +241,11 @@ final class BoardText extends BoardElementData {
 
 /// Sticky note.
 final class BoardNote extends BoardElementData {
-  const BoardNote({required this.rect, required this.text, required this.color});
+  const BoardNote({
+    required this.rect,
+    required this.text,
+    required this.color,
+  });
 
   final Rect rect;
   final String text;
@@ -241,7 +257,11 @@ final class BoardNote extends BoardElementData {
 
 /// Image from Files.
 final class BoardImage extends BoardElementData {
-  const BoardImage({required this.rect, required this.fileId, required this.path});
+  const BoardImage({
+    required this.rect,
+    required this.fileId,
+    required this.path,
+  });
 
   final Rect rect;
   final String fileId;
@@ -271,10 +291,18 @@ final class BoardComment extends BoardElementData {
 
 /// Reply to a comment.
 class BoardReply {
-  const BoardReply({required this.author, required this.text, required this.createdAt});
+  const BoardReply({
+    required this.author,
+    required this.text,
+    required this.createdAt,
+  });
 
   factory BoardReply.fromJson(Object? json) => switch (json) {
-    {'author': Object? author, 'text': String text, 'createdAt': String createdAt}
+    {
+      'author': Object? author,
+      'text': String text,
+      'createdAt': String createdAt,
+    }
         when isIsoTimestamp(createdAt) =>
       BoardReply(
         author: FileAuthor.fromJson(author),
@@ -343,7 +371,8 @@ class BoardSnapshot {
   const BoardSnapshot({required this.version, required this.elements});
 
   factory BoardSnapshot.fromJson(Object? json) => switch (json) {
-    {'version': int version, 'elements': List<Object?> elements} when version >= 0 =>
+    {'version': int version, 'elements': List<Object?> elements}
+        when version >= 0 =>
       BoardSnapshot(version: version, elements: _elementsOf(elements)),
     _ => throw ApiFormatException.shape('BoardResponse'),
   };
@@ -362,7 +391,10 @@ class BoardSnapshot {
     for (final element in changes.elements) {
       byId[element.id] = element;
     }
-    return BoardSnapshot(version: changes.version, elements: byId.values.toList());
+    return BoardSnapshot(
+      version: changes.version,
+      elements: byId.values.toList(),
+    );
   }
 
   /// Elements in drawing order (bottom first).

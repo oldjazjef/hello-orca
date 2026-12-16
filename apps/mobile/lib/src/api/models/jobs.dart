@@ -275,10 +275,15 @@ class Job {
   static List<String> _dependsOnOf(Object? json) =>
       switch (json is Map ? json['dependsOnJobIds'] : null) {
         null => const <String>[],
-        List<Object?> ids => ids.map((id) => switch (id) {
-          String text when isUuid(text) => text,
-          _ => throw ApiFormatException.shape('Job.dependsOnJobIds'),
-        }).toList(),
+        List<Object?> ids =>
+          ids
+              .map(
+                (id) => switch (id) {
+                  String text when isUuid(text) => text,
+                  _ => throw ApiFormatException.shape('Job.dependsOnJobIds'),
+                },
+              )
+              .toList(),
         _ => throw ApiFormatException.shape('Job.dependsOnJobIds'),
       };
 

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
+import 'package:orca_mobile/src/api/models/chats.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
@@ -53,6 +54,9 @@ class ProjectChatController extends ChangeNotifier
       <String, Future<Uint8List>>{};
 
   List<MentionCandidate> _candidates = const <MentionCandidate>[];
+  List<ProjectChat> _chats = const <ProjectChat>[];
+  String? _chatId;
+  int _boardVersion = 0;
 
   /// Last error while loading; `null` without an error.
   OrcaException? error;
@@ -65,6 +69,19 @@ class ProjectChatController extends ChangeNotifier
 
   /// Suggestions for @mentions.
   List<MentionCandidate> get candidates => _candidates;
+
+  /// Separate chats besides the main chat (created in the web app), most recently active first.
+  List<ProjectChat> get chats => _chats;
+
+  /// The chat shown in the main channel: `null` = main chat, otherwise a separate chat.
+  String? get chatId => _chatId;
+
+  /// The selected separate chat; `null` for the main chat or if it no longer exists.
+  ProjectChat? get selectedChat =>
+      _chats.where((chat) => chat.id == _chatId).firstOrNull;
+
+  /// Newest board version reported live (0 if none); the board view fetches the changes.
+  int get boardVersion => _boardVersion;
 
   /// All known jobs, newest first.
   List<Job> get jobs {
@@ -127,6 +144,28 @@ class ProjectChatController extends ChangeNotifier
     } on OrcaException catch (exception) {
       error = exception;
     }
+    await loadChats();
+    await loadChannel(null);
+  }
+
+  /// Loads the separate chats. Older servers without separate chats leave the list empty.
+  Future<void> loadChats() async {
+    try {
+      _chats = await api.listChats(workspaceId, projectId);
+      notifyListeners();
+    } on OrcaException {
+      // The chat list is optional: the main chat keeps working without it.
+    }
+  }
+
+  /// Shows another chat in the main channel (`null` = main chat) and loads its messages.
+  Future<void> selectChat(String? chatId) async {
+    if (chatId == _chatId) {
+      return;
+    }
+    _chatId = chatId;
+    _timelines.remove(null);
+    notifyListeners();
     await loadChannel(null);
   }
 
@@ -136,11 +175,17 @@ class ProjectChatController extends ChangeNotifier
     current.loading = true;
     notifyListeners();
     try {
+      final chatId = _chatId;
       final page = await api.listMessages(
         workspaceId,
         projectId,
         threadId: threadId,
+        chatId: threadId == null ? chatId : null,
       );
+      if (threadId == null && chatId != _chatId) {
+        // Another chat was chosen meanwhile; its own load fills the channel.
+        return;
+      }
       // Set the cursor for older messages only on the first load; refreshes do not change it.
       final firstLoad = !current.loaded;
       _merge(threadId, page.messages);
@@ -171,6 +216,7 @@ class ProjectChatController extends ChangeNotifier
         workspaceId,
         projectId,
         threadId: threadId,
+        chatId: threadId == null ? _chatId : null,
         before: cursor,
       );
       _merge(threadId, page.messages);
@@ -206,6 +252,7 @@ class ProjectChatController extends ChangeNotifier
       projectId,
       body: body,
       threadId: threadId,
+      chatId: threadId == null ? _chatId : null,
       fileIds: fileIds,
     );
     _merge(threadId, [message]);
@@ -219,15 +266,30 @@ class ProjectChatController extends ChangeNotifier
           when id == projectId:
         _addThreadImages(message);
         _updateLatestReply(message);
-        // New messages of separate chats (web app) do not belong in the app's main channel.
-        if (message.threadId == null && message.chatId != null) {
+        // The main channel shows one chat: messages of the other chats do not belong there.
+        if (message.threadId == null && message.chatId != _chatId) {
           break;
         }
         _mergeIfLoaded(message);
       case MessageUpdatedEvent(projectId: final id, message: final message)
           when id == projectId:
         planRevision++;
+        // Inherited messages of a fork carry their origin's chat: update them only if they are shown.
+        if (message.threadId == null &&
+            message.chatId != _chatId &&
+            timeline(null).messages.every((known) => known.id != message.id)) {
+          notifyListeners();
+          break;
+        }
         _mergeIfLoaded(message);
+      case BoardChangedEvent(projectId: final id, version: final version)
+          when id == projectId:
+        if (version > _boardVersion) {
+          _boardVersion = version;
+          notifyListeners();
+        }
+      case ChatsChangedEvent(projectId: final id) when id == projectId:
+        unawaited(loadChats());
       case JobUpdatedEvent(projectId: final id, job: final job)
           when id == projectId:
         _jobs[job.id] = job;
