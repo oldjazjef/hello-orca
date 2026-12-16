@@ -1,0 +1,51 @@
+import type { Job } from "@orca/protocol";
+
+export const TEST_PROJECT_ID = "5b0f7a0e-8f0e-4c53-8f6d-1d2e3f4a5b6c";
+
+/** Ein laufender Job für Tests der Seitenleiste «Aktiv». */
+export function activeJob(overrides: Partial<Job>): Job {
+  return {
+    id: "6c1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a",
+    projectId: TEST_PROJECT_ID,
+    number: 3,
+    agentId: null,
+    agentHandle: "coder",
+    agentName: "Coder",
+    teamId: null,
+    teamName: "Code",
+    model: null,
+    instruction: "Mach das Login schöner",
+    repositoryAliases: [],
+    createdById: null,
+    createdByName: null,
+    priority: 0,
+    status: "running",
+    runnerId: null,
+    hostName: "Mini",
+    runnerOwnerName: null,
+    queueReason: null,
+    waitingForLogin: null,
+    usageLimitUntil: null,
+    error: null,
+    threadRootMessageId: "7d2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b",
+    branch: "orca/job-3",
+    attempt: 1,
+    retryOfJobId: null,
+    requestedByJobId: null,
+    coordinator: false,
+    activity: "Liest README.md",
+    latestReply: null,
+    changeSetStatus: null,
+    dependsOnJobIds: [],
+    plannedByJobId: null,
+    reviewsJobId: null,
+    closedAt: null,
+    closeReason: null,
+    flowArchivedAt: null,
+    usage: null,
+    createdAt: "2026-12-16T10:00:00.000Z",
+    startedAt: "2026-12-16T10:05:00.000Z",
+    finishedAt: null,
+    ...overrides,
+  };
+}

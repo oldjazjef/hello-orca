@@ -34,6 +34,7 @@ import { ROLE_LABELS } from "../workspace/role-labels";
 import { projectIdFromUrl, WorkspaceState, workspaceIdFromUrl } from "../workspace/workspace-state";
 import { ProjectChats } from "../chat/project-chats";
 import { hostStatusLabel } from "../host/host-labels";
+import { ActiveJobsNav } from "./active-jobs/active-jobs-nav";
 
 const HOST_REFRESH_MS = 15_000;
 const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
@@ -45,7 +46,7 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
  */
 @Component({
   selector: "orca-app-shell",
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, NgIcon, ActiveJobsNav, Avatar, Dropdown, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
   providers: [
     provideIcons({
       lucideCheck,
