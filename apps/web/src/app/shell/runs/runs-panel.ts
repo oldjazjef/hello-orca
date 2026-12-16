@@ -3,6 +3,7 @@ import { RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideChevronDown, lucideChevronRight, lucideCircleCheck, lucideCircleDashed, lucideCircleX, lucideGitMerge, lucideGitPullRequest, lucideSparkles, lucideX } from "@ng-icons/lucide";
 import type { SidebarPullRequest } from "@orca/protocol";
+import { t } from "../../i18n/i18n";
 import { clampWidth, loadWidth, type PanelWidthLimits, saveWidth } from "../../ui/panel-width";
 import { ResizeHandle } from "../../ui/resize-handle";
 import type { RunGroupKey } from "./runs";
@@ -12,9 +13,9 @@ const WIDTH_KEY = "runs";
 const DEFAULT_WIDTH = 320;
 
 /**
- * Seitenleiste «Läufe» am rechten Rand, wie in Claude: alle Jobs und Koordinator-Läufe des Workspaces in den Gruppen
- * Aktiv, Inaktiv und Gelöst (einklappbar). Jeder Eintrag zeigt Titel, Projekt und Agent, eine Zeile Stand, Zeit und die
- * Pull Requests; ein Klick öffnet den Job-Thread. Die Breite lässt sich am linken Rand ziehen.
+ * «Runs» sidebar on the right edge, as in Claude: all jobs and coordinator runs of the workspace in the groups
+ * Active, Inactive and Resolved (collapsible). Each entry shows title, project and agent, a status line, time and the
+ * pull requests; a click opens the job thread. The width can be dragged at the left edge.
  */
 @Component({
   selector: "orca-runs-panel",
@@ -25,14 +26,15 @@ const DEFAULT_WIDTH = 320;
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     role: "complementary",
-    "aria-label": "Läufe",
     "data-testid": "runs-panel",
+    "[attr.aria-label]": "t('shell.runs.title')",
     "[style.--runs-width.px]": "width()",
   },
   templateUrl: "./runs-panel.html",
   styleUrl: "./runs-panel.css",
 })
 export class RunsPanel {
+  protected readonly t = t;
   protected readonly state = inject(RunsState);
   private readonly storedWidth = signal<number | null>(loadWidth(WIDTH_KEY));
 
@@ -75,7 +77,7 @@ export class RunsPanel {
     }
   }
 
-  /** Auf Mobil schliesst ein Klick auf einen Eintrag das Schubfach. */
+  /** On mobile a click on an entry closes the drawer. */
   protected followed(): void {
     if (!this.state.docked()) {
       this.state.setOpen(false);

@@ -1,20 +1,21 @@
 import { ChangeDetectionStrategy, Component, ElementRef, input, output, viewChildren } from "@angular/core";
+import { t } from "../i18n/i18n";
 
-/** Ein Reiter; `id` steht in den IDs von Reiter (`tab-<id>`) und Tafel (`panel-<id>`). */
+/** A tab; `id` appears in the IDs of tab (`tab-<id>`) and panel (`panel-<id>`). */
 export interface TabItem {
   readonly id: string;
   readonly label: string;
 }
 
 /**
- * Reiterleiste (WAI-ARIA-Tabs) mit Unterstreichung in der Primärfarbe. Pfeiltasten wechseln den Reiter, Pos1 und
- * Ende springen an Anfang und Ende. Nur der aktive Reiter liegt in der Tab-Reihenfolge; die Auswahl macht die Seite.
+ * Tab bar (WAI-ARIA tabs) with an underline in the primary colour. Arrow keys switch the tab, Home and
+ * End jump to the start and end. Only the active tab is in the tab order; the page makes the selection.
  */
 @Component({
   selector: "orca-tab-bar",
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="tablist" [class.tablist--pills]="variant() === 'pills'" role="tablist" [attr.aria-label]="label()">
+    <div class="tablist" [class.tablist--pills]="variant() === 'pills'" role="tablist" [attr.aria-label]="label() ?? t('ui.tabBar.label')">
       @for (tab of tabs(); track tab.id) {
         <button
           #tabButton
@@ -80,8 +81,9 @@ export interface TabItem {
 export class TabBar {
   readonly tabs = input.required<readonly TabItem[]>();
   readonly active = input.required<string>();
-  readonly label = input<string>("Bereiche");
-  /** `underline`: Unterstreichung; `pills`: getönter Hintergrund (Projektkopf). */
+  protected readonly t = t;
+  readonly label = input<string>();
+  /** `underline`: underline; `pills`: tinted background (project header). */
   readonly variant = input<"underline" | "pills">("underline");
   readonly selected = output<string>();
 

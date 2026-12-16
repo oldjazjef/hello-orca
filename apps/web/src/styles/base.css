@@ -1,6 +1,6 @@
 /*
- * Elementvorgaben und gemeinsame Klassen (nur Tokens aus theme.css): Buttons, Eingabefelder, Tabellen, Karten,
- * Seitenkopf. Unklassifizierte Elemente (button, input, select, table) sind bereits fertig gestaltet.
+ * Element defaults and shared classes (only tokens from theme.css): buttons, inputs, tables, cards,
+ * page header. Unclassed elements (button, input, select, table) are already fully styled.
  */
 
 *,
@@ -256,7 +256,7 @@ button:not([class]):disabled {
   inline-size: var(--size-target);
 }
 
-/* ---------------------------------------------------------------- Meldungen und Hinweise */
+/* ---------------------------------------------------------------- Messages and hints */
 
 .field-error,
 .error {

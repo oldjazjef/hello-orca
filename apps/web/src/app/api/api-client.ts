@@ -80,20 +80,20 @@ import { ChatActivityResponse, type CreateChatRequestInput, ProjectChat, Project
 import { map, type Observable } from "rxjs";
 
 /**
- * Typisierter Zugriff auf die hello-orca-API. Antworten werden zur Laufzeit mit den
- * Zod-Schemas aus `@orca/protocol` validiert; ungültige Antworten führen zu einem Fehler.
- * Verändernde Anfragen senden immer einen JSON-Body (der Server verlangt `application/json`).
+ * Typed access to the hello-orca API. Responses are validated at runtime with the
+ * Zod schemas from `@orca/protocol`; invalid responses lead to an error.
+ * Mutating requests always send a JSON body (the server requires `application/json`).
  */
 @Injectable({ providedIn: "root" })
 export class ApiClient {
   private readonly http = inject(HttpClient);
 
-  /** `GET /api/health`. Bei HTTP-Fehlern (z. B. 503) oder ungültigem Body kommt ein Fehler. */
+  /** `GET /api/health`. HTTP errors (e.g. 503) or an invalid body produce an error. */
   getHealth(): Observable<HealthResponse> {
     return this.http.get<unknown>("/api/health").pipe(map((body) => HealthResponse.parse(body)));
   }
 
-  /** `GET /api/admin/status`: nur für Instanz-Admins (sonst 403). */
+  /** `GET /api/admin/status`: instance admins only (otherwise 403). */
   getServerStatus(): Observable<ServerStatus> {
     return this.http.get<unknown>("/api/admin/status").pipe(map((body) => ServerStatus.parse(body)));
   }
@@ -102,7 +102,7 @@ export class ApiClient {
     return this.http.get<unknown>("/api/setup/status").pipe(map((body) => SetupStatus.parse(body)));
   }
 
-  /** `POST /api/setup`: schliesst die Einrichtung ab und meldet den neuen Admin an. */
+  /** `POST /api/setup`: completes the setup and signs in the new admin. */
   completeSetup(request: SetupRequestInput): Observable<UserProfile> {
     return this.http.post<unknown>("/api/setup", request).pipe(map((body) => UserProfile.parse(body)));
   }
@@ -145,7 +145,7 @@ export class ApiClient {
       .pipe(map((body) => WorkspaceMember.parse(body)));
   }
 
-  /** `DELETE` sendet einen leeren JSON-Body, weil der Server für verändernde Anfragen `application/json` verlangt. */
+  /** `DELETE` sends an empty JSON body because the server requires `application/json` for mutating requests. */
   removeMember(workspaceId: string, userId: string): Observable<OkResponse> {
     return this.http
       .delete<unknown>(`/api/workspaces/${workspaceId}/members/${userId}`, { body: {} })
@@ -168,19 +168,19 @@ export class ApiClient {
       .pipe(map((body) => Invitation.parse(body)));
   }
 
-  /** `GET /api/invitations/:token` (öffentlich). 404 bei unbekanntem, 410 bei abgelaufenem, widerrufenem oder aufgebrauchtem Link. */
+  /** `GET /api/invitations/:token` (public). 404 for an unknown link, 410 for an expired, revoked or used-up link. */
   getInvitationPreview(token: string): Observable<InvitationPreview> {
     return this.http.get<unknown>(`/api/invitations/${encodeURIComponent(token)}`).pipe(map((body) => InvitationPreview.parse(body)));
   }
 
-  /** Angemeldet beitreten. */
+  /** Join while signed in. */
   joinInvitation(token: string): Observable<AcceptInvitationResponse> {
     return this.http
       .post<unknown>(`/api/invitations/${encodeURIComponent(token)}/accept`, {})
       .pipe(map((body) => AcceptInvitationResponse.parse(body)));
   }
 
-  /** Ohne Anmeldung beitreten: legt das Konto an und meldet an. */
+  /** Join without being signed in: creates the account and signs in. */
   registerViaInvitation(token: string, registration: InvitationRegistrationInput): Observable<AcceptInvitationResponse> {
     return this.http
       .post<unknown>(`/api/invitations/${encodeURIComponent(token)}/accept`, registration)
@@ -201,7 +201,7 @@ export class ApiClient {
       .pipe(map((body) => ProjectDetail.parse(body)));
   }
 
-  /** Löscht das Projekt endgültig (nur Owner und Admins); `confirmName` muss dem Projektnamen entsprechen. */
+  /** Deletes the project permanently (owners and admins only); `confirmName` must match the project name. */
   deleteProject(workspaceId: string, projectId: string, request: DeleteProjectRequestInput): Observable<OkResponse> {
     return this.http
       .delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}`, { body: request })
@@ -220,9 +220,9 @@ export class ApiClient {
       .pipe(map((body) => OkResponse.parse(body)));
   }
 
-  // ---------------------------------------------------------------- Ablage des Projekts
+  // ---------------------------------------------------------------- Project files
 
-  /** Pfad der Ablage eines Projekts (auch für Download-Links). */
+  /** Path of a project's files (also for download links). */
   filesPath(workspaceId: string, projectId: string): string {
     return `/api/workspaces/${workspaceId}/projects/${projectId}/files`;
   }
@@ -231,7 +231,7 @@ export class ApiClient {
     return this.http.get<unknown>(this.filesPath(workspaceId, projectId)).pipe(map((body) => ProjectFileListResponse.parse(body)));
   }
 
-  /** Lädt eine Datei hoch (Bytes als Body); ein bestehender Pfad wird ersetzt. */
+  /** Uploads a file (bytes as body); an existing path is replaced. */
   uploadFile(workspaceId: string, projectId: string, path: string, content: Blob): Observable<ProjectFile> {
     return this.http
       .put<unknown>(`${this.filesPath(workspaceId, projectId)}/content`, content, {
@@ -241,7 +241,7 @@ export class ApiClient {
       .pipe(map((body) => ProjectFile.parse(body)));
   }
 
-  /** Upload aus dem Chat: Der Server legt die Datei unter `chat/…` in der Ablage ab und vergibt den Pfad. */
+  /** Upload from the chat: the server stores the file under `chat/…` in the files and assigns the path. */
   uploadChatFile(workspaceId: string, projectId: string, name: string, content: Blob): Observable<ProjectFile> {
     return this.http
       .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chat-uploads`, content, {
@@ -257,7 +257,7 @@ export class ApiClient {
       .pipe(map((body) => OkResponse.parse(body)));
   }
 
-  // ---------------------------------------------------------------- Board des Projekts
+  // ---------------------------------------------------------------- Project board
 
   private boardPath(workspaceId: string, projectId: string): string {
     return `/api/workspaces/${workspaceId}/projects/${projectId}/board`;
@@ -277,7 +277,7 @@ export class ApiClient {
     return this.http.post<unknown>(`${this.boardPath(workspaceId, projectId)}/ops`, { ops }).pipe(map((body) => BoardOpsResponse.parse(body)));
   }
 
-  /** FR-HOST-01: erzeugt einen einmaligen Join-Befehl; er wird nur in dieser Antwort ausgegeben. */
+  /** FR-HOST-01: creates a one-time join command; it is only returned in this response. */
   createHostRegistrationToken(workspaceId: string): Observable<CreateRegistrationTokenResponse> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/hosts/registration-tokens`, {})
@@ -292,7 +292,7 @@ export class ApiClient {
     return this.http.patch<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}`, request).pipe(map((body) => Host.parse(body)));
   }
 
-  /** Anmeldung einer CLI auf dem Host starten (nur Besitzer des Hosts). */
+  /** Start the sign-in of a CLI on the host (host owner only). */
   startLogin(workspaceId: string, hostId: string, provider: LoginProvider): Observable<LoginFlow> {
     return this.http.post<unknown>(`/api/workspaces/${workspaceId}/hosts/${hostId}/logins`, { provider }).pipe(map((body) => LoginFlow.parse(body)));
   }
@@ -344,7 +344,7 @@ export class ApiClient {
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}/stop`, {})
       .pipe(map((body) => Runner.parse(body)));
   }
-  // ---------------------------------------------------------------- Team-Vorlagen (FR-TEAM-01/02)
+  // ---------------------------------------------------------------- Team templates (FR-TEAM-01/02)
 
   listTeamTemplates(workspaceId: string): Observable<TeamTemplateListResponse> {
     return this.http
@@ -370,7 +370,7 @@ export class ApiClient {
       .pipe(map((body) => OkResponse.parse(body)));
   }
 
-  // ---------------------------------------------------------------- Teams im Projekt (FR-TEAM-03/04)
+  // ---------------------------------------------------------------- Teams in the project (FR-TEAM-03/04)
 
   listProjectTeams(workspaceId: string, projectId: string): Observable<ProjectTeamListResponse> {
     return this.http
@@ -378,14 +378,14 @@ export class ApiClient {
       .pipe(map((body) => ProjectTeamListResponse.parse(body)));
   }
 
-  /** Kopiert eine Vorlage ins Projekt (FR-TEAM-03). */
+  /** Copies a template into the project (FR-TEAM-03). */
   instantiateTeamTemplate(workspaceId: string, projectId: string, request: InstantiateTemplateRequest): Observable<ProjectTeam> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/teams`, request)
       .pipe(map((body) => ProjectTeam.parse(body)));
   }
 
-  /** Passt ein Projekt-Team inkl. Agents an (projektspezifisch, FR-TEAM-03). */
+  /** Adjusts a project team incl. agents (project-specific, FR-TEAM-03). */
   updateProjectTeam(workspaceId: string, projectId: string, teamId: string, team: TeamInputInput): Observable<ProjectTeam> {
     return this.http
       .put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/teams/${teamId}`, team)
@@ -400,7 +400,7 @@ export class ApiClient {
 
   // ---------------------------------------------------------------- Chat (FR-CHAT-01..04)
 
-  /** Nachrichten des Hauptkanals (ohne `threadId`) oder eines Job-Threads. `before` ist der `nextCursor` der vorigen Antwort. */
+  /** Messages of the main channel (without `threadId`) or of a job thread. `before` is the `nextCursor` of the previous response. */
   listMessages(workspaceId: string, projectId: string, query: Partial<ListMessagesQuery> = {}): Observable<ChatMessageListResponse> {
     const params: Record<string, string> = {};
     if (query.threadId !== undefined) {
@@ -420,16 +420,16 @@ export class ApiClient {
       .pipe(map((body) => ChatMessageListResponse.parse(body)));
   }
 
-  // ---------------------------------------------------------------- Eigene Chats
+  // ---------------------------------------------------------------- Own chats
 
-  /** Eigene Chats des Projekts neben dem Hauptchat, zuletzt aktive zuerst; mit `archived` nur die archivierten. */
+  /** The project's own chats besides the main chat, most recently active first; with `archived` only the archived ones. */
   listChats(workspaceId: string, projectId: string, archived = false): Observable<ProjectChatListResponse> {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats`, { params: { archived: String(archived) } })
       .pipe(map((body) => ProjectChatListResponse.parse(body)));
   }
 
-  /** Neuer Chat oder Fork ab einer Nachricht. */
+  /** New chat or fork from a message. */
   createChat(workspaceId: string, projectId: string, request: CreateChatRequestInput): Observable<ProjectChat> {
     return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats`, request).pipe(map((body) => ProjectChat.parse(body)));
   }
@@ -438,7 +438,7 @@ export class ApiClient {
     return this.http.delete<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/chats/${chatId}`).pipe(map(() => undefined));
   }
 
-  /** Status je Projekt und Chat (gearbeitet wird / ein Mensch ist gefragt) für die Seitenleiste. */
+  /** Status per project and chat (work in progress / a human is asked) for the sidebar. */
   getChatActivity(workspaceId: string): Observable<ChatActivityResponse> {
     return this.http.get<unknown>(`/api/workspaces/${workspaceId}/chat-activity`).pipe(map((body) => ChatActivityResponse.parse(body)));
   }
@@ -453,15 +453,15 @@ export class ApiClient {
       .pipe(map((body) => ChatMessage.parse(body)));
   }
 
-  /** Frage eines Agents beantworten: Option und/oder Text; gilt im Hauptchat und im Thread. */
+  /** Answer an agent's question: option and/or text; applies in the main chat and in the thread. */
   answerQuestion(workspaceId: string, projectId: string, questionId: string, request: AnswerQuestionRequestInput): Observable<ChatMessage> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/questions/${questionId}/answer`, request)
       .pipe(map((body) => ChatMessage.parse(body)));
   }
 
-  /** Vorschläge für @mentions: Mitglieder, Teams und Agents des Projekts (FR-TEAM-05). */
-  /** Bilder aus den Job-Threads des Projekts (ohne Bytes), für die Vorschau an den Job-Karten. */
+  /** Suggestions for @mentions: members, teams and agents of the project (FR-TEAM-05). */
+  /** Images from the project's job threads (without bytes), for the preview on the job cards. */
   listThreadImages(workspaceId: string, projectId: string): Observable<ThreadImageListResponse> {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/thread-images`)
@@ -482,19 +482,19 @@ export class ApiClient {
       .pipe(map((body) => JobListResponse.parse(body)));
   }
 
-  /** Jobs aller Projekte des Workspaces für die Seitenleiste «Läufe» (offen, kürzlich beendet, offene Change Sets). */
+  /** Jobs of all projects of the workspace for the «Runs» sidebar (open, recently finished, open change sets). */
   listSidebarJobs(workspaceId: string): Observable<SidebarJobListResponse> {
     return this.http.get<unknown>(`/api/workspaces/${workspaceId}/sidebar-jobs`).pipe(map((body) => SidebarJobListResponse.parse(body)));
   }
 
-  /** Detail mit Change Set (FR-MERGE-02) und Länge der Zusammenfassung. */
+  /** Detail with change set (FR-MERGE-02) and length of the summary. */
   getJob(workspaceId: string, projectId: string, jobId: string): Observable<JobDetail> {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}`)
       .pipe(map((body) => JobDetail.parse(body)));
   }
 
-  /** Ausgabe ab `afterSeq` (FR-JOB-06); `nextAfterSeq` ist der Cursor der nächsten Seite. */
+  /** Output from `afterSeq` (FR-JOB-06); `nextAfterSeq` is the cursor of the next page. */
   jobOutput(workspaceId: string, projectId: string, jobId: string, query: { readonly afterSeq?: number; readonly limit?: number } = {}): Observable<JobOutputPage> {
     const params: Record<string, string> = {};
     if (query.afterSeq !== undefined) {
@@ -508,57 +508,57 @@ export class ApiClient {
       .pipe(map((body) => JobOutputPage.parse(body)));
   }
 
-  /** Erneuter Versuch (FR-JOB-10); liefert den neuen Job. */
+  /** Retry (FR-JOB-10); returns the new job. */
   retryJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retry`, {})
       .pipe(map((body) => Job.parse(body)));
   }
 
-  /** Abbrechen (FR-JOB-08). Berechtigungen prüft der Server; 403 kommt mit deutscher Meldung. */
+  /** Cancel (FR-JOB-08). The server checks permissions; 403 comes with a message. */
   cancelJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/cancel`, {})
       .pipe(map((body) => Job.parse(body)));
   }
 
-  /** Freigeben und mergen (FR-MERGE-03); der Server prüft die Berechtigung. */
+  /** Approve and merge (FR-MERGE-03); the server checks the permission. */
   approveChangeSet(workspaceId: string, projectId: string, jobId: string): Observable<ChangeSet> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/change-set/approve-and-merge`, {})
       .pipe(map((body) => ChangeSet.parse(body)));
   }
 
-  /** Stand der PRs neu abfragen (FR-CHAT-06). */
+  /** Re-query the state of the PRs (FR-CHAT-06). */
   refreshChangeSet(workspaceId: string, projectId: string, jobId: string): Observable<ChangeSet> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/change-set/refresh`, {})
       .pipe(map((body) => ChangeSet.parse(body)));
   }
 
-  /** Konfliktjob anstossen (FR-MERGE-05); liefert den neuen Job. */
+  /** Trigger a conflict job (FR-MERGE-05); returns the new job. */
   startConflictJob(workspaceId: string, projectId: string, jobId: string): Observable<Job> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/change-set/conflict-job`, {})
       .pipe(map((body) => Job.parse(body)));
   }
 
-  /** Ein Plan des Koordinators mit dem Stand seiner Teilaufgaben (FR-KOOR-03/05). */
+  /** A coordinator plan with the state of its subtasks (FR-KOOR-03/05). */
   getPlan(workspaceId: string, projectId: string, planId: string): Observable<Plan> {
     return this.http.get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}`).pipe(map((body) => Plan.parse(body)));
   }
 
-  /** Freigabe eines Plans (FR-KOOR-03); der Server legt die Jobs mit ihren Abhängigkeiten an. */
+  /** Approval of a plan (FR-KOOR-03); the server creates the jobs with their dependencies. */
   approvePlan(workspaceId: string, projectId: string, planId: string): Observable<Plan> {
     return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}/approve`, {}).pipe(map((body) => Plan.parse(body)));
   }
 
-  /** Ablehnen eines Plans; er wird nicht ausgeführt. */
+  /** Rejecting a plan; it is not executed. */
   rejectPlan(workspaceId: string, projectId: string, planId: string): Observable<Plan> {
     return this.http.post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}/reject`, {}).pipe(map((body) => Plan.parse(body)));
   }
 
-  /** Bearbeiten eines Plans vor der Freigabe (FR-KOOR-04): die verbleibenden Teilaufgaben komplett. */
+  /** Editing a plan before approval (FR-KOOR-04): the remaining subtasks in full. */
   editPlan(workspaceId: string, projectId: string, planId: string, request: EditPlanRequest): Observable<Plan> {
     return this.http.put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/plans/${planId}/tasks`, request).pipe(map((body) => Plan.parse(body)));
   }
@@ -573,8 +573,8 @@ export class ApiClient {
       .pipe(map((body) => CoordinatorSettings.parse(body)));
   }
 
-  /** Einem anderen Team bzw. Agent zuweisen (FR-KOOR-04); nur wartende Jobs. */
-  /** Ablauf im Reiter «Jobs» archivieren oder zurückholen (nur Darstellung); liefert die geänderten Jobs. */
+  /** Assign to another team or agent (FR-KOOR-04); waiting jobs only. */
+  /** Archive or restore a flow in the «Jobs» tab (display only); returns the changed jobs. */
   archiveJobFlow(workspaceId: string, projectId: string, request: ArchiveJobFlowRequest): Observable<JobListResponse> {
     return this.http
       .post<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/jobs/archive-flow`, request)
@@ -595,7 +595,7 @@ export class ApiClient {
     return this.http.get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/harness`).pipe(map((body) => HarnessResponse.parse(body)));
   }
 
-  /** Ändert ein Plugin des Harness (Schalter und/oder Konfiguration). */
+  /** Changes a harness plugin (switch and/or configuration). */
   updateHarnessPlugin(workspaceId: string, projectId: string, id: HarnessPluginId, request: UpdateHarnessPluginRequest): Observable<HarnessResponse> {
     return this.http.put<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/harness/${id}`, request).pipe(map((body) => HarnessResponse.parse(body)));
   }

@@ -9,7 +9,7 @@ describe("HealthStatus", () => {
     const fixture = TestBed.createComponent(HealthStatus);
     const element: unknown = fixture.nativeElement;
     if (!(element instanceof HTMLElement)) {
-      throw new Error("Komponenten-Host ist kein HTMLElement");
+      throw new Error("Component host is not an HTMLElement");
     }
     return {
       element,
@@ -18,29 +18,29 @@ describe("HealthStatus", () => {
     };
   }
 
-  it("zeigt zuerst den Ladezustand", async () => {
+  it("shows the loading state first", async () => {
     const { element, http, stable } = setup();
     await stable();
-    expect(element.textContent).toContain("Status wird geladen");
+    expect(element.textContent).toContain("Loading status");
     http.expectOne("/api/health");
   });
 
-  it("zeigt Server- und Datenbankstatus", async () => {
+  it("shows server and database status", async () => {
     const { element, http, stable } = setup();
     http.expectOne("/api/health").flush({ status: "ok", details: { database: { status: "up" } } });
     await stable();
-    expect(element.querySelector("[data-testid=server-status]")?.textContent).toBe("läuft");
-    expect(element.querySelector("[data-testid=database-status]")?.textContent).toBe("verbunden");
+    expect(element.querySelector("[data-testid=server-status]")?.textContent).toBe("running");
+    expect(element.querySelector("[data-testid=database-status]")?.textContent).toBe("connected");
   });
 
-  it("zeigt einen Fehler bei 503", async () => {
+  it("shows an error on 503", async () => {
     const { element, http, stable } = setup();
     http.expectOne("/api/health").flush({}, { status: 503, statusText: "Service Unavailable" });
     await stable();
-    expect(element.querySelector("[role=alert]")?.textContent).toContain("nicht erreichbar");
+    expect(element.querySelector("[role=alert]")?.textContent).toContain("unreachable");
   });
 
-  it("zeigt einen Fehler bei ungültiger Antwort", async () => {
+  it("shows an error on an invalid response", async () => {
     const { element, http, stable } = setup();
     http.expectOne("/api/health").flush({ unerwartet: true });
     await stable();

@@ -18,7 +18,7 @@ describe("ApiClient", () => {
     http.verify();
   });
 
-  it("parst eine gültige Health-Antwort", () => {
+  it("parses a valid health response", () => {
     const results: unknown[] = [];
     client.getHealth().subscribe((health) => results.push(health));
     http.expectOne("/api/health").flush({
@@ -31,7 +31,7 @@ describe("ApiClient", () => {
     ]);
   });
 
-  it("meldet einen Fehler bei ungültiger Antwort", () => {
+  it("reports an error on an invalid response", () => {
     const errors: unknown[] = [];
     client.getHealth().subscribe({ error: (error: unknown) => errors.push(error) });
     http.expectOne("/api/health").flush({ status: "kaputt" });
@@ -39,14 +39,14 @@ describe("ApiClient", () => {
     expect(errors[0]).toBeInstanceOf(ZodError);
   });
 
-  it("reicht HTTP-Fehler weiter", () => {
+  it("passes HTTP errors through", () => {
     const errors: unknown[] = [];
     client.getHealth().subscribe({ error: (error: unknown) => errors.push(error) });
     http.expectOne("/api/health").flush({}, { status: 503, statusText: "Service Unavailable" });
     expect(errors).toHaveLength(1);
   });
 
-  it("validiert den Server-Status und meldet 403 als HTTP-Fehler", () => {
+  it("validates the server status and reports 403 as an HTTP error", () => {
     const errors: unknown[] = [];
     client.getServerStatus().subscribe({ error: (error: unknown) => errors.push(error) });
     http.expectOne("/api/admin/status").flush({ info: "kaputt" });

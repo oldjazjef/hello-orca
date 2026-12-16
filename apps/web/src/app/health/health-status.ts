@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from "
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { HealthResponse } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
+import { t } from "../i18n/i18n";
 
 type HealthState =
   | { readonly kind: "loading" }
@@ -15,18 +16,18 @@ type HealthState =
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
-        <p role="status">Status wird geladen …</p>
+        <p role="status">{{ t("ui.health.loading") }}</p>
       }
       @case ("error") {
-        <p role="alert" class="error">Der Server ist nicht erreichbar oder antwortet fehlerhaft.</p>
-        <button type="button" (click)="load()">Erneut versuchen</button>
+        <p role="alert" class="error">{{ t("ui.health.unreachable") }}</p>
+        <button type="button" (click)="load()">{{ t("ui.health.retry") }}</button>
       }
       @case ("loaded") {
         <dl>
-          <dt>Server</dt>
-          <dd data-testid="server-status">{{ current.health.status === "ok" ? "läuft" : "Fehler" }}</dd>
-          <dt>Datenbank</dt>
-          <dd data-testid="database-status">{{ current.health.details["database"]?.status === "up" ? "verbunden" : "nicht erreichbar" }}</dd>
+          <dt>{{ t("ui.health.server") }}</dt>
+          <dd data-testid="server-status">{{ current.health.status === "ok" ? t("ui.health.serverOk") : t("ui.health.serverError") }}</dd>
+          <dt>{{ t("ui.health.database") }}</dt>
+          <dd data-testid="database-status">{{ current.health.details["database"]?.status === "up" ? t("ui.health.databaseUp") : t("ui.health.databaseDown") }}</dd>
         </dl>
       }
     }
@@ -44,6 +45,7 @@ type HealthState =
   `,
 })
 export class HealthStatus {
+  protected readonly t = t;
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly state = signal<HealthState>({ kind: "loading" });

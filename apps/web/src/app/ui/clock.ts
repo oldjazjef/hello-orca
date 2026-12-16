@@ -1,6 +1,6 @@
 import { DestroyRef, inject, Injectable, signal } from "@angular/core";
 
-/** Aktuelle Zeit als Signal, alle 30 Sekunden erneuert; für laufende Zeitangaben (Laufzeit eines Jobs). */
+/** Current time as a signal, renewed every 30 seconds; for running time displays (runtime of a job). */
 @Injectable({ providedIn: "root" })
 export class Clock {
   readonly now = signal(Date.now());

@@ -51,9 +51,8 @@ const HOST_REFRESH_MS = 15_000;
 const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
 
 /**
- * Rahmen für alle angemeldeten Seiten: dunkle Seitenleiste (Workspace-Wechsler, Übersicht, Projekte, Hosts,
- * Workspace, Benutzermenü) und Kopfzeile mit Theme-Schalter. Auf schmalen Bildschirmen ist die Seitenleiste ein
- * Schubfach, das die Kopfzeile öffnet.
+ * Frame for all signed-in pages: dark sidebar (workspace switcher, overview, projects, hosts, workspace, user menu)
+ * and a header with the theme toggle. On narrow screens the sidebar is a drawer opened from the header.
  */
 @Component({
   selector: "orca-app-shell",
@@ -109,7 +108,7 @@ export class AppShell {
   protected readonly createWorkspaceOpen = signal(false);
   protected readonly changePasswordOpen = signal(false);
 
-  /** Projekt und gewählter Chat aus der URL (`/w/…/p/<Projekt>?chat=<Chat>`), für die Chats in der Seitenleiste. */
+  /** Project and selected chat from the URL (`/w/…/p/<project>?chat=<chat>`), for the chats in the sidebar. */
   private readonly urlProject = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
@@ -120,13 +119,13 @@ export class AppShell {
   protected readonly activeProjectId = computed(() => this.urlProject().projectId);
   protected readonly activeChatId = computed(() => this.urlProject().chatId);
   protected readonly chatError = signal<string | null>(null);
-  /** Chats des offenen Projekts aufgeklappt; ein Klick auf das offene Projekt klappt sie zu und wieder auf. */
+  /** Chats of the open project are expanded; clicking the open project collapses and expands them. */
   protected readonly chatsOpen = signal(true);
-  /** Chat, dessen Löschen gerade bestätigt werden soll. */
+  /** Chat whose deletion is awaiting confirmation. */
   protected readonly deleteTarget = signal<ProjectChat | null>(null);
   private readonly chatActivity = inject(ChatActivityStore);
 
-  /** Workspace aus der URL; ausserhalb eines Workspaces (z. B. Server-Status) der zuletzt verwendete. */
+  /** Workspace from the URL; outside a workspace (e.g. server status) the last one used. */
   private readonly urlWorkspaceId = toSignal(
     this.router.events.pipe(
       filter((event) => event instanceof NavigationEnd),
@@ -166,7 +165,7 @@ export class AppShell {
       });
     });
 
-    // Die Chats des offenen Projekts stehen in der Seitenleiste unter dem Projekt.
+    // The chats of the open project are listed in the sidebar below the project.
     effect(() => {
       const workspaceId = this.workspace()?.id;
       const projectId = this.activeProjectId();
@@ -175,7 +174,7 @@ export class AppShell {
       });
     });
 
-    // Die Seitenleiste «Läufe» folgt allen Projekten des offenen Workspaces.
+    // The «Runs» sidebar follows all projects of the open workspace.
     effect(() => {
       const id = this.workspace()?.id;
       const context = this.workspaceState.context();
@@ -199,7 +198,7 @@ export class AppShell {
       }
     });
 
-    // Statuspunkte der Hosts aktuell halten.
+    // Keep the host status dots up to date.
     toObservable(computed(() => this.workspace()?.id))
       .pipe(
         switchMap((id) => (id === undefined ? EMPTY : timer(HOST_REFRESH_MS, HOST_REFRESH_MS).pipe(map(() => id)))),
@@ -209,7 +208,7 @@ export class AppShell {
         this.workspaceState.refreshHosts(id);
       });
 
-    // Nach jeder Navigation schliesst sich das Schubfach.
+    // The drawer closes after every navigation.
     this.router.events
       .pipe(
         filter((event) => event instanceof NavigationEnd),
@@ -217,7 +216,7 @@ export class AppShell {
       )
       .subscribe(() => {
         this.drawerOpen.set(false);
-        // Auf Mobil liegt «Läufe» über dem Inhalt: nach der Navigation zu.
+        // On mobile «Runs» overlays the content: close it after navigation.
         if (!this.runs.docked()) {
           this.runs.setOpen(false);
         }
@@ -248,7 +247,7 @@ export class AppShell {
     return `${host.name}: ${hostStatusLabel(host)}`;
   }
 
-  /** Status eines Projekts (aus allen seinen Chats) bzw. eines Chats: Spinner oder gelber Punkt. */
+  /** Status of a project (from all its chats) or of a chat: spinner or yellow dot. */
   protected projectActivityOf(projectId: string): ChatActivityKind | undefined {
     return projectActivity(this.chatActivity.activity(), projectId);
   }
@@ -258,7 +257,7 @@ export class AppShell {
   }
 
   protected activityLabel(state: ChatActivityKind): string {
-    return state === "attention" ? "Deine Eingabe ist gefragt" : "Es wird gerade gearbeitet";
+    return state === "attention" ? t("shell.activity.attention") : t("shell.activity.working");
   }
 
   protected archiveChat(workspaceId: string, projectId: string, chatId: string): void {
@@ -268,7 +267,7 @@ export class AppShell {
         this.leaveChat(workspaceId, projectId, chatId);
       },
       error: () => {
-        this.chatError.set("Der Chat konnte nicht archiviert werden.");
+        this.chatError.set(t("shell.deleteChat.archiveFailed"));
       },
     });
   }
@@ -284,19 +283,19 @@ export class AppShell {
         }
       },
       error: (error: unknown) => {
-        this.chatError.set(apiErrorMessage(error, "Der Chat konnte nicht gelöscht werden."));
+        this.chatError.set(apiErrorMessage(error, t("shell.deleteChat.deleteFailed")));
       },
     });
   }
 
-  /** War der archivierte oder gelöschte Chat offen, geht es in den Hauptchat. */
+  /** If the archived or deleted chat was open, go to the main chat. */
   private leaveChat(workspaceId: string, projectId: string, chatId: string): void {
     if (this.activeChatId() === chatId) {
       void this.router.navigate(["/w", workspaceId, "p", projectId], { queryParams: { chat: null, job: null }, queryParamsHandling: "merge" });
     }
   }
 
-  /** Legt einen neuen Chat im Projekt an und öffnet ihn. */
+  /** Creates a new chat in the project and opens it. */
   protected newChat(workspaceId: string, projectId: string): void {
     this.chatError.set(null);
     this.projectChats.create(workspaceId, projectId).subscribe({
@@ -305,7 +304,7 @@ export class AppShell {
         void this.router.navigate(["/w", workspaceId, "p", projectId], { queryParams: { chat: chat.id } });
       },
       error: () => {
-        this.chatError.set("Der Chat konnte nicht angelegt werden.");
+        this.chatError.set(t("shell.deleteChat.createFailed"));
       },
     });
   }
@@ -343,7 +342,7 @@ export class AppShell {
         void this.router.navigateByUrl("/login");
       },
       error: () => {
-        // 401 behandelt der Interceptor; bei anderen Fehlern bleibt die Seite stehen.
+        // The interceptor handles 401; for other errors the page stays.
       },
     });
   }

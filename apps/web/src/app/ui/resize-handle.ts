@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output } from "@angular/core";
+import { t } from "../i18n/i18n";
 
 /**
- * Ziehgriff am linken Rand eines Seitenbereichs. Der Bereich muss `position: relative` haben. Ziehen nach links macht ihn
- * breiter, Pfeiltasten ändern in 16-px-Schritten, Doppelklick setzt die Breite zurück. Auf Mobil ist der Griff ausgeblendet.
+ * Drag handle on the left edge of a side panel. The panel must have `position: relative`. Dragging left makes it
+ * wider, arrow keys change it in 16 px steps, double-click resets the width. On mobile the handle is hidden.
  */
 @Component({
   selector: "orca-resize-handle",
@@ -11,11 +12,11 @@ import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output }
     role: "separator",
     "aria-orientation": "vertical",
     tabindex: "0",
-    "[attr.aria-label]": "label()",
+    "[attr.aria-label]": "label() ?? t('ui.resizeHandle.label')",
     "[attr.aria-valuenow]": "width()",
     "[attr.aria-valuemin]": "min()",
     "[attr.aria-valuemax]": "max()",
-    title: "Zum Ändern der Breite ziehen, Doppelklick setzt zurück",
+    "[attr.title]": "t('ui.resizeHandle.title')",
     "(pointerdown)": "start($event)",
     "(pointermove)": "move($event)",
     "(pointerup)": "end($event)",
@@ -58,13 +59,15 @@ import { ChangeDetectionStrategy, Component, ElementRef, inject, input, output }
 export class ResizeHandle {
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  readonly label = input("Breite ändern");
+  protected readonly t = t;
+  /** Accessible name; defaults to the generic «Resize». */
+  readonly label = input<string>();
   readonly width = input.required<number>();
   readonly min = input.required<number>();
   readonly max = input.required<number>();
-  /** Neue Breite in Pixeln, noch nicht auf die Grenzen beschränkt. */
+  /** New width in pixels, not yet limited to the bounds. */
   readonly widthChange = output<number>();
-  /** Ziehen oder Tastatur sind beendet: jetzt speichern. */
+  /** Dragging or keyboard input has ended: save now. */
   readonly commit = output();
   readonly resetWidth = output();
 

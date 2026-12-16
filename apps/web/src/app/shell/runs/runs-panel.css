@@ -1,5 +1,5 @@
 :host {
-  /* Violett für «wartet auf dich», gut lesbar auf hellem und dunklem Grund. */
+  /* Violet for «waiting on you», readable on light and dark backgrounds. */
   --attention: var(--purple-fg);
   --attention-bg: var(--purple-bg);
 
@@ -170,7 +170,7 @@
 }
 
 .link::after {
-  /* Der ganze Eintrag ist klickbar; die PR-Links liegen darüber. */
+  /* The whole entry is clickable; the PR links sit on top. */
   content: "";
   position: absolute;
   inset: 0;
@@ -276,7 +276,7 @@
   font-size: var(--text-sm);
 }
 
-/* Schmale Bildschirme: Schubfach von rechts über dem Inhalt. */
+/* Narrow screens: drawer from the right over the content. */
 @media (max-width: 60rem) {
   :host {
     position: fixed;

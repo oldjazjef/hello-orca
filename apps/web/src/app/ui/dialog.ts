@@ -3,8 +3,8 @@ import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, inject
 let nextDialogId = 0;
 
 /**
- * Modaler Dialog: Titel, Inhalt, Escape und Klick auf den Hintergrund schliessen. Der Fokus geht beim Öffnen auf das
- * erste Eingabefeld und wird in der Tab-Reihenfolge im Dialog gehalten. Wird mit `@if` ein- und ausgeblendet.
+ * Modal dialog: title, content; Escape and a click on the backdrop close it. On opening, focus moves to the
+ * first input and is kept inside the dialog in the tab order. Shown and hidden with `@if`.
  */
 @Component({
   selector: "orca-dialog",
@@ -53,7 +53,7 @@ let nextDialogId = 0;
 export class Dialog {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly heading = input.required<string>();
-  /** Breiter Dialog für Formulare mit mehreren Spalten. */
+  /** Wide dialog for forms with several columns. */
   readonly wide = input(false);
   readonly closed = output();
   protected readonly titleId = `dialog-title-${String(nextDialogId++)}`;

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input } from "@angular/core";
 
 export type PillVariant = "neutral" | "info" | "success" | "warning" | "danger" | "purple";
 
-/** Weiche, getönte Statusanzeige. Die Bedeutung steht immer auch im Text, nie nur in der Farbe. */
+/** Soft, tinted status display. The meaning is always in the text too, never only in the colour. */
 @Component({
   selector: "orca-pill",
   changeDetection: ChangeDetectionStrategy.OnPush,
