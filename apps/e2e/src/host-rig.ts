@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AssignJobMessage, JobReportMessage, JobResultMessage, RepositorySpec } from "@orca/protocol";
+import type {
+  AssignJobMessage,
+  JobReportMessage,
+  JobResultMessage,
+  RepositorySpec,
+} from "@orca/protocol";
 import { AgentRelay } from "../../host/src/agent-relay.js";
 import { ChangeSetExecutor } from "../../host/src/change-set-executor.js";
 import { DockerJobExecutor } from "../../host/src/docker-job-executor.js";
@@ -52,13 +57,17 @@ export class HostRig {
   readonly docker = new LocalDocker({ root: this.root });
   readonly exec = new LocalExec(this.docker);
   readonly git = new LocalGitSidecar(this.docker, this.github, this.root);
-  readonly agents = new AgentRelay({ runsDir: join(this.root, "run"), logger: this.logger });
+  readonly agents = new AgentRelay({
+    runsDir: join(this.root, "run"),
+    logger: this.logger,
+  });
   readonly manager = new RunnerManager({
     docker: this.docker,
     image: "orca-runner:local",
     mounts: (runnerId) => this.agents.mountsFor(runnerId),
     git: this.git,
-    identity: () => Promise.resolve({ name: "hello-orca e2e", email: "e2e@hello-orca.test" }),
+    identity: () =>
+      Promise.resolve({ name: "hello-orca e2e", email: "e2e@hello-orca.test" }),
     user: undefined,
     logger: this.logger,
     onReport: () => undefined,
@@ -66,12 +75,19 @@ export class HostRig {
   readonly jobs = new DockerJobExecutor({
     exec: this.exec,
     git: this.git,
-    config: { ...DEFAULT_JOB_EXECUTOR_CONFIG, outputBatchIntervalMs: 50, killGraceMs: 500 },
+    config: {
+      ...DEFAULT_JOB_EXECUTOR_CONFIG,
+      outputBatchIntervalMs: 50,
+      killGraceMs: 500,
+    },
     logger: this.logger,
     agents: this.agents,
     containerOf: (runnerId) => `orca-runner-${runnerId}`,
   });
-  readonly changeSets = new ChangeSetExecutor({ git: this.git, logger: this.logger });
+  readonly changeSets = new ChangeSetExecutor({
+    git: this.git,
+    logger: this.logger,
+  });
   llmUrl = "";
   private jobNumber = 0;
 
@@ -86,23 +102,43 @@ export class HostRig {
     await this.jobs.drain();
     await this.llm.stop();
     await this.github.stop();
-    rmSync(this.root, { recursive: true, force: true });
+    rmSync(this.root, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
   }
 
   /** Starts a runner for the repositories; returns its ID once it is running. */
   async startRunner(repositories: readonly RepositorySpec[]): Promise<string> {
     const runnerId = randomUUID();
-    await this.manager.handleStart({ type: "startRunner", runnerId, projectId: randomUUID(), repositories: [...repositories], network: { mode: "open" } });
+    await this.manager.handleStart({
+      type: "startRunner",
+      runnerId,
+      projectId: randomUUID(),
+      repositories: [...repositories],
+      network: { mode: "open" },
+    });
     await this.manager.poll();
-    const report = this.manager.reports().find((candidate) => candidate.runnerId === runnerId);
+    const report = this.manager
+      .reports()
+      .find((candidate) => candidate.runnerId === runnerId);
     if (report?.state !== "running") {
-      throw new Error(`Runner did not start: ${JSON.stringify(report)}\n${this.logger.lines.join("\n")}`);
+      throw new Error(
+        `Runner did not start: ${JSON.stringify(report)}\n${this.logger.lines.join("\n")}`,
+      );
     }
     return runnerId;
   }
 
   /** A job for the runner on the mock model (Claude Code via an Anthropic-compatible endpoint unless `overrides` say otherwise). */
-  job(runnerId: string, repositories: readonly RepositorySpec[], instruction: string, overrides: Partial<AssignJobMessage> = {}): AssignJobMessage {
+  job(
+    runnerId: string,
+    repositories: readonly RepositorySpec[],
+    instruction: string,
+    overrides: Partial<AssignJobMessage> = {},
+  ): AssignJobMessage {
     this.jobNumber += 1;
     return {
       type: "assignJob",
@@ -112,7 +148,11 @@ export class HostRig {
       runnerId,
       branch: `orca/job-${String(this.jobNumber)}`,
       repositories: [...repositories],
-      prompt: { team: "E2E team", agent: "You are the e2e agent.", instruction },
+      prompt: {
+        team: "E2E team",
+        agent: "You are the e2e agent.",
+        instruction,
+      },
       limits: { timeoutMs: 120_000, maxTurns: 20 },
       capability: "claude",
       permissions: { mode: "edit", allowedCommands: [] },
@@ -124,13 +164,22 @@ export class HostRig {
   }
 
   /** Runs a job to its end; returns the result and every message the host sent for it. */
-  async run(job: AssignJobMessage): Promise<{ readonly result: JobResultMessage; readonly reports: readonly JobReportMessage[] }> {
+  async run(
+    job: AssignJobMessage,
+  ): Promise<{
+    readonly result: JobResultMessage;
+    readonly reports: readonly JobReportMessage[];
+  }> {
     const reports: JobReportMessage[] = [];
     await this.jobs.assign(job, (message) => reports.push(message));
     await this.jobs.drain();
-    const result = reports.find((message): message is JobResultMessage => message.type === "jobResult");
+    const result = reports.find(
+      (message): message is JobResultMessage => message.type === "jobResult",
+    );
     if (result === undefined) {
-      throw new Error(`The job sent no result.\n${this.logger.lines.join("\n")}`);
+      throw new Error(
+        `The job sent no result.\n${this.logger.lines.join("\n")}`,
+      );
     }
     return { result, reports };
   }
@@ -138,5 +187,11 @@ export class HostRig {
 
 /** The job's live output as text (for failure messages). */
 export function outputOf(reports: readonly JobReportMessage[]): string {
-  return reports.flatMap((message) => (message.type === "jobOutput" ? message.chunks.map((chunk) => `[${chunk.kind}] ${chunk.text}`) : [])).join("\n");
+  return reports
+    .flatMap((message) =>
+      message.type === "jobOutput"
+        ? message.chunks.map((chunk) => `[${chunk.kind}] ${chunk.text}`)
+        : [],
+    )
+    .join("\n");
 }

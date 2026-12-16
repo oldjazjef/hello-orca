@@ -1,11 +1,32 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
-import type { ContainerExec, ExecOptions, ExecProcess, ExecResult } from "../../host/src/container-exec.js";
-import type { ContainerInfo, ContainerSpec, DockerAdapter, DockerCheck } from "../../host/src/docker.js";
-import { LABEL_EGRESS, LABEL_LAYOUT, LABEL_RUNNER_ID, runnerVolumes } from "../../host/src/docker.js";
+import type {
+  ContainerExec,
+  ExecOptions,
+  ExecProcess,
+  ExecResult,
+} from "../../host/src/container-exec.js";
+import type {
+  ContainerInfo,
+  ContainerSpec,
+  DockerAdapter,
+  DockerCheck,
+} from "../../host/src/docker.js";
+import {
+  LABEL_EGRESS,
+  LABEL_LAYOUT,
+  LABEL_RUNNER_ID,
+  runnerVolumes,
+} from "../../host/src/docker.js";
 import type { GitSidecar } from "../../host/src/git-sidecar.js";
 import { claudeProjectDirName } from "../../host/src/harness-plan.js";
 import { ORCA_MCP_ENTRY } from "../../host/src/job-plan.js";
@@ -24,9 +45,17 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 export const ORCA_GIT_SCRIPT = join(REPO_ROOT, "images/runner/orca-git.sh");
 const RUNNER_MCP_DIR = join(REPO_ROOT, "apps/runner-mcp");
 /** Where the runner image has the runner MCP server (`/opt/orca/runner-mcp/dist/index.js` → `/opt/orca/runner-mcp`). */
-const CONTAINER_RUNNER_MCP_DIR = ORCA_MCP_ENTRY.replace(/\/dist\/index\.js$/, "");
+const CONTAINER_RUNNER_MCP_DIR = ORCA_MCP_ENTRY.replace(
+  /\/dist\/index\.js$/,
+  "",
+);
 
-const Repositories = z.array(z.object({ alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/), defaultBranch: z.string().min(1) }));
+const Repositories = z.array(
+  z.object({
+    alias: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
+    defaultBranch: z.string().min(1),
+  }),
+);
 
 /** A container path and the local folder that stands in for it. */
 interface PathMapping {
@@ -45,17 +74,24 @@ function escapeRegExp(text: string): string {
 }
 
 /** Replaces container paths in a text (argument, environment value, MCP configuration) with their local folders. */
-export function mapPaths(text: string, mappings: readonly PathMapping[]): string {
+export function mapPaths(
+  text: string,
+  mappings: readonly PathMapping[],
+): string {
   // One pass over the text with all container paths at once (longest first): a local folder that itself contains a
   // container path (CI checks out under /home/runner/…) must never be mapped a second time.
   const alternatives = mappings.map((mapping) => {
     // Only whole path segments: `/work` but not `/workspace`, and not inside a longer path.
     // A container path ending in "-" is a file name prefix (`/tmp/orca-`): no boundary after it.
-    const boundary = mapping.container.endsWith("-") ? "" : `(?=$|[/"'\\s:,;}\\]])`;
+    const boundary = mapping.container.endsWith("-")
+      ? ""
+      : `(?=$|[/"'\\s:,;}\\]])`;
     return `${escapeRegExp(mapping.container)}${boundary}`;
   });
   const pattern = new RegExp(`(?<![\\w.~-])(?:${alternatives.join("|")})`, "g");
-  const local = new Map(mappings.map((mapping) => [mapping.container, mapping.local]));
+  const local = new Map(
+    mappings.map((mapping) => [mapping.container, mapping.local]),
+  );
   const result = text.replace(pattern, (match) => local.get(match) ?? match);
   // Claude keeps a session under ~/.claude/projects/<working folder with every non-alphanumeric character as "-">.
   for (const mapping of mappings) {
@@ -68,8 +104,16 @@ export function mapPaths(text: string, mappings: readonly PathMapping[]): string
 }
 
 /** Runs a local process with live output; `kill` ends it. */
-function spawnLocal(command: string, args: readonly string[], options: ExecOptions & { readonly env: Readonly<Record<string, string>> }): ExecProcess {
-  const child = spawn(command, [...args], { cwd: options.cwd, env: { ...options.env }, stdio: ["pipe", "pipe", "pipe"] });
+function spawnLocal(
+  command: string,
+  args: readonly string[],
+  options: ExecOptions & { readonly env: Readonly<Record<string, string>> },
+): ExecProcess {
+  const child = spawn(command, [...args], {
+    cwd: options.cwd,
+    env: { ...options.env },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   child.stdin.on("error", () => undefined);
   child.stdin.end(options.stdin ?? "");
   const outDecoder = new StringDecoder("utf8");
@@ -89,12 +133,20 @@ function spawnLocal(command: string, args: readonly string[], options: ExecOptio
   const finished = new Promise<ExecResult>((resolvePromise) => {
     child.on("error", (error) => {
       // Like `docker exec` with a missing program: exit code 127 and a message, no exception.
-      resolvePromise({ exitCode: 127, stdout, stderr: `${stderr}${error.message}\n` });
+      resolvePromise({
+        exitCode: 127,
+        stdout,
+        stderr: `${stderr}${error.message}\n`,
+      });
     });
     child.on("close", (code, signal) => {
       stdout += outDecoder.end();
       stderr += errDecoder.end();
-      resolvePromise({ exitCode: code ?? (signal === null ? 1 : 128), stdout, stderr });
+      resolvePromise({
+        exitCode: code ?? (signal === null ? 1 : 128),
+        stdout,
+        stderr,
+      });
     });
   });
   return {
@@ -111,8 +163,20 @@ export const CLI_BIN = join(REPO_ROOT, "apps/e2e/.clis/node_modules/.bin");
 /** Environment every local process starts with: the test machine's PATH and locale, nothing else of the test's environment. */
 function baseEnv(): Record<string, string> {
   const path = process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin";
-  const env: Record<string, string> = { PATH: existsSync(CLI_BIN) ? `${CLI_BIN}:${path}` : path, LANG: "C.UTF-8" };
-  for (const key of ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"]) {
+  const env: Record<string, string> = {
+    PATH: existsSync(CLI_BIN) ? `${CLI_BIN}:${path}` : path,
+    LANG: "C.UTF-8",
+  };
+  for (const key of [
+    "NODE_EXTRA_CA_CERTS",
+    "SSL_CERT_FILE",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "NO_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "no_proxy",
+  ]) {
     const value = process.env[key];
     if (value !== undefined) {
       env[key] = value;
@@ -161,36 +225,85 @@ export class LocalDocker implements DockerAdapter {
     }
     const root = this.runnerRoot(runnerId);
     const mappings: PathMapping[] = [
-      ...spec.mounts.map((mount) => ({ container: mount.containerPath, local: mount.hostPath.startsWith("/") ? mount.hostPath : this.volumePath(mount.hostPath) })),
+      ...spec.mounts.map((mount) => ({
+        container: mount.containerPath,
+        local: mount.hostPath.startsWith("/")
+          ? mount.hostPath
+          : this.volumePath(mount.hostPath),
+      })),
       { container: "/home/runner", local: join(root, "home") },
       { container: "/tmp/orca-", local: join(root, "tmp", "orca-") },
       { container: CONTAINER_RUNNER_MCP_DIR, local: RUNNER_MCP_DIR },
     ].sort((a, b) => b.container.length - a.container.length);
     for (const mapping of mappings) {
       if (mapping.local.startsWith(this.options.root)) {
-        mkdirSync(mapping.container === "/tmp/orca-" ? join(root, "tmp") : mapping.local, { recursive: true });
+        mkdirSync(
+          mapping.container === "/tmp/orca-"
+            ? join(root, "tmp")
+            : mapping.local,
+          { recursive: true },
+        );
       }
     }
-    const env = Object.fromEntries(Object.entries(spec.env).map(([key, value]) => [key, mapPaths(value, mappings)]));
+    const env = Object.fromEntries(
+      Object.entries(spec.env).map(([key, value]) => [
+        key,
+        mapPaths(value, mappings),
+      ]),
+    );
     // The entrypoint's step 2: clone every repository from the mirror into /project.
-    const mirror = mappings.find((mapping) => mapping.container === "/orca/mirror")?.local;
-    const project = mappings.find((mapping) => mapping.container === "/project")?.local;
+    const mirror = mappings.find(
+      (mapping) => mapping.container === "/orca/mirror",
+    )?.local;
+    const project = mappings.find(
+      (mapping) => mapping.container === "/project",
+    )?.local;
     if (mirror === undefined || project === undefined) {
       throw new Error("The runner has no mirror or project volume.");
     }
-    for (const repository of Repositories.parse(JSON.parse(spec.env["ORCA_REPOSITORIES"] ?? "[]"))) {
+    for (const repository of Repositories.parse(
+      JSON.parse(spec.env["ORCA_REPOSITORIES"] ?? "[]"),
+    )) {
       if (existsSync(join(project, repository.alias, ".git"))) {
         continue;
       }
-      const clone = await spawnLocal("git", ["clone", "--quiet", "--no-hardlinks", "--branch", repository.defaultBranch, "--", join(mirror, `${repository.alias}.git`), join(project, repository.alias)], {
-        env: { ...baseEnv(), ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
-      }).finished;
+      const clone = await spawnLocal(
+        "git",
+        [
+          "clone",
+          "--quiet",
+          "--no-hardlinks",
+          "--branch",
+          repository.defaultBranch,
+          "--",
+          join(mirror, `${repository.alias}.git`),
+          join(project, repository.alias),
+        ],
+        {
+          env: {
+            ...baseEnv(),
+            ...env,
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_CONFIG_GLOBAL: "/dev/null",
+          },
+        },
+      ).finished;
       if (clone.exitCode !== 0) {
-        throw new Error(`Clone of "${repository.alias}" from the mirror failed: ${clone.stderr}`);
+        throw new Error(
+          `Clone of "${repository.alias}" from the mirror failed: ${clone.stderr}`,
+        );
       }
     }
     this.containers.set(spec.name, {
-      info: { name: spec.name, runnerId, status: "running", health: "healthy", exitCode: 0, layout: spec.labels[LABEL_LAYOUT], egress: spec.labels[LABEL_EGRESS] },
+      info: {
+        name: spec.name,
+        runnerId,
+        status: "running",
+        health: "healthy",
+        exitCode: 0,
+        layout: spec.labels[LABEL_LAYOUT],
+        egress: spec.labels[LABEL_EGRESS],
+      },
       mappings,
       env,
     });
@@ -205,21 +318,33 @@ export class LocalDocker implements DockerAdapter {
   }
 
   listManaged(): Promise<readonly ContainerInfo[]> {
-    return Promise.resolve([...this.containers.values()].map((container) => container.info));
+    return Promise.resolve(
+      [...this.containers.values()].map((container) => container.info),
+    );
   }
 
   stopAndRemove(name: string): Promise<void> {
     const container = this.containers.get(name);
     this.containers.delete(name);
     if (container !== undefined) {
-      rmSync(this.runnerRoot(container.info.runnerId), { recursive: true, force: true });
+      rmSync(this.runnerRoot(container.info.runnerId), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
     }
     return Promise.resolve();
   }
 
   removeVolumes(names: readonly string[]): Promise<void> {
     for (const name of names) {
-      rmSync(this.volumePath(name), { recursive: true, force: true });
+      rmSync(this.volumePath(name), {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
     }
     return Promise.resolve();
   }
@@ -261,27 +386,61 @@ export class LocalExec implements ContainerExec {
 
   constructor(private readonly docker: LocalDocker) {}
 
-  start(container: string, argv: readonly string[], options: ExecOptions = {}): ExecProcess {
+  start(
+    container: string,
+    argv: readonly string[],
+    options: ExecOptions = {},
+  ): ExecProcess {
     this.calls.push({ container, argv: [...argv] });
     const local = this.docker.container(container);
     const [command, ...rest] = argv;
     if (local === undefined || command === undefined) {
-      return { finished: Promise.resolve({ exitCode: 1, stdout: "", stderr: `Error response from daemon: No such container: ${container}\n` }), kill: () => undefined };
+      return {
+        finished: Promise.resolve({
+          exitCode: 1,
+          stdout: "",
+          stderr: `Error response from daemon: No such container: ${container}\n`,
+        }),
+        kill: () => undefined,
+      };
     }
     const args = rest.map((arg) => mapPaths(arg, local.mappings));
     // The MCP configuration that the host writes for the runner names container paths (socket, runner MCP): a local copy maps them.
     const configIndex = args.indexOf("--mcp-config");
     const configPath = configIndex === -1 ? undefined : args[configIndex + 1];
-    if (configPath !== undefined && configPath.endsWith(".json") && existsSync(configPath)) {
+    if (
+      configPath !== undefined &&
+      configPath.endsWith(".json") &&
+      existsSync(configPath)
+    ) {
       const localConfig = configPath.replace(/\.json$/, ".local.json");
-      writeFileSync(localConfig, mapPaths(readFileSync(configPath, "utf8"), local.mappings));
+      writeFileSync(
+        localConfig,
+        mapPaths(readFileSync(configPath, "utf8"), local.mappings),
+      );
       args[configIndex + 1] = localConfig;
     }
     // The runner runs as the host user's uid, never root. Where the tests run as root (some CI sandboxes) Claude Code would
     // refuse `--dangerously-skip-permissions`; IS_SANDBOX tells it that this is an isolated environment, like the runner.
     const sandbox = process.getuid?.() === 0 ? { IS_SANDBOX: "1" } : {};
-    const env = { ...baseEnv(), ...sandbox, ...local.env, ...Object.fromEntries(Object.entries(options.env ?? {}).map(([key, value]) => [key, mapPaths(value, local.mappings)])) };
-    return spawnLocal(command, args, { ...options, ...(options.cwd === undefined ? {} : { cwd: mapPaths(options.cwd, local.mappings) }), env });
+    const env = {
+      ...baseEnv(),
+      ...sandbox,
+      ...local.env,
+      ...Object.fromEntries(
+        Object.entries(options.env ?? {}).map(([key, value]) => [
+          key,
+          mapPaths(value, local.mappings),
+        ]),
+      ),
+    };
+    return spawnLocal(command, args, {
+      ...options,
+      ...(options.cwd === undefined
+        ? {}
+        : { cwd: mapPaths(options.cwd, local.mappings) }),
+      env,
+    });
   }
 }
 
@@ -297,7 +456,11 @@ export class LocalGitSidecar implements GitSidecar {
     private readonly root: string,
   ) {}
 
-  start(runnerId: string | undefined, argv: readonly string[], options: Pick<ExecOptions, "onStdout" | "onStderr"> = {}): ExecProcess {
+  start(
+    runnerId: string | undefined,
+    argv: readonly string[],
+    options: Pick<ExecOptions, "onStdout" | "onStderr"> = {},
+  ): ExecProcess {
     this.calls.push([...argv]);
     if (argv[0] === "gh") {
       const result = this.github.gh(argv.slice(1));
@@ -308,23 +471,40 @@ export class LocalGitSidecar implements GitSidecar {
     this.counter += 1;
     const home = join(this.root, "sidecar", String(this.counter));
     mkdirSync(home, { recursive: true });
-    const volumes = runnerId === undefined ? undefined : runnerVolumes(runnerId);
+    const volumes =
+      runnerId === undefined ? undefined : runnerVolumes(runnerId);
     const env: Record<string, string> = {
       ...baseEnv(),
       ORCA_GIT_HOME: home,
       ORCA_GIT_LOGIN_DIR: join(this.root, "host-login"),
-      ...(volumes === undefined ? {} : { ORCA_GIT_MIRROR_DIR: this.docker.volumePath(volumes.mirror), ORCA_GIT_WORK_DIR: this.docker.volumePath(volumes.work) }),
+      ...(volumes === undefined
+        ? {}
+        : {
+            ORCA_GIT_MIRROR_DIR: this.docker.volumePath(volumes.mirror),
+            ORCA_GIT_WORK_DIR: this.docker.volumePath(volumes.work),
+          }),
       // Trust the local git server's certificate (a real sidecar trusts github.com's).
       GIT_SSL_CAINFO: this.github.caFile,
     };
     if (volumes !== undefined) {
       mkdirSync(this.docker.volumePath(volumes.mirror), { recursive: true });
     }
-    const args = argv.map((arg) => (arg.startsWith(GITHUB) ? this.github.localUrl(arg) : arg));
-    const process = spawnLocal("sh", [ORCA_GIT_SCRIPT, ...args], { ...options, cwd: home, env });
+    const args = argv.map((arg) =>
+      arg.startsWith(GITHUB) ? this.github.localUrl(arg) : arg,
+    );
+    const process = spawnLocal("sh", [ORCA_GIT_SCRIPT, ...args], {
+      ...options,
+      cwd: home,
+      env,
+    });
     return {
       finished: process.finished.finally(() => {
-        rmSync(home, { recursive: true, force: true });
+        rmSync(home, {
+          recursive: true,
+          force: true,
+          maxRetries: 10,
+          retryDelay: 200,
+        });
       }),
       kill: () => {
         process.kill();
