@@ -46,17 +46,22 @@ function escapeRegExp(text: string): string {
 
 /** Replaces container paths in a text (argument, environment value, MCP configuration) with their local folders. */
 export function mapPaths(text: string, mappings: readonly PathMapping[]): string {
-  let result = text;
-  for (const mapping of mappings) {
+  // One pass over the text with all container paths at once (longest first): a local folder that itself contains a
+  // container path (CI checks out under /home/runner/…) must never be mapped a second time.
+  const alternatives = mappings.map((mapping) => {
     // Only whole path segments: `/work` but not `/workspace`, and not inside a longer path.
     // A container path ending in "-" is a file name prefix (`/tmp/orca-`): no boundary after it.
     const boundary = mapping.container.endsWith("-") ? "" : `(?=$|[/"'\\s:,;}\\]])`;
-    const pattern = new RegExp(`(?<![\\w.~-])${escapeRegExp(mapping.container)}${boundary}`, "g");
-    result = result.replace(pattern, mapping.local);
-    // Claude keeps a session under ~/.claude/projects/<working folder with every non-alphanumeric character as "-">.
+    return `${escapeRegExp(mapping.container)}${boundary}`;
+  });
+  const pattern = new RegExp(`(?<![\\w.~-])(?:${alternatives.join("|")})`, "g");
+  const local = new Map(mappings.map((mapping) => [mapping.container, mapping.local]));
+  const result = text.replace(pattern, (match) => local.get(match) ?? match);
+  // Claude keeps a session under ~/.claude/projects/<working folder with every non-alphanumeric character as "-">.
+  for (const mapping of mappings) {
     const encoded = claudeProjectDirName(mapping.container);
     if (result.startsWith(encoded)) {
-      result = claudeProjectDirName(mapping.local) + result.slice(encoded.length);
+      return claudeProjectDirName(mapping.local) + result.slice(encoded.length);
     }
   }
   return result;

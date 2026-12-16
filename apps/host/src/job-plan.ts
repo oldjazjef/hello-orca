@@ -324,8 +324,9 @@ export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobN
 /**
  * How long the first turn waits for MCP servers that are still starting. Servers from `--mcp-config` get only about
  * 2 seconds by default (https://code.claude.com/docs/en/agent-sdk/mcp#connection-timing); a cold runner can take longer
- * to start the hello-orca MCP server, and the agent's first turn then has none of its tools (found by the end-to-end
- * tests in CI: the coordinator could not call `propose_plan`). The wait ends as soon as the servers are connected.
+ * to start the hello-orca MCP server, and the agent's first turn then has none of its tools (shown with the end-to-end
+ * tests and an MCP server that starts 5 s late: the coordinator could not call `propose_plan`). The wait ends as soon
+ * as the servers are connected.
  */
 export const MCP_STARTUP_WAIT_MS = 30_000;
 
