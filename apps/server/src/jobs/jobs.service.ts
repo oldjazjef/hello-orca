@@ -623,7 +623,7 @@ export class JobsService {
       action === "continue"
         ? `Loop protection: the chain of #${String(stopped.root)} continues; its limits apply once more.`
         : `Loop protection: the chain of #${String(stopped.root)} was stopped; ${String(stopped.cancelled.length)} waiting job${stopped.cancelled.length === 1 ? "" : "s"} cancelled.`;
-    await this.chat.post({ projectId, threadId: null, chatId: row.job.chatId, kind: "system", body, jobId: row.job.id });
+    await this.chat.post({ projectId, threadId: null, chatId: row.job.chatId, kind: "system", body });
     for (const job of stopped.cancelled) {
       await this.chat.post({ projectId, threadId: job.threadRootMessageId, kind: "job_status", body: `Job #${String(job.number)} was cancelled (chain stopped by the loop protection).`, jobId: job.id });
       await this.announce(projectId, job.id);

@@ -80,7 +80,8 @@ export class JobScheduler {
       const limits = await this.harness.chainLimits(projectId);
       const outcome = await this.db.transaction((tx) => this.pass(tx, projectId, limits));
       for (const notice of outcome.chatNotices) {
-        await this.chat.post({ projectId, threadId: null, chatId: notice.job.chatId, kind: "system", body: notice.body, jobId: notice.job.id });
+        // Without a job: the held job's card (with the decision) is already in the chat.
+        await this.chat.post({ projectId, threadId: null, chatId: notice.job.chatId, kind: "system", body: notice.body });
       }
       for (const notice of outcome.notices) {
         await this.chat.post({ projectId, threadId: notice.job.threadRootMessageId, kind: "job_status", body: notice.body, jobId: notice.job.id });

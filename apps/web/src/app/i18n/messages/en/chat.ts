@@ -32,6 +32,7 @@ export const chat = {
     durationHoursMinutes: "{hours} h {minutes} min",
     progress: {
       waitingForUsage: "{resume} · {agent} is waiting for usage",
+      chainHeld: "Waiting for your decision (loop protection)",
       waitingForRunner: "{agent} received the message and is waiting for a free runner",
       waitingReason: "Waiting: {reason}",
       starting: "{agent} is starting",
