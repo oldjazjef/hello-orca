@@ -39,6 +39,15 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    // The review login of the app stores starts the demo mode, whatever server address is entered.
+    if (widget.state.isReviewLogin(
+      email: _email.text,
+      password: _password.text,
+    )) {
+      setState(() => _error = null);
+      await widget.state.signInDemo();
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
     }

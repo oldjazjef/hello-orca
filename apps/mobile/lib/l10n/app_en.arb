@@ -13,6 +13,9 @@
   "passwordLabel": "Password",
   "signIn": "Sign in",
   "signOut": "Sign out",
+  "demoModeBanner": "Demo mode: sample data, no server connection",
+  "demoModeLeave": "Leave",
+  "@demoModeBanner": {"description": "Banner on top of every screen while the app runs the demo mode for app store reviewers."},
   "chooseSavedServer": "Choose saved server",
 
   "instancesTitle": "Servers",

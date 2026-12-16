@@ -1,0 +1,209 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:orca_mobile/src/api/models/chat.dart';
+import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/plans.dart';
+import 'package:orca_mobile/src/api/models/realtime.dart';
+import 'package:orca_mobile/src/api/orca_api_client.dart';
+import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/core/wire.dart';
+import 'package:orca_mobile/src/demo/demo_backend.dart';
+
+void main() {
+  late DemoBackend backend;
+  late OrcaApiClient api;
+  late List<ProjectServerMessage> events;
+  late StreamSubscription<Object?> subscription;
+  final image = Uint8List.fromList([1, 2, 3]);
+
+  setUp(() async {
+    backend = DemoBackend(
+      now: DateTime.utc(2026, 12, 16, 12),
+      replyDelay: const Duration(milliseconds: 5),
+      loadImage: () async => image,
+    );
+    api = OrcaApiClient(
+      baseUrl: demoBaseUrl,
+      httpClient: backend,
+      sessionCookie: demoSession,
+    );
+    events = [];
+    final connection = await backend.connect(api.streamUri, const {});
+    subscription = connection.messages.listen((raw) {
+      if (raw is String) {
+        events.add(ProjectServerMessage.fromJson(decodeJsonText(raw)));
+      }
+    });
+  });
+
+  tearDown(() async {
+    await subscription.cancel();
+    backend.close();
+  });
+
+  Future<({String workspace, String project})> firstProject() async {
+    final workspace = (await api.listWorkspaces()).first.id;
+    final project = (await api.listProjects(workspace)).first.id;
+    return (workspace: workspace, project: project);
+  }
+
+  test(
+    'sign-in data, workspaces and projects parse with the app models',
+    () async {
+      final login = await api.login(email: 'any@example.org', password: 'x');
+      expect(login.user.displayName, isNotEmpty);
+      expect((await api.me()).email, login.user.email);
+      final workspaces = await api.listWorkspaces();
+      expect(workspaces, isNotEmpty);
+      final projects = await api.listProjects(workspaces.first.id);
+      expect(projects.length, greaterThanOrEqualTo(2));
+      expect(projects.first.remoteWorkAllowed, isTrue);
+    },
+  );
+
+  test('every seeded job, its output, plan and runners load', () async {
+    final ids = await firstProject();
+    final messages = await api.listMessages(ids.workspace, ids.project);
+    expect(messages.messages, isNotEmpty);
+    expect(messages.messages.any((m) => m.question != null), isTrue);
+    expect(messages.messages.any((m) => m.planId != null), isTrue);
+
+    final jobs = await api.listJobs(ids.workspace, ids.project);
+    var attachments = 0;
+    expect(
+      jobs.map((job) => job.status).toSet(),
+      containsAll(<JobStatus>[
+        JobStatus.running,
+        JobStatus.succeeded,
+        JobStatus.waitingForInput,
+      ]),
+    );
+    for (final job in jobs) {
+      final detail = await api.getJob(ids.workspace, ids.project, job.id);
+      expect(detail.job.id, job.id);
+      await api.jobOutput(ids.workspace, ids.project, job.id);
+      final thread = await api.listMessages(
+        ids.workspace,
+        ids.project,
+        threadId: job.threadRootMessageId,
+      );
+      expect(thread.messages, isNotEmpty);
+      attachments += thread.messages.expand((m) => m.attachments).length;
+    }
+    expect(attachments, greaterThan(0), reason: 'an agent posted a screenshot');
+    expect(await api.listRunners(ids.workspace, ids.project), isNotEmpty);
+    expect(await api.mentionCandidates(ids.workspace, ids.project), isNotEmpty);
+    expect(await api.threadImages(ids.workspace, ids.project), isNotEmpty);
+  });
+
+  test('a sent message is stored and an agent answers live', () async {
+    final ids = await firstProject();
+    final sent = await api.postMessage(
+      ids.workspace,
+      ids.project,
+      body: 'Hello demo',
+    );
+    expect(sent.body, 'Hello demo');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final created = events.whereType<MessageCreatedEvent>().toList();
+    expect(
+      created.any((event) => event.message.authorAgentId != null),
+      isTrue,
+      reason: 'a simulated agent replies',
+    );
+    final reloaded = await api.listMessages(ids.workspace, ids.project);
+    expect(reloaded.messages.any((m) => m.id == sent.id), isTrue);
+  });
+
+  test('answering the question resumes the job', () async {
+    final ids = await firstProject();
+    final messages = await api.listMessages(ids.workspace, ids.project);
+    final question = messages.messages
+        .map((m) => m.question)
+        .whereType<ChatQuestion>()
+        .firstWhere((q) => q.status == QuestionStatus.pending);
+    await api.answerQuestion(
+      ids.workspace,
+      ids.project,
+      question.id!,
+      choice: 0,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final updated = events.whereType<MessageUpdatedEvent>();
+    expect(
+      updated.any(
+        (event) =>
+            event.message.question?.id == question.id &&
+            event.message.question?.status == QuestionStatus.answered,
+      ),
+      isTrue,
+    );
+    expect(
+      events.whereType<JobUpdatedEvent>().any(
+        (event) => event.job.status == JobStatus.running,
+      ),
+      isTrue,
+    );
+  });
+
+  test('the plan can be approved and the change set merged', () async {
+    final ids = await firstProject();
+    final messages = await api.listMessages(ids.workspace, ids.project);
+    final planId = messages.messages
+        .firstWhere((m) => m.planId != null)
+        .planId!;
+    final plan = await api.getPlan(ids.workspace, ids.project, planId);
+    expect(plan.status, PlanStatus.proposed);
+    final approved = await api.approvePlan(ids.workspace, ids.project, planId);
+    expect(approved.status, isNot(PlanStatus.proposed));
+
+    final jobs = await api.listJobs(ids.workspace, ids.project);
+    final withChanges = jobs.firstWhere(
+      (job) => job.changeSetStatus == ChangeSetStatus.open,
+    );
+    final merged = await api.approveAndMerge(
+      ids.workspace,
+      ids.project,
+      withChanges.id,
+    );
+    expect(merged.status, ChangeSetStatus.merged);
+  });
+
+  test('photos are kept in memory and images come from the app', () async {
+    final ids = await firstProject();
+    final upload = await api.uploadChatFile(
+      ids.workspace,
+      ids.project,
+      name: 'photo.jpg',
+      bytes: Uint8List.fromList([9, 8, 7]),
+    );
+    final message = await api.postMessage(
+      ids.workspace,
+      ids.project,
+      body: 'See photo',
+      fileIds: [upload.id],
+    );
+    expect(message.files.single.fileName, 'photo.jpg');
+    expect(await api.fileBytes(ids.workspace, ids.project, upload.id), [
+      9,
+      8,
+      7,
+    ]);
+    final images = await api.threadImages(ids.workspace, ids.project);
+    final attachment = images.first.attachment;
+    expect(
+      await api.attachmentBytes(ids.workspace, ids.project, attachment.id),
+      image,
+    );
+  });
+
+  test('anything else answers like a missing route', () async {
+    final ids = await firstProject();
+    await expectLater(
+      api.rejectPlan(ids.workspace, ids.project, 'unknown'),
+      throwsA(isA<OrcaException>()),
+    );
+  });
+}

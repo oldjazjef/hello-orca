@@ -174,6 +174,17 @@ lib/
 
 State: `ChangeNotifier` with `ListenableBuilder`, without an additional state library.
 
+### Demo mode for store reviewers
+
+`lib/src/demo/`: signing in with the review login (`ReviewAccess`, compiled in from `--dart-define=ORCA_REVIEW_EMAIL`
+and `ORCA_REVIEW_PASSWORD`, compared in constant time) starts `AppState.signInDemo()`. `DemoBackend` is an
+`http.BaseClient` that answers the server API from memory in the same JSON shapes, and its `connect` replaces the
+WebSocket (`AppState.liveConnector`), so all screens run unchanged. Nothing is stored and no network is used. New
+endpoints the app calls need a matching `case` in `DemoBackend.send`, otherwise the demo answers 404. Store setup:
+[docs/store-listing.md](../../docs/store-listing.md#review-login-demo-mode).
+
+Try it locally: `flutter run --dart-define=ORCA_REVIEW_EMAIL=review@example.org --dart-define=ORCA_REVIEW_PASSWORD=secret`.
+
 ### Session and instances
 
 - The server sets the cookie `orca_session` (httpOnly). The app reads it from `Set-Cookie` of the sign-in and sends it

@@ -5,6 +5,10 @@ import 'package:http/http.dart' as http;
 import 'package:orca_mobile/src/api/models/auth.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/demo/demo_backend.dart';
+import 'package:orca_mobile/src/demo/review_access.dart';
+import 'package:orca_mobile/src/realtime/live_connection.dart';
+import 'package:orca_mobile/src/realtime/platform_connector.dart';
 import 'package:orca_mobile/src/session/instance_address.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
 import 'package:orca_mobile/src/session/language_preference.dart';
@@ -31,7 +35,9 @@ class AppState extends ChangeNotifier {
     required this.httpClient,
     this.newInstanceId = _defaultInstanceId,
     this.languagePreference,
-  });
+    this.reviewAccess = ReviewAccess.compiled,
+    DemoBackend Function()? newDemoBackend,
+  }) : _newDemoBackend = newDemoBackend ?? DemoBackend.new;
 
   final InstanceRepository repository;
   final http.Client httpClient;
@@ -41,6 +47,11 @@ class AppState extends ChangeNotifier {
 
   /// Creates the ID of a new instance (fixed in tests).
   final String Function() newInstanceId;
+
+  /// The review login for the app stores (set at build time); signing in with it starts the demo mode.
+  final ReviewAccess reviewAccess;
+  final DemoBackend Function() _newDemoBackend;
+  DemoBackend? _demo;
 
   AppStatus _status = AppStatus.loading;
   InstanceCatalog _catalog = InstanceCatalog.empty;
@@ -54,6 +65,32 @@ class AppState extends ChangeNotifier {
   SavedInstance? get activeInstance => _catalog.active;
   OrcaApiClient? get api => _api;
   UserProfile? get user => _user;
+
+  /// `true` while the demo mode runs: all data is simulated in memory, nothing goes to a server.
+  bool get isDemo => _demo != null;
+
+  /// Opens the live connection: to the server, or to the simulation in demo mode.
+  LiveConnector get liveConnector => _demo?.connect ?? connectLive;
+
+  /// Whether these credentials are the review login of the app stores.
+  bool isReviewLogin({required String email, required String password}) =>
+      reviewAccess.matches(email, password);
+
+  /// Starts the demo mode: a simulated hello-orca in memory, without any server connection. Nothing is saved.
+  Future<void> signInDemo() async {
+    _demo?.close();
+    final backend = _newDemoBackend();
+    _demo = backend;
+    final client = OrcaApiClient(
+      baseUrl: demoBaseUrl,
+      httpClient: backend,
+      sessionCookie: demoSession,
+    );
+    _api = client;
+    _user = await client.me();
+    _error = null;
+    _setStatus(AppStatus.signedIn);
+  }
 
   /// Error for the state [AppStatus.unreachable]; otherwise `null`.
   OrcaException? get error => _error;
@@ -100,6 +137,7 @@ class AppState extends ChangeNotifier {
         : _catalog.replaceInstance(updated).activate(updated.id);
     await repository.save(_catalog);
 
+    _leaveDemo();
     _api = client;
     _user = result.user;
     _error = null;
@@ -122,6 +160,16 @@ class AppState extends ChangeNotifier {
 
   /// Signs out: the server ends the session, the cookie is deleted locally. The instance stays saved.
   Future<void> signOut() async {
+    final demo = _demo;
+    if (demo != null) {
+      // Demo mode: nothing was stored, the simulated data is discarded.
+      _demo = null;
+      demo.close();
+      _api = null;
+      _user = null;
+      _setStatus(AppStatus.signedOut);
+      return;
+    }
     final current = _catalog.active;
     try {
       await _api?.logout();
@@ -138,6 +186,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _activateCurrent() async {
+    _leaveDemo();
     final active = _catalog.active;
     _error = null;
     if (active == null || active.sessionCookie == null) {
@@ -167,6 +216,11 @@ class AppState extends ChangeNotifier {
       _error = error;
       _setStatus(AppStatus.unreachable);
     }
+  }
+
+  void _leaveDemo() {
+    _demo?.close();
+    _demo = null;
   }
 
   void _setStatus(AppStatus status) {

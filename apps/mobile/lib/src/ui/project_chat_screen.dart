@@ -6,7 +6,6 @@ import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
-import 'package:orca_mobile/src/realtime/platform_connector.dart';
 import 'package:orca_mobile/src/realtime/project_stream.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
@@ -70,7 +69,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
       uri: api.streamUri,
       // Native clients send cookie and origin themselves; the server checks the origin against the instance.
       headers: {'cookie': sessionCookieHeader(cookie), 'origin': api.origin},
-      connect: connectLive,
+      connect: widget.state.liveConnector,
     )..subscribe([widget.project.id]);
     _stream = stream;
     _events = stream.events.listen(_chat.handleEvent);

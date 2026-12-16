@@ -44,6 +44,11 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.ORCA_PLAY_SERVICE_ACCOUNT_JSON }}
+      # Review login for the app stores: signing in with it starts the demo mode (simulated data, no server).
+      # Without these secrets the demo mode is off. The values end up in the app and can be read from it; they unlock
+      # nothing but the simulation.
+      ORCA_REVIEW_EMAIL: ${{ secrets.ORCA_REVIEW_EMAIL }}
+      ORCA_REVIEW_PASSWORD: ${{ secrets.ORCA_REVIEW_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -94,7 +99,8 @@ jobs:
           NUMBER: ${{ steps.version.outputs.number }}
         run: |
           flutter pub get
-          flutter build apk --release --build-name "$NAME" --build-number "$NUMBER"
+          flutter build apk --release --build-name "$NAME" --build-number "$NUMBER" \
+            --dart-define=ORCA_REVIEW_EMAIL="$ORCA_REVIEW_EMAIL" --dart-define=ORCA_REVIEW_PASSWORD="$ORCA_REVIEW_PASSWORD"
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/Orca-$NAME.apk"
 
       - name: Debug-APK bauen
@@ -103,7 +109,8 @@ jobs:
           NAME: ${{ steps.version.outputs.name }}
           NUMBER: ${{ steps.version.outputs.number }}
         run: |
-          flutter build apk --debug --build-name "$NAME" --build-number "$NUMBER"
+          flutter build apk --debug --build-name "$NAME" --build-number "$NUMBER" \
+            --dart-define=ORCA_REVIEW_EMAIL="$ORCA_REVIEW_EMAIL" --dart-define=ORCA_REVIEW_PASSWORD="$ORCA_REVIEW_PASSWORD"
           cp build/app/outputs/flutter-apk/app-debug.apk "$RUNNER_TEMP/Orca-$NAME-debug.apk"
 
       - name: Attach the APK to the release
@@ -128,7 +135,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
         run: |
-          flutter build appbundle --release --build-name "$NAME" --build-number "$NUMBER"
+          flutter build appbundle --release --build-name "$NAME" --build-number "$NUMBER" \
+            --dart-define=ORCA_REVIEW_EMAIL="$ORCA_REVIEW_EMAIL" --dart-define=ORCA_REVIEW_PASSWORD="$ORCA_REVIEW_PASSWORD"
           cp build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/Orca-$NAME.aab"
           gh release upload "$TAG" "$RUNNER_TEMP/Orca-$NAME.aab" --clobber
 

@@ -1,0 +1,1096 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:http/http.dart' as http;
+import 'package:orca_mobile/src/core/wire.dart';
+import 'package:orca_mobile/src/realtime/live_connection.dart';
+
+/// Address the API client uses in demo mode. It is never resolved: every request ends in [DemoBackend].
+final Uri demoBaseUrl = Uri.parse('https://demo.hello-orca.invalid');
+
+/// Session value of the demo mode (never sent anywhere).
+const String demoSession = 'demo';
+
+/// Loads the picture used for the demo screenshots.
+typedef DemoImageLoader = Future<Uint8List> Function();
+
+Future<Uint8List> _loadBundledImage() async {
+  final data = await rootBundle.load('assets/demo/preview.png');
+  return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+}
+
+typedef _Json = Map<String, Object?>;
+
+String _text(Map<String, Object?> json, String key) => switch (json[key]) {
+  final String value => value,
+  _ => '',
+};
+
+/// The whole hello-orca API in memory, for the review mode of the app stores.
+///
+/// It answers the same requests as a server, in the same JSON shapes, so that the app runs unchanged on top of it.
+/// Nothing leaves the device: there is no socket, no DNS lookup and no file outside the app. Writing actions (send a
+/// message, answer a question, approve a plan or a change set, upload a photo) change the data in memory and send live
+/// events like the server; agents answer with simulated replies. Everything is gone after signing out.
+class DemoBackend extends http.BaseClient {
+  DemoBackend({
+    DateTime? now,
+    this.replyDelay = const Duration(milliseconds: 1400),
+    DemoImageLoader? loadImage,
+  }) : _loadImage = loadImage ?? _loadBundledImage {
+    _seed((now ?? DateTime.now()).toUtc());
+  }
+
+  /// How long simulated agents take to answer.
+  final Duration replyDelay;
+  final DemoImageLoader _loadImage;
+
+  final StreamController<String> _events = StreamController<String>.broadcast();
+  final List<_Json> _messages = <_Json>[];
+  final Map<String, _Json> _jobs = <String, _Json>{};
+  final Map<String, List<_Json>> _repositories = <String, List<_Json>>{};
+  final Map<String, _Json> _changeSets = <String, _Json>{};
+  final Map<String, List<_Json>> _output = <String, List<_Json>>{};
+  final Map<String, _Json> _plans = <String, _Json>{};
+  final Map<String, ({String name, String mimeType, Uint8List bytes})> _files =
+      {};
+  final List<_Json> _projects = <_Json>[];
+  final List<_Json> _runners = <_Json>[];
+  final List<Timer> _timers = <Timer>[];
+  int _nextId = 1;
+  int _nextJobNumber = 1;
+  bool _closed = false;
+
+  static const String _attachmentId = 'de300000-0000-4000-8000-000000000001';
+
+  late final Map<String, Object?> user = {
+    'id': _id(),
+    'email': 'review@hello-orca.app',
+    'displayName': 'Demo user',
+    'isInstanceAdmin': false,
+  };
+  late final _Json _workspace = {
+    'id': _id(),
+    'name': 'Demo workspace',
+    'role': 'owner',
+  };
+  late final String _runnerId = _id();
+  late final String _hostId = _id();
+
+  late final List<_Json> _candidates = [
+    _candidate(
+      'agent',
+      'coordinator',
+      'Coordinator',
+      'Plans and hands out work',
+    ),
+    _candidate('agent', 'frontend', 'Frontend', 'Team App'),
+    _candidate('agent', 'backend', 'Backend', 'Team App'),
+    _candidate('team', 'app', 'Team App', null),
+    _candidate('user', 'demo', 'Demo user', null),
+  ];
+
+  /// Live events for [connect]; also used by tests.
+  Stream<String> get events => _events.stream;
+
+  /// Opens the "live connection": it delivers the events of this backend and sends nothing anywhere.
+  Future<LiveConnection> connect(Uri uri, Map<String, String> headers) async =>
+      _DemoLiveConnection(_events.stream);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final body = request is http.Request ? request.bodyBytes : Uint8List(0);
+    final segments = request.url.pathSegments;
+    final api = segments.indexOf('api');
+    final path = api == -1 ? segments : segments.sublist(api + 1);
+    try {
+      return await _route(request.method, path, request.url, body);
+    } on _NotFound {
+      return _json({'message': 'This is not available in demo mode.'}, 404);
+    } on FormatException {
+      return _json({'message': 'Invalid request.'}, 400);
+    }
+  }
+
+  @override
+  void close() {
+    _closed = true;
+    for (final timer in _timers) {
+      timer.cancel();
+    }
+    unawaited(_events.close());
+  }
+
+  // ------------------------------------------------------------------ Routing
+
+  Future<http.StreamedResponse> _route(
+    String method,
+    List<String> path,
+    Uri url,
+    Uint8List body,
+  ) async {
+    switch ((method, path)) {
+      case ('POST', ['auth', 'login']):
+        return _json(user, 200, {
+          'set-cookie': 'orca_session=$demoSession; Path=/',
+        });
+      case ('GET', ['auth', 'me']):
+        return _json(user);
+      case ('POST', ['auth', 'logout']):
+        return _empty();
+      case ('GET', ['workspaces']):
+        return _json({
+          'workspaces': [_workspace],
+        });
+      case ('GET', ['workspaces', _, 'projects']):
+        return _json({'projects': _projects});
+      case ('GET', ['workspaces', _, 'projects', final project, 'messages']):
+        final thread = url.queryParameters['threadId'];
+        return _json({
+          'messages': [
+            for (final message in _messages)
+              if (message['projectId'] == project &&
+                  message['threadId'] == thread)
+                message,
+          ],
+          'nextCursor': null,
+        });
+      case ('POST', ['workspaces', _, 'projects', final project, 'messages']):
+        return _json(_postMessage(project, _decode(body)));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'questions',
+          final question,
+          'answer',
+        ],
+      ):
+        return _json(_answer(project, question, _decode(body)));
+      case ('PUT', ['workspaces', _, 'projects', _, 'chat-uploads']):
+        return _json(_upload(url.queryParameters['name'] ?? 'photo.jpg', body));
+      case (
+        'GET',
+        ['workspaces', _, 'projects', _, 'files', final file, 'content'],
+      ):
+        final stored = _files[file];
+        if (stored == null) {
+          throw const _NotFound();
+        }
+        return _bytes(stored.bytes, stored.mimeType);
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'thread-images'],
+      ):
+        return _json({
+          'images': [
+            for (final message in _messages)
+              if (message['projectId'] == project &&
+                  message['threadId'] != null)
+                for (final attachment in _list(message['attachments']))
+                  {
+                    'threadId': message['threadId'],
+                    'messageId': message['id'],
+                    'attachment': attachment,
+                  },
+          ],
+        });
+      case ('GET', ['workspaces', _, 'projects', _, 'attachments', _]):
+        return _bytes(await _loadImage(), 'image/png');
+      case ('GET', ['workspaces', _, 'projects', _, 'mention-candidates']):
+        return _json({'candidates': _candidates});
+      case ('GET', ['workspaces', _, 'projects', final project, 'jobs']):
+        return _json({
+          'jobs': [
+            for (final job in _jobs.values)
+              if (job['projectId'] == project) job,
+          ],
+        });
+      case ('GET', ['workspaces', _, 'projects', _, 'jobs', final job]):
+        return _json(_jobDetail(_job(job)));
+      case (
+        'GET',
+        ['workspaces', _, 'projects', _, 'jobs', final job, 'output'],
+      ):
+        _job(job);
+        return _json({
+          'entries': _output[job] ?? const <_Json>[],
+          'nextAfterSeq': null,
+        });
+      case ('GET', ['workspaces', _, 'projects', final project, 'runners']):
+        return _json({
+          'runners': [
+            for (final runner in _runners)
+              if (runner['projectId'] == project) runner,
+          ],
+        });
+      case ('GET', ['workspaces', _, 'projects', _, 'plans', final plan]):
+        return _json(_plan(plan));
+      case (
+        'POST',
+        ['workspaces', _, 'projects', _, 'plans', final plan, 'approve'],
+      ):
+        return _json(_decidePlan(plan, approve: true));
+      case (
+        'POST',
+        ['workspaces', _, 'projects', _, 'plans', final plan, 'reject'],
+      ):
+        return _json(_decidePlan(plan, approve: false));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          _,
+          'jobs',
+          final job,
+          'change-set',
+          'approve-and-merge',
+        ],
+      ):
+        return _json(_merge(job));
+      default:
+        throw const _NotFound();
+    }
+  }
+
+  // ------------------------------------------------------------------ Writing actions
+
+  _Json _postMessage(String project, Object? request) {
+    final (body, thread, fileIds) = switch (request) {
+      {'body': final String body, 'threadId': final String? thread} => (
+        body.trim(),
+        thread,
+        switch (request['fileIds']) {
+          final List<Object?> ids => ids.whereType<String>().toList(),
+          _ => const <String>[],
+        },
+      ),
+      _ => throw const FormatException('message'),
+    };
+    if (body.isEmpty && fileIds.isEmpty) {
+      throw const FormatException('empty');
+    }
+    final message = _message(
+      project: project,
+      kind: 'human',
+      body: body,
+      thread: thread,
+      files: [for (final id in fileIds) ?_chatFile(id)],
+    );
+    _later(() => _replyTo(project, message));
+    return message;
+  }
+
+  /// A simulated agent answers a message: in the thread the job's agent, in the main chat the mentioned agent or the
+  /// coordinator.
+  void _replyTo(String project, _Json message) {
+    final thread = message['threadId'];
+    final body = message['body'];
+    if (thread is String) {
+      final job = _jobs.values
+          .where((job) => job['threadRootMessageId'] == thread)
+          .firstOrNull;
+      final name = job?['agentName'];
+      final reply = _message(
+        project: project,
+        kind: 'agent',
+        author: name is String ? name : 'Agent',
+        body:
+            'Thanks, noted. In the demo mode I only answer with this simulated reply; '
+            'on your own hello-orca server I would now continue the job.',
+        thread: thread,
+        job: job?['id'] as String?,
+      );
+      _emit('messageCreated', project, reply);
+      if (job != null) {
+        _updateJob(job, {'latestReply': _reply(reply)});
+      }
+      return;
+    }
+    final handle = RegExp(r'@([a-z0-9-]+)')
+        .firstMatch(body is String ? body : '')
+        ?.group(1);
+    final agent = switch (handle) {
+      'frontend' => 'Frontend',
+      'backend' => 'Backend',
+      _ => 'Coordinator',
+    };
+    final reply = _message(
+      project: project,
+      kind: 'agent',
+      author: agent,
+      body:
+          '**Demo mode:** this reply is simulated on your device. On a real hello-orca server, $agent would now '
+          'start a job for this request and report back here.',
+    );
+    _emit('messageCreated', project, reply);
+  }
+
+  _Json _answer(String project, String questionId, Object? request) {
+    final (choice, text) = switch (request) {
+      {'choice': final int? choice, 'text': final String text} => (
+        choice,
+        text.trim(),
+      ),
+      {'choice': final int? choice} => (choice, ''),
+      _ => throw const FormatException('answer'),
+    };
+    final questions = [
+      for (final message in _messages)
+        if (_questionId(message) == questionId) message,
+    ];
+    if (questions.isEmpty) {
+      throw const _NotFound();
+    }
+    final original = questions.firstWhere(
+      (message) => _question(message)['mirror'] != true,
+      orElse: () => questions.first,
+    );
+    final options = _list(_question(original)['options']);
+    final label = choice != null && choice >= 0 && choice < options.length
+        ? switch (options[choice]) {
+            {'label': final String text} => text,
+            _ => null,
+          }
+        : null;
+    final answerBody = [?label, if (text.isNotEmpty) text].join(' · ');
+    final thread = _question(original)['threadId'] ?? original['threadId'];
+    final answer = _message(
+      project: project,
+      kind: 'human',
+      body: answerBody,
+      thread: thread is String ? thread : null,
+    );
+    for (final message in questions) {
+      message['question'] = {
+        ..._question(message),
+        'status': 'answered',
+        'answerMessageId': answer['id'],
+        'choice': choice,
+        'answerText': text.isEmpty ? null : text,
+        'answeredBy': user['displayName'],
+      };
+      _emit('messageUpdated', project, message);
+    }
+    _emit('messageCreated', project, answer);
+    final jobId = original['jobId'];
+    final job = jobId is String ? _jobs[jobId] : null;
+    if (job != null) {
+      _updateJob(job, {
+        'status': 'running',
+        'activity': 'Adding the unit switch to the settings',
+      });
+      _later(() {
+        final reply = _message(
+          project: project,
+          kind: 'agent',
+          author: _text(job, 'agentName'),
+          body:
+              'Thanks! I will go with **${label ?? text}** and show the switch under Settings → Units.',
+          thread: _text(job, 'threadRootMessageId'),
+          job: _text(job, 'id'),
+        );
+        _emit('messageCreated', project, reply);
+        _updateJob(job, {'latestReply': _reply(reply)});
+      });
+    }
+    return answer;
+  }
+
+  _Json _upload(String name, Uint8List bytes) {
+    final id = _id();
+    final mimeType = _mimeType(name);
+    _files[id] = (name: name, mimeType: mimeType, bytes: bytes);
+    return {
+      'id': id,
+      'path': 'chat/$name',
+      'mimeType': mimeType,
+      'sizeBytes': bytes.length,
+    };
+  }
+
+  _Json _decidePlan(String planId, {required bool approve}) {
+    final plan = _plan(planId);
+    if (plan['status'] != 'proposed') {
+      return plan;
+    }
+    plan
+      ..['status'] = approve ? 'approved' : 'rejected'
+      ..['approvedByName'] = approve ? user['displayName'] : null
+      ..['approvedAt'] = approve ? _time(0) : null
+      ..['canApprove'] = false
+      ..['canEdit'] = false;
+    final message = _messages
+        .where((message) => message['planId'] == planId)
+        .firstOrNull;
+    if (message != null) {
+      _emit('messageUpdated', _text(message, 'projectId'), message);
+    }
+    return plan;
+  }
+
+  _Json _merge(String jobId) {
+    final job = _job(jobId);
+    final changeSet = _changeSets[jobId];
+    if (changeSet == null) {
+      throw const _NotFound();
+    }
+    changeSet
+      ..['status'] = 'merged'
+      ..['approvedById'] = user['id']
+      ..['approvedByName'] = user['displayName']
+      ..['approvedAt'] = _time(0)
+      ..['mergedAt'] = _time(0)
+      ..['canApprove'] = false;
+    for (final repository in _repositories[jobId] ?? const <_Json>[]) {
+      repository['prState'] = 'merged';
+    }
+    _updateJob(job, {'changeSetStatus': 'merged'});
+    return changeSet;
+  }
+
+  // ------------------------------------------------------------------ Demo data
+
+  void _seed(DateTime now) {
+    _now = now;
+    final weather = _project('Weather App', 'Forecast app for iOS and Android');
+    final website = _project('Company Website', 'Marketing site and blog');
+    _runners.add({
+      'id': _runnerId,
+      'projectId': weather,
+      'hostId': _hostId,
+      'hostName': 'build-server',
+      'ownerId': user['id'],
+      'ownerName': user['displayName'],
+      'policy': 'own_only',
+      'state': 'running',
+      'error': null,
+      'createdAt': _time(300),
+      'stoppedAt': null,
+      'lastHeartbeatAt': _time(0),
+    });
+
+    // A plan by the coordinator, waiting for approval.
+    final planRoot = _message(
+      project: weather,
+      kind: 'human',
+      body: '@coordinator Plan the 2.0 release: offline mode, a 7-day forecast and weather alerts.',
+      minutesAgo: 180,
+      author: _text(user, 'displayName'),
+    );
+    final coordinatorJob = _addJob(
+      project: weather,
+      root: planRoot,
+      agent: ('coordinator', 'Coordinator', 'Coordination'),
+      instruction: _text(planRoot, 'body'),
+      status: 'succeeded',
+      startedMinutesAgo: 179,
+      finishedMinutesAgo: 176,
+      coordinator: true,
+    );
+    _message(
+      project: weather,
+      kind: 'agent',
+      author: 'Coordinator',
+      thread: _text(planRoot, 'id'),
+      job: _text(coordinatorJob, 'id'),
+      minutesAgo: 177,
+      body:
+          'I looked at the app and split the release into three jobs. The alerts need the offline cache first, '
+          'so they wait for it. The plan is in the main chat for your approval.',
+    );
+    final planId = _id();
+    final planMessage = _message(
+      project: weather,
+      kind: 'agent',
+      author: 'Coordinator',
+      body: 'Here is my plan for 2.0. Approve it and I will hand out the jobs.',
+      minutesAgo: 176,
+      plan: planId,
+    );
+    _plans[planId] = {
+      'id': planId,
+      'projectId': weather,
+      'coordinatorJobId': coordinatorJob['id'],
+      'coordinatorJobNumber': coordinatorJob['number'],
+      'messageId': planMessage['id'],
+      'status': 'proposed',
+      'summary':
+          'Release 2.0 in three steps; alerts build on the offline cache.',
+      'requestedByName': user['displayName'],
+      'approvedByName': null,
+      'approvedAt': null,
+      'createdAt': _time(176),
+      'tasks': [
+        _task(
+          'offline',
+          'backend',
+          'Backend',
+          'Cache forecasts on the device for offline use.',
+          const [],
+        ),
+        _task(
+          'forecast',
+          'frontend',
+          'Frontend',
+          'Build the 7-day forecast screen.',
+          const [],
+        ),
+        _task(
+          'alerts',
+          'backend',
+          'Backend',
+          'Send push alerts for storms and heavy rain.',
+          const ['offline'],
+        ),
+      ],
+      'canEdit': false,
+      'canApprove': true,
+    };
+
+    // A finished job with an open change set and a formatted report.
+    final cacheRoot = _message(
+      project: weather,
+      kind: 'human',
+      body: '@backend Cache the forecasts so the app also works offline.',
+      minutesAgo: 140,
+      author: _text(user, 'displayName'),
+    );
+    final cacheJob = _addJob(
+      project: weather,
+      root: cacheRoot,
+      agent: ('backend', 'Backend', 'App'),
+      instruction: 'Cache the forecasts so the app also works offline.',
+      status: 'succeeded',
+      startedMinutesAgo: 139,
+      finishedMinutesAgo: 118,
+      changeSet: 'open',
+    );
+    final cacheReport = _message(
+      project: weather,
+      kind: 'agent',
+      author: 'Backend',
+      thread: _text(cacheRoot, 'id'),
+      job: _text(cacheJob, 'id'),
+      minutesAgo: 118,
+      body: '''
+Done: forecasts are cached for **24 hours** and shown when there is no connection.
+
+**Changes**
+- `lib/data/forecast_cache.dart`: new cache with expiry
+- `lib/data/forecast_repository.dart`: reads the cache first when offline
+- 6 new tests, all green
+
+```dart
+final cached = await cache.read(city);
+if (cached != null && !cached.isExpired(now)) {
+  return cached.forecast;
+}
+```
+
+| Check | Result |
+| --- | --- |
+| Unit tests | 48 passed |
+| Analyzer | no issues |
+
+Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''',
+    );
+    _updateJob(cacheJob, {'latestReply': _reply(cacheReport)}, emit: false);
+    _output[_text(cacheJob, 'id')] = [
+      _outputEntry(1, 135, [
+        ('status', 'Checked out weather-app\n'),
+        ('text', 'Reading the data layer first.\n'),
+        ('tool', '› Write lib/data/forecast_cache.dart\n'),
+        ('tool', '› Edit lib/data/forecast_repository.dart\n'),
+        ('tool', '› Bash flutter test\n'),
+        ('status', '48 tests passed\n'),
+        (
+          'status',
+          'Pushed orca/job-${cacheJob['number']}, opened pull request #42\n',
+        ),
+      ]),
+    ];
+
+    // A running job with a screenshot in its thread.
+    final forecastRoot = _message(
+      project: weather,
+      kind: 'human',
+      body:
+          '@frontend Build the 7-day forecast screen with a temperature chart.',
+      minutesAgo: 70,
+      author: _text(user, 'displayName'),
+    );
+    final forecastJob = _addJob(
+      project: weather,
+      root: forecastRoot,
+      agent: ('frontend', 'Frontend', 'App'),
+      instruction: 'Build the 7-day forecast screen with a temperature chart.',
+      status: 'running',
+      startedMinutesAgo: 68,
+      activity: 'Running the widget tests for the chart',
+      model: 'claude-sonnet',
+    );
+    final preview = _message(
+      project: weather,
+      kind: 'agent',
+      author: 'Frontend',
+      thread: _text(forecastRoot, 'id'),
+      job: _text(forecastJob, 'id'),
+      minutesAgo: 12,
+      body: 'First version of the forecast screen, this is how it looks in the emulator:',
+      attachments: [
+        {
+          'id': _attachmentId,
+          'mimeType': 'image/png',
+          'fileName': 'forecast-screen.png',
+          'sizeBytes': 18836,
+        },
+      ],
+    );
+    _updateJob(forecastJob, {'latestReply': _reply(preview)}, emit: false);
+    _output[_text(forecastJob, 'id')] = [
+      _outputEntry(1, 60, [
+        ('status', 'Checked out weather-app\n'),
+        ('text', 'Building the screen and the chart widget.\n'),
+        ('tool', '› Write lib/ui/forecast_screen.dart\n'),
+        ('tool', '› Write lib/ui/temperature_chart.dart\n'),
+        ('tool', '› Bash flutter test test/ui\n'),
+      ]),
+    ];
+
+    // A job waiting for an answer: the question appears in its thread and in the main chat.
+    final unitsRoot = _message(
+      project: weather,
+      kind: 'human',
+      body: '@frontend Add a switch between °C and °F to the settings.',
+      minutesAgo: 30,
+      author: _text(user, 'displayName'),
+    );
+    final unitsJob = _addJob(
+      project: weather,
+      root: unitsRoot,
+      agent: ('frontend', 'Frontend', 'App'),
+      instruction: 'Add a switch between °C and °F to the settings.',
+      status: 'waiting_for_input',
+      startedMinutesAgo: 28,
+    );
+    final questionId = _id();
+    _Json question({required bool mirror}) => {
+      'id': questionId,
+      'status': 'pending',
+      'answerMessageId': null,
+      'options': [
+        {
+          'label': 'Follow the device',
+          'description': 'Use the unit of the phone\'s region.',
+        },
+        {
+          'label': 'Always °C',
+          'description': 'Celsius until the user changes it.',
+        },
+      ],
+      'recommended': 0,
+      'choice': null,
+      'answerText': null,
+      'answeredBy': null,
+      'threadId': unitsRoot['id'],
+      'mirror': mirror,
+    };
+    const questionText = 'Which unit should new users see first?';
+    _message(
+      project: weather,
+      kind: 'agent',
+      author: 'Frontend',
+      thread: _text(unitsRoot, 'id'),
+      job: _text(unitsJob, 'id'),
+      minutesAgo: 5,
+      body: questionText,
+      question: question(mirror: false),
+    );
+    _message(
+      project: weather,
+      kind: 'agent',
+      author: 'Frontend',
+      job: _text(unitsJob, 'id'),
+      minutesAgo: 5,
+      body: questionText,
+      question: question(mirror: true),
+    );
+
+    // Second project: a merged job.
+    final siteRoot = _message(
+      project: website,
+      kind: 'human',
+      body: '@frontend Add a dark mode to the blog.',
+      minutesAgo: 60 * 26,
+      author: _text(user, 'displayName'),
+    );
+    final siteJob = _addJob(
+      project: website,
+      root: siteRoot,
+      agent: ('frontend', 'Frontend', 'App'),
+      instruction: 'Add a dark mode to the blog.',
+      status: 'succeeded',
+      startedMinutesAgo: 60 * 26 - 1,
+      finishedMinutesAgo: 60 * 25,
+      changeSet: 'merged',
+    );
+    final siteReply = _message(
+      project: website,
+      kind: 'agent',
+      author: 'Frontend',
+      thread: _text(siteRoot, 'id'),
+      job: _text(siteJob, 'id'),
+      minutesAgo: 60 * 25,
+      body: 'Dark mode is live: it follows the system setting and can be switched in the footer.',
+    );
+    _updateJob(siteJob, {'latestReply': _reply(siteReply)}, emit: false);
+  }
+
+  late DateTime _now;
+
+  String _project(String name, String description) {
+    final id = _id();
+    _projects.add({
+      'id': id,
+      'workspaceId': _workspace['id'],
+      'name': name,
+      'description': description,
+      'createdAt': _time(60 * 24 * 12),
+      'archivedAt': null,
+      'remoteWorkAllowed': true,
+    });
+    return id;
+  }
+
+  _Json _addJob({
+    required String project,
+    required _Json root,
+    required (String, String, String) agent,
+    required String instruction,
+    required String status,
+    required int startedMinutesAgo,
+    int? finishedMinutesAgo,
+    bool coordinator = false,
+    String? changeSet,
+    String? activity,
+    String? model,
+  }) {
+    final id = _id();
+    final number = _nextJobNumber++;
+    final (handle, name, team) = agent;
+    final job = <String, Object?>{
+      'id': id,
+      'projectId': project,
+      'number': number,
+      'agentId': _id(),
+      'agentHandle': handle,
+      'agentName': name,
+      'teamId': null,
+      'teamName': team,
+      'instruction': instruction,
+      'repositoryAliases': ['weather-app'],
+      'createdById': user['id'],
+      'createdByName': user['displayName'],
+      'priority': 0,
+      'status': status,
+      'runnerId': _runnerId,
+      'hostName': 'build-server',
+      'runnerOwnerName': user['displayName'],
+      'queueReason': null,
+      'error': null,
+      'threadRootMessageId': root['id'],
+      'branch': 'orca/job-$number',
+      'retryOfJobId': null,
+      'requestedByJobId': null,
+      'coordinator': coordinator,
+      'createdAt': _time(startedMinutesAgo + 1),
+      'startedAt': _time(startedMinutesAgo),
+      'finishedAt': finishedMinutesAgo == null
+          ? null
+          : _time(finishedMinutesAgo),
+      'model': model,
+      'attempt': 1,
+      'activity': activity,
+      'latestReply': null,
+      'changeSetStatus': changeSet,
+      'usageLimitUntil': null,
+      'waitingForLogin': null,
+      'reviewsJobId': null,
+      'closedAt': null,
+      'closeReason': null,
+    };
+    _jobs[id] = job;
+    root['jobId'] = id;
+    if (changeSet != null) {
+      _repositories[id] = [
+        {
+          'alias': 'weather-app',
+          'branch': 'orca/job-$number',
+          'pushed': true,
+          'commitCount': 3,
+          'pullRequestUrl':
+              'https://github.com/example/weather-app/pull/${40 + number}',
+          'compareUrl': null,
+          'error': null,
+          'prNumber': 40 + number,
+          'prState': changeSet == 'merged' ? 'merged' : 'open',
+          'mergeable': true,
+          'mergeCommitSha': null,
+          'mergeError': null,
+          'mergeOrder': 0,
+        },
+      ];
+      _changeSets[id] = {
+        'id': _id(),
+        'jobId': id,
+        'status': changeSet,
+        'mergeMethod': 'squash',
+        'approvedById': changeSet == 'merged' ? user['id'] : null,
+        'approvedByName': changeSet == 'merged' ? user['displayName'] : null,
+        'approvedAt': changeSet == 'merged'
+            ? _time(finishedMinutesAgo ?? 0)
+            : null,
+        'mergedAt': changeSet == 'merged'
+            ? _time(finishedMinutesAgo ?? 0)
+            : null,
+        'error': null,
+        'mergeableByOrca': true,
+        'canApprove': changeSet == 'open',
+        'canResolveConflicts': false,
+      };
+    }
+    return job;
+  }
+
+  _Json _message({
+    required String project,
+    required String kind,
+    required String body,
+    String? author,
+    String? thread,
+    String? job,
+    String? plan,
+    int minutesAgo = 0,
+    _Json? question,
+    List<_Json> attachments = const [],
+    List<_Json> files = const [],
+  }) {
+    final human = kind == 'human';
+    final message = <String, Object?>{
+      'id': _id(),
+      'projectId': project,
+      'threadId': thread,
+      'kind': kind,
+      'authorUserId': human ? user['id'] : null,
+      'authorName': human ? user['displayName'] : author,
+      'authorAgentId': human ? null : _id(),
+      'body': body,
+      'mentions': const <Object?>[],
+      'jobId': job,
+      'question': question,
+      'planId': plan,
+      'attachments': attachments,
+      'files': files,
+      'createdAt': minutesAgo == 0 ? _time(0) : _time(minutesAgo),
+    };
+    _messages.add(message);
+    return message;
+  }
+
+  _Json _task(
+    String key,
+    String target,
+    String name,
+    String instruction,
+    List<String> dependsOn,
+  ) => {
+    'key': key,
+    'target': target,
+    'targetName': name,
+    'instruction': instruction,
+    'repositories': ['weather-app'],
+    'dependsOn': dependsOn,
+    'jobId': null,
+    'jobNumber': null,
+    'jobStatus': null,
+    'queueReason': null,
+  };
+
+  _Json _candidate(String kind, String handle, String label, String? detail) =>
+      {'kind': kind, 'handle': handle, 'label': label, 'detail': detail};
+
+  _Json _outputEntry(int seq, int minutesAgo, List<(String, String)> chunks) =>
+      {
+        'seq': seq,
+        'chunks': [
+          for (final (kind, text) in chunks) {'kind': kind, 'text': text},
+        ],
+        'createdAt': _time(minutesAgo),
+      };
+
+  // ------------------------------------------------------------------ Helpers
+
+  _Json _job(String id) => _jobs[id] ?? (throw const _NotFound());
+
+  _Json _plan(String id) => _plans[id] ?? (throw const _NotFound());
+
+  _Json _jobDetail(_Json job) {
+    final id = _text(job, 'id');
+    return {
+      ...job,
+      'repositories': _repositories[id] ?? const <_Json>[],
+      'changeSet': _changeSets[id],
+      'summaryLength': null,
+    };
+  }
+
+  _Json? _chatFile(String id) {
+    final file = _files[id];
+    return file == null
+        ? null
+        : {
+            'fileId': id,
+            'path': 'chat/${file.name}',
+            'fileName': file.name,
+            'mimeType': file.mimeType,
+            'sizeBytes': file.bytes.length,
+          };
+  }
+
+  _Json _reply(_Json message) => {
+    'messageId': message['id'],
+    'body': message['body'],
+    'createdAt': message['createdAt'],
+  };
+
+  void _updateJob(_Json job, _Json changes, {bool emit = true}) {
+    job.addAll(changes);
+    if (emit) {
+      _emit('jobUpdated', _text(job, 'projectId'), null, job: job);
+    }
+  }
+
+  void _emit(String type, String project, _Json? message, {_Json? job}) {
+    if (_closed) {
+      return;
+    }
+    _events.add(
+      jsonEncode({
+        'type': type,
+        'projectId': project,
+        'message': ?message,
+        'job': ?job,
+      }),
+    );
+  }
+
+  void _later(void Function() action) {
+    if (_closed) {
+      return;
+    }
+    _timers.add(
+      Timer(replyDelay, () {
+        if (!_closed) {
+          action();
+        }
+      }),
+    );
+  }
+
+  String _id() =>
+      'de000000-0000-4000-8000-${(_nextId++).toRadixString(16).padLeft(12, '0')}';
+
+  /// Time `minutes` before the start (0: now), as the server writes it.
+  String _time(int minutes) {
+    final base = minutes == 0 ? DateTime.now().toUtc() : _now;
+    final value = base.subtract(Duration(minutes: minutes));
+    return DateTime.utc(
+      value.year,
+      value.month,
+      value.day,
+      value.hour,
+      value.minute,
+      value.second,
+    ).toIso8601String();
+  }
+
+  static Object? _decode(Uint8List body) =>
+      body.isEmpty ? null : decodeJsonText(utf8.decode(body));
+
+  static List<Object?> _list(Object? value) =>
+      value is List<Object?> ? value : const <Object?>[];
+
+  static _Json _question(_Json message) => switch (message['question']) {
+    final _Json question => question,
+    _ => const <String, Object?>{},
+  };
+
+  static String? _questionId(_Json message) => switch (message['question']) {
+    {'id': final String id} => id,
+    _ => null,
+  };
+
+  static String _mimeType(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.png')) {
+      return 'image/png';
+    }
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+      return 'image/jpeg';
+    }
+    if (lower.endsWith('.gif')) {
+      return 'image/gif';
+    }
+    if (lower.endsWith('.webp')) {
+      return 'image/webp';
+    }
+    return 'application/octet-stream';
+  }
+
+  static http.StreamedResponse _json(
+    Object? value, [
+    int status = 200,
+    Map<String, String> headers = const {},
+  ]) => http.StreamedResponse(
+    Stream.value(utf8.encode(jsonEncode(value))),
+    status,
+    headers: {'content-type': 'application/json', ...headers},
+  );
+
+  static http.StreamedResponse _bytes(Uint8List bytes, String mimeType) =>
+      http.StreamedResponse(
+        Stream.value(bytes),
+        200,
+        headers: {'content-type': mimeType},
+      );
+
+  static http.StreamedResponse _empty() =>
+      http.StreamedResponse(const Stream.empty(), 204);
+}
+
+class _NotFound implements Exception {
+  const _NotFound();
+}
+
+final class _DemoLiveConnection implements LiveConnection {
+  _DemoLiveConnection(this.messages);
+
+  @override
+  final Stream<Object?> messages;
+
+  @override
+  void add(String text) {
+    // Subscriptions need no answer: the demo backend has only these projects.
+  }
+
+  @override
+  Future<void> close() async {}
+}
