@@ -2,16 +2,17 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, i
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideSend, lucideSparkles, lucideX } from "@ng-icons/lucide";
-import { boardSelectionSummary, type ChatMessage, MESSAGE_BOARD_ELEMENTS_MAX } from "@orca/protocol";
+import { type ChatMessage, MESSAGE_BOARD_ELEMENTS_MAX } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { BoardStore } from "./board-store";
-import { BoardUi } from "./board-ui";
+import { t } from "../i18n/i18n";
+import { BoardUi, selectionSummary } from "./board-ui";
 
 /**
- * Auftrag vom Board aus: Mit einer Auswahl erscheint unten «Auftrag starten». Der Text geht wie eine Nachricht im
- * Hauptkanal an den Koordinator; die ausgewählten Elemente reisen als Kontext mit (`boardElementIds`), der Agent sieht sie
- * mit `board_view` an.
+ * Task from the board: with a selection, "Start task" appears at the bottom. The text goes to the coordinator like a
+ * message in the main channel; the selected elements travel along as context (`boardElementIds`), the agent looks at them
+ * with `board_view`.
  */
 @Component({
   selector: "orca-board-task",
@@ -24,15 +25,15 @@ import { BoardUi } from "./board-ui";
       <form class="panel" data-testid="board-task" (submit)="$event.preventDefault(); send()">
         <div class="head">
           <ng-icon name="lucideSparkles" aria-hidden="true" />
-          <strong>Auftrag vom Board</strong>
-          <span class="hint">{{ summary() }} als Kontext</span>
-          <button type="button" class="btn btn-sm btn-icon btn-ghost close" aria-label="Abbrechen" (click)="cancel()"><ng-icon name="lucideX" aria-hidden="true" /></button>
+          <strong>{{ t("board.task.title") }}</strong>
+          <span class="hint">{{ t("board.task.asContext", { summary: summary() }) }}</span>
+          <button type="button" class="btn btn-sm btn-icon btn-ghost close" [attr.aria-label]="t('board.task.cancel')" (click)="cancel()"><ng-icon name="lucideX" aria-hidden="true" /></button>
         </div>
         <textarea
           #field
           rows="3"
-          placeholder="Was soll damit passieren? z. B. «Mach daraus einen Plan» oder «Setz diese Skizze um»"
-          aria-label="Auftrag"
+          [placeholder]="t('board.task.placeholder')"
+          [attr.aria-label]="t('board.task.label')"
           data-testid="board-task-input"
           [value]="text()"
           (input)="text.set(field.value)"
@@ -42,17 +43,17 @@ import { BoardUi } from "./board-ui";
           <p class="field-error" role="alert">{{ message }}</p>
         }
         <div class="actions">
-          <span class="hint">Geht an den Koordinator im Chat.</span>
+          <span class="hint">{{ t("board.task.goesToCoordinator") }}</span>
           <button type="submit" class="btn btn-primary btn-sm" data-testid="board-task-send" [disabled]="sending() || text().trim() === ''">
             <ng-icon name="lucideSend" aria-hidden="true" />
-            {{ sending() ? "Wird gesendet …" : "Auftrag starten" }}
+            {{ sending() ? t("board.task.sending") : t("board.task.start") }}
           </button>
         </div>
       </form>
     } @else if (ids().length > 0) {
-      <button type="button" class="btn btn-primary btn-sm launcher" data-testid="board-task-open" [disabled]="tooMany()" [title]="tooMany() ? 'Höchstens ' + max + ' Elemente' : ''" (click)="start()">
+      <button type="button" class="btn btn-primary btn-sm launcher" data-testid="board-task-open" [disabled]="tooMany()" [title]="tooMany() ? t('board.task.tooMany', { max }) : ''" (click)="start()">
         <ng-icon name="lucideSparkles" aria-hidden="true" />
-        Auftrag starten · {{ summary() }}
+        {{ t("board.task.startWith", { summary: summary() }) }}
       </button>
     } @else if (sentNote(); as note) {
       <p class="sent" role="status" data-testid="board-task-sent">{{ note }}</p>
@@ -115,6 +116,7 @@ import { BoardUi } from "./board-ui";
   `,
 })
 export class BoardTask {
+  protected readonly t = t;
   private readonly store = inject(BoardStore);
   private readonly ui = inject(BoardUi);
   private readonly api = inject(ApiClient);
@@ -122,7 +124,7 @@ export class BoardTask {
 
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
-  /** Der Auftrag ist im Chat angekommen (z. B. um den Chat zu zeigen). */
+  /** The task arrived in the chat (e.g. to show the chat). */
   readonly started = output<ChatMessage>();
 
   protected readonly max = MESSAGE_BOARD_ELEMENTS_MAX;
@@ -131,17 +133,17 @@ export class BoardTask {
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly sentNote = signal<string | null>(null);
-  /** Die Auswahl beim Öffnen; danach darf man weiter klicken, ohne den Kontext zu verlieren. */
+  /** The selection at the time of opening; after that you can keep clicking without losing the context. */
   private readonly frozen = signal<readonly string[] | null>(null);
   private readonly field = viewChild<ElementRef<HTMLTextAreaElement>>("field");
 
-  /** Ausgewählte Elemente, die es (noch) gibt. */
+  /** Selected elements that (still) exist. */
   protected readonly ids = computed(() => {
     const ids = this.frozen() ?? [...this.ui.selection()];
     return ids.filter((id) => this.store.element(id) !== undefined);
   });
   protected readonly tooMany = computed(() => this.ids().length > MESSAGE_BOARD_ELEMENTS_MAX);
-  protected readonly summary = computed(() => boardSelectionSummary(this.ids().flatMap((id) => this.store.element(id)?.data.kind ?? [])));
+  protected readonly summary = computed(() => selectionSummary(this.ids().flatMap((id) => this.store.element(id)?.data.kind ?? [])));
 
   protected start(): void {
     this.frozen.set([...this.ids()]);
@@ -183,7 +185,7 @@ export class BoardTask {
           this.open.set(false);
           this.frozen.set(null);
           this.ui.clearSelection();
-          this.sentNote.set("Auftrag gesendet. Der Koordinator antwortet im Chat.");
+          this.sentNote.set(t("board.task.sent"));
           setTimeout(() => {
             this.sentNote.set(null);
           }, 6000);
@@ -191,7 +193,7 @@ export class BoardTask {
         },
         error: (error: unknown) => {
           this.sending.set(false);
-          this.error.set(apiErrorMessage(error, "Der Auftrag konnte nicht gesendet werden."));
+          this.error.set(apiErrorMessage(error, t("board.task.sendFailed")));
         },
       });
   }

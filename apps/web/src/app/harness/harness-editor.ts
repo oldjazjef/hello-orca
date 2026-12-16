@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
-  HARNESS_CATEGORY_LABELS,
   HARNESS_PLUGINS,
   HarnessCategory,
   type HarnessPluginId,
@@ -11,10 +10,11 @@ import {
 } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { t } from "../i18n/i18n";
 import { checkedOf } from "./form-helpers";
 import { McpServersPluginForm, MemoryPluginForm, EnvironmentPluginForm, NetworkPluginForm, SandboxPluginForm, SchedulePluginForm, SessionPluginForm, UsagePluginForm, VerifyPluginForm } from "./plugin-forms";
 
-/** Die Konfiguration eines Plugins aus dem Zustand, wenn es dieses Plugin ist (für die Typen in der Vorlage). */
+/** A category of the editor with its plugins. */
 interface Group {
   readonly category: HarnessCategory;
   readonly label: string;
@@ -22,8 +22,8 @@ interface Group {
 }
 
 /**
- * Harness-Editor: Alles, womit die Agents eines Projekts arbeiten, ist ein Plugin. Hier schalten Owner und Admins die
- * Plugins ein und aus und stellen sie ein. Änderungen gelten für Jobs, die danach starten (wartende Jobs eingeschlossen).
+ * Harness editor: everything the agents of a project work with is a plugin. Here owners and admins switch the plugins on
+ * and off and configure them. Changes apply to jobs that start afterwards (including waiting jobs).
  */
 @Component({
   selector: "orca-harness-editor",
@@ -32,8 +32,8 @@ interface Group {
   template: `
     <section class="stack" aria-labelledby="harness-heading" data-testid="harness-editor">
       <div>
-        <h2 id="harness-heading">Harness</h2>
-        <p class="hint">Der Harness bestimmt, womit die Agents dieses Projekts arbeiten: Werkzeuge, Umgebung und Prüfungen. Jedes Plugin lässt sich ein- und ausschalten und einstellen. Änderungen gelten für alle Jobs, die danach starten.</p>
+        <h2 id="harness-heading">{{ t("harness.editor.heading") }}</h2>
+        <p class="hint">{{ t("harness.editor.intro") }}</p>
       </div>
       @if (loadError(); as message) {
         <p class="field-error" role="alert" data-testid="harness-load-error">{{ message }}</p>
@@ -45,9 +45,9 @@ interface Group {
             <article class="card plugin" [class.off]="!entry.state.enabled" [attr.data-testid]="'plugin-' + entry.info.id">
               <header>
                 <div class="title">
-                  <strong>{{ entry.info.title }}</strong>
+                  <strong>{{ pluginTitle(entry.info.id) }}</strong>
                   @if (entry.info.clis === "claude") {
-                    <span class="badge">nur Claude</span>
+                    <span class="badge">{{ t("harness.editor.claudeOnly") }}</span>
                   }
                 </div>
                 <label class="switch">
@@ -56,14 +56,14 @@ interface Group {
                     role="switch"
                     [checked]="entry.state.enabled"
                     [disabled]="busy() === entry.info.id"
-                    [attr.aria-label]="entry.info.title + ' ein- oder ausschalten'"
+                    [attr.aria-label]="t('harness.editor.toggleLabel', { title: pluginTitle(entry.info.id) })"
                     [attr.data-testid]="'plugin-toggle-' + entry.info.id"
                     (change)="toggle(entry.info.id, checked($event))"
                   />
-                  <span>{{ entry.state.enabled ? "An" : "Aus" }}</span>
+                  <span>{{ entry.state.enabled ? t("harness.editor.on") : t("harness.editor.off") }}</span>
                 </label>
               </header>
-              <p class="hint">{{ entry.info.summary }}</p>
+              <p class="hint">{{ pluginSummary(entry.info.id) }}</p>
               @if (entry.state.enabled) {
                 @if (entry.state.id === "usage") {
                   <orca-usage-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
@@ -153,6 +153,7 @@ interface Group {
   `,
 })
 export class HarnessEditor implements OnInit {
+  protected readonly t = t;
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
 
@@ -170,7 +171,7 @@ export class HarnessEditor implements OnInit {
     const states = this.plugins();
     return HarnessCategory.options.map((category) => ({
       category,
-      label: HARNESS_CATEGORY_LABELS[category],
+      label: categoryLabel(category),
       plugins: HARNESS_PLUGINS.filter((info) => info.category === category).flatMap((info) => {
         const state = states.find((candidate) => candidate.id === info.id);
         return state === undefined ? [] : [{ info, state }];
@@ -187,12 +188,20 @@ export class HarnessEditor implements OnInit {
           this.plugins.set(response.plugins);
         },
         error: (error: unknown) => {
-          this.loadError.set(apiErrorMessage(error, "Der Harness konnte nicht geladen werden."));
+          this.loadError.set(apiErrorMessage(error, t("harness.editor.loadFailed")));
         },
       });
   }
 
-  /** Ob das Plugin ein Formular hat (sonst zeigt die Karte Fehler des Schalters selbst an). */
+  /** Whether the plugin has a form (otherwise the card shows errors of the switch itself). */
+  protected pluginTitle(id: HarnessPluginId): string {
+    return pluginTitle(id);
+  }
+
+  protected pluginSummary(id: HarnessPluginId): string {
+    return pluginSummary(id);
+  }
+
   protected hasForm(id: HarnessPluginId): boolean {
     return id !== "scratchpad" && id !== "board" && id !== "browser";
   }
@@ -224,10 +233,79 @@ export class HarnessEditor implements OnInit {
         error: (error: unknown) => {
           this.busy.set(null);
           this.errorId.set(id);
-          this.error.set(apiErrorMessage(error, "Das Plugin konnte nicht gespeichert werden."));
-          // Der Schalter springt zurück: Der Stand des Servers gilt.
+          this.error.set(apiErrorMessage(error, t("harness.editor.saveFailed")));
+          // The switch jumps back: the server state wins.
           this.plugins.update((current) => [...current]);
         },
       });
+  }
+}
+
+function categoryLabel(category: HarnessCategory): string {
+  switch (category) {
+    case "tools":
+      return t("harness.categories.tools");
+    case "run":
+      return t("harness.categories.run");
+    case "safety":
+      return t("harness.categories.safety");
+  }
+}
+
+function pluginTitle(id: HarnessPluginId): string {
+  switch (id) {
+    case "scratchpad":
+      return t("harness.plugins.scratchpad.title");
+    case "board":
+      return t("harness.plugins.board.title");
+    case "browser":
+      return t("harness.plugins.browser.title");
+    case "mcp-servers":
+      return t("harness.plugins.mcpServers.title");
+    case "environment":
+      return t("harness.plugins.environment.title");
+    case "verify":
+      return t("harness.plugins.verify.title");
+    case "session":
+      return t("harness.plugins.session.title");
+    case "schedule":
+      return t("harness.plugins.schedule.title");
+    case "memory":
+      return t("harness.plugins.memory.title");
+    case "usage":
+      return t("harness.plugins.usage.title");
+    case "network":
+      return t("harness.plugins.network.title");
+    case "sandbox":
+      return t("harness.plugins.sandbox.title");
+  }
+}
+
+function pluginSummary(id: HarnessPluginId): string {
+  switch (id) {
+    case "scratchpad":
+      return t("harness.plugins.scratchpad.summary");
+    case "board":
+      return t("harness.plugins.board.summary");
+    case "browser":
+      return t("harness.plugins.browser.summary");
+    case "mcp-servers":
+      return t("harness.plugins.mcpServers.summary");
+    case "environment":
+      return t("harness.plugins.environment.summary");
+    case "verify":
+      return t("harness.plugins.verify.summary");
+    case "session":
+      return t("harness.plugins.session.summary");
+    case "schedule":
+      return t("harness.plugins.schedule.summary");
+    case "memory":
+      return t("harness.plugins.memory.summary");
+    case "usage":
+      return t("harness.plugins.usage.summary");
+    case "network":
+      return t("harness.plugins.network.summary");
+    case "sandbox":
+      return t("harness.plugins.sandbox.summary");
   }
 }

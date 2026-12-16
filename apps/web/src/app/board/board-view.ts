@@ -11,12 +11,13 @@ import { fitImage, fitViewport, type Point, zoomAt } from "./board-geometry";
 import { BoardStore } from "./board-store";
 import { BoardTask } from "./board-task";
 import { BoardToolbar } from "./board-toolbar";
+import { t } from "../i18n/i18n";
 import { BoardUi, clampZoom } from "./board-ui";
 
 /**
- * Board (Kreativboard) eines Projekts: freie Fläche zum Malen, Schreiben, für Notizen, Bilder und Kommentare. Menschen und
- * Agents arbeiten auf demselben Board; Änderungen erscheinen live. Als Reiter oder als Seitenbereich neben dem Chat
- * (`compact`). Bilder landen in der Ablage unter `board/`.
+ * Board of a project: a free surface for drawing, writing, notes, images and comments. Humans and agents work on the
+ * same board; changes appear live. As a tab or as a side panel next to the chat (`compact`). Images end up in the
+ * files area under `board/`.
  */
 @Component({
   selector: "orca-board-view",
@@ -33,7 +34,7 @@ import { BoardUi, clampZoom } from "./board-ui";
 
       <div class="corner top-right">
         @if (compact()) {
-          <button type="button" class="btn btn-sm btn-icon" aria-label="Board schliessen" title="Board schliessen" (click)="close()">
+          <button type="button" class="btn btn-sm btn-icon" [attr.aria-label]="t('board.view.close')" [attr.title]="t('board.view.close')" (click)="close()">
             <ng-icon name="lucideX" aria-hidden="true" />
           </button>
         }
@@ -43,42 +44,42 @@ import { BoardUi, clampZoom } from "./board-ui";
           [class.on]="ui.sidebarOpen()"
           [attr.aria-pressed]="ui.sidebarOpen()"
           data-testid="board-activity-toggle"
-          aria-label="Kommentare & Verlauf"
-          title="Kommentare & Verlauf"
+          [attr.aria-label]="t('board.view.activity')"
+          [attr.title]="t('board.view.activity')"
           (click)="ui.sidebarOpen.set(!ui.sidebarOpen())"
         >
           <ng-icon name="lucideHistory" aria-hidden="true" />
           @if (!compact() && !chatOpen()) {
-            Kommentare & Verlauf
+            {{ t("board.view.activity") }}
           }
         </button>
         @if (chatOpen() !== undefined) {
           <button type="button" class="btn btn-sm" [class.on]="chatOpen()" [attr.aria-pressed]="chatOpen()" data-testid="board-chat-toggle" (click)="toggleChat.emit()">
             <ng-icon name="lucideMessageSquare" aria-hidden="true" />
-            Chat
+            {{ t("board.view.chat") }}
           </button>
         }
       </div>
 
       <orca-board-task class="task" [workspaceId]="workspaceId()" [projectId]="projectId()" (started)="taskStarted.emit($event)" />
 
-      <div class="corner bottom-left zoom" role="group" aria-label="Zoom">
-        <button type="button" class="btn btn-sm btn-icon" aria-label="Verkleinern" (click)="zoomBy(1 / 1.25)"><ng-icon name="lucideMinus" aria-hidden="true" /></button>
-        <button type="button" class="btn btn-sm percent" title="Auf 100 %" (click)="zoomTo(1)">{{ ui.zoomPercent() }} %</button>
-        <button type="button" class="btn btn-sm btn-icon" aria-label="Vergrössern" (click)="zoomBy(1.25)"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
-        <button type="button" class="btn btn-sm btn-icon" aria-label="Alles zeigen" title="Alles zeigen" data-testid="board-fit" (click)="fit()"><ng-icon name="lucideScan" aria-hidden="true" /></button>
+      <div class="corner bottom-left zoom" role="group" [attr.aria-label]="t('board.view.zoom')">
+        <button type="button" class="btn btn-sm btn-icon" [attr.aria-label]="t('board.view.zoomOut')" (click)="zoomBy(1 / 1.25)"><ng-icon name="lucideMinus" aria-hidden="true" /></button>
+        <button type="button" class="btn btn-sm percent" [attr.title]="t('board.view.zoomReset')" (click)="zoomTo(1)">{{ ui.zoomPercent() }} %</button>
+        <button type="button" class="btn btn-sm btn-icon" [attr.aria-label]="t('board.view.zoomIn')" (click)="zoomBy(1.25)"><ng-icon name="lucidePlus" aria-hidden="true" /></button>
+        <button type="button" class="btn btn-sm btn-icon" [attr.aria-label]="t('board.view.fit')" [attr.title]="t('board.view.fit')" data-testid="board-fit" (click)="fit()"><ng-icon name="lucideScan" aria-hidden="true" /></button>
       </div>
 
       @if (store.loading()) {
-        <p class="status" role="status">Board wird geladen …</p>
+        <p class="status" role="status">{{ t("board.view.loading") }}</p>
       } @else if (store.elements().length === 0 && !hintDismissed()) {
-        <p class="status hint" data-testid="board-empty">Leeres Board. Malen, schreiben, Notizen oder Bilder (Strg+V) hinzufügen. Agents des Projekts sehen und bearbeiten es ebenfalls.</p>
+        <p class="status hint" data-testid="board-empty">{{ t("board.view.empty") }}</p>
       }
       @if (store.error() ?? uploadError(); as message) {
         <p class="toast" role="alert" data-testid="board-error">{{ message }}</p>
       }
       @if (uploading() > 0) {
-        <p class="toast info" role="status">{{ uploading() === 1 ? "Bild wird hochgeladen …" : uploading() + " Bilder werden hochgeladen …" }}</p>
+        <p class="toast info" role="status">{{ uploading() === 1 ? t("board.view.uploadingOne") : t("board.view.uploadingMany", { count: uploading() }) }}</p>
       }
     </div>
     @if (ui.sidebarOpen()) {
@@ -184,6 +185,7 @@ import { BoardUi, clampZoom } from "./board-ui";
   `,
 })
 export class BoardView implements OnInit {
+  protected readonly t = t;
   protected readonly store = inject(BoardStore);
   protected readonly ui = inject(BoardUi);
   private readonly api = inject(ApiClient);
@@ -191,14 +193,14 @@ export class BoardView implements OnInit {
 
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
-  /** Als Seitenbereich neben dem Chat (schmal, mit Schliessen). */
+  /** As a side panel next to the chat (narrow, with close). */
   readonly compact = input(false);
-  /** Schliessen (nur im Seitenbereich). */
+  /** Close (side panel only). */
   readonly closeBoard = input<(() => void) | undefined>(undefined);
-  /** Chat neben dem Board offen; `undefined` = kein Knopf (z. B. im Seitenbereich neben dem Chat). */
+  /** Chat open next to the board; `undefined` = no button (e.g. in the side panel next to the chat). */
   readonly chatOpen = input<boolean | undefined>(undefined);
   readonly toggleChat = output();
-  /** Ein Auftrag vom Board ist im Chat angekommen. */
+  /** A task from the board arrived in the chat. */
   readonly taskStarted = output<ChatMessage>();
 
   protected readonly canvas = viewChild.required(BoardCanvas);
@@ -211,7 +213,7 @@ export class BoardView implements OnInit {
 
   ngOnInit(): void {
     this.store.start(this.workspaceId(), this.projectId());
-    // Beim ersten Laden den Inhalt zeigen.
+    // On the first load, show the content.
     const timer = setInterval(() => {
       if (!this.store.loading()) {
         clearInterval(timer);
@@ -254,7 +256,7 @@ export class BoardView implements OnInit {
     }
   }
 
-  /** Lädt Bilder in die Ablage (`board/…`) und legt sie nebeneinander ab dem Punkt auf das Board. */
+  /** Uploads images to the files area (`board/…`) and places them side by side on the board from the point. */
   protected addImages(files: readonly File[], at: Point): void {
     this.uploadError.set(null);
     let offsetX = 0;
@@ -264,7 +266,7 @@ export class BoardView implements OnInit {
       void imageSize(file).then((natural) => {
         const size = fitImage(natural.width, natural.height);
         offsetX += size.w + 24;
-        const path = boardImagePath(file.name || "bild.png", new Date(), crypto.randomUUID().slice(0, 8));
+        const path = boardImagePath(file.name || "image.png", new Date(), crypto.randomUUID().slice(0, 8));
         this.api
           .uploadFile(this.workspaceId(), this.projectId(), path, file)
           .pipe(takeUntilDestroyed(this.destroyRef))
@@ -277,7 +279,7 @@ export class BoardView implements OnInit {
             },
             error: (error: unknown) => {
               this.uploading.update((value) => value - 1);
-              this.uploadError.set(apiErrorMessage(error, `«${file.name}» konnte nicht hochgeladen werden.`));
+              this.uploadError.set(apiErrorMessage(error, t("board.view.uploadFailed", { name: file.name })));
             },
           });
       });
@@ -285,7 +287,7 @@ export class BoardView implements OnInit {
   }
 }
 
-/** Natürliche Grösse eines Bilds; bei Fehlern eine Vorgabe. */
+/** Natural size of an image; a default on errors. */
 async function imageSize(file: Blob): Promise<{ width: number; height: number }> {
   try {
     const bitmap = await createImageBitmap(file);

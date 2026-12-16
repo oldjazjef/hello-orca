@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, type OnInit, output, viewChild } from "@angular/core";
 import { boardAuthorLabel } from "@orca/protocol";
-import { formatTime } from "../project/project-files-section";
+import { formatDateTime, t } from "../i18n/i18n";
 import { BoardStore } from "./board-store";
 
 /**
- * Popover eines Kommentars auf dem Board: ohne `elementId` das Formular für einen neuen Kommentar, sonst der Kommentar mit
- * Antworten, Antwortfeld, «Erledigt» und Löschen. Position in Bildschirmkoordinaten der Fläche.
+ * Popover of a comment on the board: without `elementId` the form for a new comment, otherwise the comment with
+ * replies, reply field, "Resolve" and delete. Position in screen coordinates of the surface.
  */
 @Component({
   selector: "orca-board-comment",
@@ -18,17 +18,17 @@ import { BoardStore } from "./board-store";
     "(keydown)": "$event.stopPropagation()",
     "(wheel)": "$event.stopPropagation()",
     role: "dialog",
-    "aria-label": "Kommentar",
+    "[attr.aria-label]": "t('board.comment.label')",
     "data-testid": "board-comment",
   },
   template: `
     @let id = elementId();
     @if (id === null) {
       <form (submit)="$event.preventDefault(); submitNew(input.value)">
-        <textarea #input rows="3" placeholder="Kommentar schreiben …" aria-label="Kommentar" data-testid="board-comment-input" (keydown)="onKey($event, input.value, true)"></textarea>
+        <textarea #input rows="3" [placeholder]="t('board.comment.newPlaceholder')" [attr.aria-label]="t('board.comment.label')" data-testid="board-comment-input" (keydown)="onKey($event, input.value, true)"></textarea>
         <div class="actions">
-          <button type="button" class="btn btn-sm btn-ghost" (click)="closed.emit()">Abbrechen</button>
-          <button type="submit" class="btn btn-sm btn-primary" data-testid="board-comment-save">Kommentieren</button>
+          <button type="button" class="btn btn-sm btn-ghost" (click)="closed.emit()">{{ t("board.comment.cancel") }}</button>
+          <button type="submit" class="btn btn-sm btn-primary" data-testid="board-comment-save">{{ t("board.comment.submit") }}</button>
         </div>
       </form>
     } @else if (comment(); as c) {
@@ -43,11 +43,11 @@ import { BoardStore } from "./board-store";
         </div>
       }
       <form (submit)="$event.preventDefault(); submitReply(id, reply.value); reply.value = ''">
-        <textarea #reply #input rows="2" placeholder="Antworten …" aria-label="Antwort" data-testid="board-reply-input" (keydown)="onKey($event, reply.value, false, id, reply)"></textarea>
+        <textarea #reply #input rows="2" [placeholder]="t('board.comment.replyPlaceholder')" [attr.aria-label]="t('board.comment.replyLabel')" data-testid="board-reply-input" (keydown)="onKey($event, reply.value, false, id, reply)"></textarea>
         <div class="actions">
-          <button type="button" class="btn btn-sm btn-ghost danger" (click)="remove(id)">Löschen</button>
-          <button type="button" class="btn btn-sm" (click)="toggleResolved(id, c.resolved)">{{ c.resolved ? "Wieder öffnen" : "Erledigt" }}</button>
-          <button type="submit" class="btn btn-sm btn-primary">Antworten</button>
+          <button type="button" class="btn btn-sm btn-ghost danger" (click)="remove(id)">{{ t("board.comment.delete") }}</button>
+          <button type="button" class="btn btn-sm" (click)="toggleResolved(id, c.resolved)">{{ c.resolved ? t("board.comment.reopen") : t("board.comment.resolve") }}</button>
+          <button type="submit" class="btn btn-sm btn-primary">{{ t("board.comment.reply") }}</button>
         </div>
       </form>
     }
@@ -108,7 +108,8 @@ import { BoardStore } from "./board-store";
 })
 export class BoardComment implements OnInit {
   private readonly store = inject(BoardStore);
-  protected readonly formatTime = formatTime;
+  protected readonly t = t;
+  protected readonly formatTime = (iso: string): string => formatDateTime(iso, { dateStyle: "short", timeStyle: "short" });
   protected readonly authorLabel = boardAuthorLabel;
 
   readonly left = input.required<number>();

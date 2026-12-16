@@ -16,30 +16,31 @@ import {
   lucideUndo2,
 } from "@ng-icons/lucide";
 import { BOARD_NOTE_COLORS, BOARD_PALETTE } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 import { BoardStore } from "./board-store";
 import { type BoardTool, BoardUi, STROKE_SIZES } from "./board-ui";
 
 interface ToolButton {
   readonly id: BoardTool;
-  readonly label: string;
+  readonly label: () => string;
   readonly key: string;
   readonly icon: string;
 }
 
 const TOOLS: readonly ToolButton[] = [
-  { id: "select", label: "Auswählen", key: "V", icon: "lucideMousePointer2" },
-  { id: "hand", label: "Verschieben", key: "H", icon: "lucideHand" },
-  { id: "pen", label: "Stift", key: "P", icon: "lucidePencil" },
-  { id: "eraser", label: "Radierer", key: "E", icon: "lucideEraser" },
-  { id: "rect", label: "Rechteck", key: "R", icon: "lucideSquare" },
-  { id: "ellipse", label: "Ellipse", key: "O", icon: "lucideCircle" },
-  { id: "arrow", label: "Pfeil", key: "A", icon: "lucideArrowUpRight" },
-  { id: "text", label: "Text", key: "T", icon: "lucideType" },
-  { id: "note", label: "Notiz", key: "N", icon: "lucideStickyNote" },
-  { id: "comment", label: "Kommentar", key: "C", icon: "lucideMessageSquare" },
+  { id: "select", label: () => t("board.tools.select"), key: "V", icon: "lucideMousePointer2" },
+  { id: "hand", label: () => t("board.tools.hand"), key: "H", icon: "lucideHand" },
+  { id: "pen", label: () => t("board.tools.pen"), key: "P", icon: "lucidePencil" },
+  { id: "eraser", label: () => t("board.tools.eraser"), key: "E", icon: "lucideEraser" },
+  { id: "rect", label: () => t("board.tools.rect"), key: "R", icon: "lucideSquare" },
+  { id: "ellipse", label: () => t("board.tools.ellipse"), key: "O", icon: "lucideCircle" },
+  { id: "arrow", label: () => t("board.tools.arrow"), key: "A", icon: "lucideArrowUpRight" },
+  { id: "text", label: () => t("board.tools.text"), key: "T", icon: "lucideType" },
+  { id: "note", label: () => t("board.tools.note"), key: "N", icon: "lucideStickyNote" },
+  { id: "comment", label: () => t("board.tools.comment"), key: "C", icon: "lucideMessageSquare" },
 ];
 
-/** Werkzeugleiste des Boards: Werkzeuge, Bild, Rückgängig sowie Farben und Strichstärke des aktiven Werkzeugs. */
+/** Toolbar of the board: tools, image, undo as well as colors and stroke width of the active tool. */
 @Component({
   selector: "orca-board-toolbar",
   imports: [NgIcon],
@@ -62,15 +63,15 @@ const TOOLS: readonly ToolButton[] = [
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="bar" role="toolbar" aria-label="Werkzeuge des Boards">
+    <div class="bar" role="toolbar" [attr.aria-label]="t('board.toolbar.label')">
       @for (tool of tools; track tool.id) {
         <button
           type="button"
           class="tool"
           [class.active]="ui.tool() === tool.id"
           [attr.aria-pressed]="ui.tool() === tool.id"
-          [attr.title]="tool.label + ' (' + tool.key + ')'"
-          [attr.aria-label]="tool.label"
+          [attr.title]="tool.label() + ' (' + tool.key + ')'"
+          [attr.aria-label]="tool.label()"
           [attr.data-testid]="'board-tool-' + tool.id"
           (click)="ui.tool.set(tool.id)"
         >
@@ -78,20 +79,20 @@ const TOOLS: readonly ToolButton[] = [
         </button>
       }
       <span class="sep" aria-hidden="true"></span>
-      <button type="button" class="tool" title="Bild einfügen (oder einfügen mit Strg+V, hineinziehen)" aria-label="Bild einfügen" data-testid="board-image" (click)="pickImage.emit()">
+      <button type="button" class="tool" [attr.title]="t('board.toolbar.insertImageTitle')" [attr.aria-label]="t('board.toolbar.insertImage')" data-testid="board-image" (click)="pickImage.emit()">
         <ng-icon name="lucideImagePlus" aria-hidden="true" />
       </button>
       <span class="sep" aria-hidden="true"></span>
-      <button type="button" class="tool" title="Rückgängig (Strg+Z)" aria-label="Rückgängig" [disabled]="!store.canUndo()" (click)="store.undo()">
+      <button type="button" class="tool" [attr.title]="t('board.toolbar.undoTitle')" [attr.aria-label]="t('board.toolbar.undo')" [disabled]="!store.canUndo()" (click)="store.undo()">
         <ng-icon name="lucideUndo2" aria-hidden="true" />
       </button>
-      <button type="button" class="tool" title="Wiederholen (Strg+Umschalt+Z)" aria-label="Wiederholen" [disabled]="!store.canRedo()" (click)="store.redo()">
+      <button type="button" class="tool" [attr.title]="t('board.toolbar.redoTitle')" [attr.aria-label]="t('board.toolbar.redo')" [disabled]="!store.canRedo()" (click)="store.redo()">
         <ng-icon name="lucideRedo2" aria-hidden="true" />
       </button>
     </div>
 
     @if (showStyle()) {
-      <div class="bar style" role="group" aria-label="Farbe und Stärke">
+      <div class="bar style" role="group" [attr.aria-label]="t('board.toolbar.styleGroup')">
         @if (ui.tool() === "note" || selectionIsNote()) {
           @for (color of noteColors; track color) {
             <button
@@ -99,7 +100,7 @@ const TOOLS: readonly ToolButton[] = [
               class="swatch"
               [style.background]="color"
               [class.active]="ui.noteColor() === color"
-              [attr.aria-label]="'Notizfarbe ' + color"
+              [attr.aria-label]="t('board.toolbar.noteColor', { color })"
               (click)="pickNoteColor(color)"
             ></button>
           }
@@ -111,7 +112,7 @@ const TOOLS: readonly ToolButton[] = [
               [class.ink]="$first"
               [style.background]="$first ? null : color"
               [class.active]="ui.color() === color"
-              [attr.aria-label]="'Farbe ' + color"
+              [attr.aria-label]="t('board.toolbar.color', { color })"
               [attr.data-testid]="'board-color-' + $index"
               (click)="pickColor(color)"
             ></button>
@@ -123,8 +124,8 @@ const TOOLS: readonly ToolButton[] = [
                 type="button"
                 class="size"
                 [class.active]="ui.size() === option.size"
-                [attr.aria-label]="option.label"
-                [attr.title]="option.label"
+                [attr.aria-label]="sizeLabel(option.id)"
+                [attr.title]="sizeLabel(option.id)"
                 (click)="pickSize(option.size)"
               >
                 <span class="dot" [style.inline-size.px]="option.size + 2" [style.block-size.px]="option.size + 2"></span>
@@ -211,6 +212,7 @@ const TOOLS: readonly ToolButton[] = [
   `,
 })
 export class BoardToolbar {
+  protected readonly t = t;
   protected readonly ui = inject(BoardUi);
   protected readonly store = inject(BoardStore);
   protected readonly tools = TOOLS;
@@ -242,6 +244,10 @@ export class BoardToolbar {
     return tool === "select" && [...kinds].every((kind) => kind === "stroke" || kind === "shape");
   });
 
+  protected sizeLabel(id: (typeof STROKE_SIZES)[number]["id"]): string {
+    return id === "s" ? t("board.sizes.thin") : id === "m" ? t("board.sizes.medium") : t("board.sizes.thick");
+  }
+
   protected pickColor(color: string): void {
     this.ui.color.set(color);
     this.restyle((kind) => (kind === "stroke" || kind === "shape" || kind === "text" ? { color } : undefined));
@@ -257,7 +263,7 @@ export class BoardToolbar {
     this.restyle((kind) => (kind === "stroke" || kind === "shape" ? { size } : undefined));
   }
 
-  /** Wendet eine Farbe oder Stärke auf die Auswahl an (nur im Auswahlwerkzeug). */
+  /** Applies a color or width to the selection (select tool only). */
   private restyle(patchFor: (kind: string) => { color?: string; size?: number } | undefined): void {
     if (this.ui.tool() !== "select") {
       return;

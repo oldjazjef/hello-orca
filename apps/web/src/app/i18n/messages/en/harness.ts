@@ -1,4 +1,154 @@
 import type { MessageTree } from "../../types";
 
 /** Texts of the harness area. */
-export const harness = {} as const satisfies MessageTree;
+export const harness = {
+  editor: {
+    heading: "Harness",
+    intro: "The harness determines what this project's agents work with: tools, environment and checks. Every plugin can be switched on and off and configured. Changes apply to all jobs that start afterwards.",
+    claudeOnly: "Claude only",
+    on: "On",
+    off: "Off",
+    toggleLabel: "Switch {title} on or off",
+    loadFailed: "The harness could not be loaded.",
+    saveFailed: "The plugin could not be saved.",
+  },
+  categories: {
+    tools: "Tools",
+    run: "Flows",
+    safety: "Safety and costs",
+  },
+  plugins: {
+    scratchpad: {
+      title: "Files",
+      summary: "Shared file storage of the project for humans and agents (tools list_files, read_file, write_file and the \"Files\" tab).",
+    },
+    board: {
+      title: "Board",
+      summary: "Shared canvas with notes, images and comments (tools board_read, board_view, board_edit and the \"Board\" tab).",
+    },
+    browser: {
+      title: "Browser",
+      summary: "Built-in headless Chromium: open pages, click, take screenshots.",
+    },
+    mcpServers: {
+      title: "Custom MCP servers",
+      summary: "Further MCP servers for the project's agents, e.g. Sentry, a database or Figma.",
+    },
+    environment: {
+      title: "Environment and secrets",
+      summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.",
+    },
+    verify: {
+      title: "Verify command",
+      summary: "A command (e.g. pnpm test) runs before the pull request. If it is red, the agent fixes it first.",
+    },
+    session: {
+      title: "Resume session",
+      summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.",
+    },
+    schedule: {
+      title: "Scheduled jobs",
+      summary: "Tasks that hello-orca starts regularly, e.g. a nightly test run.",
+    },
+    memory: {
+      title: "Project memory",
+      summary: "Notes about the project that every job gets in its prompt. The coordinator maintains them.",
+    },
+    usage: {
+      title: "Costs and tokens",
+      summary: "Shows costs and tokens per job and project. Optionally with an upper limit per job.",
+    },
+    network: {
+      title: "Network",
+      summary: "The runner only reaches allowed hosts (Anthropic, OpenAI, package registries, GitHub read-only and the project's hosts). When disabled the network is open.",
+    },
+    sandbox: {
+      title: "Sandbox",
+      summary: "Limits for the runner container: CPU, memory and processes.",
+    },
+  },
+  form: {
+    save: "Save",
+    remove: "Remove",
+    enabled: "Enabled",
+    name: "Name",
+  },
+  usage: {
+    limitLabel: "Upper limit per job in US dollars (empty = none)",
+    limitPlaceholder: "e.g. 5",
+    hint: "Applies to Claude: the job ends as soon as its costs reach the limit. Codex reports no costs; only tokens count there.",
+    tokens: "{input} tokens in, {output} out",
+  },
+  session: {
+    onRetry: "New attempts continue the session of the failed job",
+    onFollowUp: "Follow-up tasks in the thread continue the predecessor's session",
+    hint: "Claude only. If the session is no longer in the runner (e.g. after a new runner), the job starts fresh.",
+  },
+  verify: {
+    command: "Verify command (empty = check nothing)",
+    rounds: "Repair rounds (0 to 3)",
+    timeout: "Time limit in seconds",
+    failIfRed: "Fail the job if the command stays red (otherwise it is published and the warning is noted in the report)",
+    hint: "The command runs in the runner in every repository the job changed something in. If it is red, the agent gets the output and repairs before the pull request is created.",
+  },
+  sandbox: {
+    cpus: "CPU cores (empty = unlimited)",
+    cpusPlaceholder: "e.g. 2",
+    memory: "Memory in MB",
+    memoryPlaceholder: "e.g. 4096",
+    pids: "Processes (maximum)",
+    pidsPlaceholder: "e.g. 512",
+    hint: "Applies to this project's runner container; running runners pick up new limits immediately (docker update). The network is controlled by the \"Network\" plugin.",
+  },
+  network: {
+    hosts: "Additional allowed hosts (one per line)",
+    hint: "Hostname or *.domain (any subdomain, not the domain itself), lowercase, without https://, port and path; IP addresses are not allowed. At most {max} entries.",
+    builtIn: "Built-in list ({count} hosts, always allowed)",
+    info: "The runner only reaches the network through a proxy on the host, and the proxy only lets these hosts through (and only ports 80 and 443, never IP addresses or internal addresses). WebFetch, the built-in browser, npm, pip and curl therefore only reach allowed hosts; web search runs server-side at Anthropic and keeps working. If something is blocked, it appears at the end of the job output. Git and gh run outside the runner and are not affected. Changes apply from the next start of the runner. When disabled the network is open.",
+  },
+  memory: {
+    label: "Notes about the project",
+    placeholder: "Conventions, decisions, commands, pitfalls …",
+    hint: "{count} of {max} characters. Every job gets this text in its prompt. The coordinator may update it with the memory_write tool; your changes here apply immediately.",
+  },
+  mcp: {
+    command: "Command",
+    args: "Arguments (one per line)",
+    env: "Environment (NAME=value per line; {placeholder} inserts a project variable)",
+    add: "Add MCP server",
+    hint: "Stdio servers that start in the runner (e.g. via npx). Create secrets under \"Environment and secrets\" and refer to them here with {placeholder}. Fixed values in the environment count as secrets: after saving, the list no longer shows them (leave empty to keep the stored value).",
+  },
+  environment: {
+    value: "Value",
+    storedPlaceholder: "unchanged (stored)",
+    secret: "Secret (never shown again after saving)",
+    add: "Add variable",
+    hint: "Applies to the CLI and the verify command of every job in the runner. Secret values are redacted in the job output. Names such as PATH, HOME, ORCA_*, CLAUDE_* or ANTHROPIC_* are reserved.",
+  },
+  schedule: {
+    title: "Title",
+    titlePlaceholder: "Nightly test run",
+    target: "Target (handle of an agent or team, without @)",
+    instruction: "Task",
+    instructionPlaceholder: "Run the tests and report what is red.",
+    every: "Repeat",
+    hourly: "hourly",
+    daily: "daily",
+    weekly: "weekly",
+    weekday: "Weekday",
+    hour: "Hour",
+    minute: "Minute",
+    timezone: "Time zone",
+    add: "Add scheduled job",
+    hint: "hello-orca starts the task at the set time as if someone had written it in the chat. A new entry starts at the next occurrence, not immediately.",
+    weekdays: {
+      sunday: "Sunday",
+      monday: "Monday",
+      tuesday: "Tuesday",
+      wednesday: "Wednesday",
+      thursday: "Thursday",
+      friday: "Friday",
+      saturday: "Saturday",
+    },
+  },
+} as const satisfies MessageTree;

@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, Directive, effect, input, output, signal, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, Directive, effect, input, output, signal, untracked } from "@angular/core";
 import { type CustomMcpServer, type EnvVariable, MEMORY_MAX_CHARS, NETWORK_ALLOW_MAX, NETWORK_DEFAULT_ALLOW, type ScheduleEntry } from "@orca/protocol";
 import type { HarnessConfigInputs, HarnessConfigs } from "@orca/protocol";
+import { t } from "../i18n/i18n";
 import { checkedOf, linesOf, numberOrNull, textOf } from "./form-helpers";
 
-// Die Formulare der Plugins im Harness-Editor. Jedes bekommt die gespeicherte Konfiguration, hält Änderungen lokal und gibt
-// beim Speichern die neue Konfiguration aus; geprüft wird sie vom Server (dieselben Zod-Schemas wie im Protokoll).
+// The forms of the plugins in the harness editor. Each gets the stored configuration, keeps changes locally and emits the
+// new configuration on save; the server validates it (the same Zod schemas as in the protocol).
 
 const FORM_STYLES = `
   :host {
@@ -48,9 +49,10 @@ const FORM_STYLES = `
   }
 `;
 
-/** Gemeinsame Eingaben der Formulare. */
+/** Shared inputs of the forms. */
 @Directive()
 abstract class PluginForm {
+  protected readonly t = t;
   readonly saving = input(false);
   readonly error = input<string | null>(null);
 }
@@ -61,12 +63,12 @@ abstract class PluginForm {
   template: `
     <form class="stack" (submit)="submit($event)">
       <label>
-        Obergrenze je Job in US-Dollar (leer = keine)
-        <input type="text" inputmode="decimal" [value]="limit()" (input)="limit.set(text($event))" placeholder="z. B. 5" data-testid="usage-limit-input" />
+        {{ t("harness.usage.limitLabel") }}
+        <input type="text" inputmode="decimal" [value]="limit()" (input)="limit.set(text($event))" [placeholder]="t('harness.usage.limitPlaceholder')" data-testid="usage-limit-input" />
       </label>
-      <p class="hint">Gilt für Claude: Der Job endet, sobald seine Kosten die Grenze erreichen. Codex meldet keine Kosten; dort zählen nur Tokens.</p>
+      <p class="hint">{{ t("harness.usage.hint") }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -102,11 +104,11 @@ export class UsagePluginForm extends PluginForm {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <form class="stack" (submit)="submit($event)">
-      <label class="checkbox"><input type="checkbox" [checked]="onRetry()" (change)="onRetry.set(checked($event))" data-testid="session-retry" /> Neue Versuche setzen die Sitzung des fehlgeschlagenen Jobs fort</label>
-      <label class="checkbox"><input type="checkbox" [checked]="onFollowUp()" (change)="onFollowUp.set(checked($event))" data-testid="session-follow-up" /> Folgeaufträge im Thread setzen die Sitzung des Vorgängers fort</label>
-      <p class="hint">Nur Claude. Ist die Sitzung im Runner nicht mehr da (z. B. nach einem neuen Runner), startet der Job frisch.</p>
+      <label class="checkbox"><input type="checkbox" [checked]="onRetry()" (change)="onRetry.set(checked($event))" data-testid="session-retry" /> {{ t("harness.session.onRetry") }}</label>
+      <label class="checkbox"><input type="checkbox" [checked]="onFollowUp()" (change)="onFollowUp.set(checked($event))" data-testid="session-follow-up" /> {{ t("harness.session.onFollowUp") }}</label>
+      <p class="hint">{{ t("harness.session.hint") }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -145,23 +147,23 @@ export class SessionPluginForm extends PluginForm {
   template: `
     <form class="stack" (submit)="submit($event)">
       <label>
-        Prüfbefehl (leer = nichts prüfen)
+        {{ t("harness.verify.command") }}
         <input type="text" [value]="command()" (input)="command.set(text($event))" placeholder="pnpm test" autocomplete="off" data-testid="verify-command" />
       </label>
       <div class="row">
         <label>
-          Reparaturrunden (0 bis 3)
+          {{ t("harness.verify.rounds") }}
           <input type="number" min="0" max="3" [value]="rounds()" (input)="rounds.set(text($event))" data-testid="verify-rounds" />
         </label>
         <label>
-          Zeitlimit in Sekunden
+          {{ t("harness.verify.timeout") }}
           <input type="number" min="30" max="3600" [value]="timeout()" (input)="timeout.set(text($event))" data-testid="verify-timeout" />
         </label>
       </div>
-      <label class="checkbox"><input type="checkbox" [checked]="failIfRed()" (change)="failIfRed.set(checked($event))" data-testid="verify-fail" /> Job fehlschlagen lassen, wenn der Befehl rot bleibt (sonst wird veröffentlicht und die Warnung im Bericht vermerkt)</label>
-      <p class="hint">Der Befehl läuft im Runner in jedem Repository, in dem der Job etwas geändert hat. Ist er rot, bekommt der Agent die Ausgabe und repariert, bevor der Pull Request entsteht.</p>
+      <label class="checkbox"><input type="checkbox" [checked]="failIfRed()" (change)="failIfRed.set(checked($event))" data-testid="verify-fail" /> {{ t("harness.verify.failIfRed") }}</label>
+      <p class="hint">{{ t("harness.verify.hint") }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -212,21 +214,21 @@ export class VerifyPluginForm extends PluginForm {
     <form class="stack" (submit)="submit($event)">
       <div class="row">
         <label>
-          CPU-Kerne (leer = unbegrenzt)
-          <input type="text" inputmode="decimal" [value]="cpus()" (input)="cpus.set(text($event))" placeholder="z. B. 2" data-testid="sandbox-cpus" />
+          {{ t("harness.sandbox.cpus") }}
+          <input type="text" inputmode="decimal" [value]="cpus()" (input)="cpus.set(text($event))" [placeholder]="t('harness.sandbox.cpusPlaceholder')" data-testid="sandbox-cpus" />
         </label>
         <label>
-          Arbeitsspeicher in MB
-          <input type="text" inputmode="numeric" [value]="memory()" (input)="memory.set(text($event))" placeholder="z. B. 4096" data-testid="sandbox-memory" />
+          {{ t("harness.sandbox.memory") }}
+          <input type="text" inputmode="numeric" [value]="memory()" (input)="memory.set(text($event))" [placeholder]="t('harness.sandbox.memoryPlaceholder')" data-testid="sandbox-memory" />
         </label>
         <label>
-          Prozesse (höchstens)
-          <input type="text" inputmode="numeric" [value]="pids()" (input)="pids.set(text($event))" placeholder="z. B. 512" data-testid="sandbox-pids" />
+          {{ t("harness.sandbox.pids") }}
+          <input type="text" inputmode="numeric" [value]="pids()" (input)="pids.set(text($event))" [placeholder]="t('harness.sandbox.pidsPlaceholder')" data-testid="sandbox-pids" />
         </label>
       </div>
-      <p class="hint">Gilt für den Runner-Container dieses Projekts; laufende Runner übernehmen neue Grenzen sofort (docker update). Das Netzwerk regelt das Plugin «Netzwerk».</p>
+      <p class="hint">{{ t("harness.sandbox.hint") }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -267,14 +269,14 @@ export class SandboxPluginForm extends PluginForm {
   template: `
     <form class="stack" (submit)="submit($event)">
       <label>
-        Zusätzlich erlaubte Hosts (einer pro Zeile)
+        {{ t("harness.network.hosts") }}
         <textarea rows="5" [value]="hosts()" (input)="hosts.set(text($event))" placeholder="api.example.com&#10;*.cdn.example.org" data-testid="network-allow"></textarea>
       </label>
       <p class="hint">
-        Hostname oder *.domain (jede Subdomain, nicht die Domain selbst), klein geschrieben, ohne https://, Port und Pfad; IP-Adressen sind nicht erlaubt. Höchstens {{ max }} Einträge.
+        {{ t("harness.network.hint", { max }) }}
       </p>
       <details>
-        <summary>Eingebaute Liste ({{ defaults.length }} Hosts, immer erlaubt)</summary>
+        <summary>{{ t("harness.network.builtIn", { count: defaults.length }) }}</summary>
         <ul class="defaults" data-testid="network-defaults">
           @for (host of defaults; track host) {
             <li>
@@ -284,12 +286,10 @@ export class SandboxPluginForm extends PluginForm {
         </ul>
       </details>
       <p class="hint">
-        Der Runner erreicht das Netz nur über einen Proxy des Hosts, und der lässt nur diese Hosts durch (und nur Port 80 und 443, nie IP-Adressen oder interne Adressen).
-        WebFetch, der eingebaute Browser, npm, pip und curl erreichen deshalb nur erlaubte Hosts; die Websuche läuft serverseitig bei Anthropic und funktioniert weiter. Wird etwas blockiert, steht es am Ende der Jobausgabe.
-        Git und gh laufen ausserhalb des Runners und sind nicht betroffen. Änderungen gelten ab dem nächsten Start des Runners. Ausgeschaltet ist das Netzwerk offen.
+        {{ t("harness.network.info") }}
       </p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -338,12 +338,12 @@ export class NetworkPluginForm extends PluginForm {
   template: `
     <form class="stack" (submit)="submit($event)">
       <label>
-        Notizen zum Projekt
-        <textarea rows="10" [value]="body()" (input)="body.set(text($event))" placeholder="Konventionen, Entscheidungen, Befehle, Stolpersteine …" data-testid="memory-text"></textarea>
+        {{ t("harness.memory.label") }}
+        <textarea rows="10" [value]="body()" (input)="body.set(text($event))" [placeholder]="t('harness.memory.placeholder')" data-testid="memory-text"></textarea>
       </label>
-      <p class="hint">{{ body().length }} von {{ max }} Zeichen. Jeder Job bekommt diesen Text im Prompt. Der Koordinator darf ihn mit dem Werkzeug memory_write fortschreiben; deine Änderungen hier gelten sofort.</p>
+      <p class="hint">{{ t("harness.memory.hint", { count: body().length, max }) }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -375,7 +375,7 @@ export class MemoryPluginForm extends PluginForm {
   }
 }
 
-/** Eine Zeile im Formular der MCP-Server: Argumente und Umgebung als Text, eine Angabe je Zeile. */
+/** A row in the MCP servers form: arguments and environment as text, one entry per line. */
 interface McpRow {
   name: string;
   command: string;
@@ -393,34 +393,34 @@ interface McpRow {
         <div class="item" [attr.data-testid]="'mcp-row-' + index">
           <div class="row">
             <label>
-              Name
+              {{ t("harness.form.name") }}
               <input type="text" [value]="row.name" (input)="edit(index, 'name', text($event))" placeholder="sentry" autocomplete="off" data-testid="mcp-name" />
             </label>
             <label>
-              Befehl
+              {{ t("harness.mcp.command") }}
               <input type="text" [value]="row.command" (input)="edit(index, 'command', text($event))" placeholder="npx" autocomplete="off" data-testid="mcp-command" />
             </label>
           </div>
           <label>
-            Argumente (eines je Zeile)
+            {{ t("harness.mcp.args") }}
             <textarea rows="3" [value]="row.argsText" (input)="edit(index, 'argsText', text($event))" placeholder="-y&#10;@sentry/mcp-server" data-testid="mcp-args"></textarea>
           </label>
           <label>
-            Umgebung (NAME=Wert je Zeile; <code>&#36;&#123;NAME&#125;</code> setzt eine Variable des Projekts ein)
+            {{ t("harness.mcp.env", { placeholder: variableRef }) }}
             <textarea rows="2" [value]="row.envText" (input)="edit(index, 'envText', text($event))" placeholder="SENTRY_AUTH_TOKEN=&#36;&#123;SENTRY_TOKEN&#125;" data-testid="mcp-env"></textarea>
           </label>
           <div class="actions">
-            <label class="checkbox"><input type="checkbox" [checked]="row.enabled" (change)="editEnabled(index, checked($event))" /> Eingeschaltet</label>
-            <button type="button" class="btn btn-sm" (click)="remove(index)" data-testid="mcp-remove">Entfernen</button>
+            <label class="checkbox"><input type="checkbox" [checked]="row.enabled" (change)="editEnabled(index, checked($event))" /> {{ t("harness.form.enabled") }}</label>
+            <button type="button" class="btn btn-sm" (click)="remove(index)" data-testid="mcp-remove">{{ t("harness.form.remove") }}</button>
           </div>
         </div>
       }
       <div class="actions">
-        <button type="button" class="btn btn-sm" (click)="add()" data-testid="mcp-add">MCP-Server hinzufügen</button>
+        <button type="button" class="btn btn-sm" (click)="add()" data-testid="mcp-add">{{ t("harness.mcp.add") }}</button>
       </div>
-      <p class="hint">Stdio-Server, die im Runner starten (z. B. per npx). Geheimnisse legst du unter «Umgebung und Geheimnisse» an und verweist hier mit &#36;&#123;NAME&#125; darauf. Feste Werte in der Umgebung gelten als Geheimnis: Nach dem Speichern zeigt die Liste sie nicht mehr an (leer lassen behält den gespeicherten Wert).</p>
+      <p class="hint">{{ t("harness.mcp.hint", { placeholder: variableRef }) }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -432,6 +432,7 @@ interface McpRow {
 export class McpServersPluginForm extends PluginForm {
   readonly config = input.required<HarnessConfigs["mcp-servers"]>();
   readonly saved = output<HarnessConfigInputs["mcp-servers"]>();
+  protected readonly variableRef = "${NAME}";
   protected readonly rows = signal<McpRow[]>([]);
   protected readonly text = textOf;
   protected readonly checked = checkedOf;
@@ -490,7 +491,7 @@ export class McpServersPluginForm extends PluginForm {
   }
 }
 
-/** Eine Variable im Formular; `stored` heisst: Der Server hat dafür ein Geheimnis, das nie zurückkommt. */
+/** A variable in the form; `stored` means the server holds a secret for it that never comes back. */
 interface EnvRow {
   name: string;
   value: string;
@@ -507,33 +508,33 @@ interface EnvRow {
         <div class="item" [attr.data-testid]="'env-row-' + index">
           <div class="row">
             <label>
-              Name
+              {{ t("harness.form.name") }}
               <input type="text" [value]="row.name" (input)="edit(index, 'name', text($event))" placeholder="STRIPE_TEST_KEY" autocomplete="off" data-testid="env-name" />
             </label>
             <label>
-              Wert
+              {{ t("harness.environment.value") }}
               <input
                 [type]="row.secret ? 'password' : 'text'"
                 [value]="row.value"
                 (input)="edit(index, 'value', text($event))"
-                [placeholder]="row.secret && row.stored ? 'unverändert (gespeichert)' : ''"
+                [placeholder]="row.secret && row.stored ? t('harness.environment.storedPlaceholder') : ''"
                 autocomplete="off"
                 data-testid="env-value"
               />
             </label>
           </div>
           <div class="actions">
-            <label class="checkbox"><input type="checkbox" [checked]="row.secret" (change)="editSecret(index, checked($event))" data-testid="env-secret" /> Geheimnis (wird nach dem Speichern nie wieder angezeigt)</label>
-            <button type="button" class="btn btn-sm" (click)="remove(index)" data-testid="env-remove">Entfernen</button>
+            <label class="checkbox"><input type="checkbox" [checked]="row.secret" (change)="editSecret(index, checked($event))" data-testid="env-secret" /> {{ t("harness.environment.secret") }}</label>
+            <button type="button" class="btn btn-sm" (click)="remove(index)" data-testid="env-remove">{{ t("harness.form.remove") }}</button>
           </div>
         </div>
       }
       <div class="actions">
-        <button type="button" class="btn btn-sm" (click)="add()" data-testid="env-add">Variable hinzufügen</button>
+        <button type="button" class="btn btn-sm" (click)="add()" data-testid="env-add">{{ t("harness.environment.add") }}</button>
       </div>
-      <p class="hint">Gilt für die CLI und den Prüfbefehl jedes Jobs im Runner. Geheime Werte werden in der Ausgabe der Jobs geschwärzt. Namen wie PATH, HOME, ORCA_*, CLAUDE_* oder ANTHROPIC_* sind reserviert.</p>
+      <p class="hint">{{ t("harness.environment.hint") }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -582,7 +583,18 @@ export class EnvironmentPluginForm extends PluginForm {
   }
 }
 
-const WEEKDAYS = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"] as const;
+/** Names of the weekdays in the active language, Sunday first (like `Date.getDay()`). */
+function weekdayNames(): readonly string[] {
+  return [
+    t("harness.schedule.weekdays.sunday"),
+    t("harness.schedule.weekdays.monday"),
+    t("harness.schedule.weekdays.tuesday"),
+    t("harness.schedule.weekdays.wednesday"),
+    t("harness.schedule.weekdays.thursday"),
+    t("harness.schedule.weekdays.friday"),
+    t("harness.schedule.weekdays.saturday"),
+  ];
+}
 
 interface ScheduleRow {
   id: string;
@@ -610,32 +622,32 @@ function newId(): string {
         <div class="item" [attr.data-testid]="'schedule-row-' + index">
           <div class="row">
             <label>
-              Titel
-              <input type="text" [value]="row.title" (input)="edit(index, 'title', text($event))" placeholder="Nächtlicher Testlauf" data-testid="schedule-title" />
+              {{ t("harness.schedule.title") }}
+              <input type="text" [value]="row.title" (input)="edit(index, 'title', text($event))" [placeholder]="t('harness.schedule.titlePlaceholder')" data-testid="schedule-title" />
             </label>
             <label>
-              Ziel (Handle eines Agents oder Teams, ohne &#64;)
+              {{ t("harness.schedule.target") }}
               <input type="text" [value]="row.target" (input)="edit(index, 'target', text($event))" placeholder="dev" autocomplete="off" data-testid="schedule-target" />
             </label>
           </div>
           <label>
-            Auftrag
-            <textarea rows="3" [value]="row.instruction" (input)="edit(index, 'instruction', text($event))" placeholder="Führe die Tests aus und melde, was rot ist." data-testid="schedule-instruction"></textarea>
+            {{ t("harness.schedule.instruction") }}
+            <textarea rows="3" [value]="row.instruction" (input)="edit(index, 'instruction', text($event))" [placeholder]="t('harness.schedule.instructionPlaceholder')" data-testid="schedule-instruction"></textarea>
           </label>
           <div class="row">
             <label>
-              Wiederholung
+              {{ t("harness.schedule.every") }}
               <select [value]="row.every" (change)="editEvery(index, text($event))" data-testid="schedule-every">
-                <option value="hour" [selected]="row.every === 'hour'">stündlich</option>
-                <option value="day" [selected]="row.every === 'day'">täglich</option>
-                <option value="week" [selected]="row.every === 'week'">wöchentlich</option>
+                <option value="hour" [selected]="row.every === 'hour'">{{ t("harness.schedule.hourly") }}</option>
+                <option value="day" [selected]="row.every === 'day'">{{ t("harness.schedule.daily") }}</option>
+                <option value="week" [selected]="row.every === 'week'">{{ t("harness.schedule.weekly") }}</option>
               </select>
             </label>
             @if (row.every === "week") {
               <label>
-                Wochentag
+                {{ t("harness.schedule.weekday") }}
                 <select [value]="row.weekday" (change)="edit(index, 'weekday', text($event))" data-testid="schedule-weekday">
-                  @for (name of weekdays; track name; let day = $index) {
+                  @for (name of weekdays(); track $index; let day = $index) {
                     <option [value]="day" [selected]="row.weekday === day">{{ name }}</option>
                   }
                 </select>
@@ -643,31 +655,31 @@ function newId(): string {
             }
             @if (row.every !== "hour") {
               <label>
-                Stunde
+                {{ t("harness.schedule.hour") }}
                 <input type="number" min="0" max="23" [value]="row.hour" (input)="edit(index, 'hour', text($event))" data-testid="schedule-hour" />
               </label>
             }
             <label>
-              Minute
+              {{ t("harness.schedule.minute") }}
               <input type="number" min="0" max="59" [value]="row.minute" (input)="edit(index, 'minute', text($event))" data-testid="schedule-minute" />
             </label>
             <label>
-              Zeitzone
+              {{ t("harness.schedule.timezone") }}
               <input type="text" [value]="row.timezone" (input)="edit(index, 'timezone', text($event))" data-testid="schedule-timezone" />
             </label>
           </div>
           <div class="actions">
-            <label class="checkbox"><input type="checkbox" [checked]="row.enabled" (change)="editEnabled(index, checked($event))" /> Eingeschaltet</label>
-            <button type="button" class="btn btn-sm" (click)="remove(index)" data-testid="schedule-remove">Entfernen</button>
+            <label class="checkbox"><input type="checkbox" [checked]="row.enabled" (change)="editEnabled(index, checked($event))" /> {{ t("harness.form.enabled") }}</label>
+            <button type="button" class="btn btn-sm" (click)="remove(index)" data-testid="schedule-remove">{{ t("harness.form.remove") }}</button>
           </div>
         </div>
       }
       <div class="actions">
-        <button type="button" class="btn btn-sm" (click)="add()" data-testid="schedule-add">Geplanten Job hinzufügen</button>
+        <button type="button" class="btn btn-sm" (click)="add()" data-testid="schedule-add">{{ t("harness.schedule.add") }}</button>
       </div>
-      <p class="hint">hello-orca startet den Auftrag zur eingestellten Zeit, als hätte ihn jemand im Chat geschrieben. Ein neuer Eintrag startet zum nächsten Termin, nicht sofort.</p>
+      <p class="hint">{{ t("harness.schedule.hint") }}</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">Speichern</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
         @if (error(); as message) {
           <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
         }
@@ -680,7 +692,7 @@ export class SchedulePluginForm extends PluginForm {
   readonly config = input.required<HarnessConfigs["schedule"]>();
   readonly saved = output<HarnessConfigInputs["schedule"]>();
   protected readonly rows = signal<ScheduleRow[]>([]);
-  protected readonly weekdays = WEEKDAYS;
+  protected readonly weekdays = computed(() => weekdayNames());
   protected readonly text = textOf;
   protected readonly checked = checkedOf;
 
@@ -746,5 +758,5 @@ function toRow(entry: ScheduleEntry): ScheduleRow {
   };
 }
 
-/** Alle Formulare, die der Editor einbindet. */
+/** All forms the editor includes. */
 export const PLUGIN_FORMS = [UsagePluginForm, SessionPluginForm, VerifyPluginForm, SandboxPluginForm, NetworkPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm, SchedulePluginForm] as const;
