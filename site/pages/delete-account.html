@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+<!-- include: head -->
+    <title>Delete your account and data – hello-orca</title>
+    <meta name="description" content="How to delete your hello-orca account and the data stored with it." />
+  </head>
+  <body data-page="page.deleteAccount">
+<!-- include: header -->
+    <main class="legal wrap">
+      <h1 data-i18n="page.deleteAccount">Delete your account and data</h1>
+<!-- include: updated -->
+
+      <div data-lang-only="en">
+        <p class="summary">
+          Your hello-orca account exists only on the hello-orca server you signed in to, not with the developer of the app.
+          It is deleted by the operator of that server.
+        </p>
+
+        <h2>Delete your account</h2>
+        <ol>
+          <li>
+            Ask the administrator of your hello-orca server (usually the person who invited you) to delete your account and
+            your data. Tell them the server address and the e-mail address of your account.
+          </li>
+          <li>
+            If you can't reach the administrator, write to <span data-config="email"></span> with the server address. We will
+            help you find the right contact. We cannot delete accounts ourselves, because we have no access to any
+            hello-orca server.
+          </li>
+        </ol>
+
+        <h2>What is deleted</h2>
+        <p>
+          Your account (name, handle, e-mail address, password hash), your sessions and your workspace memberships. Content
+          you created in shared projects (messages, files, jobs) and entries in the audit log may be kept or anonymized by the
+          operator as far as they need them for the project or are required to keep them; ask the operator about their
+          retention periods.
+        </p>
+
+        <h2>Delete the data on your device</h2>
+        <p>
+          Signing out in the app deletes your session from the device. Uninstalling the app deletes everything the app stored
+          (server addresses, session, language).
+        </p>
+
+        <h2>If you run your own server</h2>
+        <p>
+          You are the operator: you control all data. Deleting the instance with its data volumes (for example
+          <code>docker compose down -v</code>) removes all accounts and content.
+        </p>
+      </div>
+
+      <div data-lang-only="de">
+        <p class="summary">
+          Dein hello-orca-Konto gibt es nur auf dem hello-orca-Server, bei dem du dich angemeldet hast, nicht beim
+          Entwickler der App. Gelöscht wird es vom Betreiber dieses Servers.
+        </p>
+
+        <h2>Konto löschen</h2>
+        <ol>
+          <li>
+            Bitte den Administrator deines hello-orca-Servers (meist die Person, die dich eingeladen hat), dein Konto und
+            deine Daten zu löschen. Nenne ihm die Serveradresse und die E-Mail-Adresse deines Kontos.
+          </li>
+          <li>
+            Erreichst du den Administrator nicht, schreib an <span data-config="email"></span> mit der Serveradresse. Wir
+            helfen dir, die richtige Kontaktperson zu finden. Selbst löschen können wir Konten nicht, weil wir keinen Zugriff
+            auf hello-orca-Server haben.
+          </li>
+        </ol>
+
+        <h2>Was gelöscht wird</h2>
+        <p>
+          Dein Konto (Name, Handle, E-Mail-Adresse, Passwort-Hash), deine Sitzungen und deine Workspace-Mitgliedschaften.
+          Inhalte, die du in gemeinsamen Projekten erstellt hast (Nachrichten, Dateien, Jobs), und Einträge im Audit-Log kann
+          der Betreiber behalten oder anonymisieren, soweit er sie für das Projekt braucht oder aufbewahren muss; frag den
+          Betreiber nach seinen Aufbewahrungsfristen.
+        </p>
+
+        <h2>Daten auf deinem Gerät löschen</h2>
+        <p>
+          Abmelden in der App löscht deine Sitzung vom Gerät. Deinstallieren der App löscht alles, was die App gespeichert hat
+          (Serveradressen, Sitzung, Sprache).
+        </p>
+
+        <h2>Wenn du einen eigenen Server betreibst</h2>
+        <p>
+          Du bist der Betreiber und verfügst über alle Daten. Löschst du die Instanz mit ihren Daten-Volumes (etwa mit
+          <code>docker compose down -v</code>), sind alle Konten und Inhalte weg.
+        </p>
+      </div>
+    </main>
+<!-- include: footer -->
+  </body>
+</html>
