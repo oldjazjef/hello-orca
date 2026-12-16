@@ -226,7 +226,7 @@ function layoutFlow(group: readonly Job[], allEdges: readonly JobEdge[], metrics
   return { id: first.id, root: first, nodes, edges: positioned, width, height, latestNumber: Math.max(...group.map((job) => job.number)) };
 }
 
-/** Weiche Kurve von unten Mitte (Quelle) nach oben Mitte (Ziel). */
+/** Smooth curve from bottom center (source) to top center (target). */
 function edgePath(from: PositionedNode, to: PositionedNode, metrics: GraphMetrics): string {
   const x1 = from.x + metrics.nodeWidth / 2;
   const y1 = from.y + metrics.nodeHeight;
