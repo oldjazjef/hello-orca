@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/session/instance_address.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
@@ -20,7 +21,7 @@ http.Response json(
   headers: {'content-type': 'application/json', ...?headers},
 );
 
-/// Server-Fake: Anmeldung setzt ein Cookie je Instanz, `/auth/me` prüft das Cookie.
+/// Fake server: signing in sets a cookie per instance, `/auth/me` checks the cookie.
 http.Client fakeServer({
   Set<String> validCookies = const {},
   bool offline = false,
@@ -35,7 +36,7 @@ http.Client fakeServer({
       if (body['password'] != 'geheim-geheim') {
         return json({
           'statusCode': 401,
-          'message': 'E-Mail oder Passwort falsch.',
+          'message': 'Wrong email or password.',
         }, status: 401);
       }
       return json(
@@ -60,7 +61,7 @@ http.Client fakeServer({
     if (path.endsWith('/api/auth/logout')) {
       return json({'ok': true});
     }
-    return json({'message': 'nicht gefunden'}, status: 404);
+    return json({'message': 'not found'}, status: 404);
   });
 }
 
@@ -80,38 +81,41 @@ void main() {
         newInstanceId: () => newId,
       );
 
-  test('ohne gespeicherte Instanz startet die App abgemeldet', () async {
+  test('without a saved instance the app starts signed out', () async {
     final state = appState(fakeServer());
     await state.start();
     expect(state.status, AppStatus.signedOut);
     expect(state.api, isNull);
   });
 
-  test('Anmeldung speichert Instanz samt Cookie und macht sie aktiv', () async {
-    final state = appState(fakeServer());
-    await state.start();
-    await state.signIn(
-      address: InstanceAddress.parse('orca.example.com'),
-      email: 'anna@example.org',
-      password: 'geheim-geheim',
-    );
-    expect(state.status, AppStatus.signedIn);
-    expect(state.user?.displayName, 'Anna');
-    expect(state.activeInstance?.sessionCookie, 'cookie-orca.example.com');
+  test(
+    'signing in stores the instance with its cookie and makes it active',
+    () async {
+      final state = appState(fakeServer());
+      await state.start();
+      await state.signIn(
+        address: InstanceAddress.parse('orca.example.com'),
+        email: 'anna@example.org',
+        password: 'geheim-geheim',
+      );
+      expect(state.status, AppStatus.signedIn);
+      expect(state.user?.displayName, 'Anna');
+      expect(state.activeInstance?.sessionCookie, 'cookie-orca.example.com');
 
-    final reloaded = await repository.load();
-    expect(reloaded.active?.baseUrl.host, 'orca.example.com');
-    expect(reloaded.active?.sessionCookie, 'cookie-orca.example.com');
-  });
+      final reloaded = await repository.load();
+      expect(reloaded.active?.baseUrl.host, 'orca.example.com');
+      expect(reloaded.active?.sessionCookie, 'cookie-orca.example.com');
+    },
+  );
 
-  test('falsches Passwort wirft eine Fehlermeldung des Servers und speichert nichts', () async {
+  test('a wrong password throws the server error and stores nothing', () async {
     final state = appState(fakeServer());
     await state.start();
     await expectLater(
       state.signIn(
         address: InstanceAddress.parse('orca.example.com'),
         email: 'anna@example.org',
-        password: 'falsch',
+        password: 'wrong',
       ),
       throwsA(isA<Object>()),
     );
@@ -120,7 +124,7 @@ void main() {
   });
 
   test(
-    'mehrere Instanzen: zwischen ihnen wechseln, jede mit eigenem Cookie',
+    'several instances: switch between them, each with its own cookie',
     () async {
       final state = appState(
         fakeServer(
@@ -154,7 +158,7 @@ void main() {
   );
 
   test(
-    'abgelaufene Session: Cookie wird verworfen und das Formular erscheint',
+    'expired session: the cookie is discarded and the form appears',
     () async {
       store.values[InstanceRepository.storageKey] = jsonEncode(
         InstanceCatalog(
@@ -175,8 +179,27 @@ void main() {
     },
   );
 
+  test('a stored valid session is restored on start', () async {
+    store.values[InstanceRepository.storageKey] = jsonEncode(
+      InstanceCatalog(
+        instances: [
+          SavedInstance(
+            id: 'inst-1',
+            baseUrl: Uri.parse('https://orca.example.com'),
+            sessionCookie: 'gut',
+          ),
+        ],
+        activeId: 'inst-1',
+      ).toJson(),
+    );
+    final state = appState(fakeServer(validCookies: {'gut'}));
+    await state.start();
+    expect(state.status, AppStatus.signedIn);
+    expect(state.api?.sessionCookie, 'gut');
+  });
+
   test(
-    'gespeicherte gültige Session wird beim Start wiederhergestellt',
+    'an unreachable instance shows a notice and the session is kept',
     () async {
       store.values[InstanceRepository.storageKey] = jsonEncode(
         InstanceCatalog(
@@ -190,35 +213,16 @@ void main() {
           activeId: 'inst-1',
         ).toJson(),
       );
-      final state = appState(fakeServer(validCookies: {'gut'}));
+      final state = appState(fakeServer(offline: true));
       await state.start();
-      expect(state.status, AppStatus.signedIn);
-      expect(state.api?.sessionCookie, 'gut');
+      expect(state.status, AppStatus.unreachable);
+      expect(state.error?.code, OrcaErrorCode.unreachable);
+      expect((await repository.load()).active?.sessionCookie, 'gut');
     },
   );
 
-  test('nicht erreichbare Instanz zeigt einen Hinweis, die Session bleibt erhalten', () async {
-    store.values[InstanceRepository.storageKey] = jsonEncode(
-      InstanceCatalog(
-        instances: [
-          SavedInstance(
-            id: 'inst-1',
-            baseUrl: Uri.parse('https://orca.example.com'),
-            sessionCookie: 'gut',
-          ),
-        ],
-        activeId: 'inst-1',
-      ).toJson(),
-    );
-    final state = appState(fakeServer(offline: true));
-    await state.start();
-    expect(state.status, AppStatus.unreachable);
-    expect(state.error, contains('nicht erreichbar'));
-    expect((await repository.load()).active?.sessionCookie, 'gut');
-  });
-
   test(
-    'Abmelden verwirft das Cookie lokal, die Instanz bleibt gespeichert',
+    'signing out discards the cookie locally, the instance stays saved',
     () async {
       final state = appState(fakeServer());
       await state.start();
@@ -235,7 +239,7 @@ void main() {
     },
   );
 
-  test('ein unlesbarer Speicher wird wie leer behandelt', () async {
+  test('an unreadable store is treated as empty', () async {
     store.values[InstanceRepository.storageKey] = '{kaputt';
     expect((await repository.load()).instances, isEmpty);
   });

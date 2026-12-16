@@ -7,14 +7,17 @@ import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 
 import '../support/fixtures.dart';
+import '../support/localized_app.dart';
 
 Future<void> pumpTile(
   WidgetTester tester,
   ChatMessage message, {
   void Function(String)? onOpenJob,
+  Locale locale = const Locale('en'),
 }) {
   return tester.pumpWidget(
-    MaterialApp(
+    localizedApp(
+      locale: locale,
       home: Scaffold(
         body: MessageTile(message: message, onOpenJob: onOpenJob),
       ),
@@ -23,22 +26,22 @@ Future<void> pumpTile(
 }
 
 void main() {
-  testWidgets('Mensch: Name und Text', (tester) async {
+  testWidgets('human: name and text', (tester) async {
     await pumpTile(
       tester,
-      ChatMessage.fromJson(messageJson(body: 'Hallo Team')),
+      ChatMessage.fromJson(messageJson(body: 'Hello team')),
     );
     expect(find.text('Anna'), findsOneWidget);
-    expect(find.text('Hallo Team'), findsOneWidget);
+    expect(find.text('Hello team'), findsOneWidget);
   });
 
-  testWidgets('Agent: Name mit Kennzeichnung und offene Frage', (tester) async {
+  testWidgets('agent: name with badge and open question', (tester) async {
     await pumpTile(
       tester,
       ChatMessage.fromJson(
         messageJson(
           kind: 'agent',
-          body: 'Welcher Branch?',
+          body: 'Which branch?',
           authorName: 'Code-Agent',
           question: {'status': 'pending', 'answerMessageId': null},
         ),
@@ -46,56 +49,59 @@ void main() {
     );
     expect(find.text('Code-Agent'), findsOneWidget);
     expect(find.text('Agent'), findsOneWidget);
-    expect(find.text('Welcher Branch?'), findsOneWidget);
+    expect(find.text('Which branch?'), findsOneWidget);
     expect(
-      find.text('Wartet auf Antwort: im Thread antworten'),
+      find.text('Waiting for reply: answer in the thread'),
       findsOneWidget,
     );
   });
 
-  testWidgets('Job-Status: Karte, die den Job öffnet', (tester) async {
+  testWidgets('job status: card that opens the job', (tester) async {
     String? opened;
     await pumpTile(
       tester,
       ChatMessage.fromJson(
         messageJson(
           kind: 'job_status',
-          body: 'Job #142 gestartet',
+          body: 'Job #142 started',
           authorName: null,
           jobIdValue: jobId,
         ),
       ),
       onOpenJob: (id) => opened = id,
     );
-    expect(find.text('Job #142 gestartet'), findsOneWidget);
+    expect(find.text('Job #142 started'), findsOneWidget);
     await tester.tap(find.byKey(const Key('job-card')));
     expect(opened, jobId);
   });
 
-  testWidgets('Job-Karte: Status, Nummer, Titel ohne @mention und Agent', (
+  testWidgets('job card: status, number, title without @mention and agent', (
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(
+      localizedApp(
         home: Scaffold(
           body: MessageTile(
             message: ChatMessage.fromJson(
-              messageJson(body: '@code Baue den Start', jobIdValue: jobId),
+              messageJson(
+                body: '@code Build the start page',
+                jobIdValue: jobId,
+              ),
             ),
             job: Job.fromJson(jobJson()),
           ),
         ),
       ),
     );
-    expect(find.text('Läuft'), findsOneWidget);
+    expect(find.text('Running'), findsOneWidget);
     expect(find.textContaining('#142 '), findsOneWidget);
-    expect(find.text('Öffnen ›'), findsOneWidget);
+    expect(find.text('Open ›'), findsOneWidget);
   });
 
-  testWidgets('Bild: lädt die Bytes über den Loader', (tester) async {
+  testWidgets('image: loads the bytes through the loader', (tester) async {
     final requested = <String>[];
     await tester.pumpWidget(
-      MaterialApp(
+      localizedApp(
         home: Scaffold(
           body: MessageTile(
             message: ChatMessage.fromJson(
@@ -114,19 +120,37 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
   });
 
-  testWidgets('System: Hinweis ohne Autor', (tester) async {
+  testWidgets('german: labels follow the locale', (tester) async {
     await pumpTile(
       tester,
       ChatMessage.fromJson(
-        messageJson(kind: 'system', body: 'Runner gestartet', authorName: null),
+        messageJson(
+          kind: 'agent',
+          authorName: 'Code-Agent',
+          question: {'status': 'pending', 'answerMessageId': null},
+        ),
+      ),
+      locale: const Locale('de'),
+    );
+    expect(
+      find.text('Wartet auf Antwort: im Thread antworten'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('system: notice without an author', (tester) async {
+    await pumpTile(
+      tester,
+      ChatMessage.fromJson(
+        messageJson(kind: 'system', body: 'Runner started', authorName: null),
       ),
     );
-    expect(find.text('Runner gestartet'), findsOneWidget);
+    expect(find.text('Runner started'), findsOneWidget);
     expect(find.text('Anna'), findsNothing);
   });
 }
 
-/// Ein PNG mit einem transparenten Pixel.
+/// A PNG with one transparent pixel.
 const List<int> _onePixelPng = [
   0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, //
   0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,

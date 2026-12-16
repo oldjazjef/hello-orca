@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
@@ -9,13 +10,14 @@ import 'package:orca_mobile/src/realtime/platform_connector.dart';
 import 'package:orca_mobile/src/realtime/project_stream.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
+import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/thread_screen.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
-/// Projekt-Chat mit Hauptkanal, Job-Threads und Live-Updates (FR-MOB-05, FR-MOB-06).
+/// Project chat with the main channel, job threads and live updates (FR-MOB-05, FR-MOB-06).
 class ProjectChatScreen extends StatefulWidget {
   const ProjectChatScreen({
     required this.state,
@@ -63,7 +65,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     }
     final stream = ProjectStream(
       uri: api.streamUri,
-      // Native Clients senden Cookie und Origin selbst; der Server prüft den Origin gegen die Instanz.
+      // Native clients send cookie and origin themselves; the server checks the origin against the instance.
       headers: {'cookie': sessionCookieHeader(cookie), 'origin': api.origin},
       connect: connectLive,
     )..subscribe([widget.project.id]);
@@ -74,7 +76,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
       if (state == StreamState.reconnecting) {
         _wasDisconnected = true;
       } else if (state == StreamState.connected && _wasDisconnected) {
-        // Nach einem Abbruch fehlen Ereignisse: geladene Kanäle vollständig nachladen.
+        // Events are missing after a disconnect: reload the loaded channels completely.
         _wasDisconnected = false;
         unawaited(_chat.refreshLoaded());
       }
@@ -107,12 +109,13 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final main = _chat.timeline(null);
     final messages = main.messages;
     final error = _chat.error;
     final runningJobs = _chat.jobs.where((job) => job.status.isActive).length;
-    // Bildvorschau nur an der neuesten Karte eines Jobs (wie in der Webapp).
+    // Image preview only on the latest card of a job (like the web app).
     final latestCard = <String, String>{
       for (final message in messages) ?message.jobId: message.id,
     };
@@ -133,14 +136,12 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Pill(
-                label: runningJobs == 1
-                    ? '1 Auftrag läuft'
-                    : '$runningJobs Aufträge laufen',
+                label: l10n.runningTasks(runningJobs),
                 tone: Tone.warning,
               ),
             ),
           IconButton(
-            tooltip: 'Aktualisieren',
+            tooltip: l10n.refresh,
             icon: const Icon(Icons.refresh),
             onPressed: () => unawaited(_chat.refreshLoaded()),
           ),
@@ -152,13 +153,13 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
             MaterialBanner(
               backgroundColor: colors.danger.background,
               content: Text(
-                error,
+                localizedErrorText(l10n, error),
                 style: TextStyle(color: colors.danger.foreground),
               ),
               actions: [
                 TextButton(
                   onPressed: () => unawaited(_chat.loadOverview()),
-                  child: const Text('Erneut laden'),
+                  child: Text(l10n.reload),
                 ),
               ],
             ),
@@ -170,8 +171,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(32),
                       child: Text(
-                        'Noch keine Nachrichten. Mit @ sprichst du Agenten und Teams an; '
-                        'ein Auftrag entsteht beim Senden.',
+                        l10n.noMessagesYet,
                         textAlign: TextAlign.center,
                         style: TextStyle(color: colors.mutedForeground),
                       ),
@@ -213,9 +213,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           Composer(
             candidates: _chat.candidates,
             onSend: _send,
-            hintText:
-                'Nachricht an #${widget.project.name} … mit @ einen Agenten oder ein Team ansprechen',
-            status: _chat.live ? 'Live verbunden' : 'Verbinde …',
+            hintText: l10n.projectMessageHint(widget.project.name),
+            status: _chat.live ? l10n.liveConnected : l10n.connecting,
           ),
         ],
       ),
@@ -246,7 +245,7 @@ class _OlderButton extends StatelessWidget {
             ? const CircularProgressIndicator()
             : TextButton(
                 onPressed: onPressed,
-                child: const Text('Ältere Nachrichten laden'),
+                child: Text(AppLocalizations.of(context).loadOlderMessages),
               ),
       ),
     );

@@ -1,5 +1,5 @@
 name: orca_mobile
-description: "hello-orca-App für Android und iOS: Chat, Aufträge und Freigaben unterwegs."
+description: "hello-orca app for Android and iOS: chat, tasks and approvals on the go."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -30,6 +30,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
@@ -54,6 +57,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  # Generates lib/l10n/app_localizations*.dart from the ARB files on `flutter pub get` (see l10n.yaml).
+  generate: true
 
   assets:
     - assets/orca-icon.png

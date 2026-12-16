@@ -15,7 +15,7 @@ enum WorkspaceRole {
       enumFromWire(values, value, 'WorkspaceRole', (role) => role.wire);
 }
 
-/// Angemeldeter Benutzer (`UserProfile`, Antwort von `/api/auth/me` und `/api/auth/login`).
+/// Signed-in user (`UserProfile`, response of `/api/auth/me` and `/api/auth/login`).
 class UserProfile {
   const UserProfile({
     required this.id,
@@ -47,7 +47,7 @@ class UserProfile {
   final bool isInstanceAdmin;
 }
 
-/// Workspace aus Sicht eines Mitglieds (`WorkspaceSummary`).
+/// Workspace from the point of view of a member (`WorkspaceSummary`).
 class WorkspaceSummary {
   const WorkspaceSummary({
     required this.id,
@@ -67,7 +67,7 @@ class WorkspaceSummary {
   final WorkspaceRole role;
 }
 
-/// Antwort von `GET /api/workspaces`.
+/// Response of `GET /api/workspaces`.
 class WorkspaceListResponse {
   const WorkspaceListResponse({required this.workspaces});
 
@@ -81,7 +81,7 @@ class WorkspaceListResponse {
   final List<WorkspaceSummary> workspaces;
 }
 
-/// Body von `POST /api/auth/login` (`LoginRequest`).
+/// Body of `POST /api/auth/login` (`LoginRequest`).
 class LoginRequest {
   const LoginRequest({required this.email, required this.password});
 

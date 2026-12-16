@@ -6,24 +6,24 @@ import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 import 'package:orca_mobile/src/realtime/live_connection.dart';
 
-/// Wartet die angegebene Dauer. In Tests durch einen Fake ersetzbar.
+/// Waits for the given duration. Replaceable by a fake in tests.
 typedef Sleep = Future<void> Function(Duration duration);
 
-/// Zustand des Live-Streams für die Oberfläche.
+/// State of the live stream for the UI.
 enum StreamState { connecting, connected, reconnecting, closed }
 
-/// Wartezeit vor dem `attempt`-ten Wiederverbindungsversuch: 1, 2, 4, 8, 16, dann höchstens 30 Sekunden.
+/// Wait before the `attempt`-th reconnect attempt: 1, 2, 4, 8, 16, then at most 30 seconds.
 Duration reconnectDelay(int attempt) {
   final exponent = (attempt - 1).clamp(0, 5);
   final seconds = 1 << exponent;
   return Duration(seconds: seconds > 30 ? 30 : seconds);
 }
 
-/// Live-Verbindung zu `/api/projects/stream` (FR-MOB-05).
+/// Live connection to `/api/projects/stream` (FR-MOB-05).
 ///
-/// Verbindet sich, abonniert alle Projekte aus [subscribe] (auch nach jedem Wiederverbinden), leitet die Ereignisse
-/// weiter und wiederholt den Aufbau mit gestaffelter Wartezeit ([reconnectDelay]). Nicht lesbare Nachrichten werden
-/// verworfen, damit eine einzelne fehlerhafte Nachricht die Verbindung nicht beendet.
+/// Connects, subscribes to all projects from [subscribe] (also after every reconnect), forwards the events
+/// and retries with a staggered delay ([reconnectDelay]). Unreadable messages are
+/// discarded so that a single faulty message does not end the connection.
 class ProjectStream {
   ProjectStream({
     required this.uri,
@@ -48,16 +48,16 @@ class ProjectStream {
   bool _closed = false;
   int _attempt = 0;
 
-  /// Ereignisse des Servers (Nachrichten, Jobs, Runner, Ausgabe).
+  /// Events from the server (messages, jobs, runners, output).
   Stream<ProjectServerMessage> get events => _events.stream;
 
-  /// Zustandswechsel der Verbindung.
+  /// State changes of the connection.
   Stream<StreamState> get states => _states.stream;
 
-  /// Abonnierte Projekt-IDs.
+  /// Subscribed project IDs.
   Set<String> get subscribedProjectIds => Set<String>.unmodifiable(_projectIds);
 
-  /// Abonniert Projekte. Ist die Verbindung offen, geht das Abo sofort raus; sonst beim nächsten Verbinden.
+  /// Subscribes to projects. If the connection is open, the subscription is sent immediately; otherwise on the next connect.
   void subscribe(Iterable<String> projectIds) {
     final added = <String>[];
     for (final projectId in projectIds) {
@@ -70,7 +70,7 @@ class ProjectStream {
     }
   }
 
-  /// Beendet das Abo der Projekte.
+  /// Ends the subscription to the projects.
   void unsubscribe(Iterable<String> projectIds) {
     final removed = <String>[];
     for (final projectId in projectIds) {
@@ -83,7 +83,7 @@ class ProjectStream {
     }
   }
 
-  /// Läuft, bis [close] aufgerufen wird. Verbindet, liest und verbindet bei Abbruch neu.
+  /// Runs until [close] is called. Connects, reads and reconnects after a drop.
   Future<void> run() async {
     while (!_closed) {
       _emitState(
@@ -105,7 +105,7 @@ class ProjectStream {
     }
   }
 
-  /// Beendet die Verbindung endgültig; danach kehrt [run] zurück.
+  /// Ends the connection for good; afterwards [run] returns.
   Future<void> close() async {
     if (_closed) {
       return;
@@ -124,7 +124,7 @@ class ProjectStream {
     await _states.close();
   }
 
-  /// Verarbeitet eine Verbindung, bis sie endet (Abbruch oder Fehler).
+  /// Handles a connection until it ends (drop or error).
   Future<void> _serve(LiveConnection connection) async {
     final ended = Completer<void>();
     _ended = ended;
@@ -144,7 +144,7 @@ class ProjectStream {
       },
       cancelOnError: true,
     );
-    // Nach jedem Verbindungsaufbau alle Projekte erneut abonnieren, sonst liefert der Server nichts.
+    // Subscribe to all projects again after every connect, otherwise the server delivers nothing.
     if (_projectIds.isNotEmpty) {
       connection.add(_encode('subscribe', _projectIds.toList()));
     }

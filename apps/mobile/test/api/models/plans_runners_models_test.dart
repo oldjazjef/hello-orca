@@ -8,7 +8,7 @@ import '../../support/fixtures.dart';
 
 void main() {
   group('Plan.fromJson', () {
-    test('liest Plan mit Aufgaben und Freigabe-Rechten', () {
+    test('reads a plan with tasks and approval rights', () {
       final plan = Plan.fromJson(planJson());
       expect(plan.status, PlanStatus.proposed);
       expect(plan.canApprove, isTrue);
@@ -17,7 +17,7 @@ void main() {
       expect(plan.coordinatorJobNumber, 141);
     });
 
-    test('liest den Stand eines Aufgaben-Jobs als JobStatus', () {
+    test('reads the state of a task job as JobStatus', () {
       final json = planJson(status: 'executing');
       final tasks = json['tasks']! as List<Object?>;
       final task = Map<String, Object?>.of(tasks.first! as Map<String, Object?>)
@@ -30,14 +30,14 @@ void main() {
       expect(plan.tasks.single.jobNumber, 143);
     });
 
-    test('lehnt einen unbekannten Plan-Status ab', () {
+    test('rejects an unknown plan status', () {
       expect(
         () => Plan.fromJson(planJson(status: 'egal')),
         throwsA(isA<ApiFormatException>()),
       );
     });
 
-    test('lehnt eine Aufgabe ohne Abhängigkeitsliste ab', () {
+    test('rejects a task without a dependency list', () {
       final json = planJson();
       final tasks = json['tasks']! as List<Object?>;
       final task = Map<String, Object?>.of(tasks.first! as Map<String, Object?>)
@@ -46,7 +46,7 @@ void main() {
       expect(() => Plan.fromJson(json), throwsA(isA<ApiFormatException>()));
     });
 
-    test('lehnt eine Job-Nummer unter 1 ab', () {
+    test('rejects a job number below 1', () {
       final json = planJson();
       json['coordinatorJobNumber'] = 0;
       expect(() => Plan.fromJson(json), throwsA(isA<ApiFormatException>()));
@@ -54,7 +54,7 @@ void main() {
   });
 
   group('Runner.fromJson', () {
-    test('liest Host, Besitzer, Policy und Zustand', () {
+    test('reads host, owner, policy and state', () {
       final runner = Runner.fromJson(runnerJson());
       expect(runner.hostName, 'laptop');
       expect(runner.ownerName, 'Anna');
@@ -62,8 +62,8 @@ void main() {
       expect(runner.state, RunnerState.running);
     });
 
-    test('lehnt unbekannte Policy und Zustand ab', () {
-      final badPolicy = runnerJson()..['policy'] = 'jeder';
+    test('rejects unknown policy and state', () {
+      final badPolicy = runnerJson()..['policy'] = 'anyone';
       final badState = runnerJson(state: 'kaputt');
       expect(
         () => Runner.fromJson(badPolicy),
@@ -75,9 +75,9 @@ void main() {
       );
     });
 
-    test('lehnt eine Antwort ohne Liste ab', () {
+    test('rejects a response without a list', () {
       expect(
-        () => RunnerListResponse.fromJson({'runners': 'keine'}),
+        () => RunnerListResponse.fromJson({'runners': 'none'}),
         throwsA(isA<ApiFormatException>()),
       );
       expect(

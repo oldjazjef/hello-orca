@@ -6,7 +6,7 @@ import '../../support/fixtures.dart';
 
 void main() {
   group('Job.fromJson', () {
-    test('liest einen Job mit Status und Repository-Aliassen', () {
+    test('reads a job with status and repository aliases', () {
       final job = Job.fromJson(jobJson());
       expect(job.number, 142);
       expect(job.status, JobStatus.running);
@@ -15,7 +15,7 @@ void main() {
       expect(job.hostName, 'laptop');
     });
 
-    test('kennt alle Status und markiert nur offene als aktiv', () {
+    test('knows all statuses and marks only open ones as active', () {
       expect(
         JobStatus.values.where((status) => status.isActive).map((s) => s.wire),
         ['queued', 'assigned', 'running', 'waiting_for_input'],
@@ -30,19 +30,19 @@ void main() {
       );
     });
 
-    test('lehnt eine Nummer als Text ab', () {
+    test('rejects a number given as text', () {
       final json = jobJson()..['number'] = '142';
       expect(() => Job.fromJson(json), throwsA(isA<ApiFormatException>()));
     });
 
-    test('lehnt ein Repository-Alias mit Zahl ab', () {
+    test('rejects a repository alias that is a number', () {
       final json = jobJson()..['repositoryAliases'] = [42];
       expect(() => Job.fromJson(json), throwsA(isA<ApiFormatException>()));
     });
   });
 
   group('JobDetail.fromJson', () {
-    test('liest Repositories, Change Set und Job', () {
+    test('reads repositories, change set and job', () {
       final detail = JobDetail.fromJson(jobDetailJson());
       expect(detail.job.number, 142);
       expect(detail.repositories.single.prNumber, 7);
@@ -56,7 +56,7 @@ void main() {
       expect(JobDetail.fromJson(json).changeSet, isNull);
     });
 
-    test('lehnt einen ungültigen Change-Set-Status ab', () {
+    test('rejects an invalid change set status', () {
       final json = jobDetailJson()
         ..['changeSet'] = changeSetJson(status: 'fertig');
       expect(
@@ -65,7 +65,7 @@ void main() {
       );
     });
 
-    test('lehnt ein Repository mit negativer Commit-Zahl ab', () {
+    test('rejects a repository with a negative commit count', () {
       final json = jobDetailJson();
       final repositories = json['repositories']! as List<Object?>;
       final repository = Map<String, Object?>.of(
@@ -80,7 +80,7 @@ void main() {
   });
 
   group('JobListResponse', () {
-    test('liest eine Liste und lehnt fehlende Liste ab', () {
+    test('reads a list and rejects a missing list', () {
       expect(
         JobListResponse.fromJson({
           'jobs': [jobJson()],
@@ -100,8 +100,8 @@ void main() {
         {
           'seq': 1,
           'chunks': [
-            {'kind': 'text', 'text': 'Hallo\n'},
-            {'kind': 'error', 'text': 'Fehler\n'},
+            {'kind': 'text', 'text': 'Hello\n'},
+            {'kind': 'error', 'text': 'Error\n'},
           ],
           'createdAt': timestamp,
         },
@@ -116,21 +116,21 @@ void main() {
       'nextAfterSeq': nextAfterSeq,
     };
 
-    test('liest Blöcke mit Art und Sequenz', () {
+    test('reads blocks with kind and sequence', () {
       final result = JobOutputPage.fromJson(page());
       expect(result.entries.map((entry) => entry.seq), [1, 2]);
       expect(result.entries.first.chunks.last.kind, JobOutputKind.error);
       expect(result.nextAfterSeq, 3);
     });
 
-    test('erlaubt null als Ende der Seiten', () {
+    test('allows null as the end of the pages', () {
       expect(
         JobOutputPage.fromJson(page(nextAfterSeq: null)).nextAfterSeq,
         isNull,
       );
     });
 
-    test('lehnt unbekannte Blockarten und Sequenz 0 ab', () {
+    test('rejects unknown block kinds and sequence 0', () {
       final badKind = page()
         ..['entries'] = [
           {

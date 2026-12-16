@@ -6,14 +6,17 @@ import 'package:orca_mobile/src/app.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
 import 'package:orca_mobile/src/session/key_value_store.dart';
+import 'package:orca_mobile/src/session/language_preference.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  const store = SecureKeyValueStore();
   final state = AppState(
-    repository: const InstanceRepository(SecureKeyValueStore()),
+    repository: const InstanceRepository(store),
+    languagePreference: const LanguagePreferenceRepository(store),
     httpClient: http.Client(),
   );
-  // Gespeicherte Instanzen werden im Hintergrund gelesen; bis dahin zeigt die App einen Ladeindikator.
+  // Saved instances are read in the background; until then the app shows a loading indicator.
   unawaited(state.start());
   runApp(OrcaApp(state: state));
 }

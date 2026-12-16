@@ -1,7 +1,7 @@
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Nachrichtentypen (`ChatMessageKind`).
+/// Message kinds (`ChatMessageKind`).
 enum ChatMessageKind {
   human('human'),
   agent('agent'),
@@ -16,7 +16,7 @@ enum ChatMessageKind {
       enumFromWire(values, value, 'ChatMessageKind', (kind) => kind.wire);
 }
 
-/// Worauf eine @mention zeigt (`MentionKind`).
+/// What an @mention points to (`MentionKind`).
 enum MentionKind {
   user('user'),
   team('team'),
@@ -30,7 +30,7 @@ enum MentionKind {
       enumFromWire(values, value, 'MentionKind', (kind) => kind.wire);
 }
 
-/// Zustand einer Frage eines Agents (`QuestionStatus`).
+/// State of a question from an agent (`QuestionStatus`).
 enum QuestionStatus {
   pending('pending'),
   answered('answered'),
@@ -44,7 +44,7 @@ enum QuestionStatus {
       enumFromWire(values, value, 'QuestionStatus', (status) => status.wire);
 }
 
-/// Eine @mention in einer Nachricht (`Mention`).
+/// An @mention in a message (`Mention`).
 class Mention {
   const Mention({required this.kind, required this.id, required this.handle});
 
@@ -60,7 +60,7 @@ class Mention {
   final String handle;
 }
 
-/// Frage eines Agents (`ChatQuestion`), wenn die Nachricht eine `ask_human`-Frage ist.
+/// Question from an agent (`ChatQuestion`) if the message is an `ask_human` question.
 class ChatQuestion {
   const ChatQuestion({required this.status, required this.answerMessageId});
 
@@ -78,7 +78,7 @@ class ChatQuestion {
   final String? answerMessageId;
 }
 
-/// Bildtypen, die der Chat anzeigt (`ImageMimeType`; kein SVG).
+/// Image types the chat displays (`ImageMimeType`; no SVG).
 enum ImageMimeType {
   png('image/png'),
   jpeg('image/jpeg'),
@@ -93,7 +93,7 @@ enum ImageMimeType {
       enumFromWire(values, value, 'ImageMimeType', (type) => type.wire);
 }
 
-/// Ein Bild an einer Nachricht (`ChatAttachment`); die Bytes liefert `GET .../attachments/:attachmentId`.
+/// An image on a message (`ChatAttachment`); the bytes come from `GET .../attachments/:attachmentId`.
 class ChatAttachment {
   const ChatAttachment({
     required this.id,
@@ -125,7 +125,7 @@ class ChatAttachment {
   final int sizeBytes;
 }
 
-/// Ein Bild aus einem Job-Thread (`ThreadImage`), für die Vorschau an der Job-Karte im Hauptkanal.
+/// An image from a job thread (`ThreadImage`), for the preview on the job card in the main channel.
 class ThreadImage {
   const ThreadImage({
     required this.threadId,
@@ -148,13 +148,13 @@ class ThreadImage {
     _ => throw ApiFormatException.shape('ThreadImage'),
   };
 
-  /// Die Thread-Wurzel (die auslösende Nachricht des Jobs).
+  /// The thread root (the message that triggered the job).
   final String threadId;
   final String messageId;
   final ChatAttachment attachment;
 }
 
-/// Antwort von `GET .../thread-images` (`ThreadImageListResponse`), aufsteigend nach Zeit.
+/// Response of `GET .../thread-images` (`ThreadImageListResponse`), ascending by time.
 class ThreadImageListResponse {
   const ThreadImageListResponse({required this.images});
 
@@ -168,7 +168,7 @@ class ThreadImageListResponse {
   final List<ThreadImage> images;
 }
 
-/// Eine Nachricht im Projekt-Chat (`ChatMessage`).
+/// A message in the project chat (`ChatMessage`).
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -234,7 +234,7 @@ class ChatMessage {
   final String id;
   final String projectId;
 
-  /// `null` im Hauptkanal, sonst die ID der Thread-Wurzel (die auslösende Nachricht eines Jobs).
+  /// `null` in the main channel, otherwise the ID of the thread root (the message that triggered a job).
   final String? threadId;
   final ChatMessageKind kind;
   final String? authorUserId;
@@ -246,12 +246,12 @@ class ChatMessage {
   final ChatQuestion? question;
   final String? planId;
 
-  /// Bilder der Nachricht (z. B. Screenshots eines Agents); meist leer.
+  /// Images of the message (e.g. screenshots from an agent); usually empty.
   final List<ChatAttachment> attachments;
   final DateTime createdAt;
 }
 
-/// Antwort von `GET .../messages`: aufsteigend sortiert; `nextCursor` holt ältere Nachrichten.
+/// Response of `GET .../messages`: sorted ascending; `nextCursor` fetches older messages.
 class ChatMessageListResponse {
   const ChatMessageListResponse({
     required this.messages,
@@ -271,7 +271,7 @@ class ChatMessageListResponse {
   final String? nextCursor;
 }
 
-/// Ein Vorschlag für die @mention-Vervollständigung (`MentionCandidate`).
+/// A suggestion for @mention completion (`MentionCandidate`).
 class MentionCandidate {
   const MentionCandidate({
     required this.kind,
@@ -302,7 +302,7 @@ class MentionCandidate {
   final String? detail;
 }
 
-/// Antwort von `GET .../mention-candidates`.
+/// Response of `GET .../mention-candidates`.
 class MentionCandidateListResponse {
   const MentionCandidateListResponse({required this.candidates});
 
@@ -316,7 +316,7 @@ class MentionCandidateListResponse {
   final List<MentionCandidate> candidates;
 }
 
-/// Body von `POST .../messages` (`PostMessageRequest`). Mit `threadId` landet die Nachricht im Job-Thread.
+/// Body of `POST .../messages` (`PostMessageRequest`). With `threadId` the message lands in the job thread.
 class PostMessageRequest {
   const PostMessageRequest({required this.body, this.threadId});
 

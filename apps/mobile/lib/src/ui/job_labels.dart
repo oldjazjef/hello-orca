@@ -1,17 +1,20 @@
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
+import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
-/// Texte und Farben für Jobs, Change Sets und Pläne (wie `job-labels.ts` der Webapp).
-String jobStatusLabel(JobStatus status) => switch (status) {
-  JobStatus.queued => 'In der Warteschlange',
-  JobStatus.assigned => 'Zugewiesen',
-  JobStatus.running => 'Läuft',
-  JobStatus.waitingForInput => 'Wartet auf Antwort',
-  JobStatus.succeeded => 'Erfolgreich',
-  JobStatus.failed => 'Fehlgeschlagen',
-  JobStatus.cancelled => 'Abgebrochen',
-};
+/// Texts and colors for jobs, change sets and plans (like `job-labels.ts` in the web app).
+String jobStatusLabel(AppLocalizations l10n, JobStatus status) =>
+    switch (status) {
+      JobStatus.queued => l10n.jobQueued,
+      JobStatus.assigned => l10n.jobAssigned,
+      JobStatus.running => l10n.jobRunning,
+      JobStatus.waitingForInput => l10n.jobWaitingForInput,
+      JobStatus.succeeded => l10n.jobSucceeded,
+      JobStatus.failed => l10n.jobFailed,
+      JobStatus.cancelled => l10n.jobCancelled,
+    };
 
 Tone jobStatusTone(JobStatus status) => switch (status) {
   JobStatus.queued || JobStatus.cancelled => Tone.neutral,
@@ -23,7 +26,7 @@ Tone jobStatusTone(JobStatus status) => switch (status) {
 
 final RegExp _leadingMentions = RegExp(r'^(\s*@[a-zA-Z0-9-]+)+\s*');
 
-/// Kurzer Titel eines Jobs: die erste Zeile des Auftrags ohne führende @mentions, höchstens 70 Zeichen.
+/// Short title of a job: the first line of the instruction without leading @mentions, at most 70 characters.
 String jobTitle(Job job) {
   final line = job.instruction
       .split('\n')
@@ -34,8 +37,8 @@ String jobTitle(Job job) {
   return text.length > 70 ? '${text.substring(0, 69)}…' : text;
 }
 
-/// Laufzeit als «4 Min.» oder «1 Std. 5 Min.»; `null`, solange der Job nicht gestartet ist.
-String? jobDuration(Job job, DateTime now) {
+/// Duration like “4 min” or “1 h 5 min”; `null` as long as the job has not started.
+String? jobDuration(AppLocalizations l10n, Job job, DateTime now) {
   final started = job.startedAt;
   if (started == null) {
     return null;
@@ -43,26 +46,29 @@ String? jobDuration(Job job, DateTime now) {
   final end = job.finishedAt ?? now;
   final minutes = end.difference(started).inMinutes;
   if (minutes < 1) {
-    return '< 1 Min.';
+    return l10n.durationUnderMinute;
   }
   if (minutes < 60) {
-    return '$minutes Min.';
+    return l10n.durationMinutes(minutes);
   }
   final rest = minutes % 60;
   final hours = minutes ~/ 60;
-  return rest == 0 ? '$hours Std.' : '$hours Std. $rest Min.';
+  return rest == 0
+      ? l10n.durationHours(hours)
+      : l10n.durationHoursMinutes(hours, rest);
 }
 
-String changeSetLabel(ChangeSetStatus status) => switch (status) {
-  ChangeSetStatus.open => 'Wartet auf Freigabe',
-  ChangeSetStatus.approved => 'Freigegeben',
-  ChangeSetStatus.merging => 'Wird gemergt',
-  ChangeSetStatus.merged => 'Gemergt',
-  ChangeSetStatus.partiallyMerged => 'Teilweise gemergt',
-  ChangeSetStatus.conflict => 'Konflikt',
-  ChangeSetStatus.failed => 'Merge fehlgeschlagen',
-  ChangeSetStatus.closed => 'Geschlossen',
-};
+String changeSetLabel(AppLocalizations l10n, ChangeSetStatus status) =>
+    switch (status) {
+      ChangeSetStatus.open => l10n.changeSetOpen,
+      ChangeSetStatus.approved => l10n.changeSetApproved,
+      ChangeSetStatus.merging => l10n.changeSetMerging,
+      ChangeSetStatus.merged => l10n.changeSetMerged,
+      ChangeSetStatus.partiallyMerged => l10n.changeSetPartiallyMerged,
+      ChangeSetStatus.conflict => l10n.changeSetConflict,
+      ChangeSetStatus.failed => l10n.changeSetFailed,
+      ChangeSetStatus.closed => l10n.changeSetClosed,
+    };
 
 Tone changeSetTone(ChangeSetStatus status) => switch (status) {
   ChangeSetStatus.open => Tone.purple,
@@ -74,25 +80,24 @@ Tone changeSetTone(ChangeSetStatus status) => switch (status) {
   ChangeSetStatus.closed => Tone.neutral,
 };
 
-/// Zeile eines Repositories im Change Set: Commits und ob gepusht.
-String repositoryNote(JobRepository repository) {
+/// Line of a repository in the change set: commits and whether they were pushed.
+String repositoryNote(AppLocalizations l10n, JobRepository repository) {
   if (repository.commitCount == 0) {
-    return repository.error == null ? 'keine Änderungen' : '';
+    return repository.error == null ? l10n.repoNoChanges : '';
   }
-  final commits = repository.commitCount == 1
-      ? '1 Commit'
-      : '${repository.commitCount} Commits';
-  return repository.pushed ? commits : '$commits, nicht gepusht';
+  final commits = l10n.repoCommits(repository.commitCount);
+  return repository.pushed ? commits : l10n.repoCommitsNotPushed(commits);
 }
 
-String planStatusLabel(PlanStatus status) => switch (status) {
-  PlanStatus.proposed => 'Wartet auf Freigabe',
-  PlanStatus.approved => 'Freigegeben',
-  PlanStatus.rejected => 'Abgelehnt',
-  PlanStatus.executing => 'Läuft',
-  PlanStatus.done => 'Abgeschlossen',
-  PlanStatus.failed => 'Fehlgeschlagen',
-};
+String planStatusLabel(AppLocalizations l10n, PlanStatus status) =>
+    switch (status) {
+      PlanStatus.proposed => l10n.planProposed,
+      PlanStatus.approved => l10n.planApproved,
+      PlanStatus.rejected => l10n.planRejected,
+      PlanStatus.executing => l10n.planExecuting,
+      PlanStatus.done => l10n.planDone,
+      PlanStatus.failed => l10n.planFailed,
+    };
 
 Tone planStatusTone(PlanStatus status) => switch (status) {
   PlanStatus.proposed => Tone.purple,
@@ -102,12 +107,21 @@ Tone planStatusTone(PlanStatus status) => switch (status) {
   PlanStatus.failed => Tone.danger,
 };
 
-/// Stand einer Teilaufgabe im Plan.
-String planTaskStatus(PlanTaskView task) {
+/// State of a subtask in the plan.
+String planTaskStatus(AppLocalizations l10n, PlanTaskView task) {
   final status = task.jobStatus;
   if (status == null) {
-    return 'Noch nicht gestartet';
+    return l10n.planTaskNotStarted;
   }
   final number = task.jobNumber == null ? '' : '#${task.jobNumber} · ';
-  return '$number${jobStatusLabel(status)}';
+  return '$number${jobStatusLabel(l10n, status)}';
 }
+
+/// State of a runner as a short word.
+String runnerStateLabel(AppLocalizations l10n, RunnerState state) =>
+    switch (state) {
+      RunnerState.starting => l10n.runnerStarting,
+      RunnerState.running => l10n.runnerRunning,
+      RunnerState.stopped => l10n.runnerStopped,
+      RunnerState.failed => l10n.runnerFailed,
+    };

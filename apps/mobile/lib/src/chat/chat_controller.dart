@@ -10,21 +10,21 @@ import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
 
-/// Nachrichten eines Kanals: der Hauptkanal (`threadId` null) oder ein Job-Thread.
+/// Messages of a channel: the main channel (`threadId` null) or a job thread.
 class ChatTimeline {
   List<ChatMessage> messages = const <ChatMessage>[];
 
-  /// Cursor für ältere Nachrichten; `null`, wenn es keine mehr gibt oder noch nichts geladen ist.
+  /// Cursor for older messages; `null` if there are no more or nothing is loaded yet.
   String? nextCursor;
   bool loaded = false;
   bool loading = false;
   bool loadingOlder = false;
 }
 
-/// Zustand eines Projekt-Chats mit Live-Ereignissen (FR-MOB-05, FR-MOB-06).
+/// State of a project chat with live events (FR-MOB-05, FR-MOB-06).
 ///
-/// Die REST-Antworten sind die Quelle der Wahrheit; eingehende Ereignisse werden in die geladenen Kanäle eingefügt.
-/// Nach einem Verbindungsabbruch lädt [refreshLoaded] die geladenen Kanäle neu, damit keine Lücke bleibt.
+/// The REST responses are the source of truth; incoming events are merged into the loaded channels.
+/// After a connection drop, [refreshLoaded] reloads the loaded channels so that no gap remains.
 class ProjectChatController extends ChangeNotifier implements PlanActions {
   ProjectChatController({
     required this.api,
@@ -48,19 +48,19 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
 
   List<MentionCandidate> _candidates = const <MentionCandidate>[];
 
-  /// Letzte Fehlermeldung beim Laden der Übersicht; `null` ohne Fehler.
-  String? error;
+  /// Last error while loading; `null` without an error.
+  OrcaException? error;
 
-  /// Zähler, der bei Job- und Nachrichten-Ereignissen steigt; Plan-Karten laden dann ihren Stand neu.
+  /// Counter that increases on job and message events; plan cards then reload their state.
   int planRevision = 0;
 
-  /// Stand der Live-Verbindung, für den Hinweis unter dem Eingabefeld.
+  /// State of the live connection, for the note below the input field.
   bool live = false;
 
-  /// Vorschläge für @mentions.
+  /// Suggestions for @mentions.
   List<MentionCandidate> get candidates => _candidates;
 
-  /// Alle bekannten Jobs, neueste zuerst.
+  /// All known jobs, newest first.
   List<Job> get jobs {
     final list = _jobs.values.toList()
       ..sort((a, b) => b.number.compareTo(a.number));
@@ -69,11 +69,11 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
 
   Job? jobById(String jobId) => _jobs[jobId];
 
-  /// Bilder aus dem Job-Thread mit der Wurzel [threadId], aufsteigend nach Zeit (leer, wenn keine).
+  /// Images from the job thread with the root [threadId], ascending by time (empty if none).
   List<ChatAttachment> threadImages(String threadId) =>
       _threadImages[threadId] ?? const <ChatAttachment>[];
 
-  /// Die Bytes eines Bildes; jedes Bild wird nur einmal geladen. Ein Fehler wird nicht zwischengespeichert.
+  /// The bytes of an image; each image is loaded only once. An error is not cached.
   Future<Uint8List> imageBytes(String attachmentId) => _imageBytes.putIfAbsent(
     attachmentId,
     () {
@@ -90,14 +90,14 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
 
   Runner? runnerById(String runnerId) => _runners[runnerId];
 
-  /// Höchste Sequenznummer der Ausgabe, die ein Ereignis gemeldet hat (0, wenn keine).
+  /// Highest output sequence number reported by an event (0 if none).
   int latestOutputSeq(String jobId) => _outputSeq[jobId] ?? 0;
 
-  /// Der Kanal `threadId` (`null`: Hauptkanal). Liefert einen leeren Kanal, wenn er noch nicht geladen wurde.
+  /// The channel `threadId` (`null`: main channel). Returns an empty channel if it has not been loaded yet.
   ChatTimeline timeline(String? threadId) =>
       _timelines.putIfAbsent(threadId, ChatTimeline.new);
 
-  /// Lädt Jobs, Runner und Mention-Vorschläge sowie den Hauptkanal.
+  /// Loads jobs, runners and mention suggestions as well as the main channel.
   Future<void> loadOverview() async {
     error = null;
     try {
@@ -106,12 +106,12 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
       _candidates = await api.mentionCandidates(workspaceId, projectId);
       _replaceThreadImages(await api.threadImages(workspaceId, projectId));
     } on OrcaException catch (exception) {
-      error = exception.message;
+      error = exception;
     }
     await loadChannel(null);
   }
 
-  /// Lädt die neueste Seite eines Kanals und führt sie mit bereits bekannten Nachrichten zusammen.
+  /// Loads the newest page of a channel and merges it with already known messages.
   Future<void> loadChannel(String? threadId) async {
     final current = timeline(threadId);
     current.loading = true;
@@ -122,7 +122,7 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
         projectId,
         threadId: threadId,
       );
-      // Den Cursor für ältere Nachrichten nur beim ersten Laden setzen; Aktualisierungen ändern ihn nicht.
+      // Set the cursor for older messages only on the first load; refreshes do not change it.
       final firstLoad = !current.loaded;
       _merge(threadId, page.messages);
       if (firstLoad) {
@@ -131,14 +131,14 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
       current.loaded = true;
       error = null;
     } on OrcaException catch (exception) {
-      error = exception.message;
+      error = exception;
     } finally {
       current.loading = false;
       notifyListeners();
     }
   }
 
-  /// Lädt ältere Nachrichten über den Cursor.
+  /// Loads older messages through the cursor.
   Future<void> loadOlder(String? threadId) async {
     final current = timeline(threadId);
     final cursor = current.nextCursor;
@@ -157,15 +157,15 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
       _merge(threadId, page.messages);
       current.nextCursor = page.nextCursor;
     } on OrcaException catch (exception) {
-      error = exception.message;
+      error = exception;
     } finally {
       current.loadingOlder = false;
       notifyListeners();
     }
   }
 
-  /// Sendet eine Nachricht. Mit [threadId] antwortet sie im Job-Thread (und beantwortet eine offene Frage).
-  /// Wirft [OrcaException] bei Fehlern, damit die Oberfläche sie anzeigen kann.
+  /// Sends a message. With [threadId] it replies in the job thread (and answers an open question).
+  /// Throws [OrcaException] on errors so that the UI can show them.
   Future<ChatMessage> send(String body, {String? threadId}) async {
     final message = await api.postMessage(
       workspaceId,
@@ -177,7 +177,7 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
     return message;
   }
 
-  /// Verarbeitet ein Live-Ereignis. Ereignisse anderer Projekte werden ignoriert.
+  /// Handles a live event. Events of other projects are ignored.
   void handleEvent(ProjectServerMessage event) {
     switch (event) {
       case MessageCreatedEvent(projectId: final id, message: final message)
@@ -208,7 +208,7 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
           notifyListeners();
         }
       default:
-        // Verbindungsmeldungen (`subscribed`, `error`) und fremde Projekte brauchen hier keine Aktion.
+        // Connection messages (`subscribed`, `error`) and foreign projects need no action here.
         break;
     }
   }
@@ -225,7 +225,7 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
   Future<Plan> rejectPlan(String planId) =>
       api.rejectPlan(workspaceId, projectId, planId);
 
-  /// Setzt den Stand der Live-Verbindung.
+  /// Sets the state of the live connection.
   void setLive({required bool connected}) {
     if (live != connected) {
       live = connected;
@@ -233,7 +233,7 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
     }
   }
 
-  /// Lädt alle geladenen Kanäle und die Übersicht neu, nach einem Verbindungsabbruch.
+  /// Reloads all loaded channels and the overview after a connection drop.
   Future<void> refreshLoaded() async {
     await loadOverview();
     for (final threadId in _timelines.keys.toList()) {

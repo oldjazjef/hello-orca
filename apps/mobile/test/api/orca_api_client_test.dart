@@ -24,9 +24,9 @@ const String loginCookie =
     'orca_session=sess-42; Path=/; HttpOnly; SameSite=Lax; Expires=Wed, 21 Oct 2026 07:28:00 GMT';
 
 void main() {
-  group('Anmeldung und Session-Cookie', () {
+  group('Sign-in and session cookie', () {
     test(
-      'speichert das Cookie aus dem Set-Cookie-Header und liefert den Benutzer',
+      'stores the cookie from the Set-Cookie header and returns the user',
       () async {
         final client = OrcaApiClient(
           baseUrl: base,
@@ -52,7 +52,7 @@ void main() {
     );
 
     test(
-      'sendet Cookie-Header und Content-Type bei späteren Anfragen',
+      'sends the Cookie header and Content-Type on later requests',
       () async {
         late http.BaseRequest seen;
         final client = OrcaApiClient(
@@ -71,7 +71,7 @@ void main() {
       },
     );
 
-    test('Anmeldung ohne Set-Cookie ist ein Formfehler', () async {
+    test('sign-in without Set-Cookie is a format error', () async {
       final client = OrcaApiClient(
         baseUrl: base,
         httpClient: MockClient((_) async => jsonResponse(userJson())),
@@ -83,7 +83,7 @@ void main() {
       expect(client.sessionCookie, isNull);
     });
 
-    test('Logout verwirft das Cookie auch bei Netzfehler', () async {
+    test('logout discards the cookie even on a network error', () async {
       final client = OrcaApiClient(
         baseUrl: base,
         sessionCookie: 'sess-42',
@@ -96,9 +96,9 @@ void main() {
     });
   });
 
-  group('verändernde Anfragen', () {
+  group('mutating requests', () {
     test(
-      'POST sendet Content-Type application/json und den JSON-Body',
+      'POST sends Content-Type application/json and the JSON body',
       () async {
         late http.Request seen;
         final client = OrcaApiClient(
@@ -112,13 +112,13 @@ void main() {
         await client.postMessage(
           workspaceId,
           projectId,
-          body: 'Hallo',
+          body: 'Hello',
           threadId: threadId,
         );
         expect(seen.method, 'POST');
         expect(seen.headers['content-type'], 'application/json');
         expect(seen.headers['cookie'], 'orca_session=sess-42');
-        expect(jsonDecode(seen.body), {'body': 'Hallo', 'threadId': threadId});
+        expect(jsonDecode(seen.body), {'body': 'Hello', 'threadId': threadId});
         expect(
           seen.url.path,
           '/api/workspaces/$workspaceId/projects/$projectId/messages',
@@ -126,26 +126,31 @@ void main() {
       },
     );
 
-    test('Aktionen ohne Body senden trotzdem einen JSON-Content-Type (JsonOnlyGuard)', () async {
-      late http.Request seen;
-      final client = OrcaApiClient(
-        baseUrl: base,
-        sessionCookie: 'sess-42',
-        httpClient: MockClient((request) async {
-          seen = request;
-          return jsonResponse(planJson(status: 'approved', canApprove: false));
-        }),
-      );
-      final plan = await client.approvePlan(workspaceId, projectId, planId);
-      expect(seen.headers['content-type'], 'application/json');
-      expect(seen.url.path, endsWith('/plans/$planId/approve'));
-      expect(seen.body, '{}');
-      expect(plan.status.wire, 'approved');
-    });
+    test(
+      'actions without a body still send a JSON Content-Type (JsonOnlyGuard)',
+      () async {
+        late http.Request seen;
+        final client = OrcaApiClient(
+          baseUrl: base,
+          sessionCookie: 'sess-42',
+          httpClient: MockClient((request) async {
+            seen = request;
+            return jsonResponse(
+              planJson(status: 'approved', canApprove: false),
+            );
+          }),
+        );
+        final plan = await client.approvePlan(workspaceId, projectId, planId);
+        expect(seen.headers['content-type'], 'application/json');
+        expect(seen.url.path, endsWith('/plans/$planId/approve'));
+        expect(seen.body, '{}');
+        expect(plan.status.wire, 'approved');
+      },
+    );
   });
 
-  group('Abfragen und Parameter', () {
-    test('listMessages setzt threadId, Cursor und Limit als Query', () async {
+  group('Queries and parameters', () {
+    test('listMessages sets threadId, cursor and limit as query', () async {
       late Uri seen;
       final client = OrcaApiClient(
         baseUrl: base,
@@ -169,7 +174,7 @@ void main() {
       });
     });
 
-    test('listJobs filtert archivierte Projekte nicht; listProjects entfernt archivierte', () async {
+    test('listJobs does not filter archived projects; listProjects removes archived ones', () async {
       final client = OrcaApiClient(
         baseUrl: base,
         sessionCookie: 'sess-42',
@@ -184,7 +189,7 @@ void main() {
       expect(projects.single.name, 'hello-orca Core');
     });
 
-    test('jobOutput übergibt afterSeq', () async {
+    test('jobOutput passes afterSeq', () async {
       late Uri seen;
       final client = OrcaApiClient(
         baseUrl: base,
@@ -199,36 +204,39 @@ void main() {
     });
   });
 
-  group('Fehlerabbildung', () {
-    test('401 wird zu ApiUnauthorizedException mit Server-Meldung', () async {
-      final client = OrcaApiClient(
-        baseUrl: base,
-        httpClient: MockClient(
-          (_) async => jsonResponse({
-            'statusCode': 401,
-            'message': 'Nicht angemeldet.',
-          }, status: 401),
-        ),
-      );
-      await expectLater(
-        client.me(),
-        throwsA(
-          isA<ApiUnauthorizedException>().having(
-            (e) => e.message,
-            'message',
-            'Nicht angemeldet.',
+  group('Error mapping', () {
+    test(
+      '401 becomes ApiUnauthorizedException with the server message',
+      () async {
+        final client = OrcaApiClient(
+          baseUrl: base,
+          httpClient: MockClient(
+            (_) async => jsonResponse({
+              'statusCode': 401,
+              'message': 'Not signed in.',
+            }, status: 401),
           ),
-        ),
-      );
-    });
+        );
+        await expectLater(
+          client.me(),
+          throwsA(
+            isA<ApiUnauthorizedException>().having(
+              (e) => e.message,
+              'message',
+              'Not signed in.',
+            ),
+          ),
+        );
+      },
+    );
 
-    test('andere HTTP-Fehler behalten den Statuscode; Listen-Meldungen nehmen den ersten Eintrag', () async {
+    test('other HTTP errors keep the status code; list messages use the first entry', () async {
       final client = OrcaApiClient(
         baseUrl: base,
         httpClient: MockClient(
           (_) async => jsonResponse({
             'statusCode': 400,
-            'message': ['Ungültige Anfrage.', 'zweite Meldung'],
+            'message': ['Invalid request.', 'second message'],
           }, status: 400),
         ),
       );
@@ -237,65 +245,59 @@ void main() {
         throwsA(
           isA<ApiHttpException>()
               .having((e) => e.statusCode, 'statusCode', 400)
-              .having((e) => e.message, 'message', 'Ungültige Anfrage.'),
+              .having((e) => e.message, 'message', 'Invalid request.'),
         ),
       );
     });
 
-    test(
-      'ohne Meldung im Body entsteht eine Standardmeldung mit Status',
-      () async {
-        final client = OrcaApiClient(
-          baseUrl: base,
-          httpClient: MockClient(
-            (_) async => http.Response('<html>Bad Gateway</html>', 502),
+    test('without a message in the body a default message with the status is created', () async {
+      final client = OrcaApiClient(
+        baseUrl: base,
+        httpClient: MockClient(
+          (_) async => http.Response('<html>Bad Gateway</html>', 502),
+        ),
+      );
+      await expectLater(
+        client.listWorkspaces(),
+        throwsA(
+          isA<ApiHttpException>().having(
+            (e) => e.message,
+            'message',
+            contains('HTTP 502'),
           ),
-        );
-        await expectLater(
-          client.listWorkspaces(),
-          throwsA(
-            isA<ApiHttpException>().having(
-              (e) => e.message,
-              'message',
-              contains('HTTP 502'),
-            ),
-          ),
-        );
-      },
-    );
+        ),
+      );
+    });
 
-    test(
-      'Netzwerkfehler und Zeitüberschreitung werden zu ApiNetworkException',
-      () async {
-        final offline = OrcaApiClient(
-          baseUrl: base,
-          httpClient: MockClient(
-            (_) async => throw http.ClientException('Connection refused'),
-          ),
-        );
-        await expectLater(
-          offline.listWorkspaces(),
-          throwsA(isA<ApiNetworkException>()),
-        );
+    test('network errors and timeouts become ApiNetworkException', () async {
+      final offline = OrcaApiClient(
+        baseUrl: base,
+        httpClient: MockClient(
+          (_) async => throw http.ClientException('Connection refused'),
+        ),
+      );
+      await expectLater(
+        offline.listWorkspaces(),
+        throwsA(isA<ApiNetworkException>()),
+      );
 
-        final slow = OrcaApiClient(
-          baseUrl: base,
-          timeout: const Duration(milliseconds: 10),
-          httpClient: MockClient(
-            (_) => Future<http.Response>.delayed(
-              const Duration(seconds: 1),
-              () => jsonResponse({}),
-            ),
+      final slow = OrcaApiClient(
+        baseUrl: base,
+        timeout: const Duration(milliseconds: 10),
+        httpClient: MockClient(
+          (_) => Future<http.Response>.delayed(
+            const Duration(seconds: 1),
+            () => jsonResponse({}),
           ),
-        );
-        await expectLater(
-          slow.listWorkspaces(),
-          throwsA(isA<ApiNetworkException>()),
-        );
-      },
-    );
+        ),
+      );
+      await expectLater(
+        slow.listWorkspaces(),
+        throwsA(isA<ApiNetworkException>()),
+      );
+    });
 
-    test('kein JSON in einer Erfolgsantwort ist ein Formfehler', () async {
+    test('non-JSON in a success response is a format error', () async {
       final client = OrcaApiClient(
         baseUrl: base,
         httpClient: MockClient((_) async => http.Response('kein json', 200)),
@@ -307,7 +309,7 @@ void main() {
     });
 
     test(
-      'eine Antwort mit falscher Form wird als Formfehler gemeldet',
+      'a response with the wrong shape is reported as a format error',
       () async {
         final client = OrcaApiClient(
           baseUrl: base,
@@ -324,29 +326,26 @@ void main() {
   });
 
   group('Adressen', () {
-    test(
-      'streamUri ist wss mit Pfad, bei http ws; Pfad-Präfix bleibt erhalten',
-      () {
-        final secure = OrcaApiClient(
-          baseUrl: Uri.parse('https://orca.example.com'),
-          httpClient: MockClient((_) async => http.Response('', 200)),
-        );
-        expect(
-          secure.streamUri.toString(),
-          'wss://orca.example.com/api/projects/stream',
-        );
-        expect(secure.origin, 'https://orca.example.com');
+    test('streamUri is wss with a path, ws for http; path prefix is kept', () {
+      final secure = OrcaApiClient(
+        baseUrl: Uri.parse('https://orca.example.com'),
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+      expect(
+        secure.streamUri.toString(),
+        'wss://orca.example.com/api/projects/stream',
+      );
+      expect(secure.origin, 'https://orca.example.com');
 
-        final local = OrcaApiClient(
-          baseUrl: Uri.parse('http://10.0.0.5:8080/orca/'),
-          httpClient: MockClient((_) async => http.Response('', 200)),
-        );
-        expect(
-          local.streamUri.toString(),
-          'ws://10.0.0.5:8080/orca/api/projects/stream',
-        );
-        expect(local.origin, 'http://10.0.0.5:8080');
-      },
-    );
+      final local = OrcaApiClient(
+        baseUrl: Uri.parse('http://10.0.0.5:8080/orca/'),
+        httpClient: MockClient((_) async => http.Response('', 200)),
+      );
+      expect(
+        local.streamUri.toString(),
+        'ws://10.0.0.5:8080/orca/api/projects/stream',
+      );
+      expect(local.origin, 'http://10.0.0.5:8080');
+    });
   });
 }

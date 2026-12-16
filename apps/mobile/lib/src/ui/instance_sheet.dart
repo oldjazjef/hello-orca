@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 
-/// Auswahl der gespeicherten Instanzen (FR-MOB-02: mehrere Instanzen, zwischen ihnen wechseln).
+/// Choice of the saved instances (FR-MOB-02: several instances, switch between them).
 Future<void> showInstanceSheet(BuildContext context, AppState state) {
   return showModalBottomSheet<void>(
     context: context,
     builder: (sheetContext) {
+      final l10n = AppLocalizations.of(sheetContext);
       return SafeArea(
         child: ListenableBuilder(
           listenable: state,
@@ -14,9 +16,9 @@ Future<void> showInstanceSheet(BuildContext context, AppState state) {
             return Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const ListTile(
-                  title: Text('Instanzen'),
-                  subtitle: Text('Zwischen gespeicherten Instanzen wechseln'),
+                ListTile(
+                  title: Text(l10n.instancesTitle),
+                  subtitle: Text(l10n.instancesSubtitle),
                 ),
                 for (final instance in state.instances)
                   ListTile(
@@ -28,8 +30,8 @@ Future<void> showInstanceSheet(BuildContext context, AppState state) {
                     title: Text(instance.label),
                     subtitle: Text(
                       instance.sessionCookie == null
-                          ? 'Abgemeldet'
-                          : 'Angemeldet',
+                          ? l10n.instanceSignedOut
+                          : l10n.instanceSignedIn,
                     ),
                     onTap: () async {
                       Navigator.of(sheetContext).pop();
@@ -38,7 +40,7 @@ Future<void> showInstanceSheet(BuildContext context, AppState state) {
                   ),
                 ListTile(
                   leading: const Icon(Icons.add),
-                  title: const Text('Neue Instanz hinzufügen'),
+                  title: Text(l10n.addInstance),
                   onTap: () async {
                     Navigator.of(sheetContext).pop();
                     await state.beginNewInstance();

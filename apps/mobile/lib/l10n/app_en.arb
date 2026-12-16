@@ -1,0 +1,243 @@
+{
+  "@@locale": "en",
+
+  "appTitle": "hello-orca",
+  "@appTitle": {"description": "Product name shown as the app title. Do not translate."},
+
+  "loginTitle": "Sign in to hello-orca",
+  "loginSubtitle": "Address of your hello-orca server and your account",
+  "serverAddressLabel": "Server address",
+  "serverAddressHint": "orca.example.com or invite link",
+  "inviteLinkDetected": "Invite link detected. Sign in, or create your account in the web app; the invitation is accepted there.",
+  "emailLabel": "Email",
+  "passwordLabel": "Password",
+  "signIn": "Sign in",
+  "signOut": "Sign out",
+  "chooseSavedServer": "Choose saved server",
+
+  "instancesTitle": "Servers",
+  "instancesSubtitle": "Switch between saved servers",
+  "instanceSignedIn": "Signed in",
+  "instanceSignedOut": "Signed out",
+  "addInstance": "Add new server",
+  "instanceFallbackName": "Server",
+  "instanceUnreachableDefault": "The server is not reachable.",
+  "retry": "Try again",
+  "chooseOtherInstance": "Choose another server",
+
+  "menuTooltip": "Menu",
+  "switchServer": "Switch server",
+  "language": "Language",
+  "languageSystem": "System",
+  "languageEnglish": "English",
+  "languageGerman": "Deutsch",
+
+  "chooseWorkspace": "Choose workspace",
+  "overviewLoadFailed": "The overview could not be loaded.",
+  "noWorkspace": "You are not in a workspace yet. Ask for an invitation in the web app.",
+  "yourRole": "Your role: {role}",
+  "@yourRole": {
+    "description": "Shows the role of the signed-in user in the workspace.",
+    "placeholders": {"role": {"type": "String", "example": "Member"}}
+  },
+  "projectsTitle": "Projects",
+  "noProjects": "No projects in this workspace. Create projects in the web app.",
+  "createdOn": "Created on {date}",
+  "@createdOn": {
+    "description": "Pill on a project card. The date is already formatted for the active language.",
+    "placeholders": {"date": {"type": "String", "example": "12/7/2026"}}
+  },
+  "roleOwner": "Owner",
+  "roleAdmin": "Admin",
+  "roleMember": "Member",
+  "greetingMorning": "Good morning",
+  "greetingDay": "Good afternoon",
+  "greetingEvening": "Good evening",
+  "greetingWithName": "{greeting}, {name}",
+  "@greetingWithName": {
+    "description": "Greeting with the first name of the user.",
+    "placeholders": {
+      "greeting": {"type": "String", "example": "Good morning"},
+      "name": {"type": "String", "example": "Anna"}
+    }
+  },
+
+  "refresh": "Refresh",
+  "reload": "Reload",
+  "loadOlderMessages": "Load older messages",
+  "noMessagesYet": "No messages yet. Use @ to address agents and teams; a task is created when you send.",
+  "runningTasks": "{count, plural, =1{1 task running} other{{count} tasks running}}",
+  "@runningTasks": {
+    "description": "Badge in the project chat title bar.",
+    "placeholders": {"count": {"type": "int", "format": "compact"}}
+  },
+  "projectMessageHint": "Message #{project} … use @ to address an agent or a team",
+  "@projectMessageHint": {
+    "placeholders": {"project": {"type": "String", "example": "website"}}
+  },
+  "liveConnected": "Connected live",
+  "connecting": "Connecting …",
+
+  "composerHint": "Write a message, use @ to address an agent or a team",
+  "composerMention": "Mention",
+  "composerSend": "Send",
+  "composerEmpty": "Please enter a message.",
+  "composerTooLong": "At most {max} characters allowed.",
+  "@composerTooLong": {
+    "placeholders": {"max": {"type": "int", "format": "decimalPattern"}}
+  },
+
+  "authorUnknown": "Unknown",
+  "authorAgent": "Agent",
+  "authorTask": "Task",
+  "authorSystem": "System",
+  "agentBadge": "Agent",
+  "questionFrom": "Question from @{name}",
+  "@questionFrom": {
+    "placeholders": {"name": {"type": "String", "example": "reviewer"}}
+  },
+  "questionPending": "Waiting for reply: answer in the thread",
+  "questionAnswered": "Answered",
+  "questionClosed": "Closed without an answer",
+  "coordinatorPlan": "Coordinator plan",
+  "openTask": "Open ›",
+  "imageLoadFailed": "Image could not be loaded",
+
+  "taskTitle": "Task",
+  "taskTitleNumbered": "Task #{number}",
+  "@taskTitleNumbered": {
+    "placeholders": {"number": {"type": "int", "format": "decimalPattern"}}
+  },
+  "taskHeadline": "#{number} {title}",
+  "@taskHeadline": {
+    "description": "Task number followed by its short title.",
+    "placeholders": {
+      "number": {"type": "int", "format": "decimalPattern"},
+      "title": {"type": "String", "example": "Fix the login page"}
+    }
+  },
+  "teamName": "Team {name}",
+  "@teamName": {
+    "placeholders": {"name": {"type": "String", "example": "Platform"}}
+  },
+  "metaBranch": "Branch",
+  "metaHost": "Host",
+  "metaRunnerOwner": "Runner owner",
+  "metaRunner": "Runner",
+  "metaQueue": "Queue",
+  "agentWaitingBanner": "The agent is waiting for your reply. Send it below in this thread.",
+  "replyToAgentHint": "Reply to the agent …",
+  "replyInThreadHint": "Reply in thread …",
+  "approveAndMergeTitle": "Approve and merge?",
+  "approveAndMergeBody": "The pull requests of this task are merged in the project's merge order.",
+  "approveAndMerge": "Approve and merge",
+  "cancel": "Cancel",
+  "changeSetTitle": "Change set",
+  "noResultsYet": "No results yet.",
+  "pullRequestNumber": "PR #{number}",
+  "@pullRequestNumber": {
+    "placeholders": {"number": {"type": "String", "example": "42"}}
+  },
+  "outputTitle": "Output",
+
+  "jobQueued": "Queued",
+  "jobAssigned": "Assigned",
+  "jobRunning": "Running",
+  "jobWaitingForInput": "Waiting for reply",
+  "jobSucceeded": "Succeeded",
+  "jobFailed": "Failed",
+  "jobCancelled": "Cancelled",
+
+  "durationUnderMinute": "< 1 min",
+  "durationMinutes": "{minutes} min",
+  "@durationMinutes": {
+    "placeholders": {"minutes": {"type": "int"}}
+  },
+  "durationHours": "{hours} h",
+  "@durationHours": {
+    "placeholders": {"hours": {"type": "int"}}
+  },
+  "durationHoursMinutes": "{hours} h {minutes} min",
+  "@durationHoursMinutes": {
+    "placeholders": {"hours": {"type": "int"}, "minutes": {"type": "int"}}
+  },
+
+  "changeSetOpen": "Waiting for approval",
+  "changeSetApproved": "Approved",
+  "changeSetMerging": "Merging",
+  "changeSetMerged": "Merged",
+  "changeSetPartiallyMerged": "Partially merged",
+  "changeSetConflict": "Conflict",
+  "changeSetFailed": "Merge failed",
+  "changeSetClosed": "Closed",
+
+  "repoNoChanges": "no changes",
+  "repoCommits": "{count, plural, =1{1 commit} other{{count} commits}}",
+  "@repoCommits": {
+    "placeholders": {"count": {"type": "int", "format": "compact"}}
+  },
+  "repoCommitsNotPushed": "{commits}, not pushed",
+  "@repoCommitsNotPushed": {
+    "placeholders": {"commits": {"type": "String", "example": "2 commits"}}
+  },
+
+  "runnerStarting": "starting",
+  "runnerRunning": "running",
+  "runnerStopped": "stopped",
+  "runnerFailed": "failed",
+
+  "planTitle": "Plan",
+  "planProposed": "Waiting for approval",
+  "planApproved": "Approved",
+  "planRejected": "Rejected",
+  "planExecuting": "Running",
+  "planDone": "Done",
+  "planFailed": "Failed",
+  "planRequestedBy": "Requested by {name}",
+  "@planRequestedBy": {
+    "placeholders": {"name": {"type": "String", "example": "Anna"}}
+  },
+  "planRequestedByMember": "Requested by a member",
+  "planRequestedByApprovedBy": "{requested} · approved by {name}",
+  "@planRequestedByApprovedBy": {
+    "placeholders": {
+      "requested": {"type": "String", "example": "Requested by Anna"},
+      "name": {"type": "String", "example": "Ben"}
+    }
+  },
+  "planAfter": "after {tasks}",
+  "@planAfter": {
+    "description": "Dependencies of a plan task: it runs after the listed tasks.",
+    "placeholders": {"tasks": {"type": "String", "example": "1, 2"}}
+  },
+  "planRepositories": "Repositories: {repositories}",
+  "@planRepositories": {
+    "placeholders": {"repositories": {"type": "String", "example": "api, web"}}
+  },
+  "planTaskNotStarted": "Not started yet",
+  "reject": "Reject",
+  "approve": "Approve",
+
+  "errorEnterAddress": "Please enter the server address.",
+  "errorInvalidAddress": "Please enter a valid address, e.g. orca.example.com.",
+  "errorAddressParts": "The address must not contain credentials, query or fragment.",
+  "errorInviteNoToken": "The invite link contains no token.",
+  "errorEnterEmail": "Please enter an email address.",
+  "errorInvalidEmail": "Please enter a valid email address.",
+  "errorEnterPassword": "Please enter a password.",
+  "errorPasswordTooLong": "The password must be at most {max} characters long.",
+  "@errorPasswordTooLong": {
+    "placeholders": {"max": {"type": "int", "format": "decimalPattern"}}
+  },
+  "errorUnexpectedResponse": "Unexpected response from the server ({type}).",
+  "@errorUnexpectedResponse": {
+    "placeholders": {"type": {"type": "String", "example": "SavedInstance"}}
+  },
+  "errorNotJson": "Unexpected response from the server (not JSON).",
+  "errorTimeout": "The server is not responding. Please check the connection.",
+  "errorUnreachable": "The server is not reachable. Please check the address and the network.",
+  "errorRequestFailed": "The request failed (HTTP {status}).",
+  "@errorRequestFailed": {
+    "placeholders": {"status": {"type": "int"}}
+  }
+}

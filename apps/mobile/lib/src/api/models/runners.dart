@@ -1,7 +1,7 @@
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Wer einen Runner nutzen darf (`RunnerPolicy`).
+/// Who may use a runner (`RunnerPolicy`).
 enum RunnerPolicy {
   ownOnly('own_only'),
   approval('approval'),
@@ -15,7 +15,7 @@ enum RunnerPolicy {
       enumFromWire(values, value, 'RunnerPolicy', (policy) => policy.wire);
 }
 
-/// Zustand eines Runners (`RunnerState`).
+/// State of a runner (`RunnerState`).
 enum RunnerState {
   starting('starting'),
   running('running'),
@@ -30,7 +30,7 @@ enum RunnerState {
       enumFromWire(values, value, 'RunnerState', (state) => state.wire);
 }
 
-/// Ein Runner eines Projekts (`Runner`): Container auf einem Host, im Besitz eines Benutzers.
+/// A runner of a project (`Runner`): a container on a host, owned by a user.
 class Runner {
   const Runner({
     required this.id,
@@ -102,7 +102,7 @@ class Runner {
   final DateTime? lastHeartbeatAt;
 }
 
-/// Antwort von `GET .../runners`.
+/// Response of `GET .../runners`.
 class RunnerListResponse {
   const RunnerListResponse({required this.runners});
 

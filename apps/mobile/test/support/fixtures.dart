@@ -1,4 +1,4 @@
-// Beispielantworten der API (Form wie die Zod-Schemas in `packages/protocol`). Tests kopieren und verändern sie.
+// Example API responses (shaped like the Zod schemas in `packages/protocol`). Tests copy and modify them.
 
 const String userId = '6f1c1e2a-3b4c-4d5e-8f60-718293a4b5c6';
 const String workspaceId = '2a3b4c5d-6e7f-4081-9a2b-3c4d5e6f7081';
@@ -46,7 +46,7 @@ Map<String, Object?> messageJson({
   String? jobIdValue,
   String? planIdValue,
   Map<String, Object?>? question,
-  String body = 'Hallo @code',
+  String body = 'Hello @code',
   String? authorName = 'Anna',
   List<Map<String, Object?>> attachments = const [],
 }) => {
@@ -156,7 +156,7 @@ Map<String, Object?> planJson({
   'coordinatorJobNumber': 141,
   'messageId': messageId,
   'status': status,
-  'summary': 'Zwei Teilaufgaben',
+  'summary': 'Two subtasks',
   'requestedByName': 'Anna',
   'approvedByName': null,
   'approvedAt': null,
@@ -166,7 +166,7 @@ Map<String, Object?> planJson({
       'key': 'api',
       'target': 'code',
       'targetName': 'Code-Agent',
-      'instruction': 'API anpassen',
+      'instruction': 'Adjust the API',
       'repositories': ['backend'],
       'dependsOn': <String>[],
       'jobId': null,

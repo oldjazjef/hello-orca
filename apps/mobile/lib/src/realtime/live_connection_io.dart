@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:orca_mobile/src/realtime/live_connection.dart';
 import 'package:web_socket_channel/io.dart';
 
-/// Native (iOS/Android): der Server braucht das Session-Cookie im Upgrade-Request, deshalb eigene Header.
+/// Native (iOS/Android): the server needs the session cookie in the upgrade request, hence custom headers.
 Future<LiveConnection> connectLive(Uri uri, Map<String, String> headers) async {
   final channel = IOWebSocketChannel.connect(
     uri,

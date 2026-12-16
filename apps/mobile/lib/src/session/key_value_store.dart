@@ -1,6 +1,6 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Verschlüsselter Schlüssel-Wert-Speicher (Schlüsselbund bzw. Android Keystore). Abstrakt für Tests.
+/// Encrypted key-value store (keychain or Android Keystore). Abstract for tests.
 abstract interface class KeyValueStore {
   Future<String?> read(String key);
 
@@ -9,7 +9,7 @@ abstract interface class KeyValueStore {
   Future<void> delete(String key);
 }
 
-/// Speicher über `flutter_secure_storage`.
+/// Store backed by `flutter_secure_storage`.
 final class SecureKeyValueStore implements KeyValueStore {
   const SecureKeyValueStore([this._storage = const FlutterSecureStorage()]);
 

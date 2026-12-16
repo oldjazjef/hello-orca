@@ -2,7 +2,7 @@ import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Zustand eines Koordinator-Plans (`PlanStatus`).
+/// State of a coordinator plan (`PlanStatus`).
 enum PlanStatus {
   proposed('proposed'),
   approved('approved'),
@@ -19,7 +19,7 @@ enum PlanStatus {
       enumFromWire(values, value, 'PlanStatus', (status) => status.wire);
 }
 
-/// Eine Teilaufgabe mit dem Stand ihres Jobs (`PlanTaskView`).
+/// A subtask with the state of its job (`PlanTaskView`).
 class PlanTaskView {
   const PlanTaskView({
     required this.key,
@@ -73,12 +73,12 @@ class PlanTaskView {
   final String? jobId;
   final int? jobNumber;
 
-  /// Stand des Jobs; `null`, solange der Plan nicht läuft.
+  /// State of the job; `null` as long as the plan is not running.
   final JobStatus? jobStatus;
   final String? queueReason;
 }
 
-/// Ein Plan mit allen Teilaufgaben (`Plan`). `canEdit` und `canApprove` sagen, was der Benutzer darf.
+/// A plan with all subtasks (`Plan`). `canEdit` and `canApprove` say what the user may do.
 class Plan {
   const Plan({
     required this.id,

@@ -1,7 +1,7 @@
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Status eines Jobs (`JobStatus`).
+/// Status of a job (`JobStatus`).
 enum JobStatus {
   queued('queued'),
   assigned('assigned'),
@@ -18,7 +18,7 @@ enum JobStatus {
   static JobStatus fromWire(String value) =>
       enumFromWire(values, value, 'JobStatus', (status) => status.wire);
 
-  /// Noch nicht abgeschlossen (`ACTIVE_JOB_STATUSES` im Server).
+  /// Not finished yet (`ACTIVE_JOB_STATUSES` on the server).
   bool get isActive =>
       this == queued ||
       this == assigned ||
@@ -26,7 +26,7 @@ enum JobStatus {
       this == waitingForInput;
 }
 
-/// Art eines Ausgabe-Blocks (`JobOutputKind`).
+/// Kind of an output block (`JobOutputKind`).
 enum JobOutputKind {
   text('text'),
   tool('tool'),
@@ -41,7 +41,7 @@ enum JobOutputKind {
       enumFromWire(values, value, 'JobOutputKind', (kind) => kind.wire);
 }
 
-/// Zustand eines Change Sets (`ChangeSetStatus`).
+/// State of a change set (`ChangeSetStatus`).
 enum ChangeSetStatus {
   open('open'),
   approved('approved'),
@@ -60,7 +60,7 @@ enum ChangeSetStatus {
       enumFromWire(values, value, 'ChangeSetStatus', (status) => status.wire);
 }
 
-/// Stand eines Pull Requests je Repository (`PullRequestState`).
+/// State of a pull request per repository (`PullRequestState`).
 enum PullRequestState {
   open('open'),
   merged('merged'),
@@ -76,7 +76,7 @@ enum PullRequestState {
       enumFromWire(values, value, 'PullRequestState', (state) => state.wire);
 }
 
-/// Ein Job (`Job`): Auftrag an einen Agent, ausgeführt auf einem Runner.
+/// A job (`Job`): a task for an agent, executed on a runner.
 class Job {
   const Job({
     required this.id,
@@ -185,7 +185,7 @@ class Job {
   final String id;
   final String projectId;
 
-  /// Fortlaufende Nummer pro Projekt (`#142`).
+  /// Sequential number per project (`#142`).
   final int number;
   final String? agentId;
   final String agentHandle;
@@ -213,7 +213,7 @@ class Job {
   final DateTime? finishedAt;
 }
 
-/// Ein Repository des Change Sets eines Jobs (`JobRepository`).
+/// A repository of the change set of a job (`JobRepository`).
 class JobRepository {
   const JobRepository({
     required this.alias,
@@ -283,7 +283,7 @@ class JobRepository {
   final int? mergeOrder;
 }
 
-/// Change Set eines Jobs (`ChangeSet`). `canApprove` gilt für den anfragenden Benutzer.
+/// Change set of a job (`ChangeSet`). `canApprove` applies to the requesting user.
 class ChangeSet {
   const ChangeSet({
     required this.id,
@@ -351,7 +351,7 @@ class ChangeSet {
   final bool canResolveConflicts;
 }
 
-/// Detailansicht eines Jobs (`JobDetail`): Job plus Repositories, Change Set und Länge der Zusammenfassung.
+/// Detail view of a job (`JobDetail`): job plus repositories, change set and length of the summary.
 class JobDetail {
   const JobDetail({
     required this.job,
@@ -382,7 +382,7 @@ class JobDetail {
   final int? summaryLength;
 }
 
-/// Antwort von `GET .../jobs`.
+/// Response of `GET .../jobs`.
 class JobListResponse {
   const JobListResponse({required this.jobs});
 
@@ -396,7 +396,7 @@ class JobListResponse {
   final List<Job> jobs;
 }
 
-/// Ein Ausgabe-Block eines Jobs (`JobOutputChunk`).
+/// An output block of a job (`JobOutputChunk`).
 class JobOutputChunk {
   const JobOutputChunk({required this.kind, required this.text});
 
@@ -412,7 +412,7 @@ class JobOutputChunk {
   final String text;
 }
 
-/// Gespeicherter Ausgabe-Block mit Sequenznummer (`JobOutputEntry`).
+/// Stored output block with sequence number (`JobOutputEntry`).
 class JobOutputEntry {
   const JobOutputEntry({
     required this.seq,
@@ -440,7 +440,7 @@ class JobOutputEntry {
   final DateTime createdAt;
 }
 
-/// Eine Seite der Ausgabe (`JobOutputPage`); `nextAfterSeq` ist `null` am Ende.
+/// A page of the output (`JobOutputPage`); `nextAfterSeq` is `null` at the end.
 class JobOutputPage {
   const JobOutputPage({required this.entries, required this.nextAfterSeq});
 

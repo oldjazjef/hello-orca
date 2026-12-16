@@ -1,7 +1,9 @@
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
-/// Das hello-orca-Logo (abgerundetes Quadrat, Variante C).
+/// The hello-orca logo (rounded square, variant C).
 class OrcaLogo extends StatelessWidget {
   const OrcaLogo({this.size = 32, super.key});
 
@@ -19,7 +21,7 @@ class OrcaLogo extends StatelessWidget {
   }
 }
 
-/// Titelzeile mit Logo und Text, z. B. «hello-orca» oder ein Projektname.
+/// Title row with logo and text, e.g. “hello-orca” or a project name.
 class BrandTitle extends StatelessWidget {
   const BrandTitle({required this.title, super.key});
 
@@ -38,7 +40,7 @@ class BrandTitle extends StatelessWidget {
   }
 }
 
-/// Initialen eines Namens, z. B. «Eme Muster» → «EM», «koordinator» → «KO».
+/// Initials of a name, e.g. “Eme Muster” → “EM”, “coordinator” → “CO”.
 String initialsOf(String name) {
   final words = name
       .trim()
@@ -55,7 +57,7 @@ String initialsOf(String name) {
   return (words[0].substring(0, 1) + words[1].substring(0, 1)).toUpperCase();
 }
 
-/// Stabile Farbe je Name (gleicher Name, gleiche Farbe), wie der Avatar der Webapp.
+/// Stable color per name (same name, same color), like the avatar in the web app.
 int avatarIndex(String name, int count) {
   var hash = 0;
   for (final unit in name.codeUnits) {
@@ -64,7 +66,7 @@ int avatarIndex(String name, int count) {
   return hash % count;
 }
 
-/// Runder Avatar mit Initialen.
+/// Round avatar with initials.
 class Avatar extends StatelessWidget {
   const Avatar({required this.name, this.size = 36, super.key});
 
@@ -94,7 +96,7 @@ class Avatar extends StatelessWidget {
   }
 }
 
-/// Kleine farbige Statusanzeige («Läuft», «Erfolgreich» …).
+/// Small colored status indicator (“Running”, “Succeeded” …).
 class Pill extends StatelessWidget {
   const Pill({required this.label, this.tone = Tone.neutral, super.key});
 
@@ -122,7 +124,7 @@ class Pill extends StatelessWidget {
   }
 }
 
-/// Punkt für online/beschäftigt/offline.
+/// Dot for online/busy/offline.
 class StatusDot extends StatelessWidget {
   const StatusDot({required this.color, super.key});
 
@@ -136,12 +138,12 @@ class StatusDot extends StatelessWidget {
   );
 }
 
-/// Ein Stück Nachrichtentext: Text oder @mention.
+/// A piece of message text: plain text or an @mention.
 typedef BodyPart = ({String text, bool mention});
 
 final RegExp _mentionPattern = RegExp(r'(?<=^|\s)@[a-zA-Z0-9-]+');
 
-/// Zerlegt einen Nachrichtentext in Text und @mentions (wie `bodyParts` der Webapp und der Server).
+/// Splits a message text into text and @mentions (like `bodyParts` in the web app and the server).
 List<BodyPart> bodyParts(String body) {
   final parts = <BodyPart>[];
   var last = 0;
@@ -158,7 +160,7 @@ List<BodyPart> bodyParts(String body) {
   return parts;
 }
 
-/// Nachrichtentext mit hervorgehobenen @mentions.
+/// Message text with highlighted @mentions.
 class MentionText extends StatelessWidget {
   const MentionText(this.body, {this.style, super.key});
 
@@ -190,7 +192,7 @@ class MentionText extends StatelessWidget {
   }
 }
 
-/// Karte mit Rand im Stil der Webapp.
+/// Card with a border in the style of the web app.
 class OrcaCard extends StatelessWidget {
   const OrcaCard({
     required this.child,
@@ -215,7 +217,7 @@ class OrcaCard extends StatelessWidget {
   }
 }
 
-/// Fehleranzeige mit Wiederholen-Knopf.
+/// Error display with a retry button.
 class ErrorRetry extends StatelessWidget {
   const ErrorRetry({required this.message, required this.onRetry, super.key});
 
@@ -234,7 +236,7 @@ class ErrorRetry extends StatelessWidget {
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: onRetry,
-              child: const Text('Erneut laden'),
+              child: Text(AppLocalizations.of(context).reload),
             ),
           ],
         ),
@@ -243,15 +245,10 @@ class ErrorRetry extends StatelessWidget {
   }
 }
 
-/// Uhrzeit «16:42» in Ortszeit.
-String timeLabel(DateTime time) {
-  final local = time.toLocal();
-  String two(int value) => value.toString().padLeft(2, '0');
-  return '${two(local.hour)}:${two(local.minute)}';
-}
+/// Time of day in local time, formatted for [locale] (e.g. “4:42 PM” or “16:42”).
+String timeLabel(DateTime time, String locale) =>
+    DateFormat.jm(locale).format(time.toLocal());
 
-/// Datum «7.12.2026» in Ortszeit.
-String dateLabel(DateTime time) {
-  final local = time.toLocal();
-  return '${local.day}.${local.month}.${local.year}';
-}
+/// Date in local time, formatted for [locale] (e.g. “12/7/2026” or “7.12.2026”).
+String dateLabel(DateTime time, String locale) =>
+    DateFormat.yMd(locale).format(time.toLocal());

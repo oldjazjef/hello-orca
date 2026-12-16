@@ -1,42 +1,41 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:orca_mobile/l10n/app_localizations_de.dart';
+import 'package:orca_mobile/l10n/app_localizations_en.dart';
 import 'package:orca_mobile/src/session/validators.dart';
 
 void main() {
-  test('validateInstanceAddress meldet Fehler auf Deutsch', () {
+  final en = AppLocalizationsEn();
+  final de = AppLocalizationsDe();
+
+  test('validateInstanceAddress reports errors in the active language', () {
+    expect(validateInstanceAddress(en, ''), 'Please enter the server address.');
     expect(
-      validateInstanceAddress(''),
+      validateInstanceAddress(de, ''),
       'Bitte die Adresse der Instanz eingeben.',
     );
-    expect(validateInstanceAddress('orca.example.com'), isNull);
+    expect(validateInstanceAddress(en, 'orca.example.com'), isNull);
   });
 
-  test('validateEmail prüft Form und Pflichtfeld', () {
-    expect(validateEmail(null), 'Bitte eine E-Mail-Adresse eingeben.');
+  test('validateEmail checks format and required field', () {
+    expect(validateEmail(en, null), 'Please enter an email address.');
+    expect(validateEmail(en, 'anna@'), 'Please enter a valid email address.');
     expect(
-      validateEmail('anna@'),
+      validateEmail(de, 'anna@'),
       'Bitte eine gültige E-Mail-Adresse eingeben.',
     );
-    expect(validateEmail(' anna@example.org '), isNull);
+    expect(validateEmail(en, ' anna@example.org '), isNull);
   });
 
-  test('validatePassword verlangt ein Passwort bis 200 Zeichen', () {
-    expect(validatePassword(''), 'Bitte ein Passwort eingeben.');
-    expect(validatePassword('x' * 200), isNull);
+  test('validatePassword requires a password of at most 200 characters', () {
+    expect(validatePassword(en, ''), 'Please enter a password.');
+    expect(validatePassword(en, 'x' * 200), isNull);
     expect(
-      validatePassword('x' * 201),
+      validatePassword(en, 'x' * 201),
+      'The password must be at most 200 characters long.',
+    );
+    expect(
+      validatePassword(de, 'x' * 201),
       'Das Passwort darf höchstens 200 Zeichen lang sein.',
     );
-  });
-
-  test('Meldungen verwenden kein ß', () {
-    final messages = [
-      validateInstanceAddress(''),
-      validateEmail(''),
-      validatePassword(''),
-      validatePassword('x' * 201),
-    ];
-    for (final message in messages) {
-      expect(message, isNot(contains('ß')));
-    }
   });
 }

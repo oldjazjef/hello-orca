@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
-/// Lädt die Bytes eines Bildes (mit Session-Cookie, deshalb nicht über `Image.network`).
+/// Loads the bytes of an image (with the session cookie, therefore not through `Image.network`).
 typedef ImageLoader = Future<Uint8List> Function(String attachmentId);
 
-/// Ein Bild im Chat (z. B. ein Screenshot eines Agents). Antippen zeigt es bildschirmfüllend mit Zoom.
+/// An image in the chat (e.g. a screenshot from an agent). Tapping shows it full screen with zoom.
 class ChatImage extends StatefulWidget {
   const ChatImage({
     required this.attachment,
@@ -24,7 +25,7 @@ class ChatImage extends StatefulWidget {
   final double maxHeight;
   final BoxFit fit;
 
-  /// Statt der Vollbildansicht etwas anderes tun (z. B. den Thread öffnen).
+  /// Do something else instead of the full-screen view (e.g. open the thread).
   final VoidCallback? onTap;
 
   @override
@@ -75,7 +76,7 @@ class _ChatImageState extends State<ChatImage> {
             alignment: Alignment.center,
             padding: const EdgeInsets.all(8),
             child: Text(
-              'Bild konnte nicht geladen werden',
+              AppLocalizations.of(context).imageLoadFailed,
               style: TextStyle(color: colors.mutedForeground, fontSize: 12),
               textAlign: TextAlign.center,
             ),

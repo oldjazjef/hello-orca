@@ -4,10 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/src/app.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
+import 'package:orca_mobile/src/session/language_preference.dart';
 import 'package:orca_mobile/src/ui/login_screen.dart';
 
+import '../support/localized_app.dart';
 import '../support/memory_key_value_store.dart';
 
 void main() {
@@ -20,7 +23,7 @@ void main() {
     return state;
   }
 
-  testWidgets('zeigt Pflichtfeld-Meldungen auf Deutsch, ohne Netzwerkaufruf', (
+  testWidgets('shows required-field messages without a network call', (
     tester,
   ) async {
     var requests = 0;
@@ -30,21 +33,18 @@ void main() {
         return http.Response('', 500);
       }),
     );
-    await tester.pumpWidget(MaterialApp(home: LoginScreen(state: state)));
+    await tester.pumpWidget(localizedApp(home: LoginScreen(state: state)));
 
-    await tester.tap(find.text('Anmelden'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Bitte die Adresse der Instanz eingeben.'),
-      findsOneWidget,
-    );
-    expect(find.text('Bitte eine E-Mail-Adresse eingeben.'), findsOneWidget);
-    expect(find.text('Bitte ein Passwort eingeben.'), findsOneWidget);
+    expect(find.text('Please enter the server address.'), findsOneWidget);
+    expect(find.text('Please enter an email address.'), findsOneWidget);
+    expect(find.text('Please enter a password.'), findsOneWidget);
     expect(requests, 0);
   });
 
-  testWidgets('prüft die E-Mail-Form und meldet Fehler der Instanz', (
+  testWidgets('checks the email format and reports errors from the server', (
     tester,
   ) async {
     final state = await startState(
@@ -54,47 +54,67 @@ void main() {
         return http.Response(
           jsonEncode({
             'statusCode': 401,
-            'message': 'E-Mail oder Passwort falsch.',
+            'message': 'Wrong email or password.',
           }),
           401,
           headers: {'content-type': 'application/json'},
         );
       }),
     );
-    await tester.pumpWidget(MaterialApp(home: LoginScreen(state: state)));
+    await tester.pumpWidget(localizedApp(home: LoginScreen(state: state)));
 
     await tester.enterText(
       find.byKey(const Key('address')),
       'orca.example.com',
     );
     await tester.enterText(find.byKey(const Key('email')), 'anna@');
-    await tester.enterText(find.byKey(const Key('password')), 'geheim-geheim');
-    await tester.tap(find.text('Anmelden'));
+    await tester.enterText(find.byKey(const Key('password')), 'secret-secret');
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(
-      find.text('Bitte eine gültige E-Mail-Adresse eingeben.'),
-      findsOneWidget,
-    );
+    expect(find.text('Please enter a valid email address.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('email')), 'anna@example.org');
-    await tester.tap(find.text('Anmelden'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('E-Mail oder Passwort falsch.'), findsOneWidget);
+    expect(find.text('Wrong email or password.'), findsOneWidget);
     expect(state.status, AppStatus.signedOut);
   });
 
-  testWidgets('erkennt einen Einladungslink und zeigt den Hinweis', (
-    tester,
-  ) async {
+  testWidgets('recognizes an invite link and shows the notice', (tester) async {
     final state = await startState(
       MockClient((_) async => http.Response('', 500)),
     );
-    await tester.pumpWidget(MaterialApp(home: LoginScreen(state: state)));
+    await tester.pumpWidget(localizedApp(home: LoginScreen(state: state)));
     await tester.enterText(
       find.byKey(const Key('address')),
       'https://orca.example.com/invite/tok123',
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('Einladungslink erkannt'), findsOneWidget);
+    expect(find.textContaining('Invite link detected'), findsOneWidget);
+  });
+
+  testWidgets('the language button switches the app language and stores it', (
+    tester,
+  ) async {
+    final store = MemoryKeyValueStore();
+    final state = AppState(
+      repository: InstanceRepository(store),
+      languagePreference: LanguagePreferenceRepository(store),
+      httpClient: MockClient((_) async => http.Response('', 500)),
+    );
+    await state.start();
+    await tester.pumpWidget(OrcaApp(state: state));
+    await tester.pumpAndSettle();
+    // The test device language is English; the form is shown in English.
+    expect(find.text('Sign in to hello-orca'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('language-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('language-de')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Bei hello-orca anmelden'), findsOneWidget);
+    expect(store.values[LanguagePreferenceRepository.storageKey], 'de');
+    expect(state.locale, const Locale('de'));
   });
 }

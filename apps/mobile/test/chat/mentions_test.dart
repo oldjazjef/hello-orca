@@ -9,11 +9,11 @@ MentionCandidate candidate(
 }) => MentionCandidate(kind: kind, handle: handle, label: label, detail: null);
 
 void main() {
-  group('extractMentionHandles (wie packages/protocol chat.ts)', () {
+  group('extractMentionHandles (like packages/protocol chat.ts)', () {
     test(
-      'findet Handles am Wortanfang, kleingeschrieben und ohne Doppelte',
+      'finds handles at the start of a word, lowercase and without duplicates',
       () {
-        expect(extractMentionHandles('@Code und @code, dann @anna-b'), [
+        expect(extractMentionHandles('@Code and @code, then @anna-b'), [
           'code',
           'anna-b',
         ]);
@@ -21,73 +21,70 @@ void main() {
     );
 
     test(
-      'ignoriert E-Mail-Adressen, Pfade und Mentions mit vorangehendem Zeichen',
+      'ignores email addresses, paths and mentions with a preceding character',
       () {
         expect(
-          extractMentionHandles('mail an anna@example.org und /tmp/@code/x'),
+          extractMentionHandles('mail to anna@example.org and /tmp/@code/x'),
           isEmpty,
         );
-        expect(extractMentionHandles('x.@code und -@code'), isEmpty);
+        expect(extractMentionHandles('x.@code and -@code'), isEmpty);
       },
     );
 
-    test('entfernt abschliessende Bindestriche und erkennt Mentions am Zeilenanfang', () {
-      expect(extractMentionHandles('@code-\nhallo'), ['code']);
-      expect(extractMentionHandles('@koordinator'), ['koordinator']);
-    });
+    test(
+      'strips trailing hyphens and recognizes mentions at the start of a line',
+      () {
+        expect(extractMentionHandles('@code-\nhello'), ['code']);
+        expect(extractMentionHandles('@koordinator'), ['koordinator']);
+      },
+    );
 
-    test('begrenzt das Handle auf 32 Zeichen', () {
+    test('limits the handle to 32 characters', () {
       final long = 'a' * 40;
       expect(extractMentionHandles('@$long'), ['a' * 32]);
     });
 
-    test('leere Nachricht ergibt keine Handles', () {
+    test('an empty message yields no handles', () {
       expect(extractMentionHandles(''), isEmpty);
     });
   });
 
   group('activeMentionQuery', () {
-    test('erkennt den @-Begriff direkt vor dem Cursor', () {
-      final query = activeMentionQuery('Hallo @co', 9);
+    test('recognizes the @ term directly before the cursor', () {
+      final query = activeMentionQuery('Hello @co', 9);
       expect(query, isNotNull);
       expect(query!.start, 6);
       expect(query.end, 9);
       expect(query.query, 'co');
     });
 
-    test('ist auch ohne Eingabe nach dem @ aktiv', () {
+    test('is also active without input after the @', () {
       expect(activeMentionQuery('@', 1)?.query, '');
     });
 
-    test(
-      'ist nicht aktiv nach einem Leerzeichen oder mitten in E-Mail-Adressen',
-      () {
-        expect(activeMentionQuery('Hallo @co ', 10), isNull);
-        expect(activeMentionQuery('anna@exa', 8), isNull);
-      },
-    );
+    test('is not active after a space or in the middle of email addresses', () {
+      expect(activeMentionQuery('Hello @co ', 10), isNull);
+      expect(activeMentionQuery('anna@exa', 8), isNull);
+    });
 
-    test('lehnt ungültige Cursor ab', () {
+    test('rejects invalid cursors', () {
       expect(activeMentionQuery('@a', -1), isNull);
       expect(activeMentionQuery('@a', 5), isNull);
     });
   });
 
-  test(
-    'applyMentionCandidate ersetzt den Begriff durch @handle mit Leerzeichen',
-    () {
-      final query = activeMentionQuery('Hallo @co weiter', 9)!;
-      final result = applyMentionCandidate('Hallo @co weiter', query, 'code');
-      expect(result.text, 'Hallo @code  weiter');
-      expect(result.cursor, 12);
-    },
-  );
+  test('applyMentionCandidate replaces the term with @handle plus a space', () {
+    final query = activeMentionQuery('Hello @co there', 9)!;
+    final result = applyMentionCandidate('Hello @co there', query, 'code');
+    expect(result.text, 'Hello @code  there');
+    expect(result.cursor, 12);
+  });
 
-  test('filterMentionCandidates: Präfix vor Treffer im Namen, begrenzt', () {
+  test('filterMentionCandidates: prefix before match in the name, limited', () {
     final all = [
-      candidate('anna', 'Anna Müller'),
+      candidate('anna', 'Anna Miller'),
       candidate('code', 'Code-Team', kind: MentionKind.team),
-      candidate('koordinator', 'Koordinator', kind: MentionKind.agent),
+      candidate('koordinator', 'Coordinator', kind: MentionKind.agent),
       candidate('bert', 'Annette Bert'),
     ];
     expect(filterMentionCandidates(all, 'an').map((c) => c.handle), [

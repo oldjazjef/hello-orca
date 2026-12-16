@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/session/language_preference.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/home_screen.dart';
 import 'package:orca_mobile/src/ui/login_screen.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/unreachable_view.dart';
 
-/// Wurzel der App: wählt je nach Anmeldezustand das Anmeldeformular, die Workspace-Liste oder einen Hinweis.
+/// Root of the app: shows the sign-in form, the workspace list or a notice depending on the sign-in state.
 class OrcaApp extends StatelessWidget {
   const OrcaApp({required this.state, super.key});
 
@@ -13,15 +15,20 @@ class OrcaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'hello-orca',
-      debugShowCheckedModeBanner: false,
-      // Hell und dunkel wie die Weboberfläche; die App folgt der Einstellung des Geräts.
-      theme: orcaTheme(Brightness.light),
-      darkTheme: orcaTheme(Brightness.dark),
-      home: ListenableBuilder(
-        listenable: state,
-        builder: (context, _) => _homeFor(state),
+    // Rebuild on language changes; the screens listen to the state themselves for everything else.
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => MaterialApp(
+        onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
+        debugShowCheckedModeBanner: false,
+        // Light and dark like the web UI; the app follows the device setting.
+        theme: orcaTheme(Brightness.light),
+        darkTheme: orcaTheme(Brightness.dark),
+        // `null` follows the device language; unsupported device languages fall back to the first supported one.
+        locale: state.locale,
+        supportedLocales: supportedAppLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: _homeFor(state),
       ),
     );
   }

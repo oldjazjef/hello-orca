@@ -1,0 +1,8 @@
+# Localization setup (flutter gen-l10n). Run automatically by `flutter pub get` / `flutter run` / `flutter build`
+# because `generate: true` is set in pubspec.yaml. Messages live in lib/l10n/app_*.arb:
+# app_en.arb is the template, every other file (app_de.arb, ...) must contain the same keys.
+arb-dir: lib/l10n
+template-arb-file: app_en.arb
+output-localization-file: app_localizations.dart
+output-class: AppLocalizations
+nullable-getter: false
