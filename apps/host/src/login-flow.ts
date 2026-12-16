@@ -87,7 +87,9 @@ export function parseLoginOutput(provider: LoginProvider, raw: string, final = f
       const token = CLAUDE_TOKEN.exec(text);
       // Das Token gilt erst als vollständig, wenn danach noch etwas kommt (sonst ist es evtl. erst teilweise gelesen).
       const complete = token !== null && (final || token.index + token[0].length < text.length);
-      const error = /OAuth error:\s*([^\n]+)/.exec(text)?.[1]?.trim();
+      const error =
+        /OAuth error:\s*([^\n]+)/.exec(text)?.[1]?.trim() ??
+        (/doesn't\s*look\s*like\s*the\s*full\s*code/i.test(text) ? "Der Code ist unvollständig. Bitte den ganzen Code kopieren, auch den Teil nach dem #." : undefined);
       return { url: firstUrl(text, /(^|\.)claude\.(ai|com)$|(^|\.)anthropic\.com$/), userCode: undefined, secret: complete ? token[0] : undefined, error };
     }
     case "codex":
@@ -195,7 +197,15 @@ export interface LoginFlowManagerOptions {
   readonly logger: Logger;
   readonly timeoutMs?: number;
   readonly now?: () => Date;
+  /** Pause zwischen Code und Enter (Standard `SUBMIT_DELAY_MS`). */
+  readonly submitDelayMs?: number;
 }
+
+/**
+ * Claude Code erkennt schnelle Eingaben als Einfügen: Kommt ein langer Code samt `\r` in einem Stück, landet das `\r`
+ * im Eingabefeld und die Eingabe wird nie abgeschickt («Wird geprüft …» ohne Ende). Darum Enter getrennt und etwas später.
+ */
+export const SUBMIT_DELAY_MS = 500;
 
 /** Hinweise je Anbieter, wenn die CLI ohne verständliche Meldung endet. */
 const FAILURE_HINTS: Readonly<Record<LoginProvider, string>> = {
@@ -263,9 +273,15 @@ export class LoginFlowManager {
     }
     // Frühere Ausgabe (inkl. einer Fehlermeldung zu einem vorherigen Code) gilt nicht mehr.
     flow.output = "";
-    flow.process.write(`${code}\r`);
+    flow.process.write(code);
     flow.fields = { ...flow.fields, state: "verifying" };
     report(this.message(flowId, flow));
+    const enter = setTimeout(() => {
+      if (!flow.finished) {
+        flow.process.write("\r");
+      }
+    }, this.options.submitDelayMs ?? SUBMIT_DELAY_MS);
+    enter.unref();
   }
 
   cancel(flowId: string, report: (message: LoginFlowMessage) => void): void {
