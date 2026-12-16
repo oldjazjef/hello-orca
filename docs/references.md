@@ -1,17 +1,23 @@
-# References: consistent figures and styles
+# References: keep work consistent
 
-Images made by agents drift: the same figure gets a different hair colour in the next panel, a sprite gains a pixel
-here and loses a colour there. hello-orca cannot make an image model consistent, but it can make the usual remedy
-easy to follow every time: **reference images, a fixed prompt template and a check by a human.**
+Work made by agents drifts: the same figure gets a different hair colour in the next panel, a logo moves, the tone of
+a text changes. hello-orca cannot make a model consistent, but it can make the usual remedy easy to follow every
+time: **reference files, fixed rules, a fixed prompt template and a check by a human.**
 
-A *reference* is a sheet about one recurring thing:
+A *reference* is a sheet about anything that should stay the same across many tasks. The kind is only a label; every
+kind works the same way:
 
 | Kind | Example |
 | --- | --- |
-| `character` (Figure) | Mira, the apprentice mage |
 | `style` | "Pixel art, 16 colours, 1 px outline" |
+| `brand` | Logo, colours and tone of voice |
+| `character` | Mira, the apprentice mage |
 | `place` | The library in chapter 2 |
 | `object` | The magic book |
+| `template` | Layout of a release note |
+| `other` | Anything else |
+
+In the web app, Files has two views: **Files** (all files) and **References** (`?tab=files&view=references`).
 
 ## Where it lives
 
@@ -21,7 +27,7 @@ A reference is a folder in the project's Files, so humans, agents and the board 
 references/
   mira/
     reference.json   ← the sheet
-    front.png        ← reference images (PNG, JPEG, GIF, WebP)
+    front.png        ← reference files: images (PNG, JPEG, GIF, WebP) and any other file (PDF, text…)
     side.png
     back.png
 ```
@@ -59,14 +65,14 @@ API (any workspace member):
 ## For agents
 
 With the Files plugin on, every job gets the list of references (`AssignJobMessage.references`) in its hello-orca
-notes, with the instruction to read a reference before creating an image about it and to follow it strictly.
+notes, with the instruction to read a reference before any work it applies to and to follow it strictly.
 
 Runner MCP tools (group `scratchpad`, implemented on top of `list_files` and `read_file`):
 
-- `list_references`: slug, name, kind and number of images of each reference
+- `list_references`: slug, name, kind and number of images and other files of each reference
 - `read_reference { reference, values? }`: the sheet as text, the prompt template filled with `values`
-  (open placeholders are named), and the reference images as image content (up to 8, at most 4 MB each). The images
-  are also copied to `/tmp/orca-files/references/<slug>/` for image tools.
+  (open placeholders are named), and the reference images as image content (up to 8, at most 4 MB each). All reference
+  files (images and others) are also copied to `/tmp/orca-files/references/<slug>/`.
 
 ## Review by a human
 

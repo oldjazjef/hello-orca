@@ -71,7 +71,7 @@ export async function loadReferences(caller: AgentCaller, filesDir: string): Pro
   return { ok: true, value: groupReferenceFiles(files, sheets) };
 }
 
-/** `list_references`: name, kind and number of images of every reference. */
+/** `list_references`: name, kind and number of images and other files of every reference. */
 export async function listReferences(caller: AgentCaller, filesDir: string | undefined, unavailable: string): Promise<CallToolResult> {
   if (filesDir === undefined) {
     return failure(unavailable);
@@ -88,14 +88,15 @@ export async function listReferences(caller: AgentCaller, filesDir: string | und
     name: reference.sheet?.name ?? reference.slug,
     kind: reference.sheet?.kind ?? null,
     images: reference.images.length,
+    ...(reference.files.length === 0 ? {} : { files: reference.files.length }),
     ...(reference.problem === null ? {} : { problem: reference.problem }),
   }));
   return { content: [{ type: "text", text: JSON.stringify(list, null, 1) }] };
 }
 
 /**
- * `read_reference`: the sheet as text (with the filled prompt template) and the reference images, as image content for
- * the model and as files in the container (`<readDir>/references/<slug>/…`) for image tools.
+ * `read_reference`: the sheet as text (with the filled prompt template), the reference images as image content for the
+ * model, and all reference files (images and others) in the container (`<readDir>/references/<slug>/…`) for tools.
  */
 export async function readReference(caller: AgentCaller, filesDir: string | undefined, readDir: string, unavailable: string, input: unknown): Promise<CallToolResult> {
   const parsed = ReadReferenceToolInput.safeParse(input);
@@ -126,6 +127,21 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
   const skipped: string[] = [];
   const targetDir = join(readDir, REFERENCES_DIR, reference.slug);
   await mkdir(targetDir, { recursive: true });
+  const others: string[] = [];
+  for (const file of reference.files) {
+    const staged = await stage(caller, filesDir, file.path);
+    if (!staged.ok) {
+      skipped.push(`${file.path} (${staged.error})`);
+      continue;
+    }
+    try {
+      const target = join(targetDir, file.path.slice(file.path.lastIndexOf("/") + 1));
+      await copyFile(staged.value, target);
+      others.push(target);
+    } finally {
+      await rm(staged.value, { force: true });
+    }
+  }
   for (const [index, image] of reference.images.entries()) {
     const staged = await stage(caller, filesDir, image.path);
     if (!staged.ok) {
@@ -146,10 +162,11 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
   const lines = [
     `Reference "${sheet.name}" (${sheet.kind}, slug ${reference.slug}).`,
     sheet.description === "" ? undefined : `Description: ${sheet.description}`,
-    sheet.traits.length === 0 ? undefined : `Fixed traits (never change these):\n${sheet.traits.map((trait) => `- ${trait}`).join("\n")}`,
+    sheet.traits.length === 0 ? undefined : `Fixed rules (always keep these):\n${sheet.traits.map((trait) => `- ${trait}`).join("\n")}`,
     sheet.palette.length === 0 ? undefined : `Palette (use only these colours): ${sheet.palette.join(", ")}`,
     sheet.promptTemplate === "" ? undefined : `Prompt template${open.length > 0 ? ` (open placeholders: ${open.map((name) => `{${name}}`).join(", ")})` : ""}:\n${fillTemplate(sheet.promptTemplate, values)}`,
     saved.length === 0 ? "The reference has no images." : `Reference images (shown above, also in the container):\n${saved.map((path) => `- ${path}`).join("\n")}`,
+    others.length === 0 ? undefined : `Other reference files (read them, e.g. guides or templates):\n${others.map((path) => `- ${path}`).join("\n")}`,
     skipped.length === 0 ? undefined : `Not fetched: ${skipped.join("; ")}`,
   ].filter((line): line is string => line !== undefined);
   content.push({ type: "text", text: lines.join("\n\n") });

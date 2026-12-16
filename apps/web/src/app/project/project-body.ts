@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, OnInit, output, signal, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, OnInit, output, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
 import type { ProjectDetail } from "@orca/protocol";
@@ -9,10 +9,12 @@ import { ProjectChat } from "../chat/project-chat";
 import { ThreadPanel } from "../chat/thread-panel";
 import { clampWidth, type PanelWidthLimits, loadWidth, saveWidth } from "../ui/panel-width";
 import { ResizeHandle } from "../ui/resize-handle";
+import { TabBar, type TabItem } from "../ui/tab-bar";
+import { t } from "../i18n/i18n";
 import { JobsView } from "./jobs-view";
 import { ProjectFilesSection } from "./project-files-section";
 import { ReferencesSection } from "./references-section";
-import type { ProjectLocation } from "./project-location";
+import { type FilesView, filesViewOf, type ProjectLocation } from "./project-location";
 import { ProjectSettings } from "./project-settings";
 
 type PanelKey = "job" | "boardChat" | "boardSide";
@@ -24,7 +26,7 @@ type PanelKey = "job" | "boardChat" | "boardSide";
  */
 @Component({
   selector: "orca-project-body",
-  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ReferencesSection, ProjectSettings, ThreadPanel, ResizeHandle],
+  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ReferencesSection, ProjectSettings, ThreadPanel, ResizeHandle, TabBar],
   providers: [ChatStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -53,8 +55,16 @@ type PanelKey = "job" | "boardChat" | "boardSide";
 
       @if (location().tab === "files") {
         <section id="panel-files" class="panel scroll" role="tabpanel" aria-labelledby="tab-files">
-          <orca-references [workspaceId]="workspaceId()" [projectId]="project().id" />
-          <orca-project-files [workspaceId]="workspaceId()" [projectId]="project().id" />
+          <orca-tab-bar class="files-tabs" [tabs]="filesTabs()" [active]="'files-' + filesView()" [label]="t('project.filesViews.label')" (selected)="selectFilesView($event)" />
+          @if (filesView() === "references") {
+            <div id="panel-files-references" role="tabpanel" aria-labelledby="tab-files-references">
+              <orca-references [workspaceId]="workspaceId()" [projectId]="project().id" />
+            </div>
+          } @else {
+            <div id="panel-files-list" role="tabpanel" aria-labelledby="tab-files-list">
+              <orca-project-files [workspaceId]="workspaceId()" [projectId]="project().id" />
+            </div>
+          }
         </section>
       }
 
@@ -143,6 +153,10 @@ type PanelKey = "job" | "boardChat" | "boardSide";
       overflow-y: auto;
       padding: calc(var(--spacing) * 6);
     }
+    .files-tabs {
+      display: block;
+      margin-block-end: calc(var(--spacing) * 5);
+    }
     .side {
       position: relative;
       flex: none;
@@ -227,6 +241,21 @@ export class ProjectBody implements OnInit {
   protected resetWidth(key: PanelKey): void {
     this.widths.update((current) => ({ ...current, [key]: null }));
     saveWidth(key, null);
+  }
+
+  protected readonly t = t;
+  /** Sub-view of the files tab (`?view=references`); files by default. */
+  protected readonly filesView = toSignal(this.route.queryParamMap.pipe(map((params) => filesViewOf(params.get("view")))), {
+    initialValue: filesViewOf(this.route.snapshot.queryParamMap.get("view")),
+  });
+  protected readonly filesTabs = computed<readonly TabItem[]>(() => [
+    { id: "files-list", label: t("project.filesViews.list") },
+    { id: "files-references", label: t("project.filesViews.references") },
+  ]);
+
+  protected selectFilesView(id: string): void {
+    const view: FilesView = id === "files-references" ? "references" : "list";
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { view: view === "list" ? null : view }, queryParamsHandling: "merge" });
   }
 
   private readonly jobParam = toSignal(this.route.queryParamMap.pipe(map((params) => params.get("job"))), { initialValue: null });

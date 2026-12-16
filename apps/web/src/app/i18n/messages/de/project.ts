@@ -94,6 +94,11 @@ export const project: Messages["project"] = {
     incomingRetry: "neuer Versuch von {from}",
     incomingRequest: "Folgeauftrag von {from}",
   },
+  filesViews: {
+    label: "Ansichten der Ablage",
+    list: "Dateien",
+    references: "Referenzen",
+  },
   files: {
     heading: "Ablage",
     description:

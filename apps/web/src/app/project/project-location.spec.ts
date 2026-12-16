@@ -1,4 +1,4 @@
-import { resolveLocation, visibleSections } from "./project-location";
+import { filesViewOf, resolveLocation, visibleSections } from "./project-location";
 
 describe("resolveLocation (tab and section from the URL)", () => {
   it("shows the chat without a tab or with an unknown one", () => {
@@ -34,5 +34,13 @@ describe("resolveLocation (tab and section from the URL)", () => {
     expect(resolveLocation("settings", "delete", true).section).toBe("delete");
     expect(visibleSections(false).map((section) => section.id)).toEqual(["teams", "repositories", "runner"]);
     expect(visibleSections(true).length).toBe(8);
+  });
+});
+
+describe("filesViewOf (view of the files tab from the URL)", () => {
+  it("shows the references only for ?view=references, otherwise the file list", () => {
+    expect(filesViewOf("references")).toBe("references");
+    expect(filesViewOf(null)).toBe("list");
+    expect(filesViewOf("unknown")).toBe("list");
   });
 });
