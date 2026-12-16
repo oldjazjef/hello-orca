@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, type OnInit, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, type OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideCornerLeftUp, lucideFolder } from "@ng-icons/lucide";
 import {
   FILE_PATH_MAX_DEPTH,
   FILE_PATH_MAX_LENGTH,
@@ -12,6 +14,40 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { formatDateTime, formatNumber, t } from "../i18n/i18n";
 import { EmptyState } from "../ui/empty-state";
+import {
+  type FilesEntry,
+  type FilesLayout,
+  flatEntries,
+  folderCrumbs,
+  folderEntries,
+  folderExists,
+  isFilesLayout,
+  normalizeFolder,
+  parentFolder,
+} from "./file-tree";
+
+/** Rows rendered at first and added each time the table is scrolled near its end. */
+export const FILES_CHUNK = 60;
+/** Distance from the end of the table (in pixels) at which the next rows are rendered. */
+const LOAD_MORE_THRESHOLD_PX = 240;
+const LAYOUT_STORAGE_KEY = "orca.files.layout";
+
+function storedLayout(): FilesLayout {
+  try {
+    const value = typeof localStorage === "undefined" ? null : localStorage.getItem(LAYOUT_STORAGE_KEY);
+    return isFilesLayout(value) ? value : "folders";
+  } catch {
+    return "folders";
+  }
+}
+
+function storeLayout(layout: FilesLayout): void {
+  try {
+    localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
+  } catch {
+    // Private modes may refuse storage; the choice then lasts for this page only.
+  }
+}
 
 /** Human-readable size, e.g. "1.2 MB". */
 export function formatBytes(bytes: number): string {
@@ -78,18 +114,20 @@ export function localizedPathProblem(path: string): string | undefined {
 
 /**
  * Files of a project: shared files that agents (through their tools) and people put there. List with download,
- * upload into an optional folder and delete. Deliberately plain; the UI is going to be redesigned.
+ * upload into an optional folder and delete. Folder view (one level at a time, with breadcrumb) or flat list; the table
+ * body scrolls and renders more rows on demand.
  */
 @Component({
   selector: "orca-project-files",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EmptyState],
+  imports: [EmptyState, NgIcon],
+  providers: [provideIcons({ lucideFolder, lucideCornerLeftUp })],
   template: `
     <section class="section" aria-labelledby="files-heading" data-testid="project-files">
       <div class="section-head">
         <div>
           <h2 id="files-heading">{{ t("project.files.heading") }}</h2>
-          <p class="hint">{{ t("project.files.description") }}</p>
+          <p class="hint description">{{ t("project.files.description") }}</p>
         </div>
         @if (list(); as current) {
           <div class="usage" data-testid="files-usage">
@@ -102,7 +140,14 @@ export function localizedPathProblem(path: string): string | undefined {
       <form class="upload card" (submit)="$event.preventDefault(); upload(fileInput, folderInput)" data-testid="files-upload-form">
         <label>
           {{ t("project.files.folder") }}
-          <input #folderInput id="files-folder" autocomplete="off" [attr.placeholder]="t('project.files.folderPlaceholder')" data-testid="files-folder-input" />
+          <input
+            #folderInput
+            id="files-folder"
+            autocomplete="off"
+            [value]="uploadFolder()"
+            [attr.placeholder]="t('project.files.folderPlaceholder')"
+            data-testid="files-folder-input"
+          />
         </label>
         <label>
           {{ t("project.files.files") }}
@@ -123,35 +168,96 @@ export function localizedPathProblem(path: string): string | undefined {
             data-testid="files-empty"
           />
         } @else {
-          <div class="table-wrap">
+          <div class="toolbar">
+            <div class="layout-switch" role="group" [attr.aria-label]="t('project.files.layout.label')">
+              <button type="button" class="btn btn-sm" [class.on]="layout() === 'folders'" [attr.aria-pressed]="layout() === 'folders'" (click)="setLayout('folders')" data-testid="files-layout-folders">
+                {{ t("project.files.layout.folders") }}
+              </button>
+              <button type="button" class="btn btn-sm" [class.on]="layout() === 'flat'" [attr.aria-pressed]="layout() === 'flat'" (click)="setLayout('flat')" data-testid="files-layout-flat">
+                {{ t("project.files.layout.flat") }}
+              </button>
+            </div>
+            @if (layout() === "folders") {
+              <nav class="crumbs" [attr.aria-label]="t('project.files.layout.crumbsLabel')" data-testid="files-crumbs">
+                <button type="button" class="crumb" [attr.aria-current]="folder() === '' ? 'location' : null" (click)="openFolder('')">{{ t("project.files.layout.root") }}</button>
+                @for (crumb of crumbs(); track crumb.path) {
+                  <span class="sep" aria-hidden="true">/</span>
+                  <button type="button" class="crumb" [attr.aria-current]="crumb.path === folder() ? 'location' : null" (click)="openFolder(crumb.path)">{{ crumb.name }}</button>
+                }
+              </nav>
+            }
+            <span class="hint count" role="status" data-testid="files-count">{{ countLabel() }}</span>
+          </div>
+
+          <div class="table-wrap scroller" (scroll)="onScroll($event)" data-testid="files-scroller">
             <table data-testid="files-list">
               <caption class="sr-only">{{ t("project.files.caption") }}</caption>
               <thead>
                 <tr>
                   <th scope="col">{{ t("project.files.file") }}</th>
                   <th scope="col">{{ t("project.files.size") }}</th>
-                  <th scope="col">{{ t("project.files.lastBy") }}</th>
-                  <th scope="col">{{ t("project.files.changed") }}</th>
+                  <th scope="col" class="wide-only">{{ t("project.files.lastBy") }}</th>
+                  <th scope="col" class="wide-only">{{ t("project.files.changed") }}</th>
                   <th scope="col"><span class="sr-only">{{ t("project.files.actions") }}</span></th>
                 </tr>
               </thead>
               <tbody>
-                @for (file of current.files; track file.id) {
-                  <tr data-testid="files-row">
-                    <td class="path">
-                      @if (folderOf(file.path); as folder) {
-                        <span class="folder">{{ folder }}/</span>
-                      }
-                      <a [href]="contentUrl(file)" target="_blank" rel="noopener">{{ nameOf(file.path) }}</a>
-                    </td>
-                    <td class="num">{{ formatBytes(file.sizeBytes) }}</td>
-                    <td>{{ authorOf(file) }}</td>
-                    <td class="num">{{ formatTime(file.updatedAt) }}</td>
-                    <td class="actions">
-                      <a class="btn btn-sm" [href]="contentUrl(file) + '?download=1'" download>{{ t("project.files.download") }}</a>
-                      <button type="button" class="btn btn-sm btn-ghost danger" (click)="remove(file)" [disabled]="busy()" [attr.aria-label]="t('project.files.removeLabel', { path: file.path })">
-                        {{ t("project.files.remove") }}
+                @if (layout() === "folders" && folder() !== "") {
+                  <tr class="folder-row" data-testid="files-up">
+                    <td class="path" colspan="5">
+                      <button type="button" class="link" (click)="openFolder(parentOf(folder()))">
+                        <ng-icon class="icon" name="lucideCornerLeftUp" aria-hidden="true" />{{ t("project.files.layout.up") }}
                       </button>
+                    </td>
+                  </tr>
+                }
+                @for (entry of visibleEntries(); track entryKey(entry)) {
+                  @if (entry.kind === "folder") {
+                    <tr class="folder-row" data-testid="files-folder-row">
+                      <td class="path">
+                        <button type="button" class="link" (click)="openFolder(entry.path)" [attr.aria-label]="t('project.files.layout.openFolder', { name: entry.name })">
+                          <ng-icon class="icon folder-icon" name="lucideFolder" aria-hidden="true" />{{ entry.name }}
+                        </button>
+                      </td>
+                      <td class="num">{{ formatBytes(entry.sizeBytes) }}</td>
+                      <td class="hint wide-only">{{ fileCountLabel(entry.fileCount) }}</td>
+                      <td class="num wide-only">{{ formatTime(entry.updatedAt) }}</td>
+                      <td></td>
+                    </tr>
+                  } @else {
+                    <tr data-testid="files-row">
+                      <td class="path">
+                        @if (layout() === "flat") {
+                          @if (folderOf(entry.file.path); as parent) {
+                            <span class="folder">{{ parent }}/</span>
+                          }
+                        }
+                        <a [href]="contentUrl(entry.file)" target="_blank" rel="noopener">{{ nameOf(entry.file.path) }}</a>
+                      </td>
+                      <td class="num">{{ formatBytes(entry.file.sizeBytes) }}</td>
+                      <td class="wide-only">{{ authorOf(entry.file) }}</td>
+                      <td class="num wide-only">{{ formatTime(entry.file.updatedAt) }}</td>
+                      <td class="actions">
+                        <div class="actions-inner">
+                        <a class="btn btn-sm" [href]="contentUrl(entry.file) + '?download=1'" download>{{ t("project.files.download") }}</a>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-ghost danger"
+                          (click)="remove(entry.file)"
+                          [disabled]="busy()"
+                          [attr.aria-label]="t('project.files.removeLabel', { path: entry.file.path })"
+                        >
+                          {{ t("project.files.remove") }}
+                        </button>
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                }
+                @if (hasMore()) {
+                  <tr class="more-row" data-testid="files-more">
+                    <td colspan="5">
+                      <button type="button" class="btn btn-sm btn-ghost" (click)="showMore()">{{ t("project.files.showMore") }}</button>
                     </td>
                   </tr>
                 }
@@ -165,8 +271,22 @@ export function localizedPathProblem(path: string): string | undefined {
     </section>
   `,
   styles: `
+    /* Fills the files view: heading, upload and toolbar stay put, only the table body scrolls. */
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-block-size: 0;
+    }
+    .section {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-block-size: 0;
+      padding-block-end: calc(var(--spacing) * 6);
+    }
+    .section > * {
+      flex: none;
     }
     .usage {
       display: grid;
@@ -184,26 +304,161 @@ export function localizedPathProblem(path: string): string | undefined {
       display: grid;
       gap: calc(var(--spacing) * 1);
     }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+    }
+    .layout-switch {
+      display: inline-flex;
+      gap: 0;
+    }
+    .layout-switch .btn {
+      border-radius: 0;
+    }
+    .layout-switch .btn:first-child {
+      border-start-start-radius: var(--control-radius);
+      border-end-start-radius: var(--control-radius);
+    }
+    .layout-switch .btn:last-child {
+      border-start-end-radius: var(--control-radius);
+      border-end-end-radius: var(--control-radius);
+      margin-inline-start: calc(var(--border-width) * -1);
+    }
+    .layout-switch .btn.on {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .crumbs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(var(--spacing) * 1);
+      min-inline-size: 0;
+    }
+    .crumb {
+      border: 0;
+      background: transparent;
+      padding: calc(var(--spacing) * 1);
+      border-radius: var(--control-radius);
+      color: var(--primary);
+      font: inherit;
+      font-size: var(--text-sm);
+      cursor: pointer;
+    }
+    .crumb[aria-current] {
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    .crumb:hover {
+      background: var(--muted);
+    }
+    .sep {
+      color: var(--muted-foreground);
+    }
+    .count {
+      margin-inline-start: auto;
+    }
+    .section > .scroller {
+      flex: 1 1 0;
+      min-block-size: 12rem;
+      overflow: auto;
+    }
+    thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--card);
+    }
     .path {
       font-weight: 600;
-      word-break: break-all;
+      overflow-wrap: anywhere;
     }
     .folder {
       color: var(--muted-foreground);
       font-weight: 400;
+    }
+    .link {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      border: 0;
+      background: transparent;
+      padding: 0;
+      color: var(--foreground);
+      font: inherit;
+      font-weight: 600;
+      text-align: start;
+      cursor: pointer;
+    }
+    .link:hover {
+      color: var(--primary);
+      text-decoration: underline;
+    }
+    .folder-row:hover td {
+      background: var(--muted);
+    }
+    .icon {
+      flex: none;
+      font-size: 1.1rem;
+      color: var(--muted-foreground);
+    }
+    .folder-icon {
+      color: var(--primary);
     }
     .num {
       color: var(--muted-foreground);
       white-space: nowrap;
     }
     .actions {
+      inline-size: 1%;
+    }
+    .actions-inner {
       display: flex;
       gap: calc(var(--spacing) * 2);
       justify-content: flex-end;
       white-space: nowrap;
     }
+    .more-row td {
+      text-align: center;
+    }
     .danger {
       color: var(--destructive);
+    }
+    /* Small screens: less above the table so it keeps most of the height; fewer columns. */
+    @media (max-width: 48rem) {
+      .description,
+      .wide-only {
+        display: none;
+      }
+      .upload {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: calc(var(--spacing) * 2);
+        padding: calc(var(--spacing) * 3);
+      }
+      .upload label:nth-of-type(2) {
+        grid-column: 1 / -1;
+        grid-row: 2;
+      }
+      .upload input {
+        min-inline-size: 0;
+        inline-size: 100%;
+      }
+      .upload .btn {
+        grid-column: 2;
+        grid-row: 1;
+        align-self: end;
+      }
+      .path {
+        inline-size: 100%;
+        min-inline-size: 9rem;
+      }
+      .section > .scroller {
+        min-block-size: 10rem;
+      }
     }
   `,
 })
@@ -220,9 +475,72 @@ export class ProjectFilesSection implements OnInit {
   protected readonly busy = signal(false);
   protected readonly formatBytes = formatBytes;
   protected readonly formatTime = formatTime;
+  protected readonly parentOf = parentFolder;
+
+  /** Folder view or flat list; remembered in the browser. */
+  protected readonly layout = signal<FilesLayout>(storedLayout());
+  /** Open folder in the folder view (`""` = top level). */
+  protected readonly folder = signal("");
+  /** How many rows are rendered; grows by {@link FILES_CHUNK} when the table is scrolled near its end. */
+  protected readonly visibleCount = signal(FILES_CHUNK);
+
+  protected readonly crumbs = computed(() => folderCrumbs(this.folder()));
+  protected readonly entries = computed<readonly FilesEntry[]>(() => {
+    const files = this.list()?.files ?? [];
+    return this.layout() === "flat" ? flatEntries(files) : folderEntries(files, this.folder());
+  });
+  protected readonly visibleEntries = computed(() => this.entries().slice(0, this.visibleCount()));
+  protected readonly hasMore = computed(() => this.visibleCount() < this.entries().length);
+  /** Folder the upload goes to by default: the open folder in the folder view. */
+  protected readonly uploadFolder = computed(() => (this.layout() === "folders" ? this.folder() : ""));
+  protected readonly countLabel = computed(() => {
+    const files = this.entries().filter((entry) => entry.kind === "file").length;
+    const folders = this.entries().length - files;
+    const fileText = this.fileCountLabel(files);
+    return folders === 0 ? fileText : t("project.files.layout.counts", { folders: this.folderCountLabel(folders), files: fileText });
+  });
 
   ngOnInit(): void {
     this.reload();
+  }
+
+  protected setLayout(layout: FilesLayout): void {
+    this.layout.set(layout);
+    this.visibleCount.set(FILES_CHUNK);
+    storeLayout(layout);
+  }
+
+  protected openFolder(folder: string): void {
+    this.folder.set(normalizeFolder(folder));
+    this.visibleCount.set(FILES_CHUNK);
+    this.error.set(undefined);
+  }
+
+  protected entryKey(entry: FilesEntry): string {
+    return entry.kind === "folder" ? `folder:${entry.path}` : entry.file.id;
+  }
+
+  /** Renders the next rows once the table is scrolled close to its end. */
+  protected onScroll(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !this.hasMore()) {
+      return;
+    }
+    if (target.scrollTop + target.clientHeight >= target.scrollHeight - LOAD_MORE_THRESHOLD_PX) {
+      this.showMore();
+    }
+  }
+
+  protected showMore(): void {
+    this.visibleCount.update((count) => count + FILES_CHUNK);
+  }
+
+  protected fileCountLabel(count: number): string {
+    return count === 1 ? t("project.files.layout.files.one", { count }) : t("project.files.layout.files.other", { count: formatNumber(count) });
+  }
+
+  private folderCountLabel(count: number): string {
+    return count === 1 ? t("project.files.layout.folderCount.one", { count }) : t("project.files.layout.folderCount.other", { count: formatNumber(count) });
   }
 
   protected contentUrl(file: ProjectFile): string {
@@ -320,6 +638,12 @@ export class ProjectFilesSection implements OnInit {
       .subscribe({
         next: (list) => {
           this.list.set(list);
+          // A folder whose last file was deleted is gone: go up to the nearest one that still exists.
+          let folder = this.folder();
+          while (!folderExists(list.files, folder)) {
+            folder = parentFolder(folder);
+          }
+          this.folder.set(folder);
         },
         error: (error: unknown) => {
           this.error.set(apiErrorMessage(error, t("project.files.loadFailed")));
