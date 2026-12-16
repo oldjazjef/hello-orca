@@ -5,8 +5,10 @@ import { ChatModule } from "../chat/chat.module.js";
 import { FilesModule } from "../files/files.module.js";
 import { JobsModule } from "../jobs/jobs.module.js";
 import { PlansModule } from "../plans/plans.module.js";
+import { ChatsController } from "./chats.controller.js";
+import { ChatsService } from "./chats.service.js";
 import { MessagesController } from "./messages.controller.js";
 import { MessagesService } from "./messages.service.js";
 
-@Module({ imports: [ChatModule, FilesModule, BoardModule, JobsModule, AgentToolsModule, PlansModule], controllers: [MessagesController], providers: [MessagesService] })
+@Module({ imports: [ChatModule, FilesModule, BoardModule, JobsModule, AgentToolsModule, PlansModule], controllers: [MessagesController, ChatsController], providers: [MessagesService, ChatsService] })
 export class MessagesModule {}

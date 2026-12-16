@@ -134,7 +134,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Chatverlauf lesen",
       description:
-        "Liest Nachrichten des Projekts: scope \"thread\" den Thread dieses Auftrags, scope \"main\" den Hauptkanal. Mit mentionsMe nur Nachrichten, die dich erwähnen. Mit before weitere, ältere Seiten. Nur bei Bedarf nutzen.",
+        "Liest Nachrichten des Projekts: scope \"thread\" den Thread dieses Auftrags, scope \"main\" den Chat, aus dem der Auftrag kommt (Hauptchat oder eigener Chat, bei einem Fork samt übernommenem Verlauf). Mit mentionsMe nur Nachrichten, die dich erwähnen. Mit before weitere, ältere Seiten. Nur bei Bedarf nutzen.",
       inputSchema: ReadMessagesInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "read_messages", input })),

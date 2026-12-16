@@ -142,7 +142,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
 
   it("zeigt im Thread keine Job-Karten, die nur auf denselben Job zeigen", () => {
     show(jobWith({ status: "succeeded" }));
-    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
+    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
     const OTHER_JOB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     store.threadMessages.set([message(ROOT_ID, JOB_ID), message("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", JOB_ID), message("ffffffff-ffff-4fff-8fff-ffffffffffff", OTHER_JOB)]);
     fixture.detectChanges();
@@ -268,6 +268,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
         projectId: PROJECT_ID,
         threadId: ROOT_ID,
+        chatId: null,
         kind: "agent",
         authorUserId: null,
         authorName: "Coder",
@@ -320,6 +321,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
         projectId: PROJECT_ID,
         threadId: ROOT_ID,
+        chatId: null,
         kind: "agent",
         authorUserId: null,
         authorName: "Coder",
@@ -356,6 +358,7 @@ describe("ThreadPanel (Zustände eines Auftrags)", () => {
         id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeef",
         projectId: PROJECT_ID,
         threadId: ROOT_ID,
+        chatId: null,
         kind: "human",
         authorUserId: null,
         authorName: "Ada",

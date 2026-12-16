@@ -215,6 +215,10 @@ class ProjectChatController extends ChangeNotifier
           when id == projectId:
         _addThreadImages(message);
         _updateLatestReply(message);
+        // Neue Nachrichten eigener Chats (Webapp) gehören nicht in den Hauptkanal der App.
+        if (message.threadId == null && message.chatId != null) {
+          break;
+        }
         _mergeIfLoaded(message);
       case MessageUpdatedEvent(projectId: final id, message: final message)
           when id == projectId:

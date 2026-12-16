@@ -233,7 +233,7 @@ export class JobsService {
     const headline = firstLineOf(text);
     const root = await this.chat.insert(tx, {
       projectId: input.projectId,
-      threadId: null,
+      threadId: null, chatId: origin.chatId,
       kind: "system",
       body: `Folgeauftrag zu #${String(origin.number)} an @${agent.handle}: ${headline}`,
     });
@@ -293,6 +293,7 @@ export class JobsService {
         repositoryAliases: [...spec.repositoryAliases],
         createdByUserId: spec.createdByUserId,
         threadRootMessageId: spec.threadRoot.id,
+        chatId: spec.threadRoot.chatId,
         branch: spec.branch ?? jobBranchName(number),
         timeoutMs: this.config.jobLimits.timeoutMs,
         maxTurns: this.config.jobLimits.maxTurns,
@@ -391,6 +392,21 @@ export class JobsService {
   async list(workspaceId: string, projectId: string): Promise<JobListResponse> {
     await requireProject(this.db, workspaceId, projectId);
     const rows = await this.selectViews(eq(jobs.projectId, projectId)).orderBy(desc(jobs.number), desc(jobs.attempt)).limit(JOB_LIST_LIMIT);
+    return { jobs: rows.map(toJob) };
+  }
+
+  /**
+   * Alle offenen Jobs und Koordinator-Läufe des Workspaces (wartend, laufend, wartet auf Antwort), projektübergreifend
+   * für die Seitenleiste «Aktiv». Geschlossene Jobs und Jobs archivierter Projekte fehlen; älteste zuerst.
+   */
+  async listActive(workspaceId: string): Promise<JobListResponse> {
+    const workspaceProjects = this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.workspaceId, workspaceId), isNull(projects.archivedAt)));
+    const rows = await this.selectViews(and(inArray(jobs.projectId, workspaceProjects), inArray(jobs.status, [...ACTIVE_JOB_STATUSES]), isNull(jobs.closedAt)))
+      .orderBy(asc(jobs.createdAt), asc(jobs.id))
+      .limit(JOB_LIST_LIMIT);
     return { jobs: rows.map(toJob) };
   }
 
@@ -591,7 +607,7 @@ export class JobsService {
     });
     const root = await this.chat.insert(tx, {
       projectId,
-      threadId: null,
+      threadId: null, chatId: origin.chatId,
       kind: "system",
       body: `Job #${String(number)}, Versuch ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
     });
@@ -677,13 +693,13 @@ export class JobsService {
       if (job.reviewsJobId !== null) {
         const [reviewed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.reviewsJobId)).limit(1);
         if (reviewed !== undefined) {
-          await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
+          await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
         }
       }
       if (job.recoversJobId !== null) {
         const [failed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.recoversJobId)).limit(1);
         if (failed !== undefined) {
-          await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: recoveryFailedText(job.number, failed.number) });
+          await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: recoveryFailedText(job.number, failed.number) });
         }
       }
       return;
@@ -718,7 +734,7 @@ export class JobsService {
       waitingJobNumbers: waiting.map((row) => row.number),
     };
     if (decision === "give_up") {
-      await this.chat.post({ projectId: job.projectId, threadId: null, kind: "system", body: giveUpText(facts) });
+      await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: giveUpText(facts) });
       return;
     }
     if (decision !== "start") {
@@ -740,7 +756,7 @@ export class JobsService {
       if (locked === undefined || again !== undefined) {
         return undefined;
       }
-      const root = await this.chat.insert(tx, { projectId: job.projectId, threadId: null, kind: "agent", authorAgentId: agent.id, body: recoveryRootText(facts) });
+      const root = await this.chat.insert(tx, { projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "agent", authorAgentId: agent.id, body: recoveryRootText(facts) });
       const repositories = (await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, job.projectId)).orderBy(asc(projectRepositories.alias))).map((row) => row.alias);
       const recovery = await this.insertJob(tx, {
         projectId: job.projectId,
@@ -795,7 +811,7 @@ export class JobsService {
       }
       const root = await this.chat.insert(tx, {
         projectId: job.projectId,
-        threadId: null,
+        threadId: null, chatId: job.chatId,
         kind: "agent",
         authorAgentId: agent.id,
         body: reviewRootText(input.facts),
@@ -955,7 +971,7 @@ export class JobsService {
       const note = await this.chat.insert(tx, { projectId, threadId: origin.threadRootMessageId, kind: "system", body: `Konfliktlösung: #${String(number)}` });
       const root = await this.chat.insert(tx, {
         projectId,
-        threadId: null,
+        threadId: null, chatId: origin.chatId,
         kind: "system",
         body: `Job #${String(number)} (Konfliktlösung für #${String(origin.number)}).`,
       });
@@ -1304,7 +1320,7 @@ export class JobsService {
     if (otherWaiting === undefined) {
       await this.chat.post({
         projectId: job.projectId,
-        threadId: null,
+        threadId: null, chatId: null,
         kind: "system",
         body: `${label} ist auf Host ${hostName} abgemeldet. Jobs warten, bis sich der Besitzer des Hosts neu anmeldet: Hosts › Anmeldungen › «${label} anmelden».`,
       });
@@ -1376,7 +1392,7 @@ export class JobsService {
     if (outcome.first) {
       await this.chat.post({
         projectId: job.projectId,
-        threadId: null,
+        threadId: null, chatId: null,
         kind: "system",
         body: `${label} hat das Nutzungsvolumen aufgebraucht. Betroffene Jobs warten und laufen automatisch weiter, sobald es wieder verfügbar ist; die Uhrzeit steht an den Jobs.`,
       });

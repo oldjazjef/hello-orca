@@ -182,6 +182,7 @@ describe("Runner-MCP: Werkzeuge und Schemas", () => {
       id: MESSAGE_ID,
       projectId: PROJECT,
       threadId: null,
+      chatId: null,
       kind: "human",
       authorUserId: null,
       authorName: "Ada",

@@ -33,6 +33,8 @@ interface OwnedJob {
   readonly workspaceId: string;
   readonly agentId: string | null;
   readonly threadRootMessageId: string;
+  /** Chat des Jobs (`null` = Hauptchat); `read_messages` mit `scope: "main"` liest dessen Verlauf. */
+  readonly chatId: string | null;
 }
 
 /** Was nach dem Commit einer Antwort eines Menschen zu melden ist (FR-MCP-03). */
@@ -370,10 +372,12 @@ export class AgentToolsService {
         mentions: resolved.mentions,
         jobId: job.id,
       });
-      // Die Kopie im Hauptchat: Menschen sehen die Frage dort, wo sie arbeiten, und können sie dort beantworten.
+      // Die Kopie im Hauptkanal des Chats, aus dem der Auftrag kam: Menschen sehen die Frage dort, wo sie arbeiten, und
+      // können sie dort beantworten.
       const mirror = await this.chat.insert(tx, {
         projectId: job.projectId,
         threadId: null,
+        chatId: job.chatId,
         kind: "agent",
         authorAgentId: job.agentId ?? undefined,
         body,
@@ -417,12 +421,11 @@ export class AgentToolsService {
     if (input.mentionsMe && job.agentId === null) {
       return ok({ tool: "read_messages", messages: [], nextCursor: null });
     }
+    const mentionsAgentId = input.mentionsMe ? (job.agentId ?? undefined) : undefined;
     const page = await this.chat.page(
-      {
-        projectId: job.projectId,
-        threadId: input.scope === "thread" ? job.threadRootMessageId : null,
-        mentionsAgentId: input.mentionsMe ? (job.agentId ?? undefined) : undefined,
-      },
+      input.scope === "thread"
+        ? { projectId: job.projectId, threadId: job.threadRootMessageId, mentionsAgentId }
+        : { projectId: job.projectId, threadId: null, chatId: job.chatId, mentionsAgentId },
       { before: input.before, limit: input.limit },
     );
     const result: ReadMessagesResult = { tool: "read_messages", messages: page.messages, nextCursor: page.nextCursor };
@@ -492,6 +495,7 @@ export class AgentToolsService {
       workspaceId: row.workspaceId,
       agentId: row.job.agentId,
       threadRootMessageId: row.job.threadRootMessageId,
+      chatId: row.job.chatId,
     };
   }
 

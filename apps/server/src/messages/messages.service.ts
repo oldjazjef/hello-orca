@@ -6,6 +6,7 @@ import { BoardService } from "../board/board.service.js";
 import { textWithFiles } from "../chat/attached-files.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
+import { ChatsService } from "./chats.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { FilesService } from "../files/files.service.js";
@@ -33,6 +34,7 @@ export class MessagesService {
     private readonly plans: PlansService,
     private readonly files: FilesService,
     private readonly board: BoardService,
+    private readonly chats: ChatsService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -64,7 +66,14 @@ export class MessagesService {
     await requireProject(this.db, membership.workspaceId, projectId);
     if (request.threadId !== null) {
       await this.chat.requireThreadRoot(projectId, request.threadId);
+    } else if (request.chatId !== null) {
+      const chat = await this.chat.requireChat(projectId, request.chatId);
+      if (chat.archivedAt !== null) {
+        throw new ConflictException("Der Chat ist archiviert. Hol ihn zuerst zurück.");
+      }
     }
+    // Im Thread gilt der Chat der Wurzel; im Hauptkanal der gewählte Chat.
+    const place = request.threadId === null ? { threadId: null, chatId: request.chatId } : { threadId: request.threadId };
     // Angehängte Dateien liegen schon in der Ablage (Upload vorher); Agents bekommen ihre Pfade im Auftrag bzw. in der Antwort.
     const files = await this.files.requireFiles(projectId, request.fileIds);
     const board = await this.board.selectionContext(projectId, request.boardElementIds);
@@ -81,7 +90,7 @@ export class MessagesService {
     const result = await this.db.transaction(async (tx) => {
       const message = await this.chat.insert(tx, {
         projectId,
-        threadId: request.threadId,
+        ...place,
         kind: "human",
         authorUserId: membership.userId,
         body,
@@ -121,7 +130,7 @@ export class MessagesService {
             ? undefined
             : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId, instruction: agentText });
       if (primary !== undefined && job === undefined) {
-        notes.push(await this.chat.insert(tx, { projectId, threadId: null, kind: "system", body: `Team ohne Agents: kein Auftrag für die Erwähnung ${primary.team.handle} angelegt.` }));
+        notes.push(await this.chat.insert(tx, { projectId, threadId: null, chatId: request.chatId, kind: "system", body: `Team ohne Agents: kein Auftrag für die Erwähnung ${primary.team.handle} angelegt.` }));
       }
       for (const extra of extraTargets) {
         const handle = extra.kind === "agent" ? extra.agent.handle : extra.team.handle;
@@ -131,6 +140,9 @@ export class MessagesService {
     });
 
     await this.chat.announce([result.message, ...result.notes]);
+    if (result.message.chatId !== null) {
+      await this.chats.afterMessage(projectId, result.message);
+    }
     if (result.answer !== undefined) {
       await this.agentTools.announceAnswer(result.answer);
     }

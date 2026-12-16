@@ -73,9 +73,10 @@ describe("ProjectStream", () => {
     socket?.receive({ type: "subscribed", projectIds: [PROJECT] });
     socket?.receive({ type: "error", code: "forbidden", message: "Kein Zugriff", projectIds: [OTHER_PROJECT] });
     socket?.receive({ type: "messageCreated", projectId: PROJECT, message: { ...MESSAGE, kind: "unbekannt" } });
+    socket?.receive({ type: "chatsChanged", projectId: PROJECT });
     socket?.receive({ type: "jobUpdated", projectId: PROJECT, job: { id: "kaputt" } });
     socket?.onmessage?.(new MessageEvent("message", { data: "kein json {" }));
-    expect(events).toEqual([{ type: "messageCreated", projectId: PROJECT, message: MESSAGE }]);
+    expect(events).toEqual([{ type: "messageCreated", projectId: PROJECT, message: { ...MESSAGE, chatId: null } }, { type: "chatsChanged", projectId: PROJECT }]);
   });
 
   it("verbindet nach einem Abbruch neu und abonniert alle Projekte erneut", () => {

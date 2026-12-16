@@ -74,6 +74,7 @@
 
 .links {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: calc(var(--spacing) * 0.5);
   margin: 0;
   padding: 0;
@@ -372,4 +373,44 @@
   .main:has(orca-project-page) {
     padding: 0;
   }
+}
+
+/* Chats des offenen Projekts, eingerückt unter dem Projekt. */
+.chats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+  gap: calc(var(--spacing) * 0.25);
+  margin: calc(var(--spacing) * 0.5) 0 calc(var(--spacing) * 1.5) calc(var(--spacing) * 4.5);
+  padding: 0 0 0 calc(var(--spacing) * 1.5);
+  list-style: none;
+  border-inline-start: var(--border-width) solid var(--sidebar-border);
+}
+
+.chat-link {
+  min-inline-size: 0;
+  min-block-size: 1.875rem;
+  padding-block: calc(var(--spacing) * 1);
+  gap: calc(var(--spacing) * 2);
+  color: var(--sidebar-muted);
+  font-size: var(--text-sm);
+}
+
+.chat-link.active {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-foreground);
+  font-weight: 500;
+}
+
+button.chat-link {
+  inline-size: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+button.chat-link:hover {
+  background: var(--sidebar-hover);
 }

@@ -5,6 +5,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { AuthState } from "../auth/auth-state";
+import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { THEME_STORAGE_KEY } from "../ui/theme";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { AppShell } from "./app-shell";
@@ -50,6 +51,7 @@ describe("AppShell", () => {
     document.documentElement.classList.remove("dark");
     TestBed.configureTestingModule({
       providers: [
+        ...fakeStreamProviders().providers,
         provideHttpClient(),
         provideHttpClientTesting(),
         provideRouter([
@@ -83,6 +85,9 @@ describe("AppShell", () => {
     harness.detectChanges();
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects`).flush({ projects: [project(PROJECT_ID, "Spiel"), project(PROJECT_TWO, "Webseite")] });
     http.expectOne(`/api/workspaces/${WORKSPACE_ID}/hosts`).flush({ hosts: [host("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Mini", "online"), host("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Build", "offline")] });
+    for (const request of http.match(`/api/workspaces/${WORKSPACE_ID}/active-jobs`)) {
+      request.flush({ jobs: [] });
+    }
     harness.detectChanges();
     const element: unknown = harness.fixture.nativeElement;
     if (!(element instanceof HTMLElement)) {
@@ -110,8 +115,37 @@ describe("AppShell", () => {
 
   it("markiert den aktiven Eintrag mit aria-current", async () => {
     const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}`);
+    flushChats([]);
     const current = Array.from(root.querySelectorAll("nav [aria-current=page]")).map((link) => link.textContent.trim());
     expect(current).toEqual(["Webseite"]);
+  });
+
+  function flushChats(chats: readonly Record<string, unknown>[]): void {
+    http.expectOne(`/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_TWO}/chats?archived=false`).flush({ chats });
+    harness.detectChanges();
+  }
+
+  it("zeigt unter dem offenen Projekt den Hauptchat und die eigenen Chats; der gewählte ist markiert", async () => {
+    const CHAT = "55555555-5555-4555-8555-555555555555";
+    const root = await open(`/w/${WORKSPACE_ID}/p/${PROJECT_TWO}?chat=${CHAT}`);
+    flushChats([
+      {
+        id: CHAT,
+        projectId: PROJECT_TWO,
+        title: "Login neu bauen",
+        createdByUserId: ME,
+        forkedFrom: { chatId: null, messageId: "66666666-6666-4666-8666-666666666666" },
+        archived: false,
+        createdAt: "2026-12-16T09:00:00.000Z",
+        lastMessageAt: "2026-12-16T09:05:00.000Z",
+      },
+    ]);
+    const chats = Array.from(root.querySelectorAll("[data-testid=nav-chats] li")).map((item) => item.textContent.trim());
+    expect(chats).toEqual(["Hauptchat", "Login neu bauen", "Neuer Chat"]);
+    expect(root.querySelector("[data-testid=nav-chat][aria-current=true]")?.textContent.trim()).toBe("Login neu bauen");
+    expect(root.querySelector("[data-testid=nav-chat-main]")?.getAttribute("aria-current")).toBeNull();
+    // Nur das offene Projekt klappt seine Chats auf.
+    expect(root.querySelectorAll("[data-testid=nav-chats]")).toHaveLength(1);
   });
 
   it("markiert auf der Übersicht nur «Übersicht» als aktiv", async () => {
