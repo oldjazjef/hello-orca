@@ -33,6 +33,8 @@ import {
   MergeChangeSetInput,
   ReleaseJobInput,
   RetryJobInput,
+  ListPullRequestsInput,
+  ClosePullRequestInput,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
 import { z } from "zod";
@@ -239,6 +241,40 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
       }
       return toToolResult(await caller.call({ tool: "close_plan", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "list_pull_requests",
+    {
+      title: "List pull requests",
+      description:
+        "Lists pull requests of one of the job's repositories on GitHub, live (state: open, closed, merged or all; default open). Use this instead of the gh CLI, which has no GitHub login in your container. repository: alias of the repository; may be left out if the job has only one.",
+      inputSchema: ListPullRequestsInput.shape,
+    },
+    async (input) => {
+      const parsed = ListPullRequestsInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "list_pull_requests", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "close_pull_request",
+    {
+      title: "Close pull request",
+      description:
+        "Closes a pull request of one of the job's repositories on GitHub without merging (number without #); the branch stays and the PR can be reopened. Only close PRs that are obsolete, already contained in the default branch, or that a human asked you to close; say why in comment. To merge, use merge_change_set.",
+      inputSchema: ClosePullRequestInput.shape,
+    },
+    async (input) => {
+      const parsed = ClosePullRequestInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "close_pull_request", input: parsed.data }));
     },
   );
 
@@ -593,6 +629,12 @@ export function describeResult(result: AgentSocketResult): string {
       );
     case "board_view":
       return "Board image staged.";
+    case "list_pull_requests":
+      return result.pullRequests.length === 0
+        ? `No pull requests in "${result.repository}" with this state.`
+        : JSON.stringify({ repository: result.repository, pullRequests: result.pullRequests }, null, 1);
+    case "close_pull_request":
+      return `Pull request #${String(result.number)} in "${result.repository}" closed.`;
     case "board_edit":
       return `Board changed (version ${String(result.result.version)}). ${result.result.elements.length > 0 ? `Elements: ${result.result.elements.map((element) => `${element.data.kind} ${element.id}`).join(", ")}.` : ""}${result.result.deleted.length > 0 ? ` Deleted: ${result.result.deleted.join(", ")}.` : ""}`;
   }

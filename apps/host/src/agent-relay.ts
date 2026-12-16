@@ -14,11 +14,14 @@ import {
   type FileToolCall,
   FileToolName,
   parseWireMessage,
+  type PullRequestToolCall,
+  PullRequestToolName,
 } from "@orca/protocol";
 import type { BindMount } from "./docker.js";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
 import { mcpConfigText, type ToolGroup } from "./job-plan.js";
 import type { AgentChannel, AgentPaths } from "./job-executor.js";
+import type { JobRepository, PullRequestBridge } from "./pull-request-bridge.js";
 import type { Logger } from "./runner-manager.js";
 
 /** Folder in the runner container under which the jobs find their socket; a host folder is mounted in for each runner. */
@@ -42,6 +45,8 @@ interface JobSocket {
   readonly stagingDir: string;
   readonly server: Server;
   readonly connections: Set<Socket>;
+  /** The job's repositories (for the pull request tools). */
+  readonly repositories: readonly JobRepository[];
 }
 
 /** A request that has gone to the server but has no response yet. */
@@ -66,12 +71,19 @@ export interface AgentRelayOptions {
   readonly logger: Logger;
   /** Files tools; without it they respond with an error. */
   readonly files?: FileToolHandler;
+  /** Pull request tools (git sidecar); without it they respond with an error. */
+  readonly pullRequests?: Pick<PullRequestBridge, "handle">;
 }
 
 const HOST_TOOLS: ReadonlySet<string> = new Set([...FileToolName.options, ...BoardToolName.options]);
+const PULL_REQUEST_TOOLS: ReadonlySet<string> = new Set(PullRequestToolName.options);
 
-function isHostToolCall(call: AgentToolCall | HostToolCall): call is HostToolCall {
+function isHostToolCall(call: AgentToolCall | HostToolCall | PullRequestToolCall): call is HostToolCall {
   return HOST_TOOLS.has(call.tool);
+}
+
+function isPullRequestToolCall(call: AgentToolCall | HostToolCall | PullRequestToolCall): call is PullRequestToolCall {
+  return PULL_REQUEST_TOOLS.has(call.tool);
 }
 
 /**
@@ -125,7 +137,7 @@ export class AgentRelay implements AgentChannel {
    * Sets up a job's socket and writes its MCP configuration. Returns the path of the configuration in the container.
    * A second call for the same job returns the existing path.
    */
-  async open(jobId: string, runnerId: string, groups?: readonly ToolGroup[]): Promise<AgentPaths> {
+  async open(jobId: string, runnerId: string, groups?: readonly ToolGroup[], repositories: readonly JobRepository[] = []): Promise<AgentPaths> {
     const existing = this.jobs.get(jobId);
     if (existing !== undefined) {
       return { mcpConfigPath: existing.containerConfig, socketPath: existing.containerSocket };
@@ -151,6 +163,7 @@ export class AgentRelay implements AgentChannel {
       stagingDir: this.stagingDirOf(runnerId),
       server: createServer(),
       connections: new Set(),
+      repositories,
     };
     job.server.on("connection", (connection) => {
       this.accept(job, connection);
@@ -257,6 +270,10 @@ export class AgentRelay implements AgentChannel {
       return;
     }
     const call = request.call;
+    if (isPullRequestToolCall(call)) {
+      void this.runPullRequestTool(connection, request.requestId, call, job.repositories);
+      return;
+    }
     if (isHostToolCall(call)) {
       // The host executes the Files and Board tools itself (HTTP); they do not go over the WebSocket.
       void this.runFileTool(job, connection, request.requestId, call);
@@ -271,6 +288,18 @@ export class AgentRelay implements AgentChannel {
     const message: AgentRequestMessage = { type: "agentRequest", jobId: job.jobId, requestId: request.requestId, call };
     this.pending.set(request.requestId, { jobId: job.jobId, message, connection });
     this.send?.(message);
+  }
+
+  private async runPullRequestTool(connection: Socket, requestId: string, call: PullRequestToolCall, repositories: readonly JobRepository[]): Promise<void> {
+    const outcome: AgentSocketOutcome =
+      this.options.pullRequests === undefined
+        ? { ok: false, error: "Pull requests are not available on this host." }
+        : await this.options.pullRequests.handle(call, repositories);
+    if (connection.destroyed) {
+      return;
+    }
+    const line: AgentSocketResponse = { requestId, outcome };
+    connection.write(`${JSON.stringify(line)}\n`);
   }
 
   private async runFileTool(job: JobSocket, connection: Socket, requestId: string, call: HostToolCall): Promise<void> {

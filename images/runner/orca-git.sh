@@ -162,7 +162,7 @@ cmd_push() {
 
 cmd_gh() {
   case "${1:-} ${2:-}" in
-    "auth status" | "pr list" | "pr view" | "pr create" | "pr merge") ;;
+    "auth status" | "pr list" | "pr view" | "pr create" | "pr merge" | "pr close") ;;
     *) die "gh command not allowed" ;;
   esac
   prepare_credentials
