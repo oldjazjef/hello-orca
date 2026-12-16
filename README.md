@@ -16,7 +16,7 @@ hello-orca is a self-hosted web app where people and AI agents (Claude Code CLI,
 - **Harness as plugins:** What an agent may and can do in the runner is made up of twelve plugins, which are switched on and off and configured per project under Settings → Harness: Files, Board, runner browser, custom MCP servers, variables and secrets, pre-PR check command, resume session, scheduled jobs, project memory, usage and costs, network allowlist, sandbox limits. See [docs/harness.md](docs/harness.md).
 - **Hosts and sign-ins:** Your own machines connect outbound. The Claude, Codex, and GitHub logins can be renewed directly in hello-orca; the credentials stay on the host.
 - **Accounts and roles:** Local accounts, workspaces with Owner, Admin, and Member, invite links as the only way to register, audit log, server status for admins. Projects can be deleted permanently.
-- **Clients:** Angular web app (served by the server), desktop app for Windows (Electron), and mobile app (Flutter, Android APK in the release).
+- **Clients:** Angular web app (served by the server), desktop app for Windows and macOS (Electron), and mobile app (Flutter, Android APK in the release).
 - **Languages:** The client apps (web, desktop, mobile) support English and German; see [docs/translations.md](docs/translations.md).
 
 Still open: push notifications and QR scan in the mobile app, an iOS build, and a thorough run with all real sign-ins (see [apps/mobile](apps/mobile/README.md) and [images/runner](images/runner/README.md)). The architecture below describes the target picture from [docs/functional-requirements.md](docs/functional-requirements.md).
@@ -150,7 +150,7 @@ hello-orca/
 │   ├── server/      NestJS server: chat, host connections, API
 │   ├── web/         Angular frontend (build served by the server)
 │   ├── host/        orca-host daemon: connects to the instance, starts runners
-│   ├── desktop/     hello-orca Desktop: Windows app (Electron) wrapping the server
+│   ├── desktop/     hello-orca Desktop: Windows/macOS app (Electron) wrapping the server
 │   ├── runner-mcp/  hello-orca MCP server in the runner: tools for agents (stdio)
 │   └── mobile/      Flutter app (last phase): workspaces, projects, chats, approvals
 ├── packages/
@@ -191,6 +191,7 @@ Every release contains installers for the server and the Docker images as files:
 
 - **Windows:** `Orca-Server-Setup-<version>.exe` (asks for the image file, prefilled if it sits next to the setup; needs a Docker engine: Docker Desktop, Rancher Desktop with dockerd, or Podman; if none is present, the setup offers Docker Desktop via winget). The setup is not signed yet, so Windows SmartScreen warns: **More info** → **Run anyway**.
 - **Linux:** `sudo bash orca-server-install.sh --image-file <path>` (installs Docker if needed and sets up the systemd service `orca-server.service`).
+- **macOS:** the desktop app (**hello-orca → Local server...**), or `bash orca-server-install.sh --image-file <path>` without `sudo` (needs a running Docker engine: Docker Desktop, OrbStack, Rancher Desktop with dockerd, or Colima; starts the server at login with a LaunchAgent).
 - **Manual:** unpack `orca-server-<version>.zip`, then `./orca-server.sh install --image-file <path>` and `./orca-server.sh start` (on Windows `.\orca-server.ps1`).
 
 Neither a GitHub account nor a token is needed; the image file is loaded with `docker load` (the installers do this for you). Update: load a new image file (`update <path>`).
@@ -203,7 +204,7 @@ Coolify builds the server directly from this repository (`docker-compose.coolify
 
 ## Desktop app
 
-For Windows there is the desktop app [hello-orca Desktop](apps/desktop/README.md). It is a thin shell: it opens the address of a hello-orca server (for the local Docker stack `http://localhost`) in its own window. On request, the app can also set up and start a local hello-orca server with Docker (**hello-orca → Local server...**). The installer `Orca-Setup-<version>.exe` is attached to every GitHub release; you start the release under **Actions → Release**. The app is not signed yet, so Windows SmartScreen warns on first start.
+For Windows and macOS there is the desktop app [hello-orca Desktop](apps/desktop/README.md). It is a thin shell: it opens the address of a hello-orca server (for the local Docker stack `http://localhost`) in its own window. On request, the app can also set up and start a local hello-orca server with Docker (**hello-orca → Local server...**). The installer `Orca-Setup-<version>.exe` (Windows) and the disk image `Orca-<version>-universal.dmg` (macOS 12 or later, Apple silicon and Intel) are attached to every GitHub release; you start the release under **Actions → Release**. The app is not signed yet, so Windows SmartScreen warns on first start, and macOS asks once under **System Settings → Privacy & Security → Open Anyway**.
 
 ## Terms
 

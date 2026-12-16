@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
-  "description": "hello-orca Desktop: Electron shell for a hello-orca server (Windows installer via NSIS)",
+  "description": "hello-orca Desktop: Electron shell for a hello-orca server (Windows installer via NSIS, macOS DMG)",
   "main": "dist/main.js",
   "engines": {
     "node": ">=22"
@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "start": "pnpm build && electron .",
-    "package:win": "pnpm build && electron-builder --config electron-builder.config.cjs --win nsis --publish never"
+    "package:win": "pnpm build && electron-builder --config electron-builder.config.cjs --win nsis --publish never",
+    "package:mac": "pnpm build && electron-builder --config electron-builder.config.cjs --mac dmg --universal --publish never"
   },
   "dependencies": {
     "zod": "^4.6.0"

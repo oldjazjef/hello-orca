@@ -1,6 +1,6 @@
 # hello-orca Desktop
 
-hello-orca Desktop is a Windows app (Electron, installer via NSIS) for signing in to a hello-orca server without opening the browser. The app is a thin, secure shell: it loads the server address in its own window. The user interface itself is served by the server (`apps/web`).
+hello-orca Desktop is a Windows and macOS app (Electron; installer via NSIS on Windows, disk image on macOS) for signing in to a hello-orca server without opening the browser. The app is a thin, secure shell: it loads the server address in its own window. The user interface itself is served by the server (`apps/web`).
 
 The app is available in English and German. This project is built with the help of AI.
 
@@ -10,9 +10,21 @@ The hello-orca server, PostgreSQL and the runner containers stay in the Docker C
 
 ## Install
 
+### Windows
+
 1. In the GitHub repository open the latest release under **Releases**.
 2. Download `Orca-Setup-<version>.exe` from _Assets_ and run it.
 3. The app is not signed yet, so Windows SmartScreen shows **Windows protected your PC**. Click **More info** and then **Run anyway**.
+
+### macOS
+
+Requires macOS 12 (Monterey) or later; the disk image is universal (Apple silicon and Intel).
+
+1. Download `Orca-<version>-universal.dmg` from _Assets_ of the latest release and open it.
+2. Drag **hello-orca** into the **Applications** folder.
+3. The app is not notarized by Apple yet, so macOS blocks the first start (“Apple could not verify …”). Open the app once and close the message, then go to **System Settings → Privacy & Security** and click **Open Anyway** next to the note about hello-orca (on macOS 14 or older: right-click the app → **Open** → **Open**). Alternatively in the Terminal: `xattr -dr com.apple.quarantine /Applications/hello-orca.app`.
+
+The app follows the macOS conventions: it stays in the Dock when the last window is closed (a click on the icon opens it again) and has the usual app and **Window** menus. Data lives in `~/Library/Application Support/Orca Desktop`.
 
 There is no automatic update yet. A new release has to be installed by hand. Automatic updates (electron-updater) can only read private GitHub releases with a token; that is a later step.
 
@@ -25,7 +37,7 @@ On first start the app asks for the server address:
 
 The app only keeps the origin of the address (scheme, host and port). Path, query and hash are discarded. `http://` and `https://` are allowed. Without a scheme, `http://` is added.
 
-**Test connection** checks `GET /api/health` of the server. **Save and connect** stores the address in `config.json` in the user profile (on Windows `%APPDATA%\Orca Desktop\config.json`, during development `Orca Desktop (Entwicklung)`) and loads the server.
+**Test connection** checks `GET /api/health` of the server. **Save and connect** stores the address in `config.json` in the user profile (on Windows `%APPDATA%\Orca Desktop\config.json`, on macOS `~/Library/Application Support/Orca Desktop/config.json`, during development `Orca Desktop (Entwicklung)`) and loads the server.
 
 The address can be changed later in the menu under **hello-orca → Change server…**.
 
@@ -35,9 +47,9 @@ If the server is not reachable, the app shows the offline view with the address 
 
 ## Local server
 
-Under **hello-orca → Local server…** (or in the offline view via **No server? Start a local server**) the app sets up the same Docker Compose stack as the server bundle (`deploy/server`, see there): server, PostgreSQL 17 and Caddy, project name `hello-orca`. This requires a Docker-compatible engine with Compose v2 and a running daemon (Docker Desktop, Rancher Desktop in dockerd mode, Docker Engine on Linux). The page checks this and reports errors; if the daemon does not respond, it shows the error text of `docker info` and the hint to choose the container engine dockerd (moby) in Rancher Desktop (in containerd mode there is no Docker daemon).
+Under **hello-orca → Local server…** (or in the offline view via **No server? Start a local server**) the app sets up the same Docker Compose stack as the server bundle (`deploy/server`, see there): server, PostgreSQL 17 and Caddy, project name `hello-orca`. This requires a Docker-compatible engine with Compose v2 and a running daemon (Docker Desktop, Rancher Desktop in dockerd mode, Docker Engine on Linux; on macOS also OrbStack or Colima). An app started from the Finder only gets a minimal `PATH`; on macOS the app therefore also looks for `docker` in the folders of these engines (`/usr/local/bin`, `/opt/homebrew/bin`, `~/.docker/bin`, `~/.orbstack/bin`, `~/.rd/bin`, see `src/local-server/docker-path.ts`). The server image is built for x86-64: on Apple silicon Docker runs it with Rosetta (Docker Desktop: **Settings → General → Use Rosetta for x86_64/amd64 emulation**; OrbStack does this by itself; Colima: `colima start --vz-rosetta`). The page checks this and reports errors; if the daemon does not respond, it shows the error text of `docker info` and the hint to choose the container engine dockerd (moby) in Rancher Desktop (in containerd mode there is no Docker daemon).
 
-- **Install:** the app copies `docker-compose.yml`, `.env.example` and `Caddyfile` (as resources in the package, from `dist/server-bundle` during development) into the folder `server` in the user profile (on Windows `%APPDATA%\Orca Desktop\server`) and writes `.env` in the same format as `orca-server.ps1`: random database password with a matching `DATABASE_URL`, `ORCA_PUBLIC_URL`, `ORCA_TLS_MODE`, `ORCA_VERSION`, `ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`. The scripts of the bundle can manage the same folder. An existing `.env` is never regenerated (the password would no longer match the database); only the settings are adjusted.
+- **Install:** the app copies `docker-compose.yml`, `.env.example` and `Caddyfile` (as resources in the package, from `dist/server-bundle` during development) into the folder `server` in the user profile (on Windows `%APPDATA%\Orca Desktop\server`, on macOS `~/Library/Application Support/Orca Desktop/server`) and writes `.env` in the same format as `orca-server.ps1`: random database password with a matching `DATABASE_URL`, `ORCA_PUBLIC_URL`, `ORCA_TLS_MODE`, `ORCA_VERSION`, `ORCA_HTTP_PORT`, `ORCA_HTTPS_PORT`. The scripts of the bundle can manage the same folder. An existing `.env` is never regenerated (the password would no longer match the database); only the settings are adjusted.
 - **Settings:** host name (default `localhost`), TLS (`off`, `internal`, `auto`; default `off` for local use), version of the server image (set when an image file is loaded; default: the app version, `latest` for development versions such as `0.0.0`) and the ports (default 80 and 443; with a different HTTP port the address is e.g. `http://localhost:8080`). Changes take effect immediately on a running stack (`docker compose up -d`), otherwise on the next start.
 - **Load image:** the server image comes as a file from the release (`orca-server-image-<version>.tar.gz`); there is no registry sign-in. **Choose image file …** opens a file dialog (`*.tar.gz`, `*.tar`), **Load image** runs `docker load -i <file>`. Download the file by hand; the app downloads nothing itself.
 - **Start / stop / update:** `docker compose up -d` (the app first pulls missing public images such as PostgreSQL and Caddy with `docker pull`, but never the server image: if it is missing, the page says the image file has to be loaded), `stop`, or **Update** = choose a new image file: the app loads it, sets the version from the image and restarts with `up -d`. The status of the three services (`docker compose ps --format json`) is refreshed every few seconds, and the logs (last 200 lines) can be followed live.
@@ -86,7 +98,13 @@ The Windows installer is built on a Windows machine (or in the workflow):
 pnpm --filter @orca/desktop package:win
 ```
 
-The result is in `apps/desktop/release/Orca-Setup-0.0.0.exe`. On Linux an unpacked directory can be built to test the package:
+The result is in `apps/desktop/release/Orca-Setup-0.0.0.exe`. The macOS disk image is built on a Mac (the universal merge and `hdiutil` only exist there):
+
+```bash
+CSC_IDENTITY_AUTO_DISCOVERY=false pnpm --filter @orca/desktop package:mac
+```
+
+The result is `apps/desktop/release/Orca-0.0.0-universal.dmg`, signed ad hoc (see "Signing"). On Linux an unpacked directory can be built to test the package:
 
 ```bash
 pnpm --filter @orca/desktop exec electron-builder --config electron-builder.config.cjs --linux dir --publish never
@@ -97,11 +115,25 @@ The version is passed on the command line with `-c.extraMetadata.version=X.Y.Z`.
 ## Create a release
 
 1. On GitHub under **Actions → Release → Run workflow**, start the workflow on `main`. It bumps the version (patch, minor or major) or takes an exact version. It creates the release with the tag `vX.Y.Z`.
-2. The workflow `_desktop.yml` builds the installer on a Windows runner and attaches `Orca-Setup-X.Y.Z.exe` to the release. The release notes include the SmartScreen hint.
+2. The workflow `_desktop.yml` builds the installer on a Windows runner and the disk image on a macOS runner and attaches `Orca-Setup-X.Y.Z.exe` and `Orca-X.Y.Z-universal.dmg` to the release. The release notes include the SmartScreen and Gatekeeper hints.
 3. Alternatively publish a release by hand (tag `vX.Y.Z` on `main`). The installer of an existing release can be rebuilt under **Actions → Desktop-Build → Run workflow** with the tag.
 
-The workflow `desktop-check.yml` runs on every pull request that changes this folder. It checks types, lint and tests and builds the installer as an artifact.
+The workflow `desktop-check.yml` runs on a new version tag and by hand (**Actions → Desktop check → Run workflow**). It checks types, lint and tests, builds the Windows installer and the macOS disk image as artifacts, checks that the app is universal and validly signed, and runs the server installer test on macOS (bash 3.2).
 
 ## Signing (later)
 
-The app is not signed yet. That requires a code-signing certificate. The repository secrets are `CSC_LINK` (the certificate, base64 or URL) and `CSC_KEY_PASSWORD`. In `_desktop.yml` remove the line `CSC_IDENTITY_AUTO_DISCOVERY: 'false'` and enable the two commented-out lines. Certificates, passwords or keys never belong in the repository.
+The app is not signed yet. Certificates, passwords or keys never belong in the repository.
+
+**Windows** requires a code-signing certificate. The repository secrets are `CSC_LINK` (the certificate, base64 or URL) and `CSC_KEY_PASSWORD`. In `_desktop.yml` remove the line `CSC_IDENTITY_AUTO_DISCOVERY: 'false'` and enable the two commented-out lines.
+
+**macOS** without secrets: the app is signed ad hoc (`identity: "-"` in `electron-builder.config.cjs`). Apple silicon does not run code without any signature, and an ad-hoc signature lets users open the app after confirming Gatekeeper once (see "Install"). For a signature without warnings you need the Apple Developer Program (paid). Then set these repository secrets; the macOS job in `_desktop.yml` uses them automatically:
+
+| Secret | Content |
+|---|---|
+| `MAC_CSC_LINK` | the **Developer ID Application** certificate with its private key as `.p12`, base64-encoded (`base64 -i cert.p12`) |
+| `MAC_CSC_KEY_PASSWORD` | the password of the `.p12` |
+| `APPLE_ID` | Apple ID of the developer account (for notarization) |
+| `APPLE_APP_SPECIFIC_PASSWORD` | app-specific password of that Apple ID (appleid.apple.com → Sign-In and Security) |
+| `APPLE_TEAM_ID` | the team ID (10 characters, developer.apple.com → Membership) |
+
+With `MAC_CSC_LINK` the app is signed with the hardened runtime; with the three `APPLE_*` secrets as well it is notarized, and macOS opens it without a warning.

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Test of the Linux installer with docker and systemctl stubs in a temp folder (does not change the system).
+# Test of the installer (Linux and macOS mode) with docker, systemctl and launchctl stubs in a temp folder (does not
+# change the system). Runs on Linux and on macOS (bash 3.2).
 #
 #   test.sh <bundle-folder> [version]
 set -euo pipefail
@@ -21,6 +22,11 @@ mkdir "$tmp/stub"
 cat > "$tmp/stub/systemctl" << 'STUB'
 #!/bin/sh
 echo "systemctl $*" >> "$STUBLOG"
+exit 0
+STUB
+cat > "$tmp/stub/launchctl" << 'STUB'
+#!/bin/sh
+echo "launchctl $*" >> "$STUBLOG"
 exit 0
 STUB
 cat > "$tmp/stub/docker" << 'STUB'
@@ -55,8 +61,10 @@ case "$1" in
 esac
 exit 0
 STUB
-chmod +x "$tmp/stub/docker" "$tmp/stub/systemctl"
+chmod +x "$tmp/stub/docker" "$tmp/stub/systemctl" "$tmp/stub/launchctl"
 export STUBLOG="$tmp/log" ORCA_INSTALL_DIR="$tmp/opt" ORCA_BIN_DIR="$tmp/bin" ORCA_SYSTEMD_DIR="$tmp/sd" ORCA_SKIP_ROOT_CHECK=1
+# The first part tests the Linux mode, also when the test runs on a Mac.
+export ORCA_OS=Linux
 export PATH="$tmp/stub:$PATH"
 
 "$here/build.sh" "$bundle" "$version" "$tmp/install.sh"
@@ -133,4 +141,33 @@ bash "$installer" --uninstall < /dev/null
 echo "--- Uninstall (--purge)"
 bash "$installer" --uninstall --purge --yes < /dev/null
 [ ! -e "$tmp/opt" ] || fail "folder not deleted"
-echo "Linux installer: all checks passed."
+
+echo "--- macOS mode: install (folder with a space), LaunchAgent, autostart, uninstall"
+mac_dir="$tmp/Library/Application Support/hello-orca-server"
+export ORCA_OS=Darwin ORCA_INSTALL_DIR="$mac_dir" ORCA_BIN_DIR="$tmp/macbin" ORCA_LAUNCHD_DIR="$tmp/LaunchAgents" ORCA_SYSTEMD_DIR="$tmp/sd-mac"
+: > "$tmp/log"
+bash "$installer" --yes --image-file "$img" < /dev/null
+plist="$tmp/LaunchAgents/ch.orca.server.plist"
+[ -f "$plist" ] || fail "macOS: LaunchAgent missing"
+grep -q "<string>$mac_dir/orca-server.sh</string>" "$plist" || fail "macOS: LaunchAgent does not point to orca-server.sh"
+grep -q "<string>autostart</string>" "$plist" || fail "macOS: LaunchAgent without autostart"
+grep -q "<key>RunAtLoad</key>" "$plist" || fail "macOS: LaunchAgent without RunAtLoad"
+if command -v plutil > /dev/null 2>&1; then plutil -lint "$plist" || fail "macOS: plist invalid"; fi
+grep -q "^launchctl bootstrap gui/$(id -u) $plist$" "$tmp/log" || fail "macOS: launchctl bootstrap missing"
+[ ! -e "$tmp/sd-mac" ] || fail "macOS: systemd folder created"
+if grep -q "^systemctl" "$tmp/log"; then fail "macOS: systemctl called"; fi
+grep -q "^ORCA_VERSION=$version$" "$mac_dir/.env" || fail "macOS: ORCA_VERSION"
+[ "$(readlink "$tmp/macbin/orca-server")" = "$mac_dir/orca-server.sh" ] || fail "macOS: symlink"
+"$tmp/macbin/orca-server" status | grep -q "Version: $version" || fail "macOS: orca-server via the symlink"
+: > "$tmp/log"
+"$tmp/macbin/orca-server" autostart || fail "macOS: autostart failed"
+grep -q "compose --env-file .env up -d" "$tmp/log" || fail "macOS: autostart did not start the stack"
+bash "$installer" --uninstall < /dev/null
+[ ! -e "$plist" ] || fail "macOS: LaunchAgent not removed"
+grep -q "^launchctl bootout gui/$(id -u)/ch.orca.server$" "$tmp/log" || fail "macOS: launchctl bootout missing"
+[ ! -e "$tmp/macbin/orca-server" ] || fail "macOS: symlink not removed"
+[ -f "$mac_dir/.env" ] || fail "macOS: .env gone"
+bash "$installer" --uninstall --purge --yes < /dev/null
+[ ! -e "$mac_dir" ] || fail "macOS: folder not deleted"
+
+echo "Installer (Linux and macOS mode): all checks passed."

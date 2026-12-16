@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# hello-orca server installer for Linux (a single file, the bundle is embedded as an archive).
+# hello-orca server installer for Linux and macOS (a single file, the bundle is embedded as an archive).
 #
-#   sudo bash orca-server-install.sh [options]
+#   sudo bash orca-server-install.sh [options]     (Linux: systemd service orca-server.service)
+#   bash orca-server-install.sh [options]          (macOS, without sudo: LaunchAgent, needs a running Docker engine)
 #
 #   --image-file <path>        Image file orca-server-image-<version>.tar.gz from the release (loaded with docker load;
 #                              if omitted: searched next to the installer and in the current folder, otherwise asked for)
@@ -11,19 +12,41 @@
 #   --http-port <n>            HTTP port of Caddy (default: 80)
 #   --https-port <n>           HTTPS port of Caddy (default: 443)
 #   --no-start                 only set up, do not start the server
-#   --yes                      no questions (Docker is installed if needed)
+#   --yes                      no questions (Linux: Docker is installed if needed)
 #   --uninstall [--purge]      Remove the server; with --purge also the data (database, files, certificates)
 #
 # No registry login needed: the server image comes as a file from the release.
 # Running it again with a newer version (and its image file) is an upgrade: .env and data are kept.
-# Overridable for tests only: ORCA_INSTALL_DIR, ORCA_BIN_DIR, ORCA_SYSTEMD_DIR, ORCA_SKIP_ROOT_CHECK=1.
+#
+# macOS: installs into ~/Library/Application Support/hello-orca-server, links orca-server into /usr/local/bin (or
+# ~/.local/bin if that is not writable) and starts the server at login with the LaunchAgent ch.orca.server. Docker is
+# not installed automatically: Docker Desktop, OrbStack, Rancher Desktop (dockerd) or Colima must be running.
+# Overridable for tests only: ORCA_INSTALL_DIR, ORCA_BIN_DIR, ORCA_SYSTEMD_DIR, ORCA_LAUNCHD_DIR, ORCA_SKIP_ROOT_CHECK=1,
+# ORCA_OS (Linux or Darwin, default: uname -s), ORCA_SKIP_LAUNCHCTL=1.
 set -euo pipefail
 
 ORCA_INSTALLER_VERSION="@VERSION@"
-install_dir="${ORCA_INSTALL_DIR:-/opt/orca-server}"
-bin_dir="${ORCA_BIN_DIR:-/usr/local/bin}"
+os="${ORCA_OS:-$(uname -s)}"
+is_mac=0
+if [ "$os" = Darwin ]; then is_mac=1; fi
+if [ "$is_mac" -eq 1 ]; then
+  install_dir="${ORCA_INSTALL_DIR:-$HOME/Library/Application Support/hello-orca-server}"
+  if [ -n "${ORCA_BIN_DIR:-}" ]; then
+    bin_dir="$ORCA_BIN_DIR"
+  elif [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
+    bin_dir=/usr/local/bin
+  else
+    bin_dir="$HOME/.local/bin"
+  fi
+else
+  install_dir="${ORCA_INSTALL_DIR:-/opt/orca-server}"
+  bin_dir="${ORCA_BIN_DIR:-/usr/local/bin}"
+fi
 systemd_dir="${ORCA_SYSTEMD_DIR:-/etc/systemd/system}"
 unit_name="orca-server.service"
+launchd_dir="${ORCA_LAUNCHD_DIR:-$HOME/Library/LaunchAgents}"
+agent_label="ch.orca.server"
+agent_file="$launchd_dir/$agent_label.plist"
 
 version="" url="" tls="" http_port="" https_port="" image_file=""
 start_dir="$PWD"
@@ -76,8 +99,13 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$purge" -eq 0 ] || [ "$uninstall" -eq 1 ] || die "--purge belongs to --uninstall."
-if [ "${ORCA_SKIP_ROOT_CHECK:-0}" != 1 ] && [ "$(id -u)" -ne 0 ]; then
-  die "Root privileges required. Run: sudo bash $0"
+if [ "${ORCA_SKIP_ROOT_CHECK:-0}" != 1 ]; then
+  if [ "$is_mac" -eq 1 ] && [ "$(id -u)" -eq 0 ]; then
+    die "On macOS run the installer without sudo: Docker and the server belong to the signed-in user. Run: bash $0"
+  fi
+  if [ "$is_mac" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+    die "Root privileges required. Run: sudo bash $0"
+  fi
 fi
 
 orca() { (cd "$install_dir" && ./orca-server.sh "$@"); }
@@ -89,6 +117,11 @@ docker_ok() {
 
 ensure_docker() {
   if docker_ok; then return 0; fi
+  if [ "$is_mac" -eq 1 ]; then
+    die "No Docker-compatible engine with Compose v2 found. Install and start one of: Docker Desktop
+(https://docs.docker.com/desktop/setup/install/mac-install/), OrbStack (https://orbstack.dev), Rancher Desktop with
+dockerd (moby) or Colima (\"brew install colima docker docker-compose\", then \"colima start\"). Then run the installer again."
+  fi
   info "No Docker-compatible engine with Compose v2 found."
   if ! confirm "Install Docker now with the official script from get.docker.com?"; then
     die "Docker is missing. Installation: https://docs.docker.com/engine/install/ (or install another Docker-compatible engine, or run again with --yes)."
@@ -113,20 +146,30 @@ ensure_daemon() {
   local i err=""
   for i in 1 2 3 4 5 6 7 8 9 10; do
     err="$(docker info 2>&1 > /dev/null)" && return 0
-    if [ "$i" -eq 1 ] && command -v systemctl > /dev/null 2>&1; then systemctl start docker > /dev/null 2>&1 || true; fi
+    if [ "$i" -eq 1 ] && [ "$is_mac" -eq 0 ] && command -v systemctl > /dev/null 2>&1; then systemctl start docker > /dev/null 2>&1 || true; fi
     sleep 2
   done
   err="$(printf '%s' "$err" | tr '\n' ' ' | cut -c1-400)"
+  if [ "$is_mac" -eq 1 ]; then
+    die "The Docker engine does not answer.${err:+ Error from \"docker info\": $err}
+Hints: start Docker Desktop, OrbStack or Rancher Desktop (container engine dockerd/moby) and wait until it is ready,
+or run \"colima start\". Then run the installer again."
+  fi
   die "The Docker daemon does not answer.${err:+ Error from \"docker info\": $err}
 Hints: \"systemctl status docker\" or \"sudo systemctl start docker\"; on \"permission denied\" add the user to the docker group (and sign in again); with rootless Docker or Podman set DOCKER_HOST to the socket."
 }
 
 # ---------------------------------------------------------------- Unpack the bundle
+# base64 -d (GNU, macOS 13+); older macOS only knows -D.
+decode_base64() {
+  if printf 'YQ==' | base64 -d > /dev/null 2>&1; then base64 -d; else base64 -D; fi
+}
+
 extract_bundle() {
   grep -q '^__ORCA_PAYLOAD__$' "$0" 2> /dev/null || die "This script contains no bundle (only the installer from the release works)."
   local tmp
   tmp="$(mktemp -d)"
-  sed '1,/^__ORCA_PAYLOAD__$/d' "$0" | base64 -d | tar -xz -C "$tmp" || { rm -rf "${tmp:?}"; die "The embedded bundle is damaged."; }
+  sed '1,/^__ORCA_PAYLOAD__$/d' "$0" | decode_base64 | tar -xz -C "$tmp" || { rm -rf "${tmp:?}"; die "The embedded bundle is damaged."; }
   mkdir -p "$install_dir"
   # The archive does not contain .env: an existing .env and the volumes stay untouched.
   cp -a "$tmp"/. "$install_dir"/
@@ -158,11 +201,60 @@ WantedBy=multi-user.target
 EOF
 }
 
+# Escapes &, < and > for a plist (XML) value.
+xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+# macOS: LaunchAgent that starts the server at login (orca-server.sh autostart waits for the Docker engine).
+# launchd starts programs with a minimal PATH: the folder of docker and the usual engine folders are added.
+write_launch_agent() {
+  local docker_dir path_value
+  docker_dir="$(dirname "$(command -v docker)")"
+  path_value="$docker_dir:/usr/local/bin:/opt/homebrew/bin:$HOME/.docker/bin:$HOME/.orbstack/bin:$HOME/.rd/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  mkdir -p "$launchd_dir"
+  cat > "$agent_file" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$agent_label</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>$(xml_escape "$install_dir/orca-server.sh")</string>
+    <string>autostart</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>$(xml_escape "$install_dir")</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>$(xml_escape "$path_value")</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>$(xml_escape "$install_dir/autostart.log")</string>
+  <key>StandardErrorPath</key>
+  <string>$(xml_escape "$install_dir/autostart.log")</string>
+</dict>
+</plist>
+EOF
+}
+
+launchctl_quiet() {
+  if [ "${ORCA_SKIP_LAUNCHCTL:-0}" = 1 ] || ! command -v launchctl > /dev/null 2>&1; then return 0; fi
+  launchctl "$@" > /dev/null 2>&1 || true
+}
+
 # ---------------------------------------------------------------- Uninstallation
 do_uninstall() {
   [ -d "$install_dir" ] || die "No installation found in $install_dir."
   info "Removing the hello-orca server"
-  if command -v systemctl > /dev/null 2>&1; then
+  if [ "$is_mac" -eq 1 ]; then
+    launchctl_quiet bootout "gui/$(id -u)/$agent_label"
+    rm -f "$agent_file"
+  elif command -v systemctl > /dev/null 2>&1; then
     systemctl disable "$unit_name" > /dev/null 2>&1 || true
     systemctl stop "$unit_name" > /dev/null 2>&1 || true
   fi
@@ -176,8 +268,11 @@ do_uninstall() {
     fi
     orca "${args[@]}" || die "The containers could not be removed (is Docker running?). Nothing was deleted."
   fi
-  rm -f "${systemd_dir:?}/${unit_name:?}" "${bin_dir:?}/orca-server"
-  if command -v systemctl > /dev/null 2>&1; then systemctl daemon-reload || true; fi
+  rm -f "${bin_dir:?}/orca-server"
+  if [ "$is_mac" -eq 0 ]; then
+    rm -f "${systemd_dir:?}/${unit_name:?}"
+    if command -v systemctl > /dev/null 2>&1; then systemctl daemon-reload || true; fi
+  fi
   if [ "$purge" -eq 1 ]; then
     rm -rf "${install_dir:?}"
     info "Done: everything including data and configuration has been deleted."
@@ -243,7 +338,8 @@ ensure_docker
 ensure_daemon
 
 info "Unpacking the bundle to $install_dir"
-mkdir -p "$bin_dir" "$systemd_dir"
+mkdir -p "$bin_dir"
+if [ "$is_mac" -eq 0 ]; then mkdir -p "$systemd_dir"; fi
 extract_bundle
 
 info "Setting up the hello-orca server"
@@ -254,17 +350,32 @@ if [ "$start" -eq 1 ]; then install_args+=(--start); fi
 if [ "$fresh" -eq 0 ]; then echo "Existing installation: .env and data are kept (upgrade)."; fi
 orca "${install_args[@]}"
 
-info "Setting up the systemd service $unit_name"
-write_unit
 ln -sfn "$install_dir/orca-server.sh" "$bin_dir/orca-server"
-if command -v systemctl > /dev/null 2>&1; then
-  systemctl daemon-reload
-  if [ "$start" -eq 1 ]; then systemctl enable --now "$unit_name"; else systemctl enable "$unit_name"; fi
+if [ "$is_mac" -eq 1 ]; then
+  info "Setting up the LaunchAgent $agent_label (starts the server at login)"
+  write_launch_agent
+  # Reload: bootout ends an older registration; bootstrap registers the agent (RunAtLoad runs "autostart"; the
+  # server is already up, so "compose up -d" changes nothing). With --no-start it is registered at the next login.
+  launchctl_quiet bootout "gui/$(id -u)/$agent_label"
+  if [ "$start" -eq 1 ]; then launchctl_quiet bootstrap "gui/$(id -u)" "$agent_file"; fi
+else
+  info "Setting up the systemd service $unit_name"
+  write_unit
+  if command -v systemctl > /dev/null 2>&1; then
+    systemctl daemon-reload
+    if [ "$start" -eq 1 ]; then systemctl enable --now "$unit_name"; else systemctl enable "$unit_name"; fi
+  fi
 fi
 
 echo
 info "Done. Manage with \"orca-server\" (start, stop, status, logs, update, uninstall)."
-if [ "$start" -eq 0 ]; then echo "The server is not started yet: sudo orca-server start"; fi
+case ":$PATH:" in
+  *":$bin_dir:"*) ;;
+  *) echo "Note: $bin_dir is not in your PATH; call \"$bin_dir/orca-server\" or add the folder to PATH." ;;
+esac
+if [ "$start" -eq 0 ]; then
+  if [ "$is_mac" -eq 1 ]; then echo "The server is not started yet: orca-server start"; else echo "The server is not started yet: sudo orca-server start"; fi
+fi
 # Setup code for the initial setup in the browser (only if .env contains one).
 orca setup-code
 exit 0

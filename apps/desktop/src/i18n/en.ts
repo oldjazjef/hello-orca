@@ -22,6 +22,15 @@ export const en = {
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     resetZoom: "Reset zoom",
+    about: "About hello-orca",
+    hide: "Hide hello-orca",
+    hideOthers: "Hide others",
+    showAll: "Show all",
+    window: "Window",
+    minimize: "Minimize",
+    zoom: "Zoom",
+    closeWindow: "Close window",
+    bringAllToFront: "Bring all to front",
   },
   dialog: {
     pickImageTitle: "Choose server image",
@@ -89,7 +98,7 @@ export const en = {
     notSetUpYet: "The local server is not set up yet.",
     notSetUpStart: "The local server is not set up yet. Choose “Install” first.",
     daemonNotRunning:
-      "The Docker daemon is not responding. Start the Docker engine (Docker Desktop, Rancher Desktop or dockerd) and wait until it is ready.",
+      "The Docker daemon is not responding. Start the Docker engine (Docker Desktop, Rancher Desktop, OrbStack, Colima or dockerd) and wait until it is ready.",
     daemonInfoError: " Error from “docker info”: {detail}",
     daemonPermission:
       " No permission for the Docker socket or pipe: add your user to the docker group (Linux) or docker-users group (Docker Desktop) and sign in again.",
@@ -97,7 +106,7 @@ export const en = {
       "Rancher Desktop: under Preferences > Container Engine choose “dockerd (moby)” and wait until Rancher Desktop is ready (in containerd mode there is no Docker daemon).",
     dockerNotFound: "Docker was not found. Install Docker: {url}",
     dockerNotFoundLong:
-      "Docker was not found. Install Docker Desktop or Rancher Desktop with dockerd (Windows, macOS) or Docker Engine (Linux): {url}",
+      "Docker was not found. Install Docker Desktop or Rancher Desktop with dockerd (Windows, macOS), OrbStack or Colima (macOS) or Docker Engine (Linux): {url}",
     dockerNoVersion: "Docker is installed but does not respond to “docker --version”.",
     composeMissing: "“docker compose” (Compose v2) is missing. Update the Docker engine or install the Compose plugin.",
     timedOut: "{step} took too long and was cancelled.",

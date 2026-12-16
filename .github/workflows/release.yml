@@ -4,7 +4,7 @@
 #   creates the next release itself; the tag points to the commit the workflow runs on.
 # - Or publish a GitHub release by hand (tag vX.Y.Z on a commit of main).
 #
-# In both cases the same run builds the desktop app (`_desktop.yml`) and attaches the installer to
+# In both cases the same run builds the desktop app (`_desktop.yml`, Windows installer and macOS DMG) and attaches it to
 # the release, it builds the Android app (`_mobile.yml`, `Orca-<version>.apk`), and it builds the server images (as files on the release, additionally GHCR) with the server bundle (`_server.yml`). The
 # release notes get an installation note for the (not yet signed) app and a
 # section about the server.
@@ -109,13 +109,18 @@ jobs:
             if [ -n "$body" ]; then printf '%s\n\n' "$body"; fi
             echo "$marker"
             cat <<'EOF'
-          ## Desktop app (Windows)
+          ## Desktop app (Windows and macOS)
 
-          The installer appears under _Assets_ a few minutes after publishing:
-          `Orca-Setup-<version>.exe`.
+          The files appear under _Assets_ a few minutes after publishing:
+          `Orca-Setup-<version>.exe` (Windows) and `Orca-<version>-universal.dmg` (macOS 12 or later, Apple silicon and Intel).
 
           The app is **not signed yet**. Windows SmartScreen warns on the first start:
           **More info** → **Run anyway**.
+
+          **macOS:** open the DMG and drag **hello-orca** into _Applications_. The app is not notarized by Apple, so
+          macOS blocks the first start. Open it once, close the message, then go to **System Settings → Privacy &
+          Security** and click **Open Anyway** (on macOS 14 or older: right-click the app → **Open**). Alternatively in the
+          Terminal: `xattr -dr com.apple.quarantine /Applications/hello-orca.app`.
 
           The app connects to a hello-orca server. For the local Docker stack the
           address is `http://localhost`; you can change it in the app under **hello-orca → Change server…**.
@@ -184,6 +189,11 @@ jobs:
             warns, **More info** → **Run anyway**.
           - **Linux:** `sudo bash orca-server-install.sh --image-file <path>` (sets up Docker if needed and creates the
             service `orca-server.service`; options with `--help`).
+          - **macOS:** the easiest way is the desktop app (**hello-orca → Local server…**). On the command line:
+            `bash orca-server-install.sh --image-file <path>` **without sudo** (needs a running Docker engine: Docker Desktop,
+            OrbStack, Rancher Desktop with dockerd or Colima; installs into `~/Library/Application Support/hello-orca-server`
+            and starts the server at login with a LaunchAgent). The image is built for x86-64; on Apple silicon Docker runs it
+            with Rosetta (Docker Desktop: _Use Rosetta for x86_64/amd64 emulation_; Colima: `--vz-rosetta`).
 
           Alternatively by hand: unpack `orca-server-@VERSION@.zip` (or `.tar.gz`), then run
           `install --image-file <path>` and `start` with `.\orca-server.ps1` (Windows; there
@@ -206,6 +216,8 @@ jobs:
     permissions:
       contents: write # Attach the installer to the release
     uses: ./.github/workflows/_desktop.yml
+    # Optional macOS signing/notarization secrets (MAC_CSC_LINK, APPLE_ID, ...); without them the DMG is signed ad hoc.
+    secrets: inherit
     with:
       tag: ${{ needs.release.outputs.tag }}
 
