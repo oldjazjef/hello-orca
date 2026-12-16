@@ -1,0 +1,1 @@
+ALTER TABLE "jobs" ADD COLUMN "flow_archived_at" timestamp with time zone;

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 
 import '../support/fixtures.dart';
@@ -50,10 +51,100 @@ void main() {
     expect(find.text('Code-Agent'), findsOneWidget);
     expect(find.text('Agent'), findsOneWidget);
     expect(find.text('Which branch?'), findsOneWidget);
+    expect(find.text('Waiting for reply'), findsOneWidget);
+  });
+
+  testWidgets(
+    'question in the main chat: choose options, recommendation, open thread',
+    (tester) async {
+      final actions = _RecordingActions();
+      String? opened;
+      const questionId = 'abababab-abab-4bab-8bab-abababababab';
+      await tester.pumpWidget(
+        localizedApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: MessageTile(
+                message: ChatMessage.fromJson(
+                  messageJson(
+                    kind: 'agent',
+                    body: 'Which database?',
+                    authorName: 'Coordinator',
+                    jobIdValue: jobId,
+                    question: {
+                      'id': questionId,
+                      'status': 'pending',
+                      'answerMessageId': null,
+                      'options': [
+                        {
+                          'label': 'Postgres',
+                          'description': 'Stays as before.',
+                        },
+                        {'label': 'SQLite', 'description': 'Local only.'},
+                      ],
+                      'recommended': 0,
+                      'choice': null,
+                      'answerText': null,
+                      'answeredBy': null,
+                      'threadId': null,
+                      'mirror': true,
+                    },
+                  ),
+                ),
+                questionActions: actions,
+                onOpenJob: (id) => opened = id,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Recommended'), findsOneWidget);
+      expect(find.text('Local only.'), findsOneWidget);
+      // The copy in the main chat leads into the thread via the card, without its own job card.
+      expect(find.byKey(const Key('job-card')), findsNothing);
+      await tester.tap(find.text('Open thread ›'));
+      expect(opened, jobId);
+      await tester.tap(find.byKey(const Key('question-option-1')));
+      await tester.pump();
+      expect(actions.answers, ['$questionId:1:']);
+    },
+  );
+
+  testWidgets('answered question shows the choice and the answer', (
+    tester,
+  ) async {
+    await pumpTile(
+      tester,
+      ChatMessage.fromJson(
+        messageJson(
+          kind: 'agent',
+          body: 'Which database?',
+          authorName: 'Coordinator',
+          question: {
+            'id': 'abababab-abab-4bab-8bab-abababababab',
+            'status': 'answered',
+            'answerMessageId': 'cdcdcdcd-cdcd-4dcd-8dcd-cdcdcdcdcdcd',
+            'options': [
+              {'label': 'Postgres', 'description': ''},
+              {'label': 'SQLite', 'description': ''},
+            ],
+            'recommended': 0,
+            'choice': 1,
+            'answerText': 'Only for the prototype.',
+            'answeredBy': 'Eme',
+            'threadId': null,
+            'mirror': false,
+          },
+        ),
+      ),
+    );
+    expect(find.text('Answered'), findsOneWidget);
+    expect(find.text('Chosen'), findsOneWidget);
     expect(
-      find.text('Waiting for reply: answer in the thread'),
+      find.text('Eme chose "SQLite": Only for the prototype.'),
       findsOneWidget,
     );
+    expect(find.byKey(const Key('question-text')), findsNothing);
   });
 
   testWidgets('job status: card that opens the job', (tester) async {
@@ -132,10 +223,7 @@ void main() {
       ),
       locale: const Locale('de'),
     );
-    expect(
-      find.text('Wartet auf Antwort: im Thread antworten'),
-      findsOneWidget,
-    );
+    expect(find.text('Wartet auf Antwort'), findsOneWidget);
   });
 
   testWidgets('system: notice without an author', (tester) async {
@@ -148,6 +236,112 @@ void main() {
     expect(find.text('Runner started'), findsOneWidget);
     expect(find.text('Anna'), findsNothing);
   });
+
+  testWidgets('job card: progress, attempt and newest reply', (tester) async {
+    final job = Job.fromJson({
+      ...jobJson(),
+      'attempt': 2,
+      'activity': 'Writing tests for the login',
+      'latestReply': {
+        'messageId': messageId,
+        'body': 'Interim: **3 of 5** tests green',
+        'createdAt': timestamp,
+      },
+    });
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(
+          body: JobCard(job: job, now: DateTime.utc(2026, 1, 2, 4)),
+        ),
+      ),
+    );
+    expect(find.textContaining('#142 (attempt 2)'), findsOneWidget);
+    expect(find.text('Writing tests for the login'), findsOneWidget);
+    expect(find.byKey(const Key('job-latest-reply')), findsOneWidget);
+    expect(
+      find.textContaining('Interim: 3 of 5 tests green', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('job card: conflict instead of succeeded, without progress', (
+    tester,
+  ) async {
+    final job = Job.fromJson({
+      ...jobJson(status: 'succeeded'),
+      'changeSetStatus': 'conflict',
+    });
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(body: JobCard(job: job)),
+      ),
+    );
+    expect(find.text('Conflict'), findsOneWidget);
+    expect(find.byKey(const Key('job-progress')), findsNothing);
+  });
+
+  testWidgets('Markdown: code block and bold text', (tester) async {
+    await pumpTile(
+      tester,
+      ChatMessage.fromJson(
+        messageJson(
+          kind: 'agent',
+          authorName: 'Code-Agent',
+          body: 'This is **important**:\n\n```ts\nconst x = 1;\n```',
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('code-block')), findsOneWidget);
+    expect(
+      find.textContaining('This is important:', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('files: image from Files and chip for other files', (
+    tester,
+  ) async {
+    final loaded = <String>[];
+    final png = Uint8List.fromList(_onePixelPng);
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(
+          body: MessageTile(
+            message: ChatMessage.fromJson(
+              messageJson(
+                body: '',
+                files: [
+                  {
+                    'fileId': '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    'path': 'chat/photo.png',
+                    'fileName': 'photo.png',
+                    'mimeType': 'image/png',
+                    'sizeBytes': 2048,
+                  },
+                  {
+                    'fileId': null,
+                    'path': 'docs/plan.pdf',
+                    'fileName': 'plan.pdf',
+                    'mimeType': 'application/pdf',
+                    'sizeBytes': 2400000,
+                  },
+                ],
+              ),
+            ),
+            fileLoader: (id) async {
+              loaded.add(id);
+              return png;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(loaded, ['1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d']);
+    expect(find.byKey(const Key('file-chip')), findsOneWidget);
+    expect(find.text('plan.pdf'), findsOneWidget);
+    expect(find.text('2.3 MB'), findsOneWidget);
+  });
 }
 
 /// A PNG with one transparent pixel.
@@ -159,3 +353,16 @@ const List<int> _onePixelPng = [
   0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
   0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 ];
+
+class _RecordingActions implements QuestionActions {
+  final List<String> answers = <String>[];
+
+  @override
+  Future<void> answerQuestion(
+    String questionId, {
+    int? choice,
+    String text = '',
+  }) async {
+    answers.add('$questionId:${choice ?? ''}:$text');
+  }
+}

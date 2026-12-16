@@ -14,6 +14,9 @@ import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
+/// Marker without which the server rejects an upload (`UPLOAD_HEADER`, protection against foreign forms).
+const String uploadHeader = 'x-orca-upload';
+
 /// Placeholder for the session cookie in the web build: there the browser manages the httpOnly cookie itself.
 const String browserManagedSession = 'browser';
 
@@ -151,14 +154,62 @@ class OrcaApiClient {
     String projectId, {
     required String body,
     String? threadId,
+    List<String> fileIds = const <String>[],
   }) async {
     final json = (await _send(
       'POST',
       '/workspaces/$workspaceId/projects/$projectId/messages',
-      body: PostMessageRequest(body: body, threadId: threadId).toJson(),
+      body: PostMessageRequest(
+        body: body,
+        threadId: threadId,
+        fileIds: fileIds,
+      ).toJson(),
     )).json;
     return ChatMessage.fromJson(json);
   }
+
+  /// `POST .../questions/:questionId/answer`: answers a question with an option and/or free text; the answer
+  /// applies in the main chat and in the thread.
+  Future<ChatMessage> answerQuestion(
+    String workspaceId,
+    String projectId,
+    String questionId, {
+    int? choice,
+    String text = '',
+  }) async {
+    final json = (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/questions/$questionId/answer',
+      body: <String, Object?>{'choice': choice, 'text': text},
+    )).json;
+    return ChatMessage.fromJson(json);
+  }
+
+  /// `PUT .../chat-uploads?name=…`: stores a file for the chat in Files; the ID goes along with the message.
+  Future<UploadedFile> uploadChatFile(
+    String workspaceId,
+    String projectId, {
+    required String name,
+    required Uint8List bytes,
+  }) async {
+    final response = await _sendRaw(
+      'PUT',
+      '/workspaces/$workspaceId/projects/$projectId/chat-uploads',
+      query: {'name': name},
+      bytes: bytes,
+    );
+    return UploadedFile.fromJson(decodeJsonText(response.body));
+  }
+
+  /// `GET .../files/:fileId/content`: the bytes of a file from Files (e.g. an attached photo).
+  Future<Uint8List> fileBytes(
+    String workspaceId,
+    String projectId,
+    String fileId,
+  ) async => (await _sendRaw(
+    'GET',
+    '/workspaces/$workspaceId/projects/$projectId/files/$fileId/content',
+  )).bodyBytes;
 
   /// `GET .../thread-images`: images from job threads (the newest, ascending by time).
   Future<List<ThreadImage>> threadImages(
@@ -315,6 +366,7 @@ class OrcaApiClient {
     String path, {
     Map<String, String>? query,
     Object? body,
+    Uint8List? bytes,
   }) async {
     final headers = <String, String>{'accept': 'application/json, image/*'};
     final cookie = sessionCookie;
@@ -322,7 +374,12 @@ class OrcaApiClient {
       headers['cookie'] = sessionCookieHeader(cookie);
     }
     final request = http.Request(method, endpoint(path, query));
-    if (method != 'GET') {
+    if (bytes != null) {
+      // Upload to Files: raw bytes; the server accepts them only with this type and the upload marker.
+      headers['content-type'] = 'application/octet-stream';
+      headers[uploadHeader] = '1';
+      request.bodyBytes = bytes;
+    } else if (method != 'GET') {
       // The server's JsonOnlyGuard requires this type for all mutating methods, even without a body.
       headers['content-type'] = 'application/json';
       request.body = jsonEncode(body ?? const <String, Object?>{});

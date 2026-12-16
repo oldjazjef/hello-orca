@@ -2,8 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/ui/chat_image.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
+import 'package:orca_mobile/src/ui/question_card.dart';
+import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
@@ -16,8 +19,10 @@ class MessageTile extends StatelessWidget {
     this.onOpenJob,
     this.planBuilder,
     this.imageLoader,
+    this.fileLoader,
     this.previews = const <ChatAttachment>[],
     this.showJobCard = true,
+    this.questionActions,
     this.now,
     super.key,
   });
@@ -36,11 +41,17 @@ class MessageTile extends StatelessWidget {
   /// Loads images; without it the message shows only the file names.
   final ImageLoader? imageLoader;
 
+  /// Loads images from Files (files of a message); without it they appear as a file.
+  final ImageLoader? fileLoader;
+
   /// Images from the job's thread as a preview on the card (in the main channel).
   final List<ChatAttachment> previews;
 
   /// Show the job card; it is omitted in the thread of the same job.
   final bool showJobCard;
+
+  /// Answers questions via their card; without it the card only shows the state.
+  final QuestionActions? questionActions;
 
   /// Current time for durations (tests); otherwise now.
   final DateTime? now;
@@ -100,7 +111,7 @@ class MessageTile extends StatelessWidget {
       if (message.body.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: MentionText(
+          child: RichBody(
             message.body,
             style: muted
                 ? textTheme.bodyMedium?.copyWith(
@@ -117,7 +128,16 @@ class MessageTile extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: imageLoader == null
               ? Text(image.fileName)
-              : ChatImage(attachment: image, loader: imageLoader!),
+              : ChatImage(
+                  imageId: image.id,
+                  fileName: image.fileName,
+                  loader: imageLoader!,
+                ),
+        ),
+      if (message.files.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: _Files(files: message.files, loader: fileLoader),
         ),
       if (planId != null)
         Padding(
@@ -131,24 +151,19 @@ class MessageTile extends StatelessWidget {
         ),
       if (question != null)
         Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text(
-            switch (question.status) {
-              QuestionStatus.pending => l10n.questionPending,
-              QuestionStatus.answered => l10n.questionAnswered,
-              QuestionStatus.closed => l10n.questionClosed,
-            },
-            style: textTheme.bodySmall?.copyWith(
-              color: question.status == QuestionStatus.pending
-                  ? colors.warning.foreground
-                  : colors.mutedForeground,
-              fontWeight: question.status == QuestionStatus.pending
-                  ? FontWeight.w600
-                  : null,
-            ),
+          padding: const EdgeInsets.only(top: 8),
+          child: QuestionCard(
+            question: question,
+            actions: questionActions,
+            threadLabel: job == null
+                ? null
+                : AppLocalizations.of(context).threadOfTask(job!.number),
+            onOpenThread: question.mirror && jobId != null && onOpenJob != null
+                ? () => onOpenJob!(jobId)
+                : null,
           ),
         ),
-      if (jobId != null && showJobCard) ...[
+      if (jobId != null && showJobCard && question?.mirror != true) ...[
         Padding(
           padding: const EdgeInsets.only(top: 8),
           child: JobCard(
@@ -198,7 +213,8 @@ class MessageTile extends StatelessWidget {
   }
 }
 
-/// Compact card of a task: status, “#142 title”, agent and duration, “Open ›”.
+/// Compact card of a task like in the web app: status, "#142 title", agent and duration, "Open ›", below that
+/// where the work stands and the agent's newest reply.
 class JobCard extends StatelessWidget {
   const JobCard({required this.job, this.onTap, this.now, super.key});
 
@@ -212,9 +228,15 @@ class JobCard extends StatelessWidget {
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final current = job;
-    final duration = current == null
+    final at = now ?? DateTime.now().toUtc();
+    final duration = current == null ? null : jobDuration(l10n, current, at);
+    final status = current == null ? null : jobStatusDisplay(l10n, current);
+    final progress = current == null
         ? null
-        : jobDuration(l10n, current, now ?? DateTime.now().toUtc());
+        : jobProgressText(l10n, current, at);
+    final login = current?.waitingForLogin;
+    final reply = current?.latestReply;
+    final small = textTheme.bodySmall?.copyWith(color: colors.mutedForeground);
     return OrcaCard(
       key: const Key('job-card'),
       onTap: onTap,
@@ -222,17 +244,14 @@ class JobCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (current != null) ...[
-            Pill(
-              label: jobStatusLabel(l10n, current.status),
-              tone: jobStatusTone(current.status),
-            ),
+          if (status != null) ...[
+            Pill(label: status.label, tone: status.tone),
             const SizedBox(height: 8),
           ],
           Text(
             current == null
                 ? l10n.taskTitle
-                : l10n.taskHeadline(current.number, jobTitle(current)),
+                : '${jobNumberLabel(l10n, current)} ${jobTitle(current)}',
             style: textTheme.titleSmall,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -244,9 +263,7 @@ class JobCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '@${current.agentHandle}${duration == null ? '' : ' · $duration'}',
-                    style: textTheme.bodySmall?.copyWith(
-                      color: colors.mutedForeground,
-                    ),
+                    style: small,
                     overflow: TextOverflow.ellipsis,
                   ),
                 )
@@ -261,13 +278,169 @@ class JobCard extends StatelessWidget {
               ),
             ],
           ),
+          if (progress != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              key: const Key('job-progress'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, right: 8),
+                  child: StatusDot(color: colors.dotBusy),
+                ),
+                Expanded(
+                  child: Text(
+                    progress,
+                    style: small,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (login != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              l10n.loginSignedOutOnHost(login.provider.label, login.hostName),
+              style: textTheme.bodySmall?.copyWith(
+                color: colors.warning.foreground,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (reply != null && current != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('job-latest-reply'),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              decoration: BoxDecoration(
+                color: colors.muted,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    current.agentName,
+                    style: textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  RichBody(
+                    reply.body,
+                    maxLines: 6,
+                    style: textTheme.bodyMedium?.copyWith(height: 1.35),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// Preview of the images of a job thread on the card (at most four, then “+n”).
+/// Files of a message: images large (loaded from Files), other files as a chip with name and size.
+class _Files extends StatelessWidget {
+  const _Files({required this.files, required this.loader});
+
+  final List<ChatFile> files;
+  final ImageLoader? loader;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final load = loader;
+    final images = [
+      for (final file in files)
+        if (file.isPreviewImage && load != null) file,
+    ];
+    final others = [
+      for (final file in files)
+        if (!images.contains(file)) file,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final image in images)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ChatImage(
+              imageId: image.fileId!,
+              fileName: image.fileName,
+              loader: load!,
+            ),
+          ),
+        if (others.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final file in others)
+                Container(
+                  key: const Key('file-chip'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    border: Border.all(color: colors.border),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.description_outlined,
+                        size: 16,
+                        color: colors.mutedForeground,
+                      ),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 200),
+                        child: Text(
+                          file.fileName,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        fileSizeLabel(file.sizeBytes),
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colors.mutedForeground,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// File size for humans: "812 B", "14 KB", "2.3 MB".
+String fileSizeLabel(int bytes) {
+  if (bytes < 1024) {
+    return '$bytes B';
+  }
+  if (bytes < 1024 * 1024) {
+    return '${(bytes / 1024).round()} KB';
+  }
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
+/// Preview of the images of a job thread on the card (at most four, then "+n").
 class _Previews extends StatelessWidget {
   const _Previews({required this.images, required this.loader, this.onTap});
 
@@ -292,7 +465,8 @@ class _Previews extends StatelessWidget {
               width: 64,
               height: 64,
               child: ChatImage(
-                attachment: image,
+                imageId: image.id,
+                fileName: image.fileName,
                 loader: loader,
                 maxHeight: 64,
                 fit: BoxFit.cover,

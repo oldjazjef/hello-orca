@@ -12,10 +12,12 @@ import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
+import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/thread_screen.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
+import 'package:orca_mobile/src/chat/pending_file.dart';
 
 /// Project chat with the main channel, job threads and live updates (FR-MOB-05, FR-MOB-06).
 class ProjectChatScreen extends StatefulWidget {
@@ -93,8 +95,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     super.dispose();
   }
 
-  Future<void> _send(String body) async {
-    await _chat.send(body);
+  Future<void> _send(String body, List<PendingFile> files) async {
+    await _chat.send(body, files: files);
   }
 
   void _openThread(String jobId) {
@@ -197,6 +199,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         job: job,
                         onOpenJob: _openThread,
                         imageLoader: _chat.imageBytes,
+                        questionActions: _chat,
+                        fileLoader: _chat.fileBytes,
                         previews:
                             job == null || latestCard[job.id] != message.id
                             ? const []
@@ -213,6 +217,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           Composer(
             candidates: _chat.candidates,
             onSend: _send,
+            onPickFiles: () => pickPhotos(context),
             hintText: l10n.projectMessageHint(widget.project.name),
             status: _chat.live ? l10n.liveConnected : l10n.connecting,
           ),

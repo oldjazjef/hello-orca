@@ -60,9 +60,37 @@ class Mention {
   final String handle;
 }
 
-/// Question from an agent (`ChatQuestion`) if the message is an `ask_human` question.
+/// A predefined answer to a question (`QuestionOption`): short title and one sentence on what happens then.
+class QuestionOption {
+  const QuestionOption({required this.label, required this.description});
+
+  factory QuestionOption.fromJson(Object? json) => switch (json) {
+    {'label': String label, 'description': String description} =>
+      QuestionOption(label: label, description: description),
+    {'label': String label} => QuestionOption(label: label, description: ''),
+    _ => throw ApiFormatException.shape('QuestionOption'),
+  };
+
+  final String label;
+  final String description;
+}
+
+/// A question from an agent or the coordinator (`ChatQuestion`) if the message is an `ask_human` question. It appears
+/// in the thread and as a copy (`mirror`) in the main chat; it can be answered in either place. Older servers send
+/// only `status` and `answerMessageId`.
 class ChatQuestion {
-  const ChatQuestion({required this.status, required this.answerMessageId});
+  const ChatQuestion({
+    required this.status,
+    required this.answerMessageId,
+    this.id,
+    this.options = const <QuestionOption>[],
+    this.recommended,
+    this.choice,
+    this.answerText,
+    this.answeredBy,
+    this.threadId,
+    this.mirror = false,
+  });
 
   factory ChatQuestion.fromJson(Object? json) => switch (json) {
     {'status': String status, 'answerMessageId': String? answerMessageId}
@@ -70,13 +98,67 @@ class ChatQuestion {
       ChatQuestion(
         status: QuestionStatus.fromWire(status),
         answerMessageId: answerMessageId,
+        id: _uuidOrNull(json['id']),
+        options: switch (json['options']) {
+          final List<Object?> options =>
+            options.map(QuestionOption.fromJson).toList(),
+          _ => const <QuestionOption>[],
+        },
+        recommended: switch (json['recommended']) {
+          final int index => index,
+          _ => null,
+        },
+        choice: switch (json['choice']) {
+          final int index => index,
+          _ => null,
+        },
+        answerText: switch (json['answerText']) {
+          final String text => text,
+          _ => null,
+        },
+        answeredBy: switch (json['answeredBy']) {
+          final String name => name,
+          _ => null,
+        },
+        threadId: _uuidOrNull(json['threadId']),
+        mirror: json['mirror'] == true,
       ),
     _ => throw ApiFormatException.shape('ChatQuestion'),
   };
 
   final QuestionStatus status;
   final String? answerMessageId;
+
+  /// ID of the question (for `POST …/questions/:questionId/answer`); `null` for older servers.
+  final String? id;
+
+  /// Predefined answers (2 to 4); empty if only a free answer is possible.
+  final List<QuestionOption> options;
+
+  /// Index of the recommended option.
+  final int? recommended;
+
+  /// Index of the chosen option once answered.
+  final int? choice;
+
+  /// Free text of the answer.
+  final String? answerText;
+
+  /// Who answered.
+  final String? answeredBy;
+
+  /// Thread of the question (root of the job).
+  final String? threadId;
+
+  /// `true` for the copy in the main chat.
+  final bool mirror;
+
+  /// Answering is only possible while the question is open and the server provides its ID.
+  bool get canAnswer => status == QuestionStatus.pending && id != null;
 }
+
+String? _uuidOrNull(Object? value) =>
+    value is String && isUuid(value) ? value : null;
 
 /// Image types the chat displays (`ImageMimeType`; no SVG).
 enum ImageMimeType {
@@ -123,6 +205,53 @@ class ChatAttachment {
   final ImageMimeType mimeType;
   final String fileName;
   final int sizeBytes;
+}
+
+/// A file on a message (`ChatFile`): it lives in the project's Files; `fileId` is `null` if it has meanwhile been
+/// deleted there. The bytes come from `GET .../files/:fileId/content`.
+class ChatFile {
+  const ChatFile({
+    required this.fileId,
+    required this.path,
+    required this.fileName,
+    required this.mimeType,
+    required this.sizeBytes,
+  });
+
+  factory ChatFile.fromJson(Object? json) => switch (json) {
+    {
+      'fileId': String? fileId,
+      'path': String path,
+      'fileName': String fileName,
+      'mimeType': String mimeType,
+      'sizeBytes': int sizeBytes,
+    }
+        when (fileId == null || isUuid(fileId)) && sizeBytes >= 0 =>
+      ChatFile(
+        fileId: fileId,
+        path: path,
+        fileName: fileName,
+        mimeType: mimeType,
+        sizeBytes: sizeBytes,
+      ),
+    _ => throw ApiFormatException.shape('ChatFile'),
+  };
+
+  final String? fileId;
+  final String path;
+  final String fileName;
+  final String mimeType;
+  final int sizeBytes;
+
+  /// Whether the app shows the file as an image (PNG, JPEG, GIF, WebP; no SVG).
+  bool get isPreviewImage =>
+      fileId != null &&
+      const {
+        'image/png',
+        'image/jpeg',
+        'image/gif',
+        'image/webp',
+      }.contains(mimeType.split(';').first.trim().toLowerCase());
 }
 
 /// An image from a job thread (`ThreadImage`), for the preview on the job card in the main channel.
@@ -184,7 +313,9 @@ class ChatMessage {
     required this.question,
     required this.planId,
     required this.attachments,
+    required this.files,
     required this.createdAt,
+    this.chatId,
   });
 
   factory ChatMessage.fromJson(Object? json) => switch (json) {
@@ -202,6 +333,7 @@ class ChatMessage {
       'question': Object? question,
       'planId': String? planId,
       'attachments': List<Object?> attachments,
+      'files': List<Object?> files,
       'createdAt': String createdAt,
     }
         when isUuid(id) &&
@@ -226,7 +358,9 @@ class ChatMessage {
         question: question == null ? null : ChatQuestion.fromJson(question),
         planId: planId,
         attachments: attachments.map(ChatAttachment.fromJson).toList(),
+        files: files.map(ChatFile.fromJson).toList(),
         createdAt: parseIsoTimestamp(createdAt),
+        chatId: _chatIdOf(json),
       ),
     _ => throw ApiFormatException.shape('ChatMessage'),
   };
@@ -236,6 +370,20 @@ class ChatMessage {
 
   /// `null` in the main channel, otherwise the ID of the thread root (the message that triggered a job).
   final String? threadId;
+
+  /// The message's separate chat (in the web app); `null` = main chat. The app shows only the main chat.
+  final String? chatId;
+
+  static String? _chatIdOf(Object? json) {
+    if (json is Map) {
+      final value = json['chatId'];
+      if (value is String && isUuid(value)) {
+        return value;
+      }
+    }
+    return null;
+  }
+
   final ChatMessageKind kind;
   final String? authorUserId;
   final String? authorName;
@@ -248,6 +396,9 @@ class ChatMessage {
 
   /// Images of the message (e.g. screenshots from an agent); usually empty.
   final List<ChatAttachment> attachments;
+
+  /// Files from Files that a human attached.
+  final List<ChatFile> files;
   final DateTime createdAt;
 }
 
@@ -318,10 +469,53 @@ class MentionCandidateListResponse {
 
 /// Body of `POST .../messages` (`PostMessageRequest`). With `threadId` the message lands in the job thread.
 class PostMessageRequest {
-  const PostMessageRequest({required this.body, this.threadId});
+  const PostMessageRequest({
+    required this.body,
+    this.threadId,
+    this.fileIds = const <String>[],
+  });
 
   final String body;
   final String? threadId;
 
-  Map<String, Object?> toJson() => {'body': body, 'threadId': threadId};
+  /// Files from Files (uploaded beforehand with `PUT .../chat-uploads`), at most ten.
+  final List<String> fileIds;
+
+  Map<String, Object?> toJson() => {
+    'body': body,
+    'threadId': threadId,
+    'fileIds': fileIds,
+  };
+}
+
+/// Response of `PUT .../chat-uploads` (`ProjectFile`, here only the fields the chat needs).
+class UploadedFile {
+  const UploadedFile({
+    required this.id,
+    required this.path,
+    required this.mimeType,
+    required this.sizeBytes,
+  });
+
+  factory UploadedFile.fromJson(Object? json) => switch (json) {
+    {
+      'id': String id,
+      'path': String path,
+      'mimeType': String mimeType,
+      'sizeBytes': int sizeBytes,
+    }
+        when isUuid(id) && sizeBytes >= 0 =>
+      UploadedFile(
+        id: id,
+        path: path,
+        mimeType: mimeType,
+        sizeBytes: sizeBytes,
+      ),
+    _ => throw ApiFormatException.shape('ProjectFile'),
+  };
+
+  final String id;
+  final String path;
+  final String mimeType;
+  final int sizeBytes;
 }

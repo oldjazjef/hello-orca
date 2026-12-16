@@ -3,11 +3,15 @@ import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/chat/mentions.dart';
+import 'package:orca_mobile/src/chat/pending_file.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
 /// Maximum length of a message (`MESSAGE_MAX_LENGTH` on the server).
 const int messageMaxLength = 10000;
+
+/// At most this many files per message (`MESSAGE_FILES_MAX` on the server).
+const int messageFilesMax = 10;
 
 /// Input field with @mention completion (FR-MOB-05). The suggestions come from the server.
 class Composer extends StatefulWidget {
@@ -16,6 +20,7 @@ class Composer extends StatefulWidget {
     required this.onSend,
     this.hintText,
     this.status,
+    this.onPickFiles,
     super.key,
   });
 
@@ -27,8 +32,12 @@ class Composer extends StatefulWidget {
   /// Short note below the field, e.g. “Connected live”.
   final String? status;
 
-  /// Sends the trimmed text. If it throws, the field shows the error. `null`: sending is disabled.
-  final Future<void> Function(String body)? onSend;
+  /// Sends the trimmed text with the attached files. If it throws, the field shows the error. `null`: sending is
+  /// disabled.
+  final Future<void> Function(String body, List<PendingFile> files)? onSend;
+
+  /// Picks photos or files (camera, gallery); without it there is no "Photo" button.
+  final Future<List<PendingFile>> Function()? onPickFiles;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -39,6 +48,7 @@ class _ComposerState extends State<Composer> {
   final FocusNode _focus = FocusNode();
   bool _sending = false;
   String? _error;
+  final List<PendingFile> _files = [];
 
   @override
   void dispose() {
@@ -88,7 +98,7 @@ class _ComposerState extends State<Composer> {
     }
     final l10n = AppLocalizations.of(context);
     final body = _text.text.trim();
-    if (body.isEmpty) {
+    if (body.isEmpty && _files.isEmpty) {
       setState(() => _error = l10n.composerEmpty);
       return;
     }
@@ -101,9 +111,10 @@ class _ComposerState extends State<Composer> {
       _error = null;
     });
     try {
-      await send(body);
+      await send(body, List<PendingFile>.unmodifiable(_files));
       if (mounted) {
         _text.clear();
+        _files.clear();
       }
     } on Object catch (error) {
       if (mounted) {
@@ -120,6 +131,30 @@ class _ComposerState extends State<Composer> {
     }
   }
 
+  Future<void> _pickFiles() async {
+    final pick = widget.onPickFiles;
+    if (pick == null) {
+      return;
+    }
+    try {
+      final picked = await pick();
+      if (!mounted || picked.isEmpty) {
+        return;
+      }
+      setState(() {
+        final room = messageFilesMax - _files.length;
+        _files.addAll(picked.take(room));
+        _error = picked.length > room
+            ? AppLocalizations.of(context).composerTooManyFiles(messageFilesMax)
+            : null;
+      });
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() => _error = error.toString());
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -129,7 +164,9 @@ class _ComposerState extends State<Composer> {
         : filterMentionCandidates(widget.candidates, query.query);
     final colors = OrcaColors.of(context);
     final canSend =
-        !_sending && widget.onSend != null && _text.text.trim().isNotEmpty;
+        !_sending &&
+        widget.onSend != null &&
+        (_text.text.trim().isNotEmpty || _files.isNotEmpty);
     return SafeArea(
       top: false,
       child: Padding(
@@ -183,6 +220,39 @@ class _ComposerState extends State<Composer> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_files.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (var index = 0; index < _files.length; index++)
+                            InputChip(
+                              key: Key('pending-file-$index'),
+                              avatar: const Icon(
+                                Icons.image_outlined,
+                                size: 16,
+                              ),
+                              label: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 160,
+                                ),
+                                child: Text(
+                                  _files[index].name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              deleteIcon: const Icon(Icons.close, size: 16),
+                              deleteButtonTooltipMessage: 'Entfernen',
+                              onDeleted: _sending
+                                  ? null
+                                  : () =>
+                                        setState(() => _files.removeAt(index)),
+                            ),
+                        ],
+                      ),
+                    ),
                   TextField(
                     key: const Key('composer-field'),
                     controller: _text,
@@ -216,6 +286,21 @@ class _ComposerState extends State<Composer> {
                           icon: const Icon(Icons.alternate_email, size: 18),
                           label: Text(l10n.composerMention),
                         ),
+                        if (widget.onPickFiles != null)
+                          TextButton.icon(
+                            key: const Key('file-button'),
+                            onPressed: widget.onSend == null || _sending
+                                ? null
+                                : _pickFiles,
+                            style: TextButton.styleFrom(
+                              foregroundColor: colors.foreground,
+                            ),
+                            icon: const Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 18,
+                            ),
+                            label: Text(l10n.composerPhoto),
+                          ),
                         const Spacer(),
                         FilledButton(
                           key: const Key('send-button'),

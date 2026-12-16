@@ -10,10 +10,12 @@ import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
+import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
+import 'package:orca_mobile/src/chat/pending_file.dart';
 
 /// Job thread: status, runner and output of the job (read-only, FR-MOB-06) and the approval of the change set
 /// (FR-MOB-08).
@@ -179,12 +181,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
-  Future<void> _send(String body) async {
+  Future<void> _send(String body, List<PendingFile> files) async {
     final root = _detail?.job.threadRootMessageId;
     if (root == null) {
       return;
     }
-    await _chat.send(body, threadId: root);
+    await _chat.send(body, threadId: root, files: files);
   }
 
   @override
@@ -255,6 +257,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               : _chat.jobById(message.jobId!),
                           showJobCard: message.jobId != widget.jobId,
                           imageLoader: _chat.imageBytes,
+                          questionActions: _chat,
+                          fileLoader: _chat.fileBytes,
                           planBuilder: (planId) => PlanCard(
                             planId: planId,
                             actions: _chat,
@@ -284,6 +288,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 : l10n.replyInThreadHint,
             // Nothing may be sent without a loaded thread ID: the message would land in the main channel.
             onSend: detail == null ? null : _send,
+            onPickFiles: () => pickPhotos(context),
           ),
         ],
       ),
@@ -309,7 +314,10 @@ class _JobHeader extends StatelessWidget {
     final colors = OrcaColors.of(context);
     final textTheme = Theme.of(context).textTheme;
     final muted = textTheme.bodyMedium?.copyWith(color: colors.mutedForeground);
-    final duration = jobDuration(l10n, job, DateTime.now().toUtc());
+    final now = DateTime.now().toUtc();
+    final duration = jobDuration(l10n, job, now);
+    final status = jobStatusDisplay(l10n, job);
+    final progress = jobProgressText(l10n, job, now);
     final meta = [
       '@${job.agentHandle}',
       job.agentName,
@@ -329,27 +337,33 @@ class _JobHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Pill(
-            label: jobStatusLabel(l10n, job.status),
-            tone: jobStatusTone(job.status),
-          ),
+          Pill(label: status.label, tone: status.tone),
           const SizedBox(height: 8),
           Text(
-            l10n.taskHeadline(job.number, jobTitle(job)),
+            '${jobNumberLabel(l10n, job)} ${jobTitle(job)}',
             style: textTheme.titleLarge?.copyWith(fontSize: 20),
           ),
           const SizedBox(height: 4),
           Text(meta, style: muted),
           const SizedBox(height: 12),
+          if (progress != null)
+            _MetaRow(label: l10n.metaProgress, value: progress),
           _MetaRow(label: l10n.metaBranch, value: job.branch, mono: true),
+          if (job.model != null)
+            _MetaRow(label: l10n.metaModel, value: job.model!),
+          if (job.attempt > 1)
+            _MetaRow(label: l10n.metaAttempt, value: '${job.attempt}'),
           if (job.hostName != null)
             _MetaRow(label: l10n.metaHost, value: job.hostName!),
           if (job.runnerOwnerName != null)
             _MetaRow(label: l10n.metaRunnerOwner, value: job.runnerOwnerName!),
           if (runnerLabel != null)
             _MetaRow(label: l10n.metaRunner, value: runnerLabel),
-          if (job.queueReason != null)
-            _MetaRow(label: l10n.metaQueue, value: job.queueReason!),
+          if (job.closedAt != null)
+            _MetaRow(
+              label: l10n.metaClosed,
+              value: job.closeReason ?? l10n.closedByCoordinator,
+            ),
           if (job.error != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),

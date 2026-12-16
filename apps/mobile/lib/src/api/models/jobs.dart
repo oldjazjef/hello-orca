@@ -106,6 +106,16 @@ class Job {
     required this.createdAt,
     required this.startedAt,
     required this.finishedAt,
+    required this.model,
+    required this.attempt,
+    required this.activity,
+    required this.latestReply,
+    required this.changeSetStatus,
+    required this.usageLimitUntil,
+    required this.waitingForLogin,
+    required this.reviewsJobId,
+    required this.closedAt,
+    required this.closeReason,
   });
 
   factory Job.fromJson(Object? json) => switch (json) {
@@ -137,8 +147,22 @@ class Job {
       'createdAt': String createdAt,
       'startedAt': String? startedAt,
       'finishedAt': String? finishedAt,
+      'model': String? model,
+      'attempt': int attempt,
+      'activity': String? activity,
+      'latestReply': Object? latestReply,
+      'changeSetStatus': String? changeSetStatus,
+      'usageLimitUntil': String? usageLimitUntil,
+      'waitingForLogin': Object? waitingForLogin,
+      'reviewsJobId': String? reviewsJobId,
+      'closedAt': String? closedAt,
+      'closeReason': String? closeReason,
     }
-        when isUuid(id) &&
+        when attempt >= 1 &&
+            (reviewsJobId == null || isUuid(reviewsJobId)) &&
+            (usageLimitUntil == null || isIsoTimestamp(usageLimitUntil)) &&
+            (closedAt == null || isIsoTimestamp(closedAt)) &&
+            isUuid(id) &&
             isUuid(projectId) &&
             (agentId == null || isUuid(agentId)) &&
             (teamId == null || isUuid(teamId)) &&
@@ -178,9 +202,68 @@ class Job {
         createdAt: parseIsoTimestamp(createdAt),
         startedAt: startedAt == null ? null : parseIsoTimestamp(startedAt),
         finishedAt: finishedAt == null ? null : parseIsoTimestamp(finishedAt),
+        model: model,
+        attempt: attempt,
+        activity: activity,
+        latestReply: latestReply == null
+            ? null
+            : JobReply.fromJson(latestReply),
+        changeSetStatus: changeSetStatus == null
+            ? null
+            : ChangeSetStatus.fromWire(changeSetStatus),
+        usageLimitUntil: usageLimitUntil == null
+            ? null
+            : parseIsoTimestamp(usageLimitUntil),
+        waitingForLogin: waitingForLogin == null
+            ? null
+            : WaitingForLogin.fromJson(waitingForLogin),
+        reviewsJobId: reviewsJobId,
+        closedAt: closedAt == null ? null : parseIsoTimestamp(closedAt),
+        closeReason: closeReason,
       ),
     _ => throw ApiFormatException.shape('Job'),
   };
+
+  /// The same job with [reply] as the agent's newest reply.
+  Job withLatestReply(JobReply reply) => Job(
+    id: id,
+    projectId: projectId,
+    number: number,
+    agentId: agentId,
+    agentHandle: agentHandle,
+    agentName: agentName,
+    teamId: teamId,
+    teamName: teamName,
+    instruction: instruction,
+    repositoryAliases: repositoryAliases,
+    createdById: createdById,
+    createdByName: createdByName,
+    priority: priority,
+    status: status,
+    runnerId: runnerId,
+    hostName: hostName,
+    runnerOwnerName: runnerOwnerName,
+    queueReason: queueReason,
+    error: error,
+    threadRootMessageId: threadRootMessageId,
+    branch: branch,
+    retryOfJobId: retryOfJobId,
+    requestedByJobId: requestedByJobId,
+    coordinator: coordinator,
+    createdAt: createdAt,
+    startedAt: startedAt,
+    finishedAt: finishedAt,
+    model: model,
+    attempt: attempt,
+    activity: activity,
+    latestReply: reply,
+    changeSetStatus: changeSetStatus,
+    usageLimitUntil: usageLimitUntil,
+    waitingForLogin: waitingForLogin,
+    reviewsJobId: reviewsJobId,
+    closedAt: closedAt,
+    closeReason: closeReason,
+  );
 
   final String id;
   final String projectId;
@@ -211,6 +294,34 @@ class Job {
   final DateTime createdAt;
   final DateTime? startedAt;
   final DateTime? finishedAt;
+
+  /// Model the job runs with; `null` = the CLI's default.
+  final String? model;
+
+  /// Attempt (from 1): a retry keeps the number, only `attempt` counts up.
+  final int attempt;
+
+  /// What the job is working on right now ("Reading README.md"); `null` before the first output.
+  final String? activity;
+
+  /// Newest agent message in the thread (without plan messages).
+  final JobReply? latestReply;
+
+  /// State of the change set, e.g. conflict; `null` without a change set.
+  final ChangeSetStatus? changeSetStatus;
+
+  /// Waiting for usage until this point in time.
+  final DateTime? usageLimitUntil;
+
+  /// Waiting because the CLI is signed out on this host.
+  final WaitingForLogin? waitingForLogin;
+
+  /// Coordinator run that judges this job's change set.
+  final String? reviewsJobId;
+
+  /// Closed by the coordinator (done, replaced, or no longer needed).
+  final DateTime? closedAt;
+  final String? closeReason;
 }
 
 /// A repository of the change set of a job (`JobRepository`).
@@ -462,3 +573,78 @@ String _stringOf(Object? value) => switch (value) {
   String text => text,
   _ => throw ApiFormatException.shape('Job.repositoryAliases'),
 };
+
+/// The agent's newest reply in a job's thread (`JobReply`).
+class JobReply {
+  const JobReply({
+    required this.messageId,
+    required this.body,
+    required this.createdAt,
+  });
+
+  factory JobReply.fromJson(Object? json) => switch (json) {
+    {
+      'messageId': String messageId,
+      'body': String body,
+      'createdAt': String createdAt,
+    }
+        when isUuid(messageId) && isIsoTimestamp(createdAt) =>
+      JobReply(
+        messageId: messageId,
+        body: body,
+        createdAt: parseIsoTimestamp(createdAt),
+      ),
+    _ => throw ApiFormatException.shape('JobReply'),
+  };
+
+  final String messageId;
+  final String body;
+  final DateTime createdAt;
+}
+
+/// The job is waiting for a new sign-in of the CLI on a host.
+/// Provider of a sign-in on a host (`LoginProvider`).
+enum LoginProvider {
+  claude('claude', 'Claude'),
+  codex('codex', 'Codex'),
+  github('github', 'GitHub');
+
+  const LoginProvider(this.wire, this.label);
+
+  final String wire;
+
+  /// Anzeigename wie `LOGIN_PROVIDER_LABELS`.
+  final String label;
+}
+
+class WaitingForLogin {
+  const WaitingForLogin({
+    required this.hostId,
+    required this.hostName,
+    required this.provider,
+  });
+
+  factory WaitingForLogin.fromJson(Object? json) => switch (json) {
+    {
+      'hostId': String hostId,
+      'hostName': String hostName,
+      'provider': String provider,
+    }
+        when isUuid(hostId) =>
+      WaitingForLogin(
+        hostId: hostId,
+        hostName: hostName,
+        provider: enumFromWire(
+          LoginProvider.values,
+          provider,
+          'LoginProvider',
+          (value) => value.wire,
+        ),
+      ),
+    _ => throw ApiFormatException.shape('WaitingForLogin'),
+  };
+
+  final String hostId;
+  final String hostName;
+  final LoginProvider provider;
+}

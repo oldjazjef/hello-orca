@@ -24,17 +24,143 @@ Tone jobStatusTone(JobStatus status) => switch (status) {
   JobStatus.failed => Tone.danger,
 };
 
+/// What a job's status display shows: text and color.
+typedef JobStatusDisplay = ({String label, Tone tone});
+
+/// Status display of a job for humans (like `jobStatusDisplay` in the web app). A successful run is only
+/// done once its changes arrive: a conflict or failed merge replaces "Succeeded".
+JobStatusDisplay jobStatusDisplay(AppLocalizations l10n, Job job) {
+  if (job.closedAt != null) {
+    return (label: l10n.jobClosed, tone: Tone.neutral);
+  }
+  if (job.status == JobStatus.queued && job.usageLimitUntil != null) {
+    return (label: l10n.jobWaitingForUsage, tone: Tone.warning);
+  }
+  final changeSet = job.changeSetStatus;
+  if (job.status == JobStatus.succeeded && changeSet != null) {
+    final JobStatusDisplay? display = switch (changeSet) {
+      ChangeSetStatus.conflict => (
+        label: l10n.changeSetConflict,
+        tone: Tone.danger,
+      ),
+      ChangeSetStatus.failed => (
+        label: l10n.changeSetFailed,
+        tone: Tone.danger,
+      ),
+      ChangeSetStatus.closed => (label: l10n.jobPrClosed, tone: Tone.neutral),
+      ChangeSetStatus.partiallyMerged => (
+        label: l10n.changeSetPartiallyMerged,
+        tone: Tone.warning,
+      ),
+      ChangeSetStatus.approved || ChangeSetStatus.merging => (
+        label: l10n.changeSetMerging,
+        tone: Tone.warning,
+      ),
+      ChangeSetStatus.merged => (
+        label: l10n.changeSetMerged,
+        tone: Tone.success,
+      ),
+      ChangeSetStatus.open => null,
+    };
+    if (display != null) {
+      return display;
+    }
+  }
+  return (
+    label: jobStatusLabel(l10n, job.status),
+    tone: jobStatusTone(job.status),
+  );
+}
+
+/// Number of the job, from the second attempt with the attempt: `#142` or `#142 (attempt 2)`.
+String jobNumberLabel(AppLocalizations l10n, Job job) => job.attempt > 1
+    ? l10n.jobNumberAttempt(job.number, job.attempt)
+    : '#${job.number}';
+
+String _two(int value) => value.toString().padLeft(2, '0');
+
+/// When a job that waits for usage continues, in local time: "Resumes at 15:04", on another day
+/// "Resumes on 12/9 at 15:04". `null` if the job is not waiting for usage.
+String? usageLimitText(AppLocalizations l10n, Job job, DateTime now) {
+  final until = job.usageLimitUntil?.toLocal();
+  if (until == null) {
+    return null;
+  }
+  final local = now.toLocal();
+  final time = '${_two(until.hour)}:${_two(until.minute)}';
+  final sameDay =
+      until.year == local.year &&
+      until.month == local.month &&
+      until.day == local.day;
+  return sameDay ? l10n.usageResumeAt(time) : l10n.usageResumeOn(until, time);
+}
+
+/// What the job card shows below the title while the job is running: where the work stands and what the agent is
+/// working on. `null` for finished jobs.
+String? jobProgressText(AppLocalizations l10n, Job job, DateTime now) {
+  switch (job.status) {
+    case JobStatus.queued:
+      final resume = usageLimitText(l10n, job, now);
+      if (resume != null) {
+        return l10n.progressWaitingForUsage(resume, job.agentName);
+      }
+      final reason = job.queueReason;
+      if (reason == null) {
+        return l10n.progressQueuedNew(job.agentName);
+      }
+      return reason.startsWith('Waiting') || reason.startsWith('Wartet')
+          ? reason
+          : l10n.progressWaitingReason(reason);
+    case JobStatus.assigned:
+      final host = job.hostName;
+      return host == null
+          ? l10n.progressStarting(job.agentName)
+          : l10n.progressStartingOnHost(job.agentName, host);
+    case JobStatus.running:
+      return job.activity ?? l10n.progressGettingUpToSpeed(job.agentName);
+    case JobStatus.waitingForInput:
+      return l10n.progressWaitingForReply;
+    case JobStatus.succeeded || JobStatus.failed || JobStatus.cancelled:
+      return null;
+  }
+}
+
+/// Title and rest of a task (like `splitInstruction` in the web app): the first line without Markdown characters if
+/// it is short enough, otherwise its first sentence (shortened if necessary) and the whole text as the rest.
+({String title, String rest}) splitInstruction(
+  String instruction, {
+  int maxTitle = 90,
+}) {
+  final text = instruction.replaceAll(RegExp(r'\r\n?'), '\n').trim();
+  final newline = text.indexOf('\n');
+  final firstLine = (newline == -1 ? text : text.substring(0, newline))
+      .replaceFirst(RegExp(r'^#+\s*'), '')
+      .replaceAll(RegExp(r'\*\*|__|`'), '')
+      .replaceFirst(RegExp(r':$'), '')
+      .trim();
+  if (firstLine.length <= maxTitle) {
+    return (
+      title: firstLine,
+      rest: newline == -1 ? '' : text.substring(newline + 1).trim(),
+    );
+  }
+  final sentence =
+      RegExp(r'^(.+?[.!?])(\s|$)').firstMatch(firstLine)?.group(1) ?? firstLine;
+  final title = sentence.length <= maxTitle
+      ? sentence
+      : '${sentence.substring(0, maxTitle - 1).trimRight()}…';
+  return (title: title, rest: text);
+}
+
 final RegExp _leadingMentions = RegExp(r'^(\s*@[a-zA-Z0-9-]+)+\s*');
 
 /// Short title of a job: the first line of the instruction without leading @mentions, at most 70 characters.
 String jobTitle(Job job) {
-  final line = job.instruction
-      .split('\n')
-      .first
-      .replaceFirst(_leadingMentions, '')
-      .trim();
-  final text = line.isEmpty ? job.instruction.trim() : line;
-  return text.length > 70 ? '${text.substring(0, 69)}…' : text;
+  final text = job.instruction.trim().replaceFirst(_leadingMentions, '');
+  return splitInstruction(
+    text.isEmpty ? job.instruction : text,
+    maxTitle: 70,
+  ).title;
 }
 
 /// Duration like “4 min” or “1 h 5 min”; `null` as long as the job has not started.

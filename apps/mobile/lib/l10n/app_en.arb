@@ -71,7 +71,7 @@
     "description": "Badge in the project chat title bar.",
     "placeholders": {"count": {"type": "int", "format": "compact"}}
   },
-  "projectMessageHint": "Message #{project} … use @ to address an agent or a team",
+  "projectMessageHint": "Message #{project} … without @ the coordinator replies",
   "@projectMessageHint": {
     "placeholders": {"project": {"type": "String", "example": "website"}}
   },
@@ -239,5 +239,99 @@
   "errorRequestFailed": "The request failed (HTTP {status}).",
   "@errorRequestFailed": {
     "placeholders": {"status": {"type": "int"}}
-  }
+  },
+
+  "composerTooManyFiles": "At most {max} files per message.",
+  "@composerTooManyFiles": {
+    "placeholders": {"max": {"type": "int", "format": "decimalPattern"}}
+  },
+  "composerPhoto": "Photo",
+  "photoTake": "Take a photo",
+  "photoFromGallery": "Choose from gallery",
+
+  "jobClosed": "Closed",
+  "jobWaitingForUsage": "Waiting for usage",
+  "jobPrClosed": "PR closed",
+  "jobNumberAttempt": "#{number} (attempt {attempt})",
+  "@jobNumberAttempt": {
+    "description": "Task number with the attempt, shown from the second attempt on.",
+    "placeholders": {
+      "number": {"type": "int", "format": "decimalPattern"},
+      "attempt": {"type": "int"}
+    }
+  },
+  "usageResumeAt": "Resumes at {time}",
+  "@usageResumeAt": {
+    "placeholders": {"time": {"type": "String", "example": "15:04"}}
+  },
+  "usageResumeOn": "Resumes on {date} at {time}",
+  "@usageResumeOn": {
+    "placeholders": {
+      "date": {"type": "DateTime", "format": "Md"},
+      "time": {"type": "String", "example": "15:04"}
+    }
+  },
+  "progressWaitingForUsage": "{resume} · {agent} is waiting for usage",
+  "@progressWaitingForUsage": {
+    "placeholders": {"resume": {"type": "String"}, "agent": {"type": "String"}}
+  },
+  "progressQueuedNew": "{agent} received the message and is waiting for a free runner",
+  "@progressQueuedNew": {
+    "placeholders": {"agent": {"type": "String"}}
+  },
+  "progressWaitingReason": "Waiting: {reason}",
+  "@progressWaitingReason": {
+    "placeholders": {"reason": {"type": "String"}}
+  },
+  "progressStarting": "{agent} is starting",
+  "@progressStarting": {
+    "placeholders": {"agent": {"type": "String"}}
+  },
+  "progressStartingOnHost": "{agent} is starting on {host}",
+  "@progressStartingOnHost": {
+    "placeholders": {"agent": {"type": "String"}, "host": {"type": "String"}}
+  },
+  "progressGettingUpToSpeed": "{agent} is getting up to speed",
+  "@progressGettingUpToSpeed": {
+    "placeholders": {"agent": {"type": "String"}}
+  },
+  "progressWaitingForReply": "Waiting for a reply in the thread",
+  "metaProgress": "Progress",
+  "metaModel": "Model",
+  "metaAttempt": "Attempt",
+  "metaClosed": "Closed",
+  "closedByCoordinator": "by the coordinator",
+  "loginSignedOutOnHost": "{provider} is signed out on {host}. The job continues after sign-in.",
+  "@loginSignedOutOnHost": {
+    "placeholders": {"provider": {"type": "String", "example": "Claude"}, "host": {"type": "String"}}
+  },
+  "threadOfTask": "Thread of #{number}",
+  "@threadOfTask": {
+    "placeholders": {"number": {"type": "int", "format": "decimalPattern"}}
+  },
+
+  "questionStatusPending": "Waiting for reply",
+  "questionStatusAnswered": "Answered",
+  "questionStatusClosed": "Ended without an answer",
+  "questionOpenThread": "Open thread",
+  "questionAnswerHint": "Answer …",
+  "questionOwnAnswerHint": "Or write your own answer …",
+  "questionSend": "Answer",
+  "questionAlsoInThread": "Also applies in the task's thread.",
+  "questionAlsoInMain": "Also applies in the main chat.",
+  "questionSomeone": "Someone",
+  "questionAnswerFree": "{name} answered{suffix}",
+  "@questionAnswerFree": {
+    "placeholders": {"name": {"type": "String"}, "suffix": {"type": "String", "example": ": Only for the prototype."}}
+  },
+  "questionAnswerChosen": "{name} chose \"{choice}\"{suffix}",
+  "@questionAnswerChosen": {
+    "placeholders": {
+      "name": {"type": "String"},
+      "choice": {"type": "String", "example": "SQLite"},
+      "suffix": {"type": "String", "example": ": Only for the prototype."}
+    }
+  },
+  "questionRecommended": "Recommended",
+  "questionChosen": "Chosen"
 }

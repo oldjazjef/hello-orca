@@ -17,8 +17,12 @@ This is not a pnpm package and is excluded in `pnpm-workspace.yaml`.
 
 Every release attaches `Orca-<version>.apk` (workflow `_mobile.yml`, called by `release.yml`). Open the APK on the
 phone and install it; on first start enter the server address (`https://…` or, on a home network,
-`http://192.168.…`). Every PR that changes `apps/mobile` also builds a test APK (artifact `orca-android-ci` in the
-"Mobile-Check" run, seven days).
+`http://192.168.…`). In addition there is `Orca-<version>-debug.apk`, a debug build without its own signing key.
+
+Debug APK without a release: a new tag (`git tag v1.2.3 && git push origin v1.2.3`) or "Run workflow" under
+Actions → Mobile check checks the app and builds `flutter build apk --debug` (artifact `hello-orca-debug-apk`, 30 days;
+if a release exists for the tag, the APK is attached there too). The GitHub Actions checks run only on new tags, not
+on pull requests.
 
 Signing: with the repository secrets `ORCA_ANDROID_KEYSTORE_BASE64` (keystore as Base64),
 `ORCA_ANDROID_KEYSTORE_PASSWORD`, `ORCA_ANDROID_KEY_ALIAS` and `ORCA_ANDROID_KEY_PASSWORD` the release build is signed
@@ -128,6 +132,8 @@ lib/
   src/chat/
     chat_controller.dart       Channels (main channel, job threads), cursors, live events
     mentions.dart              @mention detection like protocol/chat.ts and completion
+    markdown.dart              Markdown parser for chat texts (blocks, inline parts, code highlighting)
+    pending_file.dart          A file (e.g. a photo) that is uploaded with the next message
   src/ui/                      Screens and widgets (texts come from AppLocalizations)
     theme.dart                 Colors and sizes from the web UI (OrcaColors, light/dark)
     widgets.dart               Logo, avatar, pill, @mention text, card
@@ -135,6 +141,9 @@ lib/
     project_chat_screen.dart   Project chat with job cards, plan card and image preview
     thread_screen.dart         Task: status, change set, output and thread
     language_sheet.dart        Language choice (system, English, Deutsch)
+    rich_body.dart             Message text with Markdown (code, tables, links, @mentions)
+    question_card.dart         Answer card of an agent's question (options and free answer)
+    photo_picker.dart          Taking or choosing photos to send
 ```
 
 State: `ChangeNotifier` with `ListenableBuilder`, without an additional state library.
@@ -165,8 +174,8 @@ State: `ChangeNotifier` with `ListenableBuilder`, without an additional state li
 | FR-MOB-02 Instance, invite link, sign-in, several instances | implemented (the invite link yields instance and token; accepting it in the app is open) |
 | FR-MOB-03 Workspaces | implemented |
 | FR-MOB-04 Projects | implemented (archived projects are hidden) |
-| FR-MOB-05 Chat, job threads, older messages, @mentions, live updates, images | implemented |
-| FR-MOB-06 Job and runner status (read-only), output tail | implemented |
+| FR-MOB-05 Chat, job threads, older messages, @mentions, live updates, images, Markdown (code, tables, links), files, sending photos (camera/gallery) | implemented |
+| FR-MOB-06 Job and runner status (read-only), progress and latest reply on the job card, conflict/merged/closed, attempt, model, output tail | implemented |
 | FR-MOB-07 Push notifications | open (needs Firebase or APNs) |
 | FR-MOB-08 Approvals: approve or reject a plan (plan card in the chat), change set "Approve and merge", reply to `ask_human` in the thread | implemented; editing a plan only in the web app. Approving the runner policy is not implemented on the server and is therefore dropped |
 | FR-MOB-09 No administration | respected |

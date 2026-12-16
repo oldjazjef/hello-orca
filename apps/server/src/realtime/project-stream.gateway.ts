@@ -295,6 +295,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       }
       case "projectDeleted":
         return { type: "projectDeleted", projectId: event.projectId };
+      case "chatsChanged":
+        return { type: "chatsChanged", projectId: event.projectId };
       case "boardChanged":
         // Nur die Version: der Browser lädt die Änderungen über die REST-Schnittstelle nach.
         return { type: "boardChanged", projectId: event.projectId, version: event.version };

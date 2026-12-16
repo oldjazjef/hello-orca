@@ -9,6 +9,7 @@ import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
+import 'package:orca_mobile/src/chat/pending_file.dart';
 
 /// Messages of a channel: the main channel (`threadId` null) or a job thread.
 class ChatTimeline {
@@ -25,7 +26,8 @@ class ChatTimeline {
 ///
 /// The REST responses are the source of truth; incoming events are merged into the loaded channels.
 /// After a connection drop, [refreshLoaded] reloads the loaded channels so that no gap remains.
-class ProjectChatController extends ChangeNotifier implements PlanActions {
+class ProjectChatController extends ChangeNotifier
+    implements PlanActions, QuestionActions {
   ProjectChatController({
     required this.api,
     required this.workspaceId,
@@ -87,6 +89,19 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
       return future;
     },
   );
+
+  /// The bytes of a file in Files (image in a message), likewise loaded only once.
+  Future<Uint8List> fileBytes(String fileId) =>
+      _imageBytes.putIfAbsent('file:$fileId', () {
+        final future = api.fileBytes(workspaceId, projectId, fileId);
+        unawaited(
+          future.then<void>(
+            (_) {},
+            onError: (Object _) => _imageBytes.remove('file:$fileId'),
+          ),
+        );
+        return future;
+      });
 
   Runner? runnerById(String runnerId) => _runners[runnerId];
 
@@ -166,12 +181,28 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
 
   /// Sends a message. With [threadId] it replies in the job thread (and answers an open question).
   /// Throws [OrcaException] on errors so that the UI can show them.
-  Future<ChatMessage> send(String body, {String? threadId}) async {
+  /// It uploads attached [files] to the project's Files beforehand.
+  Future<ChatMessage> send(
+    String body, {
+    String? threadId,
+    List<PendingFile> files = const <PendingFile>[],
+  }) async {
+    final fileIds = <String>[];
+    for (final file in files) {
+      final uploaded = await api.uploadChatFile(
+        workspaceId,
+        projectId,
+        name: file.name,
+        bytes: file.bytes,
+      );
+      fileIds.add(uploaded.id);
+    }
     final message = await api.postMessage(
       workspaceId,
       projectId,
       body: body,
       threadId: threadId,
+      fileIds: fileIds,
     );
     _merge(threadId, [message]);
     return message;
@@ -183,6 +214,11 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
       case MessageCreatedEvent(projectId: final id, message: final message)
           when id == projectId:
         _addThreadImages(message);
+        _updateLatestReply(message);
+        // New messages of separate chats (web app) do not belong in the app's main channel.
+        if (message.threadId == null && message.chatId != null) {
+          break;
+        }
         _mergeIfLoaded(message);
       case MessageUpdatedEvent(projectId: final id, message: final message)
           when id == projectId:
@@ -225,6 +261,21 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
   Future<Plan> rejectPlan(String planId) =>
       api.rejectPlan(workspaceId, projectId, planId);
 
+  @override
+  Future<void> answerQuestion(
+    String questionId, {
+    int? choice,
+    String text = '',
+  }) async {
+    await api.answerQuestion(
+      workspaceId,
+      projectId,
+      questionId,
+      choice: choice,
+      text: text,
+    );
+  }
+
   /// Sets the state of the live connection.
   void setLive({required bool connected}) {
     if (live != connected) {
@@ -241,6 +292,31 @@ class ProjectChatController extends ChangeNotifier implements PlanActions {
         await loadChannel(threadId);
       }
     }
+  }
+
+  /// Like `withLatestReply` in the web app: a new agent message in a job's thread (without plan and question) becomes its
+  /// newest reply so that the card in the main channel shows it immediately.
+  void _updateLatestReply(ChatMessage message) {
+    final jobId = message.jobId;
+    final job = jobId == null ? null : _jobs[jobId];
+    if (job == null ||
+        message.kind != ChatMessageKind.agent ||
+        message.threadId != job.threadRootMessageId ||
+        message.planId != null ||
+        message.question != null) {
+      return;
+    }
+    final current = job.latestReply;
+    if (current != null && current.createdAt.isAfter(message.createdAt)) {
+      return;
+    }
+    _jobs[job.id] = job.withLatestReply(
+      JobReply(
+        messageId: message.id,
+        body: message.body,
+        createdAt: message.createdAt,
+      ),
+    );
   }
 
   void _replaceJobs(List<Job> jobs) {

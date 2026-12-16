@@ -3,16 +3,16 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
-import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
 /// Loads the bytes of an image (with the session cookie, therefore not through `Image.network`).
-typedef ImageLoader = Future<Uint8List> Function(String attachmentId);
+typedef ImageLoader = Future<Uint8List> Function(String imageId);
 
 /// An image in the chat (e.g. a screenshot from an agent). Tapping shows it full screen with zoom.
 class ChatImage extends StatefulWidget {
   const ChatImage({
-    required this.attachment,
+    required this.imageId,
+    required this.fileName,
     required this.loader,
     this.maxHeight = 280,
     this.fit = BoxFit.contain,
@@ -20,7 +20,9 @@ class ChatImage extends StatefulWidget {
     super.key,
   });
 
-  final ChatAttachment attachment;
+  /// Image ID for [loader] (attachment or file in Files).
+  final String imageId;
+  final String fileName;
   final ImageLoader loader;
   final double maxHeight;
   final BoxFit fit;
@@ -33,13 +35,13 @@ class ChatImage extends StatefulWidget {
 }
 
 class _ChatImageState extends State<ChatImage> {
-  late Future<Uint8List> _bytes = widget.loader(widget.attachment.id);
+  late Future<Uint8List> _bytes = widget.loader(widget.imageId);
 
   @override
   void didUpdateWidget(ChatImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.attachment.id != widget.attachment.id) {
-      _bytes = widget.loader(widget.attachment.id);
+    if (oldWidget.imageId != widget.imageId) {
+      _bytes = widget.loader(widget.imageId);
     }
   }
 
@@ -48,8 +50,7 @@ class _ChatImageState extends State<ChatImage> {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           fullscreenDialog: true,
-          builder: (_) =>
-              _FullImage(bytes: bytes, title: widget.attachment.fileName),
+          builder: (_) => _FullImage(bytes: bytes, title: widget.fileName),
         ),
       ),
     );
@@ -67,7 +68,7 @@ class _ChatImageState extends State<ChatImage> {
           child = Image.memory(
             bytes,
             fit: widget.fit,
-            semanticLabel: widget.attachment.fileName,
+            semanticLabel: widget.fileName,
             gaplessPlayback: true,
           );
         } else if (snapshot.hasError) {
@@ -133,7 +134,7 @@ class _FullImage extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(title),
+        title: Text(title, style: const TextStyle(color: Colors.white)),
         shape: const Border(),
       ),
       body: InteractiveViewer(
