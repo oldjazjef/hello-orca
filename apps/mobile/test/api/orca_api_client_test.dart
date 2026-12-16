@@ -118,7 +118,11 @@ void main() {
         expect(seen.method, 'POST');
         expect(seen.headers['content-type'], 'application/json');
         expect(seen.headers['cookie'], 'orca_session=sess-42');
-        expect(jsonDecode(seen.body), {'body': 'Hallo', 'threadId': threadId});
+        expect(jsonDecode(seen.body), {
+          'body': 'Hallo',
+          'threadId': threadId,
+          'fileIds': <String>[],
+        });
         expect(
           seen.url.path,
           '/api/workspaces/$workspaceId/projects/$projectId/messages',

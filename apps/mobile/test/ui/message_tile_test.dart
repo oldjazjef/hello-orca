@@ -124,6 +124,117 @@ void main() {
     expect(find.text('Runner gestartet'), findsOneWidget);
     expect(find.text('Anna'), findsNothing);
   });
+
+  testWidgets('Job-Karte: Fortschritt, Versuch und neueste Antwort', (
+    tester,
+  ) async {
+    final job = Job.fromJson({
+      ...jobJson(),
+      'attempt': 2,
+      'activity': 'Schreibt Tests für den Login',
+      'latestReply': {
+        'messageId': messageId,
+        'body': 'Zwischenstand: **3 von 5** Tests grün',
+        'createdAt': timestamp,
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: JobCard(job: job, now: DateTime.utc(2026, 1, 2, 4)),
+        ),
+      ),
+    );
+    expect(find.textContaining('#142 (Versuch 2)'), findsOneWidget);
+    expect(find.text('Schreibt Tests für den Login'), findsOneWidget);
+    expect(find.byKey(const Key('job-latest-reply')), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Zwischenstand: 3 von 5 Tests grün',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Job-Karte: Konflikt statt Erfolgreich, ohne Fortschritt', (
+    tester,
+  ) async {
+    final job = Job.fromJson({
+      ...jobJson(status: 'succeeded'),
+      'changeSetStatus': 'conflict',
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: JobCard(job: job)),
+      ),
+    );
+    expect(find.text('Konflikt'), findsOneWidget);
+    expect(find.byKey(const Key('job-progress')), findsNothing);
+  });
+
+  testWidgets('Markdown: Code-Block und fetter Text', (tester) async {
+    await pumpTile(
+      tester,
+      ChatMessage.fromJson(
+        messageJson(
+          kind: 'agent',
+          authorName: 'Code-Agent',
+          body: 'Das ist **wichtig**:\n\n```ts\nconst x = 1;\n```',
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('code-block')), findsOneWidget);
+    expect(
+      find.textContaining('Das ist wichtig:', findRichText: true),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Dateien: Bild aus der Ablage und Chip für andere Dateien', (
+    tester,
+  ) async {
+    final loaded = <String>[];
+    final png = Uint8List.fromList(_onePixelPng);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MessageTile(
+            message: ChatMessage.fromJson(
+              messageJson(
+                body: '',
+                files: [
+                  {
+                    'fileId': '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+                    'path': 'chat/foto.png',
+                    'fileName': 'foto.png',
+                    'mimeType': 'image/png',
+                    'sizeBytes': 2048,
+                  },
+                  {
+                    'fileId': null,
+                    'path': 'docs/plan.pdf',
+                    'fileName': 'plan.pdf',
+                    'mimeType': 'application/pdf',
+                    'sizeBytes': 2400000,
+                  },
+                ],
+              ),
+            ),
+            fileLoader: (id) async {
+              loaded.add(id);
+              return png;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(loaded, ['1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d']);
+    expect(find.byKey(const Key('file-chip')), findsOneWidget);
+    expect(find.text('plan.pdf'), findsOneWidget);
+    expect(find.text('2.3 MB'), findsOneWidget);
+  });
 }
 
 /// Ein PNG mit einem transparenten Pixel.

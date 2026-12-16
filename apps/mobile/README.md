@@ -130,8 +130,8 @@ Zustand: `ChangeNotifier` mit `ListenableBuilder`, ohne zusätzliche State-Bibli
 | FR-MOB-02 Instanz, Einladungslink, Anmeldung, mehrere Instanzen | umgesetzt (Einladungslink liefert Instanz und Token; Annahme in der App offen) |
 | FR-MOB-03 Workspaces | umgesetzt |
 | FR-MOB-04 Projekte | umgesetzt (archivierte Projekte werden ausgeblendet) |
-| FR-MOB-05 Chat, Job-Threads, ältere Nachrichten, @mentions, Live-Updates, Bilder | umgesetzt |
-| FR-MOB-06 Job- und Runner-Status (nur lesend), Ausgabe-Schluss | umgesetzt |
+| FR-MOB-05 Chat, Job-Threads, ältere Nachrichten, @mentions, Live-Updates, Bilder, Markdown (Code, Tabellen, Links), Dateien, Fotos senden (Kamera/Galerie) | umgesetzt |
+| FR-MOB-06 Job- und Runner-Status (nur lesend), Fortschritt und neueste Antwort an der Job-Karte, Konflikt/Gemergt/Geschlossen, Versuch, Modell, Ausgabe-Schluss | umgesetzt |
 | FR-MOB-07 Push-Benachrichtigungen | offen (braucht Firebase bzw. APNs) |
 | FR-MOB-08 Freigaben: Plan freigeben oder ablehnen (Plan-Karte im Chat), Change Set "Freigeben und mergen", Antwort auf `ask_human` im Thread | umgesetzt; Plan anpassen nur in der Webapp. Freigabe der Runner-Policy ist serverseitig nicht umgesetzt und entfällt deshalb |
 | FR-MOB-09 keine Verwaltung | eingehalten |
