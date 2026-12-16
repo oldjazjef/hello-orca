@@ -5,6 +5,7 @@ import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideArchive,
   lucideCheck,
+  lucideLanguages,
   lucideEllipsisVertical,
   lucideLoaderCircle,
   lucideTrash2,
@@ -32,7 +33,8 @@ import { AuthState } from "../auth/auth-state";
 import { ChangePasswordDialog } from "../auth/change-password-dialog";
 import { Avatar } from "../ui/avatar";
 import { Dropdown } from "../ui/dropdown";
-import { THEME_LABELS, type ThemeMode, ThemeService } from "../ui/theme";
+import { type Locale, LOCALE_NAMES, LOCALES, locale, setLocale, t } from "../i18n/i18n";
+import { THEME_LABEL_KEYS, type ThemeMode, ThemeService } from "../ui/theme";
 import { CreateProjectDialog } from "../workspace/create-project-dialog";
 import { CreateWorkspaceDialog } from "../workspace/create-workspace-dialog";
 import { ROLE_LABELS } from "../workspace/role-labels";
@@ -60,6 +62,7 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
     provideIcons({
       lucideArchive,
       lucideCheck,
+  lucideLanguages,
       lucideEllipsisVertical,
       lucideLoaderCircle,
       lucideTrash2,
@@ -95,7 +98,11 @@ export class AppShell {
   protected readonly projectChats = inject(ProjectChats);
 
   protected readonly themeModes = THEME_MODES;
-  protected readonly themeLabels = THEME_LABELS;
+  protected readonly themeLabelKeys = THEME_LABEL_KEYS;
+  protected readonly t = t;
+  protected readonly locale = locale;
+  protected readonly locales = LOCALES;
+  protected readonly localeNames = LOCALE_NAMES;
   protected readonly drawerOpen = signal(false);
   protected readonly runs = inject(RunsState);
   protected readonly createProjectOpen = signal(false);
@@ -311,6 +318,10 @@ export class AppShell {
   protected openCreateProject(): void {
     this.drawerOpen.set(false);
     this.createProjectOpen.set(true);
+  }
+
+  protected setLocale(code: Locale): void {
+    setLocale(code);
   }
 
   protected setTheme(mode: ThemeMode): void {

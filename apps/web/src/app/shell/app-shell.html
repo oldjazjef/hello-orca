@@ -204,7 +204,7 @@
 
     @if (user(); as me) {
       <div class="me">
-        <orca-dropdown label="Benutzermenü" direction="up" testId="user-menu">
+        <orca-dropdown [label]="t('shell.userMenu.label')" direction="up" testId="user-menu">
           <ng-container trigger>
             <orca-avatar [name]="me.displayName" size="lg" />
             <span class="ws-text">
@@ -214,25 +214,35 @@
             <ng-icon name="lucideChevronsUpDown" size="16" aria-hidden="true" />
           </ng-container>
           <p class="menu-label">{{ me.email }}</p>
-          <p class="menu-label menu-label--strong">Erscheinungsbild</p>
+          <p class="menu-label menu-label--strong">{{ t("shell.userMenu.appearance") }}</p>
           @for (mode of themeModes; track mode) {
             <button type="button" class="menu-item" role="menuitemradio" [attr.aria-checked]="theme.mode() === mode" [attr.data-testid]="'theme-' + mode" (click)="setTheme(mode)">
               <ng-icon [name]="mode === 'light' ? 'lucideSun' : mode === 'dark' ? 'lucideMoon' : 'lucideMonitor'" size="16" aria-hidden="true" />
-              <span class="grow">{{ themeLabels[mode] }}</span>
+              <span class="grow">{{ t(themeLabelKeys[mode]) }}</span>
               @if (theme.mode() === mode) {
+                <ng-icon name="lucideCheck" size="16" aria-hidden="true" />
+              }
+            </button>
+          }
+          <p class="menu-label menu-label--strong">{{ t("shell.userMenu.language") }}</p>
+          @for (code of locales; track code) {
+            <button type="button" class="menu-item" role="menuitemradio" [attr.lang]="code" [attr.aria-checked]="locale() === code" [attr.data-testid]="'locale-' + code" (click)="setLocale(code)">
+              <ng-icon name="lucideLanguages" size="16" aria-hidden="true" />
+              <span class="grow">{{ localeNames[code] }}</span>
+              @if (locale() === code) {
                 <ng-icon name="lucideCheck" size="16" aria-hidden="true" />
               }
             </button>
           }
           <hr class="menu-sep" />
           <button type="button" class="menu-item" role="menuitem" data-testid="change-password" (click)="changePasswordOpen.set(true)">
-            <ng-icon name="lucideKeyRound" size="16" aria-hidden="true" /><span class="grow">Passwort ändern</span>
+            <ng-icon name="lucideKeyRound" size="16" aria-hidden="true" /><span class="grow">{{ t("shell.userMenu.changePassword") }}</span>
           </button>
           <button type="button" class="menu-item" role="menuitem" data-testid="logout" (click)="logout()">
-            <ng-icon name="lucideLogOut" size="16" aria-hidden="true" /><span class="grow">Abmelden</span>
+            <ng-icon name="lucideLogOut" size="16" aria-hidden="true" /><span class="grow">{{ t("shell.userMenu.signOut") }}</span>
           </button>
           <button type="button" class="menu-item" role="menuitem" data-testid="logout-all" (click)="logoutAll()">
-            <ng-icon name="lucideLogOut" size="16" aria-hidden="true" /><span class="grow">Überall abmelden</span>
+            <ng-icon name="lucideLogOut" size="16" aria-hidden="true" /><span class="grow">{{ t("shell.userMenu.signOutEverywhere") }}</span>
           </button>
         </orca-dropdown>
       </div>
