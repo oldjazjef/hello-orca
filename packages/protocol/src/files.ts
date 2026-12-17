@@ -108,6 +108,23 @@ export const ProjectFileListResponse = z.object({
 });
 export type ProjectFileListResponse = z.infer<typeof ProjectFileListResponse>;
 
+/** Largest limit that can be set per project (1 PiB; the column holds 64 bit). */
+export const FILES_QUOTA_MAX_BYTES = 2 ** 50;
+
+/** Space limit of the Files of a project: the effective limit, whether it was set for this project, and the default. */
+export const FilesQuota = z.object({
+  quotaBytes: z.number().int().min(1),
+  /** `true` if an owner or admin set it for this project; otherwise the instance default applies. */
+  isCustom: z.boolean(),
+  defaultQuotaBytes: z.number().int().min(1),
+  usedBytes: z.number().int().min(0),
+});
+export type FilesQuota = z.infer<typeof FilesQuota>;
+
+/** Body of `PUT …/files/quota`: the new limit in bytes, or `null` for the instance default. Owners and admins only. */
+export const UpdateFilesQuotaRequest = z.object({ quotaBytes: z.number().int().min(1).max(FILES_QUOTA_MAX_BYTES).nullable() });
+export type UpdateFilesQuotaRequest = z.infer<typeof UpdateFilesQuotaRequest>;
+
 /** Query of an upload: the target path; an existing file with the same path is replaced. */
 export const UploadFileQuery = z.object({ path: FilePath });
 export type UploadFileQuery = z.infer<typeof UploadFileQuery>;

@@ -33,6 +33,7 @@ export const SETTINGS_SECTIONS = [
   { id: "merge", labelKey: "project.settings.sections.merge", adminOnly: true },
   { id: "coordinator", labelKey: "project.settings.sections.coordinator", adminOnly: true },
   { id: "harness", labelKey: "project.settings.sections.harness", adminOnly: true },
+  { id: "storage", labelKey: "project.settings.sections.storage", adminOnly: true },
   { id: "remote", labelKey: "project.settings.sections.remote", adminOnly: true },
   { id: "delete", labelKey: "project.settings.sections.delete", adminOnly: true },
 ] as const satisfies readonly { readonly id: string; readonly labelKey: MessageKey; readonly adminOnly: boolean }[];

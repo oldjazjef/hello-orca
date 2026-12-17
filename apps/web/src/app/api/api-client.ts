@@ -92,7 +92,7 @@ import {
   type HarnessPluginId,
   type UpdateHarnessPluginRequest,
 } from "@orca/protocol";
-import { ChatActivityResponse, type FilesArchiveRequest, type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
+import { ChatActivityResponse, type FilesArchiveRequest, FilesQuota, type UpdateFilesQuotaRequest, type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
 import { map, type Observable } from "rxjs";
 
 /**
@@ -282,6 +282,16 @@ export class ApiClient {
         headers: { "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
       })
       .pipe(map((body) => ProjectFile.parse(body)));
+  }
+
+  /** Space limit of the project's Files and its use. */
+  getFilesQuota(workspaceId: string, projectId: string): Observable<FilesQuota> {
+    return this.http.get<unknown>(`${this.filesPath(workspaceId, projectId)}/quota`).pipe(map((body) => FilesQuota.parse(body)));
+  }
+
+  /** Sets the limit (`null` = instance default); owners and admins only. */
+  setFilesQuota(workspaceId: string, projectId: string, request: UpdateFilesQuotaRequest): Observable<FilesQuota> {
+    return this.http.put<unknown>(`${this.filesPath(workspaceId, projectId)}/quota`, request).pipe(map((body) => FilesQuota.parse(body)));
   }
 
   /** ZIP of a selection (single files by ID, folders by path); the archive is built and streamed by the server. */
