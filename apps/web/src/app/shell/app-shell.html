@@ -178,6 +178,13 @@
               <ng-icon name="lucideCpu" size="18" aria-hidden="true" />{{ t("shell.sidebar.modelProviders") }}
             </a>
           </li>
+          @if (workspace()?.role !== "member") {
+            <li>
+              <a class="link" [routerLink]="['/w', current.id, 'team-templates']" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="nav-team-templates">
+                <ng-icon name="lucideLayoutTemplate" size="18" aria-hidden="true" />{{ t("shell.sidebar.teamTemplates") }}
+              </a>
+            </li>
+          }
           @if (user()?.isInstanceAdmin === true) {
             <li>
               <a class="link" routerLink="/admin" routerLinkActive="active" ariaCurrentWhenActive="page" data-testid="admin-link">

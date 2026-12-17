@@ -16,8 +16,6 @@ import { EMPTY_TEAM, teamSourceOf, type TeamFormSource } from "./team-form";
   imports: [TeamEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2>{{ t("teams.templates.heading") }}</h2>
-    <p class="hint">{{ t("teams.templates.hint") }}</p>
     @if (actionError(); as message) {
       <p class="field-error" role="alert" data-testid="template-error">{{ message }}</p>
     }

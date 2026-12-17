@@ -18,6 +18,8 @@ export const teams = {
     },
   },
   templates: {
+    loading: "Loading …",
+    onlyManagers: "Only owners and admins can manage team templates.",
     heading: "Team templates",
     hint: "Templates are copied into projects. Changes only affect newly created teams.",
     none: "No template yet.",

@@ -9,6 +9,7 @@ import { LoginPage } from "./login/login-page";
 import { SetupPage } from "./setup/setup-page";
 import { AppShell } from "./shell/app-shell";
 import { StartPage } from "./start/start-page";
+import { TeamTemplatesPage } from "./teams/team-templates-page";
 import { MembersPage } from "./workspace/members-page";
 import { WorkspacePage } from "./workspace/workspace-page";
 
@@ -25,6 +26,7 @@ export const routes: Routes = [
       { path: "w/:workspaceId/members", component: MembersPage, title: () => t("ui.routeTitle.members") },
       { path: "w/:workspaceId/hosts", component: HostsPage, title: () => t("ui.routeTitle.hosts") },
       { path: "w/:workspaceId/model-providers", component: ModelProvidersPage, title: () => t("ui.routeTitle.modelProviders") },
+      { path: "w/:workspaceId/team-templates", component: TeamTemplatesPage, title: () => t("ui.routeTitle.teamTemplates") },
       // The project page with chat and teams is only loaded on demand (initial bundle budget).
       {
         path: "w/:workspaceId/p/:projectId",

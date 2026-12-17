@@ -9,7 +9,6 @@ import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
 import { hostStatusLabel } from "../host/host-labels";
 import { formatDate, t } from "../i18n/i18n";
-import { TeamTemplatesSection } from "../teams/team-templates-section";
 import { EmptyState } from "../ui/empty-state";
 import { PageHeader } from "../ui/page-header";
 import { Pill, type PillVariant } from "../ui/pill";
@@ -33,7 +32,7 @@ export function greeting(hour: number): string {
 /** Overview of a workspace: key figures, projects (FR-PRJ-01) and hosts at a glance. */
 @Component({
   selector: "orca-workspace-page",
-  imports: [RouterLink, NgIcon, PageHeader, Pill, EmptyState, CreateProjectDialog, TeamTemplatesSection],
+  imports: [RouterLink, NgIcon, PageHeader, Pill, EmptyState, CreateProjectDialog],
   providers: [provideIcons({ lucideHash, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "page page--wide" },

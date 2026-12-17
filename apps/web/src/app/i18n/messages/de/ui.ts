@@ -29,6 +29,7 @@ export const ui: Messages["ui"] = {
     overview: "Übersicht – hello-orca",
     members: "Mitglieder – hello-orca",
     modelProviders: "Modell-Anbieter – hello-orca",
+    teamTemplates: "Team-Vorlagen – hello-orca",
     hosts: "Hosts – hello-orca",
     project: "Projekt – hello-orca",
     setup: "hello-orca einrichten",
