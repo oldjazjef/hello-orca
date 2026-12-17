@@ -82,7 +82,7 @@ export const harness = {
   session: {
     onRetry: "New attempts continue the session of the failed job",
     onFollowUp: "Follow-up tasks in the thread continue the predecessor's session",
-    hint: "Claude only. If the session is no longer in the runner (e.g. after a new runner), the job starts fresh.",
+    hint: "Works for Claude and Codex, also with a model provider, but only when the follow-up uses the same agent type as its predecessor. If the session is no longer in the runner (e.g. after a new runner), the job starts fresh.",
   },
   verify: {
     command: "Own command (empty = detect from the repository)",

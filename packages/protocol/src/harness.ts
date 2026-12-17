@@ -30,7 +30,7 @@ export const UsageConfig = z.strictObject({
 });
 export type UsageConfig = z.infer<typeof UsageConfig>;
 
-/** Resume session: new attempts and follow-up tasks continue the predecessor's session (Claude only). */
+/** Resume session: new attempts and follow-up tasks continue the predecessor's session (Claude and Codex). */
 export const SessionConfig = z.strictObject({
   onRetry: z.boolean().default(true),
   onFollowUp: z.boolean().default(true),
@@ -316,7 +316,7 @@ export const HARNESS_PLUGINS: readonly HarnessPluginInfo[] = [
   { id: "mcp-servers", title: "Custom MCP servers", summary: "Further MCP servers for the project's agents, e.g. Sentry, a database or Figma.", category: "tools", defaultEnabled: false, clis: "all" },
   { id: "environment", title: "Environment and secrets", summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "verify", title: "Verify loop", summary: "Tests, lint and build run before the pull request (detected from the repository or your own command). If they are red, the agent repairs them first.", category: "run", defaultEnabled: true, clis: "all" },
-  { id: "session", title: "Resume session", summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.", category: "run", defaultEnabled: true, clis: "claude" },
+  { id: "session", title: "Resume session", summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.", category: "run", defaultEnabled: true, clis: "all" },
   { id: "memory", title: "Project memory", summary: "Notes about the project that every job gets in its prompt. The coordinator maintains them.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "usage", title: "Costs and tokens", summary: "Shows costs and tokens per job and project. Optionally with an upper limit per job.", category: "safety", defaultEnabled: true, clis: "all" },
   { id: "network", title: "Network", summary: "The runner only reaches allowed hosts (Anthropic, OpenAI, package registries, GitHub read-only and the project's hosts). When disabled the network is open.", category: "safety", defaultEnabled: true, clis: "all" },
@@ -412,7 +412,7 @@ export const JobHarness = z.object({
       timeoutSec: z.number().int().min(30).max(3600),
     })
     .optional(),
-  /** Session of the predecessor that the CLI resumes (Claude only). */
+  /** Session of the predecessor that the CLI resumes (Claude `--resume`, Codex `exec resume`). */
   resumeSessionId: z.string().min(1).max(200).optional(),
   /** Upper limit of this job's costs in US dollars (Claude only). */
   maxCostUsd: z.number().min(0.01).optional(),

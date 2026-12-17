@@ -136,7 +136,7 @@ export function codexModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
  * Arguments for `codex exec`. `--json` delivers the events as JSONL, `--cd` sets the working directory, the
  * approvals are never interactive (`approval_policy="never"`). The prompt comes after `--`.
  */
-export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: string, proxyUrl?: string): string[] {
+export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: string, proxyUrl?: string, resumeSessionId?: string): string[] {
   return [
     "codex",
     "exec",
@@ -152,6 +152,8 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     ...codexMcpOverrides(socketPath, toolGroupsOf(job)),
     ...(harnessOf(job).browser ? codexBrowserOverrides(job.jobNumber, proxyUrl) : []),
     ...codexCustomServerOverrides(job),
+    // `codex exec resume <id> <prompt>`: all options above belong to `exec` and must stand before the subcommand.
+    ...(resumeSessionId === undefined ? [] : ["resume", resumeSessionId]),
     "--",
     prompt,
   ];

@@ -246,6 +246,18 @@ export function claudeSessionCopyArgv(sessionId: string, cwd: string): string[] 
   return ["sh", "-c", script, sessionId, claudeProjectDirName(cwd)];
 }
 
+/**
+ * Checks that Codex still has the predecessor's session. Codex stores sessions by date, not by working folder
+ * (`~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`), so nothing needs to be copied. Prints "ok" if the file is there.
+ */
+export function codexSessionCheckArgv(sessionId: string): string[] {
+  if (!isSessionId(sessionId)) {
+    return ["false"];
+  }
+  const script = 'ls "$HOME"/.codex/sessions/*/*/*/rollout-*"$0".jsonl >/dev/null 2>&1 && echo ok';
+  return ["sh", "-c", script, sessionId];
+}
+
 /** Replaces secret values in `text` with `***`. Very short values are not redacted (they would destroy the text). */
 export function maskSecrets(text: string, secrets: readonly string[]): string {
   let result = text;

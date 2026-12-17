@@ -1,5 +1,6 @@
 import type { AssignJobMessage, JobOutputChunk } from "@orca/protocol";
 import { codexArgv } from "./codex-plan.js";
+import { claudeSessionCopyArgv, codexSessionCheckArgv } from "./harness-plan.js";
 import { codexStderrOutput, createCodexParser, type CodexLineParser } from "./codex-stream.js";
 import type { AgentPaths } from "./job-executor.js";
 import { buildPrompt, claudeArgv, claudeEnv, type LaunchOptions, projectEnv } from "./job-plan.js";
@@ -35,8 +36,10 @@ export interface CliAdapter {
   readonly name: CliName;
   /** Does the CLI enforce the round limit itself (Claude: `--max-turns`)? Otherwise hello-orca counts the rounds. */
   readonly enforcesTurnLimit: boolean;
-  /** Can the CLI resume an earlier session ("Resume session" plugin)? Claude only. */
+  /** Can the CLI resume an earlier session ("Resume session" plugin)? Claude (`--resume`) and Codex (`exec resume`) can. */
   readonly resumesSessions: boolean;
+  /** Command in the runner that makes the predecessor's session available for the working folder; prints "ok" if it is there. */
+  sessionRestoreArgv(sessionId: string, cwd: string): string[];
   /** Arguments for starting in the container; throws if the agent's mode does not work with this CLI. */
   launch(job: AssignJobMessage, paths: AgentPaths, options?: LaunchOptions): CliLaunch;
   createParser(): LineParser;
@@ -72,6 +75,7 @@ export const CLAUDE_ADAPTER: CliAdapter = {
   name: "claude",
   enforcesTurnLimit: true,
   resumesSessions: true,
+  sessionRestoreArgv: claudeSessionCopyArgv,
   // With a hello-orca login Claude gets its token from the container at start (CLAUDE_CODE_OAUTH_TOKEN), otherwise the adopted login applies.
   // With a model provider the API key or endpoint applies instead (no login token, which would otherwise take precedence).
   launch: (job, paths, options) => {
@@ -88,8 +92,9 @@ export const CLAUDE_ADAPTER: CliAdapter = {
 export const CODEX_ADAPTER: CliAdapter = {
   name: "codex",
   enforcesTurnLimit: false,
-  resumesSessions: false,
-  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath, options?.proxyUrl), env: { TZ: "UTC", ...projectEnv(job), ...codexProviderEnv(job.provider) } }),
+  resumesSessions: true,
+  sessionRestoreArgv: (sessionId) => codexSessionCheckArgv(sessionId),
+  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath, options?.proxyUrl, options?.resumeSessionId), env: { TZ: "UTC", ...projectEnv(job), ...codexProviderEnv(job.provider) } }),
   createParser: (): CodexLineParser => createCodexParser(),
   classifyStderr: codexStderrOutput,
   failure: (run) => codexFailure(run),
