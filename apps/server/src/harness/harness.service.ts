@@ -295,9 +295,9 @@ export class HarnessService implements OnModuleInit {
     };
   }
 
-  /** The predecessor's session (new attempt or follow-up task) if the plugin is on, both use the same CLI (Claude) and the session is known. */
+  /** The predecessor's session (new attempt or follow-up task) if the plugin is on, both use the same CLI (Claude or Codex) and the session is known. */
   private async sessionToResume(job: JobRow, session: Extract<HarnessPluginState, { id: "session" }>): Promise<string | undefined> {
-    if (!session.enabled || job.continuesJobId === null || job.capability !== "claude") {
+    if (!session.enabled || job.continuesJobId === null) {
       return undefined;
     }
     const isRetry = job.retryOfJobId === job.continuesJobId;
@@ -305,6 +305,6 @@ export class HarnessService implements OnModuleInit {
       return undefined;
     }
     const [origin] = await this.db.select({ sessionId: jobs.sessionId, capability: jobs.capability }).from(jobs).where(eq(jobs.id, job.continuesJobId)).limit(1);
-    return origin?.capability === "claude" && origin.sessionId !== null ? origin.sessionId : undefined;
+    return origin?.capability === job.capability && origin.sessionId !== null ? origin.sessionId : undefined;
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { claudeArgv, mcpConfigText, toolGroupsOf, buildPrompt, customMcpServers } from "../src/job-plan.js";
-import { claudeProjectDirName, claudeSessionCopyArgv, detectVerifyCommand, isSessionId, maskSecrets, parseVerifyProbe, UsageTally, verifyArgv, verifyCommandLabel } from "../src/harness-plan.js";
+import { claudeProjectDirName, claudeSessionCopyArgv, codexSessionCheckArgv, detectVerifyCommand, isSessionId, maskSecrets, parseVerifyProbe, UsageTally, verifyArgv, verifyCommandLabel } from "../src/harness-plan.js";
+import { codexArgv } from "../src/codex-plan.js";
 import { assignment } from "./fakes-job.js";
 
 const HARNESS = { scratchpad: true, board: true, browser: true, mcpServers: [], env: [] };
@@ -47,6 +48,20 @@ describe("harness-plan", () => {
     expect(isSessionId("../etc/passwd")).toBe(false);
     expect(claudeProjectDirName("/work/a.b")).toBe("-work-a-b");
     expect(claudeSessionCopyArgv(SESSION, "/work/a").join(" ")).toContain(SESSION);
+  });
+
+  it("checks Codex sessions only for valid ids", () => {
+    expect(codexSessionCheckArgv(SESSION).join(" ")).toContain(SESSION);
+    expect(codexSessionCheckArgv("../x")).toEqual(["false"]);
+  });
+
+  it("puts the Codex resume subcommand after all exec options", () => {
+    const argv = codexArgv(assignment(), "next", "/tmp/orca.sock", undefined, SESSION);
+    const at = argv.indexOf("resume");
+    expect(argv.slice(at, at + 2)).toEqual(["resume", SESSION]);
+    expect(argv.indexOf("--cd")).toBeLessThan(at);
+    expect(argv.slice(-2)).toEqual(["--", "next"]);
+    expect(codexArgv(assignment(), "next", "/tmp/orca.sock")).not.toContain("resume");
   });
 
   it("masks secrets, but not short values", () => {

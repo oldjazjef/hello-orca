@@ -54,7 +54,7 @@ import {
   secretValues,
   toolGroupsOf,
 } from "./job-plan.js";
-import { claudeSessionCopyArgv, detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
+import { detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
@@ -273,7 +273,7 @@ export class DockerJobExecutor implements JobExecutor {
     const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId, toolGroupsOf(ctx.job), ctx.job.repositories);
     await this.options.logins?.prepare(ctx.container);
     await this.prepare(ctx);
-    const resumeSessionId = adapter.resumesSessions && harness.resumeSessionId !== undefined ? await this.restoreSession(ctx, harness.resumeSessionId) : undefined;
+    const resumeSessionId = adapter.resumesSessions && harness.resumeSessionId !== undefined ? await this.restoreSession(ctx, adapter, harness.resumeSessionId) : undefined;
     const tally = new UsageTally();
     let cli = await this.runCli(ctx, adapter, paths, resumeSessionId === undefined ? {} : { resumeSessionId });
     tally.add(cli);
@@ -354,12 +354,12 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   /**
-   * "Resume session" plugin: the predecessor's session is in the runner under `~/.claude/projects/<working folder>/`.
-   * A follow-up task has a different working folder; the session file is copied there. Returns the session if
+   * "Resume session" plugin: the predecessor's session is in the runner (Claude: `~/.claude/projects/<working folder>/`,
+   * Codex: `~/.codex/sessions/<date>/`). For Claude a follow-up task has a different working folder, so the session file is copied there. Returns the session if
    * it is still there, otherwise `undefined` (the job then starts fresh).
    */
-  private async restoreSession(ctx: JobContext, sessionId: string): Promise<string | undefined> {
-    const result = await this.start(ctx.container, claudeSessionCopyArgv(sessionId, workingDirectory(ctx.job)), {}, ctx.running.controller.signal).catch(() => undefined);
+  private async restoreSession(ctx: JobContext, adapter: CliAdapter, sessionId: string): Promise<string | undefined> {
+    const result = await this.start(ctx.container, adapter.sessionRestoreArgv(sessionId, workingDirectory(ctx.job)), {}, ctx.running.controller.signal).catch(() => undefined);
     if (result?.exitCode === 0 && result.stdout.includes("ok")) {
       ctx.batcher.add("status", "Resuming the predecessor's session.");
       return sessionId;

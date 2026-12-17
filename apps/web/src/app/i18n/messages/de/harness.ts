@@ -81,7 +81,7 @@ export const harness: Messages["harness"] = {
   session: {
     onRetry: "Neue Versuche setzen die Sitzung des fehlgeschlagenen Jobs fort",
     onFollowUp: "Folgeaufträge im Thread setzen die Sitzung des Vorgängers fort",
-    hint: "Nur Claude. Ist die Sitzung im Runner nicht mehr da (z. B. nach einem neuen Runner), startet der Job frisch.",
+    hint: "Gilt für Claude und Codex, auch mit Modell-Anbieter, aber nur wenn die Folgeaufgabe denselben Agent-Typ wie der Vorgänger nutzt. Ist die Sitzung im Runner nicht mehr da (z. B. nach einem neuen Runner), startet der Job frisch.",
   },
   verify: {
     command: "Eigener Befehl (leer = aus dem Repository erkennen)",
