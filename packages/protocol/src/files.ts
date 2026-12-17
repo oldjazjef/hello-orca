@@ -129,7 +129,7 @@ export const FilesArchiveRequest = z
     fileIds: z.array(z.uuid()).max(FILE_LIST_MAX).default([]),
     folders: z.array(FilePath).max(FILE_LIST_MAX).default([]),
   })
-  .refine((request) => request.fileIds.length + request.folders.length > 0, { message: "Select at least one file or folder." });
+  .refine((request) => request.fileIds.length + request.folders.length > 0, { error: "Select at least one file or folder." });
 export type FilesArchiveRequest = z.infer<typeof FilesArchiveRequest>;
 
 // ---------------------------------------------------------------- Tools in the runner (MCP server ↔ host)
