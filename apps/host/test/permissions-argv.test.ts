@@ -197,7 +197,7 @@ describe("Built-in browser for Codex", () => {
       "-c",
       'mcp_servers.browser.default_tools_approval_mode="approve"',
     ]);
-    expect(codexBrowserOverrides(142, "http://orca-proxy-r:3128")[3]).toContain('"--proxy-server", "http://orca-proxy-r:3128"]');
+    expect(codexBrowserOverrides(142, "http://orca-proxy-r:3128")[3]).toContain('"--proxy-server", "http://orca-proxy-r:3128", "--proxy-bypass", "localhost,127.0.0.1,[::1]"]');
     const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
     expect(argv).toContain('mcp_servers.browser.command="playwright-mcp"');
     expect(argv.indexOf("--")).toBeGreaterThan(argv.indexOf('mcp_servers.browser.command="playwright-mcp"'));

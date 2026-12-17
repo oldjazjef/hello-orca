@@ -5,6 +5,7 @@ import {
   localBranchOf,
   otherBaseBranches,
   ownCommitCountArgv,
+  browserMcpArgs,
   browserMcpConfigText,
   browserOutputDir,
   buildPrompt,
@@ -186,6 +187,14 @@ describe("Claude invocation", () => {
   it("passes the egress proxy to the browser if the runner has a network allowlist", () => {
     const config: unknown = JSON.parse(browserMcpConfigText(142, "http://orca-proxy-r:3128"));
     expect(JSON.stringify(config)).toContain('"--proxy-server","http://orca-proxy-r:3128"');
+  });
+
+  it("lets the browser reach the runner's own loopback directly, also with the egress proxy (dev server screenshots)", () => {
+    const args = browserMcpArgs(142, "http://orca-proxy-r:3128");
+    expect(args.slice(args.indexOf("--proxy-bypass"))).toEqual(["--proxy-bypass", "localhost,127.0.0.1,[::1]"]);
+    expect(browserMcpArgs(142)).not.toContain("--proxy-bypass");
+    expect(buildPrompt(assignment())).toContain("http://localhost:<port>");
+    expect(buildPrompt(assignment())).toContain("sharp");
   });
 
   it("names the tools in the prompt's hello-orca note, but no chat history", () => {

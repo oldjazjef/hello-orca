@@ -114,5 +114,9 @@ jobs:
       - name: Install Claude Code and Codex (runner image versions)
         run: apps/e2e/scripts/install-clis.sh
 
+      # Chromium headless shell for the runner-browser test (same Playwright MCP version as the runner image).
+      - name: Install the browser for the runner-browser test
+        run: pnpm --filter @orca/e2e exec playwright-mcp install-browser --with-deps --only-shell chromium
+
       - name: End-to-end tests
         run: pnpm --filter @orca/e2e test:e2e

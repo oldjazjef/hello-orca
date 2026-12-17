@@ -19,6 +19,7 @@
     "zod": "^4.6.0"
   },
   "devDependencies": {
+    "@playwright/mcp": "0.0.86",
     "@types/node": "^22",
     "@types/ws": "^8.18.2",
     "typescript": "~5.9",
