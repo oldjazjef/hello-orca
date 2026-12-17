@@ -6,7 +6,9 @@ import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
+import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/ui/chain_limit_notice.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
@@ -248,6 +250,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         runner: job.runnerId == null
                             ? null
                             : _chat.runnerById(job.runnerId!),
+                        chainActions: _chat.readOnly ? null : _chat,
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -272,6 +275,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                           showJobCard: message.jobId != widget.jobId,
                           imageLoader: _chat.imageBytes,
                           questionActions: _chat.readOnly ? null : _chat,
+                          chainActions: _chat.readOnly ? null : _chat,
                           fileLoader: _chat.fileBytes,
                           planBuilder: (planId) => PlanCard(
                             planId: planId,
@@ -322,8 +326,10 @@ class _JobHeader extends StatelessWidget {
     required this.job,
     required this.detail,
     required this.runner,
+    this.chainActions,
   });
 
+  final ChainActions? chainActions;
   final Job job;
   final JobDetail detail;
   final Runner? runner;
@@ -379,6 +385,13 @@ class _JobHeader extends StatelessWidget {
             _MetaRow(label: l10n.metaRunnerOwner, value: job.runnerOwnerName!),
           if (runnerLabel != null)
             _MetaRow(label: l10n.metaRunner, value: runnerLabel),
+          if (verifyText(l10n, job.verify) case final checks?)
+            _MetaRow(
+              label: l10n.metaChecks,
+              value: checks,
+              bad: job.verify?.ok == false,
+            ),
+          if (job.chainHeld) ChainLimitNotice(job: job, actions: chainActions),
           if (job.closedAt != null)
             _MetaRow(
               label: l10n.metaClosed,
@@ -399,11 +412,19 @@ class _JobHeader extends StatelessWidget {
 }
 
 class _MetaRow extends StatelessWidget {
-  const _MetaRow({required this.label, required this.value, this.mono = false});
+  const _MetaRow({
+    required this.label,
+    required this.value,
+    this.mono = false,
+    this.bad = false,
+  });
 
   final String label;
   final String value;
   final bool mono;
+
+  /// Shown in the error color (e.g. checks that stayed red).
+  final bool bad;
 
   @override
   Widget build(BuildContext context) {
@@ -436,7 +457,10 @@ class _MetaRow extends StatelessWidget {
                       ),
                     ),
                   )
-                : Text(value),
+                : Text(
+                    value,
+                    style: bad ? TextStyle(color: colors.destructive) : null,
+                  ),
           ),
         ],
       ),

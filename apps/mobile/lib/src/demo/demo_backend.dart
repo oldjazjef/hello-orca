@@ -210,6 +210,32 @@ class DemoBackend extends http.BaseClient {
           'quotaBytes': 2 * 1024 * 1024 * 1024,
           'fileMaxBytes': 25 * 1024 * 1024,
         });
+      case ('GET', ['workspaces', _, 'projects', final project, 'references']):
+        return _json({'references': _references(project)});
+      case ('POST', ['workspaces', _, 'projects', _, 'files', 'archive']):
+        // An empty ZIP archive (only the end-of-central-directory record): the demo has no file contents to pack.
+        return _bytes(
+          Uint8List.fromList([
+            0x50, 0x4b, 0x05, 0x06, ..._zeros(18), //
+          ]),
+          'application/zip',
+        );
+      case (
+        'POST',
+        ['workspaces', _, 'projects', _, 'jobs', final job, 'chain'],
+      ):
+        final held = _job(job);
+        final proceed = switch (_decode(body)) {
+          {'action': 'continue'} => true,
+          _ => false,
+        };
+        _updateJob(held, {
+          'chainHeld': false,
+          'status': proceed ? 'running' : 'cancelled',
+          'queueReason': null,
+          'activity': proceed ? 'Continuing the chain' : null,
+        });
+        return _json(held);
       case ('GET', ['workspaces', _, 'projects', final project, 'chats']):
         return _json({
           'chats': [
@@ -633,6 +659,9 @@ class DemoBackend extends http.BaseClient {
       finishedMinutesAgo: 118,
       changeSet: 'open',
     );
+    _updateJob(cacheJob, {
+      'verify': {'ok': true, 'repairRounds': 1, 'command': 'flutter test'},
+    }, emit: false);
     final cacheReport = _message(
       project: weather,
       kind: 'agent',
@@ -741,6 +770,36 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       status: 'waiting_for_input',
       startedMinutesAgo: 28,
     );
+    // A job held by loop protection: the chain reached its limit and waits for "Continue" or "Stop".
+    final chainRoot = _message(
+      project: weather,
+      kind: 'human',
+      body: '@frontend Polish the empty states.',
+      minutesAgo: 20,
+      author: _text(user, 'displayName'),
+    );
+    final chainJob = _addJob(
+      project: weather,
+      root: chainRoot,
+      agent: ('frontend', 'Frontend', 'App'),
+      instruction: 'Polish the empty states.',
+      status: 'queued',
+      startedMinutesAgo: 19,
+    );
+    _message(
+      project: weather,
+      kind: 'agent',
+      author: 'Frontend',
+      thread: _text(chainRoot, 'id'),
+      job: _text(chainJob, 'id'),
+      minutesAgo: 19,
+      body: 'Waiting: the automatic chain behind this task reached its limit.',
+    );
+    _updateJob(chainJob, {
+      'chainHeld': true,
+      'queueReason':
+          'Loop protection: this chain has reached its limit (25 jobs)',
+    }, emit: false);
     final questionId = _id();
     _Json question({required bool mirror}) => {
       'id': questionId,
@@ -858,6 +917,53 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
           'Three ideas: a home screen widget with today\'s forecast, sharing a forecast as an image, '
           'and a rain radar. The widget is the smallest step; I can plan it when you are ready.',
     );
+  }
+
+  static List<int> _zeros(int count) => List<int>.filled(count, 0);
+
+  /// The demo project's references, grouped from the files under `references/<slug>/`.
+  List<_Json> _references(String project) {
+    final sheets = <String, _Json>{
+      'mira': {
+        'version': 1,
+        'name': 'Mira',
+        'kind': 'character',
+        'description': 'The weather app\'s mascot: a small cloud with a friendly face. Appears on the start screen and in empty states.',
+        'traits': [
+          'Round white cloud, 1 px dark outline',
+          'Two dots as eyes, small smile',
+          'Never with rain unless the forecast says so',
+        ],
+        'palette': ['#ffffff', '#1e2a3a', '#7cc4f2'],
+        'promptTemplate': 'Mira the cloud mascot, {mood}, on a plain background, flat illustration',
+      },
+      'house-style': {
+        'version': 1,
+        'name': 'House style',
+        'kind': 'style',
+        'description': 'Flat shapes, soft shadows, rounded corners.',
+        'traits': ['Corner radius 12 px', 'Icons 2 px stroke'],
+        'palette': ['#1e2a3a', '#7cc4f2', '#f5b84b'],
+        'promptTemplate': '',
+      },
+    };
+    return [
+      for (final entry in sheets.entries)
+        {
+          'slug': entry.key,
+          'sheet': entry.value,
+          'problem': null,
+          'images': [
+            for (final file in _projectFiles.values)
+              if (file.json['projectId'] == project &&
+                  _text(file.json, 'path').startsWith('design/icons/') &&
+                  entry.key == 'mira')
+                file.json,
+          ],
+          'files': const <_Json>[],
+          'updatedAt': _time(30),
+        },
+    ];
   }
 
   void _seedFiles(String project) {

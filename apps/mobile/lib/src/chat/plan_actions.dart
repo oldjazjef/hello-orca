@@ -11,3 +11,9 @@ abstract interface class PlanActions {
 abstract interface class QuestionActions {
   Future<void> answerQuestion(String questionId, {int? choice, String text});
 }
+
+/// Decides on a job whose automatic chain has reached its limit (loop protection).
+abstract interface class ChainActions {
+  /// [proceed] gives the chain its limits once more; otherwise its waiting jobs are cancelled.
+  Future<void> decideChain(String jobId, {required bool proceed});
+}
