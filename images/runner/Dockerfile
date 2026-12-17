@@ -33,6 +33,8 @@ ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.174.0
 # Version of Playwright MCP (@playwright/mcp) for the built-in browser; it brings its own Playwright version.
 ARG PLAYWRIGHT_MCP_VERSION=0.0.86
+# Version of sharp (image tool for agents, see below).
+ARG SHARP_VERSION=0.34.5
 
 # GitHub CLI (gh) from the official GitHub apt repository, signed with its key. The version follows the
 # current package of that repository; for a fixed version write `gh=<version>` in apt-get install.
@@ -59,6 +61,12 @@ RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
     && ln -s "$shell" /usr/local/bin/orca-headless-shell \
     && chmod -R a+rX /opt/orca/browsers \
     && rm -rf /var/lib/apt/lists/* \
+    && npm cache clean --force
+
+# Image tool for agents (collages, resizing screenshots): `sharp` (Node, prebuilt libvips), global, found via NODE_PATH. The runner
+# has no Python.
+ENV NODE_PATH=/usr/local/lib/node_modules
+RUN npm install -g "sharp@${SHARP_VERSION}" \
     && npm cache clean --force
 
 # Non-root user. The host additionally starts the container with its own uid:gid (docker run --user) so that the

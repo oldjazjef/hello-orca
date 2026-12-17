@@ -21,6 +21,8 @@ export const ORCA_MCP_ENTRY = "/opt/orca/runner-mcp/dist/index.js";
 export const BROWSER_MCP_SERVER = "browser";
 /** Command of the Playwright MCP server in the runner image (global npm package `@playwright/mcp`). */
 export const BROWSER_MCP_COMMAND = "playwright-mcp";
+/** Hosts the browser reaches directly, not through the egress proxy: the runner container's own loopback. */
+export const BROWSER_PROXY_BYPASS = "localhost,127.0.0.1,[::1]";
 /** Fixed link to the Chromium headless shell in the runner image (independent of Playwright revision and architecture). */
 export const BROWSER_EXECUTABLE = "/usr/local/bin/orca-headless-shell";
 /** Tools of the runner MCP that Claude may use without asking (FR-MCP-02/03/05). */
@@ -267,7 +269,9 @@ export function claudeDisallowedTools(job: PermissionContext): string[] {
  *   forbids. The runner container provides the isolation.
  * - `--output-dir`: screenshots and snapshots end up in `browserOutputDir`.
  * - `--proxy-server` (only with a network allowlist): Chromium goes through the runner's egress proxy, without exceptions
- *   (`--proxy-bypass` stays empty); the browser only reaches allowed hosts.
+ *   the browser only reaches allowed hosts. `--proxy-bypass` lists the loopback addresses (`BROWSER_PROXY_BYPASS`): Playwright otherwise
+ *   forces even `localhost` through the proxy (`<-loopback>`), and the proxy rightly refuses loopback and IP addresses. Loopback
+ *   is the runner container's own network namespace, so the agent's dev server stays reachable without opening the host or LAN.
  */
 export function browserMcpArgs(jobNumber: number, proxyUrl?: string): string[] {
   return [
@@ -278,7 +282,7 @@ export function browserMcpArgs(jobNumber: number, proxyUrl?: string): string[] {
     BROWSER_EXECUTABLE,
     "--output-dir",
     browserOutputDir(jobNumber),
-    ...(proxyUrl === undefined ? [] : ["--proxy-server", proxyUrl]),
+    ...(proxyUrl === undefined ? [] : ["--proxy-server", proxyUrl, "--proxy-bypass", BROWSER_PROXY_BYPASS]),
   ];
 }
 
@@ -387,7 +391,7 @@ export function orcaNote(job: AssignJobMessage): string {
     lines.push(`- Board of the project: a shared canvas of humans and agents with drawings, shapes, texts, notes, images and comments. ${mcpToolName("board_read")} returns all elements as JSON (world coordinates in pixels, y pointing down) and who last changed them, ${mcpToolName("board_view")} shows the board or a region as an image, ${mcpToolName("board_edit")} creates, moves, changes and deletes elements and answers comments. ${harness.scratchpad ? `You put images into Files with ${mcpToolName("write_file")} and place them with the operation add_image. ` : ""}Use the board when humans point you to it or you want to make ideas, sketches or drafts visible.`);
   }
   if (harness.browser) {
-    lines.push(`- Built-in browser: the tools mcp__${BROWSER_MCP_SERVER}__* control a headless Chromium in your container (open pages, click, fill in forms, screenshots). A server you start in the container is reachable at http://localhost:<port>. It stores screenshots and snapshots in ${browserOutputDir(job.jobNumber)}, but only if you give no file name for the screenshot or an absolute path in this folder: a relative file name ends up in the repository and thus in the commit. You show a screenshot in the thread with ${mcpToolName("post_image")} and its path.`);
+    lines.push(`- Built-in browser: the tools mcp__${BROWSER_MCP_SERVER}__* control a headless Chromium in your container (open pages, click, fill in forms, screenshots). A dev server or static build you start in the container (in the background, e.g. \`npx vite --host 127.0.0.1 --port 5173 &\`) is reachable in this browser at http://localhost:<port> or http://127.0.0.1:<port>, also with a network allowlist; use these addresses, not the container's IP or hostname (Vite answers other host names with 403 "Invalid hostname"; if it must, set \`server.allowedHosts\` or \`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS\`). Other addresses (IPs, private networks) stay blocked. For collages or resizing of screenshots use \`sharp\` (Node, preinstalled: \`require("sharp")\`); there is no Python. It stores screenshots and snapshots in ${browserOutputDir(job.jobNumber)}, but only if you give no file name for the screenshot or an absolute path in this folder: a relative file name ends up in the repository and thus in the commit. You show a screenshot in the thread with ${mcpToolName("post_image")} and its path.`);
   }
   if (harness.mcpServers.length > 0) {
     lines.push(`- Further MCP servers of this project: ${harness.mcpServers.map((server) => `mcp__${server.name}__*`).join(", ")}. Use them if the task requires it.`);
