@@ -13,6 +13,7 @@ import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
+import 'package:orca_mobile/src/api/models/references.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/core/errors.dart';
@@ -409,6 +410,44 @@ class OrcaApiClient {
       '/workspaces/$workspaceId/projects/$projectId/jobs/$jobId/change-set/approve-and-merge',
     )).json,
   );
+
+  /// `POST .../jobs/:jobId/chain`: loop protection. [proceed] gives the held chain its limits once more,
+  /// otherwise the chain's waiting jobs are cancelled. Returns the updated job.
+  Future<Job> decideChain(
+    String workspaceId,
+    String projectId,
+    String jobId, {
+    required bool proceed,
+  }) async => Job.fromJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/jobs/$jobId/chain',
+      body: {'action': proceed ? 'continue' : 'stop'},
+    )).json,
+  );
+
+  /// `GET .../references`: the project's references (style guides, characters …) with sheet and images.
+  Future<List<ProjectReference>> listReferences(
+    String workspaceId,
+    String projectId,
+  ) async => ProjectReferenceListResponse.fromJson(
+    (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/references',
+    )).json,
+  ).references;
+
+  /// `POST .../files/archive`: a ZIP of the selected files and folders (folder paths without trailing slash).
+  Future<Uint8List> filesArchive(
+    String workspaceId,
+    String projectId, {
+    required List<String> fileIds,
+    required List<String> folders,
+  }) async => (await _sendRaw(
+    'POST',
+    '/workspaces/$workspaceId/projects/$projectId/files/archive',
+    body: {'fileIds': fileIds, 'folders': folders},
+  )).bodyBytes;
 
   // ------------------------------------------------------------------ Transport
 

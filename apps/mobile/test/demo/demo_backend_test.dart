@@ -247,4 +247,32 @@ void main() {
     );
     expect(changes.reset, isFalse);
   });
+
+  test('serves references, loop protection and verify results', () async {
+    final ids = await firstProject();
+    final references = await api.listReferences(ids.workspace, ids.project);
+    final mira = references.firstWhere((reference) => reference.slug == 'mira');
+    expect(mira.title, 'Mira');
+    expect(mira.sheet?.palette, contains('#7cc4f2'));
+    expect(mira.images, isNotEmpty);
+
+    final jobs = await api.listJobs(ids.workspace, ids.project);
+    expect(jobs.any((job) => job.verify?.ok ?? false), isTrue);
+    final held = jobs.firstWhere((job) => job.chainHeld);
+    final decided = await api.decideChain(
+      ids.workspace,
+      ids.project,
+      held.id,
+      proceed: false,
+    );
+    expect(decided.chainHeld, isFalse);
+
+    final zip = await api.filesArchive(
+      ids.workspace,
+      ids.project,
+      fileIds: const [],
+      folders: const ['design'],
+    );
+    expect(zip.take(2), [0x50, 0x4b]);
+  });
 }

@@ -8,6 +8,7 @@ import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/files/file_tree.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/references_view.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 import 'package:share_plus/share_plus.dart';
@@ -18,12 +19,32 @@ typedef FilesLoader = Future<ProjectFileListResponse> Function();
 /// Loads the bytes of a file (cached by the caller).
 typedef FileBytesLoader = Future<Uint8List> Function(String fileId);
 
-/// Files of a project (read only): folders, files with image thumbnails, preview, share or open in another app.
+/// Builds a ZIP of the selected files (by ID) and folders (paths without trailing slash).
+typedef ZipBuilder = Future<Uint8List> Function(
+  List<String> fileIds,
+  List<String> folders,
+);
+
+/// Files of a project: folders, files with image thumbnails, preview, share or open in another app. A long press
+/// starts a selection for a ZIP download (only with [zip]; read-only projects have none), the second tab shows the
+/// references.
 class FilesView extends StatefulWidget {
-  const FilesView({required this.load, required this.bytes, super.key});
+  const FilesView({
+    required this.load,
+    required this.bytes,
+    this.loadReferences,
+    this.zip,
+    super.key,
+  });
 
   final FilesLoader load;
   final FileBytesLoader bytes;
+
+  /// Loads the references; without it there is no references tab.
+  final ReferencesLoader? loadReferences;
+
+  /// Builds the ZIP of a selection; `null` = no selecting (read-only project).
+  final ZipBuilder? zip;
 
   @override
   State<FilesView> createState() => _FilesViewState();
@@ -32,6 +53,74 @@ class FilesView extends StatefulWidget {
 class _FilesViewState extends State<FilesView> {
   late Future<ProjectFileListResponse> _files = widget.load();
   String _prefix = '';
+  bool _references = false;
+
+  /// Selected file IDs and folder paths (with trailing slash); empty = not selecting.
+  final Set<String> _selectedFiles = <String>{};
+  final Set<String> _selectedFolders = <String>{};
+  bool _zipping = false;
+
+  bool get _selecting =>
+      _selectedFiles.isNotEmpty || _selectedFolders.isNotEmpty;
+
+  void _toggleFile(String id) => setState(() {
+    if (!_selectedFiles.remove(id)) {
+      _selectedFiles.add(id);
+    }
+  });
+
+  void _toggleFolder(String path) => setState(() {
+    if (!_selectedFolders.remove(path)) {
+      _selectedFolders.add(path);
+    }
+  });
+
+  void _clearSelection() => setState(() {
+    _selectedFiles.clear();
+    _selectedFolders.clear();
+  });
+
+  Future<void> _downloadZip() async {
+    final zip = widget.zip;
+    if (zip == null || _zipping) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final box = context.findRenderObject() as RenderBox?;
+    setState(() => _zipping = true);
+    try {
+      final data = await zip(_selectedFiles.toList(), [
+        for (final path in _selectedFolders) path.substring(0, path.length - 1),
+      ]);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              data,
+              mimeType: 'application/zip',
+              name: 'hello-orca-files.zip',
+            ),
+          ],
+          fileNameOverrides: const ['hello-orca-files.zip'],
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+      _clearSelection();
+    } on OrcaException catch (exception) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(localizedErrorText(l10n, exception))),
+      );
+    } on Object {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.filesZipFailed)));
+    } finally {
+      if (mounted) {
+        setState(() => _zipping = false);
+      }
+    }
+  }
 
   Future<void> _reload() async {
     final next = widget.load();
@@ -55,6 +144,39 @@ class _FilesViewState extends State<FilesView> {
 
   @override
   Widget build(BuildContext context) {
+    final loadReferences = widget.loadReferences;
+    if (loadReferences == null) {
+      return _buildFiles(context);
+    }
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: SegmentedButton<bool>(
+            key: const Key('files-tabs'),
+            showSelectedIcon: false,
+            segments: [
+              ButtonSegment(value: false, label: Text(l10n.filesTabFiles)),
+              ButtonSegment(value: true, label: Text(l10n.filesTabReferences)),
+            ],
+            selected: {_references},
+            onSelectionChanged: (value) => setState(() {
+              _references = value.first;
+              _clearSelection();
+            }),
+          ),
+        ),
+        Expanded(
+          child: _references
+              ? ReferencesView(load: loadReferences, bytes: widget.bytes)
+              : _buildFiles(context),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFiles(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     return FutureBuilder<ProjectFileListResponse>(
@@ -84,16 +206,28 @@ class _FilesViewState extends State<FilesView> {
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 24),
             children: [
-              _PathBar(
-                prefix: prefix,
-                onUp: prefix.isEmpty
-                    ? null
-                    : () => setState(() => _prefix = parentFolder(prefix)),
-                usage: l10n.filesUsage(
-                  formatBytes(data.usedBytes),
-                  formatBytes(data.quotaBytes),
+              if (_selecting)
+                _SelectionBar(
+                  count: _selectedFiles.length + _selectedFolders.length,
+                  zipping: _zipping,
+                  onClear: _clearSelection,
+                  onSelectAll: () => setState(() {
+                    _selectedFiles.addAll(listing.files.map((f) => f.id));
+                    _selectedFolders.addAll(listing.folders.map((f) => f.path));
+                  }),
+                  onZip: _downloadZip,
+                )
+              else
+                _PathBar(
+                  prefix: prefix,
+                  onUp: prefix.isEmpty
+                      ? null
+                      : () => setState(() => _prefix = parentFolder(prefix)),
+                  usage: l10n.filesUsage(
+                    formatBytes(data.usedBytes),
+                    formatBytes(data.quotaBytes),
+                  ),
                 ),
-              ),
               if (listing.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(32),
@@ -105,15 +239,30 @@ class _FilesViewState extends State<FilesView> {
                 ),
               for (final folder in listing.folders)
                 ListTile(
-                  leading: Icon(Icons.folder, color: colors.primary),
+                  leading: _selecting
+                      ? Checkbox(
+                          value: _selectedFolders.contains(folder.path),
+                          onChanged: (_) => _toggleFolder(folder.path),
+                        )
+                      : Icon(Icons.folder, color: colors.primary),
                   title: Text(folder.name),
                   subtitle: Text(l10n.filesFolderCount(folder.fileCount)),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => setState(() => _prefix = folder.path),
+                  trailing: _selecting ? null : const Icon(Icons.chevron_right),
+                  onTap: _selecting
+                      ? () => _toggleFolder(folder.path)
+                      : () => setState(() => _prefix = folder.path),
+                  onLongPress: widget.zip == null || _selecting
+                      ? null
+                      : () => _toggleFolder(folder.path),
                 ),
               for (final file in listing.files)
                 ListTile(
-                  leading: _Thumbnail(file: file, bytes: widget.bytes),
+                  leading: _selecting
+                      ? Checkbox(
+                          value: _selectedFiles.contains(file.id),
+                          onChanged: (_) => _toggleFile(file.id),
+                        )
+                      : _Thumbnail(file: file, bytes: widget.bytes),
                   title: Text(
                     file.name,
                     maxLines: 1,
@@ -125,7 +274,12 @@ class _FilesViewState extends State<FilesView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  onTap: () => _open(file),
+                  onTap: _selecting
+                      ? () => _toggleFile(file.id)
+                      : () => _open(file),
+                  onLongPress: widget.zip == null || _selecting
+                      ? null
+                      : () => _toggleFile(file.id),
                 ),
             ],
           ),
@@ -140,6 +294,67 @@ String _author(AppLocalizations l10n, FileAuthor author) {
   return author.agent && number != null
       ? l10n.filesByAgent(author.name, number)
       : author.name;
+}
+
+/// Replaces the path bar while files are selected: count, select all, ZIP download, cancel.
+class _SelectionBar extends StatelessWidget {
+  const _SelectionBar({
+    required this.count,
+    required this.zipping,
+    required this.onClear,
+    required this.onSelectAll,
+    required this.onZip,
+  });
+
+  final int count;
+  final bool zipping;
+  final VoidCallback onClear;
+  final VoidCallback onSelectAll;
+  final VoidCallback onZip;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: Row(
+        key: const Key('files-selection-bar'),
+        children: [
+          IconButton(
+            tooltip: l10n.filesClearSelection,
+            onPressed: onClear,
+            icon: const Icon(Icons.close),
+          ),
+          Expanded(
+            child: Text(
+              l10n.filesSelectedCount(count),
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.filesSelectAll,
+            onPressed: onSelectAll,
+            icon: const Icon(Icons.select_all),
+          ),
+          if (zipping)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else
+            IconButton(
+              key: const Key('files-zip'),
+              tooltip: l10n.filesDownloadZip,
+              onPressed: onZip,
+              icon: const Icon(Icons.archive_outlined),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _PathBar extends StatelessWidget {
