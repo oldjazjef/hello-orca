@@ -54,7 +54,7 @@ import {
   secretValues,
   toolGroupsOf,
 } from "./job-plan.js";
-import { claudeSessionCopyArgv, detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
+import { detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
