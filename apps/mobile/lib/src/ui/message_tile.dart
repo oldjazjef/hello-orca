@@ -3,6 +3,7 @@ import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
+import 'package:orca_mobile/src/ui/chain_limit_notice.dart';
 import 'package:orca_mobile/src/ui/chat_image.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/question_card.dart';
@@ -23,6 +24,7 @@ class MessageTile extends StatelessWidget {
     this.previews = const <ChatAttachment>[],
     this.showJobCard = true,
     this.questionActions,
+    this.chainActions,
     this.now,
     super.key,
   });
@@ -52,6 +54,9 @@ class MessageTile extends StatelessWidget {
 
   /// Answers questions via their card; without it the card only shows the state.
   final QuestionActions? questionActions;
+
+  /// Loop protection decisions on the job card; `null` in a read-only project.
+  final ChainActions? chainActions;
 
   /// Current time for durations (tests); otherwise now.
   final DateTime? now;
@@ -169,6 +174,7 @@ class MessageTile extends StatelessWidget {
           child: JobCard(
             job: job,
             now: now,
+            chainActions: chainActions,
             onTap: onOpenJob == null ? null : () => onOpenJob!(jobId),
           ),
         ),
@@ -216,9 +222,18 @@ class MessageTile extends StatelessWidget {
 /// Compact card of a task like in the web app: status, "#142 title", agent and duration, "Open ›", below that
 /// where the work stands and the agent's newest reply.
 class JobCard extends StatelessWidget {
-  const JobCard({required this.job, this.onTap, this.now, super.key});
+  const JobCard({
+    required this.job,
+    this.onTap,
+    this.now,
+    this.chainActions,
+    super.key,
+  });
 
   final Job? job;
+
+  /// `null`: no buttons on the loop protection notice (read-only project).
+  final ChainActions? chainActions;
   final VoidCallback? onTap;
   final DateTime? now;
 
@@ -309,6 +324,8 @@ class JobCard extends StatelessWidget {
               ),
             ),
           ],
+          if (current != null && current.chainHeld)
+            ChainLimitNotice(job: current, actions: chainActions),
           if (reply != null && current != null) ...[
             const SizedBox(height: 10),
             Container(

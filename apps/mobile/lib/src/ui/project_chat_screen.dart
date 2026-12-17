@@ -184,6 +184,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                       onOpenJob: _openThread,
                       imageLoader: _chat.imageBytes,
                       questionActions: _chat.readOnly ? null : _chat,
+                      chainActions: _chat.readOnly ? null : _chat,
                       fileLoader: _chat.fileBytes,
                       previews: job == null || latestCard[job.id] != message.id
                           ? const []
@@ -308,6 +309,19 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
               load: () =>
                   _chat.api.listFiles(widget.workspaceId, widget.project.id),
               bytes: _chat.fileBytes,
+              loadReferences: () => _chat.api.listReferences(
+                widget.workspaceId,
+                widget.project.id,
+              ),
+              // Building a ZIP is a POST, which a read-only project (remote work off) refuses.
+              zip: _chat.readOnly
+                  ? null
+                  : (fileIds, folders) => _chat.api.filesArchive(
+                      widget.workspaceId,
+                      widget.project.id,
+                      fileIds: fileIds,
+                      folders: folders,
+                    ),
             )
           else
             const SizedBox.shrink(),

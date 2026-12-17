@@ -251,3 +251,17 @@ String runnerStateLabel(AppLocalizations l10n, RunnerState state) =>
       RunnerState.stopped => l10n.runnerStopped,
       RunnerState.failed => l10n.runnerFailed,
     };
+
+/// Result of the verify loop for humans ("green after 1 repair round: pnpm test"); `null` if nothing was checked.
+String? verifyText(AppLocalizations l10n, JobVerify? verify) {
+  if (verify == null) {
+    return null;
+  }
+  final command = verify.command ?? '–';
+  if (!verify.ok) {
+    return l10n.checksRed(verify.repairRounds, command);
+  }
+  return verify.repairRounds == 0
+      ? l10n.checksGreen(command)
+      : l10n.checksGreenRounds(verify.repairRounds, command);
+}

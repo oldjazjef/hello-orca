@@ -28,7 +28,7 @@ class ChatTimeline {
 /// The REST responses are the source of truth; incoming events are merged into the loaded channels.
 /// After a connection drop, [refreshLoaded] reloads the loaded channels so that no gap remains.
 class ProjectChatController extends ChangeNotifier
-    implements PlanActions, QuestionActions {
+    implements PlanActions, QuestionActions, ChainActions {
   ProjectChatController({
     required this.api,
     required this.workspaceId,
@@ -383,6 +383,18 @@ class ProjectChatController extends ChangeNotifier
       choice: choice,
       text: text,
     );
+  }
+
+  @override
+  Future<void> decideChain(String jobId, {required bool proceed}) async {
+    final job = await api.decideChain(
+      workspaceId,
+      projectId,
+      jobId,
+      proceed: proceed,
+    );
+    _jobs[job.id] = job;
+    notifyListeners();
   }
 
   /// Sets the state of the live connection.

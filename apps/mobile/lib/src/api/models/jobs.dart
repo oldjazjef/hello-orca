@@ -129,6 +129,8 @@ class Job {
     this.dependsOnJobIds = const <String>[],
     this.flowArchivedAt,
     this.pendingDecision,
+    this.chainHeld = false,
+    this.verify,
   });
 
   factory Job.fromJson(Object? json) => switch (json) {
@@ -236,6 +238,8 @@ class Job {
         dependsOnJobIds: _dependsOnOf(json),
         flowArchivedAt: _flowArchivedAtOf(json),
         pendingDecision: _pendingDecisionOf(json),
+        chainHeld: json['chainHeld'] == true,
+        verify: JobVerify.tryFromJson(json['verify']),
       ),
     _ => throw ApiFormatException.shape('Job'),
   };
@@ -282,6 +286,8 @@ class Job {
     dependsOnJobIds: dependsOnJobIds,
     flowArchivedAt: flowArchivedAt,
     pendingDecision: pendingDecision,
+    chainHeld: chainHeld,
+    verify: verify,
   );
 
   /// `dependsOnJobIds` is optional so that older servers still work.
@@ -383,6 +389,39 @@ class Job {
 
   /// A decision only a human can make about the change set: approve it, or resolve a conflict nobody handles.
   final PendingDecision? pendingDecision;
+
+  /// Loop protection: the job waits because its automatic chain has reached a limit ([queueReason] names it).
+  final bool chainHeld;
+
+  /// Result of the verify loop (tests, lint, build before the pull request); `null` if it did not run.
+  final JobVerify? verify;
+}
+
+/// Result of the verify loop of a job (`JobVerify`).
+class JobVerify {
+  const JobVerify({
+    required this.ok,
+    required this.repairRounds,
+    required this.command,
+  });
+
+  /// Lenient: older servers omit the field and an unknown shape counts as "no result".
+  static JobVerify? tryFromJson(Object? json) => switch (json) {
+    {'ok': bool ok, 'repairRounds': int repairRounds} when repairRounds >= 0 =>
+      JobVerify(
+        ok: ok,
+        repairRounds: repairRounds,
+        command: switch (json['command']) {
+          String command => command,
+          _ => null,
+        },
+      ),
+    _ => null,
+  };
+
+  final bool ok;
+  final int repairRounds;
+  final String? command;
 }
 
 /// A repository of the change set of a job (`JobRepository`).
