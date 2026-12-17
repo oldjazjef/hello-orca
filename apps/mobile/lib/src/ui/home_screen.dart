@@ -6,10 +6,13 @@ import 'package:orca_mobile/src/api/models/auth.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/notifications/notification_controller.dart';
+import 'package:orca_mobile/src/notifications/notification_target.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/instance_sheet.dart';
 import 'package:orca_mobile/src/ui/language_sheet.dart';
+import 'package:orca_mobile/src/ui/notification_settings_screen.dart';
 import 'package:orca_mobile/src/ui/project_chat_screen.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/update_banner.dart';
@@ -18,9 +21,12 @@ import 'package:orca_mobile/src/ui/widgets.dart';
 /// Overview after sign-in: workspace (FR-MOB-03) and its projects (FR-MOB-04), like the home page of the web app.
 /// Administration stays with the web app (FR-MOB-09).
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({required this.state, super.key});
+  const HomeScreen({required this.state, this.notifications, super.key});
 
   final AppState state;
+
+  /// Settings of the notifications; `null` hides the menu entry (tests, builds without notifications).
+  final NotificationController? notifications;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -38,6 +44,53 @@ class _HomeScreenState extends State<HomeScreen> {
   late Future<_Overview> _overview = _load();
 
   OrcaApiClient get _api => widget.state.api!;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.state.pendingTarget.addListener(_openPendingTarget);
+    // A target set while this screen was not there yet (switching the server, cold start).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingTarget());
+  }
+
+  @override
+  void dispose() {
+    widget.state.pendingTarget.removeListener(_openPendingTarget);
+    super.dispose();
+  }
+
+  /// Opens the chat of a tapped notification above the overview.
+  void _openPendingTarget() {
+    final target = widget.state.pendingTarget.value;
+    if (target == null || !mounted) {
+      return;
+    }
+    widget.state.pendingTarget.value = null;
+    unawaited(_openTarget(target));
+  }
+
+  Future<void> _openTarget(NotificationTarget target) async {
+    try {
+      final project = (await _api.listProjects(target.workspaceId))
+          .where((candidate) => candidate.id == target.projectId)
+          .firstOrNull;
+      if (project == null || !mounted) {
+        return;
+      }
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ProjectChatScreen(
+            state: widget.state,
+            workspaceId: target.workspaceId,
+            project: project,
+            initialChatId: target.chatId,
+          ),
+        ),
+      );
+    } on OrcaException {
+      // The overview stays; the person can open the project by hand.
+    }
+  }
 
   Future<_Overview> _load() async {
     final workspaces = await _api.listWorkspaces();
@@ -121,6 +174,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 await showInstanceSheet(context, widget.state);
               } else if (choice == 'language') {
                 await showLanguageSheet(context, widget.state);
+              } else if (choice == 'notifications') {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => NotificationSettingsScreen(
+                      state: widget.state,
+                      controller: widget.notifications!,
+                    ),
+                  ),
+                );
               } else if (choice == 'logout') {
                 await widget.state.signOut();
               }
@@ -137,6 +199,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               PopupMenuItem(value: 'instance', child: Text(l10n.switchServer)),
               PopupMenuItem(value: 'language', child: Text(l10n.language)),
+              if (widget.notifications?.supported ?? false)
+                PopupMenuItem(
+                  value: 'notifications',
+                  child: Text(l10n.notifyMenuItem),
+                ),
               PopupMenuItem(value: 'logout', child: Text(l10n.signOut)),
             ],
           ),

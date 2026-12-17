@@ -28,12 +28,16 @@ class ProjectChatScreen extends StatefulWidget {
     required this.state,
     required this.workspaceId,
     required this.project,
+    this.initialChatId,
     super.key,
   });
 
   final AppState state;
   final String workspaceId;
   final Project project;
+
+  /// A separate chat to show first (a tapped notification); `null` = main chat.
+  final String? initialChatId;
 
   @override
   State<ProjectChatScreen> createState() => _ProjectChatScreenState();
@@ -67,7 +71,13 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         setState(() {});
       }
     });
-    unawaited(_chat.loadOverview());
+    unawaited(
+      _chat.loadOverview().then((_) async {
+        if (widget.initialChatId case final chatId?) {
+          await _chat.selectChat(chatId);
+        }
+      }),
+    );
     _startStream();
   }
 

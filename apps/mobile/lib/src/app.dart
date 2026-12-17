@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/notifications/notification_controller.dart';
 import 'package:orca_mobile/src/session/language_preference.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/demo_mode_frame.dart';
@@ -10,9 +11,12 @@ import 'package:orca_mobile/src/ui/unreachable_view.dart';
 
 /// Root of the app: shows the sign-in form, the workspace list or a notice depending on the sign-in state.
 class OrcaApp extends StatelessWidget {
-  const OrcaApp({required this.state, super.key});
+  const OrcaApp({required this.state, this.notifications, super.key});
 
   final AppState state;
+
+  /// Notification settings; `null` where there are none (tests).
+  final NotificationController? notifications;
 
   @override
   Widget build(BuildContext context) {
@@ -33,19 +37,22 @@ class OrcaApp extends StatelessWidget {
         builder: (context, child) => state.isDemo
             ? DemoModeFrame(state: state, child: child ?? const SizedBox())
             : child ?? const SizedBox(),
-        home: _homeFor(state),
+        home: _homeFor(state, notifications),
       ),
     );
   }
 }
 
-Widget _homeFor(AppState state) {
+Widget _homeFor(AppState state, NotificationController? notifications) {
   return switch (state.status) {
     AppStatus.loading => const Scaffold(
       body: Center(child: CircularProgressIndicator()),
     ),
     AppStatus.signedOut => LoginScreen(state: state),
     AppStatus.unreachable => UnreachableView(state: state),
-    AppStatus.signedIn => HomeScreen(state: state),
+    AppStatus.signedIn => HomeScreen(
+      state: state,
+      notifications: notifications,
+    ),
   };
 }

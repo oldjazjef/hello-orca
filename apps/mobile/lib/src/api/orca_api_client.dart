@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:orca_mobile/src/api/models/activity.dart';
 import 'package:orca_mobile/src/api/models/auth.dart';
 import 'package:orca_mobile/src/api/models/board.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
@@ -126,6 +127,12 @@ class OrcaApiClient {
     );
     return response.projects.where((project) => !project.isArchived).toList();
   }
+
+  /// `GET /api/workspaces/:id/chat-activity`: chats where work is going on or a human is asked.
+  Future<List<ChatActivity>> chatActivity(String workspaceId) async =>
+      parseChatActivity(
+        (await _send('GET', '/workspaces/$workspaceId/chat-activity')).json,
+      );
 
   // ------------------------------------------------------------------ Chat (FR-MOB-05)
 

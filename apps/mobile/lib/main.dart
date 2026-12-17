@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:orca_mobile/src/app.dart';
+import 'package:orca_mobile/src/notifications/notification_controller.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/session/instance_catalog.dart';
 import 'package:orca_mobile/src/session/key_value_store.dart';
@@ -25,7 +26,19 @@ void main() {
       enabled: !kIsWeb && defaultTargetPlatform == TargetPlatform.android,
     ),
   );
+  final notifications = NotificationController(
+    store: store,
+    httpClient: httpClient,
+  );
+  // A tapped notification opens its chat; a cold start waits until the saved servers are read.
+  notifications.tapped.addListener(() {
+    final target = notifications.tapped.value;
+    if (target != null) {
+      notifications.tapped.value = null;
+      unawaited(state.openTarget(target));
+    }
+  });
   // Saved instances are read in the background; until then the app shows a loading indicator.
-  unawaited(state.start());
-  runApp(OrcaApp(state: state));
+  unawaited(state.start().then((_) => notifications.start()));
+  runApp(OrcaApp(state: state, notifications: notifications));
 }

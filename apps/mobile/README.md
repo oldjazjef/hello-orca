@@ -231,3 +231,12 @@ Try it locally: `flutter run --dart-define=ORCA_REVIEW_EMAIL=review@example.org 
 - Push notifications (FR-MOB-07).
 - When a session expires (HTTP 401) the user signs in again. The app does not renew cookies itself.
 - The output of a job shows only the tail (last 200 blocks).
+
+## Notifications (Android)
+
+The app can notify about things that wait on you (question, login, plan, change-set approval, merge conflict) and about
+finished work. There is no Firebase and no push service: the app asks the server for `chat-activity` itself, about
+every minute while the process lives and through a WorkManager task (`lib/src/notifications/`, Android's minimum
+interval is 15 minutes) when it does not. Settings (events, muted projects) are per device, off until turned on in the
+menu → Notifications. Tapping a notification opens the project chat. A push channel (UnifiedPush/ntfy) would be the
+next step for instant delivery without Google.
