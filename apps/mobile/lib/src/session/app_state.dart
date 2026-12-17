@@ -7,6 +7,7 @@ import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/demo/demo_backend.dart';
 import 'package:orca_mobile/src/demo/review_access.dart';
+import 'package:orca_mobile/src/notifications/notification_target.dart';
 import 'package:orca_mobile/src/realtime/live_connection.dart';
 import 'package:orca_mobile/src/realtime/platform_connector.dart';
 import 'package:orca_mobile/src/session/instance_address.dart';
@@ -95,6 +96,23 @@ class AppState extends ChangeNotifier {
     _user = await client.me();
     _error = null;
     _setStatus(AppStatus.signedIn);
+  }
+
+  /// A chat to open as soon as the home screen is there (a notification was tapped).
+  final ValueNotifier<NotificationTarget?> pendingTarget =
+      ValueNotifier<NotificationTarget?>(null);
+
+  /// Opens the chat of a tapped notification: switches to its server first if another one is active.
+  Future<void> openTarget(NotificationTarget target) async {
+    if (_demo != null || _catalog.byId(target.instanceId) == null) {
+      return;
+    }
+    if (_catalog.activeId != target.instanceId) {
+      await switchTo(target.instanceId);
+    }
+    if (_status == AppStatus.signedIn) {
+      pendingTarget.value = target;
+    }
   }
 
   /// Error for the state [AppStatus.unreachable]; otherwise `null`.

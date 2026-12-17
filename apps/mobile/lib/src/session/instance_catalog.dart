@@ -68,6 +68,15 @@ class InstanceCatalog {
     return null;
   }
 
+  SavedInstance? byId(String id) {
+    for (final instance in instances) {
+      if (instance.id == id) {
+        return instance;
+      }
+    }
+    return null;
+  }
+
   SavedInstance? byBaseUrl(Uri baseUrl) {
     for (final instance in instances) {
       if (instance.baseUrl == baseUrl) {

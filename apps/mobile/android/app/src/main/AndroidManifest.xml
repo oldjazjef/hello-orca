@@ -2,6 +2,8 @@
     <!-- The app talks to the hello-orca server. Without this permission a release build cannot connect
          (debug builds get it through src/debug/AndroidManifest.xml). -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Notifications about questions, approvals and finished jobs (Android 13+ asks when the person turns them on). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- usesCleartextTraffic: a local server often runs without a certificate, e.g. http://192.168.1.20. Public
          instances (Coolify) should use https. -->
     <application
