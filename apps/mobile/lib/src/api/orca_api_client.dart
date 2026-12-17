@@ -211,13 +211,16 @@ class OrcaApiClient {
   }
 
   /// `GET .../files/:fileId/content`: the bytes of a file from Files (e.g. an attached photo).
+  /// With [width] the server delivers a PNG preview of an image at most that wide (much smaller than the original).
   Future<Uint8List> fileBytes(
     String workspaceId,
     String projectId,
-    String fileId,
-  ) async => (await _sendRaw(
+    String fileId, {
+    int? width,
+  }) async => (await _sendRaw(
     'GET',
     '/workspaces/$workspaceId/projects/$projectId/files/$fileId/content',
+    query: width == null ? null : {'w': '$width'},
   )).bodyBytes;
 
   /// `GET .../thread-images`: images from job threads (the newest, ascending by time).

@@ -7,10 +7,12 @@ import { UuidPipe } from "../common/uuid.pipe.js";
 import { parseOrBadRequest } from "../common/zod-validation.pipe.js";
 import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { FilesService } from "./files.service.js";
-import { sendFile } from "./send-file.js";
+import { sendFile, sendThumbnail } from "./send-file.js";
+import { canThumbnail } from "./thumbnail.js";
 import { zipStream } from "./zip-stream.js";
 
-const DownloadQuery = z.object({ download: z.enum(["0", "1"]).optional() });
+/** `w`: deliver a PNG preview of an image at most this many pixels wide (board, lists). */
+const DownloadQuery = z.object({ download: z.enum(["0", "1"]).optional(), w: z.coerce.number().int().min(16).max(1600).optional() });
 
 /**
  * Files of a project for humans: list, upload (`PUT …/files/content?path=…`, body = bytes,
@@ -65,8 +67,13 @@ export class FilesController {
     @Query() query: unknown,
     @Res() response: Response,
   ): Promise<void> {
-    const { download } = parseOrBadRequest(DownloadQuery, query);
-    sendFile(response, await this.files.downloadForMember(membership.workspaceId, projectId, fileId), download === "1");
+    const { download, w } = parseOrBadRequest(DownloadQuery, query);
+    const file = await this.files.downloadForMember(membership.workspaceId, projectId, fileId);
+    if (w !== undefined && download !== "1" && canThumbnail(file.file.mimeType)) {
+      await sendThumbnail(response, file, w);
+      return;
+    }
+    sendFile(response, file, download === "1");
   }
 
   /** ZIP download of a selection: `POST …/files/archive` with `{ fileIds, folders }`; the archive is streamed. */

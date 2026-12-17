@@ -1,6 +1,8 @@
+import { buffer } from "node:stream/consumers";
 import type { Response } from "express";
 import type { FileDownload } from "./files.service.js";
 import { isInlineSafe } from "./mime-types.js";
+import { thumbnail } from "./thumbnail.js";
 
 /** File name for `Content-Disposition` (RFC 6266/5987), ASCII fallback plus UTF-8 variant. */
 function contentDisposition(kind: "inline" | "attachment", path: string): string {
@@ -27,4 +29,29 @@ export function sendFile(response: Response, download: FileDownload, forceDownlo
     response.destroy();
   });
   stream.pipe(response);
+}
+
+/**
+ * Delivers a small PNG preview of an image (`?w=`). The ETag depends on content and width, so clients revalidate cheaply.
+ * If the image cannot be scaled, the original goes out instead.
+ */
+export async function sendThumbnail(response: Response, download: FileDownload, width: number): Promise<void> {
+  const { file, stream } = download;
+  let source: Buffer;
+  try {
+    source = await buffer(stream);
+  } catch {
+    response.destroy();
+    return;
+  }
+  const preview = thumbnail(source, file.mimeType, file.sha256, width);
+  const body = preview ?? source;
+  response.setHeader("Content-Type", preview === undefined ? file.mimeType : "image/png");
+  response.setHeader("Content-Length", String(body.length));
+  response.setHeader("Content-Disposition", contentDisposition("inline", file.path));
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
+  response.setHeader("Cache-Control", "private, no-cache");
+  response.setHeader("ETag", `"${file.sha256}-${String(width)}"`);
+  response.end(body);
 }
