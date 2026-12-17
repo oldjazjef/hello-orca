@@ -5,7 +5,7 @@ import { ChatMessage, ChatMessageListResponse, HOST_ID_HEADER, ProjectFile, Proj
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type EnrolledHost, type TestHostSocket } from "./host-client.js";
 import { readZip } from "./zip-helper.js";
-import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
+import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { agentBody, createProject, createTemplate, instantiate, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
@@ -125,6 +125,28 @@ describe.skipIf(databaseUrl === undefined)("Files of a project (with Postgres)",
       expect((await archive({ folders: ["nothing"] })).status).toBe(404);
       const noAuth = await fetch(`${server.baseUrl}${filesPath()}/archive`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ folders: ["docs"] }) });
       expect(noAuth.status).toBe(401);
+    });
+
+    it("lets owners change the space limit of a project; members may only read it", async () => {
+      const put = async (cookie: string, quotaBytes: number | null): Promise<Response> =>
+        fetch(`${server.baseUrl}${filesPath()}/quota`, { method: "PUT", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ quotaBytes }) });
+      const get = async (cookie: string): Promise<unknown> => (await fetch(`${server.baseUrl}${filesPath()}/quota`, { headers: { cookie } })).json();
+
+      expect(await get(owner)).toEqual({ quotaBytes: 2500, isCustom: false, defaultQuotaBytes: 2500, usedBytes: 0 });
+      expect((await put(owner, 1500)).status).toBe(200);
+      expect(await get(owner)).toEqual({ quotaBytes: 1500, isCustom: true, defaultQuotaBytes: 2500, usedBytes: 0 });
+      expect((await list()).quotaBytes).toBe(1500);
+      expect((await upload("one.bin", new Uint8Array(1000))).status).toBe(200);
+      expect((await upload("two.bin", new Uint8Array(1000))).status).toBe(413);
+      expect((await put(owner, 5000)).status).toBe(200);
+      expect((await upload("two.bin", new Uint8Array(1000))).status).toBe(200);
+      expect((await put(owner, 0)).status).toBe(400);
+      expect((await put(owner, null)).status).toBe(200);
+      expect(await get(owner)).toMatchObject({ quotaBytes: 2500, isCustom: false });
+
+      const member = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+      expect((await put(member.cookie, 9999)).status).toBe(403);
+      expect(await get(member.cookie)).toMatchObject({ quotaBytes: 2500 });
     });
 
     it("rejects an upload without the upload header (CSRF protection)", async () => {

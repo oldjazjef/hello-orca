@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "files_quota_bytes" bigint;

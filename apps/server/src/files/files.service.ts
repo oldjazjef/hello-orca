@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
-import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, type FileAuthor, type FilesArchiveRequest, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
+import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, type FileAuthor, type FilesQuota, type FilesArchiveRequest, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
 import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
@@ -144,6 +144,22 @@ export class FilesService {
     }));
   }
 
+  /** The space limit of the project's Files, its default and the use. */
+  async quotaForMember(workspaceId: string, projectId: string): Promise<FilesQuota> {
+    await requireProject(this.db, workspaceId, projectId);
+    return this.quotaOf(projectId);
+  }
+
+  /** Sets the project's limit (`null` = back to the instance default). A limit below the current use only blocks new uploads. */
+  async setQuota(workspaceId: string, projectId: string, quotaBytes: number | null): Promise<FilesQuota> {
+    await requireProject(this.db, workspaceId, projectId);
+    await this.db
+      .update(projects)
+      .set({ filesQuotaBytes: quotaBytes })
+      .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)));
+    return this.quotaOf(projectId);
+  }
+
   async removeByMember(workspaceId: string, projectId: string, fileId: string): Promise<void> {
     await requireProject(this.db, workspaceId, projectId);
     const [row] = await this.db
@@ -261,6 +277,22 @@ export class FilesService {
     return Buffer.concat(chunks);
   }
 
+  /** Effective limit of a project in bytes. */
+  private async quotaBytesOf(projectId: string): Promise<number> {
+    const [row] = await this.db.select({ quota: projects.filesQuotaBytes }).from(projects).where(eq(projects.id, projectId)).limit(1);
+    return row?.quota ?? this.config.files.projectMaxBytes;
+  }
+
+  private async quotaOf(projectId: string): Promise<FilesQuota> {
+    const [row] = await this.db.select({ quota: projects.filesQuotaBytes }).from(projects).where(eq(projects.id, projectId)).limit(1);
+    return {
+      quotaBytes: row?.quota ?? this.config.files.projectMaxBytes,
+      isCustom: row?.quota !== null && row?.quota !== undefined,
+      defaultQuotaBytes: this.config.files.projectMaxBytes,
+      usedBytes: await this.usedBytes(projectId),
+    };
+  }
+
   private async listResponse(projectId: string, prefix: string): Promise<ProjectFileListResponse> {
     const rows = await this.db
       .select()
@@ -271,7 +303,7 @@ export class FilesService {
     return {
       files: rows.map((row) => this.toDto(row)),
       usedBytes: await this.usedBytes(projectId),
-      quotaBytes: this.config.files.projectMaxBytes,
+      quotaBytes: await this.quotaBytesOf(projectId),
       fileMaxBytes: this.config.files.fileMaxBytes,
     };
   }
@@ -315,7 +347,7 @@ export class FilesService {
           .from(projectFiles)
           .where(eq(projectFiles.projectId, projectId));
         const after = Number(usage?.total ?? 0) - (existing?.sizeBytes ?? 0) + blob.sizeBytes;
-        if (after > this.config.files.projectMaxBytes) {
+        if (after > (await this.quotaBytesOf(projectId))) {
           throw new PayloadTooLargeException("The project's Files is full. Please delete files first.");
         }
         previousKey = existing?.storageKey;

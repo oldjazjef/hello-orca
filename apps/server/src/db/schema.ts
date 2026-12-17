@@ -182,6 +182,8 @@ export const projects = pgTable(
     autoMerge: boolean("auto_merge").notNull().default(false),
     /** Remote work (writes from the mobile app) is allowed (default: yes); otherwise app sessions may only read. */
     remoteWorkAllowed: boolean("remote_work_allowed").notNull().default(true),
+    /** Space of the project's Files in bytes; `null` = the instance default (`ORCA_PROJECT_FILES_MAX_BYTES`). */
+    filesQuotaBytes: bigint("files_quota_bytes", { mode: "number" }),
     /** The coordinator may create, change and delete schedules (default: no). */
     coordinatorSchedules: boolean("coordinator_schedules").notNull().default(false),
   },

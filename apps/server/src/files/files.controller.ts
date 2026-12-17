@@ -1,11 +1,11 @@
 import { Body, Controller, Delete, Get, HttpCode, Post, Param, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
-import { ChatUploadQuery, FilesArchiveRequest, ListFilesQuery, type OkResponse, type ProjectFile, type ProjectFileListResponse, UploadFileQuery } from "@orca/protocol";
+import { ChatUploadQuery, type FilesQuota, UpdateFilesQuotaRequest, FilesArchiveRequest, ListFilesQuery, type OkResponse, type ProjectFile, type ProjectFileListResponse, UploadFileQuery } from "@orca/protocol";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { BinaryUpload } from "../common/json-only.guard.js";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { parseOrBadRequest } from "../common/zod-validation.pipe.js";
-import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { FilesService } from "./files.service.js";
 import { sendFile } from "./send-file.js";
 import { zipStream } from "./zip-stream.js";
@@ -25,6 +25,24 @@ export class FilesController {
   list(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Query() query: unknown): Promise<ProjectFileListResponse> {
     const { prefix } = parseOrBadRequest(ListFilesQuery, query);
     return this.files.listForMember(membership.workspaceId, projectId, prefix);
+  }
+
+  /** Space limit of the project's Files and its use. Any member of the workspace. */
+  @Get("quota")
+  quota(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<FilesQuota> {
+    return this.files.quotaForMember(membership.workspaceId, projectId);
+  }
+
+  /** Sets the space limit (`{ quotaBytes }`, `null` = instance default). Owners and admins only. */
+  @Put("quota")
+  @RequireRole(...MANAGER_ROLES)
+  setQuota(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Body() body: unknown,
+  ): Promise<FilesQuota> {
+    const { quotaBytes } = parseOrBadRequest(UpdateFilesQuotaRequest, body);
+    return this.files.setQuota(membership.workspaceId, projectId, quotaBytes);
   }
 
   @Put("content")

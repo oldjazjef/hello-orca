@@ -299,6 +299,7 @@ describe("ProjectPage (header, tabs, side panel)", () => {
         "Merge",
         "Coordinator",
         "Harness",
+        "Storage",
         "Remote work",
         "Delete project",
       ]);

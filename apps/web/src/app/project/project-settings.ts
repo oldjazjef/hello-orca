@@ -9,6 +9,7 @@ import { HarnessEditor } from "../harness/harness-editor";
 import { DeleteProjectSection } from "./delete-project-section";
 import { MergeSettingsSection } from "./merge-settings-section";
 import { type SettingsSection, visibleSections } from "./project-location";
+import { FilesQuotaSection } from "./files-quota-section";
 import { RemoteWorkSection } from "./remote-work-section";
 import { RepositoriesSection } from "./repositories-section";
 import { SchedulesSection } from "../schedules/schedules-section";
@@ -19,7 +20,7 @@ import { SchedulesSection } from "../schedules/schedules-section";
  */
 @Component({
   selector: "orca-project-settings",
-  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, DeleteProjectSection, SchedulesSection],
+  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, FilesQuotaSection, DeleteProjectSection, SchedulesSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="snav" [attr.aria-label]="t('project.settings.navLabel')">
@@ -60,6 +61,9 @@ import { SchedulesSection } from "../schedules/schedules-section";
         }
         @case ("harness") {
           <orca-harness-editor [workspaceId]="workspaceId()" [projectId]="projectId()" />
+        }
+        @case ("storage") {
+          <orca-files-quota [workspaceId]="workspaceId()" [projectId]="projectId()" />
         }
         @case ("remote") {
           <orca-remote-work [workspaceId]="workspaceId()" [projectId]="projectId()" [initial]="remoteWorkAllowed()" />
