@@ -17,6 +17,8 @@ export const teams: Messages["teams"] = {
     },
   },
   templates: {
+    loading: "Lädt …",
+    onlyManagers: "Nur Eigentümer und Admins können Team-Vorlagen verwalten.",
     heading: "Team-Vorlagen",
     hint: "Vorlagen werden in Projekte kopiert. Änderungen wirken nur auf neu instanziierte Teams.",
     none: "Noch keine Vorlage.",

@@ -30,6 +30,7 @@ export const ui = {
     overview: "Overview – hello-orca",
     members: "Members – hello-orca",
     modelProviders: "Model providers – hello-orca",
+    teamTemplates: "Team templates – hello-orca",
     hosts: "Hosts – hello-orca",
     project: "Project – hello-orca",
     setup: "Set up hello-orca",

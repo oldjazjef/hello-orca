@@ -66,6 +66,7 @@ describe("AppShell", () => {
               { path: "w/:workspaceId", component: DummyPage },
               { path: "w/:workspaceId/members", component: DummyPage },
               { path: "w/:workspaceId/hosts", component: DummyPage },
+              { path: "w/:workspaceId/team-templates", component: DummyPage },
               { path: "w/:workspaceId/p/:projectId", component: DummyPage },
             ],
           },
@@ -120,6 +121,13 @@ describe("AppShell", () => {
     expect(hosts[0]?.querySelector(".status-dot--online")).not.toBeNull();
     expect(hosts[1]?.querySelector(".status-dot--online")).toBeNull();
     expect(hosts[0]?.textContent).toContain("2/4");
+  });
+
+  it("links to the team templates page for owners", async () => {
+    const root = await open(`/w/${WORKSPACE_ID}`);
+    const link = root.querySelector("[data-testid=nav-team-templates]");
+    expect(link?.textContent.trim()).toBe("Team templates");
+    expect(link?.getAttribute("href")).toBe(`/w/${WORKSPACE_ID}/team-templates`);
   });
 
   it("counts change sets to approve as waiting on you unless switched off in «Waiting on you»", async () => {

@@ -95,10 +95,6 @@
       </section>
     </div>
 
-    @if (workspace.role !== "member") {
-      <orca-team-templates [workspaceId]="workspace.id" />
-    }
-
     @if (creating()) {
       <orca-create-project-dialog [workspaceId]="workspace.id" (closed)="creating.set(false)" />
     }

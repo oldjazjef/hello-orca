@@ -66,7 +66,4 @@ describe("WorkspacePage (overview)", () => {
     expect(root.querySelector("[role=dialog]")).not.toBeNull();
   });
 
-  it("does not show team templates to members", () => {
-    expect(root.querySelector("orca-team-templates")).toBeNull();
-  });
 });
