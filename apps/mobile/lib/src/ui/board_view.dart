@@ -341,6 +341,8 @@ class _ElementView extends StatelessWidget {
                   : Image.memory(
                       bytes,
                       fit: BoxFit.fill,
+                      cacheWidth: 480,
+                      gaplessPlayback: true,
                       errorBuilder: (_, _, _) =>
                           const Icon(Icons.broken_image_outlined),
                     );

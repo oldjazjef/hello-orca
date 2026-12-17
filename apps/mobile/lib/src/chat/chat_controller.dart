@@ -124,6 +124,49 @@ class ProjectChatController extends ChangeNotifier
         return future;
       });
 
+  /// Width of the previews on the board (phone screens; the server never enlarges).
+  static const int boardPreviewWidth = 480;
+  static const int _maxParallelPreviews = 4;
+  int _runningPreviews = 0;
+  final List<Completer<void>> _waitingPreviews = <Completer<void>>[];
+
+  /// A small preview of a board image: loaded at most [_maxParallelPreviews] at a time and only once per image.
+  Future<Uint8List> boardImageBytes(String fileId) =>
+      _imageBytes.putIfAbsent('board:$fileId', () {
+        final future = _loadPreview(fileId);
+        unawaited(
+          future.then<void>(
+            (_) {},
+            onError: (Object _) => _imageBytes.remove('board:$fileId'),
+          ),
+        );
+        return future;
+      });
+
+  Future<Uint8List> _loadPreview(String fileId) async {
+    if (_runningPreviews >= _maxParallelPreviews) {
+      final turn = Completer<void>();
+      _waitingPreviews.add(turn);
+      await turn.future;
+    } else {
+      _runningPreviews++;
+    }
+    try {
+      return await api.fileBytes(
+        workspaceId,
+        projectId,
+        fileId,
+        width: boardPreviewWidth,
+      );
+    } finally {
+      if (_waitingPreviews.isEmpty) {
+        _runningPreviews--;
+      } else {
+        _waitingPreviews.removeAt(0).complete();
+      }
+    }
+  }
+
   Runner? runnerById(String runnerId) => _runners[runnerId];
 
   /// Highest output sequence number reported by an event (0 if none).

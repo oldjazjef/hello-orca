@@ -297,7 +297,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                 widget.project.id,
                 since,
               ),
-              imageBytes: _chat.fileBytes,
+              imageBytes: _chat.boardImageBytes,
               liveVersion: _chat.boardVersion,
             )
           else
