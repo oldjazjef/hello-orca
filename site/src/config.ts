@@ -37,8 +37,7 @@ export interface LegalContact {
 export const config: SiteConfig = {
   repo: 'oldjazjef/hello-orca',
   storeLinks: {
-    // Placeholder: e.g. 'https://play.google.com/store/apps/details?id=com.helloeme.helloorca'
-    googlePlay: null,
+    googlePlay: 'https://play.google.com/store/apps/details?id=com.helloeme.helloorca',
     // Placeholder: e.g. 'https://apps.apple.com/app/id0000000000'
     appStore: null,
   },
