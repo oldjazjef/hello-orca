@@ -112,6 +112,28 @@ export function localizedPathProblem(path: string): string | undefined {
   return filePathProblem(path);
 }
 
+function entryKey(entry: FilesEntry): string {
+  return entry.kind === "folder" ? `folder:${entry.path}` : `file:${entry.file.id}`;
+}
+
+/** Name of the ZIP: the folder if exactly one is chosen, else `hello-orca-files`. */
+export function archiveName(folders: readonly string[], openFolder: string): string {
+  const only = folders.length === 1 ? folders[0] : undefined;
+  const base = only === undefined ? "hello-orca-files" : only.slice(only.lastIndexOf("/") + 1);
+  return `${base === "" ? openFolder || "hello-orca-files" : base}.zip`;
+}
+
+/** Lets the browser save `url` as `name` (an anchor with `download`). */
+function saveBlobFromUrl(url: string, name: string): void {
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.rel = "noopener";
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+}
+
 /**
  * Files of a project: shared files that agents (through their tools) and people put there. List with download,
  * upload into an optional folder and delete. Folder view (one level at a time, with breadcrumb) or flat list; the table
@@ -189,11 +211,32 @@ export function localizedPathProblem(path: string): string | undefined {
             <span class="hint count" role="status" data-testid="files-count">{{ countLabel() }}</span>
           </div>
 
+          @if (selectedCount() > 0) {
+            <div class="selection-bar" role="toolbar" [attr.aria-label]="t('project.files.select.barLabel')" data-testid="files-selection-bar">
+              <span class="selected-count" role="status" data-testid="files-selected-count">{{ t("project.files.select.count", { count: formatNumber(selectedCount()) }) }}</span>
+              <button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="downloadSelection()" data-testid="files-download-selection">
+                {{ selectionIsSingleFile() ? t("project.files.select.download") : t("project.files.select.downloadZip") }}
+              </button>
+              <button type="button" class="btn btn-sm btn-ghost" (click)="clearSelection()" data-testid="files-clear-selection">{{ t("project.files.select.clear") }}</button>
+            </div>
+          }
+
           <div class="table-wrap scroller" (scroll)="onScroll($event)" data-testid="files-scroller">
             <table data-testid="files-list">
               <caption class="sr-only">{{ t("project.files.caption") }}</caption>
               <thead>
                 <tr>
+                  <th scope="col" class="check">
+                    <input
+                      type="checkbox"
+                      [checked]="allSelected()"
+                      [indeterminate]="someSelected()"
+                      [disabled]="entries().length === 0"
+                      [attr.aria-label]="t('project.files.select.all')"
+                      (change)="toggleAll()"
+                      data-testid="files-select-all"
+                    />
+                  </th>
                   <th scope="col">{{ t("project.files.file") }}</th>
                   <th scope="col">{{ t("project.files.size") }}</th>
                   <th scope="col" class="wide-only">{{ t("project.files.lastBy") }}</th>
@@ -204,6 +247,7 @@ export function localizedPathProblem(path: string): string | undefined {
               <tbody>
                 @if (layout() === "folders" && folder() !== "") {
                   <tr class="folder-row" data-testid="files-up">
+                    <td></td>
                     <td class="path" colspan="5">
                       <button type="button" class="link" (click)="openFolder(parentOf(folder()))">
                         <ng-icon class="icon" name="lucideCornerLeftUp" aria-hidden="true" />{{ t("project.files.layout.up") }}
@@ -213,7 +257,10 @@ export function localizedPathProblem(path: string): string | undefined {
                 }
                 @for (entry of visibleEntries(); track entryKey(entry)) {
                   @if (entry.kind === "folder") {
-                    <tr class="folder-row" data-testid="files-folder-row">
+                    <tr class="folder-row" [class.selected]="isSelected(entry)" data-testid="files-folder-row">
+                      <td class="check">
+                        <input type="checkbox" [checked]="isSelected(entry)" [attr.aria-label]="t('project.files.select.row', { name: entry.name })" (change)="toggle(entry)" data-testid="files-select-row" />
+                      </td>
                       <td class="path">
                         <button type="button" class="link" (click)="openFolder(entry.path)" [attr.aria-label]="t('project.files.layout.openFolder', { name: entry.name })">
                           <ng-icon class="icon folder-icon" name="lucideFolder" aria-hidden="true" />{{ entry.name }}
@@ -225,7 +272,10 @@ export function localizedPathProblem(path: string): string | undefined {
                       <td></td>
                     </tr>
                   } @else {
-                    <tr data-testid="files-row">
+                    <tr [class.selected]="isSelected(entry)" data-testid="files-row">
+                      <td class="check">
+                        <input type="checkbox" [checked]="isSelected(entry)" [attr.aria-label]="t('project.files.select.row', { name: entry.file.path })" (change)="toggle(entry)" data-testid="files-select-row" />
+                      </td>
                       <td class="path">
                         @if (layout() === "flat") {
                           @if (folderOf(entry.file.path); as parent) {
@@ -256,7 +306,7 @@ export function localizedPathProblem(path: string): string | undefined {
                 }
                 @if (hasMore()) {
                   <tr class="more-row" data-testid="files-more">
-                    <td colspan="5">
+                    <td colspan="6">
                       <button type="button" class="btn btn-sm btn-ghost" (click)="showMore()">{{ t("project.files.showMore") }}</button>
                     </td>
                   </tr>
@@ -421,6 +471,27 @@ export function localizedPathProblem(path: string): string | undefined {
       justify-content: flex-end;
       white-space: nowrap;
     }
+    .check {
+      inline-size: 1%;
+      padding-inline-end: 0;
+    }
+    .selection-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(var(--spacing) * 3);
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
+      background: var(--muted);
+    }
+    .selected-count {
+      font-weight: 600;
+      margin-inline-end: auto;
+    }
+    tr.selected td {
+      background: var(--muted);
+    }
     .more-row td {
       text-align: center;
     }
@@ -483,6 +554,9 @@ export class ProjectFilesSection implements OnInit {
   protected readonly folder = signal("");
   /** How many rows are rendered; grows by {@link FILES_CHUNK} when the table is scrolled near its end. */
   protected readonly visibleCount = signal(FILES_CHUNK);
+  /** Selected rows: `file:<id>` or `folder:<path>`. A folder stands for everything below it. */
+  protected readonly selection = signal<ReadonlySet<string>>(new Set());
+  protected readonly formatNumber = formatNumber;
 
   protected readonly crumbs = computed(() => folderCrumbs(this.folder()));
   protected readonly entries = computed<readonly FilesEntry[]>(() => {
@@ -500,6 +574,12 @@ export class ProjectFilesSection implements OnInit {
     return folders === 0 ? fileText : t("project.files.layout.counts", { folders: this.folderCountLabel(folders), files: fileText });
   });
 
+  protected readonly selectedCount = computed(() => this.selection().size);
+  protected readonly allSelected = computed(() => this.entries().length > 0 && this.entries().every((entry) => this.selection().has(entryKey(entry))));
+  protected readonly someSelected = computed(() => this.selection().size > 0 && !this.allSelected());
+  /** Exactly one file and no folder: downloaded as it is, without a ZIP. */
+  protected readonly selectionIsSingleFile = computed(() => this.selectedFile() !== undefined);
+
   ngOnInit(): void {
     this.reload();
   }
@@ -507,17 +587,81 @@ export class ProjectFilesSection implements OnInit {
   protected setLayout(layout: FilesLayout): void {
     this.layout.set(layout);
     this.visibleCount.set(FILES_CHUNK);
+    this.clearSelection();
     storeLayout(layout);
   }
 
   protected openFolder(folder: string): void {
     this.folder.set(normalizeFolder(folder));
     this.visibleCount.set(FILES_CHUNK);
+    this.clearSelection();
     this.error.set(undefined);
   }
 
-  protected entryKey(entry: FilesEntry): string {
-    return entry.kind === "folder" ? `folder:${entry.path}` : entry.file.id;
+  protected entryKey = entryKey;
+
+  protected isSelected(entry: FilesEntry): boolean {
+    return this.selection().has(entryKey(entry));
+  }
+
+  protected toggle(entry: FilesEntry): void {
+    const key = entryKey(entry);
+    this.selection.update((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  /** Selects every row of the current view (all folders and files of the open level, or all files when flat), or clears. */
+  protected toggleAll(): void {
+    this.selection.set(this.allSelected() ? new Set() : new Set(this.entries().map(entryKey)));
+  }
+
+  protected clearSelection(): void {
+    this.selection.set(new Set());
+  }
+
+  private selectedFile(): ProjectFile | undefined {
+    const keys = [...this.selection()];
+    const [only] = keys;
+    if (keys.length !== 1 || only === undefined || only.startsWith("folder:")) {
+      return undefined;
+    }
+    return this.list()?.files.find((file) => `file:${file.id}` === only);
+  }
+
+  /** One file is downloaded directly; anything else comes as a ZIP that the server builds from the selection. */
+  protected downloadSelection(): void {
+    const single = this.selectedFile();
+    if (single !== undefined) {
+      saveBlobFromUrl(`${this.contentUrl(single)}?download=1`, this.nameOf(single.path));
+      return;
+    }
+    const keys = [...this.selection()];
+    const fileIds = keys.filter((key) => key.startsWith("file:")).map((key) => key.slice("file:".length));
+    const folders = keys.filter((key) => key.startsWith("folder:")).map((key) => key.slice("folder:".length));
+    this.error.set(undefined);
+    this.busy.set(true);
+    this.api
+      .downloadFilesArchive(this.workspaceId(), this.projectId(), { fileIds, folders })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (blob) => {
+          this.busy.set(false);
+          const url = URL.createObjectURL(blob);
+          saveBlobFromUrl(url, archiveName(folders, this.folder()));
+          setTimeout(() => {
+            URL.revokeObjectURL(url);
+          }, 10_000);
+        },
+        error: (error: unknown) => {
+          this.busy.set(false);
+          this.error.set(apiErrorMessage(error, t("project.files.select.downloadFailed")));
+        },
+      });
   }
 
   /** Renders the next rows once the table is scrolled close to its end. */
@@ -638,6 +782,8 @@ export class ProjectFilesSection implements OnInit {
       .subscribe({
         next: (list) => {
           this.list.set(list);
+          const ids = new Set(list.files.map((file) => `file:${file.id}`));
+          this.selection.update((current) => new Set([...current].filter((key) => key.startsWith("folder:") || ids.has(key))));
           // A folder whose last file was deleted is gone: go up to the nearest one that still exists.
           let folder = this.folder();
           while (!folderExists(list.files, folder)) {

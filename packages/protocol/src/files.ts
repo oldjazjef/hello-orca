@@ -120,6 +120,18 @@ export type FileByPathQuery = z.infer<typeof FileByPathQuery>;
 export const ListFilesQuery = z.object({ prefix: FilePrefix });
 export type ListFilesQuery = z.infer<typeof ListFilesQuery>;
 
+/**
+ * Request of a ZIP download: single files by ID and folders by path (everything below a folder is included, with its
+ * folder structure kept). At least one of the two.
+ */
+export const FilesArchiveRequest = z
+  .object({
+    fileIds: z.array(z.uuid()).max(FILE_LIST_MAX).default([]),
+    folders: z.array(FilePath).max(FILE_LIST_MAX).default([]),
+  })
+  .refine((request) => request.fileIds.length + request.folders.length > 0, { error: "Select at least one file or folder." });
+export type FilesArchiveRequest = z.infer<typeof FilesArchiveRequest>;
+
 // ---------------------------------------------------------------- Tools in the runner (MCP server ↔ host)
 
 /** Files tools. The host executes them itself (over HTTP); they do not go to the server as `agentRequest`. */

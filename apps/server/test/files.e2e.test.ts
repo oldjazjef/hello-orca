@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { ChatMessage, ChatMessageListResponse, HOST_ID_HEADER, ProjectFile, ProjectFileListResponse, UPLOAD_HEADER } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, type EnrolledHost, type TestHostSocket } from "./host-client.js";
+import { readZip } from "./zip-helper.js";
 import { databaseUrl, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { agentBody, createProject, createTemplate, instantiate, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
 
@@ -98,6 +99,32 @@ describe.skipIf(databaseUrl === undefined)("Files of a project (with Postgres)",
       await upload("b/three.txt", "3");
       expect((await list("?prefix=a/")).files.map((entry) => entry.path)).toEqual(["a/one.txt"]);
       expect((await list("?prefix=a_")).files.map((entry) => entry.path)).toEqual(["a_b/two.txt"]);
+    });
+
+    it("downloads a selection of files and folders as a ZIP", async () => {
+      const one = ProjectFile.parse(await (await upload("top.txt", "top")).json());
+      await upload("docs/a.txt", "A");
+      await upload("docs/deep/b.txt", "B");
+      await upload("docs2/c.txt", "C");
+      const archive = async (body: unknown): Promise<Response> =>
+        fetch(`${server.baseUrl}${filesPath()}/archive`, {
+          method: "POST",
+          headers: { cookie: owner, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+
+      const res = await archive({ fileIds: [one.id], folders: ["docs"] });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/zip");
+      expect(res.headers.get("content-disposition")).toMatch(/^attachment;/);
+      const files = readZip(Buffer.from(await res.arrayBuffer()));
+      expect([...files.keys()]).toEqual(["docs/a.txt", "docs/deep/b.txt", "top.txt"]);
+      expect(files.get("docs/deep/b.txt")?.toString()).toBe("B");
+
+      expect((await archive({ fileIds: [], folders: [] })).status).toBe(400);
+      expect((await archive({ folders: ["nothing"] })).status).toBe(404);
+      const noAuth = await fetch(`${server.baseUrl}${filesPath()}/archive`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ folders: ["docs"] }) });
+      expect(noAuth.status).toBe(401);
     });
 
     it("rejects an upload without the upload header (CSRF protection)", async () => {

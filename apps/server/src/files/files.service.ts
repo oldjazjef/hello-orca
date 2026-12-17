@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { ReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
-import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, type FileAuthor, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
-import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, type FileAuthor, type FilesArchiveRequest, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
+import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { requireProject } from "../common/project-lookup.js";
@@ -13,6 +13,7 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { jobs, type ProjectFileRow, projectFiles, projects, runners, users } from "../db/schema.js";
 import { BlobTooLargeError, FileStorage } from "./file-storage.js";
 import { mimeTypeOf } from "./mime-types.js";
+import { ZIP_MAX_BYTES, type ZipSource } from "./zip-stream.js";
 
 /** Who writes: a human (upload in the UI) or an agent in a job (via the host). */
 export type FileWriter =
@@ -113,6 +114,34 @@ export class FilesService {
     await requireProject(this.db, workspaceId, projectId);
     const row = await this.rowById(projectId, fileId);
     return { file: this.toDto(row), stream: this.storage.read(projectId, row.storageKey) };
+  }
+
+  /**
+   * The files of a selection (single files and everything below the chosen folders), ready for a ZIP archive, in path
+   * order. Same access as a single download: any member of the workspace; only files of this project can be named.
+   */
+  async archiveForMember(workspaceId: string, projectId: string, selection: FilesArchiveRequest): Promise<readonly ZipSource[]> {
+    await requireProject(this.db, workspaceId, projectId);
+    const conditions = [
+      ...(selection.fileIds.length > 0 ? [inArray(projectFiles.id, selection.fileIds)] : []),
+      ...selection.folders.map((folder) => like(projectFiles.path, likePrefix(`${folder}/`))),
+    ];
+    const rows = await this.db
+      .select()
+      .from(projectFiles)
+      .where(and(eq(projectFiles.projectId, projectId), or(...conditions)))
+      .orderBy(asc(projectFiles.path));
+    if (rows.length === 0) {
+      throw new NotFoundException("Nothing to download.");
+    }
+    if (rows.reduce((sum, row) => sum + row.sizeBytes, 0) > ZIP_MAX_BYTES) {
+      throw new PayloadTooLargeException("The selection is too large for one archive. Select fewer files.");
+    }
+    return rows.map((row) => ({
+      path: row.path,
+      modifiedAt: row.updatedAt,
+      open: () => this.storage.read(projectId, row.storageKey),
+    }));
   }
 
   async removeByMember(workspaceId: string, projectId: string, fileId: string): Promise<void> {
