@@ -1,5 +1,5 @@
-import { Controller, Delete, Get, HttpCode, Param, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
-import { ChatUploadQuery, ListFilesQuery, type OkResponse, type ProjectFile, type ProjectFileListResponse, UploadFileQuery } from "@orca/protocol";
+import { Body, Controller, Delete, Get, HttpCode, Post, Param, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { ChatUploadQuery, FilesArchiveRequest, ListFilesQuery, type OkResponse, type ProjectFile, type ProjectFileListResponse, UploadFileQuery } from "@orca/protocol";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { BinaryUpload } from "../common/json-only.guard.js";
@@ -8,6 +8,7 @@ import { parseOrBadRequest } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { FilesService } from "./files.service.js";
 import { sendFile } from "./send-file.js";
+import { zipStream } from "./zip-stream.js";
 
 const DownloadQuery = z.object({ download: z.enum(["0", "1"]).optional() });
 
@@ -48,6 +49,39 @@ export class FilesController {
   ): Promise<void> {
     const { download } = parseOrBadRequest(DownloadQuery, query);
     sendFile(response, await this.files.downloadForMember(membership.workspaceId, projectId, fileId), download === "1");
+  }
+
+  /** ZIP download of a selection: `POST …/files/archive` with `{ fileIds, folders }`; the archive is streamed. */
+  @Post("archive")
+  @HttpCode(200)
+  async archive(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Body() body: unknown,
+    @Res() response: Response,
+  ): Promise<void> {
+    const selection = parseOrBadRequest(FilesArchiveRequest, body);
+    const sources = await this.files.archiveForMember(membership.workspaceId, projectId, selection);
+    response.setHeader("Content-Type", "application/zip");
+    response.setHeader("Content-Disposition", 'attachment; filename="hello-orca-files.zip"');
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Cache-Control", "private, no-store");
+    try {
+      for await (const chunk of zipStream(sources)) {
+        if (response.destroyed) {
+          return;
+        }
+        if (!response.write(chunk)) {
+          await new Promise<void>((resolve) => {
+            response.once("drain", resolve);
+            response.once("close", resolve);
+          });
+        }
+      }
+      response.end();
+    } catch {
+      response.destroy();
+    }
   }
 
   @Delete(":fileId")

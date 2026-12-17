@@ -128,6 +128,16 @@ export const project: Messages["project"] = {
     uploadFailed: "«{path}» konnte nicht hochgeladen werden.",
     removeFailed: "Die Datei konnte nicht gelöscht werden.",
     loadFailed: "Die Ablage konnte nicht geladen werden.",
+    select: {
+      all: "Alle auswählen",
+      row: "{name} auswählen",
+      count: "{count} ausgewählt",
+      barLabel: "Aktionen für die Auswahl",
+      download: "Herunterladen",
+      downloadZip: "Als ZIP herunterladen",
+      clear: "Auswahl aufheben",
+      downloadFailed: "Der Download konnte nicht vorbereitet werden.",
+    },
     showMore: "Mehr anzeigen",
     layout: {
       label: "Ansicht",

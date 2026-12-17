@@ -129,6 +129,16 @@ export const project = {
     uploadFailed: "“{path}” could not be uploaded.",
     removeFailed: "The file could not be deleted.",
     loadFailed: "Files could not be loaded.",
+    select: {
+      all: "Select all",
+      row: "Select {name}",
+      count: "{count} selected",
+      barLabel: "Actions for the selection",
+      download: "Download",
+      downloadZip: "Download as ZIP",
+      clear: "Clear selection",
+      downloadFailed: "The download could not be prepared.",
+    },
     showMore: "Show more",
     layout: {
       label: "View",

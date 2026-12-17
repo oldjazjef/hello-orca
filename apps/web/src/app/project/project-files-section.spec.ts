@@ -2,7 +2,7 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import type { ProjectFile, ProjectFileListResponse } from "@orca/protocol";
-import { FILES_CHUNK, formatBytes, ProjectFilesSection } from "./project-files-section";
+import { archiveName, FILES_CHUNK, formatBytes, ProjectFilesSection } from "./project-files-section";
 import { hostElement } from "../test-dom";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -96,6 +96,41 @@ describe("ProjectFilesSection (files)", () => {
     element.querySelector<HTMLButtonElement>("[data-testid=files-up] button")?.click();
     fixture.detectChanges();
     expect(element.querySelector("[data-testid=files-up]")).toBeNull();
+  });
+
+  it("selects rows, selects all and downloads files and folders as a ZIP", () => {
+    fixture.detectChanges();
+    http.expectOne(FILES_URL).flush(listBody([file("board/a.png", uuid(1)), file("board/b/c.png", uuid(2)), file("notes.md", uuid(3))]));
+    fixture.detectChanges();
+    const element = hostElement(fixture);
+    expect(element.querySelector("[data-testid=files-selection-bar]")).toBeNull();
+
+    const boxes = element.querySelectorAll<HTMLInputElement>("[data-testid=files-select-row]");
+    expect(boxes.length).toBe(2);
+    boxes[0]?.click();
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=files-selected-count]")?.textContent).toContain("1 selected");
+    expect(element.querySelector<HTMLInputElement>("[data-testid=files-select-all]")?.indeterminate).toBe(true);
+
+    element.querySelector<HTMLInputElement>("[data-testid=files-select-all]")?.click();
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=files-selected-count]")?.textContent).toContain("2 selected");
+
+    element.querySelector<HTMLButtonElement>("[data-testid=files-download-selection]")?.click();
+    const archive = http.expectOne(`${FILES_URL}/archive`);
+    expect(archive.request.method).toBe("POST");
+    expect(archive.request.body).toEqual({ fileIds: [uuid(3)], folders: ["board"] });
+    archive.flush(new Blob(["zip"]), { status: 200, statusText: "OK" });
+
+    element.querySelector<HTMLButtonElement>("[data-testid=files-clear-selection]")?.click();
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=files-selection-bar]")).toBeNull();
+  });
+
+  it("names the archive after a single folder", () => {
+    expect(archiveName(["board/refs"], "")).toBe("refs.zip");
+    expect(archiveName(["a", "b"], "")).toBe("hello-orca-files.zip");
+    expect(archiveName([], "")).toBe("hello-orca-files.zip");
   });
 
   it("renders more rows when the table is scrolled to its end", () => {

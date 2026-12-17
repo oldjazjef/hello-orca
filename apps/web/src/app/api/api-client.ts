@@ -92,7 +92,7 @@ import {
   type HarnessPluginId,
   type UpdateHarnessPluginRequest,
 } from "@orca/protocol";
-import { ChatActivityResponse, type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
+import { ChatActivityResponse, type FilesArchiveRequest, type CreateChatRequestInput, ProjectChat, ProjectChatListResponse, type UpdateChatRequest } from "@orca/protocol";
 import { map, type Observable } from "rxjs";
 
 /**
@@ -282,6 +282,11 @@ export class ApiClient {
         headers: { "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
       })
       .pipe(map((body) => ProjectFile.parse(body)));
+  }
+
+  /** ZIP of a selection (single files by ID, folders by path); the archive is built and streamed by the server. */
+  downloadFilesArchive(workspaceId: string, projectId: string, request: FilesArchiveRequest): Observable<Blob> {
+    return this.http.post(`${this.filesPath(workspaceId, projectId)}/archive`, request, { responseType: "blob" });
   }
 
   removeFile(workspaceId: string, projectId: string, fileId: string): Observable<OkResponse> {
