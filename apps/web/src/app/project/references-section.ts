@@ -3,8 +3,10 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
   type ProjectFile,
   type ProjectReference,
+  type ReferenceHistoryEntry,
   ReferenceKind,
   type ReferenceSheet,
+  type ReferenceSheetInput,
   type ReferenceSlug,
   referencePrefix,
   slugifyReferenceName,
@@ -12,39 +14,65 @@ import {
 } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
-import { t } from "../i18n/i18n";
+import { formatDateTime, t } from "../i18n/i18n";
 import { Pill } from "../ui/pill";
 
-/** The editable fields of a sheet in the form (traits as text, one per line). */
+/** A decision in the form; `at` and `by` are missing until the server has saved it. */
+interface DraftDecision {
+  readonly at?: string;
+  readonly by: string;
+  readonly decision: string;
+  readonly reason: string;
+}
+
+/** The editable fields of a sheet in the form (traits as text, one per line). The history is read-only. */
 interface Draft {
   readonly name: string;
   readonly kind: ReferenceKind;
   readonly description: string;
+  readonly context: string;
   readonly traits: string;
+  readonly decisions: readonly DraftDecision[];
   readonly palette: readonly string[];
   readonly promptTemplate: string;
 }
 
-const EMPTY_DRAFT: Draft = { name: "", kind: "style", description: "", traits: "", palette: [], promptTemplate: "" };
+const EMPTY_DRAFT: Draft = { name: "", kind: "style", description: "", context: "", traits: "", decisions: [], palette: [], promptTemplate: "" };
 
-/** Form fields → sheet (empty lines and surrounding spaces of the traits dropped, colours in lowercase). */
-export function draftToSheet(draft: Draft): ReferenceSheet {
+/**
+ * Form fields → sheet (empty lines and surrounding spaces of the traits dropped, empty decisions dropped, colours in
+ * lowercase). The server keeps the history and dates new decisions.
+ */
+export function draftToSheet(draft: Draft): ReferenceSheetInput {
   return {
     version: 1,
     name: draft.name.trim(),
     kind: draft.kind,
     description: draft.description.trim(),
+    context: draft.context.trim(),
     traits: draft.traits
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line !== ""),
+    decisions: draft.decisions
+      .filter((decision) => decision.decision.trim() !== "")
+      .map((decision) => ({ ...(decision.at === undefined ? {} : { at: decision.at }), by: decision.by, decision: decision.decision.trim(), reason: decision.reason.trim() })),
     palette: draft.palette.map((color) => color.toLowerCase()),
     promptTemplate: draft.promptTemplate.trim(),
   };
 }
 
 export function sheetToDraft(sheet: ReferenceSheet): Draft {
-  return { name: sheet.name, kind: sheet.kind, description: sheet.description, traits: sheet.traits.join("\n"), palette: sheet.palette, promptTemplate: sheet.promptTemplate };
+  return {
+    name: sheet.name,
+    kind: sheet.kind,
+    description: sheet.description,
+    context: sheet.context,
+    traits: sheet.traits.join("\n"),
+    decisions: sheet.decisions,
+    palette: sheet.palette,
+    promptTemplate: sheet.promptTemplate,
+  };
 }
 
 /** Next unused colour suggestion for the palette. */
@@ -164,6 +192,19 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
             ></textarea>
           </label>
 
+          <label class="field">
+            {{ t("references.form.context") }}
+            <span class="hint">{{ t("references.form.contextHint") }}</span>
+            <textarea
+              [rows]="rowsFor(draft().context, 3)"
+              maxlength="8000"
+              [value]="draft().context"
+              (input)="patch({ context: value($event) })"
+              [attr.placeholder]="t('references.form.contextPlaceholder')"
+              data-testid="reference-context"
+            ></textarea>
+          </label>
+
           <div class="images" data-testid="reference-images">
             <div>
               <span class="label">{{ t("references.form.referenceImages") }}</span>
@@ -225,6 +266,38 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
             ></textarea>
           </label>
 
+          <fieldset class="field decisions" data-testid="reference-decisions">
+            <legend>{{ t("references.form.decisions") }}</legend>
+            <span class="hint">{{ t("references.form.decisionsHint") }}</span>
+            @for (decision of draft().decisions; track $index) {
+              <div class="decision" data-testid="reference-decision">
+                <div class="decision-fields">
+                  <input
+                    [value]="decision.decision"
+                    (input)="patchDecision($index, { decision: value($event) })"
+                    [attr.placeholder]="t('references.form.decisionPlaceholder')"
+                    [attr.aria-label]="t('references.form.decisionLabel', { index: $index + 1 })"
+                    maxlength="500"
+                    data-testid="reference-decision-text"
+                  />
+                  <input
+                    [value]="decision.reason"
+                    (input)="patchDecision($index, { reason: value($event) })"
+                    [attr.placeholder]="t('references.form.reasonPlaceholder')"
+                    [attr.aria-label]="t('references.form.reasonLabel', { index: $index + 1 })"
+                    maxlength="1000"
+                    data-testid="reference-decision-reason"
+                  />
+                  <span class="hint">{{ decisionMeta(decision) }}</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-ghost" (click)="removeDecision($index)" [attr.aria-label]="t('references.form.removeDecision', { index: $index + 1 })">×</button>
+              </div>
+            }
+            <button type="button" class="btn btn-sm add-decision" (click)="addDecision()" [disabled]="draft().decisions.length >= 100" data-testid="reference-add-decision">
+              {{ t("references.form.addDecision") }}
+            </button>
+          </fieldset>
+
           <fieldset class="field palette">
             <legend>{{ t("references.form.palette") }}</legend>
             <span class="hint">{{ t("references.form.paletteHint") }}</span>
@@ -268,6 +341,21 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
                 <code class="placeholder">{{ "{" + name + "}" }}</code>
               }
             </p>
+          }
+
+          @if (history().length > 0) {
+            <details class="history" data-testid="reference-history">
+              <summary>{{ t("references.form.history", { count: history().length }) }}</summary>
+              <p class="hint">{{ t("references.form.historyHint") }}</p>
+              <ol class="history-list" reversed>
+                @for (entry of history(); track $index) {
+                  <li>
+                    <span class="hint">{{ entryMeta(entry) }}</span>
+                    <span>{{ entryText(entry) }}</span>
+                  </li>
+                }
+              </ol>
+            </details>
           }
 
           @if (error(); as message) {
@@ -503,6 +591,39 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
       border: 0;
       background: none;
     }
+    .decision {
+      display: flex;
+      gap: calc(var(--spacing) * 2);
+      align-items: start;
+      padding: calc(var(--spacing) * 2);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--radius);
+    }
+    .decision-fields {
+      flex: 1;
+      display: grid;
+      gap: calc(var(--spacing) * 1);
+      font-weight: 400;
+    }
+    .add-decision {
+      justify-self: start;
+    }
+    .history summary {
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .history-list {
+      margin: calc(var(--spacing) * 2) 0 0;
+      padding-inline-start: calc(var(--spacing) * 6);
+      display: grid;
+      gap: calc(var(--spacing) * 1);
+      max-block-size: 20rem;
+      overflow-y: auto;
+    }
+    .history-list li {
+      display: grid;
+      gap: 0;
+    }
     .placeholder {
       margin-inline-start: calc(var(--spacing) * 1);
       padding: 0 calc(var(--spacing) * 1);
@@ -550,6 +671,8 @@ export class ReferencesSection implements OnInit {
     return slug === null ? undefined : this.references()?.find((reference) => reference.slug === slug);
   });
   protected readonly placeholders = computed(() => templatePlaceholders(this.draft().promptTemplate));
+  /** History of the open reference, newest first. */
+  protected readonly history = computed<readonly ReferenceHistoryEntry[]>(() => [...(this.currentReference()?.sheet?.history ?? [])].reverse());
   protected readonly slugProblem = computed<string | undefined>(() => {
     if (this.editing()?.slug !== null || this.draft().name.trim() === "") {
       return undefined;
@@ -609,6 +732,42 @@ export class ReferencesSection implements OnInit {
     if (kind.success) {
       this.patch({ kind: kind.data });
     }
+  }
+
+  protected addDecision(): void {
+    this.patch({ decisions: [...this.draft().decisions, { by: "", decision: "", reason: "" }] });
+  }
+
+  protected patchDecision(index: number, change: Partial<Pick<DraftDecision, "decision" | "reason">>): void {
+    this.patch({ decisions: this.draft().decisions.map((decision, at) => (at === index ? { ...decision, ...change } : decision)) });
+  }
+
+  protected removeDecision(index: number): void {
+    this.patch({ decisions: this.draft().decisions.filter((_, at) => at !== index) });
+  }
+
+  /** "18.12.2026 · Eme" for a saved decision, "new" for one not saved yet. */
+  protected decisionMeta(decision: DraftDecision): string {
+    if (decision.at === undefined) {
+      return t("references.form.decisionNew");
+    }
+    const date = formatDateTime(decision.at, { day: "numeric", month: "numeric", year: "numeric" });
+    return decision.by === "" ? date : `${date} · ${decision.by}`;
+  }
+
+  protected entryMeta(entry: ReferenceHistoryEntry): string {
+    const date = formatDateTime(entry.at, { day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    return entry.by === "" ? date : `${date} · ${entry.by}`;
+  }
+
+  /** E.g. "Decision: Mira wears no hat" or "Edited: description, palette". */
+  protected entryText(entry: ReferenceHistoryEntry): string {
+    const kind = t(`references.history.${entry.kind}`);
+    if (entry.kind === "edited") {
+      const fields = (entry.fields ?? []).map((field) => t(`references.fields.${field}`)).join(", ");
+      return fields === "" ? kind : `${kind}: ${fields}`;
+    }
+    return entry.text === "" ? kind : `${kind}: ${entry.text}`;
   }
 
   protected setColor(index: number, event: Event): void {

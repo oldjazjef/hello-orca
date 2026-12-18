@@ -137,7 +137,7 @@ export class AgentRelay implements AgentChannel {
    * Sets up a job's socket and writes its MCP configuration. Returns the path of the configuration in the container.
    * A second call for the same job returns the existing path.
    */
-  async open(jobId: string, runnerId: string, groups?: readonly ToolGroup[], repositories: readonly JobRepository[] = []): Promise<AgentPaths> {
+  async open(jobId: string, runnerId: string, groups?: readonly ToolGroup[], repositories: readonly JobRepository[] = [], jobNumber?: number): Promise<AgentPaths> {
     const existing = this.jobs.get(jobId);
     if (existing !== undefined) {
       return { mcpConfigPath: existing.containerConfig, socketPath: existing.containerSocket };
@@ -152,7 +152,7 @@ export class AgentRelay implements AgentChannel {
     mkdirSync(hostDir, { recursive: true, mode: 0o700 });
     const containerSocket = `${CONTAINER_JOBS_DIR}/${token}/${AGENT_SOCKET_NAME}`;
     const containerConfig = `${CONTAINER_JOBS_DIR}/${token}/${MCP_CONFIG_NAME}`;
-    writeFileSync(join(hostDir, MCP_CONFIG_NAME), mcpConfigText(containerSocket, groups), { mode: 0o600 });
+    writeFileSync(join(hostDir, MCP_CONFIG_NAME), mcpConfigText(containerSocket, groups, jobNumber), { mode: 0o600 });
 
     const job: JobSocket = {
       jobId,

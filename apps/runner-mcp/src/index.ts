@@ -13,5 +13,10 @@ if (socketPath === undefined || socketPath.trim() === "") {
 
 const client = new AgentSocketClient(socketPath);
 const filesDir = process.env["ORCA_MCP_FILES_DIR"];
-const server = createRunnerMcpServer(client, { groups: parseToolGroups(process.env["ORCA_MCP_GROUPS"]), filesDir: filesDir === undefined || filesDir.trim() === "" ? undefined : filesDir });
+const jobNumber = Number.parseInt(process.env["ORCA_MCP_JOB"] ?? "", 10);
+const server = createRunnerMcpServer(client, {
+  groups: parseToolGroups(process.env["ORCA_MCP_GROUPS"]),
+  filesDir: filesDir === undefined || filesDir.trim() === "" ? undefined : filesDir,
+  jobNumber: Number.isSafeInteger(jobNumber) && jobNumber > 0 ? jobNumber : undefined,
+});
 await server.connect(new StdioServerTransport());

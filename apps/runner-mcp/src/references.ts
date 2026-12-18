@@ -1,25 +1,27 @@
-import { copyFile, mkdir, readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
+  applyReferenceRecord,
   fillTemplate,
   findReference,
   groupReferenceFiles,
   type ProjectFile,
   type ProjectReference,
   ReadReferenceToolInput,
+  RecordReferenceInput,
+  REFERENCE_SHEET_MAX_BYTES,
   REFERENCE_TOOL_IMAGE_MAX_BYTES,
   REFERENCE_TOOL_IMAGES_MAX,
   REFERENCES_DIR,
   referenceSheetPath,
   referenceSlugOf,
   type ReferenceSlug,
+  referenceStoryText,
   templatePlaceholders,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
-
-/** A sheet larger than this is not read (same limit as on the server). */
-const SHEET_MAX_BYTES = 64 * 1024;
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -52,7 +54,7 @@ export async function loadReferences(caller: AgentCaller, filesDir: string): Pro
   const sheets = new Map<ReferenceSlug, unknown>();
   for (const file of files) {
     const slug = referenceSlugOf(file.path);
-    if (slug === undefined || file.path !== referenceSheetPath(slug) || file.sizeBytes > SHEET_MAX_BYTES) {
+    if (slug === undefined || file.path !== referenceSheetPath(slug) || file.sizeBytes > REFERENCE_SHEET_MAX_BYTES) {
       continue;
     }
     const staged = await stage(caller, filesDir, file.path);
@@ -163,6 +165,7 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
     `Reference "${sheet.name}" (${sheet.kind}, slug ${reference.slug}).`,
     sheet.description === "" ? undefined : `Description: ${sheet.description}`,
     sheet.traits.length === 0 ? undefined : `Fixed rules (always keep these):\n${sheet.traits.map((trait) => `- ${trait}`).join("\n")}`,
+    ...referenceStoryText(sheet),
     sheet.palette.length === 0 ? undefined : `Palette (use only these colours): ${sheet.palette.join(", ")}`,
     sheet.promptTemplate === "" ? undefined : `Prompt template${open.length > 0 ? ` (open placeholders: ${open.map((name) => `{${name}}`).join(", ")})` : ""}:\n${fillTemplate(sheet.promptTemplate, values)}`,
     saved.length === 0 ? "The reference has no images." : `Reference images (shown above, also in the container):\n${saved.map((path) => `- ${path}`).join("\n")}`,
@@ -171,4 +174,54 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
   ].filter((line): line is string => line !== undefined);
   content.push({ type: "text", text: lines.join("\n\n") });
   return { content };
+}
+
+/**
+ * `record_reference`: adds a decision, a rule, background or a note to a reference's sheet and its history, so that
+ * later tasks know how the reference came to be. Reads `reference.json`, changes it and writes it back through Files.
+ */
+export async function recordReference(caller: AgentCaller, filesDir: string | undefined, unavailable: string, by: string, input: unknown): Promise<CallToolResult> {
+  const parsed = RecordReferenceInput.safeParse(input);
+  if (!parsed.success) {
+    return failure(parsed.error.issues.map((issue) => issue.message).join(" "));
+  }
+  if (filesDir === undefined) {
+    return failure(unavailable);
+  }
+  const loaded = await loadReferences(caller, filesDir);
+  if (!loaded.ok) {
+    return failure(loaded.error);
+  }
+  const reference = findReference(loaded.value, parsed.data.reference);
+  if (reference === undefined) {
+    const known = loaded.value.map((entry) => entry.slug).join(", ");
+    return failure(`There is no reference "${parsed.data.reference}". ${known === "" ? "The project has no references." : `Known: ${known}.`}`);
+  }
+  if (reference.sheet === null) {
+    return failure(`The reference "${reference.slug}" has no valid sheet: ${reference.problem ?? "unknown problem"}`);
+  }
+  const { decision, rule, context, note } = parsed.data;
+  const record = { decision, rule, context, note };
+  const applied = applyReferenceRecord(reference.sheet, record, new Date().toISOString(), by);
+  if (!applied.ok) {
+    return failure(applied.error);
+  }
+  const staged = randomUUID();
+  const stagedPath = join(filesDir, staged);
+  try {
+    await writeFile(stagedPath, `${JSON.stringify(applied.sheet, null, 2)}\n`, "utf8");
+    const outcome = await caller.call({ tool: "write_file", input: { path: referenceSheetPath(reference.slug), staged } });
+    if (!outcome.ok) {
+      return failure(outcome.error);
+    }
+  } finally {
+    await rm(stagedPath, { force: true });
+  }
+  const added = [
+    record.decision === undefined ? undefined : "the decision",
+    record.rule === undefined ? undefined : reference.sheet.traits.includes(record.rule) ? undefined : "the rule",
+    record.context === undefined ? undefined : "the background",
+    record.note === undefined ? undefined : "the note",
+  ].filter((part): part is string => part !== undefined);
+  return { content: [{ type: "text", text: `Recorded ${added.length === 0 ? "nothing new (the rule already exists)" : added.join(", ")} in reference "${reference.sheet.name}" (${referenceSheetPath(reference.slug)}).` }] };
 }

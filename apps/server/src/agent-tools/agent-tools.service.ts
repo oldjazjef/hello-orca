@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
+  type ReferenceHistoryEntry,
+  type ReferenceSlug,
   AgentOutcome,
   type AgentRequestMessage,
   type AgentResponseMessage,
@@ -59,6 +61,8 @@ export interface AnswerEffects {
   /** The runner's host; `undefined` if the job is not currently assigned to a runner. */
   readonly hostId: string | undefined;
   readonly notes: readonly ChatMessageRow[];
+  /** For a review against a reference: the entry for the reference's history, written after the commit. */
+  readonly referenceHistory?: { readonly slug: ReferenceSlug; readonly entry: ReferenceHistoryEntry } | undefined;
 }
 
 /** What a closed question is attached to, so the host can deliver the server's answer. */
@@ -246,6 +250,7 @@ export class AgentToolsService {
       .update(agentRequests)
       .set({ outcome, completedAt: new Date() })
       .where(and(eq(agentRequests.jobId, row.job.id), eq(agentRequests.requestId, row.question.requestId)));
+
     await tx
       .update(jobs)
       .set({ status: "running" })
@@ -265,11 +270,18 @@ export class AgentToolsService {
       requestId: row.question.requestId,
       hostId: row.hostId ?? undefined,
       notes: [note],
+      referenceHistory:
+        review?.reference === null || review?.reference === undefined
+          ? undefined
+          : { slug: review.reference.slug, entry: reviewHistoryEntry(review.images.map((image) => image.path), input, row.job.number) },
     };
   }
 
   /** After committing an answer: report messages, show the question again (thread and main chat), notify the job and the host. */
   async announceAnswer(effects: AnswerEffects): Promise<void> {
+    if (effects.referenceHistory !== undefined) {
+      await this.references.addHistory(effects.projectId, effects.referenceHistory.slug, effects.referenceHistory.entry, { kind: "agent", jobId: effects.jobId });
+    }
     await this.chat.announce(effects.notes);
     await this.chat.announceUpdated(effects.questionMessageIds.map((id) => ({ id, projectId: effects.projectId })));
     await this.pubsub.publish({ type: "jobUpdated", projectId: effects.projectId, jobId: effects.jobId });
@@ -638,4 +650,21 @@ function withImageExtension(fileName: string, mimeType: PostImageInput["mimeType
   };
   const allowed = extensions[mimeType];
   return allowed.some((extension) => fileName.toLowerCase().endsWith(extension)) ? fileName : `${fileName}${allowed[0] ?? ""}`;
+}
+
+/** History entry of a reference for an answered review against it: how many images passed and why others did not. */
+function reviewHistoryEntry(paths: readonly string[], input: AnswerInput, jobNumber: number): ReferenceHistoryEntry {
+  const comment = input.text === null || input.text === "" ? "" : ` Comment: ${input.text}`;
+  const head = `Job #${String(jobNumber)}:`;
+  if (input.verdicts === null) {
+    return { at: new Date().toISOString(), by: input.authorName ?? "", kind: "review", text: `${head} answered in words.${comment}`.slice(0, 1000) };
+  }
+  const verdicts = input.verdicts;
+  const approved = verdicts.filter((verdict) => verdict.approved).length;
+  const rejected = paths.flatMap((path, index) => {
+    const verdict = verdicts[index];
+    return verdict === undefined || verdict.approved ? [] : [`${path}${verdict.comment === "" ? "" : ` (${verdict.comment})`}`];
+  });
+  const text = `${head} ${String(approved)} of ${String(paths.length)} images approved.${rejected.length === 0 ? "" : ` Rejected: ${rejected.join("; ")}.`}${comment}`;
+  return { at: new Date().toISOString(), by: input.authorName ?? "", kind: "review", text: text.slice(0, 1000) };
 }
