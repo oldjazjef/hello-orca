@@ -34,5 +34,6 @@ describe("Role prompt of the coordinator", () => {
     expect(prompt).toContain("hello-orca continues you in this thread with their results");
     expect(prompt).toMatch(/"Board".*"Reference".*"Files"/);
     expect(prompt).not.toContain("turns it into a plan");
+    expect(prompt).toContain("if the human explicitly asks for a plan");
   });
 });
