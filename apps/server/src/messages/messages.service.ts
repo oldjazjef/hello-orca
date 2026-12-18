@@ -64,16 +64,18 @@ export class MessagesService {
    */
   async post(membership: WorkspaceMembership, projectId: string, request: PostMessageRequest): Promise<ChatMessage> {
     await requireProject(this.db, membership.workspaceId, projectId);
-    if (request.threadId !== null) {
-      await this.chat.requireThreadRoot(projectId, request.threadId);
-    } else if (request.chatId !== null) {
+    // In a thread: `threadId` is the work's thread; `focusRootId` the root the human replied to (the thread itself, or a
+    // sub-task in it, whose job the reply then addresses).
+    const threadId = request.threadId === null ? null : await this.chat.requireThreadRoot(projectId, request.threadId);
+    const focusRootId = request.threadId;
+    if (threadId === null && request.chatId !== null) {
       const chat = await this.chat.requireChat(projectId, request.chatId);
       if (chat.archivedAt !== null) {
         throw new ConflictException("The chat is archived. Restore it first.");
       }
     }
     // In a thread the root's chat applies; in the main channel the chosen chat.
-    const place = request.threadId === null ? { threadId: null, chatId: request.chatId } : { threadId: request.threadId };
+    const place = threadId === null ? { threadId: null, chatId: request.chatId } : { threadId };
     // Attached files are already in Files (uploaded beforehand); agents get their paths in the task or in the answer.
     const files = await this.files.requireFiles(projectId, request.fileIds);
     const board = await this.board.selectionContext(projectId, request.boardElementIds);
@@ -98,15 +100,15 @@ export class MessagesService {
       });
       await this.chat.insertFiles(tx, message.id, files);
       const answer: AnswerEffects | undefined =
-        request.threadId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId: request.threadId, answer: message, authorName: author ?? null, answerText: agentText });
+        threadId === null || focusRootId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId, focusRootId, answer: message, authorName: author ?? null, answerText: agentText });
       const notes: ChatMessageRow[] = [];
       // If a reply in a job's thread mentions a team or an agent (and does not answer an open question), it is
       // a follow-up task: it continues the job's branch and ends up in the same pull request.
       const threadTarget = request.threadId !== null && answer === undefined ? resolved.targets[0] : undefined;
       const followUp =
-        threadTarget === undefined || request.threadId === null
+        threadTarget === undefined || focusRootId === null
           ? undefined
-          : await this.jobs.createFollowUp(tx, { projectId, threadRootId: request.threadId, message, target: threadTarget, createdByUserId: membership.userId, instruction: agentText });
+          : await this.jobs.createFollowUp(tx, { projectId, threadRootId: focusRootId, message, target: threadTarget, createdByUserId: membership.userId, instruction: agentText });
       if (followUp !== undefined) {
         notes.push(...followUp.notes);
       }
@@ -114,8 +116,8 @@ export class MessagesService {
       // a finished job continues, otherwise the coordinator answers there.
       const toCoordinatorOnly = threadTarget?.kind === "agent" && threadTarget.agent.coordinator && resolved.targets.length === 1;
       const threadReply =
-        request.threadId !== null && answer === undefined && followUp === undefined && (resolved.mentions.length === 0 || toCoordinatorOnly)
-          ? await this.jobs.createThreadReply(tx, { projectId, threadRootId: request.threadId, message, createdByUserId: membership.userId })
+        threadId !== null && focusRootId !== null && answer === undefined && followUp === undefined && (resolved.mentions.length === 0 || toCoordinatorOnly)
+          ? await this.jobs.createThreadReply(tx, { projectId, threadRootId: threadId, focusRootId, message, createdByUserId: membership.userId })
           : undefined;
       if (threadReply !== undefined) {
         notes.push(...threadReply.notes);

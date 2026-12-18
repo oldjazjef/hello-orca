@@ -174,15 +174,10 @@ export class PlansService {
       body: renderPlanBody(input),
       jobId: job.id,
     });
-    const pointer = await this.chat.insert(tx, {
-      projectId: job.projectId,
-      threadId: null, chatId: job.chatId,
-      kind: "system",
-      body: `Plan from #${String(job.number)} (@${job.agentHandle}): ${sentence(firstLine(input.summary))} ${approvalRequired ? "Waiting for approval." : "Being executed."}`,
-    });
-    // Both messages show the plan card: in the coordinator's thread and in the main channel (approval without a detour).
-    await tx.update(plans).set({ messageId: message.id, pointerMessageId: pointer.id }).where(eq(plans.id, plan.id));
-    const notes: ChatMessageRow[] = [message, pointer];
+    // The plan card is in the coordinator's thread; in the main channel the work's card shows it (`Job.plan`), so there is
+    // no separate pointer message any more.
+    await tx.update(plans).set({ messageId: message.id }).where(eq(plans.id, plan.id));
+    const notes: ChatMessageRow[] = [message];
     const jobIds: string[] = [];
     let status: ProposePlanResult["status"] = "proposed";
     if (!approvalRequired) {
@@ -376,9 +371,10 @@ export class PlansService {
       if (task === undefined || target === undefined) {
         throw new ConflictException("Subtask cannot be resolved.");
       }
+      // Plan steps are sub-tasks of the coordinator's work and run in its thread.
       const root = await this.chat.insert(tx, {
         projectId: plan.projectId,
-        threadId: null, chatId: coordinator.chatId,
+        threadId: coordinator.threadRootMessageId,
         kind: "agent",
         authorAgentId: coordinator.agentId ?? undefined,
         body: `Plan step ${key} (plan of #${String(coordinator.number)}): ${task.instruction}`,
@@ -569,15 +565,6 @@ export function renderPlanBody(plan: { readonly summary: string; readonly tasks:
     lines.push(`- ${task.key} → @${task.target}: ${task.instruction}${repos}${after}`);
   }
   return lines.join("\n");
-}
-
-/** Ends a sentence with a period if it has no punctuation mark. */
-function sentence(text: string): string {
-  return /[.!?:…]$/.test(text) || text === "" ? text : `${text}.`;
-}
-
-function firstLine(text: string): string {
-  return text.split("\n")[0]?.trim() ?? "";
 }
 
 function failure(error: string): AgentOutcome {

@@ -196,7 +196,7 @@ export class CoordinatorToolsService {
 
   /**
    * `request_job`: creates a job for another team (FR-MCP-04). It belongs to the creator of the requesting job,
-   * is announced in the main channel as "Task from @agent" and is linked to the requester. At most
+   * is announced in the requester's thread (a sub-task of its work) as "Task from @agent" and is linked to the requester. At most
    * `REQUEST_JOB_MAX_PER_JOB` tasks per job and `REQUEST_JOB_MAX_DEPTH` levels.
    */
   private async requestJob(tx: Transaction, job: OwnedJob, input: RequestJobInput): Promise<ActionEffects> {
@@ -222,9 +222,10 @@ export class CoordinatorToolsService {
     }
     const aliases = input.repositories !== undefined && input.repositories.length > 0 ? input.repositories : await this.jobs.repositoryAliasesFor(tx, job.projectId, target.agent);
     const instruction = instructionWithTitle(input);
+    // The task is a sub-task of the coordinator's work: its root goes into the same thread, not into the main channel.
     const root = await this.chat.insert(tx, {
       projectId: job.projectId,
-      threadId: null, chatId: job.chatId,
+      threadId: job.threadRootMessageId,
       kind: "agent",
       authorAgentId: job.agentId ?? undefined,
       body: `Task from @${job.agentHandle}: ${instruction}`,

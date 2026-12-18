@@ -304,9 +304,9 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       const thread = await threadOf(threadId);
       expect(thread.some((message) => message.planId === planId)).toBe(true);
       expect(await jobsList()).toHaveLength(1);
-      // The notice in the main channel shows the same plan card: approval without a detour through the thread.
-      const pointer = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body.startsWith("Plan from #"));
-      expect(pointer).toMatchObject({ threadId: null, kind: "system", planId });
+      // No separate notice in the main channel: the work's card shows the plan through the job (`plan`).
+      expect((await listMessages(server, owner, workspaceId, projectId)).messages.some((message) => message.body.startsWith("Plan from #"))).toBe(false);
+      expect((await jobOf(jobId)).plan).toEqual({ id: planId, status: "proposed" });
 
       const res = await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
       expect(res.status).toBe(200);
@@ -456,8 +456,11 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       expect(assign.prompt.instruction).toContain("repair attempt 1 of at most 2");
       expect(assign.prompt.team).toContain("mcp__orca__retry_job");
       expect(assign.permissions.mode).toBe("read_only");
-      const main = await listMessages(server, owner, workspaceId, projectId);
-      expect(main.messages.some((message) => message.body.startsWith(`Job #${String(spriteNumber)} (@artist, plan step sprite) failed. I will look at the cause`))).toBe(true);
+      // The failure analysis is a sub-task in the thread of the work (the coordinator's thread), not a new main channel entry.
+      const recoveryJob = await jobOf(recovery);
+      const work = await threadOf(recoveryJob.workThreadId);
+      expect(work.some((message) => message.body.startsWith(`Job #${String(spriteNumber)} (@artist, plan step sprite) failed. I will look at the cause`))).toBe(true);
+      expect(recoveryJob.workJobId).not.toBeNull();
       const plan = await planOf(planId);
       expect(plan.status).toBe("executing");
     });
@@ -511,7 +514,7 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       }
       const number = (await jobOf(failed)).number;
       await expect
-        .poll(async () => (await listMessages(server, owner, workspaceId, projectId)).messages.some((message) => message.body.startsWith(`Job #${String(number)} (@artist) failed even after 2 automatic repair attempts`)), { timeout: 3000 })
+        .poll(async () => (await threadOf((await jobOf(failed)).workThreadId)).some((message) => message.body.startsWith(`Job #${String(number)} (@artist) failed even after 2 automatic repair attempts`)), { timeout: 3000 })
         .toBe(true);
       const rows = await server.sql<{ id: string }[]>`SELECT id FROM jobs WHERE recovers_job_id = ${failed}`;
       expect(rows).toHaveLength(0);
@@ -720,8 +723,10 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       const originJob = await jobOf(origin);
       expect(requested).toMatchObject({ agentHandle: "artist", createdByName: "Ada Admin", requestedByJobId: origin, status: "queued" });
       expect(requested.queueReason).toBe(`Waiting for #${String(originJob.number)}`);
-      const root = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body.startsWith("Task from @code-reviewer"));
-      expect(root).toMatchObject({ kind: "agent", body: "Task from @code-reviewer: A sprite", threadId: null });
+      // The task is a sub-task in the requester's thread.
+      const root = (await threadOf(originJob.threadRootMessageId)).find((message) => message.body.startsWith("Task from @code-reviewer"));
+      expect(root).toMatchObject({ kind: "agent", body: "Task from @code-reviewer: A sprite", threadId: originJob.threadRootMessageId });
+      expect(requested).toMatchObject({ workJobId: origin, workThreadId: originJob.threadRootMessageId });
 
       // The requester ends successfully: the task starts.
       await finishJob(origin, "succeeded");

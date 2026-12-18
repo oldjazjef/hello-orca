@@ -238,7 +238,7 @@ export class ChangeSetsService {
         : ` hello-orca has @${resolver.agentHandle} resolve the conflict (job #${String(resolver.number)}) and then merges automatically.`;
     await this.chat.post({
       projectId: context.project.id,
-      threadId: null, chatId: context.job.chatId,
+      threadId: context.job.threadRootMessageId,
       kind: "system",
       body: `Change set #${String(context.job.number)} is not merged automatically: ${reason}.${next}`,
       jobId: context.job.id,
@@ -650,14 +650,14 @@ export class ChangeSetsService {
     return context;
   }
 
-  /** The "ready for approval" notification in the main channel, mentioning the job's creator (FR-NOTI-01). */
+  /** The "ready for approval" notification in the job's thread, mentioning the job's creator (FR-NOTI-01). */
   private async notifyReady(context: ChangeSetContext): Promise<void> {
     const number = String(context.job.number);
     const creator = await this.creatorOf(context.job.createdByUserId);
     const prefix = creator === undefined ? "" : `@${creator.handle} `;
     await this.chat.post({
       projectId: context.project.id,
-      threadId: null, chatId: context.job.chatId,
+      threadId: context.job.threadRootMessageId,
       kind: "system",
       body: `${prefix}Change set #${number} is ready for approval`,
       mentions: creator === undefined ? [] : [{ kind: "user", id: creator.id, handle: creator.handle }],

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
+  PlanStatus,
   type ChainDecisionRequest,
   type ArchiveJobFlowRequest,
   type AssignJobMessage,
@@ -196,6 +197,9 @@ interface JobAccessRow {
  * from the host, cancellation, retry, time limit and display. The assignment itself is done by the `JobScheduler`;
  * this service triggers it and records the status transitions.
  */
+/** How many continuations deep a reply in a thread looks for the latest job of a work. */
+const MAX_CONTINUATION_DEPTH = 50;
+
 @Injectable()
 export class JobsService {
   private readonly logger = new Logger("Jobs");
@@ -236,10 +240,10 @@ export class JobsService {
   }
 
   /**
-   * Follow-up task (mention of an agent or team in a job's thread): the new job continues the job's branch,
-   * so its result ends up in the same pull request. It gets its own root message in the main channel, in the old
-   * thread there is a note. `undefined` if the thread does not belong to an ordinary job (e.g. the coordinator) or
-   * the team has no agent.
+   * Follow-up task (mention of an agent or team in a job's thread): a sub-task of the thread's work. Its root is a
+   * message in the same thread, so the work continues there. For an ordinary job it continues the job's branch, so its
+   * result ends up in the same pull request; in a coordinator's thread it starts on its own branch. `undefined` if the
+   * thread belongs to no job, the mention names the coordinator or the team has no agent.
    */
   async createFollowUp(tx: Transaction, input: NewFollowUp): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
     const agent: ProjectAgentRow | undefined = input.target.kind === "agent" ? input.target.agent : input.target.agents[0];
@@ -251,36 +255,33 @@ export class JobsService {
       .from(jobs)
       .where(and(eq(jobs.projectId, input.projectId), eq(jobs.threadRootMessageId, input.threadRootId)))
       .limit(1);
-    if (origin === undefined || origin.coordinator) {
+    if (origin === undefined) {
       return undefined;
     }
     const text = input.instruction ?? input.message.body;
-    const headline = firstLineOf(text);
+    // The root names the agent already; the mention at the start of the request would repeat it.
+    const headline = firstLineOf(text).replace(/^@[a-z0-9-]+[,:]?\s+/i, "");
+    const sameBranch = !origin.coordinator;
     const root = await this.chat.insert(tx, {
       projectId: input.projectId,
-      threadId: null, chatId: origin.chatId,
+      threadId: origin.threadRootMessageId,
       kind: "system",
-      body: `Follow-up task to #${String(origin.number)} for @${agent.handle}: ${headline}`,
+      body: sameBranch ? `Follow-up task to #${String(origin.number)} for @${agent.handle} (same branch "${origin.branch}"): ${headline}` : `Task for @${agent.handle}: ${headline}`,
     });
     const aliases = origin.repositoryAliases.length > 0 ? origin.repositoryAliases : await this.repositoryAliasesFor(tx, input.projectId, agent);
     const job = await this.insertJob(tx, {
       projectId: input.projectId,
       agent,
       team: input.target.team,
-      instruction: `${text}\n\n(Follow-up task to job #${String(origin.number)}: "${firstLineOf(origin.instruction)}". Your branch contains its state; your result ends up in the same pull request.)`,
+      instruction: sameBranch
+        ? `${text}\n\n(Follow-up task to job #${String(origin.number)}: "${firstLineOf(origin.instruction)}". Your branch contains its state; your result ends up in the same pull request.)`
+        : text,
       repositoryAliases: aliases,
       createdByUserId: input.createdByUserId,
       threadRoot: root,
-      branch: origin.branch,
-      continuesJobId: origin.id,
+      ...(sameBranch ? { branch: origin.branch, continuesJobId: origin.id } : {}),
     });
-    const note = await this.chat.insert(tx, {
-      projectId: input.projectId,
-      threadId: origin.threadRootMessageId,
-      kind: "system",
-      body: `Follow-up task: #${String(job.number)} (@${agent.handle}, same branch "${origin.branch}")`,
-    });
-    return { job, notes: [root, note] };
+    return { job, notes: [root] };
   }
 
   /**
@@ -627,7 +628,7 @@ export class JobsService {
       action === "continue"
         ? `Loop protection: the chain of #${String(stopped.root)} continues; its limits apply once more.`
         : `Loop protection: the chain of #${String(stopped.root)} was stopped; ${String(stopped.cancelled.length)} waiting job${stopped.cancelled.length === 1 ? "" : "s"} cancelled.`;
-    await this.chat.post({ projectId, threadId: null, chatId: row.job.chatId, kind: "system", body });
+    await this.chat.post({ projectId, threadId: row.job.threadRootMessageId, kind: "system", body });
     for (const job of stopped.cancelled) {
       await this.chat.post({ projectId, threadId: job.threadRootMessageId, kind: "job_status", body: `Job #${String(job.number)} was cancelled (chain stopped by the loop protection).`, jobId: job.id });
       await this.announce(projectId, job.id);
@@ -736,17 +737,12 @@ export class JobsService {
     const team = options.target?.team;
     const agentHandle = agent?.handle ?? origin.agentHandle;
     const details = [options.instruction === undefined ? undefined : "adjusted task", agent === undefined ? undefined : `to @${agentHandle}`].filter((part): part is string => part !== undefined);
-    const note = await this.chat.insert(tx, {
+    // The new attempt runs as a sub-task in the thread of the old one's work.
+    const root = await this.chat.insert(tx, {
       projectId,
       threadId: origin.threadRootMessageId,
       kind: "system",
       body: `New attempt started: #${String(number)}, attempt ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
-    });
-    const root = await this.chat.insert(tx, {
-      projectId,
-      threadId: null, chatId: origin.chatId,
-      kind: "system",
-      body: `Job #${String(number)}, attempt ${String(attempt)}${details.length === 0 ? "" : ` (${details.join(", ")})`}.`,
     });
     const [job] = await tx
       .insert(jobs)
@@ -805,7 +801,7 @@ export class JobsService {
       }
       updatedMessageIds.push(...planMessageIds(plan));
     }
-    return { job, notes: [note, root], updatedMessageIds };
+    return { job, notes: [root], updatedMessageIds };
   }
 
   /**
@@ -833,13 +829,13 @@ export class JobsService {
       if (job.reviewsJobId !== null) {
         const [reviewed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.reviewsJobId)).limit(1);
         if (reviewed !== undefined) {
-          await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
+          await this.chat.post({ projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: reviewFailedText(job.number, reviewed.number), jobId: job.reviewsJobId });
         }
       }
       if (job.recoversJobId !== null) {
         const [failed] = await this.db.select({ number: jobs.number }).from(jobs).where(eq(jobs.id, job.recoversJobId)).limit(1);
         if (failed !== undefined) {
-          await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: recoveryFailedText(job.number, failed.number) });
+          await this.chat.post({ projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: recoveryFailedText(job.number, failed.number) });
         }
       }
       return;
@@ -874,7 +870,7 @@ export class JobsService {
       waitingJobNumbers: waiting.map((row) => row.number),
     };
     if (decision === "give_up") {
-      await this.chat.post({ projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "system", body: giveUpText(facts) });
+      await this.chat.post({ projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: giveUpText(facts) });
       return;
     }
     if (decision !== "start") {
@@ -896,7 +892,8 @@ export class JobsService {
       if (locked === undefined || again !== undefined) {
         return undefined;
       }
-      const root = await this.chat.insert(tx, { projectId: job.projectId, threadId: null, chatId: job.chatId, kind: "agent", authorAgentId: agent.id, body: recoveryRootText(facts) });
+      // A sub-task of the failed job's work: it runs in the same thread instead of starting a new entry in the main channel.
+      const root = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "agent", authorAgentId: agent.id, body: recoveryRootText(facts) });
       const repositories = (await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, job.projectId)).orderBy(asc(projectRepositories.alias))).map((row) => row.alias);
       const recovery = await this.insertJob(tx, {
         projectId: job.projectId,
@@ -910,8 +907,7 @@ export class JobsService {
         coordinator: true,
         recoversJobId: job.id,
       });
-      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `The coordinator is taking care of it: failure analysis #${String(recovery.number)}` });
-      return { recovery, notes: [root, note] };
+      return { recovery, notes: [root] };
     });
     if (created === undefined) {
       return;
@@ -949,9 +945,10 @@ export class JobsService {
       if (team === undefined) {
         return undefined;
       }
+      // The approval check is a sub-task in the thread of the reviewed job's work.
       const root = await this.chat.insert(tx, {
         projectId: job.projectId,
-        threadId: null, chatId: job.chatId,
+        threadId: job.threadRootMessageId,
         kind: "agent",
         authorAgentId: agent.id,
         body: reviewRootText(input.facts),
@@ -969,8 +966,7 @@ export class JobsService {
         coordinator: true,
         reviewsJobId: job.id,
       });
-      const note = await this.chat.insert(tx, { projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: `The coordinator is checking the approval: #${String(review.number)}` });
-      return { projectId: job.projectId, review, notes: [root, note] };
+      return { projectId: job.projectId, review, notes: [root] };
     });
     if (created === undefined) {
       return false;
@@ -988,8 +984,11 @@ export class JobsService {
    * (`release_job`, `retry_job`). Its root is a system message in the thread; everything it writes ends up there.
    * `undefined` if the thread does not belong to a matching job or the job is running (the agent then reads along itself).
    */
-  async createThreadReply(tx: Transaction, input: { readonly projectId: string; readonly threadRootId: string; readonly message: ChatMessageRow; readonly createdByUserId: string }): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
-    const origin = await this.latestWorkJob(tx, input.projectId, input.threadRootId);
+  async createThreadReply(
+    tx: Transaction,
+    input: { readonly projectId: string; readonly threadRootId: string; readonly focusRootId: string; readonly message: ChatMessageRow; readonly createdByUserId: string },
+  ): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
+    const origin = await this.latestWorkJob(tx, input.projectId, input.focusRootId);
     if (origin === undefined || RUNNER_BOUND_STATUSES.includes(origin.status)) {
       return undefined;
     }
@@ -1094,18 +1093,30 @@ export class JobsService {
   }
 
   /**
-   * The job that carries a thread's work: the thread's own job or the latest continuation in it (a job continuing
-   * another one whose root is a message in the thread). Status replies of the coordinator do not count.
+   * The job a reply addresses: the job whose root the human replied to (the work's own job, or a sub-task in its thread),
+   * or its latest continuation (a job continuing it, again a sub-task in the thread). Sub-tasks the coordinator started
+   * and status replies of the coordinator do not count.
    */
-  private async latestWorkJob(tx: Transaction, projectId: string, threadRootId: string): Promise<JobRow | undefined> {
-    const [row] = await tx
-      .select({ job: jobs })
+  private async latestWorkJob(tx: Transaction, projectId: string, rootId: string): Promise<JobRow | undefined> {
+    const [start] = await tx
+      .select()
       .from(jobs)
-      .leftJoin(chatMessages, eq(chatMessages.id, jobs.threadRootMessageId))
-      .where(and(eq(jobs.projectId, projectId), or(eq(jobs.threadRootMessageId, threadRootId), and(eq(chatMessages.threadId, threadRootId), isNotNull(jobs.continuesJobId)))))
-      .orderBy(desc(jobs.createdAt), desc(jobs.number))
+      .where(and(eq(jobs.projectId, projectId), eq(jobs.threadRootMessageId, rootId)))
       .limit(1);
-    return row?.job;
+    let current = start;
+    for (let depth = 0; current !== undefined && depth < MAX_CONTINUATION_DEPTH; depth += 1) {
+      const [next] = await tx
+        .select()
+        .from(jobs)
+        .where(and(eq(jobs.projectId, projectId), eq(jobs.continuesJobId, current.id), eq(jobs.coordinator, current.coordinator)))
+        .orderBy(desc(jobs.createdAt), desc(jobs.number))
+        .limit(1);
+      if (next === undefined) {
+        break;
+      }
+      current = next;
+    }
+    return current;
   }
 
   /** The thread's latest ten messages without the new one, oldest first ("author: text"). */
@@ -1188,10 +1199,10 @@ export class JobsService {
         throw new NotFoundException("Project not found.");
       }
       const number = counter.jobCounter;
-      const note = await this.chat.insert(tx, { projectId, threadId: origin.threadRootMessageId, kind: "system", body: `Conflict resolution: #${String(number)}` });
+      // A sub-task in the thread of the conflicting job's work.
       const root = await this.chat.insert(tx, {
         projectId,
-        threadId: null, chatId: origin.chatId,
+        threadId: origin.threadRootMessageId,
         kind: "system",
         body: `Job #${String(number)} (conflict resolution for #${String(origin.number)}).`,
       });
@@ -1228,7 +1239,7 @@ export class JobsService {
         throw new Error("Job not created.");
       }
       await tx.update(chatMessages).set({ jobId: job.id }).where(eq(chatMessages.id, root.id));
-      return { job, notes: [note, root] };
+      return { job, notes: [root] };
     });
     await this.chat.announce(created.notes);
     await this.announce(projectId, created.job.id);
@@ -1846,6 +1857,8 @@ export class JobsService {
         pendingDecision: pendingDecisionColumn(),
         dependsOnJobIds: dependsOnColumn(),
         plannedByJobId: plannedByColumn(),
+        work: workColumn(),
+        plan: planColumn(),
         scheduleTitle: projectSchedules.title,
       })
       .from(jobs)
@@ -1924,6 +1937,23 @@ function dependsOnColumn(): SQL {
 }
 
 /** Subquery: the coordinator run whose plan created the job (via `plan_tasks.job_id`). */
+/**
+ * The work a job belongs to: if its root message is in a thread, the job that owns that thread (`{ jobId, threadId }`
+ * as JSON); `null` if the root message is in a main channel.
+ */
+function workColumn(): SQL {
+  return sql`(select json_build_object('threadId', m.thread_id, 'jobId', (select w.id from ${jobs} w where w.thread_root_message_id = m.thread_id limit 1)) from ${chatMessages} m where m.id = ${jobs.threadRootMessageId} and m.thread_id is not null)`;
+}
+
+/** The plan of a coordinator run as `{ id, status }` JSON; `null` without a plan. */
+function planColumn(): SQL {
+  return sql`(select json_build_object('id', p.id, 'status', p.status) from ${plans} p where p.coordinator_job_id = ${jobs.id} limit 1)`;
+}
+
+const PlanRef = z.object({ id: z.uuid(), status: PlanStatus }).nullable();
+
+const WorkRow = z.object({ threadId: z.uuid(), jobId: z.uuid().nullable() }).nullable();
+
 function plannedByColumn(): SQL {
   return sql`(select p.coordinator_job_id from ${planTasks} t inner join ${plans} p on p.id = t.plan_id where t.job_id = ${jobs.id} limit 1)`;
 }
@@ -1946,9 +1976,12 @@ export function toJob(row: {
   pendingDecision?: unknown;
   dependsOnJobIds?: unknown;
   plannedByJobId?: unknown;
+  work?: unknown;
+  plan?: unknown;
   scheduleTitle?: string | null;
 }): Job {
   const { job } = row;
+  const work = WorkRow.parse(row.work ?? null);
   return {
     id: job.id,
     projectId: job.projectId,
@@ -1973,6 +2006,8 @@ export function toJob(row: {
     usageLimitUntil: job.usageLimitUntil === null ? null : toIso(job.usageLimitUntil),
     error: job.error,
     threadRootMessageId: job.threadRootMessageId,
+    workJobId: work?.jobId ?? null,
+    workThreadId: work?.threadId ?? job.threadRootMessageId,
     branch: job.branch,
     attempt: job.attempt,
     retryOfJobId: job.retryOfJobId,
@@ -1986,6 +2021,7 @@ export function toJob(row: {
     pendingDecision: toPendingDecision(row.pendingDecision ?? null),
     dependsOnJobIds: JobIdList.parse(row.dependsOnJobIds ?? []),
     plannedByJobId: z.uuid().nullable().parse(row.plannedByJobId ?? null),
+    plan: PlanRef.parse(row.plan ?? null),
     schedule: job.scheduleId === null || row.scheduleTitle === undefined || row.scheduleTitle === null ? null : { id: job.scheduleId, title: row.scheduleTitle },
     reviewsJobId: job.reviewsJobId,
     usage:

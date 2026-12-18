@@ -226,7 +226,8 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
       await expect.poll(async () => (await view(third)).chainHeld, { timeout: 3000 }).toBe(true);
       expect((await view(third)).queueReason).toContain("Loop protection");
       expect((await view(second)).chainHeld).toBe(false);
-      const notices = await server.sql<{ body: string }[]>`SELECT body FROM chat_messages WHERE thread_id IS NULL AND body LIKE 'Loop protection:%'`;
+      // The notice goes into the held job's thread (where its card with the decision is), not into the main channel.
+      const notices = await server.sql<{ body: string }[]>`SELECT body FROM chat_messages WHERE thread_id = (SELECT thread_root_message_id FROM jobs WHERE id = ${third}) AND body LIKE 'Loop protection:%'`;
       expect(notices).toHaveLength(1);
       expect(notices[0]?.body).toContain("2 jobs");
 

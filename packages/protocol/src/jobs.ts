@@ -3,6 +3,7 @@ import { ChangeSet, ChangeSetStatus, PendingDecision, PullRequestState } from ".
 import { JobUsage } from "./harness.js";
 import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
 import { LoginProvider } from "./logins.js";
+import { PlanStatus } from "./plans.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // Jobs (FR-JOB-01..04, 07, 08, 11). The wire protocol to the host is in `host.ts`.
@@ -66,6 +67,14 @@ export const Job = z.object({
   /** Error message on `failed`. */
   error: z.string().nullable(),
   threadRootMessageId: z.uuid(),
+  /**
+   * The work this job belongs to: a job started from another job (coordinator task, plan step, follow-up task,
+   * approval check, conflict or failure analysis, continuation) has its root message in the thread of that work and
+   * runs there as a sub-task. `null` if the job is the work itself (its root message is in a chat's main channel).
+   */
+  workJobId: z.uuid().nullable(),
+  /** Thread in which the job's messages appear: its own thread, or the thread of its work for a sub-task. */
+  workThreadId: z.uuid(),
   branch: z.string(),
   /** Attempt (from 1): a new attempt keeps the job's number, only `attempt` counts up. */
   attempt: z.number().int().min(1),
@@ -104,6 +113,8 @@ export const Job = z.object({
   pendingDecision: PendingDecision.nullable(),
   /** Direct predecessors (FR-JOB-12): the job only starts once these jobs have succeeded. For the flow graph. */
   dependsOnJobIds: z.array(z.uuid()),
+  /** The plan this coordinator run proposed (at most one), for the work's card in the main channel; `null` without a plan. */
+  plan: z.object({ id: z.uuid(), status: PlanStatus }).nullable(),
   /** Coordinator run whose plan created this job; `null` outside of plans. For the flow graph. */
   plannedByJobId: z.uuid().nullable(),
   /** The schedule that started this job (recurring job); `null` for all other jobs. */

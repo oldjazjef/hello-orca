@@ -1,7 +1,7 @@
 import { ChatMessage, MentionCandidateListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
-import { agentBody, createProject, createTemplate, idOf, instantiate, listMessages, postMessage, teamBody } from "./work-helpers.js";
+import { agentBody, createProject, createTemplate, idOf, instantiate, listJobs, listMessages, postMessage, teamBody } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 
@@ -92,7 +92,7 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
     expect(coordinatorRoot).toMatchObject({ threadId: root.id, kind: "system" });
     expect(coordinatorRoot?.jobId).not.toBeNull();
 
-    // A mention in the thread is a follow-up task: its own job on the first one's branch, root in the main channel.
+    // A mention in the thread is a follow-up task: its own job on the first one's branch, a sub-task in the same thread.
     const reply = await postMessage(server, owner, workspaceId, projectId, "Please also @code-reviewer in the thread", root.id);
     expect(reply).toMatchObject({ threadId: root.id, jobId: null });
     const rows = await server.sql<{ number: number; branch: string; thread_root_message_id: string; instruction: string }[]>`
@@ -103,13 +103,20 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
     expect(followUp?.instruction).toContain("Please also @code-reviewer in the thread");
     expect(followUp?.instruction).toContain(`Follow-up task to job #${String(first?.number)}`);
 
+    // The main channel keeps one entry for the work; the follow-up task's root is in the thread.
     const main = await listMessages(server, owner, workspaceId, projectId);
-    expect(main.messages.map((message) => message.id)).toEqual([root.id, followUp?.thread_root_message_id]);
+    expect(main.messages.map((message) => message.id)).toEqual([root.id]);
 
     const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`);
-    expect(thread.messages.map((message) => message.id)).toEqual(expect.arrayContaining([root.id, plain.id, reply.id]));
+    expect(thread.messages.map((message) => message.id)).toEqual(expect.arrayContaining([root.id, plain.id, reply.id, followUp?.thread_root_message_id]));
     expect(thread.messages[0]?.id).toBe(root.id);
-    expect(thread.messages.some((message) => message.kind === "system" && message.body.startsWith(`Follow-up task: #${String(followUp?.number)}`))).toBe(true);
+    expect(thread.messages.find((message) => message.id === followUp?.thread_root_message_id)?.body).toMatch(new RegExp(`^Follow-up task to #${String(first?.number)} for @code-reviewer`));
+
+    // The follow-up task knows its work: the first job and its thread.
+    const followUpJob = (await listJobs(server, owner, workspaceId, projectId)).jobs.find((job) => job.number === followUp?.number);
+    const firstJob = (await listJobs(server, owner, workspaceId, projectId)).jobs.find((job) => job.number === first?.number);
+    expect(followUpJob).toMatchObject({ workJobId: firstJob?.id, workThreadId: root.id });
+    expect(firstJob).toMatchObject({ workJobId: null, workThreadId: root.id });
 
     // Replies into a thread that is not a main channel message do not exist.
     expect((await server.request("POST", messagesPath(), { body: { body: "x", threadId: reply.id }, cookie: owner })).status).toBe(404);
@@ -146,6 +153,33 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
     await postMessage(server, owner, workspaceId, projectId, "And the docs", root.id);
     const [third] = await server.sql<{ continues_job_id: string; branch: string }[]>`SELECT continues_job_id, branch FROM jobs ORDER BY number DESC LIMIT 1`;
     expect(third).toEqual({ continues_job_id: next?.id, branch: first?.branch });
+  });
+
+  it("a mention in a coordinator's thread starts a sub-task there on its own branch; replies to it address that job", async () => {
+    const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
+    await instantiate(server, owner, workspaceId, projectId, template.id);
+    const root = await postMessage(server, owner, workspaceId, projectId, "Build the weather warning");
+    await server.sql`UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE thread_root_message_id = ${root.id}`;
+
+    await postMessage(server, owner, workspaceId, projectId, "@code-reviewer take screenshots, light and dark", root.id);
+    const jobsNow = (await listJobs(server, owner, workspaceId, projectId)).jobs;
+    const coordinator = jobsNow.find((job) => job.coordinator);
+    const task = jobsNow.find((job) => job.agentHandle === "code-reviewer");
+    expect(task).toMatchObject({ workJobId: coordinator?.id, workThreadId: root.id, instruction: "@code-reviewer take screenshots, light and dark" });
+    expect(task?.branch).not.toBe(coordinator?.branch);
+    // One entry in the main channel; the task's root is in the thread.
+    expect((await listMessages(server, owner, workspaceId, projectId)).messages.map((message) => message.id)).toEqual([root.id]);
+    const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`);
+    expect(thread.messages.find((message) => message.id === task?.threadRootMessageId)).toMatchObject({ kind: "system", body: "Task for @code-reviewer: take screenshots, light and dark" });
+
+    // The sub-task's root opens the work's thread; a reply there addresses the sub-task (here: it continues it).
+    const viaTask = await listMessages(server, owner, workspaceId, projectId, `?threadId=${task?.threadRootMessageId ?? ""}`);
+    expect(viaTask.messages[0]?.id).toBe(root.id);
+    await server.sql`UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE id = ${task?.id ?? ""}`;
+    const reply = await postMessage(server, owner, workspaceId, projectId, "Also a mobile one", task?.threadRootMessageId);
+    expect(reply.threadId).toBe(root.id);
+    const [latest] = await server.sql<{ continues_job_id: string; coordinator: boolean }[]>`SELECT continues_job_id, coordinator FROM jobs ORDER BY number DESC LIMIT 1`;
+    expect(latest).toEqual({ continues_job_id: task?.id, coordinator: false });
   });
 
   it("continues a finished coordinator run in its thread instead of ignoring the reply", async () => {
