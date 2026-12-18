@@ -270,7 +270,7 @@ export class DockerJobExecutor implements JobExecutor {
       return failed(`There is no CLI for the capability "${ctx.job.capability}" on this runner.`);
     }
     const harness = harnessOf(ctx.job);
-    const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId, toolGroupsOf(ctx.job), ctx.job.repositories);
+    const paths = await this.options.agents.open(ctx.job.jobId, ctx.job.runnerId, toolGroupsOf(ctx.job), ctx.job.repositories, ctx.job.jobNumber);
     await this.options.logins?.prepare(ctx.container);
     await this.prepare(ctx);
     const resumeSessionId = adapter.resumesSessions && harness.resumeSessionId !== undefined ? await this.restoreSession(ctx, adapter, harness.resumeSessionId) : undefined;

@@ -23,6 +23,105 @@ enum ReferenceKind {
   );
 }
 
+/// A decision about a reference (`ReferenceDecision`): what, why, when and by whom.
+class ReferenceDecision {
+  const ReferenceDecision({
+    required this.at,
+    required this.by,
+    required this.decision,
+    required this.reason,
+  });
+
+  /// `null` for an entry that does not have the expected shape (skipped).
+  static ReferenceDecision? tryFromJson(Object? json) => switch (json) {
+    {'at': String at, 'decision': String decision} when isIsoTimestamp(at) =>
+      ReferenceDecision(
+        at: parseIsoTimestamp(at),
+        by: switch (json['by']) {
+          String by => by,
+          _ => '',
+        },
+        decision: decision,
+        reason: switch (json['reason']) {
+          String reason => reason,
+          _ => '',
+        },
+      ),
+    _ => null,
+  };
+
+  final DateTime at;
+
+  /// Display name of a human or e.g. "Agent (job #12)"; empty if unknown.
+  final String by;
+  final String decision;
+  final String reason;
+}
+
+/// What a history entry records (`ReferenceHistoryKind`); unknown kinds from a newer server count as [note].
+enum ReferenceHistoryKind {
+  created('created'),
+  edited('edited'),
+  rule('rule'),
+  decision('decision'),
+  context('context'),
+  file('file'),
+  review('review'),
+  note('note');
+
+  const ReferenceHistoryKind(this.wire);
+
+  final String wire;
+
+  static ReferenceHistoryKind fromWire(String wire) => values.firstWhere(
+    (kind) => kind.wire == wire,
+    orElse: () => ReferenceHistoryKind.note,
+  );
+}
+
+/// One step in the history of a reference (`ReferenceHistoryEntry`).
+class ReferenceHistoryEntry {
+  const ReferenceHistoryEntry({
+    required this.at,
+    required this.by,
+    required this.kind,
+    required this.text,
+    required this.fields,
+  });
+
+  /// `null` for an entry that does not have the expected shape (skipped).
+  static ReferenceHistoryEntry? tryFromJson(Object? json) => switch (json) {
+    {'at': String at, 'kind': String kind} when isIsoTimestamp(at) =>
+      ReferenceHistoryEntry(
+        at: parseIsoTimestamp(at),
+        by: switch (json['by']) {
+          String by => by,
+          _ => '',
+        },
+        kind: ReferenceHistoryKind.fromWire(kind),
+        text: switch (json['text']) {
+          String text => text,
+          _ => '',
+        },
+        fields: switch (json['fields']) {
+          List<Object?> fields => fields.whereType<String>().toList(),
+          _ => const <String>[],
+        },
+      ),
+    _ => null,
+  };
+
+  final DateTime at;
+  final String by;
+  final ReferenceHistoryKind kind;
+
+  /// The rule, decision, file name, review result or note.
+  final String text;
+
+  /// For [ReferenceHistoryKind.edited]: the changed fields (`ReferenceSheetField`).
+  final List<String> fields;
+}
+
 /// The sheet of a reference (`ReferenceSheet`): what it is and which rules always hold.
 class ReferenceSheet {
   const ReferenceSheet({
@@ -32,6 +131,9 @@ class ReferenceSheet {
     required this.traits,
     required this.palette,
     required this.promptTemplate,
+    this.context = '',
+    this.decisions = const [],
+    this.history = const [],
   });
 
   factory ReferenceSheet.fromJson(Object? json) => switch (json) {
@@ -50,6 +152,21 @@ class ReferenceSheet {
         traits: traits.whereType<String>().toList(),
         palette: palette.whereType<String>().toList(),
         promptTemplate: promptTemplate,
+        // Older servers send no context, decisions or history.
+        context: switch (json['context']) {
+          String context => context,
+          _ => '',
+        },
+        decisions: switch (json['decisions']) {
+          List<Object?> decisions =>
+            decisions.map(ReferenceDecision.tryFromJson).nonNulls.toList(),
+          _ => const <ReferenceDecision>[],
+        },
+        history: switch (json['history']) {
+          List<Object?> history =>
+            history.map(ReferenceHistoryEntry.tryFromJson).nonNulls.toList(),
+          _ => const <ReferenceHistoryEntry>[],
+        },
       ),
     _ => throw ApiFormatException.shape('ReferenceSheet'),
   };
@@ -62,6 +179,15 @@ class ReferenceSheet {
   /// Hex colors (`#aabbcc`); empty = no fixed palette.
   final List<String> palette;
   final String promptTemplate;
+
+  /// Background: where it comes from, goals, limits.
+  final String context;
+
+  /// Decisions, oldest first.
+  final List<ReferenceDecision> decisions;
+
+  /// How the reference came to be, oldest first.
+  final List<ReferenceHistoryEntry> history;
 }
 
 /// A reference with its sheet, images and other files (`ProjectReference`).

@@ -99,6 +99,43 @@ String _kindLabel(AppLocalizations l10n, ReferenceKind kind) => switch (kind) {
   ReferenceKind.other => l10n.referenceKindOther,
 };
 
+String _historyKindLabel(AppLocalizations l10n, ReferenceHistoryKind kind) =>
+    switch (kind) {
+      ReferenceHistoryKind.created => l10n.referenceHistoryCreated,
+      ReferenceHistoryKind.edited => l10n.referenceHistoryEdited,
+      ReferenceHistoryKind.rule => l10n.referenceHistoryRule,
+      ReferenceHistoryKind.decision => l10n.referenceHistoryDecision,
+      ReferenceHistoryKind.context => l10n.referenceHistoryContext,
+      ReferenceHistoryKind.file => l10n.referenceHistoryFile,
+      ReferenceHistoryKind.review => l10n.referenceHistoryReview,
+      ReferenceHistoryKind.note => l10n.referenceHistoryNote,
+    };
+
+String _fieldLabel(AppLocalizations l10n, String field) => switch (field) {
+  'name' => l10n.referenceFieldName,
+  'kind' => l10n.referenceFieldKind,
+  'description' => l10n.referenceFieldDescription,
+  'context' => l10n.referenceFieldContext,
+  'rules' => l10n.referenceFieldRules,
+  'decisions' => l10n.referenceFieldDecisions,
+  'palette' => l10n.referenceFieldPalette,
+  'promptTemplate' => l10n.referenceFieldPrompt,
+  _ => field,
+};
+
+/// E.g. "Decision: No hat" or "Edited: description, palette".
+String referenceHistoryText(
+  AppLocalizations l10n,
+  ReferenceHistoryEntry entry,
+) {
+  final kind = _historyKindLabel(l10n, entry.kind);
+  if (entry.kind == ReferenceHistoryKind.edited) {
+    final fields = entry.fields.map((field) => _fieldLabel(l10n, field));
+    return fields.isEmpty ? kind : '$kind: ${fields.join(', ')}';
+  }
+  return entry.text.isEmpty ? kind : '$kind: ${entry.text}';
+}
+
 /// `#rrggbb` as a color; `null` if the text is not a hex color.
 Color? hexColor(String hex) {
   final match = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch(hex);
@@ -106,6 +143,14 @@ Color? hexColor(String hex) {
     return null;
   }
   return Color(0xFF000000 | int.parse(match.group(1)!, radix: 16));
+}
+
+/// "7.12.2026 · Eme" (with time: "7.12.2026 16:42 · Eme").
+String _meta(DateTime at, String by, String locale, {bool withTime = false}) {
+  final date = withTime
+      ? '${dateLabel(at, locale)} ${timeLabel(at, locale)}'
+      : dateLabel(at, locale);
+  return by.isEmpty ? date : '$date · $by';
 }
 
 class _ReferenceCard extends StatelessWidget {
@@ -121,6 +166,7 @@ class _ReferenceCard extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final sheet = reference.sheet;
     final muted = textTheme.bodySmall?.copyWith(color: colors.mutedForeground);
+    final locale = Localizations.localeOf(context).toLanguageTag();
     return OrcaCard(
       key: Key('reference-${reference.slug}'),
       child: Column(
@@ -184,6 +230,12 @@ class _ReferenceCard extends StatelessWidget {
               ),
             ),
           ],
+          if (sheet != null && sheet.context.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(l10n.referencesContext, style: textTheme.labelLarge),
+            const SizedBox(height: 2),
+            Text(sheet.context),
+          ],
           if (sheet != null && sheet.traits.isNotEmpty) ...[
             const SizedBox(height: 10),
             Text(l10n.referencesTraits, style: textTheme.labelLarge),
@@ -191,6 +243,36 @@ class _ReferenceCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text('• $trait'),
+              ),
+          ],
+          if (sheet != null && sheet.decisions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(l10n.referencesDecisions, style: textTheme.labelLarge),
+            for (final decision in sheet.decisions)
+              Padding(
+                key: const Key('reference-decision'),
+                padding: const EdgeInsets.only(top: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('• ${decision.decision}'),
+                    if (decision.reason.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 10),
+                        child: Text(
+                          l10n.referencesDecisionReason(decision.reason),
+                          style: textTheme.bodySmall,
+                        ),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 10),
+                      child: Text(
+                        _meta(decision.at, decision.by, locale),
+                        style: muted,
+                      ),
+                    ),
+                  ],
+                ),
               ),
           ],
           if (sheet != null && sheet.palette.isNotEmpty) ...[
@@ -235,6 +317,37 @@ class _ReferenceCard extends StatelessWidget {
               ),
             ),
           ],
+          if (sheet != null && sheet.history.isNotEmpty)
+            Theme(
+              data: Theme.of(context)
+                  .copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                key: const Key('reference-history'),
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.zero,
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                title: Text(
+                  l10n.referencesHistory(sheet.history.length),
+                  style: textTheme.labelLarge,
+                ),
+                children: [
+                  for (final entry in sheet.history.reversed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _meta(entry.at, entry.by, locale, withTime: true),
+                            style: muted,
+                          ),
+                          Text(referenceHistoryText(l10n, entry)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
     );

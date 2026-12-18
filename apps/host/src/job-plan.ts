@@ -296,14 +296,20 @@ export function browserMcpConfigText(jobNumber: number, proxyUrl?: string): stri
  * and the staging folder of Files. The server gets no credentials; it only talks to the host over
  * den Socket.
  */
-export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[]): string {
+export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[], jobNumber?: number): string {
   const config = {
     mcpServers: {
       [ORCA_MCP_SERVER]: {
         command: "node",
         args: [ORCA_MCP_ENTRY],
         // Without it the MCP server offers all tools (old configurations); with it only the named groups.
-        env: { ORCA_MCP_SOCKET: socketPath, ORCA_MCP_FILES_DIR: CONTAINER_FILES_DIR, ...(groups === undefined ? {} : { ORCA_MCP_GROUPS: groups.join(",") }) },
+        // ORCA_MCP_JOB names the author of entries the agent records in references.
+        env: {
+          ORCA_MCP_SOCKET: socketPath,
+          ORCA_MCP_FILES_DIR: CONTAINER_FILES_DIR,
+          ...(groups === undefined ? {} : { ORCA_MCP_GROUPS: groups.join(",") }),
+          ...(jobNumber === undefined ? {} : { ORCA_MCP_JOB: String(jobNumber) }),
+        },
       },
     },
   };
@@ -344,7 +350,7 @@ export function claudeEnv(): Record<string, string> {
  * about them must follow them. Consistency across many tasks only works if every task starts from the same reference.
  */
 export function referencesNote(job: Pick<AssignJobMessage, "references">): string {
-  const intro = `- References keep work consistent across many tasks (e.g. a style guide, a brand, a character, a place, an object or a template): each is a folder references/<slug>/ in Files with reference.json (description, fixed rules, palette, prompt template) and reference files (images, PDFs, texts…). ${mcpToolName("list_references")} lists them, ${mcpToolName("read_reference")} shows a reference's sheet and images and copies all its files into the container (pass values to fill the template's {placeholders}). ${mcpToolName("request_review")} shows images from Files to a human next to a reference; you wait for approve/reject per image with comments and marks, then rework the rejected ones and request a new review.`;
+  const intro = `- References keep work consistent across many tasks (e.g. a style guide, a brand, a character, a place, an object or a template): each is a folder references/<slug>/ in Files with reference.json (description, background, fixed rules, decisions with reasons, palette, prompt template, history) and reference files (images, PDFs, texts…). ${mcpToolName("list_references")} lists them, ${mcpToolName("read_reference")} shows a reference's sheet, decisions, history and images and copies all its files into the container (pass values to fill the template's {placeholders}). ${mcpToolName("record_reference")} adds a decision (what and why), a new rule, background or a history note: whenever a human settles something about a reference (in the chat, an answer or a review), record it there so the next task knows the whole story. ${mcpToolName("request_review")} shows images from Files to a human next to a reference; you wait for approve/reject per image with comments and marks, then rework the rejected ones and request a new review.`;
   const references = job.references ?? [];
   if (references.length === 0) {
     return `${intro} The project has no references yet; if humans want something to stay consistent (a style, a brand, a character, a template…), suggest creating one in Files → References.`;

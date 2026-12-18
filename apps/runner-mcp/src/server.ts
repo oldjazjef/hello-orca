@@ -40,11 +40,12 @@ import {
   ListPullRequestsInput,
   ClosePullRequestInput,
   ReadReferenceToolInput,
+  RecordReferenceFields,
   RequestReviewInput,
   reviewTextForAgent,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
-import { listReferences, readReference } from "./references.js";
+import { listReferences, readReference, recordReference } from "./references.js";
 import { z } from "zod";
 
 /** Name of the server as Claude sees it in `mcp__<name>__<tool>` (see `ORCA_MCP_SERVER` in the host). */
@@ -63,6 +64,7 @@ const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
   write_file: "scratchpad",
   list_references: "scratchpad",
   read_reference: "scratchpad",
+  record_reference: "scratchpad",
   request_review: "scratchpad",
   board_read: "board",
   board_view: "board",
@@ -88,6 +90,8 @@ export interface RunnerMcpOptions {
   readonly filesDir?: string | undefined;
   /** Base for relative paths (working directory of the agent). */
   readonly cwd?: string;
+  /** Job number (`ORCA_MCP_JOB`); names the author of entries that `record_reference` writes. */
+  readonly jobNumber?: number | undefined;
 }
 
 /**
@@ -474,6 +478,20 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         inputSchema: ReadReferenceToolInput.shape,
       },
       async (input) => readReference(caller, options.filesDir, DEFAULT_READ_DIR, FILES_UNAVAILABLE, input),
+    ),
+  );
+
+  tools.set(
+    "record_reference",
+    server.registerTool(
+      "record_reference",
+      {
+        title: "Record in reference",
+        description:
+          "Adds to a reference so later tasks know how it came to be: a decision (what and why, e.g. a human's choice in the chat or a review), a new fixed rule, background for its context, or a note for its history (what was made with it, how it turned out). Everything is kept in references/<slug>/reference.json with date and author. Record a decision whenever a human settles something about a reference.",
+        inputSchema: RecordReferenceFields.shape,
+      },
+      async (input) => recordReference(caller, options.filesDir, FILES_UNAVAILABLE, options.jobNumber === undefined ? "Agent" : `Agent (job #${String(options.jobNumber)})`, input),
     ),
   );
 
