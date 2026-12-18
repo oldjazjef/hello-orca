@@ -91,6 +91,7 @@ void main() {
                     },
                   ),
                 ),
+                job: Job.fromJson(jobJson()),
                 questionActions: actions,
                 onOpenJob: (id) => opened = id,
               ),
@@ -98,11 +99,16 @@ void main() {
           ),
         ),
       );
+      // Like the web app, the heading names the task the question comes from.
+      expect(
+        find.text('Question from @code · #142 Fix the bug'),
+        findsOneWidget,
+      );
       expect(find.text('Recommended'), findsOneWidget);
       expect(find.text('Local only.'), findsOneWidget);
       // The copy in the main chat leads into the thread via the card, without its own job card.
       expect(find.byKey(const Key('job-card')), findsNothing);
-      await tester.tap(find.text('Open thread ›'));
+      await tester.tap(find.text('Thread of #142 ›'));
       expect(opened, jobId);
       await tester.tap(find.byKey(const Key('question-option-1')));
       await tester.pump();
