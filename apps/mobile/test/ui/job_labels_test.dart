@@ -39,6 +39,16 @@ void main() {
       jobStatusDisplay(
         l10n,
         job({
+          'changeSetStatus': 'open',
+          'pendingDecision': 'approval',
+        }, status: 'succeeded'),
+      ),
+      (label: 'Waiting for approval', tone: Tone.purple),
+    );
+    expect(
+      jobStatusDisplay(
+        l10n,
+        job({
           'changeSetStatus': 'conflict',
           'closedAt': timestamp,
         }, status: 'succeeded'),

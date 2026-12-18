@@ -117,6 +117,7 @@
   "changeSetOpen": "Wartet auf Freigabe",
   "changeSetApproved": "Freigegeben",
   "changeSetMerging": "Wird gemergt",
+  "jobAwaitingApproval": "Wartet auf Freigabe",
   "changeSetMerged": "Gemergt",
   "changeSetPartiallyMerged": "Teilweise gemergt",
   "changeSetConflict": "Konflikt",

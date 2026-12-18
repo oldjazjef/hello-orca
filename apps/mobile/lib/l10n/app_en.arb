@@ -179,6 +179,7 @@
   "changeSetOpen": "Waiting for approval",
   "changeSetApproved": "Approved",
   "changeSetMerging": "Merging",
+  "jobAwaitingApproval": "Waiting for approval",
   "changeSetMerged": "Merged",
   "changeSetPartiallyMerged": "Partially merged",
   "changeSetConflict": "Conflict",

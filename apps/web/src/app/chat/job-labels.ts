@@ -1,7 +1,7 @@
 import { formatDate, formatDateTime, formatTime, t } from "../i18n/i18n";
 import { splitInstruction } from "./markdown";
 import type { PillVariant } from "../ui/pill";
-import { type ChangeSetStatus, type ChatMessage, type Job, type JobRepository, type JobStatus, isActiveJobStatus } from "@orca/protocol";
+import { type ChangeSetStatus, type ChatMessage, type Job, type JobRepository, type JobStatus, type PendingDecision, isActiveJobStatus } from "@orca/protocol";
 
 /** Status labels in the active language (getters, so every read follows a language change). */
 export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
@@ -36,7 +36,7 @@ export interface JobStatusDisplay {
 
 /**
  * Status display of a job for humans. A successful run is only done once its changes land: if its change set has a
- * conflict or the merge failed, the display shows that instead of "Succeeded".
+ * conflict or the merge failed, the display shows that instead of "Succeeded"; if it waits for your approval, it says so.
  */
 export function jobStatusDisplay(job: {
   readonly status: JobStatus;
@@ -45,6 +45,8 @@ export function jobStatusDisplay(job: {
   readonly usageLimitUntil?: string | null;
   /** Closed by the coordinator; missing for sources without this field (plan tasks). */
   readonly closedAt?: string | null;
+  /** Decision that waits for a human; missing for sources without this field (plan tasks, schedules). */
+  readonly pendingDecision?: PendingDecision | null;
 }): JobStatusDisplay {
   // Closed means done, replaced or superseded: no error or conflict that needs attention any more.
   if (job.closedAt !== undefined && job.closedAt !== null) {
@@ -52,6 +54,9 @@ export function jobStatusDisplay(job: {
   }
   if (job.status === "queued" && job.usageLimitUntil !== undefined && job.usageLimitUntil !== null) {
     return { label: t("chat.job.status.waitingForUsage"), variant: "warning" };
+  }
+  if (job.status === "succeeded" && job.pendingDecision === "approval") {
+    return { label: t("chat.job.status.awaitingApproval"), variant: "purple" };
   }
   if (job.status === "succeeded" && job.changeSetStatus !== null) {
     switch (job.changeSetStatus) {
@@ -82,7 +87,7 @@ export function jobNumberLabel(job: Pick<Job, "number"> & Partial<Pick<Job, "att
 }
 
 /** Short form for the chip in the chat, e.g. `#142 · Running`, `#142 · Conflict` or `#142 (attempt 2) · Running`. */
-export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt" | "usageLimitUntil" | "closedAt">>): string {
+export function jobChipText(job: Pick<Job, "number" | "status" | "changeSetStatus"> & Partial<Pick<Job, "attempt" | "usageLimitUntil" | "closedAt" | "pendingDecision">>): string {
   return `${jobNumberLabel(job)} · ${jobStatusDisplay(job).label}`;
 }
 

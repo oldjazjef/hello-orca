@@ -28,13 +28,18 @@ Tone jobStatusTone(JobStatus status) => switch (status) {
 typedef JobStatusDisplay = ({String label, Tone tone});
 
 /// Status display of a job for humans (like `jobStatusDisplay` in the web app). A successful run is only
-/// done once its changes arrive: a conflict or failed merge replaces "Succeeded".
+/// done once its changes arrive: a conflict or failed merge replaces "Succeeded", and so does a change set that
+/// waits for your approval.
 JobStatusDisplay jobStatusDisplay(AppLocalizations l10n, Job job) {
   if (job.closedAt != null) {
     return (label: l10n.jobClosed, tone: Tone.neutral);
   }
   if (job.status == JobStatus.queued && job.usageLimitUntil != null) {
     return (label: l10n.jobWaitingForUsage, tone: Tone.warning);
+  }
+  if (job.status == JobStatus.succeeded &&
+      job.pendingDecision == PendingDecision.approval) {
+    return (label: l10n.jobAwaitingApproval, tone: Tone.purple);
   }
   final changeSet = job.changeSetStatus;
   if (job.status == JobStatus.succeeded && changeSet != null) {
