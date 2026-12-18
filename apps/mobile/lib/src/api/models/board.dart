@@ -444,3 +444,44 @@ class BoardChanges {
   /// The version is too old: reload the whole board.
   final bool reset;
 }
+
+/// A board of a project without its elements (`BoardInfo`). A project can have several boards.
+class BoardInfo {
+  const BoardInfo({
+    required this.id,
+    required this.name,
+    required this.elementCount,
+    required this.updatedAt,
+  });
+
+  factory BoardInfo.fromJson(Object? json) => switch (json) {
+    {
+      'id': String id,
+      'name': String name,
+      'elementCount': int elementCount,
+      'updatedAt': String updatedAt,
+    }
+        when isUuid(id) && isIsoTimestamp(updatedAt) =>
+      BoardInfo(
+        id: id,
+        name: name,
+        elementCount: elementCount,
+        updatedAt: parseIsoTimestamp(updatedAt),
+      ),
+    _ => throw ApiFormatException.shape('BoardInfo'),
+  };
+
+  final String id;
+  final String name;
+  final int elementCount;
+  final DateTime updatedAt;
+}
+
+/// All boards of a project, oldest first (`BoardListResponse`).
+List<BoardInfo> parseBoardList(Object? json) => switch (json) {
+  {'boards': List<Object?> boards} => boards.map(BoardInfo.fromJson).toList(),
+  _ => throw ApiFormatException.shape('BoardListResponse'),
+};
+
+/// Longest name of a board (`BOARD_NAME_MAX`).
+const int boardNameMax = 80;

@@ -193,8 +193,49 @@ export const BoardEvent = z.object({
 });
 export type BoardEvent = z.infer<typeof BoardEvent>;
 
+// ---------------------------------------------------------------- Several boards per project
+
+/** Maximum number of boards per project. */
+export const BOARDS_MAX = 100;
+/** Longest name of a board. */
+export const BOARD_NAME_MAX = 80;
+/** Name of the board every project starts with. */
+export const DEFAULT_BOARD_NAME = "Board";
+
+/** Name of a board (trimmed, not empty). */
+export const BoardName = z
+  .string()
+  .trim()
+  .min(1, { error: "The name is empty." })
+  .max(BOARD_NAME_MAX, { error: `At most ${String(BOARD_NAME_MAX)} characters.` });
+export type BoardName = z.infer<typeof BoardName>;
+
+/** A board of a project (without its elements). `updatedAt` changes with every change on the board. */
+export const BoardInfo = z.object({
+  id: z.uuid(),
+  name: BoardName,
+  elementCount: z.number().int().min(0),
+  createdAt: IsoTimestamp,
+  updatedAt: IsoTimestamp,
+});
+export type BoardInfo = z.infer<typeof BoardInfo>;
+
+/** All boards of a project, oldest first. A project always has at least one board. */
+export const BoardListResponse = z.object({ boards: z.array(BoardInfo).min(1).max(BOARDS_MAX) });
+export type BoardListResponse = z.infer<typeof BoardListResponse>;
+
+/** New board. */
+export const CreateBoardRequest = z.object({ name: BoardName }).strict();
+export type CreateBoardRequest = z.infer<typeof CreateBoardRequest>;
+
+/** Rename a board. */
+export const UpdateBoardRequest = z.object({ name: BoardName }).strict();
+export type UpdateBoardRequest = z.infer<typeof UpdateBoardRequest>;
+
 /** The whole board. `version` = `seq` of the last event (0 = empty, never changed). */
 export const BoardResponse = z.object({
+  /** Which board this is. */
+  board: BoardInfo,
   version: z.number().int().min(0),
   elements: z.array(BoardElement).max(BOARD_ELEMENTS_MAX),
   /** The latest history entries, newest first. */

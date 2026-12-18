@@ -301,7 +301,9 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         return { type: "schedulesChanged", projectId: event.projectId };
       case "boardChanged":
         // Only the version: the browser reloads the changes via the REST interface.
-        return { type: "boardChanged", projectId: event.projectId, version: event.version };
+        return { type: "boardChanged", projectId: event.projectId, boardId: event.boardId, version: event.version };
+      case "boardsChanged":
+        return { type: "boardsChanged", projectId: event.projectId };
       case "jobOutput":
         // Only IDs: the browser reloads the blocks from its last `seq` via the REST interface.
         return { type: "jobOutput", projectId: event.projectId, jobId: event.jobId, seq: event.seq };

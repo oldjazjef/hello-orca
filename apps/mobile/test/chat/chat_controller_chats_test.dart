@@ -113,10 +113,27 @@ void main() {
 
   test('board and chat events', () async {
     final chat = controller();
-    chat.handleEvent(const BoardChangedEvent(projectId: projectId, version: 5));
-    expect(chat.boardVersion, 5);
-    chat.handleEvent(const BoardChangedEvent(projectId: projectId, version: 3));
-    expect(chat.boardVersion, 5);
+    const boardId = '33333333-3333-4333-8333-333333333333';
+    chat.handleEvent(
+      const BoardChangedEvent(
+        projectId: projectId,
+        boardId: boardId,
+        version: 5,
+      ),
+    );
+    expect(chat.boardVersion(boardId), 5);
+    chat.handleEvent(
+      const BoardChangedEvent(
+        projectId: projectId,
+        boardId: boardId,
+        version: 3,
+      ),
+    );
+    expect(chat.boardVersion(boardId), 5);
+    expect(chat.boardVersion('44444444-4444-4444-8444-444444444444'), 0);
+    final revision = chat.boardsRevision;
+    chat.handleEvent(const BoardsChangedEvent(projectId: projectId));
+    expect(chat.boardsRevision, revision + 1);
 
     chat.handleEvent(const ChatsChangedEvent(projectId: projectId));
     await Future<void>.delayed(Duration.zero);

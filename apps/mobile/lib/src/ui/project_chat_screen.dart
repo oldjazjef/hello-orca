@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/api/models/board.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
@@ -9,7 +11,7 @@ import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
 import 'package:orca_mobile/src/realtime/project_stream.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
-import 'package:orca_mobile/src/ui/board_view.dart';
+import 'package:orca_mobile/src/ui/boards_tab.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/files_view.dart';
@@ -299,17 +301,12 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           chatBody,
           RunsView(jobs: _chat.jobs, onOpen: _openThread),
           if (_visited.contains(2))
-            BoardView(
+            BoardsTab(
               key: ValueKey('board-$_boardKey'),
-              load: () =>
-                  _chat.api.getBoard(widget.workspaceId, widget.project.id),
-              changes: (since) => _chat.api.boardChanges(
-                widget.workspaceId,
-                widget.project.id,
-                since,
-              ),
-              imageBytes: _chat.boardImageBytes,
-              liveVersion: _chat.boardVersion,
+              projectId: widget.project.id,
+              source: _ControllerBoardsSource(_chat),
+              readOnly: _chat.readOnly,
+              listRevision: _chat.boardsRevision,
             )
           else
             const SizedBox.shrink(),
@@ -472,4 +469,41 @@ class _OlderButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The project's boards via the chat controller (API and live versions).
+final class _ControllerBoardsSource implements BoardsSource {
+  const _ControllerBoardsSource(this._chat);
+
+  final ProjectChatController _chat;
+
+  @override
+  Future<List<BoardInfo>> listBoards() =>
+      _chat.api.listBoards(_chat.workspaceId, _chat.projectId);
+
+  @override
+  Future<BoardInfo> createBoard(String name) =>
+      _chat.api.createBoard(_chat.workspaceId, _chat.projectId, name);
+
+  @override
+  Future<BoardInfo> renameBoard(String boardId, String name) =>
+      _chat.api.renameBoard(_chat.workspaceId, _chat.projectId, boardId, name);
+
+  @override
+  Future<void> deleteBoard(String boardId) =>
+      _chat.api.deleteBoard(_chat.workspaceId, _chat.projectId, boardId);
+
+  @override
+  Future<BoardSnapshot> getBoard(String boardId) =>
+      _chat.api.getBoard(_chat.workspaceId, _chat.projectId, boardId);
+
+  @override
+  Future<BoardChanges> boardChanges(String boardId, int since) => _chat.api
+      .boardChanges(_chat.workspaceId, _chat.projectId, boardId, since);
+
+  @override
+  Future<Uint8List> imageBytes(String fileId) => _chat.boardImageBytes(fileId);
+
+  @override
+  int liveVersion(String boardId) => _chat.boardVersion(boardId);
 }

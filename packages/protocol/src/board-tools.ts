@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOARD_COORD_MAX, BOARD_OPS_MAX, BoardCreateOp, BoardDeleteOp, BoardOpsResponse, BoardReplyOp, BoardResponse, BoardUpdateOp } from "./board.js";
+import { BOARD_COORD_MAX, BOARD_OPS_MAX, BoardCreateOp, BoardDeleteOp, BoardInfo, BoardOpsResponse, BoardReplyOp, BoardResponse, BoardUpdateOp } from "./board.js";
 import { FilePath, StagedFileName } from "./files.js";
 
 // Board tools for agents in the runner. Like Files, the host executes them itself over HTTP
@@ -17,12 +17,19 @@ const Coord = z.number().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
 export const BoardRegion = z.object({ x: Coord, y: Coord, w: z.number().min(1).max(BOARD_COORD_MAX), h: z.number().min(1).max(BOARD_COORD_MAX) });
 export type BoardRegion = z.infer<typeof BoardRegion>;
 
+/**
+ * Which board a tool works on: its ID or its name (from `board_read`). Without it the project's most recently changed
+ * board, i.e. the one people are working on right now.
+ */
+export const BoardRefInput = z.string().trim().min(1).max(200).optional();
+
 /** Input of `board_read`. */
-export const BoardReadInput = z.object({});
+export const BoardReadInput = z.object({ board: BoardRefInput });
 export type BoardReadInput = z.infer<typeof BoardReadInput>;
 
 /** Input of `board_view`: without arguments the whole board, otherwise a region or the surroundings of specific elements. */
 export const BoardViewInput = z.object({
+  board: BoardRefInput,
   region: BoardRegion.optional(),
   elementIds: z.array(z.uuid()).min(1).max(200).optional(),
 });
@@ -46,7 +53,7 @@ export const AgentBoardOp = z.discriminatedUnion("op", [BoardCreateOp, BoardUpda
 export type AgentBoardOp = z.infer<typeof AgentBoardOp>;
 
 /** Input of `board_edit`: operations that apply together or not at all. */
-export const BoardEditInput = z.object({ ops: z.array(AgentBoardOp).min(1).max(BOARD_OPS_MAX) });
+export const BoardEditInput = z.object({ board: BoardRefInput, ops: z.array(AgentBoardOp).min(1).max(BOARD_OPS_MAX) });
 export type BoardEditInput = z.infer<typeof BoardEditInput>;
 
 export const BoardToolCall = z.discriminatedUnion("tool", [
@@ -56,7 +63,14 @@ export const BoardToolCall = z.discriminatedUnion("tool", [
 ]);
 export type BoardToolCall = z.infer<typeof BoardToolCall>;
 
-export const BoardReadResult = z.object({ tool: z.literal("board_read"), board: BoardResponse });
+/** A board for an agent: like `BoardResponse`, plus all boards of the project (to pick another one). */
+export const AgentBoardResponse = BoardResponse.extend({ boards: z.array(BoardInfo) });
+export type AgentBoardResponse = z.infer<typeof AgentBoardResponse>;
+
+/** Query parameter of the host endpoints (`…/board?board=`) with the board's ID or name. */
+export const BOARD_REF_PARAM = "board";
+
+export const BoardReadResult = z.object({ tool: z.literal("board_read"), board: AgentBoardResponse });
 export type BoardReadResult = z.infer<typeof BoardReadResult>;
 
 /** Result of `board_view`: the PNG is in the staging folder as `staged`; `region` is the region shown. */

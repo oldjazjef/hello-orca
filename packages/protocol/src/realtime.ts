@@ -43,8 +43,12 @@ export const JobOutputEvent = z.object({ type: z.literal("jobOutput"), projectId
 export type JobOutputEvent = z.infer<typeof JobOutputEvent>;
 
 /** The project's board has changed. Only the version: the browser fetches the changes from its version onward. */
-export const BoardChangedEvent = z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) });
+export const BoardChangedEvent = z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), boardId: z.uuid(), version: z.number().int().min(1) });
 export type BoardChangedEvent = z.infer<typeof BoardChangedEvent>;
+
+/** A board of the project was created, renamed or deleted: reload the list of boards. */
+export const BoardsChangedEvent = z.object({ type: z.literal("boardsChanged"), projectId: z.uuid() });
+export type BoardsChangedEvent = z.infer<typeof BoardsChangedEvent>;
 
 /** The project's separate chats changed (new, renamed, archived, new message). The browser reloads the list. */
 export const ChatsChangedEvent = z.object({ type: z.literal("chatsChanged"), projectId: z.uuid() });
@@ -59,7 +63,7 @@ export const ProjectDeletedEvent = z.object({ type: z.literal("projectDeleted"),
 export type ProjectDeletedEvent = z.infer<typeof ProjectDeletedEvent>;
 
 /** Events of a project that the server sends to subscribed browsers. */
-export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, ChatsChangedEvent, SchedulesChangedEvent, ProjectDeletedEvent]);
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, BoardsChangedEvent, ChatsChangedEvent, SchedulesChangedEvent, ProjectDeletedEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
 export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
@@ -84,6 +88,7 @@ export const ProjectServerMessage = z.discriminatedUnion("type", [
   RunnerUpdatedEvent,
   JobOutputEvent,
   BoardChangedEvent,
+  BoardsChangedEvent,
   ChatsChangedEvent,
   SchedulesChangedEvent,
   ProjectDeletedEvent,
@@ -110,7 +115,8 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("jobUpdated"), projectId: z.uuid(), jobId: z.uuid() }),
   z.object({ type: z.literal("runnerUpdated"), projectId: z.uuid(), runnerId: z.uuid() }),
   z.object({ type: z.literal("jobOutput"), projectId: z.uuid(), jobId: z.uuid(), seq: z.number().int().min(1) }),
-  z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), version: z.number().int().min(1) }),
+  z.object({ type: z.literal("boardChanged"), projectId: z.uuid(), boardId: z.uuid(), version: z.number().int().min(1) }),
+  z.object({ type: z.literal("boardsChanged"), projectId: z.uuid() }),
   z.object({ type: z.literal("chatsChanged"), projectId: z.uuid() }),
   z.object({ type: z.literal("schedulesChanged"), projectId: z.uuid() }),
   /** The project is deleted; the data no longer exists, so the event carries only the ID. */

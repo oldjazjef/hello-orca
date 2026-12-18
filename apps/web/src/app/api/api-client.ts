@@ -14,7 +14,11 @@ import {
   type DeleteProjectRequestInput,
   type UpdateRemoteWorkRequest,
   BoardChangesResponse,
+  BoardInfo,
+  BoardListResponse,
   BoardOpsResponse,
+  type CreateBoardRequest,
+  type UpdateBoardRequest,
   BoardResponse,
   AcceptInvitationResponse,
   ChangeSet,
@@ -334,24 +338,40 @@ export class ApiClient {
       .pipe(map((body) => OkResponse.parse(body)));
   }
 
-  // ---------------------------------------------------------------- Project board
+  // ---------------------------------------------------------------- Project boards
 
-  private boardPath(workspaceId: string, projectId: string): string {
-    return `/api/workspaces/${workspaceId}/projects/${projectId}/board`;
+  private boardsPath(workspaceId: string, projectId: string): string {
+    return `/api/workspaces/${workspaceId}/projects/${projectId}/boards`;
   }
 
-  getBoard(workspaceId: string, projectId: string): Observable<BoardResponse> {
-    return this.http.get<unknown>(this.boardPath(workspaceId, projectId)).pipe(map((body) => BoardResponse.parse(body)));
+  listBoards(workspaceId: string, projectId: string): Observable<BoardListResponse> {
+    return this.http.get<unknown>(this.boardsPath(workspaceId, projectId)).pipe(map((body) => BoardListResponse.parse(body)));
   }
 
-  boardChanges(workspaceId: string, projectId: string, since: number): Observable<BoardChangesResponse> {
+  createBoard(workspaceId: string, projectId: string, request: CreateBoardRequest): Observable<BoardInfo> {
+    return this.http.post<unknown>(this.boardsPath(workspaceId, projectId), request).pipe(map((body) => BoardInfo.parse(body)));
+  }
+
+  renameBoard(workspaceId: string, projectId: string, boardId: string, request: UpdateBoardRequest): Observable<BoardInfo> {
+    return this.http.patch<unknown>(`${this.boardsPath(workspaceId, projectId)}/${boardId}`, request).pipe(map((body) => BoardInfo.parse(body)));
+  }
+
+  deleteBoard(workspaceId: string, projectId: string, boardId: string): Observable<void> {
+    return this.http.delete<unknown>(`${this.boardsPath(workspaceId, projectId)}/${boardId}`, { body: {} }).pipe(map(() => undefined));
+  }
+
+  getBoard(workspaceId: string, projectId: string, boardId: string): Observable<BoardResponse> {
+    return this.http.get<unknown>(`${this.boardsPath(workspaceId, projectId)}/${boardId}`).pipe(map((body) => BoardResponse.parse(body)));
+  }
+
+  boardChanges(workspaceId: string, projectId: string, boardId: string, since: number): Observable<BoardChangesResponse> {
     return this.http
-      .get<unknown>(`${this.boardPath(workspaceId, projectId)}/changes`, { params: { since } })
+      .get<unknown>(`${this.boardsPath(workspaceId, projectId)}/${boardId}/changes`, { params: { since } })
       .pipe(map((body) => BoardChangesResponse.parse(body)));
   }
 
-  applyBoardOps(workspaceId: string, projectId: string, ops: readonly BoardOp[]): Observable<BoardOpsResponse> {
-    return this.http.post<unknown>(`${this.boardPath(workspaceId, projectId)}/ops`, { ops }).pipe(map((body) => BoardOpsResponse.parse(body)));
+  applyBoardOps(workspaceId: string, projectId: string, boardId: string, ops: readonly BoardOp[]): Observable<BoardOpsResponse> {
+    return this.http.post<unknown>(`${this.boardsPath(workspaceId, projectId)}/${boardId}/ops`, { ops }).pipe(map((body) => BoardOpsResponse.parse(body)));
   }
 
   /** FR-HOST-01: creates a one-time join command; it is only returned in this response. */

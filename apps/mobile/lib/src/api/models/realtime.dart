@@ -50,10 +50,25 @@ sealed class ProjectServerMessage {
     {
       'type': 'boardChanged',
       'projectId': String projectId,
+      'boardId': String boardId,
+      'version': int version,
+    }
+        when isUuid(projectId) && isUuid(boardId) && version >= 1 =>
+      BoardChangedEvent(
+        projectId: projectId,
+        boardId: boardId,
+        version: version,
+      ),
+    {
+      'type': 'boardChanged',
+      'projectId': String projectId,
       'version': int version,
     }
         when isUuid(projectId) && version >= 1 =>
       BoardChangedEvent(projectId: projectId, version: version),
+    {'type': 'boardsChanged', 'projectId': String projectId}
+        when isUuid(projectId) =>
+      BoardsChangedEvent(projectId: projectId),
     {'type': 'chatsChanged', 'projectId': String projectId}
         when isUuid(projectId) =>
       ChatsChangedEvent(projectId: projectId),
@@ -125,10 +140,24 @@ final class JobOutputEvent extends ProjectServerMessage {
 
 /// The board of a project changed; the client fetches the changes since its version (`boardChanged`).
 final class BoardChangedEvent extends ProjectServerMessage {
-  const BoardChangedEvent({required this.projectId, required this.version});
+  const BoardChangedEvent({
+    required this.projectId,
+    required this.version,
+    this.boardId,
+  });
 
   final String projectId;
+
+  /// Which board changed; `null` from servers before several boards existed.
+  final String? boardId;
   final int version;
+}
+
+/// A board of the project was created, renamed or deleted (`boardsChanged`).
+final class BoardsChangedEvent extends ProjectServerMessage {
+  const BoardsChangedEvent({required this.projectId});
+
+  final String projectId;
 }
 
 /// Separate chats of a project changed: new, renamed, archived or a new message (`chatsChanged`).

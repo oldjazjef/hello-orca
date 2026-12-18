@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
-import { BOARD_REGION_HEADER, BoardChangesResponse, BoardOpsResponse, BoardRegion, BoardResponse, HOST_ID_HEADER, ProjectFile, UPLOAD_HEADER } from "@orca/protocol";
+import { AgentBoardResponse, BOARD_REGION_HEADER, BoardChangesResponse, BoardInfo, BoardListResponse, BoardOpsResponse, BoardRegion, BoardResponse, HOST_ID_HEADER, ProjectFile, UPLOAD_HEADER } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { connectHost, enrollHost, type EnrolledHost, type TestHostSocket } from "./host-client.js";
@@ -48,7 +48,7 @@ describe.skipIf(databaseUrl === undefined)("Board of a project (with Postgres)",
 
   it("creates elements, changes, replies, deletes and returns changes since a version", async () => {
     const empty = BoardResponse.parse((await server.request("GET", boardPath(), { cookie: owner })).body);
-    expect(empty).toEqual({ version: 0, elements: [], events: [] });
+    expect(empty).toMatchObject({ board: { name: "Board", elementCount: 0 }, version: 0, elements: [], events: [] });
 
     const created = await ops({
       ops: [
@@ -116,6 +116,68 @@ describe.skipIf(databaseUrl === undefined)("Board of a project (with Postgres)",
     const file = ProjectFile.parse(await upload.json());
     const res = BoardOpsResponse.parse((await ops({ ops: [{ op: "create", element: { kind: "image", x: 0, y: 0, w: 320, h: 200, fileId: file.id } }] })).body);
     expect(res.elements[0]?.data).toMatchObject({ kind: "image", path: "board/sketch.png" });
+  });
+
+  describe("Several boards", () => {
+    const boardsPath = () => `/api/workspaces/${workspaceId}/projects/${projectId}/boards`;
+
+    async function list(): Promise<BoardInfo[]> {
+      return BoardListResponse.parse((await server.request("GET", boardsPath(), { cookie: owner })).body).boards;
+    }
+
+    it("creates, renames and deletes boards; each board has its own elements and versions", async () => {
+      const [first] = await list();
+      expect(first).toMatchObject({ name: "Board", elementCount: 0 });
+      await ops({ ops: [{ op: "create", id: NOTE_ID, element: { kind: "note", x: 0, y: 0, w: 100, h: 100, text: "On the first board", color: "#fff3bf" } }] });
+
+      const created = await server.request("POST", boardsPath(), { body: { name: "  Level ideas " }, cookie: owner });
+      expect(created.status).toBe(201);
+      const second = BoardInfo.parse(created.body);
+      expect(second).toMatchObject({ name: "Level ideas", elementCount: 0 });
+      expect((await server.request("POST", boardsPath(), { body: { name: "level IDEAS" }, cookie: owner })).status).toBe(409);
+      expect((await server.request("POST", boardsPath(), { body: { name: "   " }, cookie: owner })).status).toBe(400);
+
+      const onSecond = await server.request("POST", `${boardsPath()}/${second.id}/ops`, {
+        body: { ops: [{ op: "create", element: { kind: "text", x: 0, y: 0, text: "Second", fontSize: 20, color: "#1e1e1e" } }] },
+        cookie: owner,
+      });
+      expect(BoardOpsResponse.parse(onSecond.body).version).toBe(1);
+      // An element of another board cannot be changed via this board.
+      const foreign = await server.request("POST", `${boardsPath()}/${second.id}/ops`, { body: { ops: [{ op: "update", id: NOTE_ID, patch: { x: 5 } }] }, cookie: owner });
+      expect(foreign.status).toBe(404);
+
+      const secondBoard = BoardResponse.parse((await server.request("GET", `${boardsPath()}/${second.id}`, { cookie: owner })).body);
+      expect(secondBoard.elements.map((element) => element.data.kind)).toEqual(["text"]);
+      expect(secondBoard.board.name).toBe("Level ideas");
+      const legacy = BoardResponse.parse((await server.request("GET", boardPath(), { cookie: owner })).body);
+      expect(legacy.board.id).toBe(first?.id);
+      expect(legacy.elements.map((element) => element.id)).toEqual([NOTE_ID]);
+      const changes = BoardChangesResponse.parse((await server.request("GET", `${boardsPath()}/${second.id}/changes?since=0`, { cookie: owner })).body);
+      expect(changes.elements).toHaveLength(1);
+
+      const renamed = await server.request("PATCH", `${boardsPath()}/${second.id}`, { body: { name: "Level 2" }, cookie: owner });
+      expect(BoardInfo.parse(renamed.body)).toMatchObject({ name: "Level 2", elementCount: 1 });
+      expect((await server.request("PATCH", `${boardsPath()}/${second.id}`, { body: { name: "board" }, cookie: owner })).status).toBe(409);
+      expect((await list()).map((board) => [board.name, board.elementCount])).toEqual([
+        ["Board", 1],
+        ["Level 2", 1],
+      ]);
+
+      expect((await server.request("DELETE", `${boardsPath()}/${second.id}`, { cookie: owner })).status).toBe(204);
+      expect((await list()).map((board) => board.name)).toEqual(["Board"]);
+      expect((await server.request("GET", `${boardsPath()}/${second.id}`, { cookie: owner })).status).toBe(404);
+      expect((await server.sql<{ n: number }[]>`SELECT count(*)::int AS n FROM board_elements WHERE board_id = ${second.id}`)[0]?.n).toBe(0);
+      // The last board stays.
+      expect((await server.request("DELETE", `${boardsPath()}/${first?.id ?? ""}`, { cookie: owner })).status).toBe(409);
+    });
+
+    it("does not reach boards of another project", async () => {
+      const otherProject = await createProject(server, owner, workspaceId, "Other");
+      const [foreign] = BoardListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${otherProject}/boards`, { cookie: owner })).body).boards;
+      expect((await server.request("GET", `${boardsPath()}/${foreign?.id ?? ""}`, { cookie: owner })).status).toBe(404);
+      expect((await server.request("PATCH", `${boardsPath()}/${foreign?.id ?? ""}`, { body: { name: "x" }, cookie: owner })).status).toBe(404);
+      expect((await server.request("DELETE", `${boardsPath()}/${foreign?.id ?? ""}`, { cookie: owner })).status).toBe(404);
+    });
   });
 
   it("shows the board only to members of the workspace", async () => {
@@ -191,6 +253,27 @@ describe.skipIf(databaseUrl === undefined)("Board of a project (with Postgres)",
 
       const human = BoardResponse.parse((await server.request("GET", boardPath(), { cookie: owner })).body);
       expect(human.events[0]?.actor).toMatchObject({ kind: "agent", jobNumber: 1 });
+    });
+
+    it("works on the board named by ID or name, without one on the most recently changed board", async () => {
+      const second = BoardInfo.parse(
+        (await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/boards`, { body: { name: "Sketches" }, cookie: owner })).body,
+      );
+      const read = AgentBoardResponse.parse(await (await hostFetch("/board?board=sketches")).json());
+      expect(read.board.id).toBe(second.id);
+      expect(read.boards.map((board) => board.name)).toEqual(["Board", "Sketches"]);
+      expect((await hostFetch("/board?board=nope")).status).toBe(404);
+
+      const edit = await hostFetch("/board/ops", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ board: second.id, ops: [{ op: "create", element: { kind: "text", x: 0, y: 0, text: "Agent", fontSize: 20, color: "#1e1e1e" } }] }),
+      });
+      expect(edit.status).toBe(200);
+      const latest = AgentBoardResponse.parse(await (await hostFetch("/board")).json());
+      expect(latest.board.id).toBe(second.id);
+      expect(latest.elements).toHaveLength(1);
+      expect((await hostFetch(`/board/view?board=${second.id}`)).status).toBe(200);
     });
 
     it("rejects foreign hosts and finished jobs", async () => {

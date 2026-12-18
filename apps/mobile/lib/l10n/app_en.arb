@@ -355,6 +355,28 @@
   "tabChat": "Chat",
   "tabRuns": "Runs",
   "tabBoard": "Board",
+  "boardChoose": "Boards",
+  "boardNew": "New board",
+  "boardRename": "Rename",
+  "boardDelete": "Delete board",
+  "boardCreate": "Create",
+  "boardSave": "Save",
+  "boardNameLabel": "Name",
+  "boardDeleteTitle": "Delete board?",
+  "boardDeleteBody": "«{name}» and everything on it ({count} elements) will be deleted for everyone. Images stay in Files.",
+  "@boardDeleteBody": {
+    "placeholders": {"name": {"type": "String"}, "count": {"type": "int"}}
+  },
+  "boardElements": "{count, plural, =1{1 element} other{{count} elements}}",
+  "@boardElements": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "boardCount": "{count} boards",
+  "@boardCount": {
+    "placeholders": {"count": {"type": "int"}}
+  },
+  "boardLastCannotBeDeleted": "The last board cannot be deleted.",
+  "boardsReadOnly": "Creating, renaming and deleting boards is off for this project in the app.",
   "tabFiles": "Files",
   "mainChat": "Main chat",
   "chooseChat": "Choose chat",

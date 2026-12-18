@@ -226,7 +226,7 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       const message = ChatMessage.parse(res.body);
       expect(message.body).toBe("Turn this into a plan\n\nContext from the board: 1 Note, 1 Comment");
       const assigned = await assignedTo(String(message.jobId));
-      expect(assigned.prompt.instruction).toContain("Turn this into a plan\n\nContext from the board (2 selected elements):");
+      expect(assigned.prompt.instruction).toContain("Turn this into a plan\n\nContext from the board (2 selected elements on the board \"Board\"");
       expect(assigned.prompt.instruction).toContain(`- Note \`${String(ids[0])}\`: "Dark menu with icons"`);
       expect(assigned.prompt.instruction).toContain(`- Comment \`${String(ids[1])}\`: "On mobile too?"`);
       expect(assigned.prompt.instruction).toContain("mcp__orca__board_view");
