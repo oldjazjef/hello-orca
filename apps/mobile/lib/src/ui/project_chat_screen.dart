@@ -9,7 +9,7 @@ import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
 import 'package:orca_mobile/src/realtime/project_stream.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
-import 'package:orca_mobile/src/ui/board_view.dart';
+import 'package:orca_mobile/src/ui/boards_tab.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/files_view.dart';
@@ -299,17 +299,11 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           chatBody,
           RunsView(jobs: _chat.jobs, onOpen: _openThread),
           if (_visited.contains(2))
-            BoardView(
+            BoardsTab(
               key: ValueKey('board-$_boardKey'),
-              load: () =>
-                  _chat.api.getBoard(widget.workspaceId, widget.project.id),
-              changes: (since) => _chat.api.boardChanges(
-                widget.workspaceId,
-                widget.project.id,
-                since,
-              ),
-              imageBytes: _chat.boardImageBytes,
-              liveVersion: _chat.boardVersion,
+              chat: _chat,
+              workspaceId: widget.workspaceId,
+              projectId: widget.project.id,
             )
           else
             const SizedBox.shrink(),

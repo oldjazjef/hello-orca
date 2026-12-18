@@ -271,7 +271,7 @@ describe.skipIf(databaseUrl === undefined)("Board of a project (with Postgres)",
       expect((await hostFetch(`/board/view?ids=${NOTE_ID}`)).status).toBe(200);
       const unknown = await hostFetch("/board?board=Nope");
       expect(unknown.status).toBe(404);
-      expect(((await unknown.json()) as { message: string }).message).toContain('"Characters"');
+      expect(await unknown.text()).toContain("Characters");
     });
 
     it("rejects foreign hosts and finished jobs", async () => {

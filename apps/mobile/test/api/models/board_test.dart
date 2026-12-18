@@ -98,7 +98,29 @@ void main() {
         'projectId': projectId,
         'version': 7,
       }),
-      isA<BoardChangedEvent>().having((event) => event.version, 'version', 7),
+      isA<BoardChangedEvent>()
+          .having((event) => event.version, 'version', 7)
+          .having((event) => event.boardId, 'boardId', null),
+    );
+    expect(
+      ProjectServerMessage.fromJson({
+        'type': 'boardChanged',
+        'projectId': projectId,
+        'boardId': projectId,
+        'version': 2,
+      }),
+      isA<BoardChangedEvent>().having(
+        (event) => event.boardId,
+        'boardId',
+        projectId,
+      ),
+    );
+    expect(
+      ProjectServerMessage.fromJson({
+        'type': 'boardsChanged',
+        'projectId': projectId,
+      }),
+      isA<BoardsChangedEvent>(),
     );
     expect(
       ProjectServerMessage.fromJson({
