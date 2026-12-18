@@ -117,9 +117,14 @@ class MessageTile extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 2),
           child: Text(
-            l10n.questionFrom(
-              job?.agentHandle ?? message.authorName ?? l10n.authorAgent,
-            ),
+            // The copy in the main chat names its task, like the web app.
+            [
+              l10n.questionFrom(
+                job?.agentHandle ?? message.authorName ?? l10n.authorAgent,
+              ),
+              if (question.mirror && job != null)
+                '#${job!.number} ${jobTitle(job!)}',
+            ].join(' · '),
             style: TextStyle(
               color: colors.warning.foreground,
               fontWeight: FontWeight.w600,
