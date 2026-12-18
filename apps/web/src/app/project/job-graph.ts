@@ -212,7 +212,7 @@ const FLOW_PAGE = 8;
                     <button
                       type="button"
                       [class]="'node node--stacked node--' + tone(job)"
-                      [class.node--selected]="job.threadRootMessageId === store.openThreadId()"
+                      [class.node--selected]="job.id === store.openJob()?.id"
                       [class.node--quota]="job.status === 'queued' && job.usageLimitUntil !== null"
                       (click)="store.openThread(job.threadRootMessageId)"
                       [attr.aria-label]="t('project.jobGraph.nodeLabel', { number: job.number, status: statusLabel(job), title: title(job) })"
@@ -264,7 +264,7 @@ const FLOW_PAGE = 8;
                     type="button"
                     class="node"
                     [class]="'node node--' + tone(node.job)"
-                    [class.node--selected]="node.job.threadRootMessageId === store.openThreadId()"
+                    [class.node--selected]="node.job.id === store.openJob()?.id"
                     [class.node--quota]="node.job.status === 'queued' && node.job.usageLimitUntil !== null"
                     [style.left.px]="node.x"
                     [style.top.px]="node.y"

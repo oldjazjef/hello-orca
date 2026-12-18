@@ -106,6 +106,8 @@ export const shell: Messages["shell"] = {
     group: { active: "Aktiv", inactive: "Inaktiv", resolved: "Gelöst" },
     badge: { login: "Anmeldung nötig", attention: "Wartet auf dich", approval: "Freigabe nötig", conflict: "Konflikt" },
     coordinator: "Koordinator",
+    stepsOne: "1 Schritt",
+    steps: "{count} Schritte",
     ago: "vor {duration}",
     duration: { lessThanMinute: "< 1 Min.", minutes: "{count} Min.", hours: "{count} Std.", days: "{count} Tg." },
     detail: {

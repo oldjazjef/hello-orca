@@ -159,6 +159,35 @@ describe("ThreadPanel (states of a task)", () => {
     expect(hostElement(fixture).querySelectorAll("[data-testid=job-chip]")).toHaveLength(1);
   });
 
+  it("shows a sub-task's card once, on its root message, and its steps in the header", () => {
+    show(jobWith({ status: "succeeded" }));
+    const SUB_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const SUB_ROOT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    store.jobs.set([...store.jobs(), jobWith({ id: SUB_ID, number: 143, threadRootMessageId: SUB_ROOT, workJobId: JOB_ID, workThreadId: ROOT_ID, status: "running" })]);
+    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
+    store.threadMessages.set([message(ROOT_ID, JOB_ID), message(SUB_ROOT, SUB_ID), message("ffffffff-ffff-4fff-8fff-ffffffffffff", SUB_ID)]);
+    fixture.detectChanges();
+    expect(hostElement(fixture).querySelectorAll("[data-testid=job-chip]")).toHaveLength(1);
+    const steps = hostElement(fixture).querySelectorAll<HTMLButtonElement>("[data-testid=thread-step]");
+    expect(steps).toHaveLength(1);
+    expect(steps[0]?.textContent).toContain("#143");
+    // A step opens the sub-task in the same thread, with the way back.
+    steps[0]?.click();
+    fixture.detectChanges();
+    expect(store.focusJobId()).toBe(SUB_ID);
+    expect(store.openThreadId()).toBe(ROOT_ID);
+    for (const request of http.match(() => true)) {
+      request.flush(request.request.url.endsWith("/output") ? { entries: [], nextAfterSeq: null } : detailOf(jobWith({ id: SUB_ID, number: 143 })));
+    }
+    fixture.detectChanges();
+    query("[data-testid=thread-back]")?.click();
+    fixture.detectChanges();
+    expect(store.focusJobId()).toBeNull();
+    for (const request of http.match(() => true)) {
+      request.flush(request.request.url.endsWith("/output") ? { entries: [], nextAfterSeq: null } : detailOf(jobWith({ status: "succeeded" })));
+    }
+  });
+
   it("shows cancelled jobs without a cancel button", () => {
     show(jobWith({ status: "cancelled", hostName: "My laptop", runnerOwnerName: "Ada", finishedAt: "2026-12-06T10:05:00.000Z" }));
     expect(query("[data-testid=job-status]")?.textContent).toContain("Cancelled");
@@ -187,15 +216,18 @@ describe("ThreadPanel (states of a task)", () => {
     expect(query("[data-testid=retry-job]")).toBeNull();
   });
 
-  it("starts the retry via the API and opens the new job", () => {
+  it("starts the retry via the API and opens the new job as a sub-task in the same thread", () => {
     show(jobWith({ status: "cancelled", finishedAt: "2026-12-06T10:05:00.000Z" }));
     query("[data-testid=retry-job]")?.click();
     const newRoot = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    http.expectOne(`${PROJECT_URL}/jobs/${JOB_ID}/retry`).flush(
-      jobWith({ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", number: 143, status: "queued", threadRootMessageId: newRoot, branch: "orca/job-143", retryOfJobId: JOB_ID }),
-    );
+    const retried = { id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", number: 143, status: "queued" as const, threadRootMessageId: newRoot, workJobId: JOB_ID, workThreadId: ROOT_ID, branch: "orca/job-143", retryOfJobId: JOB_ID };
+    http.expectOne(`${PROJECT_URL}/jobs/${JOB_ID}/retry`).flush(jobWith(retried));
     fixture.detectChanges();
-    expect(store.openThreadId()).toBe(newRoot);
+    // The thread stays open; the new attempt is in focus, with the way back to the work.
+    expect(store.openThreadId()).toBe(ROOT_ID);
+    expect(store.focusJobId()).toBe(retried.id);
+    expect(store.openJob()?.number).toBe(143);
+    expect(query("[data-testid=thread-breadcrumb]")?.textContent).toContain("#143");
     expect(store.jobs().map((job) => job.number)).toEqual([142, 143]);
     // The new thread loads its messages, its detail and its output.
     for (const request of http.match(() => true)) {
@@ -204,7 +236,7 @@ describe("ThreadPanel (states of a task)", () => {
       } else if (request.request.url.endsWith("/messages")) {
         request.flush({ messages: [], nextCursor: null });
       } else {
-        request.flush(detailOf(jobWith({ id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", number: 143, status: "queued", threadRootMessageId: newRoot, branch: "orca/job-143", retryOfJobId: JOB_ID })));
+        request.flush(detailOf(jobWith(retried)));
       }
     }
   });

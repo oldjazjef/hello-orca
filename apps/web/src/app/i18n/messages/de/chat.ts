@@ -303,6 +303,16 @@ export const chat: Messages["chat"] = {
     placeholderReply: "Im Thread antworten …",
     heading: "Thread",
     invalidHandle: "Ungültiges Handle.",
+    breadcrumb: "Zurück zur Arbeit",
+    steps: "Schritte dieser Arbeit",
+  },
+  work: {
+    steps: "Schritte",
+    more: "{count} frühere Schritte zeigen",
+    approve: "Freigeben und mergen",
+    approvalNeeded: "Freigabe nötig",
+    waitingOnYou: "Wartet auf dich",
+    running: "Läuft",
   },
   main: {
     today: "Heute",

@@ -304,6 +304,16 @@ export const chat = {
     placeholderReply: "Reply in the thread …",
     heading: "Thread",
     invalidHandle: "Invalid handle.",
+    breadcrumb: "Back to the work",
+    steps: "Steps of this work",
+  },
+  work: {
+    steps: "Steps",
+    more: "Show {count} earlier steps",
+    approve: "Approve and merge",
+    approvalNeeded: "approval needed",
+    waitingOnYou: "Waiting on you",
+    running: "Running",
   },
   main: {
     today: "Today",
