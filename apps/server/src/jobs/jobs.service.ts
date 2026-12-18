@@ -81,6 +81,7 @@ import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.j
 import { activityOf } from "./job-activity.js";
 import { CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
+import { allTasksSettled, type ReportedTask, reportBackInstruction, reportBackRootText, taskTitle } from "./report-back.js";
 import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
 import { JobScheduler } from "./job-scheduler.js";
 import { chainMembers, chainRootOf } from "./chain-guard.js";
@@ -584,6 +585,7 @@ export class JobsService {
     });
     await this.announce(projectId, jobId);
     await this.planProgress.jobFinished(jobId);
+    await this.reportBack(jobId);
     await this.scheduler.schedule(projectId);
     return this.requireView(jobId);
   }
@@ -1093,6 +1095,140 @@ export class JobsService {
   }
 
   /**
+   * Report back: when a job ends that the coordinator placed with `request_job` (or the coordinator run itself, or one of
+   * its continuations, ends), and every task of that coordinator run has ended, the coordinator continues in the same
+   * thread with the results (`report-back.ts`). Happens once per coordinator run (`reportedBackAt`). Errors are only
+   * logged: the job's own result is already stored.
+   */
+  async reportBack(jobId: string): Promise<void> {
+    try {
+      for (const parentId of await this.reportBackCandidates(jobId)) {
+        const created = await this.db.transaction((tx) => this.createReportBack(tx, parentId));
+        if (created !== undefined) {
+          await this.chat.announce(created.notes);
+          await this.announce(created.job.projectId, created.job.id);
+        }
+      }
+    } catch (error: unknown) {
+      this.logger.error(`Report back after job ${jobId} failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /**
+   * Coordinator runs that may now get their results: the run that placed the ended task (also through a new attempt or a
+   * failure analysis of it), and for an ended coordinator run itself and the runs it continues.
+   */
+  private async reportBackCandidates(jobId: string): Promise<string[]> {
+    const [job] = await this.db.select().from(jobs).where(eq(jobs.id, jobId)).limit(1);
+    if (job === undefined) {
+      return [];
+    }
+    const candidates: string[] = [];
+    if (job.coordinator && job.recoversJobId === null && job.reviewsJobId === null) {
+      let current: JobRow | undefined = job;
+      for (let depth = 0; current !== undefined && depth < 10; depth += 1) {
+        candidates.push(current.id);
+        if (current.continuesJobId === null) {
+          break;
+        }
+        [current] = await this.db.select().from(jobs).where(eq(jobs.id, current.continuesJobId)).limit(1);
+      }
+    }
+    // The task the ended job belongs to: a failure analysis belongs to the task it takes care of; every attempt to the first.
+    let task: JobRow | undefined = job;
+    if (job.recoversJobId !== null) {
+      [task] = await this.db.select().from(jobs).where(eq(jobs.id, job.recoversJobId)).limit(1);
+    }
+    if (task !== undefined && !task.coordinator) {
+      const [first] = await this.db
+        .select({ requestedByJobId: jobs.requestedByJobId })
+        .from(jobs)
+        .where(and(eq(jobs.projectId, task.projectId), eq(jobs.number, task.number)))
+        .orderBy(asc(jobs.attempt))
+        .limit(1);
+      if (first?.requestedByJobId !== null && first?.requestedByJobId !== undefined) {
+        candidates.push(first.requestedByJobId);
+      }
+    }
+    return [...new Set(candidates)];
+  }
+
+  /** Starts the coordinator's continuation with the results, if all its tasks have ended and it was not yet reported back. */
+  private async createReportBack(tx: Transaction, parentId: string): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
+    const [parent] = await tx.select().from(jobs).where(eq(jobs.id, parentId)).for("update");
+    if (parent === undefined || !parent.coordinator || parent.reportedBackAt !== null || parent.recoversJobId !== null || parent.reviewsJobId !== null) {
+      return undefined;
+    }
+    if (parent.status === "cancelled" || parent.chainHeldAt !== null) {
+      return undefined;
+    }
+    const placed = await tx.select().from(jobs).where(and(eq(jobs.requestedByJobId, parent.id), isNull(jobs.retryOfJobId))).orderBy(asc(jobs.number));
+    if (placed.length === 0) {
+      return undefined;
+    }
+    const tasks: ReportedTask[] = [];
+    for (const first of placed) {
+      const [latest] = await tx
+        .select()
+        .from(jobs)
+        .where(and(eq(jobs.projectId, parent.projectId), eq(jobs.number, first.number)))
+        .orderBy(desc(jobs.attempt))
+        .limit(1);
+      const task = latest ?? first;
+      const attempts = await tx.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.projectId, parent.projectId), eq(jobs.number, first.number)));
+      const [recovery] = await tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(inArray(jobs.recoversJobId, attempts.map((row) => row.id)), inArray(jobs.status, ACTIVE_JOB_STATUSES)))
+        .limit(1);
+      tasks.push({
+        number: task.number,
+        agentHandle: task.agentHandle,
+        status: task.status,
+        title: taskTitle(task.instruction),
+        result: task.summary ?? (await this.lastTextOutputIn(tx, task.id)) ?? null,
+        error: task.error,
+        recovering: recovery !== undefined,
+      });
+    }
+    // The coordinator itself must have ended too (it may still be talking while quick tasks finish), and so must the
+    // latest run of its conversation: a human may have continued it in the meantime.
+    const latest = (await this.latestWorkJob(tx, parent.projectId, parent.threadRootMessageId)) ?? parent;
+    if (!allTasksSettled(tasks) || isActiveJobStatus(parent.status) || isActiveJobStatus(latest.status)) {
+      return undefined;
+    }
+    await tx.update(jobs).set({ reportedBackAt: new Date() }).where(eq(jobs.id, parent.id));
+    if (latest.agentId === null || latest.teamId === null) {
+      return undefined;
+    }
+    const [agent] = await tx.select().from(projectAgents).where(and(eq(projectAgents.id, latest.agentId), eq(projectAgents.projectId, parent.projectId))).limit(1);
+    const [team] = await tx.select().from(projectTeams).where(eq(projectTeams.id, latest.teamId)).limit(1);
+    if (agent === undefined || team === undefined) {
+      return undefined;
+    }
+    // The thread the conversation runs in: the parent's root is either the work's root or a system message in it.
+    const [rootMessage] = await tx.select({ id: chatMessages.id, threadId: chatMessages.threadId }).from(chatMessages).where(eq(chatMessages.id, parent.threadRootMessageId)).limit(1);
+    const threadId = rootMessage?.threadId ?? parent.threadRootMessageId;
+    const recent = await this.recentThreadMessages(tx, threadId, parent.threadRootMessageId);
+    const root = await this.chat.insert(tx, { projectId: parent.projectId, threadId, kind: "system", body: reportBackRootText(tasks, latest.number, agent.handle) });
+    const job = await this.insertJob(tx, {
+      projectId: parent.projectId,
+      agent: { ...agent, rolePrompt: latest.agentPrompt },
+      team,
+      instruction: reportBackInstruction({ number: parent.number, instruction: parent.instruction, tasks, recentMessages: recent }),
+      repositoryAliases: latest.repositoryAliases,
+      createdByUserId: parent.createdByUserId,
+      threadRoot: root,
+      teamPrompt: latest.teamPrompt,
+      coordinator: true,
+      continuesJobId: latest.id,
+      chainFromJobId: parent.id,
+    });
+    const [updated] = await tx.update(chatMessages).set({ body: reportBackRootText(tasks, job.number, agent.handle) }).where(eq(chatMessages.id, root.id)).returning();
+    return { job, notes: [updated ?? root] };
+  }
+
+  /**
    * The job a reply addresses: the job whose root the human replied to (the work's own job, or a sub-task in its thread),
    * or its latest continuation (a job continuing it, again a sub-task in the thread). Sub-tasks the coordinator started
    * and status replies of the coordinator do not count.
@@ -1372,6 +1508,7 @@ export class JobsService {
     if (terminal) {
       await this.startRecovery(row.job.id);
       await this.planProgress.jobFinished(row.job.id);
+      await this.reportBack(row.job.id);
       await this.scheduler.schedule(row.job.projectId);
     }
   }
@@ -1506,6 +1643,7 @@ export class JobsService {
     await this.announce(job.projectId, job.id);
     await this.startRecovery(job.id);
     await this.planProgress.jobFinished(job.id);
+    await this.reportBack(job.id);
     await this.scheduler.schedule(job.projectId);
   }
 
@@ -1723,6 +1861,7 @@ export class JobsService {
       await this.announce(job.projectId, job.id);
       await this.startRecovery(job.id);
       await this.planProgress.jobFinished(job.id);
+      await this.reportBack(job.id);
       await this.scheduler.schedule(job.projectId);
     }
   }
@@ -1822,7 +1961,11 @@ export class JobsService {
 
   /** The last text block of the output; basis of the agent message if the host reports no summary. */
   private async lastTextOutput(jobId: string): Promise<string | undefined> {
-    const rows = await this.db.select({ chunks: jobOutput.chunks }).from(jobOutput).where(eq(jobOutput.jobId, jobId)).orderBy(desc(jobOutput.seq)).limit(TEXT_LOOKBACK_ROWS);
+    return this.lastTextOutputIn(this.db, jobId);
+  }
+
+  private async lastTextOutputIn(executor: Database | Transaction, jobId: string): Promise<string | undefined> {
+    const rows = await executor.select({ chunks: jobOutput.chunks }).from(jobOutput).where(eq(jobOutput.jobId, jobId)).orderBy(desc(jobOutput.seq)).limit(TEXT_LOOKBACK_ROWS);
     for (const row of rows) {
       const chunks = z.array(JobOutputChunk).parse(row.chunks);
       for (const chunk of [...chunks].reverse()) {

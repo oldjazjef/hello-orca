@@ -162,7 +162,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Task for a team",
       description:
-        "Assigns a task to another team or agent of the project (target: handle without @). title is a short title for humans (at most 60 characters, e.g. \"Resolve conflict in PR 116\"), instruction the structured task in Markdown. The task runs as its own job and belongs to the human who triggered the current task. With dependsOnCurrent it only starts once your task has succeeded. At most 10 tasks per job, at most 3 levels.",
+        "Assigns a task to another team or agent of the project (target: handle without @). title is a short title for humans (at most 60 characters, e.g. \"Resolve conflict in PR 116\"), instruction the structured task in Markdown. The task runs as its own job and belongs to the human who triggered the current task. With dependsOnCurrent it only starts once your task has succeeded. At most 10 tasks per job, at most 3 levels. If you are the coordinator, hello-orca continues you in the same thread with the results once all tasks you placed have ended.",
       inputSchema: RequestJobInput.shape,
     },
     async (input) => {
