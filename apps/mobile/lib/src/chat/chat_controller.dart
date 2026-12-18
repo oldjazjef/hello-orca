@@ -99,6 +99,22 @@ class ProjectChatController extends ChangeNotifier
 
   Job? jobById(String jobId) => _jobs[jobId];
 
+  /// Steps of the work [workJobId]: its sub-tasks (newest attempt of each), oldest first.
+  List<Job> subTasksOf(String workJobId) {
+    final byNumber = <int, Job>{};
+    for (final job in _jobs.values) {
+      if (job.workJobId != workJobId) {
+        continue;
+      }
+      final known = byNumber[job.number];
+      if (known == null || job.attempt > known.attempt) {
+        byNumber[job.number] = job;
+      }
+    }
+    return byNumber.values.toList()
+      ..sort((a, b) => a.number.compareTo(b.number));
+  }
+
   /// Images from the job thread with the root [threadId], ascending by time (empty if none).
   List<ChatAttachment> threadImages(String threadId) =>
       _threadImages[threadId] ?? const <ChatAttachment>[];
@@ -305,7 +321,8 @@ class ProjectChatController extends ChangeNotifier
       chatId: threadId == null ? _chatId : null,
       fileIds: fileIds,
     );
-    _merge(threadId, [message]);
+    // A reply to a sub-task's root lands in its work's thread: merge it where the server put it.
+    _merge(message.threadId, [message]);
     return message;
   }
 
@@ -437,7 +454,7 @@ class ProjectChatController extends ChangeNotifier
     final job = jobId == null ? null : _jobs[jobId];
     if (job == null ||
         message.kind != ChatMessageKind.agent ||
-        message.threadId != job.threadRootMessageId ||
+        message.threadId != job.workThreadId ||
         message.planId != null ||
         message.question != null) {
       return;

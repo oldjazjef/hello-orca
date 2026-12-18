@@ -241,7 +241,7 @@ class _RunTile extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          jobTitle(job),
+                          jobTitle(item.titleJob),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w600),
@@ -259,7 +259,9 @@ class _RunTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    '$who ${jobNumberLabel(l10n, job)}',
+                    item.steps == 0
+                        ? '$who ${jobNumberLabel(l10n, job)}'
+                        : '$who ${jobNumberLabel(l10n, job)} · ${l10n.runsSteps(item.steps)}',
                     style: TextStyle(
                       color: colors.mutedForeground,
                       fontSize: 12,

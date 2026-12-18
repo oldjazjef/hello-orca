@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 
 import '../../support/fixtures.dart';
@@ -14,6 +15,33 @@ void main() {
       expect(job.repositoryAliases, ['backend', 'web']);
       expect(job.hostName, 'laptop');
     });
+
+    test(
+      'reads the work of a sub-task and the plan (optional for older servers)',
+      () {
+        final plain = Job.fromJson(jobJson());
+        expect(plain.workJobId, isNull);
+        expect(plain.isSubTask, isFalse);
+        expect(plain.workThreadId, plain.threadRootMessageId);
+        expect(plain.plan, isNull);
+
+        final step = Job.fromJson({
+          ...jobJson(),
+          'workJobId': runnerId,
+          'workThreadId': threadId,
+          'plan': {'id': planId, 'status': 'proposed'},
+        });
+        expect(step.isSubTask, isTrue);
+        expect(step.workJobId, runnerId);
+        expect(step.workThreadId, threadId);
+        expect(step.plan?.id, planId);
+        expect(step.plan?.status, PlanStatus.proposed);
+        expect(
+          () => Job.fromJson({...jobJson(), 'workJobId': 'nope'}),
+          throwsA(isA<ApiFormatException>()),
+        );
+      },
+    );
 
     test('knows all statuses and marks only open ones as active', () {
       expect(

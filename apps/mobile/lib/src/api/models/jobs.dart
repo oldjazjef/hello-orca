@@ -1,3 +1,4 @@
+import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
@@ -131,7 +132,10 @@ class Job {
     this.pendingDecision,
     this.chainHeld = false,
     this.verify,
-  });
+    this.workJobId,
+    String? workThreadId,
+    this.plan,
+  }) : workThreadId = workThreadId ?? threadRootMessageId;
 
   factory Job.fromJson(Object? json) => switch (json) {
     {
@@ -240,6 +244,9 @@ class Job {
         pendingDecision: _pendingDecisionOf(json),
         chainHeld: json['chainHeld'] == true,
         verify: JobVerify.tryFromJson(json['verify']),
+        workJobId: _optionalUuidOf(json, 'workJobId'),
+        workThreadId: _optionalUuidOf(json, 'workThreadId'),
+        plan: JobPlanRef.tryFromJson(json['plan']),
       ),
     _ => throw ApiFormatException.shape('Job'),
   };
@@ -288,7 +295,18 @@ class Job {
     pendingDecision: pendingDecision,
     chainHeld: chainHeld,
     verify: verify,
+    workJobId: workJobId,
+    workThreadId: workThreadId,
+    plan: plan,
   );
+
+  /// Optional uuid fields, so that older servers still work.
+  static String? _optionalUuidOf(Object? json, String key) =>
+      switch (json is Map ? json[key] : null) {
+        null => null,
+        String value when isUuid(value) => value,
+        _ => throw ApiFormatException.shape('Job.$key'),
+      };
 
   /// `dependsOnJobIds` is optional so that older servers still work.
   static List<String> _dependsOnOf(Object? json) =>
@@ -395,6 +413,37 @@ class Job {
 
   /// Result of the verify loop (tests, lint, build before the pull request); `null` if it did not run.
   final JobVerify? verify;
+
+  /// The job whose thread holds this job's root: this job is a step (sub-task) of that work. `null` for a job
+  /// started from the main chat.
+  final String? workJobId;
+
+  /// Thread that shows this job: the work's thread for a sub-task, otherwise the job's own thread.
+  final String workThreadId;
+
+  /// The plan of a coordinator run, if it proposed one.
+  final JobPlanRef? plan;
+
+  /// A step of another job's work.
+  bool get isSubTask => workJobId != null;
+}
+
+/// The plan a coordinator run proposed (`Job.plan`).
+class JobPlanRef {
+  const JobPlanRef({required this.id, required this.status});
+
+  final String id;
+  final PlanStatus status;
+
+  /// Lenient: older servers omit the field; unknown states count as no plan.
+  static JobPlanRef? tryFromJson(Object? json) => switch (json) {
+    {'id': String id, 'status': String status} when isUuid(id) =>
+      switch (PlanStatus.values.where((s) => s.wire == status).firstOrNull) {
+        final PlanStatus value => JobPlanRef(id: id, status: value),
+        null => null,
+      },
+    _ => null,
+  };
 }
 
 /// Result of the verify loop of a job (`JobVerify`).

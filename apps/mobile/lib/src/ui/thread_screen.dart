@@ -18,6 +18,7 @@ import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
+import 'package:orca_mobile/src/ui/work_steps.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
 import 'package:orca_mobile/src/chat/thread_work.dart';
 
@@ -47,6 +48,9 @@ class _ThreadScreenState extends State<ThreadScreen> {
   bool _loadingOutput = false;
   bool _busy = false;
   OrcaException? _error;
+  final GlobalKey _focusKey = GlobalKey();
+  bool _scrolledToFocus = false;
+  final ScrollController _scroll = ScrollController();
 
   ProjectChatController get _chat => widget.chat;
 
@@ -59,6 +63,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _chat.removeListener(_onChatChanged);
     super.dispose();
   }
@@ -92,7 +97,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
         _loadedStatus = detail.job.status;
         _error = null;
       });
-      await _chat.loadChannel(detail.job.threadRootMessageId);
+      await _chat.loadChannel(detail.job.workThreadId);
       await _loadOutput();
     } on OrcaException catch (exception) {
       if (mounted) {
@@ -185,12 +190,65 @@ class _ThreadScreenState extends State<ThreadScreen> {
     }
   }
 
+  /// In a work's thread a card stands for a step only on the step's root (not on each of its notes), never for the
+  /// work itself; a job that is not loaded yet keeps its card.
+  bool _showsCard(ChatMessage message, Job? work) {
+    final jobId = message.jobId;
+    if (jobId == null || jobId == work?.id || jobId == widget.jobId) {
+      return false;
+    }
+    final job = _chat.jobById(jobId);
+    return job == null || job.threadRootMessageId == message.id;
+  }
+
+  /// Replies go to this job's root: for a sub-task the server puts them in the work's thread and lets the sub-task
+  /// continue.
   Future<void> _send(String body, List<PendingFile> files) async {
     final root = _detail?.job.threadRootMessageId;
     if (root == null) {
       return;
     }
     await _chat.send(body, threadId: root, files: files);
+  }
+
+  /// Opens another job of this work: the work itself replaces this screen (back to the work), a step opens on top.
+  void _openJob(String jobId) {
+    final target = _chat.jobById(jobId);
+    final route = MaterialPageRoute<void>(
+      builder: (_) => ThreadScreen(chat: _chat, jobId: jobId),
+    );
+    final navigator = Navigator.of(context);
+    unawaited(
+      target != null && target.id == _chat.jobById(widget.jobId)?.workJobId
+          ? navigator.pushReplacement(route)
+          : navigator.push(route),
+    );
+  }
+
+  /// Brings the focused step's root into view. The list builds lazily: while the root is not built yet, jump
+  /// towards the end of the thread (where new steps start) and try again on the next frame.
+  void _scrollToFocus([int attempts = 0]) {
+    if (_scrolledToFocus || !mounted) {
+      return;
+    }
+    final focused = _focusKey.currentContext;
+    if (focused != null) {
+      _scrolledToFocus = true;
+      unawaited(
+        Scrollable.ensureVisible(
+          focused,
+          alignment: 0.2,
+          duration: const Duration(milliseconds: 250),
+        ),
+      );
+      return;
+    }
+    if (attempts < 5 && _scroll.hasClients) {
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToFocus(attempts + 1),
+      );
+    }
   }
 
   @override
@@ -200,10 +258,19 @@ class _ThreadScreenState extends State<ThreadScreen> {
     final detail = _detail;
     // Prefer the live state of the job; the details (change set) come from the last load.
     final job = _chat.jobById(widget.jobId) ?? detail?.job;
-    final threadId = job?.threadRootMessageId;
+    // A sub-task lives in its work's thread: show that thread with the sub-task's root in focus.
+    final threadId = job?.workThreadId;
+    final work = job?.workJobId == null ? job : _chat.jobById(job!.workJobId!);
+    final focusRootId = job != null && job.isSubTask
+        ? job.threadRootMessageId
+        : null;
+    final steps = work == null ? const <Job>[] : _chat.subTasksOf(work.id);
     final messages = threadId == null
         ? const <ChatMessage>[]
         : _chat.timeline(threadId).messages;
+    if (focusRootId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToFocus());
+    }
     final pendingQuestion = messages.any(
       (message) => message.question?.status == QuestionStatus.pending,
     );
@@ -249,8 +316,20 @@ class _ThreadScreenState extends State<ThreadScreen> {
                       files: _chat.fileBytes,
                     ),
                     child: ListView(
+                      controller: _scroll,
                       padding: const EdgeInsets.only(bottom: 8),
                       children: [
+                        if (work != null && job.isSubTask)
+                          _WorkBreadcrumb(
+                            work: work,
+                            onOpen: () => _openJob(work.id),
+                          ),
+                        if (steps.isNotEmpty)
+                          _StepChips(
+                            steps: steps,
+                            currentId: job.id,
+                            onOpen: _openJob,
+                          ),
                         _JobHeader(
                           job: job,
                           detail: detail,
@@ -275,11 +354,14 @@ class _ThreadScreenState extends State<ThreadScreen> {
                         const SizedBox(height: 12),
                         for (final message in messages)
                           MessageTile(
+                            key: message.id == focusRootId ? _focusKey : null,
                             message: message,
                             job: message.jobId == null
                                 ? null
                                 : _chat.jobById(message.jobId!),
-                            showJobCard: message.jobId != widget.jobId,
+                            showJobCard: _showsCard(message, work),
+                            highlighted: message.id == focusRootId,
+                            onOpenJob: _openJob,
                             imageLoader: _chat.imageBytes,
                             questionActions: _chat.readOnly ? null : _chat,
                             chainActions: _chat.readOnly ? null : _chat,
@@ -323,6 +405,142 @@ class _ThreadScreenState extends State<ThreadScreen> {
               onPickFiles: () => pickPhotos(context),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Above a sub-task: "‹ Work › #12" back to the work's thread.
+class _WorkBreadcrumb extends StatelessWidget {
+  const _WorkBreadcrumb({required this.work, required this.onOpen});
+
+  final Job work;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = OrcaColors.of(context);
+    return Material(
+      color: colors.muted,
+      child: InkWell(
+        key: const Key('thread-breadcrumb'),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 10, 16, 10),
+          child: Row(
+            children: [
+              Icon(Icons.chevron_left, color: colors.mutedForeground),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  l10n.threadBreadcrumb(
+                    '${jobNumberLabel(l10n, work)} ${jobTitle(work)}',
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Steps of the work as chips: a tap opens the step in the work's thread.
+class _StepChips extends StatelessWidget {
+  const _StepChips({
+    required this.steps,
+    required this.currentId,
+    required this.onOpen,
+  });
+
+  final List<Job> steps;
+  final String currentId;
+  final void Function(String jobId) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = OrcaColors.of(context);
+    return Container(
+      key: const Key('thread-steps'),
+      decoration: BoxDecoration(
+        color: colors.card,
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        children: [
+          for (final step in steps)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: _StepChip(
+                step: step,
+                current: step.id == currentId,
+                label:
+                    '#${step.number} ${stepNeedsYou(step) ? l10n.workWaitingOnYou : jobStatusDisplay(l10n, step).label}',
+                onTap: () => onOpen(step.id),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StepChip extends StatelessWidget {
+  const _StepChip({
+    required this.step,
+    required this.current,
+    required this.label,
+    required this.onTap,
+  });
+
+  final Job step;
+  final bool current;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    final tone = colors.tone(
+      stepNeedsYou(step)
+          ? Tone.purple
+          : jobStatusDisplay(AppLocalizations.of(context), step).tone,
+    );
+    return Material(
+      color: tone.background,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: current ? tone.foreground : Colors.transparent,
+          width: 1.5,
+        ),
+      ),
+      child: InkWell(
+        key: const Key('thread-step'),
+        customBorder: const StadiumBorder(),
+        onTap: current ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: tone.foreground,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
       ),
     );
   }
