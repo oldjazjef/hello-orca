@@ -6,6 +6,8 @@ import {
   type AgentResponseMessage,
   type JobStatus,
   type ClosePlanInput,
+  CONTINUE_WORK_CONTEXT_MESSAGES,
+  type ContinueWorkInput,
   type CloseJobInput,
   instructionWithTitle,
   type MemoryWriteInput,
@@ -16,10 +18,10 @@ import {
   type ReleaseJobInput,
   type RetryJobInput,
 } from "@orca/protocol";
-import { and, asc, count, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { agentRequests, type AgentRequestRow, changeSets, type ChatMessageRow, jobDependencies, type JobRow, jobs, planTasks, plans, projectRepositories, runners } from "../db/schema.js";
+import { agentRequests, type AgentRequestRow, changeSets, chatMessages, type ChatMessageRow, jobDependencies, type JobRow, jobs, planTasks, plans, projectAgents, projectRepositories, runners, users } from "../db/schema.js";
 import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { HarnessService } from "../harness/harness.service.js";
 import { SchedulesService } from "../schedules/schedules.service.js";
@@ -189,6 +191,8 @@ export class CoordinatorToolsService {
         return this.closeJob(tx, job, call.input);
       case "close_plan":
         return this.closePlan(tx, job, call.input);
+      case "continue_work":
+        return this.continueWork(tx, job, call.input);
       default:
         return { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [], outcome: failure("This tool is not available here.") };
     }
@@ -527,6 +531,58 @@ export class CoordinatorToolsService {
   }
 
   /** The newest attempt of a job with this number. */
+  /**
+   * `continue_work`: a coordinator run started from the main chat continues an earlier work instead of opening a
+   * new one. The human's message (the run's root) and everything the run posted so far move into that work's
+   * thread; the run thereby becomes a step of that work, and whatever it posts or starts from now on lands there.
+   */
+  private async continueWork(tx: Transaction, job: OwnedJob, input: ContinueWorkInput): Promise<ActionEffects> {
+    const base = { projectId: job.projectId, notes: [], updatedMessageIds: [], jobIds: [] };
+    if (!job.coordinator || job.recoversJobId !== null || job.reviewsJobId !== null) {
+      return { ...base, outcome: failure("Only a coordinator run started from the main chat can continue an earlier work.") };
+    }
+    const [root] = await tx.select({ id: chatMessages.id, threadId: chatMessages.threadId, chatId: chatMessages.chatId }).from(chatMessages).where(eq(chatMessages.id, job.threadRootMessageId)).limit(1);
+    if (root?.threadId !== null) {
+      return { ...base, outcome: failure("You already work in the thread of a work; just continue here.") };
+    }
+    const target = await this.latestByNumber(tx, job.projectId, input.work);
+    if (target === undefined || target.id === job.id) {
+      return { ...base, outcome: failure(`There is no earlier job #${String(input.work)} in this project.`) };
+    }
+    const [targetRoot] = await tx.select({ threadId: chatMessages.threadId }).from(chatMessages).where(eq(chatMessages.id, target.threadRootMessageId)).limit(1);
+    // A step's root lies in its work's thread; the work itself has its root in the main channel.
+    const workThreadId = targetRoot?.threadId ?? target.threadRootMessageId;
+    const [workRoot] = await tx.select({ threadId: chatMessages.threadId, chatId: chatMessages.chatId }).from(chatMessages).where(eq(chatMessages.id, workThreadId)).limit(1);
+    if (workRoot?.threadId !== null) {
+      return { ...base, outcome: failure(`#${String(input.work)} has no work thread to continue in.`) };
+    }
+    if (workRoot.chatId !== root.chatId) {
+      return { ...base, outcome: failure(`The work of #${String(input.work)} belongs to another chat; start a new work here instead.`) };
+    }
+    const [work] = await tx.select({ number: jobs.number }).from(jobs).where(eq(jobs.threadRootMessageId, workThreadId)).limit(1);
+    const moved = await tx.update(chatMessages).set({ threadId: workThreadId }).where(eq(chatMessages.threadId, root.id)).returning({ id: chatMessages.id });
+    await tx.update(chatMessages).set({ threadId: workThreadId }).where(eq(chatMessages.id, root.id));
+    const recent = await tx
+      .select({ kind: chatMessages.kind, body: chatMessages.body, user: users.displayName, agent: projectAgents.name })
+      .from(chatMessages)
+      .leftJoin(users, eq(users.id, chatMessages.authorUserId))
+      .leftJoin(projectAgents, eq(projectAgents.id, chatMessages.authorAgentId))
+      .where(and(eq(chatMessages.threadId, workThreadId), ne(chatMessages.id, root.id)))
+      .orderBy(desc(chatMessages.seq))
+      .limit(CONTINUE_WORK_CONTEXT_MESSAGES);
+    const context = recent.reverse().map((message) => {
+      const author = message.user ?? message.agent ?? (message.kind === "human" ? "Human" : "hello-orca");
+      return `${author}: ${message.body}`.slice(0, 2000);
+    });
+    return {
+      projectId: job.projectId,
+      notes: [],
+      updatedMessageIds: [root.id, ...moved.map((row) => row.id)],
+      jobIds: [job.id],
+      outcome: { ok: true, result: { tool: "continue_work", workJobNumber: work?.number ?? target.number, context } },
+    };
+  }
+
   private async latestByNumber(tx: Transaction, projectId: string, number: number): Promise<JobRow | undefined> {
     const [row] = await tx
       .select()

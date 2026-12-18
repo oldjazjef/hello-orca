@@ -30,6 +30,7 @@ import {
   ReadMessagesInput,
   RequestJobInput,
   ClosePlanInput,
+  ContinueWorkInput,
   DeleteScheduleInput,
   SaveScheduleFields,
   SaveScheduleInput,
@@ -256,6 +257,23 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
         return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
       }
       return toToolResult(await caller.call({ tool: "close_plan", input: parsed.data }));
+    },
+  );
+
+  server.registerTool(
+    "continue_work",
+    {
+      title: "Continue an earlier work",
+      description:
+        "Coordinator only, for a run started by a message in the main chat: if the message continues an earlier work (it refers to it, adds to it or asks for more of the same, e.g. \"if walk frames are missing, codex should deliver them\" right after the work \"NPCs wander\"), call this first, before anything else (work: number of a job of that work, without #; reason: one sentence). The human's message and your run move into that work's thread, and you continue there as a step of that work instead of opening a new one. The result lists the latest messages of that thread as context.",
+      inputSchema: ContinueWorkInput.shape,
+    },
+    async (input) => {
+      const parsed = ContinueWorkInput.safeParse(input);
+      if (!parsed.success) {
+        return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+      }
+      return toToolResult(await caller.call({ tool: "continue_work", input: parsed.data }));
     },
   );
 
@@ -727,6 +745,8 @@ export function describeResult(result: AgentSocketResult): string {
       return result.closedJobs.length === 0
         ? `Plan of #${String(result.plan)} closed.`
         : `Plan of #${String(result.plan)} closed, with ${result.closedJobs.map((number) => `#${String(number)}`).join(", ")}.`;
+    case "continue_work":
+      return [`You now continue the work of #${String(result.workJobNumber)} in its thread. Latest messages there:`, ...result.context].join("\n");
     case "merge_change_set":
       return `Merge of change set #${String(result.jobNumber)} started. hello-orca reports the result in the job's thread.`;
     case "memory_write":

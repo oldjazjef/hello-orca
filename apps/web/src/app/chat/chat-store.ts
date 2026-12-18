@@ -477,6 +477,12 @@ export class ChatStore {
       this.messages.update((current) => mergeMessages([message], current));
     } else if (message.threadId === this.openThreadId()) {
       this.threadMessages.update((current) => mergeMessages([message], current));
+    } else {
+      // Moved into another thread (the coordinator continues an earlier work there): it leaves the place shown here.
+      this.threadMessages.update((current) => current.filter((existing) => existing.id !== message.id));
+    }
+    if (message.threadId !== null && this.messages().some((existing) => existing.id === message.id)) {
+      this.messages.update((current) => current.filter((existing) => existing.id !== message.id));
     }
     const threadId = message.threadId;
     if (threadId !== null && message.attachments.length > 0) {

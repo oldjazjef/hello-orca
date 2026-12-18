@@ -22,6 +22,7 @@ const ORCA_TOOLS = [
   "mcp__orca__request_review",
   "mcp__orca__save_schedule",
   "mcp__orca__delete_schedule",
+  "mcp__orca__continue_work",
   "mcp__orca__list_files",
   "mcp__orca__read_file",
   "mcp__orca__write_file",

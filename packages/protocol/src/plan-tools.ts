@@ -241,6 +241,31 @@ export const ClosePlanInput = z.object({
 });
 export type ClosePlanInput = z.output<typeof ClosePlanInput>;
 
+/**
+ * Input of `continue_work`: a coordinator run started from the main chat continues an earlier work instead of
+ * opening a new one (the message refers to it, e.g. a follow-up wish right after it). The human's message and the
+ * run move into that work's thread; the run then works on there as a step of that work.
+ */
+export const ContinueWorkInput = z.object({
+  /** Number of a job of the earlier work (the work itself or one of its steps), without #, as in the project status. */
+  work: z.number().int().min(1),
+  /** One sentence why the message belongs to that work. */
+  reason: z.string().trim().min(1).max(500),
+});
+export type ContinueWorkInput = z.output<typeof ContinueWorkInput>;
+
+/** Maximum number of thread messages `continue_work` returns as context. */
+export const CONTINUE_WORK_CONTEXT_MESSAGES = 20;
+
+/** Result of `continue_work`: the work now continued and the latest messages of its thread as context. */
+export const ContinueWorkResult = z.object({
+  tool: z.literal("continue_work"),
+  workJobNumber: z.number().int().min(1),
+  /** Latest messages of the work's thread, oldest first, one per line ("Author: text"). */
+  context: z.array(z.string().max(2000)).max(CONTINUE_WORK_CONTEXT_MESSAGES),
+});
+export type ContinueWorkResult = z.infer<typeof ContinueWorkResult>;
+
 /** Result of `close_plan`: the task jobs that were closed in the process. */
 export const ClosePlanResult = z.object({
   tool: z.literal("close_plan"),
