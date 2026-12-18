@@ -27,6 +27,7 @@ const ORCA_TOOLS = [
   "mcp__orca__write_file",
   "mcp__orca__list_references",
   "mcp__orca__read_reference",
+  "mcp__orca__record_reference",
   "mcp__orca__board_read",
   "mcp__orca__board_view",
   "mcp__orca__board_edit",
@@ -183,7 +184,7 @@ describe("Codex: flags per permission mode", () => {
       'mcp_servers.orca.default_tools_approval_mode="approve"',
     ]);
     const argv = codexArgv(job({ mode: "read_only", allowedCommands: [] }), "Prompt", SOCKET);
-    expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock",ORCA_MCP_FILES_DIR="/orca/files",ORCA_MCP_GROUPS="scratchpad,board"}');
+    expect(argv.join("\n")).toContain('mcp_servers.orca.env={ORCA_MCP_SOCKET="/orca/jobs/abc/agent.sock",ORCA_MCP_FILES_DIR="/orca/files",ORCA_MCP_GROUPS="scratchpad,board",ORCA_MCP_JOB="');
   });
 });
 

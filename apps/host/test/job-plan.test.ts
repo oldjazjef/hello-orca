@@ -119,6 +119,7 @@ describe("Claude invocation", () => {
       "mcp__orca__write_file",
       "mcp__orca__list_references",
       "mcp__orca__read_reference",
+      "mcp__orca__record_reference",
       "mcp__orca__board_read",
       "mcp__orca__board_view",
       "mcp__orca__board_edit",
@@ -155,12 +156,18 @@ describe("Claude invocation", () => {
       "mcp__orca__write_file",
       "mcp__orca__list_references",
       "mcp__orca__read_reference",
+      "mcp__orca__record_reference",
       "mcp__orca__board_read",
       "mcp__orca__board_view",
       "mcp__orca__board_edit",
       "mcp__browser",
     ]);
     expect(argv).toContain("--strict-mcp-config");
+  });
+
+  it("passes the job number to the runner MCP server when it is known", () => {
+    const config: unknown = JSON.parse(mcpConfigText("/orca/jobs/abc/agent.sock", undefined, 12));
+    expect(config).toMatchObject({ mcpServers: { orca: { env: { ORCA_MCP_JOB: "12" } } } });
   });
 
   it("writes an MCP configuration with the runner MCP server and the job's socket", () => {
