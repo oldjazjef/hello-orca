@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, type OnInit, output, signal, viewChild } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, type OnInit, output, signal, untracked, viewChild } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideHistory, lucideMaximize, lucideMessageSquare, lucideMinus, lucidePlus, lucideScan, lucideX } from "@ng-icons/lucide";
@@ -7,6 +7,8 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { BoardActivity } from "./board-activity";
 import { BoardCanvas } from "./board-canvas";
+import { BoardList } from "./board-list";
+import { BoardPicker } from "./board-picker";
 import { fitImage, fitViewport, type Point, zoomAt } from "./board-geometry";
 import { BoardStore } from "./board-store";
 import { BoardTask } from "./board-task";
@@ -21,16 +23,20 @@ import { BoardUi, clampZoom } from "./board-ui";
  */
 @Component({
   selector: "orca-board-view",
-  imports: [BoardCanvas, BoardToolbar, BoardActivity, BoardTask, NgIcon],
-  providers: [BoardStore, BoardUi, provideIcons({ lucideHistory, lucideMessageSquare, lucideMinus, lucidePlus, lucideScan, lucideMaximize, lucideX })],
+  imports: [BoardCanvas, BoardToolbar, BoardActivity, BoardTask, BoardPicker, NgIcon],
+  providers: [BoardStore, BoardUi, BoardList, provideIcons({ lucideHistory, lucideMessageSquare, lucideMinus, lucidePlus, lucideScan, lucideMaximize, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[class.compact]": "compact()", "data-testid": "board-view" },
   template: `
     <div class="stage">
       <orca-board-canvas class="canvas" [imageUrl]="imageUrl" (imagesDropped)="addImages($event.files, $event.at)" />
 
-      <orca-board-toolbar class="toolbar" (pickImage)="fileInput.click()" />
       <input #fileInput type="file" accept="image/*" multiple hidden data-testid="board-image-input" (change)="onFilesPicked(fileInput)" />
+
+      <!-- Top row: board picker, tools, buttons on the right; wraps instead of overlapping on narrow boards. -->
+      <div class="top">
+      <orca-board-picker class="picker" />
+      <orca-board-toolbar class="toolbar" (pickImage)="fileInput.click()" />
 
       <div class="corner top-right">
         @if (compact()) {
@@ -59,6 +65,7 @@ import { BoardUi, clampZoom } from "./board-ui";
             {{ t("board.view.chat") }}
           </button>
         }
+      </div>
       </div>
 
       <orca-board-task class="task" [workspaceId]="workspaceId()" [projectId]="projectId()" (started)="taskStarted.emit($event)" />
@@ -102,14 +109,31 @@ import { BoardUi, clampZoom } from "./board-ui";
       position: absolute;
       inset: 0;
     }
-    .toolbar {
+    .top {
       position: absolute;
       inset-block-start: calc(var(--spacing) * 3);
       inset-inline: calc(var(--spacing) * 3);
-      z-index: 3;
+      z-index: 4;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: calc(var(--spacing) * 2);
+      pointer-events: none;
     }
+    .picker,
+    .top .corner {
+      flex: none;
+      pointer-events: auto;
+    }
+    .toolbar {
+      flex: 1 1 18rem;
+      min-inline-size: 0;
+    }
+    /* Narrow (side panel): picker and buttons in the first row, tools below. */
     :host(.compact) .toolbar {
-      inset-block-start: calc(var(--spacing) * 14);
+      order: 3;
+      flex-basis: 100%;
     }
     .corner {
       position: absolute;
@@ -117,9 +141,8 @@ import { BoardUi, clampZoom } from "./board-ui";
       display: flex;
       gap: calc(var(--spacing) * 1);
     }
-    .top-right {
-      inset-block-start: calc(var(--spacing) * 3);
-      inset-inline-end: calc(var(--spacing) * 3);
+    .top .corner {
+      position: static;
     }
     .bottom-left {
       inset-block-end: calc(var(--spacing) * 3);
@@ -207,27 +230,45 @@ export class BoardView implements OnInit {
   protected readonly uploading = signal(0);
   protected readonly uploadError = signal<string | null>(null);
   protected readonly hintDismissed = signal(false);
-  private fitted = false;
+  /** Show the content once the newly opened board has loaded. */
+  private fitPending = true;
+  protected readonly boards = inject(BoardList);
+
+  constructor() {
+    // Opening another board: load it, forget the selection and fit its content once it is there.
+    effect(() => {
+      const boardId = this.boards.currentId();
+      if (boardId === null) {
+        return;
+      }
+      untracked(() => {
+        this.ui.clearSelection();
+        this.ui.openComment.set(null);
+        this.fitPending = true;
+        this.store.show(boardId);
+      });
+    });
+    effect(() => {
+      if (this.store.loading() || !this.fitPending) {
+        return;
+      }
+      untracked(() => {
+        this.fitPending = false;
+        if (this.store.elements().length > 0) {
+          // After the canvas has its size.
+          setTimeout(() => {
+            this.fit();
+          });
+        }
+      });
+    });
+  }
 
   protected readonly imageUrl = (fileId: string): string => `${this.api.filesPath(this.workspaceId(), this.projectId())}/${fileId}/content`;
 
   ngOnInit(): void {
     this.store.start(this.workspaceId(), this.projectId());
-    // On the first load, show the content.
-    const timer = setInterval(() => {
-      if (!this.store.loading()) {
-        clearInterval(timer);
-        if (!this.fitted) {
-          this.fitted = true;
-          if (this.store.elements().length > 0) {
-            this.fit();
-          }
-        }
-      }
-    }, 50);
-    this.destroyRef.onDestroy(() => {
-      clearInterval(timer);
-    });
+    this.boards.start(this.workspaceId(), this.projectId());
   }
 
   protected close(): void {
