@@ -59,6 +59,9 @@ class DemoBackend extends http.BaseClient {
       {};
   final List<_Json> _projects = <_Json>[];
   final List<_Json> _chats = <_Json>[];
+
+  /// Boards per project (`BoardSummary` without counts) and elements per board.
+  final Map<String, List<_Json>> _boards = <String, List<_Json>>{};
   final Map<String, List<_Json>> _board = <String, List<_Json>>{};
 
   /// Files of the demo projects; `text == null` serves the bundled picture.
@@ -243,19 +246,59 @@ class DemoBackend extends http.BaseClient {
               if (chat['projectId'] == project) chat,
           ],
         });
-      case ('GET', ['workspaces', _, 'projects', final project, 'board']):
-        final elements = _board[project] ?? const <_Json>[];
+      case ('GET', ['workspaces', _, 'projects', final project, 'boards']):
         return _json({
+          'boards': [
+            for (final board in _boardsOf(project)) _boardSummary(board),
+          ],
+        });
+      case ('POST', ['workspaces', _, 'projects', final project, 'boards']):
+        final board = <String, Object?>{
+          'id': _id(),
+          'name': _nameOf(body),
+          'createdAt': _time(0),
+        };
+        _boardsOf(project).add(board);
+        _board[_text(board, 'id')] = <_Json>[];
+        return _json(_boardSummary(board), 201);
+      case (
+        'PATCH',
+        ['workspaces', _, 'projects', final project, 'boards', final id],
+      ):
+        final board = _boardsOf(project).firstWhere(
+          (board) => board['id'] == id,
+          orElse: () => throw const _NotFound(),
+        );
+        board['name'] = _nameOf(body);
+        return _json(_boardSummary(board));
+      case (
+        'DELETE',
+        ['workspaces', _, 'projects', final project, 'boards', final id],
+      ):
+        _boardsOf(project).removeWhere((board) => board['id'] == id);
+        _board.remove(id);
+        return _empty();
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'boards', final id],
+      ):
+        final board = _boardsOf(project).firstWhere(
+          (board) => board['id'] == id,
+          orElse: () => throw const _NotFound(),
+        );
+        final elements = _board[id] ?? const <_Json>[];
+        return _json({
+          'board': _boardSummary(board),
           'version': elements.length,
           'elements': elements,
           'events': const <Object?>[],
         });
       case (
         'GET',
-        ['workspaces', _, 'projects', final project, 'board', 'changes'],
+        ['workspaces', _, 'projects', _, 'boards', final id, 'changes'],
       ):
         return _json({
-          'version': (_board[project] ?? const <_Json>[]).length,
+          'version': (_board[id] ?? const <_Json>[]).length,
           'elements': const <Object?>[],
           'deleted': const <Object?>[],
           'events': const <Object?>[],
@@ -1028,6 +1071,27 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     );
   }
 
+  /// The boards of a project; the first one is created on demand like on the server.
+  List<_Json> _boardsOf(String project) => _boards.putIfAbsent(project, () {
+    final id = _id();
+    _board.putIfAbsent(id, () => <_Json>[]);
+    return [
+      <String, Object?>{'id': id, 'name': 'Board', 'createdAt': _time(120)},
+    ];
+  });
+
+  _Json _boardSummary(_Json board) {
+    final elements = _board[_text(board, 'id')] ?? const <_Json>[];
+    return {
+      'id': board['id'],
+      'name': board['name'],
+      'elementCount': elements.length,
+      'version': elements.length,
+      'createdAt': board['createdAt'],
+      'updatedAt': board['createdAt'],
+    };
+  }
+
   void _seedBoard(String project) {
     var z = 0;
     _Json element(_Json data, {String? author}) {
@@ -1051,7 +1115,14 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
           (entry) => entry.value.json['path'] == 'design/forecast-screen.png',
         )
         .key;
-    _board[project] = [
+    final main = _text(_boardsOf(project).first, 'id');
+    _boardsOf(project).add(<String, Object?>{
+      'id': _id(),
+      'name': 'Characters',
+      'createdAt': _time(90),
+    });
+    _board[_text(_boardsOf(project).last, 'id')] = <_Json>[];
+    _board[main] = [
       element({
         'kind': 'text',
         'x': 0,
@@ -1453,6 +1524,12 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
 
   static Object? _decode(Uint8List body) =>
       body.isEmpty ? null : decodeJsonText(utf8.decode(body));
+
+  /// `name` of a board request.
+  static String _nameOf(Uint8List body) => switch (_decode(body)) {
+    {'name': final String name} => name.trim(),
+    _ => 'Board',
+  };
 
   static List<Object?> _list(Object? value) =>
       value is List<Object?> ? value : const <Object?>[];

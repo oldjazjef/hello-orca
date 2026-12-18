@@ -1002,7 +1002,24 @@ export const messageFiles = pgTable(
 
 export type MessageFileRow = typeof messageFiles.$inferSelect;
 
-/** Elements of a project's board. Content as JSON (`BoardElementData`), author as `FileAuthor`. */
+/** Boards of a project (at least one; the oldest is the default board). Names are unique per project, case-insensitive. */
+export const boards = pgTable(
+  "boards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("boards_project_idx").on(table.projectId, table.createdAt), uniqueIndex("boards_project_name_unique").on(table.projectId, sql`lower(${table.name})`)],
+);
+
+export type BoardRow = typeof boards.$inferSelect;
+
+/** Elements of a board. Content as JSON (`BoardElementData`), author as `FileAuthor`. */
 export const boardElements = pgTable(
   "board_elements",
   {
@@ -1010,6 +1027,9 @@ export const boardElements = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
+    boardId: uuid("board_id")
+      .notNull()
+      .references(() => boards.id, { onDelete: "cascade" }),
     kind: text("kind").$type<BoardElementKind>().notNull(),
     data: jsonb("data").$type<BoardElementData>().notNull(),
     z: integer("z").notNull(),
@@ -1018,12 +1038,12 @@ export const boardElements = pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
-  (table) => [index("board_elements_project_idx").on(table.projectId, table.z)],
+  (table) => [index("board_elements_board_idx").on(table.boardId, table.z), index("board_elements_project_idx").on(table.projectId)],
 );
 
 export type BoardElementRow = typeof boardElements.$inferSelect;
 
-/** History of the board: one row per operation; `seq` is running per project and serves as the version. */
+/** History of a board: one row per operation; `seq` is running per board and serves as the version. */
 export const boardEvents = pgTable(
   "board_events",
   {
@@ -1031,6 +1051,9 @@ export const boardEvents = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
+    boardId: uuid("board_id")
+      .notNull()
+      .references(() => boards.id, { onDelete: "cascade" }),
     seq: integer("seq").notNull(),
     action: text("action").$type<BoardAction>().notNull(),
     elementId: uuid("element_id").notNull(),
@@ -1038,7 +1061,7 @@ export const boardEvents = pgTable(
     actor: jsonb("actor").$type<FileAuthor>().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
-  (table) => [uniqueIndex("board_events_project_seq_unique").on(table.projectId, table.seq)],
+  (table) => [uniqueIndex("board_events_board_seq_unique").on(table.boardId, table.seq), index("board_events_project_idx").on(table.projectId)],
 );
 
 export type BoardEventRow = typeof boardEvents.$inferSelect;

@@ -56,7 +56,10 @@ class ProjectChatController extends ChangeNotifier
   List<MentionCandidate> _candidates = const <MentionCandidate>[];
   List<ProjectChat> _chats = const <ProjectChat>[];
   String? _chatId;
-  int _boardVersion = 0;
+
+  /// Newest version reported live per board (key `''` for servers with a single board).
+  final Map<String, int> _boardVersions = <String, int>{};
+  int _boardsRevision = 0;
 
   /// Last error while loading; `null` without an error.
   OrcaException? error;
@@ -80,8 +83,12 @@ class ProjectChatController extends ChangeNotifier
   ProjectChat? get selectedChat =>
       _chats.where((chat) => chat.id == _chatId).firstOrNull;
 
-  /// Newest board version reported live (0 if none); the board view fetches the changes.
-  int get boardVersion => _boardVersion;
+  /// Newest version of a board reported live (0 if none); the board view fetches the changes.
+  int boardVersionOf(String boardId) =>
+      _boardVersions[boardId] ?? _boardVersions[''] ?? 0;
+
+  /// Increases when boards were created, renamed or deleted; the board tab reloads the list.
+  int get boardsRevision => _boardsRevision;
 
   /// All known jobs, newest first.
   List<Job> get jobs {
@@ -325,12 +332,20 @@ class ProjectChatController extends ChangeNotifier
           break;
         }
         _mergeIfLoaded(message);
-      case BoardChangedEvent(projectId: final id, version: final version)
+      case BoardChangedEvent(
+            projectId: final id,
+            version: final version,
+            boardId: final boardId,
+          )
           when id == projectId:
-        if (version > _boardVersion) {
-          _boardVersion = version;
+        final key = boardId ?? '';
+        if (version > (_boardVersions[key] ?? 0)) {
+          _boardVersions[key] = version;
           notifyListeners();
         }
+      case BoardsChangedEvent(projectId: final id) when id == projectId:
+        _boardsRevision++;
+        notifyListeners();
       case ChatsChangedEvent(projectId: final id) when id == projectId:
         unawaited(loadChats());
       case JobUpdatedEvent(projectId: final id, job: final job)

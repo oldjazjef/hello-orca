@@ -42,6 +42,10 @@ export class BoardStore {
 
   private workspaceId = "";
   private projectId = "";
+  /** The board shown; empty until `show`. */
+  private boardId = "";
+  /** Incremented on every board switch; responses for an earlier board are discarded. */
+  private generation = 0;
   /** Version up to which changes by others are loaded. */
   private syncedVersion = 0;
   private syncing = false;
@@ -61,10 +65,11 @@ export class BoardStore {
   readonly canUndo = computed(() => this.historyTick() >= 0 && this.undoStack.length > 0);
   readonly canRedo = computed(() => this.historyTick() >= 0 && this.redoStack.length > 0);
 
-  get scope(): { readonly workspaceId: string; readonly projectId: string } {
-    return { workspaceId: this.workspaceId, projectId: this.projectId };
+  get scope(): { readonly workspaceId: string; readonly projectId: string; readonly boardId: string } {
+    return { workspaceId: this.workspaceId, projectId: this.projectId, boardId: this.boardId };
   }
 
+  /** Follows the project's live changes; the board itself comes with `show`. */
   start(workspaceId: string, projectId: string): void {
     this.workspaceId = workspaceId;
     this.projectId = projectId;
@@ -76,11 +81,29 @@ export class BoardStore {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((event) => {
-        if (event.type === "boardChanged" && event.version > this.syncedVersion) {
+        if (event.type === "boardChanged" && event.boardId === this.boardId && event.version > this.syncedVersion) {
           this.sync();
         }
       });
-    // After the stream was interrupted, events may be missing: reload when reconnecting.
+  }
+
+  /** Shows a board (first time or switching): forgets the previous board, its history and undo. */
+  show(boardId: string): void {
+    if (boardId === this.boardId) {
+      return;
+    }
+    this.boardId = boardId;
+    this.generation += 1;
+    this.syncedVersion = 0;
+    this.syncing = false;
+    this.syncAgain = false;
+    this.undoStack.length = 0;
+    this.redoStack.length = 0;
+    this.historyTick.update((value) => value + 1);
+    this.elementMap.set(new Map());
+    this.events.set([]);
+    this.error.set(null);
+    this.loading.set(true);
     this.reload();
   }
 
@@ -90,11 +113,18 @@ export class BoardStore {
 
   /** Reloads the whole board (start, after errors). */
   reload(): void {
+    if (this.boardId === "") {
+      return;
+    }
+    const generation = this.generation;
     this.api
-      .getBoard(this.workspaceId, this.projectId)
+      .getBoard(this.workspaceId, this.projectId, this.boardId)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (board) => {
+          if (generation !== this.generation) {
+            return;
+          }
           this.syncedVersion = board.version;
           this.elementMap.set(new Map(board.elements.map((element) => [element.id, element])));
           this.events.set(board.events);
@@ -102,6 +132,9 @@ export class BoardStore {
           this.error.set(null);
         },
         error: (error: unknown) => {
+          if (generation !== this.generation) {
+            return;
+          }
           this.loading.set(false);
           this.error.set(apiErrorMessage(error, t("board.store.loadFailed")));
         },
@@ -115,11 +148,15 @@ export class BoardStore {
       return;
     }
     this.syncing = true;
+    const generation = this.generation;
     this.api
-      .boardChanges(this.workspaceId, this.projectId, this.syncedVersion)
+      .boardChanges(this.workspaceId, this.projectId, this.boardId, this.syncedVersion)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (changes) => {
+          if (generation !== this.generation) {
+            return;
+          }
           this.syncing = false;
           if (changes.reset) {
             this.reload();
@@ -136,6 +173,9 @@ export class BoardStore {
           }
         },
         error: () => {
+          if (generation !== this.generation) {
+            return;
+          }
           this.syncing = false;
           this.reload();
         },
@@ -222,11 +262,15 @@ export class BoardStore {
   /** Applies the operations locally and sends them to the server. */
   private send(ops: readonly BoardOp[]): void {
     this.applyLocally(ops);
+    const generation = this.generation;
     this.api
-      .applyBoardOps(this.workspaceId, this.projectId, ops)
+      .applyBoardOps(this.workspaceId, this.projectId, this.boardId, ops)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
+          if (generation !== this.generation) {
+            return;
+          }
           this.merge(response.elements, response.deleted);
           this.error.set(null);
           if (response.version > this.syncedVersion) {
@@ -235,6 +279,9 @@ export class BoardStore {
           }
         },
         error: (error: unknown) => {
+          if (generation !== this.generation) {
+            return;
+          }
           this.error.set(apiErrorMessage(error, t("board.store.saveFailed")));
           this.reload();
         },

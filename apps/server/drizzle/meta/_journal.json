@@ -253,6 +253,13 @@
       "when": 1797493532369,
       "tag": "0035_files_quota",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797589704549,
+      "tag": "0036_boards",
+      "breakpoints": true
     }
   ]
 }

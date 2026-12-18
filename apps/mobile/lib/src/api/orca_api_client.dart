@@ -289,24 +289,79 @@ class OrcaApiClient {
     )).json,
   );
 
-  /// `GET .../board`: the whole board of the project.
-  Future<BoardSnapshot> getBoard(String workspaceId, String projectId) async =>
-      BoardSnapshot.fromJson(
-        (await _send(
-          'GET',
-          '/workspaces/$workspaceId/projects/$projectId/board',
-        )).json,
-      );
+  /// `GET .../boards`: the project's boards, oldest first.
+  Future<List<BoardSummary>> listBoards(
+    String workspaceId,
+    String projectId,
+  ) async => boardListFromJson(
+    (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/boards',
+    )).json,
+  );
 
-  /// `GET .../board/changes?since=`: what changed on the board since [since].
+  /// `POST .../boards`: a new, empty board.
+  Future<BoardSummary> createBoard(
+    String workspaceId,
+    String projectId,
+    String name,
+  ) async => BoardSummary.fromJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/boards',
+      body: {'name': name},
+    )).json,
+  );
+
+  /// `PATCH .../boards/:boardId`: renames a board.
+  Future<BoardSummary> renameBoard(
+    String workspaceId,
+    String projectId,
+    String boardId,
+    String name,
+  ) async => BoardSummary.fromJson(
+    (await _send(
+      'PATCH',
+      '/workspaces/$workspaceId/projects/$projectId/boards/$boardId',
+      body: {'name': name},
+    )).json,
+  );
+
+  /// `DELETE .../boards/:boardId`: deletes a board with everything on it.
+  Future<void> deleteBoard(
+    String workspaceId,
+    String projectId,
+    String boardId,
+  ) async {
+    await _send(
+      'DELETE',
+      '/workspaces/$workspaceId/projects/$projectId/boards/$boardId',
+      body: const <String, Object?>{},
+    );
+  }
+
+  /// `GET .../boards/:boardId`: a whole board.
+  Future<BoardSnapshot> getBoard(
+    String workspaceId,
+    String projectId,
+    String boardId,
+  ) async => BoardSnapshot.fromJson(
+    (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/boards/$boardId',
+    )).json,
+  );
+
+  /// `GET .../boards/:boardId/changes?since=`: what changed on the board since [since].
   Future<BoardChanges> boardChanges(
     String workspaceId,
     String projectId,
+    String boardId,
     int since,
   ) async => BoardChanges.fromJson(
     (await _send(
       'GET',
-      '/workspaces/$workspaceId/projects/$projectId/board/changes',
+      '/workspaces/$workspaceId/projects/$projectId/boards/$boardId/changes',
       query: {'since': '$since'},
     )).json,
   );

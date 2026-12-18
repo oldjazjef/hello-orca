@@ -238,13 +238,31 @@ void main() {
       startsWith('# Release 2.0'),
     );
 
-    final board = await api.getBoard(ids.workspace, ids.project);
+    final boards = await api.listBoards(ids.workspace, ids.project);
+    expect(boards.map((board) => board.name), ['Board', 'Characters']);
+    final board = await api.getBoard(
+      ids.workspace,
+      ids.project,
+      boards.first.id,
+    );
     expect(board.elements.length, greaterThan(8));
     final changes = await api.boardChanges(
       ids.workspace,
       ids.project,
+      boards.first.id,
       board.version,
     );
+    expect(changes.reset, isFalse);
+    final created = await api.createBoard(ids.workspace, ids.project, 'Ideas');
+    final renamed = await api.renameBoard(
+      ids.workspace,
+      ids.project,
+      created.id,
+      'Level ideas',
+    );
+    expect(renamed.name, 'Level ideas');
+    await api.deleteBoard(ids.workspace, ids.project, created.id);
+    expect(await api.listBoards(ids.workspace, ids.project), hasLength(2));
     expect(changes.reset, isFalse);
   });
 

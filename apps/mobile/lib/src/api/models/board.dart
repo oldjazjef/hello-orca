@@ -412,6 +412,33 @@ class BoardSnapshot {
   }
 }
 
+/// A board in the project's list (`BoardSummary`).
+class BoardSummary {
+  const BoardSummary({
+    required this.id,
+    required this.name,
+    required this.elementCount,
+  });
+
+  factory BoardSummary.fromJson(Object? json) => switch (json) {
+    {'id': String id, 'name': String name, 'elementCount': int elementCount}
+        when isUuid(id) =>
+      BoardSummary(id: id, name: name, elementCount: elementCount),
+    _ => throw ApiFormatException.shape('BoardSummary'),
+  };
+
+  final String id;
+  final String name;
+  final int elementCount;
+}
+
+/// The boards of a project, oldest first (`BoardListResponse`).
+List<BoardSummary> boardListFromJson(Object? json) => switch (json) {
+  {'boards': List<Object?> boards} =>
+    boards.map(BoardSummary.fromJson).toList(),
+  _ => throw ApiFormatException.shape('BoardListResponse'),
+};
+
 /// Changes since a version (`BoardChangesResponse`).
 class BoardChanges {
   const BoardChanges({

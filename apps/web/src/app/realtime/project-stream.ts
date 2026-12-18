@@ -161,6 +161,7 @@ export class ProjectStream {
       case "runnerUpdated":
       case "jobOutput":
       case "boardChanged":
+      case "boardsChanged":
       case "chatsChanged":
       case "schedulesChanged":
       case "projectDeleted":

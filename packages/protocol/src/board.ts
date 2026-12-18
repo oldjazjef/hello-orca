@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FileAuthor, FilePath } from "./files.js";
 import { IsoTimestamp } from "./workspaces.js";
 
-// Board of a project: a free canvas like a whiteboard on which humans and agents draw,
+// Boards of a project: each one a free canvas like a whiteboard on which humans and agents draw,
 // write, place notes and images and add comments. Every element is a small JSON object with
 // world coordinates (pixels at 100 % zoom, y pointing down). Images are files in Files (prefix `board/`); the
 // element only references the file.
@@ -193,8 +193,47 @@ export const BoardEvent = z.object({
 });
 export type BoardEvent = z.infer<typeof BoardEvent>;
 
+/** Longest name of a board. */
+export const BOARD_NAME_MAX = 80;
+/** Maximum number of boards per project. */
+export const BOARDS_MAX = 100;
+/** Name of the board every project starts with. */
+export const DEFAULT_BOARD_NAME = "Board";
+
+/** Name of a board: trimmed, not empty, unique in the project (case-insensitive, checked by the server). */
+export const BoardName = z
+  .string()
+  .trim()
+  .min(1, { error: "The name is empty." })
+  .max(BOARD_NAME_MAX, { error: `At most ${String(BOARD_NAME_MAX)} characters.` });
+
+/** A board in the project's list. `version` = `seq` of its last event; `updatedAt` = last change (or creation). */
+export const BoardSummary = z.object({
+  id: z.uuid(),
+  name: BoardName,
+  elementCount: z.number().int().min(0),
+  version: z.number().int().min(0),
+  createdAt: IsoTimestamp,
+  updatedAt: IsoTimestamp,
+});
+export type BoardSummary = z.infer<typeof BoardSummary>;
+
+/** The boards of a project, oldest first (the first one is the default board, e.g. for images agents show in the chat). */
+export const BoardListResponse = z.object({ boards: z.array(BoardSummary).min(1).max(BOARDS_MAX) });
+export type BoardListResponse = z.infer<typeof BoardListResponse>;
+
+/** New board. */
+export const CreateBoardRequest = z.object({ name: BoardName });
+export type CreateBoardRequest = z.infer<typeof CreateBoardRequest>;
+
+/** Rename a board. */
+export const RenameBoardRequest = z.object({ name: BoardName });
+export type RenameBoardRequest = z.infer<typeof RenameBoardRequest>;
+
 /** The whole board. `version` = `seq` of the last event (0 = empty, never changed). */
 export const BoardResponse = z.object({
+  /** Which board this is. */
+  board: BoardSummary,
   version: z.number().int().min(0),
   elements: z.array(BoardElement).max(BOARD_ELEMENTS_MAX),
   /** The latest history entries, newest first. */
