@@ -755,6 +755,72 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
     });
   });
 
+  describe("Report back: results of request_job tasks go back to the coordinator", () => {
+    /** `@koordinator` brainstorms: places two tasks without a plan and ends. Returns coordinator job, thread and task ids. */
+    async function brainstorm(): Promise<{ coordinatorId: string; threadId: string; taskIds: string[] }> {
+      const message = await postMessage(server, owner, workspaceId, projectId, "@koordinator I need 2 image proposals for the title screen");
+      const coordinatorId = String(message.jobId);
+      await runJob(coordinatorId);
+      const taskIds: string[] = [];
+      for (const index of [1, 2]) {
+        const outcome = await outcomeOf(callTool(coordinatorId, { tool: "request_job", input: { target: "graphics", title: `Image proposal ${String(index)}`, instruction: `Draw proposal ${String(index)}.`, dependsOnCurrent: false } }));
+        taskIds.push(outcome.ok && outcome.result.tool === "request_job" ? outcome.result.jobId : "");
+      }
+      return { coordinatorId, threadId: message.id, taskIds };
+    }
+
+    async function coordinatorJobs(): Promise<Job[]> {
+      return (await jobsList()).filter((job) => job.agentHandle === "koordinator");
+    }
+
+    it("continues the coordinator in the same thread once all tasks have ended, once", async () => {
+      const { coordinatorId, threadId, taskIds } = await brainstorm();
+      await finishJob(coordinatorId, "succeeded");
+      const [first, second] = taskIds;
+      if (first === undefined || second === undefined) {
+        throw new Error("tasks missing");
+      }
+      await runJob(first);
+      await finishJob(first, "succeeded");
+      // One task is still open: no continuation yet.
+      expect(await coordinatorJobs()).toHaveLength(1);
+      await runJob(second);
+      await finishJob(second, "succeeded");
+      await expect.poll(async () => (await coordinatorJobs()).length, { timeout: 3000 }).toBe(2);
+      const continuation = (await coordinatorJobs()).find((job) => job.id !== coordinatorId);
+      const numbers = await Promise.all(taskIds.map(async (id) => (await jobOf(id)).number));
+      const assignment = await assignedTo(String(continuation?.id));
+      expect(assignment.prompt.instruction).toContain(`#${String(numbers[0])} @artist: Image proposal 1 (succeeded)`);
+      expect(assignment.prompt.instruction).toContain("mcp__orca__ask_human");
+      expect(assignment.prompt.instruction).toContain("I need 2 image proposals");
+      const root = (await threadOf(threadId)).find((message) => message.body.startsWith("Results of"));
+      expect(root?.body).toBe(`Results of #${String(numbers[0])}, #${String(numbers[1])} are back; @koordinator continues as #${String(continuation?.number)}.`);
+      expect(root?.threadId).toBe(threadId);
+      // A human reply in the thread continues from the report-back run.
+      await finishJob(String(continuation?.id), "succeeded");
+      expect(await coordinatorJobs()).toHaveLength(2);
+    });
+
+    it("waits for the coordinator itself if the tasks end first", async () => {
+      const { coordinatorId, taskIds } = await brainstorm();
+      for (const id of taskIds) {
+        await server.sql`UPDATE jobs SET status = 'succeeded', finished_at = now() WHERE id = ${id}`;
+      }
+      expect(await coordinatorJobs()).toHaveLength(1);
+      await finishJob(coordinatorId, "succeeded");
+      await expect.poll(async () => (await coordinatorJobs()).length, { timeout: 3000 }).toBe(2);
+    });
+
+    it("a coordinator that placed no tasks is not continued", async () => {
+      const message = await postMessage(server, owner, workspaceId, projectId, "@koordinator ideas for the logo?");
+      const coordinatorId = String(message.jobId);
+      await runJob(coordinatorId);
+      await finishJob(coordinatorId, "succeeded");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await coordinatorJobs()).toHaveLength(1);
+    });
+  });
+
   describe("request_job (FR-MCP-04)", () => {
     async function runningJob(text = "@code-reviewer check the module"): Promise<string> {
       const message = await postMessage(server, owner, workspaceId, projectId, text);

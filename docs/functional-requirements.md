@@ -169,6 +169,7 @@ Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C*
 | FR-KOOR-03 | Before execution, the Coordinator shows the plan in the chat. Whether a human must approve it is **configurable per project**. Default: approval required. | S |
 | FR-KOOR-04 | Humans can override the Coordinator at any time: change, stop, or redistribute jobs. | S |
 | FR-KOOR-05 | The Coordinator summarizes progress in the chat and reports when a change set is ready for review. | C |
+| FR-KOOR-06 | Not every request needs a plan: questions, brainstorming, proposals, images and research the Coordinator handles in conversation, does itself or hands to agents via `request_job` without a plan. Once all tasks it placed have ended, hello-orca continues the Coordinator in the same thread with their results, so it can show them and ask (with options) where they should go: a board, a reference or Files. | S |
 
 ### 4.10 Jobs
 

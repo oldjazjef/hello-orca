@@ -674,6 +674,11 @@ export const jobs = pgTable(
     coordinator: boolean("coordinator").notNull().default(false),
     /** The job that placed this task via `request_job` (FR-MCP-04); `null` for tasks from humans. */
     requestedByJobId: uuid("requested_by_job_id").references((): AnyPgColumn => jobs.id, { onDelete: "set null" }),
+    /**
+     * Coordinator run that placed tasks via `request_job`: when hello-orca handed their results back to the coordinator
+     * (a continuation in the same thread). `null` as long as that has not happened; set once so it happens only once.
+     */
+    reportedBackAt: timestamptz("reported_back_at"),
     /** Depth of the chain of `request_job` tasks (0 = from a human); at most 3 (FR-MCP-04). */
     requestDepth: integer("request_depth").notNull().default(0),
     /** Failure analysis of the coordinator: the failed job this coordinator run takes care of. */
