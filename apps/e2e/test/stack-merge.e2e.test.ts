@@ -42,7 +42,7 @@ describe("chat to merged pull request", () => {
     expect(merged.number).toBe(job.number);
   });
 
-  it("auto-merge does not merge red checks and says so in the chat", async () => {
+  it("auto-merge does not merge red checks and says so in the job's thread", async () => {
     const { github, llm } = stack.rig;
     const project = await stack.project("Blog", { "index.html": "<h1>Blog</h1>\n" }, { autoMerge: true });
     github.defaultChecks = [{ name: "ci", status: "IN_PROGRESS", conclusion: null }];
@@ -54,7 +54,8 @@ describe("chat to merged pull request", () => {
     github.setChecks(pull.number, [{ name: "ci", status: "COMPLETED", conclusion: "FAILURE" }]);
     const note = await until(
       "a note about the red checks",
-      async () => (await stack.messages(project)).messages.find((message) => /check/i.test(message.body) && message.body.includes(`#${String(job.number)}`)),
+      // The note belongs to the work: it is in the job's thread, not a new entry in the main channel.
+      async () => (await stack.messages(project, `?threadId=${job.threadRootMessageId}`)).messages.find((message) => /check/i.test(message.body) && message.body.includes(`#${String(job.number)}`)),
       30_000,
     );
     expect(note.body).toMatch(/check/i);
