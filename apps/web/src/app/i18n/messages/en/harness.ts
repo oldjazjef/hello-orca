@@ -24,7 +24,7 @@ export const harness = {
     },
     board: {
       title: "Board",
-      summary: "Shared canvas with notes, images and comments (tools board_read, board_view, board_edit and the \"Board\" tab).",
+      summary: "Shared canvas with notes, images and comments (tools board_read, board_view, board_edit, board_create and the \"Board\" tab).",
     },
     browser: {
       title: "Browser",

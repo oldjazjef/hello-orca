@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ChatMessage, IMAGE_MAX_BYTES, ImageMimeType, MESSAGE_MAX_LENGTH, QUESTION_OPTIONS_MAX, QUESTION_OPTIONS_MIN, QuestionOption } from "./chat.js";
-import { BoardEditResult, BoardReadResult, BoardToolCall, BoardViewResult } from "./board-tools.js";
+import { BoardCreateResult, BoardEditResult, BoardReadResult, BoardToolCall, BoardViewResult } from "./board-tools.js";
 import { FileToolCall, ListFilesResult, ReadFileResult, WriteFileResult } from "./files.js";
 import { ClosePullRequestResult, ListPullRequestsResult, PullRequestToolCall } from "./pull-request-tools.js";
 import { ClosePlanInput, ClosePlanResult, ContinueWorkInput, ContinueWorkResult, CloseJobInput, CloseJobResult, MergeChangeSetInput, MergeChangeSetResult, ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
@@ -191,7 +191,7 @@ export type AgentOutcome = z.infer<typeof AgentOutcome>;
 export const AgentSocketCall = z.discriminatedUnion("tool", [...AgentToolCall.options, ...FileToolCall.options, ...BoardToolCall.options, ...PullRequestToolCall.options]);
 export type AgentSocketCall = z.infer<typeof AgentSocketCall>;
 
-export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult, BoardReadResult, BoardViewResult, BoardEditResult, ListPullRequestsResult, ClosePullRequestResult]);
+export const AgentSocketResult = z.discriminatedUnion("tool", [...AgentToolResult.options, ListFilesResult, ReadFileResult, WriteFileResult, BoardReadResult, BoardViewResult, BoardEditResult, BoardCreateResult, ListPullRequestsResult, ClosePullRequestResult]);
 export type AgentSocketResult = z.infer<typeof AgentSocketResult>;
 
 /** Response over the job socket; a server `AgentOutcome` is always also a valid `AgentSocketOutcome`. */

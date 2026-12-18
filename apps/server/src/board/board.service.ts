@@ -215,6 +215,11 @@ export class BoardService {
 
   async createForMember(workspaceId: string, projectId: string, name: string): Promise<BoardSummary> {
     await requireProject(this.db, workspaceId, projectId);
+    return this.create(projectId, name);
+  }
+
+  /** New, empty board; the name must be free in the project. Also used by agents (`board_create`). */
+  async create(projectId: string, name: string): Promise<BoardSummary> {
     await this.defaultBoard(projectId);
     const created = await this.db.transaction(async (tx) => {
       await tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for("update");

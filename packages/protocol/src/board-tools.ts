@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { BOARD_COORD_MAX, BOARD_NAME_MAX, BOARD_OPS_MAX, BoardCreateOp, BoardDeleteOp, BoardOpsResponse, BoardReplyOp, BoardResponse, BoardSummary, BoardUpdateOp } from "./board.js";
+import { BOARD_COORD_MAX, BOARD_NAME_MAX, BOARD_OPS_MAX, BoardCreateOp, BoardName, BoardDeleteOp, BoardOpsResponse, BoardReplyOp, BoardResponse, BoardSummary, BoardUpdateOp } from "./board.js";
 import { FilePath, StagedFileName } from "./files.js";
 
 // Board tools for agents in the runner. Like Files, the host executes them itself over HTTP
 // (`/api/host/jobs/:jobId/board…`); the host puts the image of `board_view` in the job's staging folder.
 
-export const BoardToolName = z.enum(["board_read", "board_view", "board_edit"]);
+export const BoardToolName = z.enum(["board_read", "board_view", "board_edit", "board_create"]);
 export type BoardToolName = z.infer<typeof BoardToolName>;
 
 /** Longest edge of the `board_view` image in pixels. */
@@ -58,10 +58,18 @@ export type AgentBoardOp = z.infer<typeof AgentBoardOp>;
 export const BoardEditInput = z.object({ board: BoardSelector.optional(), ops: z.array(AgentBoardOp).min(1).max(BOARD_OPS_MAX) });
 export type BoardEditInput = z.infer<typeof BoardEditInput>;
 
+/**
+ * Input of `board_create`: a new, empty board in the project (e.g. one per topic). The name must be unique in the
+ * project (case-insensitive); the agent then works on it with `board` = this name.
+ */
+export const BoardCreateInput = z.object({ name: BoardName.describe("Name of the new board, unique in the project") });
+export type BoardCreateInput = z.infer<typeof BoardCreateInput>;
+
 export const BoardToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("board_read"), input: BoardReadInput }),
   z.object({ tool: z.literal("board_view"), input: BoardViewInput }),
   z.object({ tool: z.literal("board_edit"), input: BoardEditInput }),
+  z.object({ tool: z.literal("board_create"), input: BoardCreateInput }),
 ]);
 export type BoardToolCall = z.infer<typeof BoardToolCall>;
 
@@ -75,6 +83,10 @@ export type BoardViewResult = z.infer<typeof BoardViewResult>;
 
 export const BoardEditResult = z.object({ tool: z.literal("board_edit"), result: BoardOpsResponse });
 export type BoardEditResult = z.infer<typeof BoardEditResult>;
+
+/** Result of `board_create`: the new board and all boards of the project. */
+export const BoardCreateResult = z.object({ tool: z.literal("board_create"), board: BoardSummary, boards: z.array(BoardSummary).default([]) });
+export type BoardCreateResult = z.infer<typeof BoardCreateResult>;
 
 /** Header of the `…/board/view` response with the region shown as JSON (`BoardRegion`). */
 export const BOARD_REGION_HEADER = "x-orca-board-region";

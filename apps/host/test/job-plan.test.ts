@@ -124,6 +124,7 @@ describe("Claude invocation", () => {
       "mcp__orca__board_read",
       "mcp__orca__board_view",
       "mcp__orca__board_edit",
+      "mcp__orca__board_create",
       "mcp__browser",
       "WebSearch",
       "WebFetch",
@@ -162,6 +163,7 @@ describe("Claude invocation", () => {
       "mcp__orca__board_read",
       "mcp__orca__board_view",
       "mcp__orca__board_edit",
+      "mcp__orca__board_create",
       "mcp__browser",
     ]);
     expect(argv).toContain("--strict-mcp-config");

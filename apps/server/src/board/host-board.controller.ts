@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Res, UseGuards } from "@nestjs/common";
-import { BOARD_REGION_HEADER, BoardEditInput, type BoardListResponse, type BoardOpsResponse, BoardRegion, type BoardResponse, BoardSelector } from "@orca/protocol";
+import { BOARD_REGION_HEADER, BoardCreateInput, BoardEditInput, type BoardListResponse, type BoardOpsResponse, BoardRegion, type BoardResponse, BoardSelector, type BoardSummary } from "@orca/protocol";
 import type { Response } from "express";
 import { z } from "zod";
 import { Public } from "../auth/public.decorator.js";
@@ -36,8 +36,8 @@ const ViewQuery = z
 const ReadQuery = z.object({ board: BoardSelector.optional() });
 
 /**
- * Boards for a host's agents: the host executes a job's MCP tools `board_read`, `board_view` and `board_edit`
- * via these endpoints. Only for jobs that run on a runner of this host. Changes carry the job's agent
+ * Boards for a host's agents: the host executes a job's MCP tools `board_read`, `board_view`, `board_edit` and
+ * `board_create` via these endpoints. Only for jobs that run on a runner of this host. Changes carry the job's agent
  * as author.
  */
 @Controller("host/jobs/:jobId/board")
@@ -61,6 +61,14 @@ export class HostBoardController {
   async list(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string): Promise<BoardListResponse> {
     const job = await this.files.liveJobOfHost(hostId, jobId, "board");
     return { boards: await this.board.summaries(job.projectId) };
+  }
+
+  /** New, empty board (`board_create`), e.g. one per topic. */
+  @Post("boards")
+  async create(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Body() body: unknown): Promise<BoardSummary> {
+    const { name } = parseOrBadRequest(BoardCreateInput, body);
+    const job = await this.files.liveJobOfHost(hostId, jobId, "board");
+    return this.board.create(job.projectId, name);
   }
 
   @Post("ops")

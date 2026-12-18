@@ -274,6 +274,26 @@ describe.skipIf(databaseUrl === undefined)("Board of a project (with Postgres)",
       expect(await unknown.text()).toContain("Characters");
     });
 
+    it("creates a board for the agent, which then works on it; names stay unique", async () => {
+      const post = (name: string) => hostFetch("/board/boards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) });
+      const response = await post("Building style");
+      expect(response.status).toBe(201);
+      const created = BoardSummary.parse(await response.json());
+      expect(created).toMatchObject({ name: "Building style", elementCount: 0 });
+      const edit = await hostFetch("/board/ops", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ board: "Building style", ops: [{ op: "create", id: NOTE_ID, element: { kind: "note", x: 0, y: 0, w: 100, h: 100, text: "Brick", color: "#fff3bf" } }] }),
+      });
+      expect(edit.status).toBe(200);
+      const human = BoardListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/boards`, { cookie: owner })).body);
+      expect(human.boards.map((board) => [board.name, board.elementCount])).toEqual([["Board", 0], ["Building style", 1]]);
+      const duplicate = await post("building STYLE");
+      expect(duplicate.status).toBe(409);
+      expect(await duplicate.text()).toContain("already exists");
+      expect((await post("  ")).status).toBe(400);
+    });
+
     it("rejects foreign hosts and finished jobs", async () => {
       expect((await fetch(`${server.baseUrl}/api/host/jobs/${jobId}/board`)).status).toBe(401);
       await server.sql`UPDATE jobs SET status = 'succeeded' WHERE id = ${jobId}`;

@@ -46,6 +46,10 @@ function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server
       json(200, { board: summary(url.searchParams.get("board") ?? "Board"), version: 0, elements: [], events: [] });
       return;
     }
+    if (request.method === "POST" && url.pathname === `${boardBase}/boards`) {
+      json(201, summary("Characters"));
+      return;
+    }
     if (request.method === "GET" && url.pathname === `${boardBase}/list`) {
       json(200, { boards: [summary("Board"), summary("Characters")] });
       return;
@@ -153,6 +157,13 @@ describe("FileBridge", () => {
     const outcome = await bridge.handle(JOB_ID, staging, { tool: "board_read", input: { board: "Characters" } });
     expect(outcome).toMatchObject({ ok: true, result: { tool: "board_read", board: { board: { name: "Characters" } }, boards: [{ name: "Board" }, { name: "Characters" }] } });
     expect(seen[0]?.url).toBe(`/api/host/jobs/${JOB_ID}/board?board=Characters`);
+  });
+
+  it("creates a board and lists all boards", async () => {
+    const outcome = await bridge.handle(JOB_ID, staging, { tool: "board_create", input: { name: "Characters" } });
+    expect(outcome).toMatchObject({ ok: true, result: { tool: "board_create", board: { name: "Characters" }, boards: [{ name: "Board" }, { name: "Characters" }] } });
+    expect(seen[0]?.method).toBe("POST");
+    expect(seen[0]?.url).toBe(`/api/host/jobs/${JOB_ID}/board/boards`);
   });
 
   it("reports an unreachable server", async () => {

@@ -23,7 +23,7 @@ export const harness: Messages["harness"] = {
     },
     board: {
       title: "Board",
-      summary: "Gemeinsame Zeichenfläche mit Notizen, Bildern und Kommentaren (Werkzeuge board_read, board_view, board_edit und Reiter «Board»).",
+      summary: "Gemeinsame Zeichenfläche mit Notizen, Bildern und Kommentaren (Werkzeuge board_read, board_view, board_edit, board_create und Reiter «Board»).",
     },
     browser: {
       title: "Browser",
