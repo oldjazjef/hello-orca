@@ -8,7 +8,7 @@ import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AgentSocketCall, AgentSocketOutcome, ProjectFile } from "@orca/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findReference } from "@orca/protocol";
-import { readReference } from "../src/references.js";
+import { readReference, recordReference } from "../src/references.js";
 import { createRunnerMcpServer } from "../src/server.js";
 import type { AgentCaller } from "../src/socket-client.js";
 
@@ -33,7 +33,7 @@ class FilesCaller implements AgentCaller {
   readonly calls: AgentSocketCall[] = [];
   constructor(
     private readonly filesDir: string,
-    private readonly store: ReadonlyMap<string, { file: ProjectFile; content: string }>,
+    private readonly store: Map<string, { file: ProjectFile; content: string }>,
   ) {}
 
   call(call: AgentSocketCall): Promise<AgentSocketOutcome> {
@@ -51,6 +51,12 @@ class FilesCaller implements AgentCaller {
       const staged = randomUUID();
       writeFileSync(join(this.filesDir, staged), entry.content);
       return Promise.resolve({ ok: true, result: { tool: "read_file", file: entry.file, staged } });
+    }
+    if (call.tool === "write_file") {
+      const content = readFileSync(join(this.filesDir, call.input.staged), "utf8");
+      const written = file(call.input.path, "application/json", content);
+      this.store.set(call.input.path, { file: written, content });
+      return Promise.resolve({ ok: true, result: { tool: "write_file", file: written } });
     }
     return Promise.resolve({ ok: false, error: "unexpected" });
   }
@@ -110,7 +116,7 @@ describe("Runner MCP: references", () => {
   });
 
   it("finds a reference by slug or display name", () => {
-    const reference = { slug: "old-bob", sheet: { version: 1 as const, name: "Old Bob", kind: "character" as const, description: "", traits: [], palette: [], promptTemplate: "" }, problem: null, images: [], files: [], updatedAt: "2026-12-16T10:00:00.000Z" };
+    const reference = { slug: "old-bob", sheet: { version: 1 as const, name: "Old Bob", kind: "character" as const, description: "", context: "", traits: [], decisions: [], palette: [], promptTemplate: "", history: [] }, problem: null, images: [], files: [], updatedAt: "2026-12-16T10:00:00.000Z" };
     expect(findReference([reference], "old-bob")).toBe(reference);
     expect(findReference([reference], " old bob ")).toBe(reference);
     expect(findReference([reference], "bob")).toBeUndefined();
@@ -139,6 +145,57 @@ describe("Runner MCP: references", () => {
     expect((await otherClient.listTools()).tools.map((tool) => tool.name)).not.toContain("read_reference");
     await otherClient.close();
     await withoutFiles.close();
+  });
+});
+
+describe("Runner MCP: record_reference", () => {
+  let root: string;
+  let filesDir: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "orca-refs-"));
+    filesDir = join(root, "staged");
+    mkdirSync(filesDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("adds a decision, a rule, background and a note with author and history, and read_reference shows them", async () => {
+    const store = storeOf([["references/mira/reference.json", "application/json", sheet]]);
+    const caller = new FilesCaller(filesDir, store);
+    const result = await recordReference(caller, filesDir, "unavailable", "Agent (job #12)", {
+      reference: "Mira",
+      decision: { decision: "Mira wears no hat", reason: "The hat hid her face in small sprites." },
+      rule: "no hat",
+      context: "Drawn first for the forest level.",
+      note: "Made the run cycle, approved in review.",
+    });
+    expect(result.isError).toBeUndefined();
+    const saved = JSON.parse(store.get("references/mira/reference.json")?.content ?? "") as {
+      traits: string[];
+      context: string;
+      decisions: { by: string; decision: string; reason: string }[];
+      history: { by: string; kind: string; text: string }[];
+    };
+    expect(saved.traits).toEqual(["red hair", "no hat"]);
+    expect(saved.context).toBe("Drawn first for the forest level.");
+    expect(saved.decisions).toMatchObject([{ by: "Agent (job #12)", decision: "Mira wears no hat", reason: "The hat hid her face in small sprites." }]);
+    expect(saved.history.map((entry) => entry.kind)).toEqual(["decision", "rule", "context", "note"]);
+    expect(readdirSync(filesDir)).toEqual([]);
+
+    const read = CallToolResultSchema.parse(await readReference(caller, filesDir, join(root, "read"), "unavailable", { reference: "mira" }));
+    const text = read.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+    expect(text).toContain("Background:\nDrawn first for the forest level.");
+    expect(text).toMatch(/Decisions \(respect them.*\n- \d{4}-\d{2}-\d{2} by Agent \(job #12\): Mira wears no hat \(why: The hat hid her face in small sprites\.\)/);
+    expect(text).toContain(": note: Made the run cycle, approved in review.");
+  });
+
+  it("refuses an empty record and an unknown reference", async () => {
+    const caller = new FilesCaller(filesDir, storeOf([["references/mira/reference.json", "application/json", sheet]]));
+    expect((await recordReference(caller, filesDir, "unavailable", "Agent", { reference: "mira" })).isError).toBe(true);
+    expect((await recordReference(caller, filesDir, "unavailable", "Agent", { reference: "bob", note: "x" })).isError).toBe(true);
   });
 });
 

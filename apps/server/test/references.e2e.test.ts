@@ -89,6 +89,37 @@ describe.skipIf(databaseUrl === undefined)("References of a project (with Postgr
     expect((await server.request("DELETE", `${base()}/references/mira`, { cookie: owner, body: {} })).status).toBe(404);
   });
 
+  it("keeps decisions with author and an append-only history of every change", async () => {
+    expect((await server.request("PUT", `${base()}/references/mira`, { cookie: owner, body: { ...mira, context: "Main figure.", decisions: [{ decision: "Red hair", reason: "Stands out." }] } })).status).toBe(200);
+    const [created] = await list();
+    expect(created?.sheet?.decisions).toMatchObject([{ by: "Ada Admin", decision: "Red hair", reason: "Stands out." }]);
+    expect(created?.sheet?.history.map((entry) => [entry.kind, entry.by, entry.text])).toEqual([
+      ["created", "Ada Admin", "Mira"],
+      ["decision", "Ada Admin", "Red hair"],
+    ]);
+
+    const sheet = created?.sheet;
+    if (sheet === undefined || sheet === null) {
+      throw new Error("sheet missing");
+    }
+    const edited = await server.request("PUT", `${base()}/references/mira`, {
+      cookie: owner,
+      body: { ...sheet, description: "Changed.", traits: [...sheet.traits, "no hat"], decisions: [...sheet.decisions, { decision: "No hat", reason: "" }], history: [] },
+    });
+    expect(edited.status).toBe(200);
+    const history = ProjectReference.parse(edited.body).sheet?.history ?? [];
+    expect(history.map((entry) => [entry.kind, entry.text, entry.fields])).toEqual([
+      ["created", "Mira", undefined],
+      ["decision", "Red hair", undefined],
+      ["rule", "no hat", undefined],
+      ["decision", "No hat", undefined],
+      ["edited", "", ["description"]],
+    ]);
+    // Saving unchanged adds nothing.
+    const unchanged = ProjectReference.parse((await server.request("PUT", `${base()}/references/mira`, { cookie: owner, body: ProjectReference.parse(edited.body).sheet })).body);
+    expect(unchanged.sheet?.history).toHaveLength(5);
+  });
+
   it("shows a folder without a valid sheet with a problem", async () => {
     await upload("references/bob/front.png", "PNG");
     await upload("references/broken/reference.json", "{ not json");
@@ -190,10 +221,14 @@ describe.skipIf(databaseUrl === undefined)("References of a project (with Postgr
       expect(after?.question).toMatchObject({ status: "answered", answeredBy: "Ada Admin", review: { verdicts: [{ approved: true }, { approved: false, comment: "Hair is brown" }] } });
       expect((await server.request("POST", reviewPath, { cookie: owner, body: { verdicts: [{ approved: true }, { approved: true }] } })).status).toBe(409);
 
+      const reviewed = (await list()).find((reference) => reference.slug === "mira");
+      expect(reviewed?.sheet?.history.at(-1)).toMatchObject({ kind: "review", by: "Ada Admin", text: "Job #1: 1 of 2 images approved. Rejected: art/mira-run-2.png (Hair is brown). Comment: Close." });
+
       const approvedId = inMain?.question?.review?.images[0]?.id ?? "";
       const added = await server.request("POST", `${base()}/references/mira/images`, { cookie: owner, body: { fileId: approvedId } });
       expect(added.status).toBe(200);
       expect(ProjectReference.parse(added.body).images.map((image) => image.path)).toEqual(["references/mira/front.png", "references/mira/mira-run-1.png"]);
+      expect(ProjectReference.parse(added.body).sheet?.history.at(-1)).toMatchObject({ kind: "file", by: "Ada Admin", text: "mira-run-1.png" });
       const again = await server.request("POST", `${base()}/references/mira/images`, { cookie: owner, body: { fileId: approvedId } });
       expect(ProjectReference.parse(again.body).images.map((image) => image.path)).toEqual(["references/mira/front.png", "references/mira/mira-run-1-2.png", "references/mira/mira-run-1.png"]);
     });

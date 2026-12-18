@@ -49,6 +49,8 @@ export function toolActivity(text: string): string {
         return "Lists the references";
       case "read_reference":
         return "Reads a reference";
+      case "record_reference":
+        return "Records a decision in a reference";
       case "read_messages":
         return "Reads the chat history";
       case "request_job": {

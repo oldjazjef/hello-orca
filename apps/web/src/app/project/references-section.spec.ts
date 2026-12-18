@@ -11,7 +11,18 @@ const BASE = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}/references`
 
 const mira: ProjectReference = {
   slug: "mira",
-  sheet: { version: 1, name: "Mira", kind: "character", description: "Apprentice mage.", traits: ["red hair"], palette: ["#d9452b"], promptTemplate: "Sprite of Mira, {pose}." },
+  sheet: { version: 1, name: "Mira", kind: "character", description: "Apprentice mage.",
+    context: "Main figure of the forest level.",
+    traits: ["red hair"],
+    decisions: [{ at: "2026-12-17T09:00:00.000Z", by: "Eme", decision: "No hat", reason: "Hid the face." }],
+    palette: ["#d9452b"],
+    promptTemplate: "Sprite of Mira, {pose}.",
+    history: [
+      { at: "2026-12-16T10:00:00.000Z", by: "Eme", kind: "created", text: "Mira" },
+      { at: "2026-12-17T09:00:00.000Z", by: "Eme", kind: "decision", text: "No hat" },
+      { at: "2026-12-17T10:00:00.000Z", by: "Agent (job #4)", kind: "edited", text: "", fields: ["description", "palette"] },
+    ],
+  },
   problem: null,
   images: [
     {
@@ -32,12 +43,28 @@ const mira: ProjectReference = {
 
 describe("draftToSheet", () => {
   it("drops empty trait lines and lowercases colours", () => {
-    expect(draftToSheet({ name: " Mira ", kind: "style", description: " x ", traits: "a\n\n  b  \n", palette: ["#AABBCC"], promptTemplate: " p " })).toEqual({
+    expect(
+      draftToSheet({
+        name: " Mira ",
+        kind: "style",
+        description: " x ",
+        context: " bg ",
+        traits: "a\n\n  b  \n",
+        decisions: [
+          { at: "2026-12-17T09:00:00.000Z", by: "Eme", decision: " No hat ", reason: " " },
+          { by: "", decision: "  ", reason: "dropped" },
+        ],
+        palette: ["#AABBCC"],
+        promptTemplate: " p ",
+      }),
+    ).toEqual({
       version: 1,
       name: "Mira",
       kind: "style",
       description: "x",
+      context: "bg",
       traits: ["a", "b"],
+      decisions: [{ at: "2026-12-17T09:00:00.000Z", by: "Eme", decision: "No hat", reason: "" }],
       palette: ["#aabbcc"],
       promptTemplate: "p",
     });
@@ -104,6 +131,38 @@ describe("ReferencesSection", () => {
     expect(field("[data-testid=reference-traits]").value).toBe("red hair");
     expect(hostElement(fixture).querySelectorAll("[data-testid=reference-images] img")).toHaveLength(1);
     expect(hostElement(fixture).textContent).toContain("{pose}");
+    expect(field("[data-testid=reference-context]").value).toBe("Main figure of the forest level.");
+    expect(field("[data-testid=reference-decision-text]").value).toBe("No hat");
+    expect(field("[data-testid=reference-decision-reason]").value).toBe("Hid the face.");
+    const history = query("[data-testid=reference-history]");
+    expect(history.textContent).toContain("History (3)");
+    expect(history.querySelector("li")?.textContent).toContain("Edited: description, palette");
+    expect(history.textContent).toContain("Agent (job #4)");
+  });
+
+  it("adds a decision and sends it without date so the server dates it", () => {
+    http.expectOne(BASE).flush({ references: [mira] });
+    fixture.detectChanges();
+    button("[data-testid=reference-card]").click();
+    fixture.detectChanges();
+    button("[data-testid=reference-add-decision]").click();
+    fixture.detectChanges();
+    const texts = hostElement(fixture).querySelectorAll<HTMLInputElement>("[data-testid=reference-decision-text]");
+    expect(texts).toHaveLength(2);
+    const added = texts[1];
+    if (added === undefined) {
+      throw new Error("new decision missing");
+    }
+    added.value = "Blue cloak only";
+    added.dispatchEvent(new Event("input"));
+    fixture.detectChanges();
+    button("[data-testid=reference-save]").click();
+    const request = http.expectOne(`${BASE}/mira`);
+    expect((request.request.body as { decisions: unknown }).decisions).toEqual([
+      { at: "2026-12-17T09:00:00.000Z", by: "Eme", decision: "No hat", reason: "Hid the face." },
+      { by: "", decision: "Blue cloak only", reason: "" },
+    ]);
+    request.flush(mira);
   });
 
   it("creates a new reference under a folder derived from the name", () => {
@@ -119,7 +178,7 @@ describe("ReferencesSection", () => {
     button("[data-testid=reference-save]").click();
     const request = http.expectOne(`${BASE}/old-bob`);
     expect(request.request.method).toBe("PUT");
-    expect(request.request.body).toEqual({ version: 1, name: "Old Bob", kind: "style", description: "", traits: ["grey beard", "brown hat"], palette: ["#d9452b"], promptTemplate: "" });
+    expect(request.request.body).toEqual({ version: 1, name: "Old Bob", kind: "style", description: "", context: "", traits: ["grey beard", "brown hat"], decisions: [], palette: ["#d9452b"], promptTemplate: "" });
     request.flush({ ...mira, slug: "old-bob", images: [], sheet: { ...mira.sheet, name: "Old Bob" } });
     fixture.detectChanges();
     expect(hostElement(fixture).querySelectorAll("[data-testid=reference-card]")).toHaveLength(1);

@@ -2,7 +2,9 @@
 
 Work made by agents drifts: the same figure gets a different hair colour in the next panel, a logo moves, the tone of
 a text changes. hello-orca cannot make a model consistent, but it can make the usual remedy easy to follow every
-time: **reference files, fixed rules, a fixed prompt template and a check by a human.**
+time: **reference files, fixed rules, a fixed prompt template and a check by a human**, plus the **story behind it**:
+background, decisions with their reasons and a history of every change, so the next task knows how the reference
+came to be and does not undo a decision.
 
 A *reference* is a sheet about anything that should stay the same across many tasks. The kind is only a label; every
 kind works the same way:
@@ -40,11 +42,33 @@ references/
   "name": "Mira",
   "kind": "character",
   "description": "Curious apprentice mage, main figure of the game.",
+  "context": "Drawn first for the forest level; sprites must read well at 16 px.",
   "traits": ["8×11 px sprite", "red hair with fringe", "blue cloak", "no hat"],
+  "decisions": [
+    { "at": "2026-12-17T09:12:00.000Z", "by": "Eme", "decision": "Mira wears no hat", "reason": "The hat hid her face in small sprites." }
+  ],
   "palette": ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222"],
-  "promptTemplate": "Pixel-art sprite of Mira, {pose}, facing {direction}. Only the palette, 1 px outline, no anti-aliasing."
+  "promptTemplate": "Pixel-art sprite of Mira, {pose}, facing {direction}. Only the palette, 1 px outline, no anti-aliasing.",
+  "history": [
+    { "at": "2026-12-16T15:00:00.000Z", "by": "Eme", "kind": "created", "text": "Mira" },
+    { "at": "2026-12-17T09:12:00.000Z", "by": "Eme", "kind": "decision", "text": "Mira wears no hat" },
+    { "at": "2026-12-17T10:40:00.000Z", "by": "Eme", "kind": "review", "text": "Job #12: 2 of 3 images approved. Rejected: art/run-3.png (hair is brown)." },
+    { "at": "2026-12-17T10:45:00.000Z", "by": "Agent (job #12)", "kind": "note", "text": "Run cycle done, 6 frames in art/mira-run/." }
+  ]
 }
 ```
+
+`context`, `decisions` and `history` are optional (older sheets stay valid).
+
+### Background, decisions and history
+
+- **Background** (`context`): free text on where the reference comes from, goals, limits, what was tried.
+- **Decisions** (`decisions`): what was decided, why, when and by whom. Humans add and edit them in the editor (the
+  server dates new ones and fills in the author); agents add them with `record_reference`.
+- **History** (`history`, at most 200 entries, older ones are dropped): kept by hello-orca, append-only. Kinds:
+  `created`, `edited` (with `fields`), `rule`, `decision`, `context`, `file` (a file added from Files, e.g. an approved
+  review image), `review` (the result of a review against the reference) and `note`. Saving in the editor ignores the
+  history in the body and appends what changed.
 
 The folder name (slug) uses lowercase letters, digits and dashes. Folders without a valid sheet are listed with a
 warning.
@@ -52,7 +76,8 @@ warning.
 ## In the web app
 
 **Files → References** shows a card per reference. The editor sets name, kind, description, fixed traits (one per line),
-palette (colour pickers) and prompt template; `{placeholders}` in the template are listed below it. Reference images
+background, decisions (decision and reason per row), palette (colour pickers) and prompt template; the history is shown
+read-only below (newest first); `{placeholders}` in the template are listed below it. Reference images
 are added after the first save and are stored in the reference's folder.
 
 API (any workspace member):
@@ -70,9 +95,13 @@ notes, with the instruction to read a reference before any work it applies to an
 Runner MCP tools (group `scratchpad`, implemented on top of `list_files` and `read_file`):
 
 - `list_references`: slug, name, kind and number of images and other files of each reference
-- `read_reference { reference, values? }`: the sheet as text, the prompt template filled with `values`
+- `read_reference { reference, values? }`: the sheet as text (with background, decisions and the latest 30 history
+  entries), the prompt template filled with `values`
   (open placeholders are named), and the reference images as image content (up to 8, at most 4 MB each). All reference
   files (images and others) are also copied to `/tmp/orca-files/references/<slug>/`.
+- `record_reference { reference, decision?: { decision, reason? }, rule?, context?, note? }`: adds a decision, a new
+  fixed rule, background or a history note (at least one). The author is "Agent (job #N)". The job prompt asks agents
+  to record every decision a human takes about a reference (in the chat, an answer or a review).
 
 ## Review by a human
 
@@ -95,11 +124,14 @@ Rework the rejected images (keep the approved ones), then request a new review w
 
 A plain message in the thread also answers the review (then `images` is `null` and the text is the comment).
 
-After the review, approved images can be added to the reference with "Add to reference"
+The result of every review against a reference is added to its history. After the review, approved images can be added to the reference with "Add to reference"
 (`POST …/references/:slug/images { fileId }`), so the set of reference images grows with every approved picture.
 
 Storage: `agent_questions.review` (images and reference at request time) and `agent_questions.review_verdicts`
 (migration `0031_image_review`). The mobile app shows a review like a question and can answer it in words.
+
+The mobile app (Files → References) shows each reference read-only with background, rules, decisions (with reason,
+date and author) and the history (expandable, newest first).
 
 ## Possible next step
 

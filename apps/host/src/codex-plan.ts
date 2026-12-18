@@ -75,7 +75,7 @@ function tomlString(value: string): string {
  * `default_tools_approval_mode="approve"` approves the hello-orca tools: with `approval_policy="never"` Codex otherwise rejects
  * every call because it would need an approval (checked with Codex CLI 0.174.0; values auto, prompt, writes, approve).
  */
-export function codexMcpOverrides(socketPath: string, groups?: readonly ToolGroup[]): string[] {
+export function codexMcpOverrides(socketPath: string, groups?: readonly ToolGroup[], jobNumber?: number): string[] {
   const server = `mcp_servers.${ORCA_MCP_SERVER}`;
   return [
     "-c",
@@ -83,7 +83,7 @@ export function codexMcpOverrides(socketPath: string, groups?: readonly ToolGrou
     "-c",
     `${server}.args=[${tomlString(ORCA_MCP_ENTRY)}]`,
     "-c",
-    `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)},ORCA_MCP_FILES_DIR=${tomlString(CONTAINER_FILES_DIR)}${groups === undefined ? "" : `,ORCA_MCP_GROUPS=${tomlString(groups.join(","))}`}}`,
+    `${server}.env={ORCA_MCP_SOCKET=${tomlString(socketPath)},ORCA_MCP_FILES_DIR=${tomlString(CONTAINER_FILES_DIR)}${groups === undefined ? "" : `,ORCA_MCP_GROUPS=${tomlString(groups.join(","))}`}${jobNumber === undefined ? "" : `,ORCA_MCP_JOB=${tomlString(String(jobNumber))}`}}`,
     "-c",
     `${server}.tool_timeout_sec=${String(Math.ceil(MCP_TOOL_TIMEOUT_MS / 1000))}`,
     "-c",
@@ -149,7 +149,7 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     ...codexProviderArgs(job.provider),
     "-c",
     `approval_policy=${tomlString("never")}`,
-    ...codexMcpOverrides(socketPath, toolGroupsOf(job)),
+    ...codexMcpOverrides(socketPath, toolGroupsOf(job), job.jobNumber),
     ...(harnessOf(job).browser ? codexBrowserOverrides(job.jobNumber, proxyUrl) : []),
     ...codexCustomServerOverrides(job),
     // `codex exec resume <id> <prompt>`: all options above belong to `exec` and must stand before the subcommand.
