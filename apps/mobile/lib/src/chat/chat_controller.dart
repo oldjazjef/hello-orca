@@ -185,7 +185,8 @@ class ProjectChatController extends ChangeNotifier
       if (_waitingPreviews.isEmpty) {
         _runningPreviews--;
       } else {
-        _waitingPreviews.removeAt(0).complete();
+        // Newest first: the board only asks for images in view, so the latest requests are the ones on screen.
+        _waitingPreviews.removeLast().complete();
       }
     }
   }

@@ -22,6 +22,9 @@ const int boardInk = 0xFF1E1E1E;
 /// Space around the elements.
 const double _margin = 80;
 
+/// Images narrower than this on screen show only a placeholder and load nothing.
+const double _minImagePixels = 12;
+
 /// The project's board as a zoomable view (read only). [liveVersion] is the newest version reported live; when it is
 /// newer than the shown board, the view fetches the changes.
 class BoardView extends StatefulWidget {
@@ -50,11 +53,55 @@ class _BoardViewState extends State<BoardView> {
   bool _fitted = false;
   Size _viewport = Size.zero;
 
+  /// Part of the board (content coordinates) whose elements are built: the view plus half a view around it. Large
+  /// boards then build and load only what can be seen.
+  Rect? _built;
+  double _builtScale = 1;
+
+  /// The first fit happens while building; the build then updates the built area itself.
+  bool _inBuild = false;
+
   @override
   void initState() {
     super.initState();
+    _transform.addListener(_onTransform);
     unawaited(_loadAll());
   }
+
+  /// The visible part of the board in content coordinates.
+  Rect _visible() => MatrixUtils.transformRect(
+    Matrix4.inverted(_transform.value),
+    Offset.zero & _viewport,
+  );
+
+  /// Rebuilds once the view leaves the built area or the zoom changed a lot (small images start or stop loading).
+  void _onTransform() {
+    if (_viewport.isEmpty || !mounted || _inBuild) {
+      return;
+    }
+    final built = _built;
+    final visible = _visible();
+    final ratio = _viewport.width / visible.width / _builtScale;
+    if (built == null ||
+        !_contains(built, visible) ||
+        ratio > 1.5 ||
+        ratio < 1 / 1.5) {
+      setState(_updateBuilt);
+    }
+  }
+
+  void _updateBuilt() {
+    final visible = _visible();
+    _built = visible.inflate(math.max(visible.width, visible.height) / 2);
+    // Zoom of the view (getMaxScaleOnAxis would also count the unscaled z axis).
+    _builtScale = _viewport.width / visible.width;
+  }
+
+  static bool _contains(Rect outer, Rect inner) =>
+      inner.left >= outer.left &&
+      inner.top >= outer.top &&
+      inner.right <= outer.right &&
+      inner.bottom <= outer.bottom;
 
   @override
   void didUpdateWidget(BoardView oldWidget) {
@@ -67,6 +114,7 @@ class _BoardViewState extends State<BoardView> {
 
   @override
   void dispose() {
+    _transform.removeListener(_onTransform);
     _transform.dispose();
     super.dispose();
   }
@@ -165,11 +213,19 @@ class _BoardViewState extends State<BoardView> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return LayoutBuilder(
       builder: (context, constraints) {
+        final resized = _viewport != constraints.biggest;
         _viewport = constraints.biggest;
         if (!_fitted) {
           _fitted = true;
+          _inBuild = true;
           _fit(Rect.fromLTWH(0, 0, content.width, content.height));
+          _inBuild = false;
+          _built = null;
         }
+        if (_built == null || resized) {
+          _updateBuilt();
+        }
+        final built = _built!.shift(content.topLeft);
         return Stack(
           children: [
             Positioned.fill(
@@ -188,13 +244,15 @@ class _BoardViewState extends State<BoardView> {
                       clipBehavior: Clip.none,
                       children: [
                         for (final element in board.ordered)
-                          _ElementView(
-                            key: ValueKey(element.id),
-                            element: element,
-                            origin: content.topLeft,
-                            dark: dark,
-                            imageBytes: widget.imageBytes,
-                          ),
+                          if (element.data.bounds.overlaps(built))
+                            _ElementView(
+                              key: ValueKey(element.id),
+                              element: element,
+                              origin: content.topLeft,
+                              dark: dark,
+                              scale: _builtScale,
+                              imageBytes: widget.imageBytes,
+                            ),
                       ],
                     ),
                   ),
@@ -237,6 +295,7 @@ class _ElementView extends StatelessWidget {
     required this.element,
     required this.origin,
     required this.dark,
+    required this.scale,
     required this.imageBytes,
     super.key,
   });
@@ -244,6 +303,9 @@ class _ElementView extends StatelessWidget {
   final BoardElement element;
   final Offset origin;
   final bool dark;
+
+  /// Zoom of the view; images too small on screen are not loaded.
+  final double scale;
   final Future<Uint8List> Function(String fileId) imageBytes;
 
   @override
@@ -325,29 +387,31 @@ class _ElementView extends StatelessWidget {
           top: rect.top - origin.dy,
           width: rect.width,
           height: rect.height,
-          child: FutureBuilder<Uint8List>(
-            future: imageBytes(fileId),
-            builder: (context, snapshot) {
-              final bytes = snapshot.data;
-              return bytes == null
-                  ? ColoredBox(
-                      color: const Color(0x14000000),
-                      child: Center(
-                        child: snapshot.hasError
-                            ? const Icon(Icons.broken_image_outlined)
-                            : const Icon(Icons.image_outlined),
-                      ),
-                    )
-                  : Image.memory(
-                      bytes,
-                      fit: BoxFit.fill,
-                      cacheWidth: 480,
-                      gaplessPlayback: true,
-                      errorBuilder: (_, _, _) =>
-                          const Icon(Icons.broken_image_outlined),
-                    );
-            },
-          ),
+          child: rect.width * scale < _minImagePixels
+              ? const ColoredBox(color: Color(0x14000000))
+              : FutureBuilder<Uint8List>(
+                  future: imageBytes(fileId),
+                  builder: (context, snapshot) {
+                    final bytes = snapshot.data;
+                    return bytes == null
+                        ? ColoredBox(
+                            color: const Color(0x14000000),
+                            child: Center(
+                              child: snapshot.hasError
+                                  ? const Icon(Icons.broken_image_outlined)
+                                  : const Icon(Icons.image_outlined),
+                            ),
+                          )
+                        : Image.memory(
+                            bytes,
+                            fit: BoxFit.fill,
+                            cacheWidth: 480,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, _, _) =>
+                                const Icon(Icons.broken_image_outlined),
+                          );
+                  },
+                ),
         );
       case BoardComment(:final position):
         return Positioned(

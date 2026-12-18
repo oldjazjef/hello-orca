@@ -25,6 +25,10 @@ export function sendFile(response: Response, download: FileDownload, forceDownlo
   response.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
   response.setHeader("Cache-Control", "private, no-cache");
   response.setHeader("ETag", `"${file.sha256}"`);
+  if (notModified(response)) {
+    stream.destroy();
+    return;
+  }
   stream.on("error", () => {
     response.destroy();
   });
@@ -37,6 +41,11 @@ export function sendFile(response: Response, download: FileDownload, forceDownlo
  */
 export async function sendThumbnail(response: Response, download: FileDownload, width: number): Promise<void> {
   const { file, stream } = download;
+  response.setHeader("ETag", `"${file.sha256}-${String(width)}"`);
+  if (notModified(response)) {
+    stream.destroy();
+    return;
+  }
   let source: Buffer;
   try {
     source = await buffer(stream);
@@ -52,6 +61,25 @@ export async function sendThumbnail(response: Response, download: FileDownload, 
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
   response.setHeader("Cache-Control", "private, no-cache");
-  response.setHeader("ETag", `"${file.sha256}-${String(width)}"`);
   response.end(body);
+}
+
+/**
+ * Answers `304 Not Modified` when the client already has this version (`If-None-Match` matches the ETag set before),
+ * so boards with many images revalidate without loading the bytes again.
+ */
+function notModified(response: Response): boolean {
+  const etag = response.getHeader("ETag");
+  const header = response.req.headers["if-none-match"];
+  if (typeof etag !== "string" || header === undefined) {
+    return false;
+  }
+  const tags = header.split(",").map((tag) => tag.trim().replace(/^W\//, ""));
+  if (!tags.includes(etag) && !tags.includes("*")) {
+    return false;
+  }
+  response.removeHeader("Content-Length");
+  response.removeHeader("Content-Type");
+  response.status(304).end();
+  return true;
 }

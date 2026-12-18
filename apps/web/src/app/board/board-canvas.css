@@ -47,6 +47,11 @@
   fill: var(--board-grid);
 }
 
+/* Image that is not loaded yet (or too small on screen to load). */
+.image-placeholder {
+  fill: color-mix(in srgb, var(--muted-foreground) 12%, transparent);
+}
+
 .fo {
   overflow: visible;
 }
