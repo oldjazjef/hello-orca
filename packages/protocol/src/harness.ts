@@ -311,7 +311,7 @@ export interface HarnessPluginInfo {
 /** All plugins in the order of the editor. */
 export const HARNESS_PLUGINS: readonly HarnessPluginInfo[] = [
   { id: "scratchpad", title: "Files", summary: "Shared file storage of the project for humans and agents (tools list_files, read_file, write_file and the \"Files\" tab).", category: "tools", defaultEnabled: true, clis: "all" },
-  { id: "board", title: "Board", summary: "Shared canvas with notes, images and comments (tools board_read, board_view, board_edit and the \"Board\" tab).", category: "tools", defaultEnabled: true, clis: "all" },
+  { id: "board", title: "Board", summary: "Shared canvas with notes, images and comments (tools board_read, board_view, board_edit, board_create and the \"Board\" tab).", category: "tools", defaultEnabled: true, clis: "all" },
   { id: "browser", title: "Browser", summary: "Built-in headless Chromium: open pages, click, take screenshots.", category: "tools", defaultEnabled: true, clis: "all" },
   { id: "mcp-servers", title: "Custom MCP servers", summary: "Further MCP servers for the project's agents, e.g. Sentry, a database or Figma.", category: "tools", defaultEnabled: false, clis: "all" },
   { id: "environment", title: "Environment and secrets", summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.", category: "run", defaultEnabled: false, clis: "all" },

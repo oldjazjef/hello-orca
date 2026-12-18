@@ -62,7 +62,7 @@ export function reportBackInstruction(input: {
   lines.push(
     "Carry the conversation on with the human, in the thread:",
     "- Show the results briefly: images with mcp__orca__post_image (from Files, see the paths above), otherwise a short summary. Do not repeat what the agents already posted in full.",
-    "- If it is still open where the results should go (e.g. as a reference, on a board, in a folder in Files) or which of several proposals the human prefers, ask once with mcp__orca__ask_human (options 2 to 4, recommended one), then do what the human picked yourself (write_file, board_edit, record_reference).",
+    "- If it is still open where the results should go (e.g. as a reference, on a board, in a folder in Files) or which of several proposals the human prefers, ask once with mcp__orca__ask_human (options 2 to 4, recommended one), then do what the human picked yourself (write_file, board_create and board_edit, record_reference).",
     "- If something failed, say so in one sentence and offer to try again (retry_job) instead of retrying on your own.",
     "- Propose no plan unless the human asks for a code change.",
     "",

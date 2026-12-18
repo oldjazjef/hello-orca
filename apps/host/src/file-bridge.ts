@@ -11,6 +11,7 @@ import {
   BoardOpsResponse,
   BoardRegion,
   BoardResponse,
+  BoardSummary,
   type BoardViewInput,
   HOST_ID_HEADER,
   type ProjectFile,
@@ -70,6 +71,13 @@ export class FileBridge {
         }
         case "board_edit":
           return { ok: true, result: { tool: "board_edit", result: await this.editBoard(jobId, call.input) } };
+        case "board_create": {
+          const body = new TextEncoder().encode(JSON.stringify(call.input));
+          const response = await this.request(jobId, "/boards", "POST", { "content-type": "application/json" }, body, "board");
+          const board = BoardSummary.parse(await response.json());
+          const list = await this.request(jobId, "/list", "GET", {}, undefined, "board");
+          return { ok: true, result: { tool: "board_create", board, boards: BoardListResponse.parse(await list.json()).boards } };
+        }
         case "board_view":
           return { ok: true, result: { tool: "board_view", ...(await this.viewBoard(jobId, stagingDir, call.input)) } };
         case "list_files": {

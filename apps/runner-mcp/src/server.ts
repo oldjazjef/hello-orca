@@ -12,6 +12,7 @@ import {
   AskHumanInput,
   BOARD_OPS_MAX,
   boardAuthorLabel,
+  BoardCreateInput,
   BoardEditInput,
   BoardReadInput,
   BoardSelector,
@@ -70,6 +71,7 @@ const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
   board_read: "board",
   board_view: "board",
   board_edit: "board",
+  board_create: "board",
   memory_write: "memory",
 };
 
@@ -413,6 +415,26 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
           return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" ").slice(0, 1900) });
         }
         return toToolResult(await caller.call({ tool: "board_edit", input: parsed.data }));
+      },
+  ),
+  );
+
+  tools.set(
+    "board_create",
+    server.registerTool(
+    "board_create",
+      {
+        title: "Create board",
+        description:
+          "Creates a new, empty board in the project (a project can have several boards, e.g. one per topic like \"Characters\" or \"Building style\"). The name must be unique in the project; if a board with this name already exists, use it instead (board_read lists all boards). Then work on it with board_edit and board_view and board = this name. Create a board yourself when the work needs one; do not ask a human to create it.",
+        inputSchema: BoardCreateInput.shape,
+      },
+      async (input) => {
+        const parsed = BoardCreateInput.safeParse(input);
+        if (!parsed.success) {
+          return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+        }
+        return toToolResult(await caller.call({ tool: "board_create", input: parsed.data }));
       },
   ),
   );
@@ -778,6 +800,8 @@ export function describeResult(result: AgentSocketResult): string {
       );
     case "board_view":
       return "Board image staged.";
+    case "board_create":
+      return `Board "${result.board.name}" created (ID ${result.board.id}). Use board = "${result.board.name}" with board_edit and board_view. All boards: ${result.boards.map((board) => board.name).join(", ")}.`;
     case "list_pull_requests":
       return result.pullRequests.length === 0
         ? `No pull requests in "${result.repository}" with this state.`
