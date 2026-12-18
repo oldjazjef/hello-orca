@@ -26,9 +26,21 @@ class RunItem {
     required this.group,
     required this.icon,
     required this.attention,
+    this.work,
+    this.steps = 0,
   });
 
+  /// The job the entry opens: the work itself or the step that needs attention most.
   final Job job;
+
+  /// The work this entry stands for (the job started from the main chat); `null` = [job] itself.
+  final Job? work;
+
+  /// Sub-tasks folded into this entry (0 for a single job).
+  final int steps;
+
+  /// The job whose title names the entry.
+  Job get titleJob => work ?? job;
   final RunGroup group;
   final RunIcon icon;
 
@@ -120,37 +132,46 @@ List<Job> latestAttempts(Iterable<Job> jobs) {
   return byNumber.values.toList();
 }
 
-/// The jobs of a project in the three groups. Active: needs you first, then running, then queued, oldest first;
-/// the other groups: most recent change first.
+/// The jobs of a project in the three groups. A work is one entry: its sub-tasks (jobs whose work is in the list)
+/// are folded into it, and the entry takes the state of the member that needs attention most. Active: needs you
+/// first, then running, then queued, oldest first; the other groups: most recent change first.
 Map<RunGroup, List<RunItem>> runGroups(Iterable<Job> jobs, DateTime now) {
   final latest = latestAttempts(jobs);
   final byId = <String, Job>{for (final job in jobs) job.id: job};
+  final latestIds = {for (final job in latest) job.id};
+  bool folded(Job job) =>
+      job.workJobId != null && latestIds.contains(job.workJobId);
+  final subTasks = <String, List<Job>>{};
+  for (final job in latest) {
+    if (folded(job)) {
+      (subTasks[job.workJobId!] ??= <Job>[]).add(job);
+    }
+  }
   final groups = <RunGroup, List<RunItem>>{
     for (final group in RunGroup.values) group: <RunItem>[],
   };
-  for (final job in latest) {
-    final group = runGroupOf(job, byId, now);
-    final attention =
-        group == RunGroup.active &&
-        (job.status == JobStatus.waitingForInput ||
-            job.waitingForLogin != null ||
-            job.pendingDecision != null);
-    groups[group]!.add(
+  for (final work in latest) {
+    if (folded(work)) {
+      continue;
+    }
+    final steps = subTasks[work.id] ?? const <Job>[];
+    final items = [work, ...steps].map((job) => _itemOf(job, byId, now));
+    final lead = items.reduce(
+      (best, item) => _itemRank(item) < _itemRank(best) ? item : best,
+    );
+    groups[lead.group]!.add(
       RunItem(
-        job: job,
-        group: group,
-        icon: _iconOf(job, group, attention: attention),
-        attention: attention,
+        job: lead.job,
+        group: lead.group,
+        icon: lead.icon,
+        attention: lead.attention,
+        work: steps.isEmpty ? null : work,
+        steps: steps.length,
       ),
     );
   }
-  int activeRank(RunItem item) => item.attention
-      ? 0
-      : item.job.status == JobStatus.queued
-      ? 2
-      : 1;
   groups[RunGroup.active]!.sort((a, b) {
-    final byRank = activeRank(a) - activeRank(b);
+    final byRank = _activeRank(a) - _activeRank(b);
     return byRank != 0 ? byRank : a.job.createdAt.compareTo(b.job.createdAt);
   });
   for (final group in [RunGroup.inactive, RunGroup.resolved]) {
@@ -158,3 +179,33 @@ Map<RunGroup, List<RunItem>> runGroups(Iterable<Job> jobs, DateTime now) {
   }
   return groups;
 }
+
+RunItem _itemOf(Job job, Map<String, Job> byId, DateTime now) {
+  final group = runGroupOf(job, byId, now);
+  final attention =
+      group == RunGroup.active &&
+      (job.status == JobStatus.waitingForInput ||
+          job.waitingForLogin != null ||
+          job.pendingDecision != null);
+  return RunItem(
+    job: job,
+    group: group,
+    icon: _iconOf(job, group, attention: attention),
+    attention: attention,
+  );
+}
+
+int _activeRank(RunItem item) => item.attention
+    ? 0
+    : item.job.status == JobStatus.queued
+    ? 2
+    : 1;
+
+/// Which member of a work leads its entry: active before inactive before resolved; within, attention first.
+int _itemRank(RunItem item) =>
+    switch (item.group) {
+      RunGroup.active => 0,
+      RunGroup.inactive => 10,
+      RunGroup.resolved => 20,
+    } +
+    _activeRank(item);

@@ -346,5 +346,12 @@
   "referenceKindPlace": "Ort",
   "referenceKindObject": "Objekt",
   "referenceKindTemplate": "Vorlage",
-  "referenceKindOther": "Sonstiges"
+  "referenceKindOther": "Sonstiges",
+  "workSteps": "{count, plural, =1{1 Schritt} other{{count} Schritte}}",
+  "workMore": "{count, plural, =1{1 früheren Schritt zeigen} other{{count} frühere Schritte zeigen}}",
+  "workWaitingOnYou": "Wartet auf dich",
+  "workRunning": "Läuft",
+  "workApprovalNeeded": "Freigabe nötig",
+  "threadBreadcrumb": "Arbeit {work}",
+  "runsSteps": "{count, plural, =1{1 Schritt} other{{count} Schritte}}"
 }

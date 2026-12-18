@@ -195,6 +195,10 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                       final message = messages[messages.length - 1 - index];
                       final jobId = message.jobId;
                       final job = jobId == null ? null : _chat.jobById(jobId);
+                      final isWork =
+                          job != null &&
+                          !job.isSubTask &&
+                          job.threadRootMessageId == message.id;
                       return MessageTile(
                         message: message,
                         job: job,
@@ -207,6 +211,11 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                             job == null || latestCard[job.id] != message.id
                             ? const []
                             : _chat.threadImages(job.threadRootMessageId),
+                        // The work's card (its root here) lists its steps.
+                        showWork: isWork,
+                        steps: job != null && isWork
+                            ? _chat.subTasksOf(job.id)
+                            : const [],
                         planBuilder: (planId) => PlanCard(
                           planId: planId,
                           actions: _chat,

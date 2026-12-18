@@ -521,5 +521,16 @@
   "referenceKindPlace": "Place",
   "referenceKindObject": "Object",
   "referenceKindTemplate": "Template",
-  "referenceKindOther": "Other"
+  "referenceKindOther": "Other",
+  "workSteps": "{count, plural, =1{1 step} other{{count} steps}}",
+  "@workSteps": {"placeholders": {"count": {"type": "int"}}},
+  "workMore": "{count, plural, =1{Show 1 earlier step} other{Show {count} earlier steps}}",
+  "@workMore": {"placeholders": {"count": {"type": "int"}}},
+  "workWaitingOnYou": "Waiting on you",
+  "workRunning": "Running",
+  "workApprovalNeeded": "Approval needed",
+  "threadBreadcrumb": "Work {work}",
+  "@threadBreadcrumb": {"placeholders": {"work": {"type": "String"}}},
+  "runsSteps": "{count, plural, =1{1 step} other{{count} steps}}",
+  "@runsSteps": {"placeholders": {"count": {"type": "int"}}}
 }

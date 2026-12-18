@@ -17,6 +17,7 @@ Job job({
   String? flowArchivedAt,
   String createdAt = timestamp,
   List<String> dependsOn = const [],
+  String? workJobId,
 }) => Job.fromJson({
   ...jobJson(status: status),
   'id': id,
@@ -28,6 +29,7 @@ Job job({
   'flowArchivedAt': flowArchivedAt,
   'createdAt': createdAt,
   'dependsOnJobIds': dependsOn,
+  'workJobId': workJobId,
 });
 
 const String otherId = 'f2647586-97a8-4bac-8da4-f26374859607';
@@ -140,4 +142,36 @@ void main() {
       expect(parsed.flowArchivedAt, isNull);
     },
   );
+
+  test(
+    'a work is one entry: its steps fold in and the step needing you leads',
+    () {
+      const stepId = '0b8f3a52-6a55-4a8e-9f0c-0c3b8f6d2a11';
+      final work = job(status: 'succeeded');
+      final running = job(id: otherId, number: 143, workJobId: jobId);
+      final approval = job(
+        id: stepId,
+        number: 144,
+        status: 'succeeded',
+        changeSetStatus: 'open',
+        pendingDecision: 'approval',
+        workJobId: jobId,
+      );
+      final groups = runGroups([work, running, approval], now);
+      final entries = groups.values.expand((items) => items).toList();
+      expect(entries, hasLength(1));
+      final entry = groups[RunGroup.active]!.single;
+      expect(entry.job.id, stepId);
+      expect(entry.titleJob.id, jobId);
+      expect(entry.steps, 2);
+      expect(entry.attention, isTrue);
+    },
+  );
+
+  test('a step whose work is unknown stays its own entry', () {
+    final step = job(id: otherId, number: 143, workJobId: jobId);
+    final entry = runGroups([step], now)[RunGroup.active]!.single;
+    expect(entry.job.id, otherId);
+    expect(entry.steps, 0);
+  });
 }

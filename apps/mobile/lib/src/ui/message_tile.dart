@@ -10,6 +10,7 @@ import 'package:orca_mobile/src/ui/question_card.dart';
 import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
+import 'package:orca_mobile/src/ui/work_steps.dart';
 
 /// A message in the chat, like in the web app (FR-CHAT-02): avatar, name, time and text with @mentions; agents are
 /// marked. Images, the coordinator's plan and the card of a task appear below the text.
@@ -26,10 +27,22 @@ class MessageTile extends StatelessWidget {
     this.questionActions,
     this.chainActions,
     this.now,
+    this.steps = const <Job>[],
+    this.showWork = false,
+    this.highlighted = false,
     super.key,
   });
 
   final ChatMessage message;
+
+  /// Steps of the work this card stands for (its sub-tasks), shown below the card in the main chat.
+  final List<Job> steps;
+
+  /// This card stands for a work (its root in the main chat): it shows [steps] and a plan waiting for approval.
+  final bool showWork;
+
+  /// Marks the message in focus (a sub-task's root in its work's thread).
+  final bool highlighted;
 
   /// The job of the message if known (for status and title of the card).
   final Job? job;
@@ -178,6 +191,14 @@ class MessageTile extends StatelessWidget {
             onTap: onOpenJob == null ? null : () => onOpenJob!(jobId),
           ),
         ),
+        if (showWork && job != null)
+          WorkSteps(
+            work: job!,
+            steps: steps,
+            onOpen: onOpenJob,
+            // The coordinator's own plan message shows its plan already.
+            planBuilder: job!.plan?.id == planId ? null : planBuilder,
+          ),
         if (previews.isNotEmpty && imageLoader != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -205,7 +226,9 @@ class MessageTile extends StatelessWidget {
       );
     }
 
-    return Padding(
+    return Container(
+      key: highlighted ? const Key('focused-message') : null,
+      color: highlighted ? colors.info.background : null,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
