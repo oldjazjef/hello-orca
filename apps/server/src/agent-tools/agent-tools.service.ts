@@ -23,7 +23,7 @@ import {
   type ReviewVerdict,
   isCoordinatorCall,
 } from "@orca/protocol";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { BoardService } from "../board/board.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
@@ -31,7 +31,7 @@ import { FilesService } from "../files/files.service.js";
 import { ReferencesService } from "../files/references.service.js";
 import { HarnessService } from "../harness/harness.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentQuestionRow, type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, type JobRow, jobs, messageAttachments, projects, runners } from "../db/schema.js";
+import { type AgentQuestionRow, type AgentRequestRow, agentQuestions, agentRequests, type ChatMessageRow, chatMessages, type JobRow, jobs, messageAttachments, projects, runners } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 /** Statuses in which the agent may call tools (FR-MCP-02/03/05). */
@@ -163,7 +163,10 @@ export class AgentToolsService {
     tx: Transaction,
     input: {
       readonly projectId: string;
+      /** The work's thread. */
       readonly threadId: string;
+      /** The root the human replied to: the thread itself or a sub-task in it; its job's question comes first. */
+      readonly focusRootId: string;
       readonly answer: ChatMessageRow;
       readonly authorName: string | null;
       /** Answer text for the agent; without a value, the message text (with files, supplemented by their paths). */
@@ -175,7 +178,17 @@ export class AgentToolsService {
       .from(agentQuestions)
       .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
       .leftJoin(runners, eq(runners.id, jobs.runnerId))
-      .where(and(eq(jobs.threadRootMessageId, input.threadId), eq(jobs.projectId, input.projectId), isNull(agentQuestions.answeredAt), isNull(agentQuestions.closedAt)))
+      .leftJoin(chatMessages, eq(chatMessages.id, jobs.threadRootMessageId))
+      .where(
+        and(
+          // Questions of the thread's own job and of its sub-tasks (their roots are messages in the thread).
+          or(eq(jobs.threadRootMessageId, input.threadId), eq(chatMessages.threadId, input.threadId)),
+          eq(jobs.projectId, input.projectId),
+          isNull(agentQuestions.answeredAt),
+          isNull(agentQuestions.closedAt),
+        ),
+      )
+      .orderBy(sql`${jobs.threadRootMessageId} = ${input.focusRootId} desc`, desc(agentQuestions.createdAt))
       .limit(1);
     if (row === undefined) {
       return undefined;

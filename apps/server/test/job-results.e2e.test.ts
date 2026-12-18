@@ -337,10 +337,13 @@ describe.skipIf(databaseUrl === undefined)("Output, result and change set (with 
         .poll(() => socket.messages.filter((message) => message.type === "assignJob").map((message) => message.jobNumber), { timeout: 2000 })
         .toEqual([number, number]);
 
+      // The new attempt is a sub-task in the old one's thread: its root is the "New attempt" notice there.
       const origin = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(origin.messages.some((message) => message.kind === "system" && message.body === `New attempt started: #${String(number)}, attempt 2.`)).toBe(true);
+      const root = origin.messages.find((message) => message.id === retried.threadRootMessageId);
+      expect(root).toMatchObject({ kind: "system", body: `New attempt started: #${String(number)}, attempt 2.` });
+      expect(retried).toMatchObject({ workJobId: jobId, workThreadId: threadId });
       const main = await listMessages(server, owner, workspaceId, projectId);
-      expect(main.messages.some((message) => message.id === retried.threadRootMessageId && message.kind === "system")).toBe(true);
+      expect(main.messages.some((message) => message.id === retried.threadRootMessageId)).toBe(false);
     });
 
     it("allows restarting cancelled jobs, but not running ones; unauthorized users get 403", async () => {

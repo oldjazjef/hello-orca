@@ -1,4 +1,4 @@
-import { ChatMessage, ChatMessageListResponse, Project, ProjectTeam, Runner, RunnerListResponse, TeamTemplate } from "@orca/protocol";
+import { ChatMessage, ChatMessageListResponse, JobListResponse, Project, ProjectTeam, Runner, RunnerListResponse, TeamTemplate } from "@orca/protocol";
 import { z } from "zod";
 import { expect } from "vitest";
 import type { TestHostSocket } from "./host-client.js";
@@ -74,6 +74,12 @@ export async function listMessages(server: TestServer, cookie: string, workspace
   const res = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/messages${query}`, { cookie });
   expect(res.status).toBe(200);
   return ChatMessageListResponse.parse(res.body);
+}
+
+export async function listJobs(server: TestServer, cookie: string, workspaceId: string, projectId: string): Promise<JobListResponse> {
+  const res = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs`, { cookie });
+  expect(res.status).toBe(200);
+  return JobListResponse.parse(res.body);
 }
 
 export async function runnersOf(server: TestServer, cookie: string, workspaceId: string, projectId: string): Promise<Runner[]> {

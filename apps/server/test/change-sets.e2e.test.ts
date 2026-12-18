@@ -151,13 +151,14 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       expect(detail.changeSet).toMatchObject({ id: changeSetId, status: "open", mergeableByOrca: true, canApprove: true, canResolveConflicts: true, approvedByName: null });
       expect(detail.repositories.find((row) => row.alias === "hello")).toMatchObject({ prNumber: 7, prState: "open", mergeable: true });
 
-      // The state is "ready for approval": the coordinator takes over (approval run) and announces this in the main channel with
-      // a mention of the creator; its recommendation then appears directly below.
+      // The state is "ready for approval": the coordinator takes over (approval run) and announces this in the job's thread
+      // (a sub-task of the work) with a mention of the creator; its recommendation then appears directly below.
       await expect
-        .poll(async () => (await listMessages(server, owner, workspaceId, projectId)).messages.some((message) => message.body.includes("is ready for approval")), { timeout: 2000 })
+        .poll(async () => (await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`)).messages.some((message) => message.body.includes("is ready for approval")), { timeout: 2000 })
         .toBe(true);
-      const main = await listMessages(server, owner, workspaceId, projectId);
+      const main = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
       const ready = main.messages.find((message) => message.body.includes("is ready for approval"));
+      expect(ready?.threadId).toBe(threadId);
       expect(ready?.body).toContain("Change set #1 from code-reviewer is ready for approval");
       expect(ready?.kind).toBe("agent");
       expect(ready?.mentions.map((mention) => mention.kind)).toEqual(["user"]);
@@ -405,8 +406,12 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       { alias: "hello", prState: "open" as const, mergeable, checks },
     ];
 
-    async function mainChatTexts(): Promise<string[]> {
-      return (await listMessages(server, owner, workspaceId, projectId)).messages.filter((message) => message.kind === "system" || message.kind === "agent").map((message) => message.body);
+    /** Notices of the work: the main channel and the threads of its entries (sub-tasks and notices live there). */
+    async function workTexts(): Promise<string[]> {
+      const main = (await listMessages(server, owner, workspaceId, projectId)).messages;
+      const threads = await Promise.all(main.map(async (root) => (await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`)).messages));
+      const byId = new Map([...main, ...threads.flat()].map((message) => [message.id, message]));
+      return [...byId.values()].filter((message) => message.kind === "system" || message.kind === "agent").map((message) => message.body);
     }
 
     async function threadTexts(threadId: string): Promise<string[]> {
@@ -432,7 +437,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       expect(rows).toEqual([{ status: "merging", approved_by: null }]);
       expect(await threadTexts(threadId)).toContain("Change set #1 is merged automatically (project setting). Merge method: squash.");
       // Without a human no "ready for approval" notification in the main channel.
-      expect((await mainChatTexts()).some((text) => text.includes("ready for approval"))).toBe(false);
+      expect((await workTexts()).some((text) => text.includes("ready for approval"))).toBe(false);
 
       socket.send({
         type: "mergeResult",
@@ -460,7 +465,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
     it("does not merge with auto-merge off: the change set stays open and is reported as ready", async () => {
       const { jobId, changeSetId } = await jobWithChangeSet();
       sendStatus(jobId, changeSetId, both("passing"));
-      await expect.poll(async () => (await mainChatTexts()).some((text) => text.includes("ready for approval")), { timeout: 3000 }).toBe(true);
+      await expect.poll(async () => (await workTexts()).some((text) => text.includes("ready for approval")), { timeout: 3000 }).toBe(true);
       await new Promise((resolve) => setTimeout(resolve, 500));
       expect(messagesOf("mergeChangeSet")).toHaveLength(0);
       expect((await detailOf(jobId)).changeSet?.status).toBe("open");
@@ -471,7 +476,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       const { jobId, changeSetId } = await jobWithChangeSet();
       sendStatus(jobId, changeSetId, both("failing"));
       const notice = "Change set #1 from code-reviewer is not merged automatically: checks in \"assets\" are red. I will look at it and either merge myself or ask here.";
-      await expect.poll(mainChatTexts, { timeout: 3000 }).toContain(notice);
+      await expect.poll(workTexts, { timeout: 3000 }).toContain(notice);
 
       // Second identical state: no second message.
       const before = messagesOf("refreshChangeSet").length;
@@ -479,10 +484,11 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       const refresh = await nextOf("refreshChangeSet", before);
       sendStatus(jobId, refresh.changeSetId, both("failing"));
       await new Promise((resolve) => setTimeout(resolve, 500));
-      expect((await mainChatTexts()).filter((text) => text === notice)).toHaveLength(1);
+      expect((await workTexts()).filter((text) => text === notice)).toHaveLength(1);
       expect(messagesOf("mergeChangeSet")).toHaveLength(0);
-      const main = (await listMessages(server, owner, workspaceId, projectId)).messages.find((message) => message.body === notice);
-      // The message is the announcement by the coordinator who takes over the approval (approval run for #1).
+      const threadId = (await detailOf(jobId)).threadRootMessageId;
+      const main = (await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`)).messages.find((message) => message.body === notice);
+      // The message is the announcement by the coordinator who takes over the approval (approval run for #1), in the job's thread.
       expect(main?.kind).toBe("agent");
       const reviews = z.array(z.object({ id: z.uuid() })).parse(await server.sql`SELECT id FROM jobs WHERE reviews_job_id = ${jobId}`);
       expect(reviews).toHaveLength(1);
@@ -500,7 +506,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
         { alias: "hello", prState: "conflict" as const, mergeable: false, checks: "passing" as const },
       ];
       sendStatus(jobId, changeSetId, conflict);
-      const notice = async (): Promise<string[]> => (await mainChatTexts()).filter((text) => text.startsWith("Change set #1 is not merged automatically"));
+      const notice = async (): Promise<string[]> => (await workTexts()).filter((text) => text.startsWith("Change set #1 is not merged automatically"));
       await expect.poll(notice, { timeout: 3000 }).toHaveLength(1);
       expect((await notice())[0]).toMatch(/^Change set #1 is not merged automatically: "hello" has a merge conflict\. hello-orca has @[a-z0-9-]+ resolve the conflict \(job #2\) and then merges automatically\.$/);
       expect(messagesOf("mergeChangeSet")).toHaveLength(0);
@@ -517,7 +523,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       sendStatus(jobId, changeSetId, conflict);
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(await notice()).toHaveLength(1);
-      expect((await mainChatTexts()).filter((text) => text.includes("conflict resolution for #1"))).toHaveLength(1);
+      expect((await workTexts()).filter((text) => text.includes("conflict resolution for #1"))).toHaveLength(1);
     });
 
     it("starts no conflict job with auto-merge off", async () => {
@@ -525,7 +531,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       sendStatus(jobId, changeSetId, [{ alias: "hello", prState: "conflict", mergeable: false, checks: "passing" }]);
       await expect.poll(async () => (await detailOf(jobId)).changeSet?.status, { timeout: 3000 }).toBe("conflict");
       await new Promise((resolve) => setTimeout(resolve, 300));
-      expect((await mainChatTexts()).filter((text) => text.includes("Conflict resolution"))).toHaveLength(0);
+      expect((await workTexts()).filter((text) => text.includes("Conflict resolution"))).toHaveLength(0);
     });
 
     it("waits as long as checks are running, queries again by itself and merges as soon as they are green", async () => {
@@ -536,7 +542,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       const again = await nextOf("refreshChangeSet", 1);
       expect(again.jobId).toBe(jobId);
       expect(messagesOf("mergeChangeSet")).toHaveLength(0);
-      expect((await mainChatTexts()).some((text) => text.includes("not merged automatically"))).toBe(false);
+      expect((await workTexts()).some((text) => text.includes("not merged automatically"))).toBe(false);
 
       sendStatus(jobId, again.changeSetId, both("passing"));
       await socket.waitFor("mergeChangeSet", 3000);
@@ -549,12 +555,12 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       await nextOf("refreshChangeSet", 1);
       await server.sql`UPDATE change_sets SET created_at = now() - interval '3 hours' WHERE id = ${changeSetId}`;
       const notice = "Change set #1 from code-reviewer is not merged automatically: it has been waiting for checks for 2 hours, please check it yourself. I will look at it and either merge myself or ask here.";
-      await expect.poll(mainChatTexts, { timeout: 3000 }).toContain(notice);
+      await expect.poll(workTexts, { timeout: 3000 }).toContain(notice);
       await new Promise((resolve) => setTimeout(resolve, 600));
       const count = messagesOf("refreshChangeSet").length;
       await new Promise((resolve) => setTimeout(resolve, 600));
       expect(messagesOf("refreshChangeSet")).toHaveLength(count);
-      expect((await mainChatTexts()).filter((text) => text === notice)).toHaveLength(1);
+      expect((await workTexts()).filter((text) => text === notice)).toHaveLength(1);
     });
 
     it("still allows manual approval, also with auto-merge on", async () => {
@@ -589,7 +595,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
         sendStatus(jobId, first.changeSetId, both("passing"));
         await new Promise((resolve) => setTimeout(resolve, 500));
         expect(messagesOf("mergeChangeSet")).toHaveLength(0);
-        expect((await mainChatTexts()).some((text) => text.includes("not merged automatically"))).toBe(false);
+        expect((await workTexts()).some((text) => text.includes("not merged automatically"))).toBe(false);
 
         // The plan is finished: the query of the change set then triggers the merge.
         await server.sql`UPDATE plans SET status = 'done' WHERE id = ${planId}`;
@@ -625,10 +631,10 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
         const first = await socket.waitFor("refreshChangeSet", 3000);
         sendStatus(jobId, first.changeSetId, both("passing"));
         const notice = "Change set #1 from code-reviewer is not merged automatically: the plan is not completely finished. I will look at it and either merge myself or ask here.";
-        await expect.poll(mainChatTexts, { timeout: 3000 }).toContain(notice);
+        await expect.poll(workTexts, { timeout: 3000 }).toContain(notice);
         await new Promise((resolve) => setTimeout(resolve, 400));
         expect(messagesOf("mergeChangeSet")).toHaveLength(0);
-        expect((await mainChatTexts()).filter((text) => text === notice)).toHaveLength(1);
+        expect((await workTexts()).filter((text) => text === notice)).toHaveLength(1);
       });
     });
   });

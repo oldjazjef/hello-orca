@@ -115,8 +115,8 @@ export class ChatService {
   async list(workspaceId: string, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
     await requireProject(this.db, workspaceId, projectId);
     if (query.threadId !== undefined) {
-      await this.requireThreadRoot(projectId, query.threadId);
-      return this.page({ projectId, threadId: query.threadId }, { before: query.before, limit: query.limit });
+      const threadId = await this.requireThreadRoot(projectId, query.threadId);
+      return this.page({ projectId, threadId }, { before: query.before, limit: query.limit });
     }
     if (query.chatId !== undefined) {
       await this.requireChat(projectId, query.chatId);
@@ -243,16 +243,21 @@ export class ChatService {
     return segments;
   }
 
-  /** Check the thread root: a main channel message of this project. */
-  async requireThreadRoot(projectId: string, threadId: string): Promise<void> {
+  /**
+   * Check the thread root: a main channel message of this project, or the root of a sub-task (a job whose root message
+   * is in a thread). Returns the thread the messages live in: for a sub-task the thread of its work.
+   */
+  async requireThreadRoot(projectId: string, threadId: string): Promise<string> {
     const [root] = await this.db
-      .select({ id: chatMessages.id })
+      .select({ id: chatMessages.id, threadId: chatMessages.threadId, jobRoot: jobs.id })
       .from(chatMessages)
-      .where(and(eq(chatMessages.id, threadId), eq(chatMessages.projectId, projectId), isNull(chatMessages.threadId)))
+      .leftJoin(jobs, eq(jobs.threadRootMessageId, chatMessages.id))
+      .where(and(eq(chatMessages.id, threadId), eq(chatMessages.projectId, projectId)))
       .limit(1);
-    if (root === undefined) {
+    if (root === undefined || (root.threadId !== null && root.jobRoot === null)) {
       throw new NotFoundException("Thread not found.");
     }
+    return root.threadId ?? root.id;
   }
 
   /** Attaches files from Files to a message (in the transaction that stores it); order as passed. */
