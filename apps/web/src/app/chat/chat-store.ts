@@ -40,8 +40,13 @@ export class ChatStore {
   /** Counts every change to messages or jobs; plans in the chat then reload their state (FR-KOOR-05). */
   readonly planRefresh = signal(0);
 
-  /** Thread root (the triggering message of a job) whose thread is currently open. */
+  /** Thread root (the triggering message of a job) whose thread is currently open: always the thread of a work. */
   readonly openThreadId = signal<string | null>(null);
+  /**
+   * Sub-task of the open work that the panel shows (status, change set, output; replies address it): a job whose root
+   * message is in the thread. `null` = the work itself.
+   */
+  readonly focusJobId = signal<string | null>(null);
   readonly threadMessages = signal<readonly ChatMessage[]>([]);
   readonly threadError = signal<string | null>(null);
   /** Detail (change set, summary) of the job in the open thread; reloaded on every change to the job. */
@@ -60,10 +65,27 @@ export class ChatStore {
   });
   readonly jobById = computed(() => new Map(this.jobs().map((job): [string, Job] => [job.id, job])));
 
-  /** The job whose thread is currently open (`undefined` if the thread belongs to no job). */
-  readonly openJob = computed(() => {
+  /** The job that owns the open thread: the work (`undefined` if the thread belongs to no job). */
+  readonly workJob = computed(() => {
     const threadId = this.openThreadId();
     return threadId === null ? undefined : this.jobs().find((job) => job.threadRootMessageId === threadId);
+  });
+
+  /** The job the panel shows: the focused sub-task, otherwise the work. */
+  readonly openJob = computed(() => {
+    const focus = this.focusJobId();
+    return (focus === null ? undefined : this.jobById().get(focus)) ?? this.workJob();
+  });
+
+  /** Sub-tasks per work (job ID → its sub-tasks by number): jobs started from it that run in its thread. */
+  readonly subTasks = computed(() => {
+    const byWork = new Map<string, Job[]>();
+    for (const job of this.jobs()) {
+      if (job.workJobId !== null) {
+        byWork.set(job.workJobId, [...(byWork.get(job.workJobId) ?? []), job]);
+      }
+    }
+    return byWork;
   });
 
   /** Workspace and project of this view, e.g. for a job's output. */
@@ -205,35 +227,56 @@ export class ChatStore {
       });
   }
 
+  /**
+   * Opens a thread by the root of a job: a work opens its own thread; a sub-task opens the thread of its work with the
+   * sub-task in focus.
+   */
   openThread(rootId: string): void {
-    if (this.openThreadId() === rootId) {
+    const job = this.jobs().find((candidate) => candidate.threadRootMessageId === rootId);
+    const threadId = job?.workThreadId ?? rootId;
+    const focus = job !== undefined && job.workThreadId !== job.threadRootMessageId ? job.id : null;
+    if (this.openThreadId() === threadId) {
+      this.focusJob(focus);
       return;
     }
-    this.openThreadId.set(rootId);
+    this.focusJobId.set(focus);
+    this.openThreadId.set(threadId);
     this.threadMessages.set([]);
     this.threadError.set(null);
     this.jobActionError.set(null);
     this.openJobDetail.set(undefined);
     this.loadOpenJobDetail();
     this.api
-      .listMessages(this.workspaceId, this.projectId, { threadId: rootId })
+      .listMessages(this.workspaceId, this.projectId, { threadId })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
-          if (this.openThreadId() === rootId) {
+          if (this.openThreadId() === threadId) {
             this.threadMessages.set(mergeMessages(response.messages, this.threadMessages()));
           }
         },
         error: (error: unknown) => {
-          if (this.openThreadId() === rootId) {
+          if (this.openThreadId() === threadId) {
             this.threadError.set(apiErrorMessage(error, t("chat.store.threadLoadFailed")));
           }
         },
       });
   }
 
+  /** Shows a sub-task of the open work in the panel, or the work itself (`null`). */
+  focusJob(jobId: string | null): void {
+    if (this.focusJobId() === jobId) {
+      return;
+    }
+    this.focusJobId.set(jobId);
+    this.jobActionError.set(null);
+    this.openJobDetail.set(undefined);
+    this.loadOpenJobDetail();
+  }
+
   closeThread(): void {
     this.openThreadId.set(null);
+    this.focusJobId.set(null);
     this.threadMessages.set([]);
     this.openJobDetail.set(undefined);
   }

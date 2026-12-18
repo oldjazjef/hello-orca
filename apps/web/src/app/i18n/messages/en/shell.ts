@@ -107,6 +107,8 @@ export const shell = {
     group: { active: "Active", inactive: "Inactive", resolved: "Resolved" },
     badge: { login: "Sign-in needed", attention: "Waiting on you", approval: "Approval needed", conflict: "Conflict" },
     coordinator: "Coordinator",
+    stepsOne: "1 step",
+    steps: "{count} steps",
     ago: "{duration} ago",
     duration: { lessThanMinute: "< 1 min", minutes: "{count} min", hours: "{count} h", days: "{count} d" },
     detail: {

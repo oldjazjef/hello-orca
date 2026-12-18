@@ -30,6 +30,32 @@ describe("runGroups", () => {
     expect(grouped(jobs)).toEqual({ active: [2, 1, 3], inactive: [5, 6, 7, 4], resolved: [8, 9, 10] });
   });
 
+  it("folds the sub-tasks of a work into one entry led by the step that needs you", () => {
+    const work = sidebarJob({ id: testId(1), number: 1, coordinator: true, instruction: "Build the weather warning", status: "succeeded", finishedAt: "2026-12-16T10:10:00.000Z" });
+    const code = sidebarJob({
+      id: testId(2),
+      number: 2,
+      workJobId: testId(1),
+      status: "succeeded",
+      changeSetStatus: "open",
+      pendingDecision: "approval",
+      finishedAt: "2026-12-16T10:20:00.000Z",
+      pullRequests: [{ number: 41, url: "https://github.com/o/r/pull/41", state: "open" }],
+    });
+    const check = sidebarJob({ id: testId(3), number: 3, workJobId: testId(1), status: "succeeded", finishedAt: "2026-12-16T10:25:00.000Z" });
+    const other = sidebarJob({ id: testId(4), number: 4, status: "cancelled", finishedAt: "2026-12-16T09:00:00.000Z" });
+    const groups = runGroups([work, code, check, other], names, NOW);
+    const [active, , resolved] = groups;
+    expect(active?.items).toHaveLength(1);
+    const item = active?.items[0];
+    // The entry names the work, but links to and shows the step that needs you.
+    expect(item).toMatchObject({ title: "Build the weather warning", steps: 2, attention: true, badge: "Approval needed" });
+    expect(item?.job.id).toBe(testId(2));
+    expect(item?.meta).toContain("2 steps");
+    expect(item?.pullRequests.map((pr) => pr.number)).toEqual([41]);
+    expect(resolved?.items.map((entry) => entry.job.number)).toEqual([4]);
+  });
+
   it("shows title, project and agent, status, time and hints", () => {
     const [active, inactive] = runGroups(
       [

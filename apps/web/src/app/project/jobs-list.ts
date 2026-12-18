@@ -35,7 +35,7 @@ import { Pill } from "../ui/pill";
           </thead>
           <tbody>
             @for (job of rows(); track job.id) {
-              <tr [class.selected]="job.threadRootMessageId === store.openThreadId()" data-testid="job-row">
+              <tr [class.selected]="job.id === store.openJob()?.id" data-testid="job-row">
                 <td><orca-pill [variant]="variant(job)">{{ statusLabel(job) }}</orca-pill></td>
                 <td class="num">#{{ job.number }}@if (job.attempt > 1) {<span class="attempt"> · {{ t("project.jobsList.attempt", { attempt: job.attempt }) }}</span>}</td>
                 <td>

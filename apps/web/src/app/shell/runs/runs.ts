@@ -27,6 +27,8 @@ export interface RunItem {
   /** Active: running time; otherwise how long ago the last change was. */
   readonly time: string;
   readonly pullRequests: readonly SidebarPullRequest[];
+  /** Sub-tasks of the work shown in this entry (0 for a single job). */
+  readonly steps: number;
 }
 
 export interface RunGroup {
@@ -108,7 +110,11 @@ function baseGroup(job: SidebarJob, jobs: ReadonlyMap<string, SidebarJob>, now: 
   }
 }
 
-/** The three groups with their entries. Jobs of unknown projects (e.g. just deleted) are dropped. */
+/**
+ * The three groups with their entries. A work is one entry: its sub-tasks (jobs whose work is in the list) are folded
+ * into it, and the entry takes the state of the job that needs attention most (it then links to that job). Jobs of
+ * unknown projects (e.g. just deleted) are dropped.
+ */
 export function runGroups(
   jobs: readonly SidebarJob[],
   projectNames: ReadonlyMap<string, string>,
@@ -116,13 +122,27 @@ export function runGroups(
   settings: AttentionSettingsValue = DEFAULT_ATTENTION_SETTINGS,
 ): readonly RunGroup[] {
   const byId = new Map(jobs.map((job) => [job.id, job]));
+  const subTasks = new Map<string, SidebarJob[]>();
+  for (const job of jobs) {
+    if (job.workJobId !== null && byId.has(job.workJobId)) {
+      subTasks.set(job.workJobId, [...(subTasks.get(job.workJobId) ?? []), job]);
+    }
+  }
   const buckets: Record<RunGroupKey, RunItem[]> = { active: [], inactive: [], resolved: [] };
   for (const job of jobs) {
     const projectName = projectNames.get(job.projectId);
-    if (projectName !== undefined) {
-      const group = runGroupOf(job, byId, now, settings);
-      buckets[group].push(runItem(job, group, projectName, now, settings));
+    if (projectName === undefined || (job.workJobId !== null && byId.has(job.workJobId))) {
+      continue;
     }
+    const steps = subTasks.get(job.id) ?? [];
+    const items = [job, ...steps].map((member) => {
+      const group = runGroupOf(member, byId, now, settings);
+      return runItem(member, group, projectName, now, settings);
+    });
+    const lead = items.reduce((best, item) => (itemRank(item) < itemRank(best) ? item : best));
+    const pullRequests = [...new Map(items.flatMap((item) => item.pullRequests).map((pr) => [pr.url, pr])).values()];
+    const meta = steps.length === 0 ? lead.meta : `${lead.meta} · ${steps.length === 1 ? t("shell.runs.stepsOne") : t("shell.runs.steps", { count: steps.length })}`;
+    buckets[lead.group].push({ ...lead, title: jobTitle(job), meta, pullRequests, steps: steps.length });
   }
   buckets.active.sort((a, b) => activeRank(a) - activeRank(b) || a.job.createdAt.localeCompare(b.job.createdAt));
   buckets.inactive.sort((a, b) => lastChange(b.job) - lastChange(a.job));
@@ -166,6 +186,7 @@ function runItem(job: SidebarJob, group: RunGroupKey, projectName: string, now: 
     detail: decision === "approval" ? t("shell.runs.detail.approvalNeeded") : decision === "conflict" ? t("shell.runs.detail.conflictNeeded") : runDetail(job, group, now),
     time: group === "active" && decision === null ? compactDuration(now - Date.parse(job.startedAt ?? job.createdAt)) : t("shell.runs.ago", { duration: compactDuration(now - lastChange(job)) }),
     pullRequests: job.pullRequests,
+    steps: 0,
   };
 }
 
@@ -203,6 +224,12 @@ function runDetail(job: SidebarJob, group: RunGroupKey, now: number): string {
     return t("shell.runs.detail.prOpen");
   }
   return jobStatusDisplay(job).label;
+}
+
+/** Which member of a work leads its entry: active before inactive before resolved; within, attention first. */
+function itemRank(item: RunItem): number {
+  const group = item.group === "active" ? 0 : item.group === "inactive" ? 10 : 20;
+  return group + activeRank(item);
 }
 
 function activeRank(item: RunItem): number {

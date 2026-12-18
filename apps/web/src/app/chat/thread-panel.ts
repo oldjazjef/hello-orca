@@ -1,9 +1,9 @@
 import { formatUsage } from "../harness/usage-format";
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from "@angular/core";
+import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideX } from "@ng-icons/lucide";
+import { lucideChevronLeft, lucideX } from "@ng-icons/lucide";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { type ChangeSet, HANDLE_PATTERN, type Job, type JobRepository, type JobUsage, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
+import { type ChangeSet, type ChatMessage, HANDLE_PATTERN, type Job, type JobRepository, type JobUsage, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
 import { t } from "../i18n/i18n";
 import { ChangeSetView } from "./change-set";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
@@ -27,12 +27,22 @@ import { ChainLimit } from "./chain-limit";
 @Component({
   selector: "orca-thread-panel",
   imports: [ImageGallery, ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule, Pill, NgIcon, LoginRequired, ChainLimit],
-  providers: [provideIcons({ lucideX })],
+  providers: [provideIcons({ lucideChevronLeft, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(keydown)": "onKeydown($event)" },
   template: `
     <aside class="thread" role="complementary" aria-labelledby="thread-heading" tabindex="-1" #panel data-testid="thread-panel">
       <header class="thread-header">
+        @if (focused(); as work) {
+          <nav class="crumbs" [attr.aria-label]="t('chat.thread.breadcrumb')" data-testid="thread-breadcrumb">
+            <button type="button" class="crumb" (click)="store.focusJob(null)" data-testid="thread-back">
+              <ng-icon name="lucideChevronLeft" size="14" aria-hidden="true" />
+              <span class="crumb-text">{{ workLabel(work) }}</span>
+            </button>
+            <span class="crumb-sep" aria-hidden="true">›</span>
+            <span class="crumb-current">#{{ job()?.number }}</span>
+          </nav>
+        }
         <div class="title-line">
           @if (job(); as job) {
             <orca-pill [variant]="variant(job)" data-testid="job-status">{{ statusLabel(job) }}</orca-pill>
@@ -46,6 +56,17 @@ import { ChainLimit } from "./chain-limit";
           <p class="meta" data-testid="job-meta">
             &#64;{{ job.agentHandle }} · {{ job.agentName }} · {{ t("chat.thread.team", { name: job.teamName }) }}@if (duration(job); as text) { · {{ text }}} · {{ repositoryAliases(job) }}
           </p>
+          @if (focused() === undefined && steps().length > 0) {
+            <ul class="steps" [attr.aria-label]="t('chat.thread.steps')" data-testid="thread-steps">
+              @for (step of steps(); track step.id) {
+                <li>
+                  <button type="button" class="step" [class]="'step step--' + variant(step)" (click)="store.focusJob(step.id)" [title]="stepTitle(step)" data-testid="thread-step">
+                    #{{ step.number }} {{ shortTitle(step) }}
+                  </button>
+                </li>
+              }
+            </ul>
+          }
         }
       </header>
 
@@ -134,7 +155,9 @@ import { ChainLimit } from "./chain-limit";
         }
         <ol class="thread-messages" orcaImageGallery data-testid="thread-messages">
           @for (message of store.threadMessages(); track message.id) {
-            <li><orca-chat-message [message]="message" [job]="jobOf(message.jobId)" [showPreviews]="false" [showJobCard]="message.jobId !== job()?.id" (openThread)="store.openThread($event)" /></li>
+            <li [attr.data-message-id]="message.id" [class.focused]="message.id === focusRootId()">
+              <orca-chat-message [message]="message" [job]="jobOf(message.jobId)" [showPreviews]="false" [showJobCard]="showsCard(message)" (openThread)="store.openThread($event)" />
+            </li>
           }
         </ol>
       </div>
@@ -245,6 +268,92 @@ import { ChainLimit } from "./chain-limit";
       display: grid;
       grid-template-columns: minmax(0, 1fr);
     }
+    .thread-messages > li.focused {
+      margin-inline: calc(var(--spacing) * -2);
+      padding-inline: calc(var(--spacing) * 2);
+      border-radius: var(--card-radius);
+      background: var(--info-bg);
+      box-shadow: inset 3px 0 0 var(--primary);
+    }
+    .crumbs {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 1.5);
+      min-inline-size: 0;
+      font-size: var(--text-sm);
+      color: var(--muted-foreground);
+    }
+    .crumb {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 1);
+      min-inline-size: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--primary);
+      font: inherit;
+      cursor: pointer;
+    }
+    .crumb-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .crumb:hover .crumb-text {
+      text-decoration: underline;
+    }
+    .crumb-current {
+      flex: none;
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    .steps {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--spacing) * 1.5);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .step {
+      max-inline-size: 14rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 2.5);
+      border: var(--border-width) solid var(--border);
+      border-radius: 999px;
+      background: var(--card);
+      color: var(--foreground);
+      font: inherit;
+      font-size: var(--text-xs);
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .step:hover {
+      border-color: var(--primary);
+    }
+    .step--success {
+      background: var(--success-bg);
+      color: var(--success-fg);
+    }
+    .step--warning {
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+    }
+    .step--danger {
+      background: var(--danger-bg);
+      color: var(--danger-fg);
+    }
+    .step--info {
+      background: var(--info-bg);
+      color: var(--info-fg);
+    }
+    .step--purple {
+      background: var(--purple-bg);
+      color: var(--purple-fg);
+    }
     .thread-messages:empty {
       display: none;
     }
@@ -266,6 +375,15 @@ export class ThreadPanel {
   private readonly returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
   protected readonly job = computed<Job | undefined>(() => this.store.openJob());
+  /** The work whose thread is open, while a sub-task of it is in focus (for the way back). */
+  protected readonly focused = computed<Job | undefined>(() => (this.store.focusJobId() === null ? undefined : this.store.workJob()));
+  /** Root message of the focused sub-task: it is highlighted and scrolled into view. */
+  protected readonly focusRootId = computed(() => (this.focused() === undefined ? null : (this.job()?.threadRootMessageId ?? null)));
+  /** Sub-tasks of the open work, as steps to jump to. */
+  protected readonly steps = computed<readonly Job[]>(() => {
+    const work = this.store.workJob();
+    return work === undefined ? [] : (this.store.subTasks().get(work.id) ?? []);
+  });
   private readonly fb = inject(NonNullableFormBuilder);
   protected readonly retargetForm = this.fb.group({ target: "" });
   protected readonly retargetError = signal<string | null>(null);
@@ -312,6 +430,14 @@ export class ThreadPanel {
   constructor() {
     afterNextRender(() => {
       this.panel().nativeElement.focus();
+    });
+    // The focused sub-task's root scrolls into view once it is rendered.
+    afterRenderEffect(() => {
+      const rootId = this.focusRootId();
+      this.store.threadMessages();
+      if (rootId !== null) {
+        this.panel().nativeElement.querySelector(`[data-message-id="${rootId}"]`)?.scrollIntoView({ block: "nearest" });
+      }
     });
     inject(DestroyRef).onDestroy(() => {
       if (this.returnFocus?.isConnected === true) {
@@ -392,10 +518,36 @@ export class ThreadPanel {
     return jobId === null ? undefined : this.store.jobById().get(jobId);
   }
 
+  /**
+   * In a work's thread, a sub-task's card sits on its root message only; its other messages (replies, status notes) stay
+   * plain, so a sub-task appears once.
+   */
+  protected showsCard(message: ChatMessage): boolean {
+    if (message.jobId === null || message.jobId === this.store.workJob()?.id) {
+      return false;
+    }
+    const job = this.jobOf(message.jobId);
+    // Until the job is loaded the card stands in for it (it shows «Task» and opens it).
+    return job === undefined || job.threadRootMessageId === message.id;
+  }
+
+  protected workLabel(work: Job): string {
+    return `${jobNumberLabel(work)} ${jobTitle(work)}`;
+  }
+
+  protected shortTitle(job: Job): string {
+    return jobTitle(job);
+  }
+
+  protected stepTitle(job: Job): string {
+    return `#${String(job.number)} ${jobTitle(job)} · @${job.agentHandle} · ${jobStatusDisplay(job).label}`;
+  }
+
   protected readonly upload: ChatUploader = (name, content) => this.store.uploadChatFile(name, content);
 
+  /** A reply goes into the work's thread; with a sub-task in focus it addresses that sub-task (its root). */
   protected send(submission: ComposerSubmission): void {
-    const rootId = this.store.openThreadId();
+    const rootId = this.focusRootId() ?? this.store.openThreadId();
     if (rootId !== null) {
       this.store.post(
         submission.body,

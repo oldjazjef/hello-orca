@@ -12,6 +12,7 @@ import { ChainLimit } from "./chain-limit";
 import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
 import { PlanCard } from "./plan-card";
 import { QuestionCard } from "./question-card";
+import { WorkSteps, workState, workSteps } from "./work-steps";
 import { RichText } from "./rich-text";
 import { Avatar } from "../ui/avatar";
 import { Clock } from "../ui/clock";
@@ -76,7 +77,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard],
+  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard, WorkSteps],
   providers: [provideIcons({ lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -191,6 +192,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
                   <orca-rich-text class="reply-body" [text]="reply.body" [maxLines]="6" [expandable]="false" />
                 </span>
               }
+              @if (workRoot(); as work) {
+                <orca-work-steps [work]="work" (open)="openThread.emit($event)" />
+              }
             }
           </div>
           @if (previews(); as images) {
@@ -230,6 +234,8 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             }
             @if (failedLabel(current); as label) {
               <orca-pill [variant]="variant(current)">{{ label }}</orca-pill>
+            } @else if (answerState(); as state) {
+              <orca-pill [variant]="state.variant" data-testid="work-state">{{ state.label }}</orca-pill>
             }
             <button type="button" class="answer-open" [class.selected]="selected()" (click)="openThread.emit(threadRootId())" data-testid="coordinator-answer-open">
               {{ t("chat.message.history") }}
@@ -250,6 +256,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           <orca-chain-limit [job]="current" />
           @if (current.status === "failed" && current.error; as error) {
             <p class="answer-error">{{ error }}</p>
+          }
+          @if (workRoot(); as work) {
+            <orca-work-steps [work]="work" (open)="openThread.emit($event)" />
           }
           @if (reviewed(); as target) {
             <div class="review-actions" data-testid="review-actions">
@@ -715,12 +724,23 @@ export class ChatMessageItem {
   protected readonly parts = computed(() => bodyParts(this.message().body));
 
   protected statusLabel(job: Job): string {
-    return jobStatusDisplay(job).label;
+    return this.workStateOf(job)?.label ?? jobStatusDisplay(job).label;
   }
 
   protected variant(job: Job): PillVariant {
-    return jobStatusDisplay(job).variant;
+    return this.workStateOf(job)?.variant ?? jobStatusDisplay(job).variant;
   }
+
+  /** The state of the work's steps, on the card of the work's own job. */
+  private workStateOf(job: Job): ReturnType<typeof workState> {
+    return this.workRoot()?.id === job.id ? workState(job, workSteps(job, this.store.subTasks())) : undefined;
+  }
+
+  /** Pill on the coordinator's answer while its work's steps are still going on. */
+  protected readonly answerState = computed(() => {
+    const work = this.workRoot();
+    return work === undefined ? undefined : workState(work, workSteps(work, this.store.subTasks()));
+  });
 
   protected title(job: Job): string {
     return jobTitle(job);
@@ -744,6 +764,12 @@ export class ChatMessageItem {
       return undefined;
     }
     return job;
+  });
+
+  /** The work this message starts (a task a human gave, in the main channel): its card shows the work's steps. */
+  protected readonly workRoot = computed<Job | undefined>(() => {
+    const job = this.job();
+    return job !== undefined && this.showJobCard() && job.workJobId === null && job.threadRootMessageId === this.message().id ? job : undefined;
   });
 
   private readonly api = inject(ApiClient);
