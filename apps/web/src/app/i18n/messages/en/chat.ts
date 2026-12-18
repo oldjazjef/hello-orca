@@ -22,6 +22,7 @@ export const chat = {
       partiallyMerged: "Partially merged",
       merging: "Merging",
       merged: "Merged",
+      awaitingApproval: "Waiting for approval",
     },
     numberAttempt: "#{number} (attempt {attempt})",
     resumeAt: "Resumes at {time}",

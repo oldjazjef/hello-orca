@@ -21,6 +21,7 @@ export const chat: Messages["chat"] = {
       partiallyMerged: "Teilweise gemergt",
       merging: "Wird gemergt",
       merged: "Gemergt",
+      awaitingApproval: "Wartet auf Freigabe",
     },
     numberAttempt: "#{number} (Versuch {attempt})",
     resumeAt: "Weiter um {time}",
