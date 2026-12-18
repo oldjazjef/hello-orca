@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BOARD_COORD_MAX, BOARD_OPS_MAX, BoardCreateOp, BoardDeleteOp, BoardOpsResponse, BoardReplyOp, BoardResponse, BoardUpdateOp } from "./board.js";
+import { BOARD_COORD_MAX, BOARD_NAME_MAX, BOARD_OPS_MAX, BoardCreateOp, BoardDeleteOp, BoardOpsResponse, BoardReplyOp, BoardResponse, BoardSummary, BoardUpdateOp } from "./board.js";
 import { FilePath, StagedFileName } from "./files.js";
 
 // Board tools for agents in the runner. Like Files, the host executes them itself over HTTP
@@ -17,12 +17,21 @@ const Coord = z.number().min(-BOARD_COORD_MAX).max(BOARD_COORD_MAX);
 export const BoardRegion = z.object({ x: Coord, y: Coord, w: z.number().min(1).max(BOARD_COORD_MAX), h: z.number().min(1).max(BOARD_COORD_MAX) });
 export type BoardRegion = z.infer<typeof BoardRegion>;
 
+/**
+ * Which board of the project a tool works on: its name (case-insensitive) or ID. Without it the default board (the
+ * project's first board). Older hosts drop the field and always use the default board.
+ */
+export const BoardSelector = z.string().trim().min(1).max(BOARD_NAME_MAX).describe("Board name or ID; without it the project's first board");
+/** Query parameter with the `BoardSelector` on the host endpoints. */
+export const BOARD_SELECTOR_PARAM = "board";
+
 /** Input of `board_read`. */
-export const BoardReadInput = z.object({});
+export const BoardReadInput = z.object({ board: BoardSelector.optional() });
 export type BoardReadInput = z.infer<typeof BoardReadInput>;
 
 /** Input of `board_view`: without arguments the whole board, otherwise a region or the surroundings of specific elements. */
 export const BoardViewInput = z.object({
+  board: BoardSelector.optional(),
   region: BoardRegion.optional(),
   elementIds: z.array(z.uuid()).min(1).max(200).optional(),
 });
@@ -46,7 +55,7 @@ export const AgentBoardOp = z.discriminatedUnion("op", [BoardCreateOp, BoardUpda
 export type AgentBoardOp = z.infer<typeof AgentBoardOp>;
 
 /** Input of `board_edit`: operations that apply together or not at all. */
-export const BoardEditInput = z.object({ ops: z.array(AgentBoardOp).min(1).max(BOARD_OPS_MAX) });
+export const BoardEditInput = z.object({ board: BoardSelector.optional(), ops: z.array(AgentBoardOp).min(1).max(BOARD_OPS_MAX) });
 export type BoardEditInput = z.infer<typeof BoardEditInput>;
 
 export const BoardToolCall = z.discriminatedUnion("tool", [
@@ -56,7 +65,8 @@ export const BoardToolCall = z.discriminatedUnion("tool", [
 ]);
 export type BoardToolCall = z.infer<typeof BoardToolCall>;
 
-export const BoardReadResult = z.object({ tool: z.literal("board_read"), board: BoardResponse });
+/** Result of `board_read`: the board and all boards of the project (so the agent can pick another one). */
+export const BoardReadResult = z.object({ tool: z.literal("board_read"), board: BoardResponse, boards: z.array(BoardSummary).default([]) });
 export type BoardReadResult = z.infer<typeof BoardReadResult>;
 
 /** Result of `board_view`: the PNG is in the staging folder as `staged`; `region` is the region shown. */

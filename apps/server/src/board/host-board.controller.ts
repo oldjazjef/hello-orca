@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Res, UseGuards } from "@nestjs/common";
-import { BOARD_REGION_HEADER, BoardEditInput, type BoardOpsResponse, BoardRegion, type BoardResponse } from "@orca/protocol";
+import { BOARD_REGION_HEADER, BoardEditInput, type BoardListResponse, type BoardOpsResponse, BoardRegion, type BoardResponse, BoardSelector } from "@orca/protocol";
 import type { Response } from "express";
 import { z } from "zod";
 import { Public } from "../auth/public.decorator.js";
@@ -17,6 +17,7 @@ const ViewQuery = z
     w: z.coerce.number().optional(),
     h: z.coerce.number().optional(),
     ids: z.string().max(200 * 37).optional(),
+    board: BoardSelector.optional(),
   })
   .transform((query, ctx) => {
     const ids = query.ids === undefined || query.ids === "" ? undefined : query.ids.split(",");
@@ -28,11 +29,14 @@ const ViewQuery = z
     if (region !== undefined && !region.success) {
       ctx.addIssue({ code: "custom", message: "The region needs x, y, w and h (w and h at least 1)." });
     }
-    return { region: region?.success === true ? region.data : undefined, ids };
+    return { region: region?.success === true ? region.data : undefined, ids, board: query.board };
   });
 
+/** Query of `…/board`: which board (name or ID); without it the default board. */
+const ReadQuery = z.object({ board: BoardSelector.optional() });
+
 /**
- * Board for a host's agents: the host executes a job's MCP tools `board_read`, `board_view` and `board_edit`
+ * Boards for a host's agents: the host executes a job's MCP tools `board_read`, `board_view` and `board_edit`
  * via these endpoints. Only for jobs that run on a runner of this host. Changes carry the job's agent
  * as author.
  */
@@ -46,23 +50,32 @@ export class HostBoardController {
   ) {}
 
   @Get()
-  async read(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string): Promise<BoardResponse> {
+  async read(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown): Promise<BoardResponse> {
+    const { board } = parseOrBadRequest(ReadQuery, query);
     const job = await this.files.liveJobOfHost(hostId, jobId, "board");
-    return this.board.board(job.projectId);
+    return this.board.board((await this.board.select(job.projectId, board)).id);
+  }
+
+  /** All boards of the project (for `board_read`, so the agent can pick another board). */
+  @Get("list")
+  async list(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string): Promise<BoardListResponse> {
+    const job = await this.files.liveJobOfHost(hostId, jobId, "board");
+    return { boards: await this.board.summaries(job.projectId) };
   }
 
   @Post("ops")
   @HttpCode(200)
   async edit(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Body() body: unknown): Promise<BoardOpsResponse> {
-    const { ops } = parseOrBadRequest(BoardEditInput, body);
-    return this.board.applyByJob(await this.files.liveJobOfHost(hostId, jobId, "board"), ops);
+    const { board, ops } = parseOrBadRequest(BoardEditInput, body);
+    return this.board.applyByJob(await this.files.liveJobOfHost(hostId, jobId, "board"), board, ops);
   }
 
   @Get("view")
   async view(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown, @Res() response: Response): Promise<void> {
-    const { region, ids } = parseOrBadRequest(ViewQuery, query);
+    const { region, ids, board } = parseOrBadRequest(ViewQuery, query);
     const job = await this.files.liveJobOfHost(hostId, jobId, "board");
-    const image = await this.board.view(job.projectId, region, ids);
+    const target = await this.board.selectForView(job.projectId, board, ids);
+    const image = await this.board.view(job.projectId, target.id, region, ids);
     response.setHeader("content-type", "image/png");
     response.setHeader("cache-control", "no-store");
     response.setHeader(BOARD_REGION_HEADER, JSON.stringify(image.region));

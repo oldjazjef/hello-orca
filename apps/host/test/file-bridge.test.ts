@@ -10,6 +10,8 @@ import { JOB_ID } from "./fakes-job.js";
 const HOST_ID = "3c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f";
 const TOKEN = "secret";
 const STAGED = "5f0c3a1e-2b4d-4e6f-8a9b-0c1d2e3f4a5b";
+const BOARD_A = "6a0c3a1e-2b4d-4e6f-8a9b-0c1d2e3f4a5b";
+const BOARD_B = "7b0c3a1e-2b4d-4e6f-8a9b-0c1d2e3f4a5b";
 
 function fileOf(path: string, size: number): ProjectFile {
   return {
@@ -36,6 +38,16 @@ function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server
     };
     if (request.headers[HOST_ID_HEADER] !== HOST_ID || request.headers.authorization !== `Bearer ${TOKEN}`) {
       json(401, { message: "Host not signed in." });
+      return;
+    }
+    const boardBase = `/api/host/jobs/${JOB_ID}/board`;
+    const summary = (name: string) => ({ id: name === "Board" ? BOARD_A : BOARD_B, name, elementCount: 0, version: 0, createdAt: "2026-12-07T10:00:00.000Z", updatedAt: "2026-12-07T10:00:00.000Z" });
+    if (request.method === "GET" && url.pathname === boardBase) {
+      json(200, { board: summary(url.searchParams.get("board") ?? "Board"), version: 0, elements: [], events: [] });
+      return;
+    }
+    if (request.method === "GET" && url.pathname === `${boardBase}/list`) {
+      json(200, { boards: [summary("Board"), summary("Characters")] });
       return;
     }
     const base = `/api/host/jobs/${JOB_ID}/files`;
@@ -135,6 +147,12 @@ describe("FileBridge", () => {
 
     const missing = await bridge.handle(JOB_ID, staging, { tool: "read_file", input: { path: "missing.txt" } });
     expect(missing).toEqual({ ok: false, error: "There is no file \"missing.txt\" in Files." });
+  });
+
+  it("reads the chosen board and lists all boards", async () => {
+    const outcome = await bridge.handle(JOB_ID, staging, { tool: "board_read", input: { board: "Characters" } });
+    expect(outcome).toMatchObject({ ok: true, result: { tool: "board_read", board: { board: { name: "Characters" } }, boards: [{ name: "Board" }, { name: "Characters" }] } });
+    expect(seen[0]?.url).toBe(`/api/host/jobs/${JOB_ID}/board?board=Characters`);
   });
 
   it("reports an unreachable server", async () => {

@@ -14,6 +14,7 @@ import {
   boardAuthorLabel,
   BoardEditInput,
   BoardReadInput,
+  BoardSelector,
   BoardViewToolInput,
   type ChatMessage,
   detectImageType,
@@ -345,10 +346,16 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       {
         title: "Read board",
         description:
-          "Reads the project's board: all elements as JSON with id, kind, position (world coordinates in pixels, y pointing down), content and who created or last changed them (human or agent), plus the latest changes. Element kinds: stroke (freehand, points relative to x/y), shape (rect/ellipse/line/arrow, w/h), text, note (sticky note), image (image from Files), comment (comment with replies).",
+          "Reads a board of the project (a project can have several boards; without board the first one): all elements as JSON with id, kind, position (world coordinates in pixels, y pointing down), content and who created or last changed them (human or agent), plus the latest changes. Element kinds: stroke (freehand, points relative to x/y), shape (rect/ellipse/line/arrow, w/h), text, note (sticky note), image (image from Files), comment (comment with replies). Also lists all boards of the project.",
         inputSchema: BoardReadInput.shape,
       },
-      async () => toToolResult(await caller.call({ tool: "board_read", input: {} })),
+      async (input) => {
+        const parsed = BoardReadInput.safeParse(input);
+        if (!parsed.success) {
+          return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+        }
+        return toToolResult(await caller.call({ tool: "board_read", input: parsed.data }));
+      },
   ),
   );
 
@@ -359,7 +366,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       {
         title: "View board",
         description:
-          "Shows the project's board as an image (PNG). Without arguments the whole board; with region {x, y, w, h} a region in world coordinates, with elementIds the surroundings of those elements. Comments appear as pins K1, K2 … With saveTo the PNG is additionally saved at that path in the container.",
+          "Shows a board of the project as an image (PNG); board = name or ID, without it the board of the given elementIds or the project's first board. Without region and elementIds the whole board; with region {x, y, w, h} a region in world coordinates, with elementIds the surroundings of those elements. Comments appear as pins K1, K2 … With saveTo the PNG is additionally saved at that path in the container.",
         inputSchema: BoardViewToolInput.shape,
       },
       async (input) => viewBoard(caller, options.filesDir, cwd, input),
@@ -373,7 +380,10 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       {
         title: "Edit board",
         description: BOARD_EDIT_DESCRIPTION,
-        inputSchema: { ops: z.array(z.record(z.string(), z.unknown())).min(1).max(BOARD_OPS_MAX).describe("Operations, see description") },
+        inputSchema: {
+          board: BoardSelector.optional(),
+          ops: z.array(z.record(z.string(), z.unknown())).min(1).max(BOARD_OPS_MAX).describe("Operations, see description"),
+        },
       },
       async (input) => {
         const parsed = BoardEditInput.safeParse(input);
@@ -499,7 +509,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
 
 /** Description of `board_edit` with the shapes of the operations (the input schema deliberately stays simple). */
 const BOARD_EDIT_DESCRIPTION = [
-  "Changes the project's board. ops is a list of operations that apply together or not at all. Coordinates are world coordinates in pixels (y pointing down), colors #rrggbb.",
+  "Changes a board of the project (board = name or ID; without it the project's first board). ops is a list of operations that apply together or not at all. Coordinates are world coordinates in pixels (y pointing down), colors #rrggbb.",
   "- {op:\"create\", element:{kind:\"note\", x, y, w, h, text, color}} sticky note (colors e.g. #fff3bf, #d3f9d8, #d0ebff)",
   "- {op:\"create\", element:{kind:\"text\", x, y, text, fontSize, color, w?}} text (w = wrap width or null)",
   "- {op:\"create\", element:{kind:\"shape\", shape:\"rect\"|\"ellipse\"|\"line\"|\"arrow\", x, y, w, h, color, size, fill?}} shape; line/arrow from (x,y) to (x+w,y+h)",
@@ -718,9 +728,12 @@ export function describeResult(result: AgentSocketResult): string {
     case "board_read":
       return JSON.stringify(
         {
+          board: result.board.board.name,
+          boardId: result.board.board.id,
           version: result.board.version,
           elements: result.board.elements.map((element) => ({ id: element.id, ...element.data, createdBy: boardAuthorLabel(element.createdBy), updatedBy: boardAuthorLabel(element.updatedBy) })),
           recentChanges: result.board.events.slice(0, 20).map((event) => ({ action: event.action, kind: event.kind, elementId: event.elementId, by: boardAuthorLabel(event.actor), at: event.createdAt })),
+          allBoards: result.boards.map((board) => ({ name: board.name, id: board.id, elements: board.elementCount, updatedAt: board.updatedAt })),
         },
         null,
         1,

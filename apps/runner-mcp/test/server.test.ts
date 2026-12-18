@@ -74,6 +74,18 @@ describe("Runner MCP: tools and schemas", () => {
     await close();
   });
 
+  it("passes the chosen board of board_read and board_edit on", async () => {
+    const caller = new RecordingCaller();
+    const { client, close } = await connectClient(caller);
+    await client.callTool({ name: "board_read", arguments: { board: "Characters" } });
+    await client.callTool({ name: "board_edit", arguments: { board: "Characters", ops: [{ op: "delete", id: MESSAGE_ID }] } });
+    expect(caller.calls).toEqual([
+      { tool: "board_read", input: { board: "Characters" } },
+      { tool: "board_edit", input: { board: "Characters", ops: [{ op: "delete", id: MESSAGE_ID }] } },
+    ]);
+    await close();
+  });
+
   it("returns the image of board_view as an image and removes the staged file", async () => {
     const dir = mkdtempSync(join(tmpdir(), "orca-board-"));
     const staged = "11111111-2222-4333-8444-555555555555";

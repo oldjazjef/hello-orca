@@ -5,7 +5,9 @@ import { join } from "node:path";
 import {
   type AgentSocketOutcome,
   BOARD_REGION_HEADER,
+  BOARD_SELECTOR_PARAM,
   type BoardEditInput,
+  BoardListResponse,
   BoardOpsResponse,
   BoardRegion,
   BoardResponse,
@@ -60,8 +62,11 @@ export class FileBridge {
     try {
       switch (call.tool) {
         case "board_read": {
-          const response = await this.request(jobId, "", "GET", {}, undefined, "board");
-          return { ok: true, result: { tool: "board_read", board: BoardResponse.parse(await response.json()) } };
+          const query = call.input.board === undefined ? "" : `?${new URLSearchParams({ [BOARD_SELECTOR_PARAM]: call.input.board }).toString()}`;
+          const response = await this.request(jobId, query, "GET", {}, undefined, "board");
+          const board = BoardResponse.parse(await response.json());
+          const list = await this.request(jobId, "/list", "GET", {}, undefined, "board");
+          return { ok: true, result: { tool: "board_read", board, boards: BoardListResponse.parse(await list.json()).boards } };
         }
         case "board_edit":
           return { ok: true, result: { tool: "board_edit", result: await this.editBoard(jobId, call.input) } };
@@ -116,6 +121,9 @@ export class FileBridge {
   /** Loads the board's image and stores it exclusively in the staging folder. */
   private async viewBoard(jobId: string, stagingDir: string, input: BoardViewInput): Promise<{ staged: string; region: BoardRegion; width: number; height: number }> {
     const params = new URLSearchParams();
+    if (input.board !== undefined) {
+      params.set(BOARD_SELECTOR_PARAM, input.board);
+    }
     if (input.region !== undefined) {
       params.set("x", String(input.region.x));
       params.set("y", String(input.region.y));
