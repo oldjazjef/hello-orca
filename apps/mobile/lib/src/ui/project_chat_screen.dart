@@ -13,6 +13,7 @@ import 'package:orca_mobile/src/ui/board_view.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/files_view.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
@@ -173,40 +174,48 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                     ),
                   ),
                 )
-              : ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemCount: messages.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index == messages.length) {
-                      return _OlderButton(
-                        hasMore: main.nextCursor != null,
-                        loading: main.loadingOlder,
-                        onPressed: () => unawaited(_chat.loadOlder(null)),
+              : ImageGallery(
+                  images: chatGalleryImages(
+                    messages,
+                    images: _chat.imageBytes,
+                    files: _chat.fileBytes,
+                  ),
+                  child: ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: messages.length + 1,
+                    itemBuilder: (context, index) {
+                      if (index == messages.length) {
+                        return _OlderButton(
+                          hasMore: main.nextCursor != null,
+                          loading: main.loadingOlder,
+                          onPressed: () => unawaited(_chat.loadOlder(null)),
+                        );
+                      }
+                      final message = messages[messages.length - 1 - index];
+                      final jobId = message.jobId;
+                      final job = jobId == null ? null : _chat.jobById(jobId);
+                      return MessageTile(
+                        message: message,
+                        job: job,
+                        onOpenJob: _openThread,
+                        imageLoader: _chat.imageBytes,
+                        questionActions: _chat.readOnly ? null : _chat,
+                        chainActions: _chat.readOnly ? null : _chat,
+                        fileLoader: _chat.fileBytes,
+                        previews:
+                            job == null || latestCard[job.id] != message.id
+                            ? const []
+                            : _chat.threadImages(job.threadRootMessageId),
+                        planBuilder: (planId) => PlanCard(
+                          planId: planId,
+                          actions: _chat,
+                          readOnly: _chat.readOnly,
+                          revision: _chat.planRevision,
+                        ),
                       );
-                    }
-                    final message = messages[messages.length - 1 - index];
-                    final jobId = message.jobId;
-                    final job = jobId == null ? null : _chat.jobById(jobId);
-                    return MessageTile(
-                      message: message,
-                      job: job,
-                      onOpenJob: _openThread,
-                      imageLoader: _chat.imageBytes,
-                      questionActions: _chat.readOnly ? null : _chat,
-                      chainActions: _chat.readOnly ? null : _chat,
-                      fileLoader: _chat.fileBytes,
-                      previews: job == null || latestCard[job.id] != message.id
-                          ? const []
-                          : _chat.threadImages(job.threadRootMessageId),
-                      planBuilder: (planId) => PlanCard(
-                        planId: planId,
-                        actions: _chat,
-                        readOnly: _chat.readOnly,
-                        revision: _chat.planRevision,
-                      ),
-                    );
-                  },
+                    },
+                  ),
                 ),
         ),
         if (_chat.readOnly)

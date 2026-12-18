@@ -6,6 +6,7 @@ import 'package:orca_mobile/src/api/models/references.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/ui/chat_image.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
@@ -161,26 +162,32 @@ class _ReferenceCard extends StatelessWidget {
             const SizedBox(height: 10),
             SizedBox(
               height: 96,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: reference.images.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final image = reference.images[index];
-                  return ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox(
-                      width: 96,
-                      child: ChatImage(
-                        imageId: image.id,
-                        fileName: image.name,
-                        loader: bytes,
-                        maxHeight: 96,
-                        fit: BoxFit.cover,
+              child: ImageGallery(
+                images: [
+                  for (final image in reference.images)
+                    GalleryImage(id: image.id, name: image.name, loader: bytes),
+                ],
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: reference.images.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final image = reference.images[index];
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox(
+                        width: 96,
+                        child: ChatImage(
+                          imageId: image.id,
+                          fileName: image.name,
+                          loader: bytes,
+                          maxHeight: 96,
+                          fit: BoxFit.cover,
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ],

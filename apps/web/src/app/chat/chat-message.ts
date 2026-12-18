@@ -112,14 +112,14 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           }
         }
         @for (image of message().attachments; track image.id) {
-          <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" data-testid="chat-image-link">
+          <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="image.fileName" data-testid="chat-image-link">
             <img class="image" [src]="imageUrl(image)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
           </a>
         }
         @if (fileImages().length > 0) {
           <div class="file-images" [class.single]="fileImages().length === 1">
             @for (file of fileImages(); track $index) {
-              <a class="image-link" [href]="fileUrl(file, false)" target="_blank" rel="noopener" [title]="file.fileName" data-testid="chat-file-image-link">
+              <a class="image-link" [href]="fileUrl(file, false)" target="_blank" rel="noopener" [title]="file.fileName" [attr.data-viewer-image]="file.fileName" data-testid="chat-file-image-link">
                 <img class="image" [src]="fileUrl(file, false)" [alt]="file.fileName" loading="lazy" data-testid="chat-file-image" />
               </a>
             }

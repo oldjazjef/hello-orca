@@ -6,6 +6,13 @@ export const ui: Messages["ui"] = {
     title: "Zum Ändern der Breite ziehen, Doppelklick setzt zurück",
   },
   tabBar: { label: "Bereiche" },
+  imageViewer: {
+    label: "Bildansicht",
+    counter: "{index} / {count}",
+    previous: "Vorheriges Bild (←)",
+    next: "Nächstes Bild (→)",
+    openTab: "In neuem Tab öffnen",
+  },
   stream: {
     idle: "Keine Live-Verbindung",
     connecting: "Verbindung wird aufgebaut …",
