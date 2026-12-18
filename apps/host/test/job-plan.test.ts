@@ -166,8 +166,8 @@ describe("Claude invocation", () => {
   });
 
   it("passes the job number to the runner MCP server when it is known", () => {
-    const config = JSON.parse(mcpConfigText("/orca/jobs/abc/agent.sock", undefined, 12)) as { mcpServers: { orca: { env: Record<string, string> } } };
-    expect(config.mcpServers.orca.env["ORCA_MCP_JOB"]).toBe("12");
+    const config: unknown = JSON.parse(mcpConfigText("/orca/jobs/abc/agent.sock", undefined, 12));
+    expect(config).toMatchObject({ mcpServers: { orca: { env: { ORCA_MCP_JOB: "12" } } } });
   });
 
   it("writes an MCP configuration with the runner MCP server and the job's socket", () => {

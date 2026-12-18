@@ -7,7 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { AgentSocketCall, AgentSocketOutcome, ProjectFile } from "@orca/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findReference } from "@orca/protocol";
+import { findReference, ReferenceSheet } from "@orca/protocol";
 import { readReference, recordReference } from "../src/references.js";
 import { createRunnerMcpServer } from "../src/server.js";
 import type { AgentCaller } from "../src/socket-client.js";
@@ -173,12 +173,7 @@ describe("Runner MCP: record_reference", () => {
       note: "Made the run cycle, approved in review.",
     });
     expect(result.isError).toBeUndefined();
-    const saved = JSON.parse(store.get("references/mira/reference.json")?.content ?? "") as {
-      traits: string[];
-      context: string;
-      decisions: { by: string; decision: string; reason: string }[];
-      history: { by: string; kind: string; text: string }[];
-    };
+    const saved = ReferenceSheet.parse(JSON.parse(store.get("references/mira/reference.json")?.content ?? ""));
     expect(saved.traits).toEqual(["red hair", "no hat"]);
     expect(saved.context).toBe("Drawn first for the forest level.");
     expect(saved.decisions).toMatchObject([{ by: "Agent (job #12)", decision: "Mira wears no hat", reason: "The hat hid her face in small sprites." }]);

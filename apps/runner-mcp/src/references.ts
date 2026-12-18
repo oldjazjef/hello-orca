@@ -200,7 +200,8 @@ export async function recordReference(caller: AgentCaller, filesDir: string | un
   if (reference.sheet === null) {
     return failure(`The reference "${reference.slug}" has no valid sheet: ${reference.problem ?? "unknown problem"}`);
   }
-  const { reference: _wanted, ...record } = parsed.data;
+  const { decision, rule, context, note } = parsed.data;
+  const record = { decision, rule, context, note };
   const applied = applyReferenceRecord(reference.sheet, record, new Date().toISOString(), by);
   if (!applied.ok) {
     return failure(applied.error);

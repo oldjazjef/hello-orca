@@ -158,7 +158,7 @@ describe("ReferencesSection", () => {
     fixture.detectChanges();
     button("[data-testid=reference-save]").click();
     const request = http.expectOne(`${BASE}/mira`);
-    expect((request.request.body as { decisions: unknown }).decisions).toEqual([
+    expect(request.request.body).toHaveProperty("decisions", [
       { at: "2026-12-17T09:00:00.000Z", by: "Eme", decision: "No hat", reason: "Hid the face." },
       { by: "", decision: "Blue cloak only", reason: "" },
     ]);
