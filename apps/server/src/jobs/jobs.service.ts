@@ -259,7 +259,8 @@ export class JobsService {
       return undefined;
     }
     const text = input.instruction ?? input.message.body;
-    const headline = firstLineOf(text);
+    // The root names the agent already; the mention at the start of the request would repeat it.
+    const headline = firstLineOf(text).replace(/^@[a-z0-9-]+[,:]?\s+/i, "");
     const sameBranch = !origin.coordinator;
     const root = await this.chat.insert(tx, {
       projectId: input.projectId,

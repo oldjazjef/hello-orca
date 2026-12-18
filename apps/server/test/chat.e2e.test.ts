@@ -170,7 +170,7 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
     // One entry in the main channel; the task's root is in the thread.
     expect((await listMessages(server, owner, workspaceId, projectId)).messages.map((message) => message.id)).toEqual([root.id]);
     const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`);
-    expect(thread.messages.find((message) => message.id === task?.threadRootMessageId)).toMatchObject({ kind: "system", body: "Task for @code-reviewer: @code-reviewer take screenshots, light and dark" });
+    expect(thread.messages.find((message) => message.id === task?.threadRootMessageId)).toMatchObject({ kind: "system", body: "Task for @code-reviewer: take screenshots, light and dark" });
 
     // The sub-task's root opens the work's thread; a reply there addresses the sub-task (here: it continues it).
     const viaTask = await listMessages(server, owner, workspaceId, projectId, `?threadId=${task?.threadRootMessageId ?? ""}`);
