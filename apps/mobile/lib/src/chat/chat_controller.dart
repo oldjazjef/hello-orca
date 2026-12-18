@@ -509,6 +509,16 @@ class ProjectChatController extends ChangeNotifier
   }
 
   void _mergeIfLoaded(ChatMessage message) {
+    // A message moved into another thread (the coordinator continues an earlier work there) leaves its old place.
+    for (final entry in _timelines.entries) {
+      if (entry.key != message.threadId &&
+          entry.value.messages.any((known) => known.id == message.id)) {
+        entry.value.messages = entry.value.messages
+            .where((known) => known.id != message.id)
+            .toList();
+        notifyListeners();
+      }
+    }
     if (_timelines[message.threadId]?.loaded ?? false) {
       _merge(message.threadId, [message]);
     }

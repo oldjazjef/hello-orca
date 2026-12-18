@@ -79,6 +79,10 @@ export function toolActivity(text: string): string {
         const job = /"job"\s*:\s*(\d+)/.exec(input)?.[1];
         return job === undefined ? "Merges a change set" : `Merges change set #${job}`;
       }
+      case "continue_work": {
+        const work = /"work"\s*:\s*(\d+)/.exec(input)?.[1];
+        return work === undefined ? "Continues an earlier work" : `Continues the work of #${work}`;
+      }
       case "memory_write":
         return "Maintains the project memory";
       case "save_schedule":
