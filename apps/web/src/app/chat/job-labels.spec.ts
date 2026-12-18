@@ -134,6 +134,13 @@ describe("jobStatusDisplay (outcome instead of just the run status)", () => {
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "merged" })).toEqual({ label: "Merged", variant: "success" });
   });
 
+  it("shows a change set that waits for your approval instead of \"Succeeded\"", () => {
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open", pendingDecision: "approval" })).toEqual({ label: "Waiting for approval", variant: "purple" });
+    expect(jobChipText({ number: 21, status: "succeeded", changeSetStatus: "open", pendingDecision: "approval" })).toBe("#21 · Waiting for approval");
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open", pendingDecision: "approval", closedAt: "2026-12-18T10:00:00.000Z" }).label).toBe("Closed");
+    expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "conflict", pendingDecision: "conflict" })).toEqual({ label: "Conflict", variant: "danger" });
+  });
+
   it("keeps the run status for an open or missing change set", () => {
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: "open" })).toEqual({ label: "Succeeded", variant: "success" });
     expect(jobStatusDisplay({ status: "succeeded", changeSetStatus: null })).toEqual({ label: "Succeeded", variant: "success" });

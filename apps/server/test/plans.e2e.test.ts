@@ -655,6 +655,56 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
     });
   });
 
+  describe("continue_work: a follow-up in the main chat continues an earlier work", () => {
+    it("moves the message and the run into the work's thread, where the run then posts and starts tasks", async () => {
+      const work = await postMessage(server, owner, workspaceId, projectId, "@koordinator NPCs should walk around");
+      const workJob = String(work.jobId);
+      await runJob(workJob);
+      const step = await outcomeOf(callTool(workJob, { tool: "request_job", input: { target: "code", instruction: "Let NPCs wander", dependsOnCurrent: false } }));
+      expect(step).toMatchObject({ ok: true });
+      await finishJob(workJob, "succeeded");
+      const stepNumber = step.ok && step.result.tool === "request_job" ? step.result.jobNumber : 0;
+
+      const followUp = await postMessage(server, owner, workspaceId, projectId, "If walk frames are missing, codex should deliver them");
+      const coordinator = String(followUp.jobId);
+      await runJob(coordinator);
+      callTool(coordinator, { tool: "post_message", input: { text: "Looking at it." } });
+      await expect.poll(async () => (await listMessages(server, owner, workspaceId, projectId, `?threadId=${followUp.id}`)).messages.some((message) => message.body === "Looking at it."), { timeout: 2000 }).toBe(true);
+
+      // Via a step's number: the work is the step's work.
+      const outcome = await outcomeOf(callTool(coordinator, { tool: "continue_work", input: { work: stepNumber, reason: "Same NPC walking work." } }));
+      expect(outcome).toMatchObject({ ok: true, result: { tool: "continue_work", workJobNumber: (await jobOf(workJob)).number } });
+      expect(outcome.ok && outcome.result.tool === "continue_work" ? outcome.result.context.some((line) => line.includes("Let NPCs wander")) : false).toBe(true);
+
+      // The main channel keeps only the work; the follow-up and the run's message are in its thread.
+      expect((await listMessages(server, owner, workspaceId, projectId)).messages.map((message) => message.id)).toEqual([work.id]);
+      const thread = (await listMessages(server, owner, workspaceId, projectId, `?threadId=${work.id}`)).messages;
+      expect(thread.map((message) => message.body)).toEqual(expect.arrayContaining(["If walk frames are missing, codex should deliver them", "Looking at it."]));
+      expect(await jobOf(coordinator)).toMatchObject({ workJobId: workJob, workThreadId: work.id });
+
+      // From now on its tasks and messages land in the work's thread too.
+      const task = await outcomeOf(callTool(coordinator, { tool: "request_job", input: { target: "code", instruction: "Deliver walk frames", dependsOnCurrent: false } }));
+      const taskId = task.ok && task.result.tool === "request_job" ? task.result.jobId : "";
+      expect(await jobOf(taskId)).toMatchObject({ workJobId: workJob, workThreadId: work.id });
+      expect((await listMessages(server, owner, workspaceId, projectId)).messages).toHaveLength(1);
+
+      // Only once, and not from a thread.
+      expect(await outcomeOf(callTool(coordinator, { tool: "continue_work", input: { work: stepNumber, reason: "Again." } }))).toMatchObject({ ok: false });
+      await finishJob(coordinator, "succeeded");
+    });
+
+    it("refuses unknown jobs and non-coordinator runs", async () => {
+      const first = await postMessage(server, owner, workspaceId, projectId, "@koordinator first");
+      await runJob(String(first.jobId));
+      expect(await outcomeOf(callTool(String(first.jobId), { tool: "continue_work", input: { work: 999, reason: "Nope." } }))).toMatchObject({ ok: false });
+      await finishJob(String(first.jobId), "succeeded");
+      const agentJob = String((await postMessage(server, owner, workspaceId, projectId, "@code-reviewer one more thing")).jobId);
+      await runJob(agentJob);
+      expect(await outcomeOf(callTool(agentJob, { tool: "continue_work", input: { work: (await jobOf(String(first.jobId))).number, reason: "Nope." } }))).toMatchObject({ ok: false });
+      await finishJob(agentJob, "succeeded");
+    });
+  });
+
   describe("Edit, approve and reject a plan (FR-KOOR-04)", () => {
     it("removes subtasks and changes target and task before approval; unknown things are rejected", async () => {
       const { planId, jobId, threadId } = await proposeViaCoordinator([task("sprite", "graphics"), task("code", "code", ["sprite"]), task("test", "code", ["code"])]);

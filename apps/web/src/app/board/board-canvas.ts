@@ -1,4 +1,4 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, Injector, input, output, signal, viewChild } from "@angular/core";
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, output, signal, viewChild } from "@angular/core";
 import {
   BOARD_PIN_SIZE,
   boardAuthorLabel,
@@ -13,6 +13,7 @@ import {
 } from "@orca/protocol";
 import { t } from "../i18n/i18n";
 import { BoardComment } from "./board-comment";
+import { BoardImageLoader, inArea, MIN_IMAGE_PIXELS, previewWidth, sizedUrl, visibleArea } from "./board-images";
 import { displayColor, hits, intersects, moved, pathOf, type Point, rectFrom, shapeRect, toScreen, toWorld, topmostAt, zoomAt } from "./board-geometry";
 import { BoardStore } from "./board-store";
 import { BoardUi, clampZoom, TOOL_KEYS } from "./board-ui";
@@ -116,7 +117,12 @@ const NOTE_FONT_SIZE = 18;
                 </foreignObject>
               }
               @case ("image") {
-                <image [attr.href]="imageUrl()(data.fileId)" [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" preserveAspectRatio="none" />
+                @let src = imageSources().get(element.id);
+                @if (src !== undefined) {
+                  <image [attr.href]="src" [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" preserveAspectRatio="none" data-testid="board-image-el" />
+                } @else {
+                  <rect class="image-placeholder" [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" data-testid="board-image-placeholder" />
+                }
               }
             }
           }
@@ -241,17 +247,81 @@ export class BoardCanvas {
 
   protected readonly activeTool = computed(() => (this.spaceHeld() ? "hand" : this.ui.tool()));
 
-  /** Elements with preview (without comments, which are shown as pins). */
+  /** Size of the surface in pixels (follows resizing). */
+  private readonly surfaceSize = signal<{ width: number; height: number }>({ width: 0, height: 0 });
+  /** Loads the images in view a few at a time. */
+  private readonly images = new BoardImageLoader();
+
+  /**
+   * Elements with preview (without comments, which are shown as pins), only those in view plus half a view around it:
+   * large boards draw and load only what can be seen.
+   */
   protected readonly rendered = computed<readonly BoardElement[]>(() => {
     const overrides = this.overrides();
     const hidden = this.hidden();
-    return this.store
-      .elements()
-      .filter((element) => element.data.kind !== "comment" && !hidden.has(element.id))
-      .map((element) => {
-        const data = overrides.get(element.id);
-        return data === undefined ? element : { ...element, data };
-      });
+    const { width, height } = this.surfaceSize();
+    const area = width > 0 && height > 0 ? visibleArea(this.ui.viewport(), width, height, 0.5) : undefined;
+    const editingId = this.editing()?.id;
+    return this.store.elements().flatMap((element) => {
+      if (element.data.kind === "comment" || hidden.has(element.id)) {
+        return [];
+      }
+      const data = overrides.get(element.id) ?? element.data;
+      if (area !== undefined && element.id !== editingId && !inArea(data, area)) {
+        return [];
+      }
+      return [data === element.data ? element : { ...element, data }];
+    });
+  });
+
+  /** Images in view with the URL in the size they need on screen, the ones in the middle of the view first. */
+  private readonly wantedImages = computed(() => {
+    const vp = this.ui.viewport();
+    const { width, height } = this.surfaceSize();
+    if (width <= 0 || height <= 0) {
+      return [];
+    }
+    const visible = visibleArea(vp, width, height, 0);
+    // Only what is on screen (plus a thin edge) loads; the elements around it are drawn but wait with their images.
+    const loadArea = visibleArea(vp, width, height, 0.1);
+    const center = { x: visible.x + visible.w / 2, y: visible.y + visible.h / 2 };
+    const ratio = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+    const url = this.imageUrl();
+    const list: { id: string; fileId: string; url: string; distance: number }[] = [];
+    for (const element of this.rendered()) {
+      const data = element.data;
+      if (data.kind !== "image" || data.w * vp.zoom < MIN_IMAGE_PIXELS || !inArea(data, loadArea)) {
+        continue;
+      }
+      const distance = Math.hypot(data.x + data.w / 2 - center.x, data.y + data.h / 2 - center.y);
+      list.push({ id: element.id, fileId: data.fileId, url: sizedUrl(url(data.fileId), previewWidth(data.w * vp.zoom, ratio)), distance });
+    }
+    return list.sort((a, b) => a.distance - b.distance);
+  });
+
+  /** The best loaded URL per image: the wanted size, otherwise any size of the same file already loaded (no flicker on zoom). */
+  protected readonly imageSources = computed<ReadonlyMap<string, string>>(() => {
+    const state = this.images.state();
+    const loadedByFile = new Map<string, string>();
+    for (const [url, ok] of state) {
+      if (ok) {
+        loadedByFile.set(url.split("?")[0] ?? url, url);
+      }
+    }
+    const url = this.imageUrl();
+    const wanted = new Map(this.wantedImages().map((image) => [image.id, image.url]));
+    const sources = new Map<string, string>();
+    for (const element of this.rendered()) {
+      if (element.data.kind !== "image") {
+        continue;
+      }
+      const want = wanted.get(element.id);
+      const src = want !== undefined && state.get(want) === true ? want : loadedByFile.get(url(element.data.fileId));
+      if (src !== undefined) {
+        sources.set(element.id, src);
+      }
+    }
+    return sources;
   });
 
   private readonly dataOf = (id: string): BoardElementData | undefined => this.overrides().get(id) ?? this.store.element(id)?.data;
@@ -330,6 +400,31 @@ export class BoardCanvas {
     document.addEventListener("paste", onPaste);
     this.destroyRef.onDestroy(() => {
       document.removeEventListener("paste", onPaste);
+    });
+    // Waits until the view rests briefly: images flown past while panning or zooming are not loaded.
+    let wantTimer: ReturnType<typeof setTimeout> | undefined;
+    effect(() => {
+      const urls = this.wantedImages().map((image) => image.url);
+      clearTimeout(wantTimer);
+      wantTimer = setTimeout(() => {
+        this.images.want(urls);
+      }, 80);
+    });
+    this.destroyRef.onDestroy(() => {
+      clearTimeout(wantTimer);
+    });
+    afterNextRender(() => {
+      const surface = this.surface().nativeElement;
+      const measure = (): void => {
+        const rect = surface.getBoundingClientRect();
+        this.surfaceSize.set({ width: rect.width, height: rect.height });
+      };
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(surface);
+      this.destroyRef.onDestroy(() => {
+        observer.disconnect();
+      });
     });
   }
 

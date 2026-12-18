@@ -1,5 +1,5 @@
 {
-  "id": "8b9865d3-5e5a-4d8b-88c4-7cdf3873c03c",
+  "id": "ca6ad265-6dd5-49eb-8813-7fd1e805f971",
   "prevId": "a5879234-8ded-4840-b63d-89967a7ab5f9",
   "version": "7",
   "dialect": "postgresql",
@@ -2353,12 +2353,6 @@
         "requested_by_job_id": {
           "name": "requested_by_job_id",
           "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reported_back_at": {
-          "name": "reported_back_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -5511,7 +5505,8 @@
         "memory_write",
         "request_review",
         "save_schedule",
-        "delete_schedule"
+        "delete_schedule",
+        "continue_work"
       ]
     },
     "public.audit_action": {
