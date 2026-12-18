@@ -74,6 +74,15 @@ describe.skipIf(databaseUrl === undefined)("Files of a project (with Postgres)",
       // The stricter policy of Files is kept despite the general security headers.
       expect(download.headers.get("content-security-policy")).toBe("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox");
       expect(download.headers.get("x-frame-options")).toBe("DENY");
+      // Known versions are revalidated without sending the bytes again (boards with many images).
+      const etag = download.headers.get("etag") ?? "";
+      const again = await fetch(`${server.baseUrl}${filesPath()}/${file.id}/content`, { headers: { cookie: owner, "if-none-match": etag } });
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe("");
+      const preview = await fetch(`${server.baseUrl}${filesPath()}/${file.id}/content?w=256`, { headers: { cookie: owner } });
+      expect(preview.status).toBe(200);
+      const previewAgain = await fetch(`${server.baseUrl}${filesPath()}/${file.id}/content?w=256`, { headers: { cookie: owner, "if-none-match": preview.headers.get("etag") ?? "" } });
+      expect(previewAgain.status).toBe(304);
 
       const replaced = ProjectFile.parse(await (await upload("drafts/logo.png", "new")).json());
       expect(replaced.id).toBe(file.id);
