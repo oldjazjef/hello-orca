@@ -105,6 +105,16 @@
   "coordinatorPlan": "Coordinator plan",
   "openTask": "Open ›",
   "imageLoadFailed": "Image could not be loaded",
+  "galleryCounter": "{index} / {count}",
+  "@galleryCounter": {
+    "description": "Position in the full-screen image view, e.g. 2 / 5.",
+    "placeholders": {
+      "index": { "type": "int" },
+      "count": { "type": "int" }
+    }
+  },
+  "galleryPrevious": "Previous image",
+  "galleryNext": "Next image",
 
   "taskTitle": "Task",
   "taskTitleNumbered": "Task #{number}",

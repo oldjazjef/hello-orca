@@ -13,7 +13,9 @@ import {
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { formatDateTime, formatNumber, t } from "../i18n/i18n";
+import { isPreviewImage } from "../chat/composer-attachments";
 import { EmptyState } from "../ui/empty-state";
+import { ImageGallery } from "../ui/image-viewer";
 import {
   type FilesEntry,
   type FilesLayout,
@@ -142,7 +144,7 @@ function saveBlobFromUrl(url: string, name: string): void {
 @Component({
   selector: "orca-project-files",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EmptyState, NgIcon],
+  imports: [EmptyState, NgIcon, ImageGallery],
   providers: [provideIcons({ lucideFolder, lucideCornerLeftUp })],
   template: `
     <section class="section" aria-labelledby="files-heading" data-testid="project-files">
@@ -222,7 +224,7 @@ function saveBlobFromUrl(url: string, name: string): void {
           }
 
           <div class="table-wrap scroller" (scroll)="onScroll($event)" data-testid="files-scroller">
-            <table data-testid="files-list">
+            <table orcaImageGallery data-testid="files-list">
               <caption class="sr-only">{{ t("project.files.caption") }}</caption>
               <thead>
                 <tr>
@@ -282,7 +284,7 @@ function saveBlobFromUrl(url: string, name: string): void {
                             <span class="folder">{{ parent }}/</span>
                           }
                         }
-                        <a [href]="contentUrl(entry.file)" target="_blank" rel="noopener">{{ nameOf(entry.file.path) }}</a>
+                        <a [href]="contentUrl(entry.file)" target="_blank" rel="noopener" [attr.data-viewer-image]="isImage(entry.file) ? entry.file.path : null">{{ nameOf(entry.file.path) }}</a>
                       </td>
                       <td class="num">{{ formatBytes(entry.file.sizeBytes) }}</td>
                       <td class="wide-only">{{ authorOf(entry.file) }}</td>
@@ -685,6 +687,11 @@ export class ProjectFilesSection implements OnInit {
 
   private folderCountLabel(count: number): string {
     return count === 1 ? t("project.files.layout.folderCount.one", { count }) : t("project.files.layout.folderCount.other", { count: formatNumber(count) });
+  }
+
+  /** Images open in the full-screen viewer, where the other images of the list can be browsed. */
+  protected isImage(file: ProjectFile): boolean {
+    return isPreviewImage(file.mimeType);
   }
 
   protected contentUrl(file: ProjectFile): string {

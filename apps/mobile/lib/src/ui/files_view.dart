@@ -8,6 +8,7 @@ import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/files/file_tree.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/references_view.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -132,7 +133,25 @@ class _FilesViewState extends State<FilesView> {
     }
   }
 
-  void _open(ProjectFile file) {
+  void _open(ProjectFile file, List<ProjectFile> siblings) {
+    if (file.isImage) {
+      final images = [
+        for (final sibling in siblings)
+          if (sibling.isImage) sibling,
+      ];
+      unawaited(
+        openImageGallery(context, [
+          for (final image in images)
+            GalleryImage(
+              id: image.id,
+              name: image.name,
+              loader: widget.bytes,
+              mimeType: image.mimeType,
+            ),
+        ], images.indexOf(file)),
+      );
+      return;
+    }
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
@@ -276,7 +295,7 @@ class _FilesViewState extends State<FilesView> {
                   ),
                   onTap: _selecting
                       ? () => _toggleFile(file.id)
-                      : () => _open(file),
+                      : () => _open(file, listing.files),
                   onLongPress: widget.zip == null || _selecting
                       ? null
                       : () => _toggleFile(file.id),

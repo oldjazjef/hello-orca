@@ -7,6 +7,13 @@ export const ui = {
     title: "Drag to resize, double-click to reset",
   },
   tabBar: { label: "Sections" },
+  imageViewer: {
+    label: "Image viewer",
+    counter: "{index} / {count}",
+    previous: "Previous image (←)",
+    next: "Next image (→)",
+    openTab: "Open in new tab",
+  },
   stream: {
     idle: "No live connection",
     connecting: "Connecting …",

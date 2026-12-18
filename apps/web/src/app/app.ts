@@ -1,15 +1,16 @@
 import { ChangeDetectionStrategy, Component, effect, inject } from "@angular/core";
 import { RouterOutlet } from "@angular/router";
 import { AuthState } from "./auth/auth-state";
+import { ImageViewer } from "./ui/image-viewer";
 import { ThemeService } from "./ui/theme";
 import { WorkspaceState } from "./workspace/workspace-state";
 
-/** Root: only the router outlet. `AppShell` brings the frame with the sidebar for the signed-in pages. */
+/** Root: the router outlet and the app-wide full-screen image viewer. `AppShell` brings the frame with the sidebar for the signed-in pages. */
 @Component({
   selector: "orca-root",
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, ImageViewer],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<router-outlet />`,
+  template: `<router-outlet /><orca-image-viewer />`,
 })
 export class App {
   private readonly authState = inject(AuthState);

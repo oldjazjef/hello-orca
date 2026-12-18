@@ -3,12 +3,13 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
-/// Loads the bytes of an image (with the session cookie, therefore not through `Image.network`).
-typedef ImageLoader = Future<Uint8List> Function(String imageId);
+export 'package:orca_mobile/src/ui/image_gallery.dart' show ImageLoader;
 
-/// An image in the chat (e.g. a screenshot from an agent). Tapping shows it full screen with zoom.
+/// An image in the chat (e.g. a screenshot from an agent). Tapping shows it full screen with zoom; inside an
+/// [ImageGallery] the other images of the gallery can be browsed there with swipes or arrows.
 class ChatImage extends StatefulWidget {
   const ChatImage({
     required this.imageId,
@@ -45,14 +46,18 @@ class _ChatImageState extends State<ChatImage> {
     }
   }
 
-  void _openFull(Uint8List bytes) {
+  void _openFull() {
+    final own = GalleryImage(
+      id: widget.imageId,
+      name: widget.fileName,
+      loader: widget.loader,
+    );
+    final gallery = ImageGallery.maybeOf(context) ?? const <GalleryImage>[];
+    final index = gallery.indexWhere((image) => image.id == widget.imageId);
     unawaited(
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          fullscreenDialog: true,
-          builder: (_) => _FullImage(bytes: bytes, title: widget.fileName),
-        ),
-      ),
+      index < 0
+          ? openImageGallery(context, [own], 0)
+          : openImageGallery(context, gallery, index),
     );
   }
 
@@ -107,9 +112,7 @@ class _ChatImageState extends State<ChatImage> {
               child: Material(
                 type: MaterialType.transparency,
                 child: InkWell(
-                  onTap:
-                      widget.onTap ??
-                      (bytes == null ? null : () => _openFull(bytes)),
+                  onTap: widget.onTap ?? (bytes == null ? null : _openFull),
                   child: child,
                 ),
               ),
@@ -117,30 +120,6 @@ class _ChatImageState extends State<ChatImage> {
           ),
         );
       },
-    );
-  }
-}
-
-class _FullImage extends StatelessWidget {
-  const _FullImage({required this.bytes, required this.title});
-
-  final Uint8List bytes;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: Text(title, style: const TextStyle(color: Colors.white)),
-        shape: const Border(),
-      ),
-      body: InteractiveViewer(
-        maxScale: 6,
-        child: Center(child: Image.memory(bytes)),
-      ),
     );
   }
 }

@@ -10,6 +10,7 @@ import { ProjectChats } from "./project-chats";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatMessageItem, jobThreadRootId } from "./chat-message";
 import { ChatStore } from "./chat-store";
+import { ImageGallery } from "../ui/image-viewer";
 
 /** Distance from the end in pixels below which the chat counts as "at the bottom" and follows along. */
 const FOLLOW_THRESHOLD_PX = 48;
@@ -52,7 +53,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
  */
 @Component({
   selector: "orca-project-chat",
-  imports: [ChatMessageItem, ChatComposer, NgIcon],
+  imports: [ChatMessageItem, ChatComposer, NgIcon, ImageGallery],
   providers: [provideIcons({ lucideArchive, lucideGitFork, lucideMessageSquare, lucidePencil })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -96,7 +97,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
           @if (store.messages().length === 0 && store.loadError() === null) {
             <p class="hint empty" data-testid="chat-empty">{{ t("chat.main.empty") }}</p>
           }
-          <ol class="messages" data-testid="chat-messages" aria-live="polite" aria-relevant="additions">
+          <ol class="messages" orcaImageGallery data-testid="chat-messages" aria-live="polite" aria-relevant="additions">
             @for (entry of entries(); track entry.message.id) {
               @if (entry.separator; as label) {
                 <li class="separator" role="separator"><span>{{ label }}</span></li>

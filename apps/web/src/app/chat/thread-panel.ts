@@ -10,6 +10,7 @@ import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat
 import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
 import { Clock } from "../ui/clock";
+import { ImageGallery } from "../ui/image-viewer";
 import { Pill, type PillVariant } from "../ui/pill";
 import { verifyText } from "./verify-text";
 import { canRetargetJob, canRetryJob, continuesOnReply, jobDuration, latestThreadJob, jobNumberLabel, jobProgressText, jobStatusDisplay, jobTitle, usageLimitText } from "./job-labels";
@@ -25,7 +26,7 @@ import { ChainLimit } from "./chain-limit";
  */
 @Component({
   selector: "orca-thread-panel",
-  imports: [ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule, Pill, NgIcon, LoginRequired, ChainLimit],
+  imports: [ImageGallery, ChatMessageItem, ChatComposer, ChangeSetView, JobOutputView, ReactiveFormsModule, Pill, NgIcon, LoginRequired, ChainLimit],
   providers: [provideIcons({ lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(keydown)": "onKeydown($event)" },
@@ -131,7 +132,7 @@ import { ChainLimit } from "./chain-limit";
         @if (store.threadError(); as message) {
           <p class="field-error" role="alert">{{ message }}</p>
         }
-        <ol class="thread-messages" data-testid="thread-messages">
+        <ol class="thread-messages" orcaImageGallery data-testid="thread-messages">
           @for (message of store.threadMessages(); track message.id) {
             <li><orca-chat-message [message]="message" [job]="jobOf(message.jobId)" [showPreviews]="false" [showJobCard]="message.jobId !== job()?.id" (openThread)="store.openThread($event)" /></li>
           }

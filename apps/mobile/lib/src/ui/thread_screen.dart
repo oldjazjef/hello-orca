@@ -11,6 +11,7 @@ import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/ui/chain_limit_notice.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
@@ -241,50 +242,57 @@ class _ThreadScreenState extends State<ThreadScreen> {
           Expanded(
             child: detail == null || job == null
                 ? const Center(child: CircularProgressIndicator())
-                : ListView(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    children: [
-                      _JobHeader(
-                        job: job,
-                        detail: detail,
-                        runner: job.runnerId == null
-                            ? null
-                            : _chat.runnerById(job.runnerId!),
-                        chainActions: _chat.readOnly ? null : _chat,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                        child: _ChangeSetCard(
+                : ImageGallery(
+                    images: chatGalleryImages(
+                      messages,
+                      images: _chat.imageBytes,
+                      files: _chat.fileBytes,
+                    ),
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      children: [
+                        _JobHeader(
+                          job: job,
                           detail: detail,
-                          busy: _busy,
-                          onApprove: _chat.readOnly ? null : _approveAndMerge,
-                        ),
-                      ),
-                      if (_output.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                          child: _OutputView(output: _output),
-                        ),
-                      const SizedBox(height: 12),
-                      for (final message in messages)
-                        MessageTile(
-                          message: message,
-                          job: message.jobId == null
+                          runner: job.runnerId == null
                               ? null
-                              : _chat.jobById(message.jobId!),
-                          showJobCard: message.jobId != widget.jobId,
-                          imageLoader: _chat.imageBytes,
-                          questionActions: _chat.readOnly ? null : _chat,
+                              : _chat.runnerById(job.runnerId!),
                           chainActions: _chat.readOnly ? null : _chat,
-                          fileLoader: _chat.fileBytes,
-                          planBuilder: (planId) => PlanCard(
-                            planId: planId,
-                            actions: _chat,
-                            readOnly: _chat.readOnly,
-                            revision: _chat.planRevision,
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                          child: _ChangeSetCard(
+                            detail: detail,
+                            busy: _busy,
+                            onApprove: _chat.readOnly ? null : _approveAndMerge,
                           ),
                         ),
-                    ],
+                        if (_output.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                            child: _OutputView(output: _output),
+                          ),
+                        const SizedBox(height: 12),
+                        for (final message in messages)
+                          MessageTile(
+                            message: message,
+                            job: message.jobId == null
+                                ? null
+                                : _chat.jobById(message.jobId!),
+                            showJobCard: message.jobId != widget.jobId,
+                            imageLoader: _chat.imageBytes,
+                            questionActions: _chat.readOnly ? null : _chat,
+                            chainActions: _chat.readOnly ? null : _chat,
+                            fileLoader: _chat.fileBytes,
+                            planBuilder: (planId) => PlanCard(
+                              planId: planId,
+                              actions: _chat,
+                              readOnly: _chat.readOnly,
+                              revision: _chat.planRevision,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
           ),
           if (pendingQuestion)

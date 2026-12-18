@@ -75,6 +75,9 @@
   "coordinatorPlan": "Plan des Koordinators",
   "openTask": "Öffnen ›",
   "imageLoadFailed": "Bild konnte nicht geladen werden",
+  "galleryCounter": "{index} / {count}",
+  "galleryPrevious": "Vorheriges Bild",
+  "galleryNext": "Nächstes Bild",
 
   "taskTitle": "Auftrag",
   "taskTitleNumbered": "Auftrag #{number}",
