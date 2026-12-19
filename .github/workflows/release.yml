@@ -8,6 +8,8 @@
 # the release, it builds the Android app (`_mobile.yml`, `Orca-<version>.apk`), and it builds the server images (GHCR, multi-arch; additionally as files on the release for offline use) with the server bundle (`_server.yml`). The
 # release notes get an installation note for the (not yet signed) app and a
 # section about the server.
+#
+# Finally the `cleanup` job deletes older releases with their files (newest 5 stay, variable ORCA_KEEP_RELEASES); tags stay.
 name: Release
 
 on:
@@ -236,3 +238,34 @@ jobs:
     uses: ./.github/workflows/_server.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+
+  # After a complete release: delete older releases (with their files), keep the newest ones.
+  # The git tags stay, so every old version can still be checked out and rebuilt by hand.
+  # How many are kept: repository variable ORCA_KEEP_RELEASES (default 5). Runs only if desktop, mobile and server
+  # succeeded, so a failed build never removes the last working releases.
+  cleanup:
+    needs: [release, desktop, mobile, server]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Delete old releases
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      KEEP: ${{ vars.ORCA_KEEP_RELEASES || '5' }}
+    steps:
+      - name: Delete old releases (tags stay)
+        run: |
+          if ! [[ "$KEEP" =~ ^[0-9]+$ ]] || [ "$KEEP" -lt 1 ]; then
+            echo "::error::ORCA_KEEP_RELEASES must be a whole number of at least 1 (is $KEEP)."
+            exit 1
+          fi
+          # Published releases with a version tag vX.Y.Z, newest version first; drafts and other tags are left alone.
+          mapfile -t tags < <(
+            gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name' \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV
+          )
+          echo "${#tags[@]} releases, keeping the newest $KEEP."
+          for tag in "${tags[@]:$KEEP}"; do
+            echo "Deleting release $tag (the tag stays)."
+            gh release delete "$tag" --yes
+          done
