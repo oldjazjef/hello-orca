@@ -14,12 +14,14 @@ import 'package:orca_mobile/src/ui/instance_sheet.dart';
 import 'package:orca_mobile/src/ui/language_sheet.dart';
 import 'package:orca_mobile/src/ui/notification_settings_screen.dart';
 import 'package:orca_mobile/src/ui/project_chat_screen.dart';
+import 'package:orca_mobile/src/ui/settings/create_project_sheet.dart';
+import 'package:orca_mobile/src/ui/settings/teams_screens.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/update_banner.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
 /// Overview after sign-in: workspace (FR-MOB-03) and its projects (FR-MOB-04), like the home page of the web app.
-/// Administration stays with the web app (FR-MOB-09).
+/// Like the web app, new projects and the workspace's team templates start here (FR-MOB-09).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({required this.state, this.notifications, super.key});
 
@@ -145,14 +147,46 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _openProject(WorkspaceSummary workspace, Project project) {
+  Future<void> _openProject(WorkspaceSummary workspace, Project project) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ProjectChatScreen(
+          state: widget.state,
+          workspaceId: workspace.id,
+          project: project,
+          canAdmin: _canAdmin(workspace),
+        ),
+      ),
+    );
+    if ((changed ?? false) && mounted) {
+      _reload();
+    }
+  }
+
+  bool _canAdmin(WorkspaceSummary workspace) =>
+      workspace.role == WorkspaceRole.owner ||
+      workspace.role == WorkspaceRole.admin;
+
+  Future<void> _createProject(WorkspaceSummary workspace) async {
+    final project = await showCreateProjectSheet(
+      context,
+      api: _api,
+      workspaceId: workspace.id,
+    );
+    if (project != null && mounted) {
+      _reload();
+      await _openProject(workspace, project);
+    }
+  }
+
+  void _openTemplates(WorkspaceSummary workspace) {
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => ProjectChatScreen(
-            state: widget.state,
+          builder: (_) => TeamTemplatesScreen(
+            api: _api,
             workspaceId: workspace.id,
-            project: project,
+            canManage: _canAdmin(workspace),
           ),
         ),
       ),
@@ -273,9 +307,27 @@ class _HomeScreenState extends State<HomeScreen> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: ProjectCard(
                               project: project,
-                              onTap: () => _openProject(workspace, project),
+                              onTap: () =>
+                                  unawaited(_openProject(workspace, project)),
                             ),
                           ),
+                        if (!widget.state.isDemo) ...[
+                          const SizedBox(height: 4),
+                          OutlinedButton.icon(
+                            key: const Key('new-project'),
+                            onPressed: () =>
+                                unawaited(_createProject(workspace)),
+                            icon: const Icon(Icons.add),
+                            label: Text(l10n.newProject),
+                          ),
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            key: const Key('team-templates'),
+                            onPressed: () => _openTemplates(workspace),
+                            icon: const Icon(Icons.groups_outlined),
+                            label: Text(l10n.sectionTemplates),
+                          ),
+                        ],
                       ],
               ],
             ),

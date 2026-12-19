@@ -18,6 +18,8 @@ import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/runs_view.dart';
+import 'package:orca_mobile/src/ui/settings/project_sections.dart';
+import 'package:orca_mobile/src/ui/settings/project_settings_screen.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/thread_screen.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -30,6 +32,7 @@ class ProjectChatScreen extends StatefulWidget {
     required this.workspaceId,
     required this.project,
     this.initialChatId,
+    this.canAdmin = false,
     super.key,
   });
 
@@ -39,6 +42,9 @@ class ProjectChatScreen extends StatefulWidget {
 
   /// A separate chat to show first (a tapped notification); `null` = main chat.
   final String? initialChatId;
+
+  /// Owner or admin of the workspace: sees all sections of the settings.
+  final bool canAdmin;
 
   @override
   State<ProjectChatScreen> createState() => _ProjectChatScreenState();
@@ -51,6 +57,9 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     projectId: widget.project.id,
     readOnly: !widget.project.remoteWorkAllowed,
   );
+
+  /// The project as last changed in the settings (remote work).
+  late Project _project = widget.project;
   ProjectStream? _stream;
   StreamSubscription<ProjectServerMessage>? _events;
   StreamSubscription<StreamState>? _states;
@@ -309,6 +318,12 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
             icon: const Icon(Icons.refresh),
             onPressed: () => unawaited(_refresh()),
           ),
+          IconButton(
+            key: const Key('project-settings'),
+            tooltip: l10n.projectSettings,
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => unawaited(_openSettings()),
+          ),
         ],
       ),
       body: IndexedStack(
@@ -384,6 +399,30 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         ],
       ),
     );
+  }
+
+  /// Opens the project settings; leaves the project when it was deleted there.
+  Future<void> _openSettings() async {
+    final result = await Navigator.of(context).push<ProjectSettingsResult>(
+      MaterialPageRoute(
+        builder: (_) => ProjectSettingsScreen(
+          settings: ProjectSettingsContext(
+            api: _chat.api,
+            workspaceId: widget.workspaceId,
+            project: _project,
+            userId: widget.state.user?.id,
+            canAdmin: widget.canAdmin,
+          ),
+          onProjectChanged: (project) {
+            _project = project;
+            _chat.readOnly = !project.remoteWorkAllowed;
+          },
+        ),
+      ),
+    );
+    if (result == ProjectSettingsResult.deleted && mounted) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   /// Reloads what the open tab shows.

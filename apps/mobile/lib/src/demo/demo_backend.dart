@@ -350,6 +350,59 @@ class DemoBackend extends http.BaseClient {
               if (runner['projectId'] == project) runner,
           ],
         });
+      // Settings are shown read-only in the demo; changing them answers "not available in demo mode".
+      case ('GET', ['workspaces', _, 'projects', final project]):
+        return _json({
+          ...?_projects.where((item) => item['id'] == project).firstOrNull,
+          'repositories': [
+            {
+              'id': _demoRepositoryId,
+              'projectId': project,
+              'url': 'https://github.com/example/weather-app.git',
+              'defaultBranch': 'main',
+              'alias': 'weather-app',
+              'createdAt': _time(60 * 24 * 12),
+            },
+          ],
+          'plugins': const <String>[],
+        });
+      case ('GET', ['workspaces', _, 'projects', final project, 'teams']):
+        return _json({
+          'teams': [_demoTeam(project: project)],
+        });
+      case ('GET', ['workspaces', _, 'team-templates']):
+        return _json({
+          'templates': [_demoTeam()],
+        });
+      case ('GET', ['workspaces', _, 'model-providers']):
+        return _json({'providers': const <_Json>[]});
+      case ('GET', ['workspaces', _, 'hosts']):
+        return _json({'hosts': const <_Json>[]});
+      case ('GET', ['workspaces', _, 'projects', _, 'merge-settings']):
+        return _json({
+          'mergeOrder': const <String>[],
+          'mergeMethod': 'squash',
+          'membersMayMerge': false,
+          'autoMerge': false,
+        });
+      case ('GET', ['workspaces', _, 'projects', _, 'coordinator']):
+        return _json({
+          'planApprovalRequired': true,
+          'maxParallelJobs': 2,
+          'prompt':
+              'You plan the work and hand it to the teams of the project.',
+          'handle': 'coordinator',
+          'capability': 'claude',
+          'model': null,
+          'providerId': null,
+        });
+      case ('GET', ['workspaces', _, 'projects', _, 'files', 'quota']):
+        return _json({
+          'quotaBytes': 1024 * 1024 * 1024,
+          'isCustom': false,
+          'defaultQuotaBytes': 1024 * 1024 * 1024,
+          'usedBytes': 3 * 1024 * 1024,
+        });
       case ('GET', ['workspaces', _, 'projects', _, 'plans', final plan]):
         return _json(_plan(plan));
       case (
@@ -1423,6 +1476,55 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     'jobStatus': null,
     'queueReason': null,
   };
+
+  static const String _demoRepositoryId =
+      'de300000-0000-4000-8000-000000000002';
+  static const String _demoTeamId = 'de300000-0000-4000-8000-000000000003';
+
+  /// The team of the demo project (also as a workspace template).
+  _Json _demoTeam({String? project}) {
+    _Json agent(String id, String name, String handle, String role) => {
+      'id': id,
+      'name': name,
+      'handle': handle,
+      'rolePrompt': role,
+      'capability': 'claude',
+      'repositoryAliases': const <String>[],
+      'permissions': {'mode': 'edit', 'allowedCommands': const <String>[]},
+      'model': 'sonnet',
+      'providerId': null,
+    };
+    return {
+      'id': _demoTeamId,
+      if (project != null) ...{
+        'projectId': project,
+        'templateId': null,
+      } else
+        'workspaceId': _workspace['id'],
+      'name': 'Team App',
+      'handle': 'app',
+      'task': 'Build the weather app.',
+      'goal': 'A fast, friendly app.',
+      'description': 'Frontend and backend of the weather app.',
+      'workingMode': '',
+      'agents': [
+        agent(
+          'de300000-0000-4000-8000-000000000004',
+          'Frontend',
+          'frontend',
+          'You build the screens.',
+        ),
+        agent(
+          'de300000-0000-4000-8000-000000000005',
+          'Backend',
+          'backend',
+          'You build the API.',
+        ),
+      ],
+      'createdAt': _time(60 * 24 * 12),
+      if (project == null) 'updatedAt': _time(60 * 24 * 12),
+    };
+  }
 
   _Json _candidate(String kind, String handle, String label, String? detail) =>
       {'kind': kind, 'handle': handle, 'label': label, 'detail': detail};
