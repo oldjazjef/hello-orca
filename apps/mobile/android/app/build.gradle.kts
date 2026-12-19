@@ -24,7 +24,9 @@ val releaseStoreFile = signingValue("storeFile", "ORCA_ANDROID_KEYSTORE")
 
 android {
     namespace = "com.helloeme.helloorca"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 and androidx.core 1.19 need compileSdk 37 or later; Flutter 3.50 defaults to 36.
+    // Only the compile SDK changes: targetSdk/minSdk (runtime behaviour, supported devices) stay at Flutter's values.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
