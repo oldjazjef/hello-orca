@@ -33,15 +33,26 @@ class ProjectChatController extends ChangeNotifier
     required this.api,
     required this.workspaceId,
     required this.projectId,
-    this.readOnly = false,
-  });
+    bool readOnly = false,
+    // The public name is the getter and setter below, so no initializing formal.
+    // ignore: prefer_initializing_formals
+  }) : _readOnly = readOnly;
 
   final OrcaApiClient api;
   final String workspaceId;
   final String projectId;
 
   /// Remote work is turned off for the project: no input, no approvals, no answers (the server enforces it too).
-  final bool readOnly;
+  bool get readOnly => _readOnly;
+  bool _readOnly;
+
+  /// Remote work was turned off in the settings: the chat becomes read-only at once.
+  set readOnly(bool value) {
+    if (value != _readOnly) {
+      _readOnly = value;
+      notifyListeners();
+    }
+  }
 
   final Map<String?, ChatTimeline> _timelines = <String?, ChatTimeline>{};
   final Map<String, Job> _jobs = <String, Job>{};

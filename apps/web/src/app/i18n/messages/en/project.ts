@@ -186,7 +186,7 @@ export const project = {
     label: "Allow work from the mobile app",
     onHint: "The app can write messages, start jobs, approve plans and change sets and answer questions.",
     offHint: "The app shows this project read-only. The server rejects every change made from the app.",
-    webHint: "The web and desktop clients are not affected. The setting can only be changed here, not from the app.",
+    webHint: "The web and desktop clients are not affected. The app can only turn it off; turning it back on only works here.",
     saved: "Saved.",
     failed: "The setting could not be saved.",
   },

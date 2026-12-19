@@ -256,7 +256,7 @@ The mobile app is implemented only in the **last expansion phase**, after the we
 | FR-MOB-06 | Status of jobs and runners is shown (read-only). | C |
 | FR-MOB-07 | Push notifications for @mentions, `ask_human` questions, and approvals. | C |
 | FR-MOB-08 | Approvals (Coordinator plans, jobs on own runner, change sets) can be granted directly in the app. | C |
-| FR-MOB-09 | Administration (workspaces, members, hosts, teams) remains reserved for the web app. | C |
+| FR-MOB-09 | Like the web app, the app creates projects and edits project settings (teams and agents, repositories, runners, merge, coordinator, storage, turning remote work off, delete) and the workspace's team templates, with the same permissions as the web app. Workspaces, members, hosts, model providers, scheduled jobs and the harness stay in the web app. | C |
 | FR-MOB-10 | **Remote work per project:** owners and admins turn off "Allow work from the mobile app" under project settings → Remote work (default on). The app then shows the project read-only (no input, no approvals, no answers), and the server rejects every write request (`POST`/`PUT`/`PATCH`/`DELETE` under `projects/:projectId`) of an app session with 403 `remote_work_disabled`. A session is an app session if the app signed in with `client: "app"` or with a Dart HTTP client (`User-Agent: Dart/…`, so older app versions count too); the kind is fixed at sign-in. The web and desktop clients are not affected, and the switch itself cannot be turned back on from the app. | C |
 
 ## 5. MVP scope

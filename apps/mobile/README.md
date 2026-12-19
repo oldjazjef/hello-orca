@@ -1,8 +1,9 @@
 # apps/mobile
 
 Flutter app for hello-orca (iOS and Android). It navigates workspaces, projects and chats and uses the same API as the
-web app. The app does not run runners. Administration (workspaces, members, hosts, teams) stays with the web app
-(FR-MOB-09).
+web app. The app does not run runners. Like the web app, it creates projects and edits their settings (teams and agents,
+repositories, runners, merge, coordinator, storage, remote work, delete) and the workspace's team templates
+(FR-MOB-09). Workspaces, members, hosts, model providers, scheduled jobs and the harness stay with the web app.
 
 This is not a pnpm package and is excluded in `pnpm-workspace.yaml`.
 
@@ -221,7 +222,7 @@ Try it locally: `flutter run --dart-define=ORCA_REVIEW_EMAIL=review@example.org 
 | FR-MOB-06 Job and runner status (read-only), progress and latest reply on the job card, conflict/merged/closed, attempt, model, output tail | implemented |
 | FR-MOB-07 Push notifications | open (needs Firebase or APNs) |
 | FR-MOB-08 Approvals: approve or reject a plan (plan card in the chat), change set "Approve and merge", reply to `ask_human` in the thread | implemented; editing a plan only in the web app. Approving the runner policy is not implemented on the server and is therefore dropped |
-| FR-MOB-09 No administration | respected |
+| FR-MOB-09 Projects and their settings like the web app | implemented: new project; project settings (teams and agents, repositories, runners, merge, coordinator, storage, remote work off, delete); team templates. Workspaces, members, hosts, model providers, scheduled jobs and harness only in the web app |
 
 ## Open
 

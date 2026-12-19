@@ -185,7 +185,7 @@ export const project: Messages["project"] = {
     label: "Arbeit über die mobile App erlauben",
     onHint: "Die App kann Nachrichten schreiben, Aufträge starten, Pläne und Change-Sets freigeben und Fragen beantworten.",
     offHint: "Die App zeigt dieses Projekt nur lesend. Der Server lehnt jede Änderung aus der App ab.",
-    webHint: "Web- und Desktop-Client sind nicht betroffen. Die Einstellung lässt sich nur hier ändern, nicht in der App.",
+    webHint: "Web- und Desktop-Client sind nicht betroffen. In der App lässt sie sich nur ausschalten; wieder einschalten geht nur hier.",
     saved: "Gespeichert.",
     failed: "Die Einstellung konnte nicht gespeichert werden.",
   },

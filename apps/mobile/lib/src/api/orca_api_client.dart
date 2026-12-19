@@ -15,6 +15,7 @@ import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
+import 'package:orca_mobile/src/api/models/settings.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
@@ -415,6 +416,318 @@ class OrcaApiClient {
       '/workspaces/$workspaceId/projects/$projectId/runners',
     )).json,
   ).runners;
+
+  // ------------------------------------------------------------------ Projects and settings (like the web app)
+
+  String _project(String workspaceId, String projectId) =>
+      '/workspaces/$workspaceId/projects/$projectId';
+
+  /// `POST /api/workspaces/:id/projects`: a new project (every member may create one).
+  Future<Project> createProject(
+    String workspaceId, {
+    required String name,
+    required String description,
+  }) async => Project.fromJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects',
+      body: {'name': name.trim(), 'description': description.trim()},
+    )).json,
+  );
+
+  /// The repositories of a project (from `GET .../projects/:projectId`).
+  Future<List<Repository>> listRepositories(
+    String workspaceId,
+    String projectId,
+  ) async => repositoriesOfProjectDetail(
+    (await _send('GET', _project(workspaceId, projectId))).json,
+  );
+
+  /// `POST .../repositories` (owners and admins).
+  Future<Repository> addRepository(
+    String workspaceId,
+    String projectId, {
+    required String url,
+    required String alias,
+    required String defaultBranch,
+  }) async => Repository.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/repositories',
+      body: {
+        'url': url.trim(),
+        'alias': alias.trim(),
+        'defaultBranch': defaultBranch.trim().isEmpty
+            ? 'main'
+            : defaultBranch.trim(),
+      },
+    )).json,
+  );
+
+  /// `DELETE .../repositories/:repositoryId` (owners and admins).
+  Future<void> removeRepository(
+    String workspaceId,
+    String projectId,
+    String repositoryId,
+  ) async {
+    await _send(
+      'DELETE',
+      '${_project(workspaceId, projectId)}/repositories/$repositoryId',
+    );
+  }
+
+  /// `PUT .../remote-work` (owners and admins).
+  Future<Project> setRemoteWork(
+    String workspaceId,
+    String projectId, {
+    required bool allowed,
+  }) async => Project.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/remote-work',
+      body: {'allowed': allowed},
+    )).json,
+  );
+
+  /// `DELETE .../projects/:projectId` with the project name as confirmation (owners and admins).
+  Future<void> deleteProject(
+    String workspaceId,
+    String projectId, {
+    required String confirmName,
+  }) async {
+    await _send(
+      'DELETE',
+      _project(workspaceId, projectId),
+      body: {'confirmName': confirmName.trim()},
+    );
+  }
+
+  /// `GET .../teams`: the project's teams with their agents.
+  Future<List<Team>> listProjectTeams(
+    String workspaceId,
+    String projectId,
+  ) async => teamsFromJson(
+    (await _send('GET', '${_project(workspaceId, projectId)}/teams')).json,
+    'teams',
+  );
+
+  /// `POST .../teams`: copies a template into the project; [handle] replaces the template's handle.
+  Future<Team> addTeamFromTemplate(
+    String workspaceId,
+    String projectId, {
+    required String templateId,
+    String? handle,
+  }) async => Team.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/teams',
+      body: {'templateId': templateId, 'handle': ?handle},
+    )).json,
+  );
+
+  /// `PUT .../teams/:teamId` with the whole team (`TeamInput`).
+  Future<Team> updateProjectTeam(
+    String workspaceId,
+    String projectId,
+    String teamId,
+    Map<String, Object?> team,
+  ) async => Team.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/teams/$teamId',
+      body: team,
+    )).json,
+  );
+
+  /// `DELETE .../teams/:teamId`.
+  Future<void> deleteProjectTeam(
+    String workspaceId,
+    String projectId,
+    String teamId,
+  ) async {
+    await _send('DELETE', '${_project(workspaceId, projectId)}/teams/$teamId');
+  }
+
+  /// `GET /api/workspaces/:id/team-templates`.
+  Future<List<Team>> listTeamTemplates(String workspaceId) async =>
+      teamsFromJson(
+        (await _send('GET', '/workspaces/$workspaceId/team-templates')).json,
+        'templates',
+      );
+
+  /// `POST /api/workspaces/:id/team-templates` (owners and admins).
+  Future<Team> createTeamTemplate(
+    String workspaceId,
+    Map<String, Object?> team,
+  ) async => Team.fromJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/team-templates',
+      body: team,
+    )).json,
+  );
+
+  /// `PUT /api/workspaces/:id/team-templates/:templateId` (owners and admins).
+  Future<Team> updateTeamTemplate(
+    String workspaceId,
+    String templateId,
+    Map<String, Object?> team,
+  ) async => Team.fromJson(
+    (await _send(
+      'PUT',
+      '/workspaces/$workspaceId/team-templates/$templateId',
+      body: team,
+    )).json,
+  );
+
+  /// `DELETE /api/workspaces/:id/team-templates/:templateId` (owners and admins).
+  Future<void> deleteTeamTemplate(String workspaceId, String templateId) async {
+    await _send(
+      'DELETE',
+      '/workspaces/$workspaceId/team-templates/$templateId',
+    );
+  }
+
+  /// `GET /api/workspaces/:id/model-providers`, without secrets.
+  Future<List<ModelProviderSummary>> listModelProviders(
+    String workspaceId,
+  ) async => switch ((await _send(
+    'GET',
+    '/workspaces/$workspaceId/model-providers',
+  )).json) {
+    {'providers': List<Object?> providers} =>
+      providers.map(ModelProviderSummary.fromJson).toList(),
+    _ => throw ApiFormatException.shape('ModelProviderListResponse'),
+  };
+
+  /// `GET /api/workspaces/:id/hosts`.
+  Future<List<HostSummary>> listHosts(String workspaceId) async =>
+      switch ((await _send('GET', '/workspaces/$workspaceId/hosts')).json) {
+        {'hosts': List<Object?> hosts} =>
+          hosts.map(HostSummary.fromJson).toList(),
+        _ => throw ApiFormatException.shape('HostListResponse'),
+      };
+
+  /// `POST .../runners`: starts a runner of the project on an own host.
+  Future<Runner> startRunner(
+    String workspaceId,
+    String projectId,
+    String hostId,
+  ) async => Runner.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/runners',
+      body: {'hostId': hostId},
+    )).json,
+  );
+
+  /// `PATCH .../runners/:runnerId`: who may use the runner.
+  Future<Runner> updateRunnerPolicy(
+    String workspaceId,
+    String projectId,
+    String runnerId,
+    RunnerPolicy policy,
+  ) async => Runner.fromJson(
+    (await _send(
+      'PATCH',
+      '${_project(workspaceId, projectId)}/runners/$runnerId',
+      body: {'policy': policy.wire},
+    )).json,
+  );
+
+  /// `POST .../runners/:runnerId/stop`.
+  Future<Runner> stopRunner(
+    String workspaceId,
+    String projectId,
+    String runnerId,
+  ) async => Runner.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/runners/$runnerId/stop',
+    )).json,
+  );
+
+  /// `GET .../merge-settings`.
+  Future<MergeSettings> getMergeSettings(
+    String workspaceId,
+    String projectId,
+  ) async => MergeSettings.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/merge-settings',
+    )).json,
+  );
+
+  /// `PUT .../merge-settings` (owners and admins).
+  Future<MergeSettings> updateMergeSettings(
+    String workspaceId,
+    String projectId,
+    MergeSettings settings,
+  ) async => MergeSettings.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/merge-settings',
+      body: settings.toJson(),
+    )).json,
+  );
+
+  /// `GET .../coordinator`.
+  Future<CoordinatorSettings> getCoordinatorSettings(
+    String workspaceId,
+    String projectId,
+  ) async => CoordinatorSettings.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/coordinator',
+    )).json,
+  );
+
+  /// `PUT .../coordinator` (owners and admins).
+  Future<CoordinatorSettings> updateCoordinatorSettings(
+    String workspaceId,
+    String projectId, {
+    required bool planApprovalRequired,
+    required int maxParallelJobs,
+    required String prompt,
+    required String model,
+    required String? providerId,
+  }) async => CoordinatorSettings.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/coordinator',
+      body: {
+        'planApprovalRequired': planApprovalRequired,
+        'maxParallelJobs': maxParallelJobs,
+        'prompt': prompt.trim(),
+        'model': model.trim().isEmpty ? null : model.trim(),
+        'providerId': providerId,
+      },
+    )).json,
+  );
+
+  /// `GET .../files/quota`.
+  Future<FilesQuota> getFilesQuota(
+    String workspaceId,
+    String projectId,
+  ) async => FilesQuota.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/files/quota',
+    )).json,
+  );
+
+  /// `PUT .../files/quota`: [quotaBytes] `null` = the instance default (owners and admins).
+  Future<FilesQuota> setFilesQuota(
+    String workspaceId,
+    String projectId,
+    int? quotaBytes,
+  ) async => FilesQuota.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/files/quota',
+      body: {'quotaBytes': quotaBytes},
+    )).json,
+  );
 
   // ------------------------------------------------------------------ Approvals (FR-MOB-08)
 
