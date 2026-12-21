@@ -1,9 +1,10 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
-import { type AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, type ListMessagesQuery, type MentionCandidateListResponse, type PostMessageRequest, type QuestionOption, type ReviewAnswerRequest, reviewSummary, type ThreadImageListResponse } from "@orca/protocol";
+import { type AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, type ListMessagesQuery, type MentionCandidateListResponse, type PostMessageRequest, type ProjectFile, type QuestionOption, type ReviewAnswerRequest, type ReviewVerdict, reviewSummary, type ThreadImageListResponse } from "@orca/protocol";
 import { and, eq } from "drizzle-orm";
-import { AgentToolsService, type AnswerEffects } from "../agent-tools/agent-tools.service.js";
+import { AgentToolsService, type AnswerEffects, ambiguousAnswerText } from "../agent-tools/agent-tools.service.js";
 import { BoardService } from "../board/board.service.js";
 import { textWithFiles } from "../chat/attached-files.js";
+import { markedImagePath, renderMarkedImage } from "../agent-tools/review-marks.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { ChatsService } from "./chats.service.js";
@@ -99,9 +100,15 @@ export class MessagesService {
         mentions: resolved.mentions,
       });
       await this.chat.insertFiles(tx, message.id, files);
-      const answer: AnswerEffects | undefined =
+      const routed =
         threadId === null || focusRootId === null ? undefined : await this.agentTools.answerOpenQuestion(tx, { projectId, threadId, focusRootId, answer: message, authorName: author ?? null, answerText: agentText });
       const notes: ChatMessageRow[] = [];
+      if (routed !== undefined && "ambiguous" in routed && threadId !== null) {
+        // Several jobs wait here and the reply names none of them: ask instead of guessing (and start nothing else).
+        notes.push(await this.chat.insert(tx, { projectId, threadId, kind: "system", body: ambiguousAnswerText(routed.ambiguous) }));
+        return { message, job: undefined, notes, answer: undefined };
+      }
+      const answer: AnswerEffects | undefined = routed === undefined || "ambiguous" in routed ? undefined : routed;
       // If a reply in a job's thread mentions a team or an agent (and does not answer an open question), it is
       // a follow-up task: it continues the job's branch and ends up in the same pull request.
       const threadTarget = request.threadId !== null && answer === undefined ? resolved.targets[0] : undefined;
@@ -227,7 +234,7 @@ export class MessagesService {
   async answerReview(membership: WorkspaceMembership, projectId: string, questionId: string, request: ReviewAnswerRequest): Promise<ChatMessage> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const [row] = await this.db
-      .select({ question: agentQuestions, threadId: jobs.threadRootMessageId })
+      .select({ question: agentQuestions, threadId: jobs.threadRootMessageId, jobNumber: jobs.number })
       .from(agentQuestions)
       .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
       .where(and(eq(agentQuestions.id, questionId), eq(jobs.projectId, projectId)))
@@ -249,13 +256,15 @@ export class MessagesService {
     }
     const author = (await this.displayNameOf(membership.userId)) ?? null;
     const comment = request.comment === "" ? null : request.comment;
+    const images = row.question.review.images;
+    const marked = await this.markedCopies(projectId, membership.userId, row.jobNumber, images, request.verdicts);
     const result = await this.db.transaction(async (tx) => {
       const message = await this.chat.insert(tx, {
         projectId,
         threadId: row.threadId,
         kind: "human",
         authorUserId: membership.userId,
-        body: reviewSummary(request.verdicts, request.comment),
+        body: reviewSummary(request.verdicts, request.comment, { jobNumber: row.jobNumber, paths: images.map((image) => image.path) }),
       });
       const answer = await this.agentTools.answerQuestion(tx, questionId, {
         answer: message,
@@ -264,6 +273,7 @@ export class MessagesService {
         choice: null,
         text: comment,
         verdicts: request.verdicts,
+        marked,
       });
       if (answer === undefined) {
         throw new ConflictException("This review has meanwhile been answered or closed.");
@@ -277,6 +287,29 @@ export class MessagesService {
       throw new NotFoundException("Message not found.");
     }
     return stored;
+  }
+
+  /**
+   * For each reviewed image with marks: a copy with the marks drawn in, stored in Files, so that the agent sees exactly
+   * what is meant. A copy that cannot be made is left out (the agent still gets the positions in words).
+   */
+  private async markedCopies(projectId: string, userId: string, jobNumber: number, images: readonly ProjectFile[], verdicts: readonly ReviewVerdict[]): Promise<(string | undefined)[]> {
+    const paths: (string | undefined)[] = [];
+    for (const [index, image] of images.entries()) {
+      const marks = verdicts[index]?.marks ?? [];
+      if (marks.length === 0) {
+        paths.push(undefined);
+        continue;
+      }
+      try {
+        const bytes = await this.files.readBytes(projectId, image.id);
+        const png = bytes === undefined ? undefined : renderMarkedImage(bytes, image.mimeType, marks);
+        paths.push(png === undefined ? undefined : (await this.files.writeBytes(projectId, markedImagePath(jobNumber, image.path, index), png, { kind: "user", userId })).path);
+      } catch {
+        paths.push(undefined);
+      }
+    }
+    return paths;
   }
 
   private async displayNameOf(userId: string): Promise<string | undefined> {

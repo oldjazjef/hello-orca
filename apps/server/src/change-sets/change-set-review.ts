@@ -53,6 +53,16 @@ export interface ReviewFacts {
   readonly mergeMethod: string;
   readonly repositories: readonly ReviewRepository[];
   readonly plan: ReviewPlan | undefined;
+  /** What humans wrote in the work's thread since the job started (oldest first), e.g. an approval in words. */
+  readonly humanMessages?: readonly ReviewHumanMessage[];
+}
+
+/** A human's message in the work's thread, as the approval run sees it. */
+export interface ReviewHumanMessage {
+  readonly id: string;
+  readonly author: string;
+  readonly at: Date;
+  readonly text: string;
 }
 
 /** First message in the main chat: the coordinator announces that it takes over the approval. */
@@ -81,7 +91,7 @@ export function reviewInstruction(facts: ReviewFacts): string {
       : `Change set #${number} (@${facts.agentHandle}) is not merged automatically: ${facts.trigger.reason}. "Auto-merge" is on in this project.`,
     facts.autoMerge
       ? `You may merge #${number} yourself with mcp__orca__merge_change_set if nothing speaks against it.`
-      : `You may not merge #${number} yourself: a human must approve. Give a recommendation and ask specifically.`,
+      : `You may not merge #${number} on your own: a human must approve. If a human already approved it in words (see below), merge with approvalMessageId; otherwise give a recommendation and ask specifically.`,
     `Merge-Methode: ${facts.mergeMethod}.`,
     "",
     "Pull Requests:",
@@ -91,6 +101,13 @@ export function reviewInstruction(facts: ReviewFacts): string {
     lines.push("", `The job belongs to the plan of #${String(facts.plan.coordinatorNumber)} (status: ${facts.plan.status}). Subtasks:`);
     for (const task of facts.plan.tasks) {
       lines.push(`- ${task.key}: ${task.number === null ? "no job yet" : `Job #${String(task.number)}`}, ${task.status ?? "waiting"}`);
+    }
+  }
+  const said = facts.humanMessages ?? [];
+  if (said.length > 0) {
+    lines.push("", `What humans wrote in the thread since #${number} started (oldest first; id in brackets):`);
+    for (const message of said) {
+      lines.push(`- [${message.id}] ${message.author}, ${message.at.toISOString().slice(0, 16).replace("T", " ")}: ${tail(message.text.replace(/\s+/g, " ").trim(), 400)}`);
     }
   }
   lines.push("", `Original task of #${number}:`, tail(facts.instruction, 2000));
@@ -105,7 +122,8 @@ export function reviewTeamPrompt(): string {
     "Procedure:",
     "1. As the very first thing, call mcp__orca__post_message with one short sentence saying what you are checking.",
     "2. Look at the changes (git fetch, git diff origin/main...origin/<branch> in the repository) and the state in the task. With mcp__orca__read_messages you can read the chat.",
-    "3. Decide:",
+    "3. Check what humans already said (section \"What humans wrote\" in the task): if a human already approved this result in words (e.g. \"gut\", \"passt\", \"ok\", \"go\", \"merge\", \"looks good\") and nothing they said later contradicts it, that is the approval: do not ask again. Merge with mcp__orca__merge_change_set and pass approvalMessageId = the id of that message (hello-orca checks that this human may approve).",
+    "4. Decide:",
     "   - If the task allows you to merge yourself, the work is complete, the PRs are mergeable and no checks are red: mcp__orca__merge_change_set with job and one sentence in reason. If a plan has failed, only merge if this step is complete on its own and breaks nothing.",
     "   - If the job is waiting for something that will come by itself soon (running checks, a new attempt at a plan step on the same branch), do not merge and say what it is waiting for.",
     "   - Otherwise (no merge permission, conflict, red checks, doubt about the content): merge nothing, ask the human.",

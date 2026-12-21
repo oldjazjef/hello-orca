@@ -152,7 +152,7 @@ export type FilesArchiveRequest = z.infer<typeof FilesArchiveRequest>;
 // ---------------------------------------------------------------- Tools in the runner (MCP server ↔ host)
 
 /** Files tools. The host executes them itself (over HTTP); they do not go to the server as `agentRequest`. */
-export const FileToolName = z.enum(["list_files", "read_file", "write_file"]);
+export const FileToolName = z.enum(["list_files", "read_file", "write_file", "delete_file"]);
 export type FileToolName = z.infer<typeof FileToolName>;
 
 /** Name of a staged file in the job folder (subfolder `files/`), assigned by the MCP server or host. */
@@ -188,10 +188,15 @@ export type WriteFileSocketInput = z.infer<typeof WriteFileSocketInput>;
 export const ReadFileSocketInput = z.object({ path: FilePath });
 export type ReadFileSocketInput = z.infer<typeof ReadFileSocketInput>;
 
+/** Input of `delete_file` (same for MCP and socket): the path in Files. */
+export const DeleteFileInput = z.object({ path: FilePath });
+export type DeleteFileInput = z.infer<typeof DeleteFileInput>;
+
 export const FileToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("list_files"), input: ListFilesInput }),
   z.object({ tool: z.literal("read_file"), input: ReadFileSocketInput }),
   z.object({ tool: z.literal("write_file"), input: WriteFileSocketInput }),
+  z.object({ tool: z.literal("delete_file"), input: DeleteFileInput }),
 ]);
 export type FileToolCall = z.infer<typeof FileToolCall>;
 
@@ -203,6 +208,9 @@ export type ReadFileResult = z.infer<typeof ReadFileResult>;
 
 export const WriteFileResult = z.object({ tool: z.literal("write_file"), file: ProjectFile });
 export type WriteFileResult = z.infer<typeof WriteFileResult>;
+
+export const DeleteFileResult = z.object({ tool: z.literal("delete_file"), path: z.string() });
+export type DeleteFileResult = z.infer<typeof DeleteFileResult>;
 
 /** Subfolder of the job folder in which the MCP server and host stage files. */
 export const STAGED_FILES_DIR = "files";

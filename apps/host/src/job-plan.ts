@@ -95,10 +95,10 @@ export function customMcpServers(job: Pick<AssignJobMessage, "harness">): { name
 }
 
 /**
- * Upper limit for a tool call before Claude aborts it. A question to a human can stay open for a long time;
- * hence one hour. The job's time limit still applies (it also counts during a question).
+ * Upper limit for a tool call before Claude or Codex aborts it. A question or review to a human can stay open for a
+ * long time (an afternoon, overnight); hence 24 hours. The job's time limit pauses meanwhile (see `humanWaitMs`).
  */
-export const MCP_TOOL_TIMEOUT_MS = 60 * 60 * 1000;
+export const MCP_TOOL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 /**
  * Start template within `setsid`: the command is then the leader of its own process group. Its PID is in
  * `$0` and is at the same time the group ID; then replaces itself with the command `$@` (no shell parsing of user data).
@@ -388,13 +388,13 @@ export function orcaNote(job: AssignJobMessage): string {
   lines.push(`- ${mcpToolName("request_job")} assigns a task to another team or agent of the project (target: handle without @, title: short title for humans). The task runs as its own job; with dependsOnCurrent it only starts after you succeed. Use it only if you really need another team for a subtask.`);
   const harness = harnessOf(job);
   if (harness.scratchpad) {
-    lines.push(`- Files of the project: a shared file storage for all agents and humans of the project, independent of the repository (e.g. drafts, images, notes, interim results for other teams). ${mcpToolName("write_file")} puts a file from the container under a path (replaces an existing one), ${mcpToolName("list_files")} shows the contents, ${mcpToolName("read_file")} fetches a file into the container. Only put there what others should see; code belongs in the repository.`);
+    lines.push(`- Files of the project: a shared file storage for all agents and humans of the project, independent of the repository (e.g. drafts, images, notes, interim results for other teams). ${mcpToolName("write_file")} puts a file from the container under a path (replaces an existing one), ${mcpToolName("list_files")} shows the contents, ${mcpToolName("read_file")} fetches a file into the container, ${mcpToolName("delete_file")} deletes one (tidy up drafts you replaced, or what a human asked you to remove). Only put there what others should see; code belongs in the repository.`);
   }
   if (harness.scratchpad) {
     lines.push(referencesNote(job));
   }
   if (harness.board) {
-    lines.push(`- Boards of the project: shared canvases of humans and agents with drawings, shapes, texts, notes, images and comments. A project can have several boards (by topic); the board tools take an optional board name, without it they use the first board. ${mcpToolName("board_read")} lists the boards and returns all elements as JSON (world coordinates in pixels, y pointing down) and who last changed them, ${mcpToolName("board_view")} shows the board or a region as an image, ${mcpToolName("board_edit")} creates, moves, changes and deletes elements and answers comments. ${mcpToolName("board_create")} creates a new, empty board (e.g. one per topic); create one yourself when the work needs a board that does not exist yet instead of asking a human. ${harness.scratchpad ? `You put images into Files with ${mcpToolName("write_file")} and place them with the operation add_image. ` : ""}Use the board when humans point you to it or you want to make ideas, sketches or drafts visible.`);
+    lines.push(`- Boards of the project: shared canvases of humans and agents with drawings, shapes, texts, notes, images and comments. A project can have several boards (by topic); the board tools take an optional board name, without it they use the first board. ${mcpToolName("board_read")} lists the boards and returns all elements as JSON (world coordinates in pixels, y pointing down) and who last changed them, ${mcpToolName("board_view")} shows the board or a region as an image, ${mcpToolName("board_edit")} creates, moves, changes and deletes elements and answers comments. ${mcpToolName("board_create")} creates a new, empty board (e.g. one per topic); create one yourself when the work needs a board that does not exist yet instead of asking a human. ${harness.scratchpad ? `You put images into Files with ${mcpToolName("write_file")} and place them with the operation add_image. ` : ""}Read and view boards whenever it helps. Change a board (place images, notes, drafts) only when a human explicitly asks for it (e.g. "put it on the board"); otherwise ask with ${mcpToolName("ask_human")} first, and never put the same image on a board twice.`);
   }
   if (harness.browser) {
     lines.push(`- Built-in browser: the tools mcp__${BROWSER_MCP_SERVER}__* control a headless Chromium in your container (open pages, click, fill in forms, screenshots). A dev server or static build you start in the container (in the background, e.g. \`npx vite --host 127.0.0.1 --port 5173 &\`) is reachable in this browser at http://localhost:<port> or http://127.0.0.1:<port>, also with a network allowlist; use these addresses, not the container's IP or hostname (Vite answers other host names with 403 "Invalid hostname"; if it must, set \`server.allowedHosts\` or \`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS\`). Other addresses (IPs, private networks) stay blocked. For collages or resizing of screenshots use \`sharp\` (Node, preinstalled: \`require("sharp")\`); there is no Python. It stores screenshots and snapshots in ${browserOutputDir(job.jobNumber)}, but only if you give no file name for the screenshot or an absolute path in this folder: a relative file name ends up in the repository and thus in the commit. You show a screenshot in the thread with ${mcpToolName("post_image")} and its path.`);
@@ -415,7 +415,7 @@ export function orcaNote(job: AssignJobMessage): string {
   );
   if (job.coordinator === true) {
     lines.push(
-      "- You are the coordinator and have all tools in the runner: shell, files, web, browser and subagents. Handle small tasks without a code change yourself instead of saying you cannot: try something out, install dependencies (`npm install`, `pnpm install`), start a dev server, take screenshots with the browser, put them into Files or on the board, look things up on the web.",
+      "- You are the coordinator and have all tools in the runner: shell, files, web, browser and subagents. Handle small tasks without a code change yourself instead of saying you cannot: try something out, install dependencies (`npm install`, `pnpm install`), start a dev server, take screenshots with the browser, put them into Files (on a board only if the human asked for it), look things up on the web.",
     );
     lines.push(
       "- What you change in the working directory is not adopted by hello-orca: there is no commit and no pull request. You propose code changes to the repository as a plan. Do not push and do not open or merge a pull request yourself.",

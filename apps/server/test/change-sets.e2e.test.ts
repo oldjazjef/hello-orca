@@ -169,7 +169,7 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
         .parse(await server.sql`SELECT number, coordinator, instruction FROM jobs WHERE reviews_job_id = ${jobId}`);
       expect(reviews).toHaveLength(1);
       expect(reviews[0]?.coordinator).toBe(true);
-      expect(reviews[0]?.instruction).toContain("You may not merge #1 yourself");
+      expect(reviews[0]?.instruction).toContain("You may not merge #1 on your own");
       expect(ready?.jobId).not.toBeNull();
       const view = await detailOf(jobId);
       expect(view.changeSet?.autoMergeNote).toContain("The coordinator is checking the approval");
@@ -719,6 +719,30 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       const res = await approve(jobId);
       expect(res.status).toBe(200);
       await socket.waitFor("mergeChangeSet", 3000);
+    });
+
+    it("auto-merge off: a human's approval in words in the thread lets the approval run merge, other messages do not", async () => {
+      const { jobId, threadId } = await readyChangeSet();
+      const review = await runningReview(jobId);
+      const [ownerRow] = z.array(z.object({ id: z.uuid() })).parse(await server.sql`SELECT id FROM users ORDER BY created_at LIMIT 1`);
+      const insert = async (kind: "human" | "agent", body: string, thread: string | null): Promise<string> => {
+        const [row] = z
+          .array(z.object({ id: z.uuid() }))
+          .parse(await server.sql`INSERT INTO chat_messages (project_id, thread_id, kind, author_user_id, body) VALUES (${projectId}, ${thread}, ${kind}, ${kind === "human" ? String(ownerRow?.id) : null}, ${body}) RETURNING id`);
+        return String(row?.id);
+      };
+      const elsewhere = await insert("human", "Gut", null);
+      const rejected = await callTool(review.id, { tool: "merge_change_set", input: { job: 1, reason: "Approved in the chat.", approvalMessageId: elsewhere } });
+      expect(rejected.ok ? "" : rejected.error).toContain("not an approval hello-orca can accept");
+      const fromAgent = await insert("agent", "Gut", threadId);
+      expect((await callTool(review.id, { tool: "merge_change_set", input: { job: 1, reason: "x", approvalMessageId: fromAgent } })).ok).toBe(false);
+
+      const approval = await insert("human", "Gut, so lassen", threadId);
+      const outcome = await callTool(review.id, { tool: "merge_change_set", input: { job: 1, reason: "Eme approved it in the thread.", approvalMessageId: approval } });
+      expect(outcome).toEqual({ ok: true, result: { tool: "merge_change_set", jobNumber: 1 } });
+      await socket.waitFor("mergeChangeSet", 3000);
+      const thread = (await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`)).messages.map((message) => message.body);
+      expect(thread.some((body) => body.includes("approved by the coordinator on behalf of"))).toBe(true);
     });
 
     it("rejects red checks, even if auto-merge is on", async () => {

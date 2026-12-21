@@ -59,7 +59,11 @@ export const RequestReviewInput = z.object({
 export type RequestReviewInput = z.infer<typeof RequestReviewInput>;
 
 /** Verdict on one image as the agent gets it. */
-export const ReviewedImage = ReviewVerdict.extend({ path: z.string() });
+export const ReviewedImage = ReviewVerdict.extend({
+  path: z.string(),
+  /** Copy of the image in Files with the marks drawn in as numbered circles; absent without marks (or on older servers). */
+  marked: z.string().optional(),
+});
 export type ReviewedImage = z.infer<typeof ReviewedImage>;
 
 /** Result of `request_review`: the verdicts per image, or only a written answer. */
@@ -100,6 +104,9 @@ export function reviewTextForAgent(images: readonly ReviewedImage[], comment: st
     for (const [markIndex, mark] of image.marks.entries()) {
       lines.push(`   mark ${String(markIndex + 1)} at ${describeMark(mark)}`);
     }
+    if (image.marked !== undefined) {
+      lines.push(`   The marks are drawn into a copy as numbered red circles: ${image.marked} (fetch it with read_file and look at it before you rework the image).`);
+    }
   }
   if (comment !== null && comment !== "") {
     lines.push(`Overall comment: ${comment}`);
@@ -111,11 +118,27 @@ export function reviewTextForAgent(images: readonly ReviewedImage[], comment: st
 }
 
 /** Text of the answer message in the thread, as humans read it. */
-export function reviewSummary(verdicts: readonly ReviewVerdict[], comment: string): string {
+export function reviewSummary(
+  verdicts: readonly ReviewVerdict[],
+  comment: string,
+  context: { readonly jobNumber?: number; readonly paths?: readonly string[] } = {},
+): string {
   const approved = verdicts.filter((verdict) => verdict.approved).length;
-  const head = approved === verdicts.length ? `Approved: all ${String(verdicts.length)} images.` : `Reviewed: ${String(approved)} of ${String(verdicts.length)} images approved, ${String(verdicts.length - approved)} rejected.`;
+  const job = context.jobNumber === undefined ? "" : ` (#${String(context.jobNumber)})`;
+  const head = approved === verdicts.length ? `Approved${job}: all ${String(verdicts.length)} images.` : `Reviewed${job}: ${String(approved)} of ${String(verdicts.length)} images approved, ${String(verdicts.length - approved)} rejected.`;
   const rejected = verdicts
-    .map((verdict, index) => (verdict.approved ? undefined : `- Image ${String(index + 1)}: ${verdict.comment === "" ? "rejected" : verdict.comment}`))
+    .map((verdict, index) => {
+      if (verdict.approved) {
+        return undefined;
+      }
+      const name = imageName(context.paths?.[index]);
+      return `- Image ${String(index + 1)}${name === "" ? "" : ` (\`${name}\`)`}: ${verdict.comment === "" ? "rejected" : verdict.comment}`;
+    })
     .filter((line): line is string => line !== undefined);
   return [head, ...rejected, ...(comment === "" ? [] : ["", comment])].join("\n");
+}
+
+/** File name of a path in Files (last segment); empty without a path. */
+function imageName(path: string | undefined): string {
+  return path === undefined ? "" : (path.split("/").pop() ?? path);
 }

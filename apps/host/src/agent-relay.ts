@@ -55,7 +55,12 @@ interface PendingRequest {
   readonly message: AgentRequestMessage;
   /** Connection of the MCP server waiting for the response; `undefined` if it has been closed in the meantime. */
   connection: Socket | undefined;
+  /** For a question or review to a human: when it was asked (the job's time limit pauses while it waits). */
+  readonly humanSince: number | undefined;
 }
+
+/** Tools that wait for a human; their waiting time does not count towards the job's time limit. */
+const HUMAN_TOOLS: ReadonlySet<string> = new Set(["ask_human", "request_review"]);
 
 /** Executes the Files tools (`FileBridge`); tests inject a fake. */
 export interface FileToolHandler {
@@ -99,8 +104,24 @@ export class AgentRelay implements AgentChannel {
   private send: ((message: AgentRequestMessage) => void) | undefined;
   private readonly jobs = new Map<string, JobSocket>();
   private readonly pending = new Map<string, PendingRequest>();
+  /** Per job: time already spent waiting for humans in answered questions. */
+  private readonly waited = new Map<string, number>();
 
-  constructor(private readonly options: AgentRelayOptions) {}
+  constructor(
+    private readonly options: AgentRelayOptions,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** How long the job has waited for humans so far, including a question that is still open. */
+  humanWaitMs(jobId: string): number {
+    let total = this.waited.get(jobId) ?? 0;
+    for (const entry of this.pending.values()) {
+      if (entry.jobId === jobId && entry.humanSince !== undefined) {
+        total += Math.max(0, this.now() - entry.humanSince);
+      }
+    }
+    return total;
+  }
 
   /** The client that sends requests to the server (set when the client is created). */
   attach(send: (message: AgentRequestMessage) => void): void {
@@ -188,6 +209,7 @@ export class AgentRelay implements AgentChannel {
       return;
     }
     this.jobs.delete(jobId);
+    this.waited.delete(jobId);
     for (const [requestId, entry] of this.pending) {
       if (entry.jobId === jobId) {
         this.pending.delete(requestId);
@@ -217,6 +239,9 @@ export class AgentRelay implements AgentChannel {
       return;
     }
     this.pending.delete(response.requestId);
+    if (entry.humanSince !== undefined) {
+      this.waited.set(entry.jobId, (this.waited.get(entry.jobId) ?? 0) + Math.max(0, this.now() - entry.humanSince));
+    }
     if (entry.connection === undefined || entry.connection.destroyed) {
       return;
     }
@@ -286,7 +311,7 @@ export class AgentRelay implements AgentChannel {
       return;
     }
     const message: AgentRequestMessage = { type: "agentRequest", jobId: job.jobId, requestId: request.requestId, call };
-    this.pending.set(request.requestId, { jobId: job.jobId, message, connection });
+    this.pending.set(request.requestId, { jobId: job.jobId, message, connection, humanSince: HUMAN_TOOLS.has(call.tool) ? this.now() : undefined });
     this.send?.(message);
   }
 

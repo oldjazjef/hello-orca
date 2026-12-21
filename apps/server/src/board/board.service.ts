@@ -1,14 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { Readable } from "node:stream";
 import { imageSize } from "image-size";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   applyBoardPatch,
   BOARD_ELEMENTS_MAX,
-  BOARD_INK,
   boardSelectionSummary,
-  BOARD_TEXT_MAX,
-  boardImagePath,
   BOARD_EVENTS_RECENT,
   BOARD_KIND_LABELS,
   BOARD_REPLIES_MAX,
@@ -26,20 +22,14 @@ import {
   type BoardResponse,
   type BoardSummary,
   type FileAuthor,
-  unionBounds,
 } from "@orca/protocol";
 import { and, asc, count, desc, eq, gt, inArray, max, min, sql } from "drizzle-orm";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type BoardElementRow, boardElements, type BoardEventRow, boardEvents, type BoardRow, boards, jobs, projectFiles, projects, users } from "../db/schema.js";
+import { type BoardElementRow, boardElements, type BoardEventRow, boardEvents, type BoardRow, boards, projectFiles, projects, users } from "../db/schema.js";
 import { type FileJob, FilesService } from "../files/files.service.js";
 import { boardSvg, renderPng, viewRegion } from "./board-image.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
-
-/** Width of an image that an agent shows in the chat and that also lands on the board. */
-const BOARD_AGENT_IMAGE_WIDTH = 480;
-/** Distance to the board's existing content. */
-const BOARD_AGENT_IMAGE_GAP = 80;
 
 /** Who changes the board: a human (web UI) or a job's agent (via the host). */
 export type BoardWriter = { readonly kind: "user"; readonly userId: string } | { readonly kind: "agent"; readonly job: FileJob };
@@ -113,38 +103,6 @@ export class BoardService {
   }
 
   /**
-   * Also places an image that an agent shows in the chat (`post_image`) on the board: bytes into Files under `board/…`,
-   * the image to the right of the existing content, the caption as text below it. That way people can keep
-   * thinking together there.
-   */
-  async placeJobImage(projectId: string, jobId: string, image: { fileName: string; bytes: Buffer; caption: string | undefined }): Promise<BoardOpsResponse> {
-    const [row] = await this.db
-      .select({ id: jobs.id, number: jobs.number, projectId: jobs.projectId, agentName: jobs.agentName })
-      .from(jobs)
-      .where(and(eq(jobs.id, jobId), eq(jobs.projectId, projectId)))
-      .limit(1);
-    if (row === undefined) {
-      throw new NotFoundException("Job not found.");
-    }
-    const job: FileJob = row;
-    const target = await this.defaultBoard(projectId);
-    const file = await this.files.writeByJob(job, boardImagePath(image.fileName, new Date(), randomUUID().slice(0, 8)), Readable.from([image.bytes]));
-    const natural = await this.naturalSize(projectId, file.id);
-    const w = Math.min(BOARD_AGENT_IMAGE_WIDTH, natural.width);
-    const h = Math.max(1, Math.round((w * natural.height) / Math.max(1, natural.width)));
-    const { elements } = await this.board(target.id);
-    const bounds = unionBounds(elements.map((element) => element.data));
-    const x = bounds === undefined ? 0 : Math.round(bounds.x + bounds.w + BOARD_AGENT_IMAGE_GAP);
-    const y = bounds === undefined ? 0 : Math.round(bounds.y);
-    const ops: BoardOp[] = [{ op: "create", element: { kind: "image", x, y, w, h, fileId: file.id, path: file.path } }];
-    const caption = image.caption?.trim().slice(0, BOARD_TEXT_MAX) ?? "";
-    if (caption !== "") {
-      ops.push({ op: "create", element: { kind: "text", x, y: y + h + 12, w, text: caption, fontSize: 16, color: BOARD_INK } });
-    }
-    return this.apply(projectId, target.id, { kind: "agent", job }, ops);
-  }
-
-  /**
    * Context for a task from the board: one sentence for humans ("2 notes, 1 image") and a list for the agent with
    * kind, ID and content of the elements. The server rejects unknown IDs (400).
    */
@@ -163,7 +121,7 @@ export class BoardService {
     const agentNote = [
       `Context from the board (${String(ordered.length)} selected elements${onlyBoard === undefined ? "" : ` on the board "${onlyBoard}"`}):`,
       ...lines,
-      `Look at the selection with mcp__orca__board_view (elementIds: ${JSON.stringify(ids)}) and read details with mcp__orca__board_read. You may put results, sketches and follow-up questions on the board with mcp__orca__board_edit.${onlyBoard === undefined ? "" : ` Pass board: ${JSON.stringify(onlyBoard)} to these tools.`}`,
+      `Look at the selection with mcp__orca__board_view (elementIds: ${JSON.stringify(ids)}) and read details with mcp__orca__board_read. Answer in the thread; change the board with mcp__orca__board_edit only if the human asks you to (e.g. reply to a comment there or place a result there).${onlyBoard === undefined ? "" : ` Pass board: ${JSON.stringify(onlyBoard)} to these tools.`}`,
     ].join("\n");
     return { summary: boardSelectionSummary(ordered.map((row) => row.data.kind)), agentNote };
   }

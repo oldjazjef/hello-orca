@@ -26,6 +26,7 @@ const ORCA_TOOLS = [
   "mcp__orca__list_files",
   "mcp__orca__read_file",
   "mcp__orca__write_file",
+  "mcp__orca__delete_file",
   "mcp__orca__list_references",
   "mcp__orca__read_reference",
   "mcp__orca__record_reference",
@@ -181,7 +182,7 @@ describe("Codex: flags per permission mode", () => {
       "-c",
       `mcp_servers.orca.env={ORCA_MCP_SOCKET="${SOCKET}",ORCA_MCP_FILES_DIR="/orca/files"}`,
       "-c",
-      "mcp_servers.orca.tool_timeout_sec=3600",
+      "mcp_servers.orca.tool_timeout_sec=86400",
       "-c",
       'mcp_servers.orca.default_tools_approval_mode="approve"',
     ]);
@@ -224,7 +225,7 @@ describe("Adapter selection by capability", () => {
     const claude = CLAUDE_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
     expect(claude.argv.slice(0, 2)).toEqual(["sh", "-c"]);
     expect(claude.argv[4]).toBe("claude");
-    expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000", CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "30000" });
+    expect(claude.env).toEqual({ MCP_TOOL_TIMEOUT: "86400000", CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "30000" });
     const codex = CODEX_ADAPTER.launch(job({ mode: "edit", allowedCommands: [] }), paths);
     expect(codex.argv[0]).toBe("codex");
     expect(codex.env).toEqual({ TZ: "UTC" });

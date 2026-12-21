@@ -45,6 +45,7 @@ import {
   RecordReferenceFields,
   RequestReviewInput,
   reviewTextForAgent,
+  DeleteFileInput,
 } from "@orca/protocol";
 import type { AgentCaller } from "./socket-client.js";
 import { listReferences, readReference, recordReference } from "./references.js";
@@ -64,6 +65,7 @@ const TOOL_GROUPS: Readonly<Record<string, ToolGroup>> = {
   list_files: "scratchpad",
   read_file: "scratchpad",
   write_file: "scratchpad",
+  delete_file: "scratchpad",
   list_references: "scratchpad",
   read_reference: "scratchpad",
   record_reference: "scratchpad",
@@ -126,7 +128,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Show image",
       description:
-        "Shows an image (PNG, JPEG, GIF, WebP, at most 4 MB) with an optional caption in this task's thread, e.g. a screenshot. path is absolute or relative to the working directory.",
+        "Shows an image (PNG, JPEG, GIF, WebP, at most 4 MB) with an optional caption in this task's thread, e.g. a screenshot. path is absolute or relative to the working directory. Post each image once; it does not go on a board (use board_edit add_image for that, and only when a human asked for it). Images you submit with request_review are shown on the review card; do not post them again.",
       inputSchema: PostImageToolInput.shape,
     },
     async (input) => toToolResult(await postImage(caller, input)),
@@ -351,7 +353,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     {
       title: "Merge change set",
       description:
-        "Coordinator only: approves the open change set (pull requests) of a job and has it merged (job: number without #, reason: one sentence for humans on why). Allowed if \"Auto-merge\" is on in the project or a human who may approve has assigned you. hello-orca rejects conflicts and red or running checks. hello-orca reports the result of the merge in the job's thread.",
+        "Coordinator only: approves the open change set (pull requests) of a job and has it merged (job: number without #, reason: one sentence for humans on why). Allowed if \"Auto-merge\" is on in the project, a human who may approve has assigned you, or a human who may approve already approved the result in words in the work's thread (pass that message's id as approvalMessageId; do not ask again then). hello-orca rejects conflicts and red or running checks. hello-orca reports the result of the merge in the job's thread.",
       inputSchema: MergeChangeSetInput.shape,
     },
     async (input) => {
@@ -495,6 +497,26 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
   );
 
   tools.set(
+    "delete_file",
+    server.registerTool(
+      "delete_file",
+      {
+        title: "Delete file from Files",
+        description:
+          "Deletes a file from the project's Files by its path. Use it to tidy up: remove drafts you replaced, duplicates, or files a human asked you to remove. Never delete files humans uploaded unless they asked you to. Reference sheets (references/<slug>/reference.json) cannot be deleted. A board element that shows a deleted image stays on the board; remove it with board_edit (op delete) if it should go too.",
+        inputSchema: DeleteFileInput.shape,
+      },
+      async (input) => {
+        const parsed = DeleteFileInput.safeParse(input);
+        if (!parsed.success) {
+          return toToolResult({ ok: false, error: parsed.error.issues.map((issue) => issue.message).join(" ") });
+        }
+        return toToolResult(await caller.call({ tool: "delete_file", input: parsed.data }));
+      },
+    ),
+  );
+
+  tools.set(
     "list_references",
     server.registerTool(
       "list_references",
@@ -542,7 +564,7 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       {
         title: "Ask a human to review images",
         description:
-          "Shows images from Files (put them there with write_file first) to a human as a review card in the thread and the main chat, next to the reference's images if you name one. The human approves or rejects each image with a comment and marks; you wait for the verdicts, which come back as the result. Rework rejected images and request a new review; do not present unreviewed images as final when they show a reference.",
+          "Shows images from Files (put them there with write_file first) to a human as a review card in the thread and the main chat, next to the reference's images if you name one. The human approves or rejects each image with a comment and marks; you wait for the verdicts, which come back as the result. Rework rejected images and request a new review; do not present unreviewed images as final when they show a reference. The card shows the images: do not also post them with post_image. When the verdicts name a marked copy, fetch it with read_file and look at it; when the answer names attached files, look at them too.",
         inputSchema: RequestReviewInput.shape,
       },
       async (input) => {
@@ -785,6 +807,8 @@ export function describeResult(result: AgentSocketResult): string {
       return `File "${result.file.path}" staged (${describeFile(result.file)}).`;
     case "write_file":
       return `File "${result.file.path}" saved in Files (${describeFile(result.file)}).`;
+    case "delete_file":
+      return `File "${result.path}" deleted from Files.`;
     case "board_read":
       return JSON.stringify(
         {

@@ -101,8 +101,9 @@ const USAGE_LIMIT_ERROR = /^(?:Usage limit reached|Nutzungslimit erreicht)/i;
 /** Surcharge on the reported reset time so that the job does not start exactly on the second. */
 const USAGE_LIMIT_GRACE_MS = 60_000;
 /**
- * Statuses in which the time limit applies (FR-JOB-09): the job is at the host and has no result yet. Also during
- * a question to a human (`waiting_for_input`) the time keeps running: the time limit counts from the assignment.
+ * Statuses in which the time limit applies (FR-JOB-09): the job is at the host and has no result yet. The time limit
+ * counts from the assignment, minus the time the job waited for humans (questions, reviews): a review that takes the
+ * human an afternoon must not make the job fail.
  */
 const WATCHED_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
 /** How many blocks backwards are searched for the last text when the host reports no summary. */
@@ -1844,6 +1845,11 @@ export class JobsService {
       if (job.assignedAt === null || now.getTime() < job.assignedAt.getTime() + job.timeoutMs + this.config.jobWatchdogGraceMs) {
         continue;
       }
+      // Time spent waiting for a human (question, review) does not count: the job was not working then.
+      const waited = await this.humanWaitMs(job.id, now);
+      if (now.getTime() < job.assignedAt.getTime() + job.timeoutMs + waited + this.config.jobWatchdogGraceMs) {
+        continue;
+      }
       const reason = `Time limit of ${String(Math.round(job.timeoutMs / 1000))} seconds exceeded; the host reported no result.`;
       const updated = await this.db
         .update(jobs)
@@ -1864,6 +1870,15 @@ export class JobsService {
       await this.reportBack(job.id);
       await this.scheduler.schedule(job.projectId);
     }
+  }
+
+  /** How long the job has waited for humans so far (all its questions and reviews, an open one until `now`). */
+  private async humanWaitMs(jobId: string, now: Date): Promise<number> {
+    const questions = await this.db
+      .select({ createdAt: agentQuestions.createdAt, answeredAt: agentQuestions.answeredAt, closedAt: agentQuestions.closedAt })
+      .from(agentQuestions)
+      .where(eq(agentQuestions.jobId, jobId));
+    return humanWaitMs(questions, now);
   }
 
   /**
@@ -2246,4 +2261,14 @@ function repositoryText(repository: JobRepository): string {
 function firstLineOf(text: string): string {
   const line = text.split("\n")[0]?.trim() ?? "";
   return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+}
+
+/** Sum of the waiting times of a job's questions; an unanswered, still open question counts until `now`. */
+export function humanWaitMs(questions: readonly { readonly createdAt: Date; readonly answeredAt: Date | null; readonly closedAt: Date | null }[], now: Date): number {
+  let total = 0;
+  for (const question of questions) {
+    const end = question.answeredAt ?? question.closedAt ?? now;
+    total += Math.max(0, end.getTime() - question.createdAt.getTime());
+  }
+  return total;
 }

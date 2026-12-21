@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, Param, Put, Query, Req, Res, UseGuards } from "@nestjs/common";
 import { FileByPathQuery, ListFilesQuery, type ProjectFile, type ProjectFileListResponse, UploadFileQuery } from "@orca/protocol";
 import type { Request, Response } from "express";
 import { Public } from "../auth/public.decorator.js";
@@ -10,7 +10,7 @@ import { AuthenticatedHost, HostAuthGuard } from "./host-auth.guard.js";
 import { sendFile } from "./send-file.js";
 
 /**
- * Files for a host's agents: the host executes a job's MCP tools `list_files`, `read_file` and `write_file`
+ * Files for a host's agents: the host executes a job's MCP tools `list_files`, `read_file`, `write_file` and `delete_file`
  * via these endpoints. Only for jobs that run on a runner of this host.
  */
 @Controller("host/jobs/:jobId/files")
@@ -37,5 +37,11 @@ export class HostFilesController {
   async upload(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown, @Req() request: Request): Promise<ProjectFile> {
     const { path } = parseOrBadRequest(UploadFileQuery, query);
     return this.files.writeByJob(await this.files.liveJobOfHost(hostId, jobId, "scratchpad"), path, request);
+  }
+
+  @Delete("content")
+  async remove(@AuthenticatedHost() hostId: string, @Param("jobId", UuidPipe) jobId: string, @Query() query: unknown): Promise<ProjectFile> {
+    const { path } = parseOrBadRequest(FileByPathQuery, query);
+    return this.files.removeByJob(await this.files.liveJobOfHost(hostId, jobId, "scratchpad"), path);
   }
 }

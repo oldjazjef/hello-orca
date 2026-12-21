@@ -17,6 +17,8 @@ export interface AgentPaths {
 export interface AgentChannel {
   open(jobId: string, runnerId: string, groups?: readonly ToolGroup[], repositories?: readonly { readonly alias: string; readonly url: string }[], jobNumber?: number): Promise<AgentPaths>;
   close(jobId: string): Promise<void>;
+  /** How long the job has waited for humans (questions, reviews); this time does not count towards its time limit. */
+  humanWaitMs?(jobId: string): number;
 }
 
 /**

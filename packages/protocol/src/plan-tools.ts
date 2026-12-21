@@ -284,6 +284,12 @@ export const MergeChangeSetInput = z.object({
   job: z.number().int().min(1),
   /** One sentence for humans on why it is merged (appears in the job's thread). */
   reason: z.string().trim().min(1, { error: "The reason is empty." }).max(500, { error: "At most 500 characters allowed." }),
+  /**
+   * The human's message in the work's thread that already approved the result in words ("Gut", "passt", "merge").
+   * hello-orca checks that it is a human's message in that thread, written after the job started, by someone who may
+   * approve; the approval then counts as theirs.
+   */
+  approvalMessageId: z.uuid().optional(),
 });
 export type MergeChangeSetInput = z.output<typeof MergeChangeSetInput>;
 
