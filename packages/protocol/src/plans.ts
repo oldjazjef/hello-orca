@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OptionalAgentModel } from "./models.js";
+import { AgentEffort, OptionalAgentEffort, OptionalAgentModel } from "./models.js";
 import { ChangeSetStatus } from "./change-sets.js";
 import { JobStatus } from "./host.js";
 import { PlanTaskInput, planGraphProblem } from "./plan-tools.js";
@@ -83,6 +83,8 @@ export const CoordinatorSettings = z.object({
   capability: z.string(),
   /** Model of the coordinator; `null` = CLI default. */
   model: z.string().nullable(),
+  /** Reasoning effort of the coordinator; `null` = CLI default. */
+  effort: AgentEffort.nullable().default(null),
   /** Model provider of the coordinator; `null` = the CLI's own login on the host. */
   providerId: z.uuid().nullable(),
 });
@@ -94,6 +96,8 @@ export const UpdateCoordinatorSettingsRequest = z.object({
   prompt: z.string().trim().max(30_000, { error: "At most 30000 characters allowed." }),
   /** Model of the coordinator; empty or missing = CLI default. */
   model: OptionalAgentModel,
+  /** Reasoning effort of the coordinator; empty or missing = CLI default. */
+  effort: OptionalAgentEffort,
   /** Model provider of the coordinator; missing or `null` = the CLI's own login on the host. */
   providerId: z.uuid().nullable().default(null),
 });

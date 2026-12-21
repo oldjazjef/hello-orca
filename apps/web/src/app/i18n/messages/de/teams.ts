@@ -91,6 +91,8 @@ export const teams: Messages["teams"] = {
     model: "Modell (optional)",
     modelHint: "Leer lassen für den Standard der CLI. Vorschläge passen zur Capability; jeder Modellname der CLI geht, z. B. sonnet oder claude-sonnet-5-5.",
     modelPlaceholder: "Standard der CLI",
+    effort: "Denkaufwand (optional)",
+    effortHint: "Wie viel das Modell nachdenkt; höhere Stufen kosten mehr Tokens. Wird nicht an kompatible Modell-Anbieter gesendet.",
     role: "Rolle bzw. Prompt-Ergänzung",
     permission: "Berechtigung",
     commands: "Freigegebene Befehle",

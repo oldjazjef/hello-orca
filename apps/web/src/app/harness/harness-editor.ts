@@ -12,7 +12,7 @@ import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { t } from "../i18n/i18n";
 import { checkedOf } from "./form-helpers";
-import { McpServersPluginForm, MemoryPluginForm, EnvironmentPluginForm, NetworkPluginForm, LimitsPluginForm, SandboxPluginForm, SessionPluginForm, UsagePluginForm, VerifyPluginForm } from "./plugin-forms";
+import { EconomyPluginForm, McpServersPluginForm, MemoryPluginForm, EnvironmentPluginForm, NetworkPluginForm, LimitsPluginForm, SandboxPluginForm, SessionPluginForm, UsagePluginForm, VerifyPluginForm } from "./plugin-forms";
 
 /** A category of the editor with its plugins. */
 interface Group {
@@ -28,7 +28,7 @@ interface Group {
 @Component({
   selector: "orca-harness-editor",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [UsagePluginForm, SessionPluginForm, VerifyPluginForm, LimitsPluginForm, SandboxPluginForm, NetworkPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm],
+  imports: [EconomyPluginForm, UsagePluginForm, SessionPluginForm, VerifyPluginForm, LimitsPluginForm, SandboxPluginForm, NetworkPluginForm, MemoryPluginForm, McpServersPluginForm, EnvironmentPluginForm],
   template: `
     <section class="stack" aria-labelledby="harness-heading" data-testid="harness-editor">
       <div>
@@ -70,6 +70,9 @@ interface Group {
                 }
                 @if (entry.state.id === "session") {
                   <orca-session-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
+                }
+                @if (entry.state.id === "economy") {
+                  <orca-economy-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
                 }
                 @if (entry.state.id === "verify") {
                   <orca-verify-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
@@ -278,6 +281,8 @@ function pluginTitle(id: HarnessPluginId): string {
       return t("harness.plugins.sandbox.title");
     case "limits":
       return t("harness.plugins.limits.title");
+    case "economy":
+      return t("harness.plugins.economy.title");
   }
 }
 
@@ -307,5 +312,7 @@ function pluginSummary(id: HarnessPluginId): string {
       return t("harness.plugins.sandbox.summary");
     case "limits":
       return t("harness.plugins.limits.summary");
+    case "economy":
+      return t("harness.plugins.economy.summary");
   }
 }

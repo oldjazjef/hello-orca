@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { type CoordinatorSettings, type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
+import { AgentEffort, type CoordinatorSettings, type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
 import { ModelProvidersStore } from "../providers/model-providers-store";
 import type { z } from "zod";
 import { t } from "../i18n/i18n";
@@ -58,6 +58,14 @@ import { apiErrorMessage } from "../api/error-message";
                 }
               </datalist>
             </orca-form-field>
+            <orca-form-field [label]="t('project.coordinator.effort')" inputId="coordinator-effort" [hint]="t('project.coordinator.effortHint')">
+              <select id="coordinator-effort" formControlName="effort" data-testid="coordinator-effort-input">
+                <option value="">{{ t("project.coordinator.modelPlaceholder") }}</option>
+                @for (level of efforts; track level) {
+                  <option [value]="level">{{ level }}</option>
+                }
+              </select>
+            </orca-form-field>
             <orca-form-field [label]="t('project.coordinator.prompt')" inputId="coordinator-prompt" [hint]="t('project.coordinator.promptHint')">
               <textarea id="coordinator-prompt" formControlName="prompt" rows="6" data-testid="coordinator-prompt-input"></textarea>
             </orca-form-field>
@@ -76,6 +84,8 @@ import { apiErrorMessage } from "../api/error-message";
             <dd data-testid="max-parallel-readonly">{{ current.maxParallelJobs }}</dd>
             <dt>{{ t("project.coordinator.modelShort") }}</dt>
             <dd data-testid="coordinator-model-readonly">{{ current.model ?? t("project.coordinator.modelPlaceholder") }}</dd>
+            <dt>{{ t("project.coordinator.effortShort") }}</dt>
+            <dd data-testid="coordinator-effort-readonly">{{ current.effort ?? t("project.coordinator.modelPlaceholder") }}</dd>
             <dt>{{ t("providers.agent.label") }}</dt>
             <dd data-testid="coordinator-provider-readonly">{{ providerName(current.providerId) }}</dd>
           </dl>
@@ -118,9 +128,11 @@ export class CoordinatorSettingsSection implements OnInit {
     maxParallelJobs: 3,
     prompt: "",
     model: "",
+    effort: "",
     providerId: "",
   });
 
+  protected readonly efforts = AgentEffort.options;
   private readonly store = inject(ModelProvidersStore);
   protected readonly providers = computed<readonly ModelProvider[]>(() => this.store.providers(this.workspaceId())());
 
@@ -131,7 +143,7 @@ export class CoordinatorSettingsSection implements OnInit {
       .subscribe({
         next: (settings) => {
           this.settings.set(settings);
-          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt, model: settings.model ?? "", providerId: settings.providerId ?? "" });
+          this.form.reset({ planApprovalRequired: settings.planApprovalRequired, maxParallelJobs: settings.maxParallelJobs, prompt: settings.prompt, model: settings.model ?? "", effort: settings.effort ?? "", providerId: settings.providerId ?? "" });
         },
         error: (error: unknown) => {
           this.loadError.set(apiErrorMessage(error, t("project.coordinator.loadFailed")));
@@ -222,6 +234,6 @@ export class CoordinatorSettingsSection implements OnInit {
 
   private payload(): z.input<typeof UpdateSettingsSchema> {
     const value = this.form.getRawValue();
-    return { planApprovalRequired: value.planApprovalRequired, maxParallelJobs: value.maxParallelJobs, prompt: value.prompt, model: value.model, providerId: value.providerId === "" ? null : value.providerId };
+    return { planApprovalRequired: value.planApprovalRequired, maxParallelJobs: value.maxParallelJobs, prompt: value.prompt, model: value.model, effort: value.effort === "" ? null : AgentEffort.parse(value.effort), providerId: value.providerId === "" ? null : value.providerId };
   }
 }

@@ -1,4 +1,4 @@
-import type { AssignJobMessage, JobProvider } from "@orca/protocol";
+import { type AgentEffort, type AssignJobMessage, type JobProvider, providerNeedsBaseUrl } from "@orca/protocol";
 
 // Model providers (FR-PROV-02): the job runs with the CLI's own client, pointed at an API key or a compatible endpoint
 // instead of the login on the host. Claude Code reads `ANTHROPIC_*` (https://code.claude.com/docs/en/llm-gateway),
@@ -96,4 +96,9 @@ export function codexWebSearchAvailable(job: Pick<AssignJobMessage, "provider">)
 export function providerSecrets(job: Pick<AssignJobMessage, "provider">): string[] {
   const key = job.provider?.apiKey;
   return key !== undefined && key.length >= 4 ? [key] : [];
+}
+
+/** The job's reasoning effort; none on a compatible endpoint, which may reject the parameter. */
+export function effortOf(job: Pick<AssignJobMessage, "effort" | "provider">): AgentEffort | undefined {
+  return job.provider !== undefined && providerNeedsBaseUrl(job.provider.kind) ? undefined : job.effort;
 }

@@ -33,6 +33,7 @@ function jobWith(overrides: Partial<Job>): Job {
     teamId: TEAM_ID,
     teamName: "Development",
     model: null,
+    effort: null,
     instruction: "hello",
     repositoryAliases: ["game-client"],
     createdById: ME,

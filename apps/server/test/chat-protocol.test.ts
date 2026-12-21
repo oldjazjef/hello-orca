@@ -200,7 +200,7 @@ describe("Host wire protocol for jobs", () => {
   const runnerId = "11111111-2222-4333-8444-555555555555";
 
   it("is at version 14", () => {
-    expect(HOST_PROTOCOL_VERSION).toBe(14);
+    expect(HOST_PROTOCOL_VERSION).toBe(15);
   });
 
   it("accepts assignJob and cancelJob from the server", () => {

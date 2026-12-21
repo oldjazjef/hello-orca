@@ -67,6 +67,7 @@ void main() {
         'repositoryAliases': <String>[],
         'permissions': {'mode': 'edit', 'allowedCommands': <String>[]},
         'model': 'opus',
+        'effort': null,
         'providerId': null,
       },
     ]);

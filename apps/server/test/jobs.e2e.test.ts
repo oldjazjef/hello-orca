@@ -429,7 +429,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
         server,
         owner,
         workspaceId,
-        teamBody({ name: "Models", handle: "models", agents: [agentBody("fast", "claude", { model: " haiku " })] }),
+        teamBody({ name: "Models", handle: "models", agents: [agentBody("fast", "claude", { model: " haiku ", effort: "low" })] }),
       );
       expect(template.agents[0]?.model).toBe("haiku");
       await instantiate(server, owner, workspaceId, projectId, template.id);
@@ -438,6 +438,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
 
       const sent = await socket.waitFor("assignJob");
       expect(sent.model).toBe("haiku");
+      expect(sent.effort).toBe("low");
       const listed = JobListResponse.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs`, { cookie: owner })).body);
       expect(listed.jobs.find((job) => job.id === sent.jobId)?.model).toBe("haiku");
 
@@ -446,6 +447,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
       await postMessage(server, owner, workspaceId, projectId, "@code-reviewer without model");
       await expect.poll(() => assignments(socket).length, { timeout: 2000 }).toBe(2);
       expect(assignments(socket)[1]).not.toHaveProperty("model");
+      expect(assignments(socket)[1]).not.toHaveProperty("effort");
     });
 
     it("fixes the agent's mode on the job at the time of the task; later changes have no effect", async () => {

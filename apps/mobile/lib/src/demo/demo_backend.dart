@@ -752,6 +752,7 @@ class DemoBackend extends http.BaseClient {
           'handle': 'coordinator',
           'capability': 'claude',
           'model': null,
+          'effort': null,
           'providerId': null,
         });
       case ('GET', ['workspaces', _, 'projects', _, 'files', 'quota']):
@@ -4074,6 +4075,8 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
           ? null
           : _time(finishedMinutesAgo),
       'model': model,
+      'effort': null,
+      'usage': null,
       'attempt': 1,
       'activity': activity,
       'latestReply': null,
@@ -4201,6 +4204,7 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       'repositoryAliases': const <String>[],
       'permissions': {'mode': 'edit', 'allowedCommands': const <String>[]},
       'model': 'sonnet',
+      'effort': null,
       'providerId': null,
     };
     return {

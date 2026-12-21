@@ -2,6 +2,7 @@ import { FormArray, FormControl, FormGroup } from "@angular/forms";
 import {
   type Agent,
   AgentInput,
+  type AgentEffort,
   AllowedCommand,
   type AgentPermissions,
   CapabilityName,
@@ -67,6 +68,8 @@ export interface AgentFormSource {
   readonly permissions: AgentPermissions;
   /** Model of the CLI; `null` = CLI default. */
   readonly model: string | null;
+  /** Reasoning effort; `null` = CLI default. */
+  readonly effort: AgentEffort | null;
   /** Model provider; `null` = the CLI login on the host. */
   readonly providerId: string | null;
 }
@@ -93,6 +96,8 @@ export interface AgentFormRaw {
   readonly permissionMode: string;
   readonly allowedCommands: string;
   readonly model: string;
+  /** Reasoning effort; empty = CLI default. */
+  readonly effort: string;
   /** Provider ID; empty = the CLI login on the host. */
   readonly providerId: string;
 }
@@ -117,6 +122,7 @@ export type AgentGroup = FormGroup<{
   permissionMode: FormControl<PermissionMode>;
   allowedCommands: FormControl<string>;
   model: FormControl<string>;
+  effort: FormControl<string>;
   providerId: FormControl<string>;
 }>;
 
@@ -141,6 +147,7 @@ export const EMPTY_AGENT: AgentFormSource = {
   repositoryAliases: [],
   permissions: DEFAULT_AGENT_PERMISSIONS,
   model: null,
+  effort: null,
   providerId: null,
 };
 
@@ -182,6 +189,7 @@ export function teamSourceOf(team: Pick<TeamTemplate, "name" | "handle" | "task"
       repositoryAliases: agent.repositoryAliases,
       permissions: agent.permissions,
       model: agent.model,
+      effort: agent.effort,
       providerId: agent.providerId,
     })),
   };
@@ -198,6 +206,7 @@ export function newAgentGroup(agent: AgentFormSource = EMPTY_AGENT): AgentGroup 
     permissionMode: new FormControl<PermissionMode>(agent.permissions.mode, { nonNullable: true }),
     allowedCommands: new FormControl(agent.permissions.allowedCommands.join("\n"), { nonNullable: true }),
     model: new FormControl(agent.model ?? "", { nonNullable: true, validators: [AGENT_VALIDATORS.model] }),
+    effort: new FormControl(agent.effort ?? "", { nonNullable: true }),
     providerId: new FormControl(agent.providerId ?? "", { nonNullable: true }),
   });
 }
@@ -237,6 +246,7 @@ export function buildTeamInput(raw: TeamFormRaw): TeamBuildResult {
       repositoryAliases: parseAliasList(agent.repositoryAliases),
       permissions: { mode: agent.permissionMode, allowedCommands: parseCommandLines(agent.allowedCommands) },
       model: agent.model,
+      effort: agent.effort,
       providerId: agent.providerId === "" ? null : agent.providerId,
     })),
   };

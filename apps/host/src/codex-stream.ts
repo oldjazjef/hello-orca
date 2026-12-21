@@ -65,7 +65,7 @@ const ThreadStartedEvent = z.looseObject({ type: z.literal("thread.started"), th
 const TurnStartedEvent = z.looseObject({ type: z.literal("turn.started") });
 const TurnCompletedEvent = z.looseObject({
   type: z.literal("turn.completed"),
-  usage: z.looseObject({ input_tokens: z.number().optional(), cached_input_tokens: z.number().optional(), output_tokens: z.number().optional() }).optional(),
+  usage: z.looseObject({ input_tokens: z.number().optional(), cached_input_tokens: z.number().optional(), cache_write_input_tokens: z.number().optional(), output_tokens: z.number().optional() }).optional(),
 });
 const TurnFailedEvent = z.looseObject({
   type: z.literal("turn.failed"),
@@ -156,9 +156,20 @@ export function createCodexParser(): CodexLineParser {
       case "turn.completed": {
         const final: FinalResult = { isError: false, subtype: "", text: lastMessage, numTurns: undefined };
         const usage = event.usage;
-        // Codex states no costs, only tokens; cached input counts toward the cache tokens.
+        // Codex states no costs, only tokens. Its input includes what was read from and written to the cache.
+        const cached = usage?.cached_input_tokens ?? 0;
+        const written = usage?.cache_write_input_tokens;
         const reported =
-          usage === undefined ? {} : { usage: { inputTokens: (usage.input_tokens ?? 0) - (usage.cached_input_tokens ?? 0), outputTokens: usage.output_tokens ?? 0, cacheTokens: usage.cached_input_tokens ?? 0 } };
+          usage === undefined
+            ? {}
+            : {
+                usage: {
+                  inputTokens: Math.max(0, (usage.input_tokens ?? 0) - cached - (written ?? 0)),
+                  outputTokens: usage.output_tokens ?? 0,
+                  cacheTokens: cached + (written ?? 0),
+                  cacheWriteTokens: written ?? null,
+                },
+              };
         return { chunks: [text("status", "Run finished.")], final, usageLimit: false, ...reported };
       }
       case "turn.failed": {

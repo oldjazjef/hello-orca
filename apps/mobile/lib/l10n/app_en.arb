@@ -1142,5 +1142,14 @@
   "knowledgeAsOfReset": "Today",
   "knowledgeMore": "More",
   "knowledgeExport": "Export for Obsidian",
-  "knowledgeExportFailed": "The export failed."
+  "knowledgeExportFailed": "The export failed.",
+  "agentEffort": "Effort (optional)",
+  "agentEffortHint": "How much the model thinks; higher levels cost more tokens. Not sent to compatible model providers.",
+  "agentEffortDefault": "CLI default",
+  "metaEffort": "Effort",
+  "metaUsage": "Usage",
+  "usageTokens": "{input} tokens in, {output} out",
+  "usageTokensCached": "{input} tokens in ({percent}% from cache, {written} written to cache), {output} out",
+  "@usageTokens": {"placeholders": {"input": {"type": "String"}, "output": {"type": "String"}}},
+  "@usageTokensCached": {"placeholders": {"input": {"type": "String"}, "percent": {"type": "int"}, "written": {"type": "String"}, "output": {"type": "String"}}}
 }

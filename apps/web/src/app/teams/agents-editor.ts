@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
-import { type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli } from "@orca/protocol";
+import { AgentEffort, type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli } from "@orca/protocol";
 import { type AbstractControl, type FormArray, ReactiveFormsModule } from "@angular/forms";
 import { visibleError } from "../auth/zod-validator";
 import { t } from "../i18n/i18n";
@@ -61,6 +61,14 @@ import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup,
               </datalist>
             </orca-form-field>
           </div>
+          <orca-form-field [label]="t('teams.agents.effort')" [inputId]="'agent-' + index + '-effort'" [hint]="t('teams.agents.effortHint')">
+            <select [id]="'agent-' + index + '-effort'" formControlName="effort" data-testid="agent-effort">
+              <option value="">{{ t("teams.agents.modelPlaceholder") }}</option>
+              @for (level of efforts; track level) {
+                <option [value]="level">{{ level }}</option>
+              }
+            </select>
+          </orca-form-field>
           <orca-form-field [label]="t('teams.agents.role')" [inputId]="'agent-' + index + '-role'" [error]="error(agent.controls.rolePrompt)">
             <textarea [id]="'agent-' + index + '-role'" formControlName="rolePrompt" rows="3"></textarea>
           </orca-form-field>
@@ -137,6 +145,7 @@ export class AgentsEditor {
   });
 
   protected readonly permissionOptions = permissionModeOptions;
+  protected readonly efforts = AgentEffort.options;
 
   protected error(control: AbstractControl): string | null {
     return visibleError(control);

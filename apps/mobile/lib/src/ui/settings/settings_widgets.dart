@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/settings.dart';
 import 'package:orca_mobile/src/core/errors.dart';
@@ -212,3 +213,31 @@ Future<T?> runBusy<T>(
 
 /// Starts [future] without waiting; for button callbacks.
 void fireAndForget(Future<void> future) => unawaited(future);
+
+/// Reasoning effort of an agent; `null` = the CLI's default. Read only without [onChanged].
+class EffortField extends StatelessWidget {
+  const EffortField({required this.value, required this.onChanged, super.key});
+
+  final String? value;
+  final ValueChanged<String?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return DropdownButtonFormField<String?>(
+      initialValue: value,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: l10n.agentEffort,
+        helperText: l10n.agentEffortHint,
+        helperMaxLines: 3,
+      ),
+      items: [
+        DropdownMenuItem(value: null, child: Text(l10n.agentEffortDefault)),
+        for (final level in agentEfforts)
+          DropdownMenuItem(value: level, child: Text(level)),
+      ],
+      onChanged: onChanged,
+    );
+  }
+}

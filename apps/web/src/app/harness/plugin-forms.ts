@@ -106,6 +106,10 @@ export class UsagePluginForm extends PluginForm {
     <form class="stack" (submit)="submit($event)">
       <label class="checkbox"><input type="checkbox" [checked]="onRetry()" (change)="onRetry.set(checked($event))" data-testid="session-retry" /> {{ t("harness.session.onRetry") }}</label>
       <label class="checkbox"><input type="checkbox" [checked]="onFollowUp()" (change)="onFollowUp.set(checked($event))" data-testid="session-follow-up" /> {{ t("harness.session.onFollowUp") }}</label>
+      <label>
+        {{ t("harness.session.maxColdTokens") }}
+        <input type="text" inputmode="numeric" [value]="maxColdTokens()" (input)="maxColdTokens.set(text($event))" data-testid="session-max-cold" />
+      </label>
       <p class="hint">{{ t("harness.session.hint") }}</p>
       <div class="actions">
         <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
@@ -122,7 +126,9 @@ export class SessionPluginForm extends PluginForm {
   readonly saved = output<HarnessConfigInputs["session"]>();
   protected readonly onRetry = signal(true);
   protected readonly onFollowUp = signal(true);
+  protected readonly maxColdTokens = signal("");
   protected readonly checked = checkedOf;
+  protected readonly text = textOf;
 
   constructor() {
     super();
@@ -131,13 +137,69 @@ export class SessionPluginForm extends PluginForm {
       untracked(() => {
         this.onRetry.set(value.onRetry);
         this.onFollowUp.set(value.onFollowUp);
+        this.maxColdTokens.set(value.maxColdTokens === null ? "" : String(value.maxColdTokens));
       });
     });
   }
 
   protected submit(event: Event): void {
     event.preventDefault();
-    this.saved.emit({ onRetry: this.onRetry(), onFollowUp: this.onFollowUp() });
+    this.saved.emit({ onRetry: this.onRetry(), onFollowUp: this.onFollowUp(), maxColdTokens: numberOrNull(this.maxColdTokens()) });
+  }
+}
+
+@Component({
+  selector: "orca-economy-form",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <form class="stack" (submit)="submit($event)">
+      <label>
+        {{ t("harness.economy.maxOutputChars") }}
+        <input type="text" inputmode="numeric" [value]="output()" (input)="output.set(text($event))" data-testid="economy-output" />
+      </label>
+      <label>
+        {{ t("harness.economy.compactAtTokens") }}
+        <input type="text" inputmode="numeric" [value]="compact()" (input)="compact.set(text($event))" data-testid="economy-compact" />
+      </label>
+      <label>
+        {{ t("harness.economy.subagentModel") }}
+        <input type="text" [value]="model()" (input)="model.set(text($event))" autocomplete="off" data-testid="economy-subagent" />
+      </label>
+      <p class="hint">{{ t("harness.economy.hint") }}</p>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary" [disabled]="saving()" data-testid="plugin-save">{{ t("harness.form.save") }}</button>
+        @if (error(); as message) {
+          <span class="field-error" role="alert" data-testid="plugin-error">{{ message }}</span>
+        }
+      </div>
+    </form>
+  `,
+  styles: FORM_STYLES,
+})
+export class EconomyPluginForm extends PluginForm {
+  readonly config = input.required<HarnessConfigs["economy"]>();
+  readonly saved = output<HarnessConfigInputs["economy"]>();
+  protected readonly output = signal("");
+  protected readonly compact = signal("");
+  protected readonly model = signal("");
+  protected readonly text = textOf;
+
+  constructor() {
+    super();
+    effect(() => {
+      const value = this.config();
+      untracked(() => {
+        this.output.set(value.maxOutputChars === null ? "" : String(value.maxOutputChars));
+        this.compact.set(value.compactAtTokens === null ? "" : String(value.compactAtTokens));
+        this.model.set(value.subagentModel ?? "");
+      });
+    });
+  }
+
+  protected submit(event: Event): void {
+    event.preventDefault();
+    const model = this.model().trim();
+    this.saved.emit({ maxOutputChars: numberOrNull(this.output()), compactAtTokens: numberOrNull(this.compact()), subagentModel: model === "" ? null : model });
   }
 }
 

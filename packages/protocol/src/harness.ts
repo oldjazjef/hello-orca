@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentModel } from "./models.js";
 
 // Harness as a plugin system: everything around running the agents (tools, Files, board, browser, custom MCP servers,
 // environment and secrets, verify command, sessions, costs, project memory, sandbox) is a plugin that is
@@ -7,7 +8,7 @@ import { z } from "zod";
 // of their own (`schedules.ts`).
 
 /** The harness plugins. */
-export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "memory", "sandbox", "network", "limits"]);
+export const HarnessPluginId = z.enum(["scratchpad", "board", "browser", "usage", "session", "mcp-servers", "environment", "verify", "memory", "sandbox", "network", "limits", "economy"]);
 export type HarnessPluginId = z.infer<typeof HarnessPluginId>;
 
 // ---------------------------------------------------------------- Konfigurationen
@@ -30,12 +31,33 @@ export const UsageConfig = z.strictObject({
 });
 export type UsageConfig = z.infer<typeof UsageConfig>;
 
-/** Resume session: new attempts and follow-up tasks continue the predecessor's session (Claude and Codex). */
+/**
+ * Resume session: new attempts and follow-up tasks continue the predecessor's session (Claude and Codex). A conversation
+ * longer than `maxColdTokens` whose prompt cache has expired is not resumed (re-reading it would cost more than it
+ * helps); `null` = always resume.
+ */
 export const SessionConfig = z.strictObject({
   onRetry: z.boolean().default(true),
   onFollowUp: z.boolean().default(true),
+  maxColdTokens: z.number().int().min(10_000).max(1_000_000).nullable().default(60_000),
 });
 export type SessionConfig = z.infer<typeof SessionConfig>;
+
+/**
+ * Token saver: how much command output the agent sees, when the CLI compacts the conversation and which model
+ * subagents use. `null` = the CLI's default.
+ */
+export const EconomyConfig = z.strictObject({
+  maxOutputChars: z.number().int().min(2_000).max(150_000).nullable().default(12_000),
+  compactAtTokens: z.number().int().min(100_000).max(1_000_000).nullable().default(200_000),
+  /** Claude only; empty or `null` = no override. */
+  subagentModel: z
+    .union([z.null(), z.string()])
+    .default("sonnet")
+    .transform((value) => (value === null ? null : value.trim()))
+    .pipe(z.union([z.null(), z.literal("").transform(() => null), AgentModel])),
+});
+export type EconomyConfig = z.infer<typeof EconomyConfig>;
 
 /** Name of an environment variable. */
 export const EnvName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/, { error: "Letters, digits and underscore only, must not start with a digit, at most 64 characters." });
@@ -281,6 +303,7 @@ export const HARNESS_CONFIG_SCHEMAS = {
   sandbox: SandboxLimits,
   network: NetworkConfig,
   limits: ChainLimitsConfig,
+  economy: EconomyConfig,
 } as const satisfies Record<HarnessPluginId, z.ZodType>;
 
 export type HarnessConfigs = { [K in HarnessPluginId]: z.output<(typeof HARNESS_CONFIG_SCHEMAS)[K]> };
@@ -317,6 +340,7 @@ export const HARNESS_PLUGINS: readonly HarnessPluginInfo[] = [
   { id: "environment", title: "Environment and secrets", summary: "Environment variables and API keys that every job sees in the runner, so tests that need keys can run.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "verify", title: "Verify loop", summary: "Tests, lint and build run before the pull request (detected from the repository or your own command). If they are red, the agent repairs them first.", category: "run", defaultEnabled: true, clis: "all" },
   { id: "session", title: "Resume session", summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.", category: "run", defaultEnabled: true, clis: "all" },
+  { id: "economy", title: "Token saver", summary: "Keeps token use low: caps the command output the agent reads, compacts long conversations earlier and runs subagents on a cheaper model.", category: "run", defaultEnabled: true, clis: "all" },
   { id: "memory", title: "Project memory", summary: "Notes about the project that every job gets in its prompt. The coordinator maintains them.", category: "run", defaultEnabled: false, clis: "all" },
   { id: "usage", title: "Costs and tokens", summary: "Shows costs and tokens per job and project. Optionally with an upper limit per job.", category: "safety", defaultEnabled: true, clis: "all" },
   { id: "network", title: "Network", summary: "The runner only reaches allowed hosts (Anthropic, OpenAI, package registries, GitHub read-only and the project's hosts). When disabled the network is open.", category: "safety", defaultEnabled: true, clis: "all" },
@@ -348,6 +372,7 @@ export const HarnessPluginState = z.discriminatedUnion("id", [
   z.object({ id: z.literal("sandbox"), enabled: z.boolean(), config: SandboxLimits }),
   z.object({ id: z.literal("network"), enabled: z.boolean(), config: NetworkConfig }),
   z.object({ id: z.literal("limits"), enabled: z.boolean(), config: ChainLimitsConfig }),
+  z.object({ id: z.literal("economy"), enabled: z.boolean(), config: EconomyConfig }),
 ]);
 export type HarnessPluginState = z.infer<typeof HarnessPluginState>;
 
@@ -414,6 +439,16 @@ export const JobHarness = z.object({
     .optional(),
   /** Session of the predecessor that the CLI resumes (Claude `--resume`, Codex `exec resume`). */
   resumeSessionId: z.string().min(1).max(200).optional(),
+  /** With `resumeSessionId`: the predecessor had the same agent, prompts and permissions, so a short prompt is enough. */
+  resumeSameRole: z.boolean().optional(),
+  /** Settings of the "Token saver" plugin; absent = off. */
+  economy: z
+    .object({
+      maxOutputChars: z.number().int().min(2_000).max(150_000).nullable(),
+      compactAtTokens: z.number().int().min(100_000).max(1_000_000).nullable(),
+      subagentModel: AgentModel.nullable(),
+    })
+    .optional(),
   /** Upper limit of this job's costs in US dollars (Claude only). */
   maxCostUsd: z.number().min(0.01).optional(),
   /** The "Project memory" plugin is on (the coordinator then gets the `memory_write` tool). */
@@ -431,7 +466,12 @@ export const JobUsage = z.object({
   costUsd: z.number().min(0).nullable(),
   inputTokens: z.number().int().min(0),
   outputTokens: z.number().int().min(0),
+  /** All tokens of the prompt cache: written and read. */
   cacheTokens: z.number().int().min(0),
+  /** The part of `cacheTokens` that was written to the cache; `null` = unknown. */
+  cacheWriteTokens: z.number().int().min(0).nullable().default(null),
+  /** Size of the conversation at the end of the run; `null` = unknown. */
+  contextTokens: z.number().int().min(0).nullable().default(null),
 });
 export type JobUsage = z.infer<typeof JobUsage>;
 

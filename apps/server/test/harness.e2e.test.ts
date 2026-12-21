@@ -51,8 +51,8 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
   describe("Settings", () => {
     it("returns all plugins with the defaults: Files, Board, Browser, verify loop, Session, Costs, Network and Limits on, the rest off", async () => {
       const response = await harness();
-      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "memory", "usage", "network", "limits", "sandbox"]);
-      const defaults = ["board", "browser", "limits", "network", "scratchpad", "session", "usage", "verify"];
+      expect(response.plugins.map((plugin) => plugin.id)).toEqual(["scratchpad", "board", "browser", "mcp-servers", "environment", "verify", "session", "economy", "memory", "usage", "network", "limits", "sandbox"]);
+      const defaults = ["board", "browser", "economy", "limits", "network", "scratchpad", "session", "usage", "verify"];
       expect(response.enabled.sort()).toEqual(defaults);
       const detail = ProjectDetail.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}`, { cookie: owner })).body);
       expect(detail.plugins.sort()).toEqual(defaults);
@@ -293,11 +293,11 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
         error: "Check red",
         repositories: [],
         sessionId: "11111111-2222-3333-4444-555555555555",
-        usage: { costUsd: 0.42, inputTokens: 1200, outputTokens: 300, cacheTokens: 4000 },
+        usage: { costUsd: 0.42, inputTokens: 1200, outputTokens: 300, cacheTokens: 4000, cacheWriteTokens: 500, contextTokens: 30_000 },
       });
       await expect.poll(async () => (await server.sql<{ status: string }[]>`SELECT status FROM jobs WHERE id = ${jobId}`)[0]?.status, { timeout: 3000 }).toBe("failed");
       const view = Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}`, { cookie: owner })).body);
-      expect(view.usage).toEqual({ costUsd: 0.42, inputTokens: 1200, outputTokens: 300, cacheTokens: 4000 });
+      expect(view.usage).toEqual({ costUsd: 0.42, inputTokens: 1200, outputTokens: 300, cacheTokens: 4000, cacheWriteTokens: 500, contextTokens: 30_000 });
       expect(first.harness?.resumeSessionId).toBeUndefined();
 
       const retry = await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retry`, { cookie: owner, body: {} });
@@ -305,6 +305,23 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
       await expect.poll(() => socket.messages.filter((entry) => entry.type === "assignJob").length, { timeout: 3000 }).toBe(2);
       const second = socket.messages.filter((entry): entry is AssignJobMessage => entry.type === "assignJob")[1];
       expect(second?.harness?.resumeSessionId).toBe("11111111-2222-3333-4444-555555555555");
+      expect(second?.harness?.resumeSameRole).toBe(true);
+      expect(second?.prompt.handover).toContain("Earlier run #1: failed");
+      expect(second?.prompt.handover).toContain("Check red");
+      expect(second?.harness?.economy).toEqual({ maxOutputChars: 12_000, compactAtTokens: 200_000, subagentModel: "sonnet" });
+    });
+
+    it("starts fresh, with the handover, when a large conversation's cache is cold", async () => {
+      await startJob();
+      socket.send({ type: "jobStatus", jobId, status: "running" });
+      socket.send({ type: "jobResult", jobId, status: "failed", error: "x", repositories: [], sessionId: "11111111-2222-3333-4444-555555555555", usage: { costUsd: null, inputTokens: 1, outputTokens: 1, cacheTokens: 1, cacheWriteTokens: null, contextTokens: 90_000 } });
+      await expect.poll(async () => (await server.sql<{ status: string }[]>`SELECT status FROM jobs WHERE id = ${jobId}`)[0]?.status, { timeout: 3000 }).toBe("failed");
+      await server.sql`UPDATE jobs SET finished_at = now() - interval '2 hours' WHERE id = ${jobId}`;
+      await server.request("POST", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${jobId}/retry`, { cookie: owner, body: {} });
+      await expect.poll(() => socket.messages.filter((entry) => entry.type === "assignJob").length, { timeout: 3000 }).toBe(2);
+      const second = socket.messages.filter((entry): entry is AssignJobMessage => entry.type === "assignJob")[1];
+      expect(second?.harness?.resumeSessionId).toBeUndefined();
+      expect(second?.prompt.handover).toContain("Earlier run #1: failed");
     });
 
     it("does not continue the session if the plugin switches it off for new attempts", async () => {

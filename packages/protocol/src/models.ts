@@ -32,6 +32,17 @@ export const OptionalAgentModel = z
   .pipe(z.union([z.null(), z.literal("").transform(() => null), AgentModel]));
 export type OptionalAgentModel = z.output<typeof OptionalAgentModel>;
 
+/** Reasoning effort of the CLI (`claude --effort`, Codex `model_reasoning_effort`). */
+export const AgentEffort = z.enum(["low", "medium", "high", "xhigh", "max"]);
+export type AgentEffort = z.infer<typeof AgentEffort>;
+
+/** Effort of an agent in forms: empty or missing means "CLI default" (`null`). */
+export const OptionalAgentEffort = z
+  .union([z.null(), z.literal("").transform(() => null), AgentEffort])
+  .optional()
+  .transform((value) => value ?? null);
+export type OptionalAgentEffort = z.output<typeof OptionalAgentEffort>;
+
 /**
  * Suggestions for the model field per capability. They are only suggestions: the field accepts any valid name so that new
  * models can be used without a hello-orca update.
