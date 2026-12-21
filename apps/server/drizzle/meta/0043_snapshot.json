@@ -1,5 +1,5 @@
 {
-  "id": "74c95f89-1669-4607-a76b-1fbf3df69fc9",
+  "id": "08761b9c-712e-495c-abe8-62767fa10f63",
   "prevId": "ef24f151-4dfe-4c46-9e7f-0e484249160b",
   "version": "7",
   "dialect": "postgresql",
@@ -2153,12 +2153,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "effort": {
-          "name": "effort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "provider_id": {
           "name": "provider_id",
           "type": "uuid",
@@ -2419,18 +2413,6 @@
         },
         "cache_tokens": {
           "name": "cache_tokens",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cache_write_tokens": {
-          "name": "cache_write_tokens",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "context_tokens": {
-          "name": "context_tokens",
           "type": "bigint",
           "primaryKey": false,
           "notNull": false
@@ -5870,12 +5852,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "effort": {
-          "name": "effort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "provider_id": {
           "name": "provider_id",
           "type": "uuid",
@@ -7477,12 +7453,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "effort": {
-          "name": "effort",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "provider_id": {
           "name": "provider_id",
           "type": "uuid",
@@ -8014,7 +7984,8 @@
         "knowledge_link",
         "knowledge_documents",
         "knowledge_document_read",
-        "knowledge_flag"
+        "knowledge_flag",
+        "knowledge_insights"
       ]
     },
     "public.audit_action": {

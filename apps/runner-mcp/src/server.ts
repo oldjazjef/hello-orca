@@ -26,10 +26,13 @@ import {
   KnowledgeGetInput,
   KnowledgeProposeInput,
   KnowledgeRelatedInput,
+  KnowledgeInsightsInput,
   KnowledgeLinkInput,
   KnowledgeRulesInput,
   KnowledgeSearchInput,
   knowledgeBriefText,
+  type KnowledgeInsightsResult,
+  type KnowledgeRelatedItem,
   ListFilesInput,
   MemoryWriteInput,
   PostImageToolInput,
@@ -197,10 +200,22 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
     "knowledge_related",
     {
       title: "Related knowledge",
-      description: "Shows the entries an entry is related to, in both directions (justifies, implements, supersedes, contradicts, depends_on, concerns, similar_to). Use it to see why a rule exists or what a decision affects.",
+      description:
+        "Shows the entries an entry is related to (justifies, implements, supersedes, contradicts, depends_on, concerns, similar_to), in both directions by default. Use it to see why a rule exists or what a decision affects. depth 1 (default) lists the direct neighbours; depth 2 or 3 also follows their relations, with the path to each entry and a shortened text: use it to follow a why-chain (a rule, its decision, the requirement behind it) or to see what a change would affect further away. Narrow with kinds, direction (\"in\": relations pointing at the entry) and limit.",
       inputSchema: KnowledgeRelatedInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "knowledge_related", input })),
+  );
+
+  server.registerTool(
+    "knowledge_insights",
+    {
+      title: "Knowledge insights",
+      description:
+        "Shows what the knowledge graph of this project says about its state: gaps (requirements nobody implements, decisions without a reason, concepts without a rule or fact), contradictions, stale entries, clusters and bridges between projects. topic narrows it to the matching entries and their clusters. Use it BEFORE you plan or change something in an area, so that you see gaps and contradictions first.",
+      inputSchema: KnowledgeInsightsInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_insights", input })),
   );
 
   server.registerTool(
@@ -859,6 +874,26 @@ export function toToolResult(outcome: AgentSocketOutcome): CallToolResult {
   return { content: [{ type: "text", text: describeResult(outcome.result) }] };
 }
 
+/** A related entry; further than one relation with the path from the start. */
+function relatedText(item: KnowledgeRelatedItem): string {
+  const step = `${item.direction === "out" ? "this -> " : "this <- "}${item.kind}:`;
+  const head = item.depth === 1 ? step : `depth ${String(item.depth)}, path ${item.path.map((part) => `[${part.fromId}] ${part.kind} [${part.toId}]`).join("; ")}:`;
+  return `${head}\n${knowledgeBriefText(item.entry)}`;
+}
+
+function insightsText(result: KnowledgeInsightsResult): string {
+  const section = (title: string, lines: readonly string[] | undefined): string[] => (lines === undefined ? [] : [`${title}: ${lines.length === 0 ? "none" : `\n${lines.join("\n")}`}`]);
+  return [
+    ...(result.matched === null ? [] : [`${String(result.matched)} entries match the topic.`]),
+    ...section("Gaps", result.gaps?.map((gap) => `- [${gap.entryId}] ${gap.kind} "${gap.title}": ${gap.reason}`)),
+    ...section("Contradictions", result.contradictions?.map((pair) => `- [${pair.aId}] "${pair.aTitle}" contradicts [${pair.bId}] "${pair.bTitle}"`)),
+    ...section("Stale", result.stale?.map((entry) => `- [${entry.entryId}] "${entry.title}", last confirmed ${entry.lastConfirmed}`)),
+    ...section("Clusters", result.clusters?.map((cluster) => `- ${String(cluster.id)} "${cluster.label}": ${String(cluster.size)} entries, density ${String(cluster.density)}`)),
+    ...section("Bridges", result.bridges?.map((bridge) => `- [${bridge.entryId}] "${bridge.title}": ${bridge.reason}`)),
+    ...(result.truncated ? ["Lists are cut; raise limit or name a topic."] : []),
+  ].join("\n");
+}
+
 /** Readable text for the result of a tool; `read_messages` returns JSON so that Claude sees the fields exactly. */
 export function describeResult(result: AgentSocketResult): string {
   switch (result.tool) {
@@ -881,7 +916,11 @@ export function describeResult(result: AgentSocketResult): string {
     case "knowledge_get":
       return `${knowledgeBriefText(result.entry)}\nValid from: ${result.entry.validFrom ?? "-"}; until: ${result.entry.validUntil ?? "-"}${result.entry.supersededBy === null ? "" : `; superseded by ${result.entry.supersededBy}`}`;
     case "knowledge_related":
-      return result.related.length === 0 ? "No related entries." : result.related.map((item) => `${item.direction === "out" ? "this -> " : "this <- "}${item.kind}:\n${knowledgeBriefText(item.entry)}`).join("\n\n");
+      return result.related.length === 0
+        ? "No related entries."
+        : `${result.related.map(relatedText).join("\n\n")}${result.truncated ? "\n\nMore entries exist; narrow with kinds or direction, or raise limit." : ""}`;
+    case "knowledge_insights":
+      return insightsText(result);
     case "knowledge_rules":
       return result.entries.length === 0 ? "No approved rules or decisions found." : result.entries.map(knowledgeBriefText).join("\n\n");
     case "knowledge_propose":

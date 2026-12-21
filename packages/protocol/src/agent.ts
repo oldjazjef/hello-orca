@@ -6,7 +6,7 @@ import { ClosePullRequestResult, ListPullRequestsResult, PullRequestToolCall } f
 import { ClosePlanInput, ClosePlanResult, ContinueWorkInput, ContinueWorkResult, CloseJobInput, CloseJobResult, MergeChangeSetInput, MergeChangeSetResult, ProposePlanInput, ProposePlanResult, ReleaseJobInput, ReleaseJobResult, RequestJobInput, RequestJobResult, RetryJobInput, RetryJobResult } from "./plan-tools.js";
 import { MemoryWriteInput, MemoryWriteResult } from "./harness.js";
 import { KnowledgeDocumentReadInput, KnowledgeDocumentReadResult, KnowledgeDocumentsInput, KnowledgeDocumentsResult, KnowledgeFlagInput, KnowledgeFlagResult } from "./knowledge-connector-wire.js";
-import { KnowledgeGetInput, KnowledgeGetResult, KnowledgeLinkInput, KnowledgeLinkResult, KnowledgeProposeInput, KnowledgeProposeResult, KnowledgeRelatedInput, KnowledgeRelatedResult, KnowledgeRulesInput, KnowledgeRulesResult, KnowledgeSearchInput, KnowledgeSearchResult } from "./knowledge.js";
+import { KnowledgeGetInput, KnowledgeGetResult, KnowledgeInsightsInput, KnowledgeInsightsResult, KnowledgeLinkInput, KnowledgeLinkResult, KnowledgeProposeInput, KnowledgeProposeResult, KnowledgeRelatedInput, KnowledgeRelatedResult, KnowledgeRulesInput, KnowledgeRulesResult, KnowledgeSearchInput, KnowledgeSearchResult } from "./knowledge.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 import { RequestReviewInput, RequestReviewResult } from "./review.js";
 import { DeleteScheduleInput, DeleteScheduleResult, SaveScheduleInput, SaveScheduleResult } from "./schedules.js";
@@ -20,7 +20,7 @@ import { DeleteScheduleInput, DeleteScheduleResult, SaveScheduleInput, SaveSched
  * Tools provided by the runner MCP server. The `knowledge_*` tools are for every agent including the coordinator. `propose_plan`, `retry_job`, `release_job`, `close_job`, `close_plan`, `merge_change_set`, `memory_write`, `save_schedule`, `delete_schedule` and `continue_work` are reserved for the coordinator (FR-KOOR-03); other
  * agents get an error for them. The Files tools are in `files.ts` (`FileToolName`).
  */
-export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "memory_write", "request_review", "save_schedule", "delete_schedule", "continue_work", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag"]);
+export const AgentToolName = z.enum(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "merge_change_set", "memory_write", "request_review", "save_schedule", "delete_schedule", "continue_work", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag", "knowledge_insights"]);
 export type AgentToolName = z.infer<typeof AgentToolName>;
 
 /** Tools the server executes in `CoordinatorToolsService` (reserved for the coordinator, except `request_job`). */
@@ -148,6 +148,7 @@ export const AgentToolCall = z.discriminatedUnion("tool", [
   z.object({ tool: z.literal("knowledge_documents"), input: KnowledgeDocumentsInput }),
   z.object({ tool: z.literal("knowledge_document_read"), input: KnowledgeDocumentReadInput }),
   z.object({ tool: z.literal("knowledge_flag"), input: KnowledgeFlagInput }),
+  z.object({ tool: z.literal("knowledge_insights"), input: KnowledgeInsightsInput }),
 ]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 
@@ -185,7 +186,7 @@ export const ReadMessagesResult = z.object({
 });
 export type ReadMessagesResult = z.infer<typeof ReadMessagesResult>;
 
-export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, CloseJobResult, ClosePlanResult, MergeChangeSetResult, MemoryWriteResult, RequestReviewResult, SaveScheduleResult, DeleteScheduleResult, ContinueWorkResult, KnowledgeSearchResult, KnowledgeGetResult, KnowledgeRelatedResult, KnowledgeRulesResult, KnowledgeProposeResult, KnowledgeLinkResult, KnowledgeDocumentsResult, KnowledgeDocumentReadResult, KnowledgeFlagResult]);
+export const AgentToolResult = z.discriminatedUnion("tool", [PostMessageResult, PostImageResult, AskHumanResult, ReadMessagesResult, RequestJobResult, ProposePlanResult, RetryJobResult, ReleaseJobResult, CloseJobResult, ClosePlanResult, MergeChangeSetResult, MemoryWriteResult, RequestReviewResult, SaveScheduleResult, DeleteScheduleResult, ContinueWorkResult, KnowledgeSearchResult, KnowledgeGetResult, KnowledgeRelatedResult, KnowledgeRulesResult, KnowledgeProposeResult, KnowledgeLinkResult, KnowledgeDocumentsResult, KnowledgeDocumentReadResult, KnowledgeFlagResult, KnowledgeInsightsResult]);
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
 
 /** Response to a tool call: success with a result or an error with a message for Claude. */

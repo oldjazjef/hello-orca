@@ -1474,7 +1474,7 @@ export class JobsService {
       commitTrailer: jobCommitTrailer(row.job.number),
       ...(row.job.coordinator ? { coordinator: true } : {}),
       ...(await this.referencesFor(row.job.projectId)),
-      ...(await this.knowledgeFor(row.job.projectId)),
+      ...(await this.knowledgeFor(row.job.projectId, row.job.instruction)),
       harness: await this.harness.resolveForJob(row.job),
     };
   }
@@ -1485,13 +1485,13 @@ export class JobsService {
     return provider === undefined ? {} : { provider };
   }
 
-  /** The knowledge briefing (approved rules the project sees); none if the project's proactivity is off. */
-  private async knowledgeFor(projectId: string): Promise<Pick<AssignJobMessage, "knowledge">> {
+  /** The knowledge briefing (approved rules the project sees, chosen by the instruction); none if the project's proactivity is off. */
+  private async knowledgeFor(projectId: string, instruction: string): Promise<Pick<AssignJobMessage, "knowledge">> {
     const [project] = await this.db.select({ workspaceId: projects.workspaceId }).from(projects).where(eq(projects.id, projectId)).limit(1);
     if (project === undefined) {
       return {};
     }
-    const briefing = await this.knowledge.briefing(project.workspaceId, projectId);
+    const briefing = await this.knowledge.briefing(project.workspaceId, projectId, instruction);
     return briefing === undefined ? {} : { knowledge: briefing };
   }
 

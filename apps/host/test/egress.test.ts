@@ -57,4 +57,8 @@ describe("Docker arguments of the egress proxy", () => {
     expect(egressProxyUrl("r1")).toBe("http://orca-proxy-r1:3128");
     expect(proxyEnv(egressProxyUrl("r1"))).toMatchObject({ HTTPS_PROXY: "http://orca-proxy-r1:3128", NO_PROXY: "localhost,127.0.0.1" });
   });
+
+  it("makes Node's own fetch use the proxy, so that Corepack can download pnpm and yarn", () => {
+    expect(proxyEnv(egressProxyUrl("r1"))).toMatchObject({ NODE_USE_ENV_PROXY: "1" });
+  });
 });
