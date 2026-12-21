@@ -143,6 +143,7 @@ void main() {
       'shareWith': 'selected',
       'shareProjectIds': [_a],
       'reviewCountsAsWaiting': false,
+      'maxHints': 3,
     });
     // Without "selected" no project IDs go to the server.
     expect(

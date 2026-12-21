@@ -71,6 +71,28 @@ class _KnowledgeSettingsScreenState extends State<KnowledgeSettingsScreen> {
     }
   }
 
+  Future<void> _resetSuppressed() async {
+    final l10n = AppLocalizations.of(context);
+    final current = _current;
+    if (current == null) {
+      return;
+    }
+    final saved = await runBusy(
+      this,
+      (busy) => setState(() => _busy = busy),
+      () => _s.api.resetSuppressedKnowledge(_s.workspaceId, _s.projectId),
+      failure: l10n.saveFailed,
+    );
+    if (saved != null && mounted) {
+      setState(
+        () => _current = current.copyWith(
+          suppressedEntryIds: saved.suppressedEntryIds,
+        ),
+      );
+      showSettingsInfo(context, l10n.knowledgeSuppressedResetDone);
+    }
+  }
+
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context);
     final current = _current;
@@ -140,6 +162,72 @@ class _KnowledgeSettingsScreenState extends State<KnowledgeSettingsScreen> {
                   ],
                 ),
               ),
+              const Divider(height: 32),
+              Text(l10n.knowledgeMaxHints, style: heading),
+              const SizedBox(height: 4),
+              Text(
+                l10n.knowledgeMaxHintsHint,
+                style: TextStyle(color: colors.mutedForeground),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  IconButton.outlined(
+                    key: const Key('knowledge-max-hints-minus'),
+                    tooltip: '−',
+                    icon: const Icon(Icons.remove),
+                    onPressed: editable && current.maxHints > 1
+                        ? () => _update(
+                            (s) => s.copyWith(maxHints: s.maxHints - 1),
+                          )
+                        : null,
+                  ),
+                  SizedBox(
+                    width: 48,
+                    child: Text(
+                      '${current.maxHints}',
+                      key: const Key('knowledge-max-hints'),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton.outlined(
+                    key: const Key('knowledge-max-hints-plus'),
+                    tooltip: '+',
+                    icon: const Icon(Icons.add),
+                    onPressed:
+                        editable && current.maxHints < knowledgeMaxHintsLimit
+                        ? () => _update(
+                            (s) => s.copyWith(maxHints: s.maxHints + 1),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text(l10n.knowledgeSuppressed, style: heading),
+              const SizedBox(height: 4),
+              Text(
+                current.suppressedEntryIds.isEmpty
+                    ? l10n.knowledgeSuppressedNone
+                    : l10n.knowledgeSuppressedCount(
+                        current.suppressedEntryIds.length,
+                      ),
+                key: const Key('knowledge-suppressed-count'),
+                style: TextStyle(color: colors.mutedForeground),
+              ),
+              if (editable && current.suppressedEntryIds.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const Key('knowledge-suppressed-reset'),
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(_resetSuppressed()),
+                    icon: const Icon(Icons.restart_alt),
+                    label: Text(l10n.knowledgeSuppressedReset),
+                  ),
+                ),
               const Divider(height: 32),
               Text(l10n.knowledgeTrustedSources, style: heading),
               const SizedBox(height: 4),

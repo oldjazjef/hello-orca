@@ -1,4 +1,5 @@
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
@@ -318,6 +319,7 @@ class ChatMessage {
     required this.files,
     required this.createdAt,
     this.chatId,
+    this.knowledgeHint,
   });
 
   factory ChatMessage.fromJson(Object? json) => switch (json) {
@@ -363,6 +365,7 @@ class ChatMessage {
         files: files.map(ChatFile.fromJson).toList(),
         createdAt: parseIsoTimestamp(createdAt),
         chatId: _chatIdOf(json),
+        knowledgeHint: KnowledgeHint.tryParse(json['knowledgeHint']),
       ),
     _ => throw ApiFormatException.shape('ChatMessage'),
   };
@@ -395,6 +398,10 @@ class ChatMessage {
   final String? jobId;
   final ChatQuestion? question;
   final String? planId;
+
+  /// The "Related knowledge" card of a system message; `null` for other messages and when the card cannot be read
+  /// (then [body] stands in as text).
+  final KnowledgeHint? knowledgeHint;
 
   /// Images of the message (e.g. screenshots from an agent); usually empty.
   final List<ChatAttachment> attachments;

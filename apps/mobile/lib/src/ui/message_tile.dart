@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/ui/chain_limit_notice.dart';
 import 'package:orca_mobile/src/ui/chat_image.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
+import 'package:orca_mobile/src/ui/knowledge_hint_card.dart';
 import 'package:orca_mobile/src/ui/question_card.dart';
 import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
@@ -26,6 +28,8 @@ class MessageTile extends StatelessWidget {
     this.showJobCard = true,
     this.questionActions,
     this.chainActions,
+    this.hintActions,
+    this.onOpenKnowledgeEntry,
     this.now,
     this.steps = const <Job>[],
     this.showWork = false,
@@ -76,6 +80,12 @@ class MessageTile extends StatelessWidget {
   /// Loop protection decisions on the job card; `null` in a read-only project.
   final ChainActions? chainActions;
 
+  /// Answers "Related knowledge" cards of the kind `ask`; `null` in a read-only project (the card only shows).
+  final KnowledgeHintActions? hintActions;
+
+  /// Opens an entry named by a "Related knowledge" card.
+  final ValueChanged<KnowledgeHintEntry>? onOpenKnowledgeEntry;
+
   /// Current time for durations (tests); otherwise now.
   final DateTime? now;
 
@@ -98,6 +108,7 @@ class MessageTile extends StatelessWidget {
         message.kind == ChatMessageKind.jobStatus;
     final jobId = message.jobId;
     final planId = message.planId;
+    final hint = message.knowledgeHint;
 
     final content = <Widget>[
       Wrap(
@@ -136,7 +147,7 @@ class MessageTile extends StatelessWidget {
             ),
           ),
         ),
-      if (message.body.isNotEmpty)
+      if (message.body.isNotEmpty && hint == null)
         Padding(
           padding: const EdgeInsets.only(top: 2),
           child: RichBody(
@@ -179,6 +190,15 @@ class MessageTile extends StatelessWidget {
                 l10n.coordinatorPlan,
                 style: TextStyle(color: colors.mutedForeground),
               ),
+        ),
+      if (hint != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: KnowledgeHintCard(
+            hint: hint,
+            actions: hintActions,
+            onOpenEntry: onOpenKnowledgeEntry,
+          ),
         ),
       if (question != null)
         Padding(

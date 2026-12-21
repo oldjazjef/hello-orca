@@ -4,14 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/chain_limit_notice.dart';
 import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/image_gallery.dart';
+import 'package:orca_mobile/src/ui/knowledge_detail_screen.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/save_as_knowledge_sheet.dart';
@@ -54,6 +58,25 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final ScrollController _scroll = ScrollController();
 
   ProjectChatController get _chat => widget.chat;
+
+  /// Opens an entry named by a "Related knowledge" card.
+  void _openHintEntry(KnowledgeHintEntry entry) => unawaited(
+    openKnowledgeEntryById(
+      context,
+      ApiKnowledgeRepository(
+        api: _chat.api,
+        workspaceId: _chat.workspaceId,
+        projectId: _chat.projectId,
+      ),
+      entryId: entry.entryId,
+      kind: entry.kind,
+      status: KnowledgeStatus.approved,
+      title: entry.title,
+      scope: entry.scope,
+      projectId: entry.projectId,
+      readOnly: _chat.readOnly,
+    ),
+  );
 
   /// Long press on a message: "Save as knowledge", only where the app may write (remote work on).
   VoidCallback? _messageMenu(ChatMessage message) =>
@@ -385,6 +408,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
                             imageLoader: _chat.imageBytes,
                             questionActions: _chat.readOnly ? null : _chat,
                             chainActions: _chat.readOnly ? null : _chat,
+                            hintActions: _chat.readOnly ? null : _chat,
+                            onOpenKnowledgeEntry: _openHintEntry,
                             fileLoader: _chat.fileBytes,
                             planBuilder: (planId) => PlanCard(
                               planId: planId,

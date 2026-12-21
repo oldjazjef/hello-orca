@@ -50,6 +50,7 @@ Map<String, Object?> messageJson({
   String? authorName = 'Anna',
   List<Map<String, Object?>> attachments = const [],
   List<Map<String, Object?>> files = const [],
+  Object? knowledgeHint,
 }) => {
   'id': messageId,
   'projectId': projectId,
@@ -63,6 +64,7 @@ Map<String, Object?> messageJson({
   'jobId': jobIdValue,
   'question': question,
   'planId': planIdValue,
+  'knowledgeHint': knowledgeHint,
   'attachments': attachments,
   'files': files,
   'createdAt': timestamp,

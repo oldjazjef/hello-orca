@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/knowledge_view.dart';
@@ -35,8 +36,13 @@ class FakeRepository implements KnowledgeRepository {
     String query = '',
     KnowledgeKind? kind,
     KnowledgeStatus? status,
+    KnowledgeScopeFilter scope = KnowledgeScopeFilter.all,
     int offset = 0,
   }) async {
+    if (scope == KnowledgeScopeFilter.own) {
+      // The check for an empty base (starter button), not a list the person asked for.
+      return KnowledgeListResponse(entries: entries, total: entries.length);
+    }
     listCalls.add((query: query, kind: kind, status: status));
     final matches = [
       for (final entry in entries)
@@ -45,6 +51,41 @@ class FakeRepository implements KnowledgeRepository {
           entry,
     ];
     return KnowledgeListResponse(entries: matches, total: matches.length);
+  }
+
+  KnowledgeGraph? graphValue;
+  KnowledgeCoverage? coverageValue;
+  KnowledgeTrace? traceValue;
+  List<KnowledgeStarterSuggestion> suggestions = const [];
+  final List<List<String>> starterCalls = [];
+  int briefingCalls = 0;
+
+  @override
+  Future<KnowledgeGraph> graph() async =>
+      graphValue ?? (throw StateError('no graph'));
+
+  @override
+  Future<KnowledgeCoverage> coverage() async =>
+      coverageValue ?? const KnowledgeCoverage(items: []);
+
+  @override
+  Future<KnowledgeTrace> trace(String entryId) async =>
+      traceValue ?? KnowledgeTrace(entryId: entryId, stages: const []);
+
+  @override
+  Future<KnowledgeBriefingJob> briefing() async {
+    briefingCalls++;
+    return const KnowledgeBriefingJob(jobId: _a, jobNumber: 7);
+  }
+
+  @override
+  Future<List<KnowledgeStarterSuggestion>> starterSuggestions() async =>
+      suggestions;
+
+  @override
+  Future<KnowledgeStarterResult> applyStarter(List<String> entryIds) async {
+    starterCalls.add(entryIds);
+    return KnowledgeStarterResult(created: entryIds.length, skipped: 0);
   }
 
   @override
@@ -125,6 +166,7 @@ Widget app(
   FakeRepository repository, {
   bool readOnly = false,
   bool canAdmin = true,
+  VoidCallback? onOpenChat,
 }) => localizedApp(
   home: Scaffold(
     body: KnowledgeView(
@@ -132,9 +174,57 @@ Widget app(
       readOnly: readOnly,
       canAdmin: canAdmin,
       reviewCount: 2,
+      onOpenChat: onOpenChat,
     ),
   ),
 );
+
+KnowledgeGraph sampleGraph() => KnowledgeGraph.fromJson({
+  'nodes': [
+    for (final (id, kind, title) in [
+      (_a, 'requirement', 'Alerts need the offline cache'),
+      (_b, 'decision', 'Cache for six hours'),
+      (_c, 'rule', 'No night alerts'),
+    ])
+      {
+        'id': id,
+        'kind': kind,
+        'status': 'approved',
+        'title': title,
+        'scope': 'project',
+        'projectId': null,
+        'degree': 1,
+        'createdAt': '2026-12-01T10:00:00.000Z',
+        'updatedAt': '2026-12-01T10:00:00.000Z',
+        'stale': id == _b,
+        'clusterId': 0,
+      },
+  ],
+  'edges': <Object?>[],
+  'metrics': {
+    'nodeCount': 3,
+    'edgeCount': 1,
+    'density': 0.25,
+    'clusters': [
+      {'id': 0, 'size': 2, 'label': 'offline', 'density': 0.5},
+      {'id': 1, 'size': 1, 'label': '', 'density': 0},
+    ],
+    'gaps': [
+      {'entryId': _a, 'reason': 'requirement_not_implemented'},
+    ],
+    'contradictions': [
+      {'edgeId': _a, 'fromId': _c, 'toId': _b},
+    ],
+    'stale': [
+      {'entryId': _b, 'days': 130},
+    ],
+    'bridges': <Object?>[],
+  },
+  'truncated': false,
+  'total': 3,
+  'range': null,
+  'projects': <Object?>[],
+});
 
 void main() {
   final entries = [
@@ -311,5 +401,223 @@ void main() {
     await tester.tap(find.byKey(const Key('knowledge-detail-approve')));
     await tester.pumpAndSettle();
     expect(repository.approved, [_a]);
+  });
+
+  testWidgets('metrics: density bars and lists that open their entry', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeRepository(entries)..graphValue = sampleGraph();
+    await tester.pumpWidget(app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Metrics'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('metrics-density')), findsOneWidget);
+    expect(find.text('25 %'), findsOneWidget);
+    expect(find.text('3 entries · 1 relations'), findsOneWidget);
+    // One bar per cluster; a cluster without a label is "Unnamed".
+    expect(find.text('offline'), findsOneWidget);
+    expect(find.text('Unnamed'), findsOneWidget);
+    expect(find.text('Requirement that nothing implements'), findsOneWidget);
+    expect(find.text('contradicts “Cache for six hours”'), findsOneWidget);
+    expect(find.text('not confirmed for 130 days'), findsOneWidget);
+    // The list of bridges is empty.
+    expect(find.text('None.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('metrics-gap-$_a')));
+    await tester.pumpAndSettle();
+    expect(find.text('Knowledge entry'), findsOneWidget);
+  });
+
+  testWidgets('metrics: an empty graph says so; an error can be retried', (
+    tester,
+  ) async {
+    final repository = FakeRepository(entries);
+    await tester.pumpWidget(app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Metrics'));
+    await tester.pumpAndSettle();
+    expect(find.text('The metrics could not be loaded.'), findsOneWidget);
+    repository.graphValue = KnowledgeGraph.fromJson({
+      'nodes': <Object?>[],
+      'edges': <Object?>[],
+      'metrics': {
+        'nodeCount': 0,
+        'edgeCount': 0,
+        'density': 0,
+        'clusters': <Object?>[],
+        'gaps': <Object?>[],
+        'contradictions': <Object?>[],
+        'stale': <Object?>[],
+        'bridges': <Object?>[],
+      },
+    });
+    await tester.tap(find.text('Reload'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('nothing to measure'), findsOneWidget);
+  });
+
+  testWidgets('coverage lists requirements with their state', (tester) async {
+    final repository = FakeRepository(entries)
+      ..coverageValue = KnowledgeCoverage.fromJson({
+        'items': [
+          for (final (id, state, tests) in [(_a, 'open', 0), (_b, 'tested', 3)])
+            {
+              'entryId': id,
+              'title': 'Requirement $state',
+              'status': 'approved',
+              'state': state,
+              'jobs': 2,
+              'pullRequests': 1,
+              'tests': tests,
+            },
+        ],
+      });
+    await tester.pumpWidget(app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Coverage'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 open · 0 implemented · 1 tested'), findsOneWidget);
+    expect(find.text('Requirement open'), findsOneWidget);
+    expect(find.text('Open'), findsOneWidget);
+    expect(find.text('Tested'), findsOneWidget);
+    expect(find.text('Jobs 2 · Pull requests 1 · Tests 3'), findsOneWidget);
+  });
+
+  testWidgets('the detail shows the trace chain by stage', (tester) async {
+    tester.view
+      ..physicalSize = const Size(800, 3000)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeRepository(entries)
+      ..traceValue = KnowledgeTrace.fromJson({
+        'entryId': _a,
+        'stages': [
+          {
+            'stage': 'decision',
+            'items': [
+              {
+                'stage': 'decision',
+                'entryId': _b,
+                'label': 'Cache for six hours',
+                'ref': null,
+                'url': null,
+                'sourceKind': null,
+              },
+            ],
+          },
+          {
+            'stage': 'pull_request',
+            'items': [
+              {
+                'stage': 'pull_request',
+                'entryId': _a,
+                'label': 'Cache forecasts',
+                'ref': '#42',
+                'url': null,
+                'sourceKind': 'pull_request',
+              },
+            ],
+          },
+        ],
+      });
+    await tester.pumpWidget(app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Radar uses provider tiles'));
+    await tester.pumpAndSettle();
+    expect(find.text('Traceability'), findsOneWidget);
+    expect(find.byKey(const Key('trace-stage-decision')), findsOneWidget);
+    expect(find.textContaining('Cache forecasts'), findsOneWidget);
+    expect(find.text('#42', findRichText: true), findsNothing);
+    // Stages without items say so: requirement, plans, jobs and tests.
+    expect(find.text('nothing yet'), findsNWidgets(4));
+    await tester.tap(find.text('Cache for six hours').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Knowledge entry'), findsOneWidget);
+  });
+
+  testWidgets('the briefing starts a job and opens the chat', (tester) async {
+    final repository = FakeRepository(entries);
+    var opened = 0;
+    await tester.pumpWidget(app(repository, onOpenChat: () => opened++));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('knowledge-briefing')));
+    await tester.pumpAndSettle();
+    expect(repository.briefingCalls, 1);
+    expect(opened, 1);
+    expect(find.textContaining('job #7'), findsOneWidget);
+  });
+
+  testWidgets('no briefing in a read-only project', (tester) async {
+    await tester.pumpWidget(app(FakeRepository(entries), readOnly: true));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('knowledge-briefing')), findsNothing);
+  });
+
+  testWidgets('the starter is offered to managers of an empty project', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(800, 1800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repository = FakeRepository(const [])
+      ..suggestions = [
+        for (final (id, title) in [(_a, 'Brand voice'), (_b, 'Dark mode')])
+          KnowledgeStarterSuggestion.fromJson({
+            'entryId': id,
+            'kind': 'rule',
+            'title': title,
+            'body': 'Text of $title.',
+            'tags': <String>[],
+            'scope': 'workspace',
+            'origin': 'Workspace',
+            'score': 0.8,
+          }),
+      ];
+    await tester.pumpWidget(app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('knowledge-starter')));
+    await tester.pumpAndSettle();
+    expect(find.text('Brand voice'), findsOneWidget);
+    // Nothing is chosen until the person chooses.
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('starter-add')))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(find.byKey(const Key('starter-select-$_b')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('starter-add')));
+    await tester.pumpAndSettle();
+    expect(repository.starterCalls, [
+      [_b],
+    ]);
+    expect(find.textContaining('1 entries added'), findsOneWidget);
+  });
+
+  testWidgets('no starter for members or for a project with knowledge', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey('members'),
+        child: app(FakeRepository(const []), canAdmin: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('knowledge-starter')), findsNothing);
+    await tester.pumpWidget(
+      KeyedSubtree(
+        key: const ValueKey('filled'),
+        child: app(FakeRepository(entries)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('knowledge-starter')), findsNothing);
   });
 }

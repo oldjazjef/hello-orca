@@ -483,6 +483,65 @@ class DemoBackend extends http.BaseClient {
         return _json(_knowledgeFromMessage(project, _decode(body)));
       case (
         'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'graph'],
+      ):
+        return _json(_knowledgeGraph(project, url.queryParameters));
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'coverage'],
+      ):
+        return _json(_knowledgeCoverage(project));
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'starter-suggestions',
+        ],
+      ):
+        return _json({'suggestions': _starterSuggestions(project)});
+      case (
+        'POST',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'starter'],
+      ):
+        return _json(_applyStarter(project, _decode(body)));
+      case (
+        'POST',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'briefing'],
+      ):
+        return _json(_startBriefing(project), 201);
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'hints',
+          final hint,
+          'answer',
+        ],
+      ):
+        return _answerHint(project, hint, _decode(body));
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          final entry,
+          'trace',
+        ],
+      ):
+        return _json(_knowledgeTrace(project, entry));
+      case (
+        'GET',
         ['workspaces', _, 'projects', final project, 'knowledge', final entry],
       ):
         return _json(_knowledgeDetail(project, entry));
@@ -1113,6 +1172,7 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     _seedFiles(weather);
     _seedBoard(weather);
     _seedKnowledge(weather);
+    _seedKnowledgeHints(weather);
   }
 
   // ------------------------------------------------------------------ Knowledge
@@ -1132,6 +1192,8 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       'shareProjectIds': <String>[],
       'reviewCountsAsWaiting': true,
       'lastScan': null,
+      'maxHints': 3,
+      'suppressedEntryIds': <String>[],
     },
   );
 
@@ -1147,6 +1209,8 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       'shareWith',
       'shareProjectIds',
       'reviewCountsAsWaiting',
+      'maxHints',
+      'suppressedEntryIds',
     ]) {
       if (request.containsKey(key)) {
         settings[key] = request[key];
@@ -1413,6 +1477,127 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     edge(alerts, offline, 'depends_on');
     edge(units, mira, 'concerns');
     edge(radar, offline, 'similar_to');
+
+    // Stage 2: requirements with their traces, a contradiction, an outdated fact.
+    void link(_Json entry, String kind, String ref, String? excerpt) {
+      (entry['sources']! as List<Object?>).add({
+        'id': _id(),
+        'kind': kind,
+        'ref': ref,
+        'url': null,
+        'excerpt': excerpt,
+      });
+      entry['sourceCount'] = (entry['sources']! as List<Object?>).length;
+    }
+
+    link(offline, 'job', 'Job #2', 'Offline cache for forecasts');
+    link(offline, 'pull_request', '#42', 'Cache forecasts on the device');
+    link(offline, 'test', 'test/forecast_cache_test.dart', null);
+    link(alerts, 'job', 'Job #3', 'Storm alerts with the offline forecast');
+    link(alerts, 'pull_request', '#43', 'Open alerts with the cached forecast');
+    final readable = _addKnowledge(
+      project,
+      kind: 'requirement',
+      status: 'approved',
+      title: 'Forecasts must be readable without a network',
+      body: 'The last forecast of every saved place stays readable when the device is offline.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 10,
+      tags: ['offline', 'cache'],
+      sources: [
+        {
+          'kind': 'plan',
+          'ref': 'Plan: Release 2.0',
+          'url': null,
+          'excerpt': null,
+        },
+      ],
+    );
+    link(readable, 'job', 'Job #2', 'Offline cache for forecasts');
+    link(readable, 'pull_request', '#42', 'Cache forecasts on the device');
+    link(readable, 'test', 'test/forecast_cache_test.dart', null);
+    final perPlace = _addKnowledge(
+      project,
+      kind: 'requirement',
+      status: 'approved',
+      title: 'The forecast screen shows seven days per saved place',
+      body: 'Each saved place has its own 7-day forecast with a temperature chart.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 7,
+      tags: ['forecast'],
+      sources: [
+        {
+          'kind': 'plan',
+          'ref': 'Plan: Release 2.0',
+          'url': null,
+          'excerpt': null,
+        },
+      ],
+    );
+    link(perPlace, 'job', 'Job #1', 'Build the 7-day forecast screen');
+    link(perPlace, 'pull_request', '#41', 'Forecast screen with chart');
+    _addKnowledge(
+      project,
+      kind: 'requirement',
+      status: 'approved',
+      title: 'People can add a home-screen widget with the current weather',
+      body: 'A small widget shows the current temperature and the weather symbol of the first saved place.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 3,
+      tags: ['widget'],
+    );
+    final muteRequirement = _addKnowledge(
+      project,
+      kind: 'requirement',
+      status: 'approved',
+      title: 'Alerts can be muted per place',
+      body: 'Each saved place has its own switch for weather alerts.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 2,
+      tags: ['alerts'],
+    );
+    final pushNow = _addKnowledge(
+      project,
+      kind: 'decision',
+      status: 'approved',
+      title: 'Push alerts are sent as soon as they arrive',
+      body: 'Alerts are delivered immediately, at any time of day.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 60,
+      tags: ['alerts', 'notifications'],
+    );
+    _addKnowledge(
+      project,
+      kind: 'fact',
+      status: 'approved',
+      title: 'The app supports Android 8 and newer',
+      body: 'Older Android versions are not supported; the store listing says so.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 130,
+      tags: ['platform'],
+    );
+    final cachePerPlace = _knowledge[project]!.firstWhere(
+      (entry) => entry['title'] == 'The 7-day forecast screen caches per place',
+    );
+    final provider = _knowledge[project]!.firstWhere(
+      (entry) => entry['title'] == 'The weather data comes from one provider',
+    );
+    final nightRule = _knowledge[project]!.firstWhere(
+      (entry) =>
+          entry['title'] == 'Alerts must not wake people at night by default',
+    );
+    final brandVoice = _knowledge[project]!.firstWhere(
+      (entry) => entry['title'] == 'Brand voice: short, friendly, no jargon',
+    );
+    edge(offline, readable, 'implements');
+    edge(nightRule, pushNow, 'contradicts');
+    edge(nightRule, alerts, 'concerns');
+    edge(pushNow, alerts, 'concerns');
+    edge(muteRequirement, alerts, 'depends_on');
+    edge(cachePerPlace, perPlace, 'implements');
+    edge(provider, perPlace, 'concerns');
+    edge(brandVoice, mira, 'concerns');
+    edge(units, brandVoice, 'depends_on');
   }
 
   _Json? _knowledgeEntry(String project, String id) =>
@@ -1582,6 +1767,554 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     );
     _emit('knowledgeChanged', project, null);
     return _knowledgeListShape(entry);
+  }
+
+  // ------------------------------------------------------------------ Knowledge, stage 2
+
+  /// Ids of the entries in a project that the graph, coverage and trace cover (everything it holds).
+  List<_Json> _knowledgeOf(String project) =>
+      _knowledge[project] ?? const <_Json>[];
+
+  Iterable<({String from, String to, String kind, String id})> _edgesAmong(
+    Set<String> ids,
+  ) sync* {
+    var index = 0;
+    for (final edge in _knowledgeEdges) {
+      index++;
+      if (ids.contains(edge.from) && ids.contains(edge.to)) {
+        yield (
+          from: edge.from,
+          to: edge.to,
+          kind: edge.kind,
+          id: 'de0000ed-0000-4000-8000-${index.toRadixString(16).padLeft(12, '0')}',
+        );
+      }
+    }
+  }
+
+  List<_Json> _sourcesOf(_Json entry, String kind) => [
+    for (final source in _list(entry['sources']))
+      if (source is Map<String, Object?> && source['kind'] == kind) source,
+  ];
+
+  int _linked(_Json entry, String kind) => _sourcesOf(entry, kind).length;
+
+  /// How far a requirement is: tested once a test is linked, implemented once a job or pull request is linked.
+  String _coverageState(_Json entry) {
+    if (_linked(entry, 'test') > 0) {
+      return 'tested';
+    }
+    if (_linked(entry, 'job') > 0 || _linked(entry, 'pull_request') > 0) {
+      return 'implemented';
+    }
+    return 'open';
+  }
+
+  _Json _knowledgeCoverage(String project) {
+    final items = [
+      for (final entry in _knowledgeOf(project))
+        if (entry['kind'] == 'requirement' &&
+            entry['status'] != 'rejected' &&
+            entry['status'] != 'superseded')
+          {
+            'entryId': entry['id'],
+            'title': entry['title'],
+            'status': entry['status'],
+            'state': _coverageState(entry),
+            'jobs': _linked(entry, 'job'),
+            'pullRequests': _linked(entry, 'pull_request'),
+            'tests': _linked(entry, 'test'),
+          },
+    ];
+    int count(String state) =>
+        items.where((item) => item['state'] == state).length;
+    return {
+      'items': items,
+      'counts': {
+        'open': count('open'),
+        'implemented': count('implemented'),
+        'tested': count('tested'),
+      },
+    };
+  }
+
+  _Json _knowledgeGraph(String project, Map<String, String> query) {
+    final kind = query['kind'];
+    final status = query['status'];
+    final staleDays = int.tryParse(query['staleDays'] ?? '') ?? 90;
+    final entries = [
+      for (final entry in _knowledgeOf(project))
+        if ((kind == null || entry['kind'] == kind) &&
+            (status == null
+                ? const {
+                    'proposed',
+                    'approved',
+                    'outdated',
+                  }.contains(entry['status'])
+                : entry['status'] == status))
+          entry,
+    ];
+    final ids = {for (final entry in entries) _text(entry, 'id')};
+    final edges = _edgesAmong(ids).toList();
+    final degree = <String, int>{};
+    for (final edge in edges) {
+      degree[edge.from] = (degree[edge.from] ?? 0) + 1;
+      degree[edge.to] = (degree[edge.to] ?? 0) + 1;
+    }
+    // Clusters: connected components, biggest first.
+    final component = <String, int>{};
+    final groups = <List<_Json>>[];
+    for (final entry in entries) {
+      final start = _text(entry, 'id');
+      if (component.containsKey(start)) {
+        continue;
+      }
+      final members = <_Json>[];
+      final queue = [start];
+      component[start] = -1;
+      while (queue.isNotEmpty) {
+        final current = queue.removeLast();
+        members.add(entries.firstWhere((entry) => entry['id'] == current));
+        for (final edge in edges) {
+          final other = edge.from == current
+              ? edge.to
+              : edge.to == current
+              ? edge.from
+              : null;
+          if (other != null && !component.containsKey(other)) {
+            component[other] = -1;
+            queue.add(other);
+          }
+        }
+      }
+      groups.add(members);
+    }
+    groups.sort((a, b) => b.length.compareTo(a.length));
+    final clusters = <_Json>[];
+    for (var index = 0; index < groups.length; index++) {
+      final members = groups[index];
+      final memberIds = {for (final member in members) _text(member, 'id')};
+      for (final id in memberIds) {
+        component[id] = index;
+      }
+      final inside = edges
+          .where(
+            (edge) =>
+                memberIds.contains(edge.from) && memberIds.contains(edge.to),
+          )
+          .length;
+      final possible = members.length * (members.length - 1) / 2;
+      final tags = <String, int>{};
+      for (final member in members) {
+        for (final tag in _list(member['tags'])) {
+          tags[tag! as String] = (tags[tag] ?? 0) + 1;
+        }
+      }
+      final best = tags.entries.isEmpty
+          ? null
+          : (tags.entries.toList()..sort((a, b) => b.value.compareTo(a.value)))
+                .first
+                .key;
+      clusters.add({
+        'id': index,
+        'size': members.length,
+        'label': best ?? _text(members.first, 'title'),
+        'density': possible == 0 ? 0 : (inside / possible).clamp(0, 1),
+      });
+    }
+    final possibleAll = entries.length * (entries.length - 1) / 2;
+    final nowUtc = DateTime.now().toUtc();
+    int daysSince(_Json entry) =>
+        nowUtc.difference(DateTime.parse(_text(entry, 'updatedAt'))).inDays;
+    bool hasEdge(String id, String edgeKind) => edges.any(
+      (edge) => edge.kind == edgeKind && (edge.from == id || edge.to == id),
+    );
+    final gaps = <_Json>[
+      for (final entry in entries)
+        if (entry['kind'] == 'requirement' && _coverageState(entry) == 'open')
+          {'entryId': entry['id'], 'reason': 'requirement_not_implemented'}
+        else if (entry['kind'] == 'decision' &&
+            !hasEdge(_text(entry, 'id'), 'justifies'))
+          {'entryId': entry['id'], 'reason': 'decision_not_justified'},
+    ];
+    final mira = entries
+        .where((entry) => entry['title'] == 'Mira is the mascot of the app')
+        .firstOrNull;
+    final websiteId = _projects
+        .where((item) => item['id'] != project)
+        .map((item) => _text(item, 'id'))
+        .firstOrNull;
+    return {
+      'nodes': [
+        for (final entry in entries)
+          {
+            'id': entry['id'],
+            'kind': entry['kind'],
+            'status': entry['status'],
+            'title': entry['title'],
+            'scope': entry['scope'],
+            'projectId': entry['projectId'],
+            'degree': degree[entry['id']] ?? 0,
+            'createdAt': entry['createdAt'],
+            'updatedAt': entry['updatedAt'],
+            'stale': daysSince(entry) >= staleDays,
+            'clusterId': component[entry['id']] ?? 0,
+          },
+      ],
+      'edges': [
+        for (final edge in edges)
+          {'id': edge.id, 'from': edge.from, 'to': edge.to, 'kind': edge.kind},
+      ],
+      'metrics': {
+        'nodeCount': entries.length,
+        'edgeCount': edges.length,
+        'density': possibleAll == 0
+            ? 0
+            : (edges.length / possibleAll).clamp(0, 1),
+        'clusters': clusters,
+        'gaps': gaps,
+        'contradictions': [
+          for (final edge in edges)
+            if (edge.kind == 'contradicts')
+              {'edgeId': edge.id, 'fromId': edge.from, 'toId': edge.to},
+        ],
+        'stale': [
+          for (final entry in entries)
+            if (daysSince(entry) >= staleDays)
+              {'entryId': entry['id'], 'days': daysSince(entry)},
+        ],
+        'bridges': [
+          if (mira != null && websiteId != null)
+            {
+              'entryId': mira['id'],
+              'projectIds': [project, websiteId],
+              'reason': 'concept_in_projects',
+            },
+        ],
+      },
+      'truncated': false,
+      'total': entries.length,
+      'range': entries.isEmpty
+          ? null
+          : {
+              'from': entries
+                  .map((entry) => _text(entry, 'createdAt'))
+                  .reduce((a, b) => a.compareTo(b) < 0 ? a : b),
+              'to': entries
+                  .map((entry) => _text(entry, 'createdAt'))
+                  .reduce((a, b) => a.compareTo(b) > 0 ? a : b),
+            },
+      'projects': [
+        for (final item in _projects) {'id': item['id'], 'name': item['name']},
+      ],
+    };
+  }
+
+  /// Requirement, decisions, plans, jobs, pull requests and tests around an entry (the entry and its neighbours).
+  _Json _knowledgeTrace(String project, String id) {
+    final entry = _knowledgeEntry(project, id);
+    if (entry == null) {
+      throw const _NotFound();
+    }
+    final group = <_Json>[entry];
+    for (final edge in _knowledgeEdges) {
+      final other = edge.from == id
+          ? edge.to
+          : edge.to == id
+          ? edge.from
+          : null;
+      final neighbour = other == null ? null : _knowledgeEntry(project, other);
+      if (neighbour != null && !group.contains(neighbour)) {
+        group.add(neighbour);
+      }
+    }
+    _Json item(String stage, _Json from, {_Json? source}) => {
+      'stage': stage,
+      'entryId': from['id'],
+      'label': source == null
+          ? from['title']
+          : (source['excerpt'] ?? source['ref']),
+      'ref': source == null || source['excerpt'] == null ? null : source['ref'],
+      'url': null,
+      'sourceKind': source?['kind'],
+    };
+    List<_Json> sources(String kind, String stage) {
+      final seen = <String>{};
+      return [
+        for (final member in group)
+          for (final source in _sourcesOf(member, kind))
+            if (seen.add('${source['ref']}'))
+              item(stage, member, source: source),
+      ];
+    }
+
+    return {
+      'entryId': id,
+      'stages': [
+        {
+          'stage': 'requirement',
+          'items': [
+            for (final member in group)
+              if (member['kind'] == 'requirement') item('requirement', member),
+          ],
+        },
+        {
+          'stage': 'decision',
+          'items': [
+            for (final member in group)
+              if (member['kind'] == 'decision') item('decision', member),
+          ],
+        },
+        {'stage': 'plan', 'items': sources('plan', 'plan')},
+        {'stage': 'job', 'items': sources('job', 'job')},
+        {
+          'stage': 'pull_request',
+          'items': sources('pull_request', 'pull_request'),
+        },
+        {'stage': 'test', 'items': sources('test', 'test')},
+      ],
+    };
+  }
+
+  /// Rules and decisions of other bases: the workspace's and those of the other demo projects.
+  List<_Json> _starterSuggestions(String project) {
+    final own = {for (final entry in _knowledgeOf(project)) entry['title']};
+    final suggestions = <_Json>[];
+    for (final MapEntry(key: other, value: entries) in _knowledge.entries) {
+      if (other == project) {
+        continue;
+      }
+      final origin = _projects
+          .where((item) => item['id'] == other)
+          .map((item) => _text(item, 'name'))
+          .firstOrNull;
+      for (final entry in entries) {
+        final fits =
+            const {'rule', 'decision'}.contains(entry['kind']) &&
+            entry['status'] == 'approved' &&
+            !own.contains(entry['title']);
+        if (fits) {
+          final workspace = entry['scope'] != 'project';
+          suggestions.add({
+            'entryId': entry['id'],
+            'kind': entry['kind'],
+            'title': entry['title'],
+            'body': entry['body'],
+            'tags': entry['tags'],
+            'scope': entry['scope'],
+            'origin': workspace ? 'Workspace' : (origin ?? 'Project'),
+            'score': workspace ? 0.8 : 0.55,
+          });
+        }
+      }
+    }
+    suggestions.sort(
+      (a, b) => (b['score']! as double).compareTo(a['score']! as double),
+    );
+    return suggestions;
+  }
+
+  _Json _applyStarter(String project, Object? request) {
+    final ids = switch (request) {
+      {'entryIds': final List<Object?> ids} => ids.whereType<String>().toList(),
+      _ => throw const FormatException('entryIds'),
+    };
+    if (ids.isEmpty || ids.length > 30) {
+      throw const FormatException('entryIds');
+    }
+    var created = 0;
+    var skipped = 0;
+    for (final id in ids) {
+      final source = [
+        for (final entries in _knowledge.values)
+          ...entries.where((entry) => entry['id'] == id),
+      ].firstOrNull;
+      if (source == null ||
+          _knowledgeOf(project)
+              .any((entry) => entry['title'] == source['title'])) {
+        skipped++;
+        continue;
+      }
+      _addKnowledge(
+        project,
+        kind: _text(source, 'kind'),
+        status: 'approved',
+        title: _text(source, 'title'),
+        body: _text(source, 'body'),
+        createdBy: _knowledgeActor('user', _text(user, 'displayName')),
+        minutesAgo: 0,
+        tags: [for (final tag in _list(source['tags'])) tag! as String],
+        sources: [
+          {
+            'kind': 'manual',
+            'ref': 'Copied from another base',
+            'url': null,
+            'excerpt': null,
+          },
+        ],
+      );
+      created++;
+    }
+    _emit('knowledgeChanged', project, null);
+    return {'created': created, 'skipped': skipped};
+  }
+
+  /// The briefing job: a request in the main chat and a running job of the coordinator.
+  _Json _startBriefing(String project) {
+    final root = _message(
+      project: project,
+      kind: 'human',
+      body: '@coordinator Explain this project from its knowledge in five minutes.',
+      author: _text(user, 'displayName'),
+    );
+    final job = _addJob(
+      project: project,
+      root: root,
+      agent: ('coordinator', 'Coordinator', 'App'),
+      instruction: 'Explain this project from its knowledge in five minutes.',
+      status: 'running',
+      startedMinutesAgo: 0,
+      coordinator: true,
+      activity: 'Reading the knowledge of the project',
+    );
+    _emit('messageCreated', project, root);
+    _emit('jobUpdated', project, null, job: job);
+    return {'jobId': job['id'], 'jobNumber': job['number']};
+  }
+
+  /// The pending "Related knowledge" card of the demo chat: a request that fits knowledge from elsewhere.
+  void _seedKnowledgeHints(String project) {
+    final banner = _addKnowledge(
+      project,
+      kind: 'decision',
+      status: 'approved',
+      title: 'Banners can be dismissed and stay away for 24 hours',
+      body: 'A dismissed banner does not come back for 24 hours. This keeps the start screen calm.',
+      createdBy: _knowledgeActor('user', _text(user, 'displayName')),
+      minutesAgo: 60 * 24 * 14,
+      tags: ['ui'],
+      scope: 'workspace',
+    );
+    final colour = _addKnowledge(
+      project,
+      kind: 'rule',
+      status: 'approved',
+      title: 'Warnings combine colour with an icon and a text',
+      body: 'Never rely on colour alone: every warning has an icon and a short text, so it stays readable for everyone.',
+      createdBy: _knowledgeActor('user', _text(user, 'displayName')),
+      minutesAgo: 60 * 24 * 21,
+      tags: ['ui', 'accessibility'],
+      scope: 'workspace',
+    );
+    _message(
+      project: project,
+      kind: 'human',
+      body: '@frontend Show a weather alert banner on the start screen.',
+      minutesAgo: 4,
+      author: _text(user, 'displayName'),
+    );
+    final hint = _message(
+      project: project,
+      kind: 'system',
+      author: 'hello-orca',
+      minutesAgo: 3,
+      body:
+          'Related knowledge: ${_text(colour, 'title')}; ${_text(banner, 'title')}. Apply it in this project too?',
+    );
+    _Json entryOf(_Json entry, String snippet) => {
+      'entryId': entry['id'],
+      'kind': entry['kind'],
+      'title': entry['title'],
+      'snippet': snippet,
+      'scope': entry['scope'],
+      'projectId': null,
+      'origin': 'Workspace',
+    };
+    hint['knowledgeHint'] = {
+      'id': _id(),
+      'mode': 'ask',
+      'stage': 'request',
+      'status': 'pending',
+      'entries': [
+        entryOf(
+          colour,
+          'Never rely on colour alone: every warning has an icon and a short text.',
+        ),
+        entryOf(banner, 'A dismissed banner does not come back for 24 hours.'),
+      ],
+      'appliedEntryIds': <String>[],
+      'answeredBy': null,
+    };
+  }
+
+  http.StreamedResponse _answerHint(
+    String project,
+    String hintId,
+    Object? request,
+  ) {
+    final choice = switch (request) {
+      {'choice': final String choice}
+          when const {'yes', 'no', 'never'}.contains(choice) =>
+        choice,
+      _ => throw const FormatException('choice'),
+    };
+    final message = _messages
+        .where(
+          (message) =>
+              message['projectId'] == project &&
+              (message['knowledgeHint'] as Map<String, Object?>?)?['id'] ==
+                  hintId,
+        )
+        .firstOrNull;
+    if (message == null) {
+      throw const _NotFound();
+    }
+    final hint = message['knowledgeHint']! as Map<String, Object?>;
+    if (hint['status'] != 'pending') {
+      return _json({'message': 'This card has already been answered.'}, 409);
+    }
+    final applied = <String>[];
+    if (choice == 'yes') {
+      for (final entry in _list(hint['entries'])) {
+        final source = _knowledgeEntry(
+          project,
+          (entry! as _Json)['entryId']! as String,
+        );
+        if (source != null) {
+          final copy = _addKnowledge(
+            project,
+            kind: 'decision',
+            status: 'approved',
+            title: _text(source, 'title'),
+            body: _text(source, 'body'),
+            createdBy: _knowledgeActor('user', _text(user, 'displayName')),
+            minutesAgo: 0,
+            tags: [for (final tag in _list(source['tags'])) tag! as String],
+          );
+          applied.add(_text(copy, 'id'));
+        }
+      }
+    } else if (choice == 'never') {
+      final settings = _knowledgeSettingsOf(project);
+      settings['suppressedEntryIds'] = [
+        ..._list(settings['suppressedEntryIds']),
+        for (final entry in _list(hint['entries']))
+          (entry! as _Json)['entryId'],
+      ];
+    }
+    hint
+      ..['status'] = switch (choice) {
+        'yes' => 'applied',
+        'no' => 'declined',
+        _ => 'never',
+      }
+      ..['appliedEntryIds'] = applied
+      ..['answeredBy'] = _text(user, 'displayName');
+    _emit('messageUpdated', project, message);
+    if (applied.isNotEmpty) {
+      _emit('knowledgeChanged', project, null);
+    }
+    return _json(hint);
   }
 
   /// A separate chat and a fork next to the main chat, as created in the web app.
@@ -2183,6 +2916,7 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       'jobId': job,
       'question': question,
       'planId': plan,
+      'knowledgeHint': null,
       'attachments': attachments,
       'files': files,
       'createdAt': minutesAgo == 0 ? _time(0) : _time(minutesAgo),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
@@ -10,6 +11,46 @@ import 'package:orca_mobile/src/ui/knowledge_widgets.dart';
 import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
+
+/// Opens the detail of an entry that a "Related knowledge" card or a metrics list names. Read-only: reviewing happens in
+/// the knowledge tab.
+Future<void> openKnowledgeEntryById(
+  BuildContext context,
+  KnowledgeRepository repository, {
+  required String entryId,
+  required KnowledgeKind kind,
+  required KnowledgeStatus status,
+  required String title,
+  KnowledgeScope scope = KnowledgeScope.project,
+  String? projectId,
+  required bool readOnly,
+}) async {
+  final now = DateTime.now().toUtc();
+  await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => KnowledgeDetailScreen(
+        repository: repository,
+        entry: KnowledgeEntry(
+          id: entryId,
+          scope: scope,
+          projectId: projectId,
+          kind: kind,
+          status: status,
+          title: title,
+          body: '',
+          tags: const [],
+          confidence: null,
+          createdBy: const KnowledgeActor(kind: 'system', name: ''),
+          createdAt: now,
+          updatedAt: now,
+          sourceCount: 0,
+        ),
+        canReview: false,
+        readOnly: readOnly,
+      ),
+    ),
+  );
+}
 
 /// One knowledge entry: text (Markdown), sources, relations as a tappable list (the entry and its direct neighbours)
 /// and the history. A proposed entry can be approved or rejected here. Pops with `true` if the entry was reviewed.
@@ -40,8 +81,9 @@ class _KnowledgeDetailScreenState extends State<KnowledgeDetailScreen> {
   bool _changed = false;
   bool _busy = false;
 
-  void _reload() =>
-      setState(() => _detail = widget.repository.detail(widget.entry.id));
+  void _reload() => setState(() {
+    _detail = widget.repository.detail(widget.entry.id);
+  });
 
   Future<void> _approve() async {
     setState(() => _busy = true);
@@ -132,6 +174,20 @@ class _KnowledgeDetailScreenState extends State<KnowledgeDetailScreen> {
             }
             return _DetailBody(
               detail: detail,
+              repository: widget.repository,
+              onOpenTrace: (item) => unawaited(
+                openKnowledgeEntryById(
+                  context,
+                  widget.repository,
+                  entryId: item.entryId,
+                  kind: item.stage == KnowledgeTraceStage.requirement
+                      ? KnowledgeKind.requirement
+                      : KnowledgeKind.decision,
+                  status: KnowledgeStatus.approved,
+                  title: item.label,
+                  readOnly: widget.readOnly,
+                ),
+              ),
               onOpen: (end) => unawaited(_openNeighbour(end)),
               actions: widget.canReview && detail.entry.uncertain
                   ? _ReviewBar(
@@ -190,12 +246,16 @@ class _ReviewBar extends StatelessWidget {
 class _DetailBody extends StatelessWidget {
   const _DetailBody({
     required this.detail,
+    required this.repository,
+    required this.onOpenTrace,
     required this.onOpen,
     required this.actions,
     required this.readOnly,
   });
 
   final KnowledgeEntryDetail detail;
+  final KnowledgeRepository repository;
+  final ValueChanged<KnowledgeTraceItem> onOpenTrace;
   final ValueChanged<KnowledgeEdgeEnd> onOpen;
   final Widget? actions;
   final bool readOnly;
@@ -259,6 +319,12 @@ class _DetailBody extends StatelessWidget {
         else ...[
           _RelationGraph(detail: detail, onOpen: onOpen),
         ],
+        _Section(title: l10n.knowledgeTrace),
+        _TraceSection(
+          repository: repository,
+          entryId: entry.id,
+          onOpen: onOpenTrace,
+        ),
         _Section(title: l10n.knowledgeHistory),
         if (detail.history.isEmpty)
           Text(l10n.knowledgeNoHistory, style: small)
@@ -266,6 +332,229 @@ class _DetailBody extends StatelessWidget {
           for (final item in detail.history)
             _HistoryTile(item: item, locale: locale),
       ],
+    );
+  }
+}
+
+/// The chain from requirement to test around the entry: one row per stage, entries and sources below it.
+class _TraceSection extends StatefulWidget {
+  const _TraceSection({
+    required this.repository,
+    required this.entryId,
+    required this.onOpen,
+  });
+
+  final KnowledgeRepository repository;
+  final String entryId;
+  final ValueChanged<KnowledgeTraceItem> onOpen;
+
+  @override
+  State<_TraceSection> createState() => _TraceSectionState();
+}
+
+class _TraceSectionState extends State<_TraceSection> {
+  late Future<KnowledgeTrace> _trace = widget.repository.trace(widget.entryId);
+
+  static const _order = [
+    KnowledgeTraceStage.requirement,
+    KnowledgeTraceStage.decision,
+    KnowledgeTraceStage.plan,
+    KnowledgeTraceStage.job,
+    KnowledgeTraceStage.pullRequest,
+    KnowledgeTraceStage.test,
+  ];
+
+  String _stageLabel(AppLocalizations l10n, KnowledgeTraceStage stage) =>
+      switch (stage) {
+        KnowledgeTraceStage.requirement => l10n.knowledgeTraceRequirement,
+        KnowledgeTraceStage.decision => l10n.knowledgeTraceDecision,
+        KnowledgeTraceStage.plan => l10n.knowledgeTracePlan,
+        KnowledgeTraceStage.job => l10n.knowledgeTraceJob,
+        KnowledgeTraceStage.pullRequest => l10n.knowledgeTracePullRequest,
+        KnowledgeTraceStage.test => l10n.knowledgeTraceTest,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = OrcaColors.of(context);
+    final small = TextStyle(color: colors.mutedForeground, fontSize: 12);
+    return FutureBuilder<KnowledgeTrace>(
+      future: _trace,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Row(
+            children: [
+              Expanded(
+                child: Text(l10n.knowledgeTraceLoadFailed, style: small),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  _trace = widget.repository.trace(widget.entryId);
+                }),
+                child: Text(l10n.retry),
+              ),
+            ],
+          );
+        }
+        final trace = snapshot.data;
+        if (trace == null) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        return Column(
+          key: const Key('knowledge-trace'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(l10n.knowledgeTraceHint, style: small),
+            const SizedBox(height: 10),
+            for (var index = 0; index < _order.length; index++)
+              _TraceStage(
+                label: _stageLabel(l10n, _order[index]),
+                stage: _order[index],
+                items: trace.itemsOf(_order[index]),
+                last: index == _order.length - 1,
+                currentId: widget.entryId,
+                onOpen: widget.onOpen,
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _TraceStage extends StatelessWidget {
+  const _TraceStage({
+    required this.label,
+    required this.stage,
+    required this.items,
+    required this.last,
+    required this.currentId,
+    required this.onOpen,
+  });
+
+  final String label;
+  final KnowledgeTraceStage stage;
+  final List<KnowledgeTraceItem> items;
+  final bool last;
+  final String currentId;
+  final ValueChanged<KnowledgeTraceItem> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = OrcaColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final filled = items.isNotEmpty;
+    final dot = filled ? colors.primary : colors.border;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 24,
+            child: Column(
+              children: [
+                Container(
+                  width: 12,
+                  height: 12,
+                  margin: const EdgeInsets.only(top: 3),
+                  decoration: BoxDecoration(
+                    color: filled ? dot : colors.background,
+                    border: Border.all(color: dot, width: 2),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                if (!last)
+                  Expanded(child: Container(width: 2, color: colors.border)),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              key: Key('trace-stage-${stage.wire}'),
+              padding: EdgeInsets.only(bottom: last ? 0 : 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: textTheme.titleSmall),
+                  if (!filled)
+                    Text(
+                      l10n.knowledgeTraceNothing,
+                      style: TextStyle(
+                        color: colors.mutedForeground,
+                        fontSize: 12,
+                      ),
+                    )
+                  else
+                    for (final item in items)
+                      _TraceItem(
+                        item: item,
+                        onTap: item.isEntry && item.entryId != currentId
+                            ? () => onOpen(item)
+                            : null,
+                      ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TraceItem extends StatelessWidget {
+  const _TraceItem({required this.item, required this.onTap});
+
+  final KnowledgeTraceItem item;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final ref = item.ref;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: item.label,
+                      style: TextStyle(
+                        color: onTap == null ? null : colors.primary,
+                      ),
+                    ),
+                    if (ref != null && ref != item.label)
+                      TextSpan(
+                        text: '  $ref',
+                        style: textTheme.bodySmall?.copyWith(
+                          color: colors.mutedForeground,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (onTap != null)
+              Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: colors.mutedForeground,
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
