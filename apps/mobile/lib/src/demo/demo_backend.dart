@@ -4076,7 +4076,16 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
           : _time(finishedMinutesAgo),
       'model': model,
       'effort': null,
-      'usage': null,
+      'usage': finishedMinutesAgo == null
+          ? null
+          : {
+              'costUsd': 0.42,
+              'inputTokens': 1600,
+              'outputTokens': 3210,
+              'cacheTokens': 118400,
+              'cacheWriteTokens': 8000,
+              'contextTokens': 41000,
+            },
       'attempt': 1,
       'activity': activity,
       'latestReply': null,
