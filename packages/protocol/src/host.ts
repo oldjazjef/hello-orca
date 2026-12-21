@@ -7,6 +7,7 @@ import { AgentModel } from "./models.js";
 import { JobProvider } from "./providers.js";
 import { AgentPermissions } from "./permissions.js";
 import { KnowledgeBriefing } from "./knowledge.js";
+import { CancelConnectorRunMessage, ConnectorRunStatusMessage, RunConnectorMessage } from "./knowledge-connector-wire.js";
 import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
 
 /**
@@ -69,6 +70,12 @@ import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
  * Added later (compatible, no version bump): `assignJob.knowledge` (knowledge briefing: proactivity and the project's approved
  * rules for the job prompt) and the agent tools `knowledge_*` (the host forwards unknown server tools as `agentRequest`
  * unchanged). An older host ignores the briefing and does not offer the tools to Claude.
+ *
+ * Added later (compatible, no version bump): connector runs for the knowledge base (stage 3). Server → host `runConnector` and
+ * `cancelConnectorRun`; host → server `connectorRunStatus`; documents and results travel over HTTP (`/api/host/connector-runs/…`),
+ * never over the socket. A host announces that it can run connectors with the capability `connectors`; the server does not send
+ * `runConnector` to a host without it and tells the user that the host is too old instead. An older host that receives the message anyway
+ * would drop it as invalid, so the server never does that.
  */
 
 /** Version of the wire protocol. The server rejects hosts with a different version with a clear message (FR-SRV-13). */
@@ -354,6 +361,7 @@ export const HostToServerMessage = z.discriminatedUnion("type", [
   AgentRequestMessage,
   AgentLoginsMessage,
   LoginFlowMessage,
+  ConnectorRunStatusMessage,
 ]);
 export type HostToServerMessage = z.infer<typeof HostToServerMessage>;
 
@@ -538,6 +546,8 @@ export const ServerToHostMessage = z.discriminatedUnion("type", [
   LoginCodeMessage,
   CancelLoginMessage,
   RecheckLoginsMessage,
+  RunConnectorMessage,
+  CancelConnectorRunMessage,
 ]);
 export type ServerToHostMessage = z.infer<typeof ServerToHostMessage>;
 

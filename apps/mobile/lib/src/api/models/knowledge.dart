@@ -78,7 +78,10 @@ enum KnowledgeSourceKind {
   feedback('feedback'),
   humanAnswer('human_answer'),
   pullRequest('pull_request'),
-  test('test');
+  test('test'),
+  // Stage 3: a document of a connector and a board element.
+  document('document'),
+  board('board');
 
   const KnowledgeSourceKind(this.wire);
 
@@ -118,7 +121,9 @@ enum KnowledgeAction {
   rejected('rejected'),
   merged('merged'),
   promoted('promoted'),
-  statusChanged('status_changed');
+  statusChanged('status_changed'),
+  // Stage 3: knowledge maintenance flagged the entry as probably outdated.
+  flagged('flagged');
 
   const KnowledgeAction(this.wire);
 
@@ -232,6 +237,8 @@ class KnowledgeEntry {
     required this.createdAt,
     required this.updatedAt,
     required this.sourceCount,
+    this.flaggedReason,
+    this.flaggedAt,
   });
 
   factory KnowledgeEntry.fromJson(Object? json) => switch (json) {
@@ -274,6 +281,14 @@ class KnowledgeEntry {
         createdAt: parseIsoTimestamp(createdAt),
         updatedAt: parseIsoTimestamp(updatedAt),
         sourceCount: sourceCount,
+        flaggedReason: switch (json['flaggedReason']) {
+          final String reason when reason.trim().isNotEmpty => reason,
+          _ => null,
+        },
+        flaggedAt: switch (json['flaggedAt']) {
+          final String at when isIsoTimestamp(at) => parseIsoTimestamp(at),
+          _ => null,
+        },
       ),
     _ => throw ApiFormatException.shape('KnowledgeEntry'),
   };
@@ -298,8 +313,15 @@ class KnowledgeEntry {
   final DateTime updatedAt;
   final int sourceCount;
 
+  /// Why knowledge maintenance flagged the entry as probably outdated, and when (cleared on edit or approval).
+  final String? flaggedReason;
+  final DateTime? flaggedAt;
+
   /// Proposed, not yet reviewed by a human: shown as uncertain.
   bool get uncertain => status == KnowledgeStatus.proposed;
+
+  /// Knowledge maintenance flagged the entry as probably outdated and nobody has looked at it since.
+  bool get flagged => flaggedAt != null || flaggedReason != null;
 }
 
 /// Response of `GET .../knowledge` (`KnowledgeListResponse`).

@@ -8,12 +8,14 @@ import 'package:flutter/gestures.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/board.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/ui/board_elements.dart';
 import 'package:orca_mobile/src/ui/board_tools.dart';
+import 'package:orca_mobile/src/ui/save_as_knowledge_sheet.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -49,6 +51,7 @@ class BoardEditor {
     required this.send,
     required this.pickPhotos,
     required this.upload,
+    this.saveAsKnowledge,
   });
 
   /// Applies operations on the server (all or none).
@@ -59,6 +62,14 @@ class BoardEditor {
 
   /// Stores an image in Files at the path.
   final Future<UploadedFile> Function(String path, Uint8List bytes) upload;
+
+  /// Saves a note as a knowledge entry (`from-board-element`); `null` where the server has no knowledge base.
+  final Future<KnowledgeEntry> Function(
+    String elementId,
+    KnowledgeKind kind,
+    String? title,
+  )?
+  saveAsKnowledge;
 }
 
 /// The project's board as a zoomable view: pinch with two fingers to zoom and move, draw and place things with one
@@ -72,6 +83,7 @@ class BoardView extends StatefulWidget {
     required this.liveVersion,
     this.editor,
     this.controller,
+    this.onOpenKnowledge,
     super.key,
   });
 
@@ -80,6 +92,9 @@ class BoardView extends StatefulWidget {
   final BoardImageLoader imageBytes;
   final int liveVersion;
   final BoardEditor? editor;
+
+  /// Opens the entry of a knowledge card (tap on the card, or on "Open entry" while it is selected).
+  final ValueChanged<BoardKnowledge>? onOpenKnowledge;
 
   /// Maps board coordinates to the screen; given by tests, otherwise the view makes its own.
   final TransformationController? controller;
@@ -497,12 +512,24 @@ class _BoardViewState extends State<BoardView> {
       }
     }
     if (!_editable) {
+      // Reading only: a tap on a knowledge card opens its entry.
+      if (_tool == BoardTool.select) {
+        if (_hitAt(local)?.data case final BoardKnowledge card) {
+          widget.onOpenKnowledge?.call(card);
+        }
+      }
       return;
     }
     final world = _toWorld(local);
     switch (_tool) {
       case BoardTool.select:
-        setState(() => _selected = _hitAt(local)?.id);
+        final hit = _hitAt(local);
+        if (hit != null && hit.id == _selected && hit.data is BoardKnowledge) {
+          // A second tap on a selected knowledge card opens the entry.
+          widget.onOpenKnowledge?.call(hit.data as BoardKnowledge);
+        } else {
+          setState(() => _selected = hit?.id);
+        }
       case BoardTool.pen:
         _create(
           BoardStroke(
@@ -766,6 +793,21 @@ class _BoardViewState extends State<BoardView> {
         resolved: false,
         replies: const [],
       ),
+    );
+  }
+
+  /// "Save as knowledge" on a selected note: asks for kind and title, then the server creates the entry.
+  Future<void> _saveSelectedAsKnowledge() async {
+    final element = _element(_selected);
+    final save = widget.editor?.saveAsKnowledge;
+    if (element == null || save == null || element.data is! BoardNote) {
+      return;
+    }
+    final note = element.data as BoardNote;
+    await showSaveTextAsKnowledgeSheet(
+      context,
+      preview: note.text,
+      save: (kind, title) => save(element.id, kind, title),
     );
   }
 
@@ -1192,6 +1234,12 @@ class _BoardViewState extends State<BoardView> {
                   child: _SelectionBar(
                     element: selected,
                     onEdit: () => unawaited(_editSelected()),
+                    onOpenKnowledge: widget.onOpenKnowledge == null
+                        ? null
+                        : (card) => widget.onOpenKnowledge!(card),
+                    onSaveKnowledge: widget.editor?.saveAsKnowledge == null
+                        ? null
+                        : () => unawaited(_saveSelectedAsKnowledge()),
                     onFront: _bringToFront,
                     onDelete: () => _delete([selected]),
                     onDone: () => setState(() => _selected = null),
@@ -1306,6 +1354,8 @@ class _SelectionBar extends StatelessWidget {
   const _SelectionBar({
     required this.element,
     required this.onEdit,
+    required this.onOpenKnowledge,
+    required this.onSaveKnowledge,
     required this.onFront,
     required this.onDelete,
     required this.onDone,
@@ -1313,6 +1363,10 @@ class _SelectionBar extends StatelessWidget {
 
   final BoardElement element;
   final VoidCallback onEdit;
+  final ValueChanged<BoardKnowledge>? onOpenKnowledge;
+
+  /// "Save as knowledge" for notes; `null` where it is not offered.
+  final VoidCallback? onSaveKnowledge;
   final VoidCallback onFront;
   final VoidCallback onDelete;
   final VoidCallback onDone;
@@ -1328,6 +1382,7 @@ class _SelectionBar extends StatelessWidget {
       BoardNote() => l10n.boardKindNote,
       BoardImage() => l10n.boardKindImage,
       BoardComment() => l10n.boardComment,
+      BoardKnowledge() => l10n.boardKindKnowledge,
     };
     final editable = element.data is BoardNote || element.data is BoardText;
     return Material(
@@ -1352,6 +1407,21 @@ class _SelectionBar extends StatelessWidget {
                 tooltip: l10n.boardEditText,
                 onPressed: onEdit,
                 icon: const Icon(Icons.edit_note),
+              ),
+            if (element.data case final BoardKnowledge card)
+              if (onOpenKnowledge != null)
+                IconButton(
+                  key: const ValueKey('board-open-knowledge'),
+                  tooltip: l10n.boardOpenKnowledge,
+                  onPressed: () => onOpenKnowledge!(card),
+                  icon: const Icon(Icons.open_in_new),
+                ),
+            if (element.data is BoardNote && onSaveKnowledge != null)
+              IconButton(
+                key: const ValueKey('board-save-knowledge'),
+                tooltip: l10n.boardSaveAsKnowledge,
+                onPressed: onSaveKnowledge,
+                icon: const Icon(Icons.lightbulb_outline),
               ),
             IconButton(
               key: const ValueKey('board-front'),

@@ -162,7 +162,8 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
       const changed = await server.request("PATCH", `/api/workspaces/${workspaceId}/projects/${projectId}/runners/${runnerId}`, { body: { policy: "everyone" }, cookie: owner });
       expect(Runner.parse(changed.body).policy).toBe("everyone");
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("assigned");
-      expect(assignments(socket).map((message) => message.jobNumber)).toEqual([1]);
+      // The assignment reaches the host after the status is stored (the briefing with knowledge is built in between).
+      await expect.poll(() => assignments(socket).map((message) => message.jobNumber), { timeout: 2000 }).toEqual([1]);
     });
 
     it("holds at most one active job per runner and names the utilization", async () => {

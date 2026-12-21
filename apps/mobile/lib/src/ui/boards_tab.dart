@@ -3,10 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/board.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
 import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/board_view.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/knowledge_detail_screen.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -77,6 +80,25 @@ class _BoardsTabState extends State<BoardsTab> {
     }
   }
 
+  /// Opens the entry of a knowledge card; the entry screen loads the current text and state.
+  void _openKnowledge(BoardKnowledge card) {
+    unawaited(
+      openKnowledgeEntryById(
+        context,
+        ApiKnowledgeRepository(
+          api: widget.chat.api,
+          workspaceId: widget.workspaceId,
+          projectId: widget.projectId,
+        ),
+        entryId: card.entryId,
+        kind: card.entryKind,
+        status: KnowledgeStatus.approved,
+        title: card.title,
+        readOnly: widget.chat.readOnly,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -113,6 +135,7 @@ class _BoardsTabState extends State<BoardsTab> {
               since,
             ),
             imageBytes: widget.chat.boardImageBytes,
+            onOpenKnowledge: _openKnowledge,
             liveVersion: widget.chat.boardVersionOf(current.id),
             editor: widget.chat.readOnly
                 ? null
@@ -130,6 +153,15 @@ class _BoardsTabState extends State<BoardsTab> {
                       path: path,
                       bytes: bytes,
                     ),
+                    saveAsKnowledge: (elementId, kind, title) =>
+                        widget.chat.api.knowledgeFromBoardElement(
+                          widget.workspaceId,
+                          widget.projectId,
+                          boardId: current.id,
+                          elementId: elementId,
+                          kind: kind,
+                          title: title,
+                        ),
                   ),
           ),
         ),

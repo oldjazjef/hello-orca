@@ -263,7 +263,7 @@ The mobile app is implemented only in the **last expansion phase**, after the we
 
 ### 4.17 Knowledge base
 
-Knowledge bases hold the requirements, decisions, rules, facts, content and concepts of a project with their sources, relations and a review workflow. See [knowledge.md](knowledge.md). Stages 1 (foundation) and 2 (graph and proactivity) are implemented; stages 3 and 4 are planned.
+Knowledge bases hold the requirements, decisions, rules, facts, content and concepts of a project with their sources, relations and a review workflow. See [knowledge.md](knowledge.md). Stages 1 (foundation), 2 (graph and proactivity) and 3 (connectors, backend) are implemented; stage 4 is planned.
 
 | ID | Requirement | Prio |
 |---|---|---|
@@ -290,6 +290,14 @@ Knowledge bases hold the requirements, decisions, rules, facts, content and conc
 | FR-KNOW-21 | Approved rules are part of every job's briefing with an instruction for the agent's final self-review: report each violation as `Rule violation [<rule id>]` and end with `Rules checked: n (violations: n)`. | C |
 | FR-KNOW-22 | Members start a project briefing job that explains the project from its knowledge; the result is posted like any job result. | C |
 | FR-KNOW-23 | After creating a project, and from the Knowledge tab while the project has no entries, owners and admins can start with approved rules and decisions of the workspace and of sharing projects, best fit first; the chosen ones are copied with a `similar_to` relation to the original. | C |
+| FR-KNOW-24 | Projects have knowledge sources: a connector (bundled: `confluence`, `jira`, `website`, `obsidian`, `mcp`; external: only after an instance admin approved spec, exact version and integrity hash) with settings (secrets encrypted, never returned), a host (default any online host of the project's runners), a schedule and a cost brake. Connectors run in a container on the host, never in the server; the container does not get the host token. | M |
+| FR-KNOW-25 | A sync (manual, scheduled or by webhook) uploads documents over the host HTTP API; the server stores raw documents and searchable chunks keyed by source and external ID with a content hash and skips unchanged ones. Hosts without the capability `connectors` are refused with a clear message. | M |
+| FR-KNOW-26 | After a sync, an extraction job reads new and changed documents with the agent tools `knowledge_documents` and `knowledge_document_read` and proposes entries with source kind `document`; they are reviewed like other proposals. | M |
+| FR-KNOW-27 | Per source cost brake: maximum documents per sync, extraction jobs per day, characters per day and the extraction agent; the counters are shown. | M |
+| FR-KNOW-28 | `POST /api/knowledge/sources/:sourceId/webhook` starts a debounced sync; it needs the per-source secret (header or query, constant-time comparison). | S |
+| FR-KNOW-29 | Optional knowledge maintenance per project (default weekly) checks approved entries against their sources, proposes updates with `supersedes` and flags entries as probably outdated. | S |
+| FR-KNOW-30 | An entry can be created from a board element (source kind `board`); the board has an element type `knowledge` for an entry. | S |
+| FR-KNOW-31 | Instance admins list the connectors and approve or revoke external ones. Network access of a connector is limited to the domains of its settings unless the source allows open access; folders on the host need `connectorRoots`. | M |
 
 ## 5. MVP scope
 

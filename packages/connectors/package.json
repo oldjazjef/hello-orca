@@ -1,0 +1,37 @@
+{
+  "name": "@orca/connectors",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm --filter @orca/protocol build && tsc -p tsconfig.build.json",
+    "typecheck": "pnpm --filter @orca/protocol build && tsc -p tsconfig.json --noEmit",
+    "lint": "pnpm --filter @orca/protocol build && eslint .",
+    "test": "pnpm --filter @orca/protocol build && vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@orca/protocol": "workspace:*",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
+  }
+}

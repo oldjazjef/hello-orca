@@ -30,6 +30,7 @@ import { type BoardElementRow, boardElements, type BoardEventRow, boardEvents, t
 import { type FileJob, FilesService } from "../files/files.service.js";
 import { boardSvg, renderPng, viewRegion } from "./board-image.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
+import { KnowledgeService } from "../knowledge/knowledge.service.js";
 
 /** Who changes the board: a human (web UI) or a job's agent (via the host). */
 export type BoardWriter = { readonly kind: "user"; readonly userId: string } | { readonly kind: "agent"; readonly job: FileJob };
@@ -45,6 +46,7 @@ export class BoardService {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly files: FilesService,
+    private readonly knowledge: KnowledgeService,
   ) {}
 
   // ---------------------------------------------------------------- Agents (via the host)
@@ -425,7 +427,7 @@ export class BoardService {
         if ((total?.value ?? 0) >= BOARD_ELEMENTS_MAX) {
           throw new BadRequestException(`The board is full (at most ${String(BOARD_ELEMENTS_MAX)} elements).`);
         }
-        const data = await this.withImagePath(tx, projectId, op.element, index);
+        const data = await this.withKnowledge(projectId, await this.withImagePath(tx, projectId, op.element, index), index);
         const z = (await this.topZ(tx, boardId)) + 1;
         const [row] = await tx
           .insert(boardElements)
@@ -472,6 +474,22 @@ export class BoardService {
         return { id: current.id, action: "reply", kind: "comment", row };
       }
     }
+  }
+
+  /**
+   * A knowledge card may only point to an entry the project sees (and not to a rejected one); title and kind are taken from the entry,
+   * so a card always shows what the entry says now when it is placed.
+   */
+  private async withKnowledge(projectId: string, data: BoardElementData, index: number): Promise<BoardElementData> {
+    if (data.kind !== "knowledge") {
+      return data;
+    }
+    const [project] = await this.db.select({ workspaceId: projects.workspaceId }).from(projects).where(eq(projects.id, projectId)).limit(1);
+    const record = project === undefined ? undefined : await this.knowledge.recordWhere(data.entryId, this.knowledge.visibleCondition(this.knowledge.viewerOf(project.workspaceId, projectId)));
+    if (record === undefined || record.entry.status === "rejected") {
+      throw new BadRequestException(`There is no knowledge entry with this ID that this project may see (operation ${String(index + 1)}).`);
+    }
+    return { ...data, title: record.entry.title.slice(0, 200), entryKind: record.entry.kind };
   }
 
   /** An image may only point to a file in this project's Files; the path is recorded too. */
@@ -569,6 +587,8 @@ function describeForAgent(data: BoardElementData): string {
       return `: "${quote(data.text)}"${data.replies.length === 0 ? "" : ` (${String(data.replies.length)} replies)`}`;
     case "image":
       return data.path === null ? "" : ` (Files: \`${data.path}\`)`;
+    case "knowledge":
+      return `: ${data.entryKind} "${quote(data.title)}" (knowledge entry ${data.entryId})`;
     case "shape":
       return ` (${data.shape})`;
     case "stroke":

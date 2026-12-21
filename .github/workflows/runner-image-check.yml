@@ -52,6 +52,12 @@ jobs:
           docker logs egress-check
           docker rm -f egress-check
 
+      - name: Check the connector runtime (an empty run request ends with an error line and exit code 1)
+        run: |
+          set -eu
+          out="$(docker run --rm --entrypoint node orca-runner:check /opt/orca/connectors/dist/main.js || true)"
+          echo "$out" | grep -q '"type":"error"'
+
       - name: Drive the browser via MCP
         run: |
           set -eu

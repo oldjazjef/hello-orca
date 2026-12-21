@@ -337,6 +337,98 @@ void main() {
     expect(zip.take(2), [0x50, 0x4b]);
   });
 
+  test('sources, runs, documents, maintenance and board link work', () async {
+    final ids = await firstProject();
+    final sources = await api.listKnowledgeSources(ids.workspace, ids.project);
+    expect(
+      sources.map((source) => source.connectorId),
+      containsAll(['confluence', 'jira', 'website', 'obsidian']),
+    );
+    final confluence = sources.firstWhere(
+      (source) => source.connectorId == 'confluence',
+    );
+    final runs = await api.listKnowledgeSourceRuns(
+      ids.workspace,
+      ids.project,
+      confluence.id,
+    );
+    expect(runs, isNotEmpty);
+
+    final documents = await api.listKnowledgeDocuments(
+      ids.workspace,
+      ids.project,
+      sourceId: confluence.id,
+      query: 'offline',
+    );
+    final offline = documents.documents.firstWhere(
+      (d) => d.title == 'Offline mode concept',
+    );
+    final document = await api.getKnowledgeDocument(
+      ids.workspace,
+      ids.project,
+      offline.id,
+    );
+    expect(document.content, contains('Offline mode concept'));
+
+    await api.syncKnowledgeSource(ids.workspace, ids.project, confluence.id);
+    expect(events.whereType<KnowledgeSourcesChangedEvent>(), isNotEmpty);
+    final running = (await api.listKnowledgeSources(
+      ids.workspace,
+      ids.project,
+    )).firstWhere((source) => source.id == confluence.id);
+    expect(running.syncing, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final done = (await api.listKnowledgeSources(
+      ids.workspace,
+      ids.project,
+    )).firstWhere((source) => source.id == confluence.id);
+    expect(done.syncing, isFalse);
+
+    final maintenance = await api.updateKnowledgeMaintenance(
+      ids.workspace,
+      ids.project,
+      intervalDays: 14,
+    );
+    expect(maintenance.intervalDays, 14);
+    expect(maintenance.flaggedCount, 1);
+    expect(
+      (await api.runKnowledgeMaintenance(
+        ids.workspace,
+        ids.project,
+      )).candidates,
+      greaterThan(0),
+    );
+
+    final flagged = (await api.listKnowledge(
+      ids.workspace,
+      ids.project,
+      query: 'one provider',
+    )).entries.single;
+    expect(flagged.flagged, isTrue);
+
+    final boards = await api.listBoards(ids.workspace, ids.project);
+    final board = await api.getBoard(
+      ids.workspace,
+      ids.project,
+      boards.first.id,
+    );
+    expect(
+      board.elements.any((element) => element.data is BoardKnowledge),
+      isTrue,
+    );
+    final note = board.elements.firstWhere(
+      (element) => element.data is BoardNote,
+    );
+    final saved = await api.knowledgeFromBoardElement(
+      ids.workspace,
+      ids.project,
+      boardId: boards.first.id,
+      elementId: note.id,
+      kind: KnowledgeKind.fact,
+    );
+    expect(saved.uncertain, isTrue);
+  });
+
   test(
     'the knowledge base can be listed, reviewed and filled from a message',
     () async {

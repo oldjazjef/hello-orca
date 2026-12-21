@@ -34,6 +34,10 @@ export const board: Messages["board"] = {
       one: "Kommentar",
       other: "Kommentare",
     },
+    knowledge: {
+      one: "Wissenseintrag",
+      other: "Wissenseinträge",
+    },
   },
   sizes: {
     thin: "Dünn",
@@ -82,6 +86,7 @@ export const board: Messages["board"] = {
         note: "hat eine Notiz hinzugefügt",
         image: "hat ein Bild hinzugefügt",
         comment: "hat einen Kommentar hinzugefügt",
+        knowledge: "Wissenseintrag hinzugefügt",
       },
       update: {
         stroke: "hat eine Zeichnung geändert",
@@ -90,6 +95,7 @@ export const board: Messages["board"] = {
         note: "hat eine Notiz geändert",
         image: "hat ein Bild geändert",
         comment: "hat einen Kommentar geändert",
+        knowledge: "Wissenseintrag geändert",
       },
       delete: {
         stroke: "hat eine Zeichnung gelöscht",
@@ -98,6 +104,7 @@ export const board: Messages["board"] = {
         note: "hat eine Notiz gelöscht",
         image: "hat ein Bild gelöscht",
         comment: "hat einen Kommentar gelöscht",
+        knowledge: "Wissenseintrag gelöscht",
       },
     },
   },
@@ -163,5 +170,16 @@ export const board: Messages["board"] = {
   store: {
     loadFailed: "Das Board konnte nicht geladen werden.",
     saveFailed: "Die Änderung wurde nicht gespeichert.",
+  },
+  knowledge: {
+    open: "Eintrag öffnen",
+    save: "Als Wissen speichern",
+    kind: "Art des Eintrags",
+    saving: "Speichere …",
+    saveSubmit: "Speichern",
+    savedProposed: "Als Vorschlag gespeichert. Er wartet auf eine Prüfung.",
+    saved: "Als Wissen gespeichert.",
+    openSaved: "Eintrag öffnen",
+    saveFailed: "Die Notiz konnte nicht als Wissen gespeichert werden.",
   },
 };

@@ -102,6 +102,15 @@ function elementSvg(data: BoardElementData, images: ImageSources, commentNumber:
       }
       return `<image href="${source}" x="${num(data.x)}" y="${num(data.y)}" width="${num(data.w)}" height="${num(data.h)}" preserveAspectRatio="none"/>`;
     }
+    case "knowledge": {
+      const label = data.entryKind.toUpperCase();
+      const title = data.title.length > 70 ? `${data.title.slice(0, 67)}…` : data.title;
+      return (
+        `<rect x="${num(data.x)}" y="${num(data.y)}" width="${num(data.w)}" height="${num(data.h)}" rx="8" fill="#f1f3f5" stroke="#1572a1" stroke-width="2"/>` +
+        textBlock([label], data.x + 12, data.y + 8, 12, "#1572a1") +
+        textBlock(wrapLines(title, 16, Math.max(10, data.w - 24)), data.x + 12, data.y + 28, 16, BOARD_INK)
+      );
+    }
     case "comment": {
       const color = data.resolved ? "#868e96" : "#1572a1";
       const y = data.y - BOARD_PIN_SIZE;

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:orca_mobile/src/api/models/files.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
@@ -105,6 +106,32 @@ sealed class BoardElementData {
         path: switch (json['path']) {
           String path => path,
           _ => null,
+        },
+      ),
+    {
+      'kind': 'knowledge',
+      'x': num x,
+      'y': num y,
+      'w': num w,
+      'h': num h,
+      'entryId': String entryId,
+    }
+        when isUuid(entryId) =>
+      BoardKnowledge(
+        rect: Rect.fromLTWH(
+          x.toDouble(),
+          y.toDouble(),
+          w.toDouble(),
+          h.toDouble(),
+        ),
+        entryId: entryId,
+        entryKind: switch (json['entryKind']) {
+          final String kind => KnowledgeKind.fromWire(kind),
+          _ => KnowledgeKind.fact,
+        },
+        title: switch (json['title']) {
+          final String title => title,
+          _ => '',
         },
       ),
     {'kind': 'comment', 'x': num x, 'y': num y, 'text': String text} =>
@@ -441,6 +468,48 @@ final class BoardImage extends BoardElementData {
     'h': _round(rect.height),
     'fileId': fileId,
     'path': path,
+  };
+}
+
+/// Card of a knowledge entry (stage 3). The server fills in [title] and [entryKind] from the entry when the card is
+/// placed; the entry itself is the source of truth. The app moves such cards but does not create them.
+final class BoardKnowledge extends BoardElementData {
+  const BoardKnowledge({
+    required this.rect,
+    required this.entryId,
+    required this.entryKind,
+    required this.title,
+  });
+
+  final Rect rect;
+  final String entryId;
+  final KnowledgeKind entryKind;
+  final String title;
+
+  @override
+  Rect get bounds => rect;
+
+  @override
+  Offset get anchor => rect.topLeft;
+
+  @override
+  BoardKnowledge moved(Offset delta) => BoardKnowledge(
+    rect: rect.shift(delta),
+    entryId: entryId,
+    entryKind: entryKind,
+    title: title,
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'knowledge',
+    'x': _round(rect.left),
+    'y': _round(rect.top),
+    'w': _round(rect.width),
+    'h': _round(rect.height),
+    'entryId': entryId,
+    'entryKind': entryKind.wire,
+    'title': title,
   };
 }
 

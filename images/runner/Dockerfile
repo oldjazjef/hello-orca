@@ -25,6 +25,18 @@ RUN pnpm install --frozen-lockfile --filter @orca/egress-proxy... \
     && mkdir -p /opt/orca/egress-proxy \
     && cp -r apps/egress-proxy/dist apps/egress-proxy/package.json /opt/orca/egress-proxy/
 
+# Build stage: the connector runtime (packages/connectors) runs knowledge connectors in their own container of this image
+# (`docker run --entrypoint node … /opt/orca/connectors/dist/main.js`, see docs/knowledge.md). Production dependencies included.
+FROM node:22-bookworm-slim AS connectors-build
+RUN npm install -g pnpm@9.15.0 && npm cache clean --force
+WORKDIR /build
+COPY pnpm-workspace.yaml pnpm-lock.yaml package.json tsconfig.base.json ./
+COPY packages/protocol packages/protocol
+COPY packages/connectors packages/connectors
+RUN pnpm install --frozen-lockfile --filter @orca/connectors... \
+    && pnpm --filter @orca/connectors build \
+    && pnpm --filter @orca/connectors deploy --prod /opt/orca/connectors
+
 FROM node:22-bookworm-slim
 
 # Version of the Claude Code CLI; override with --build-arg CLAUDE_CODE_VERSION=<x.y.z> if needed.
@@ -88,6 +100,9 @@ COPY --from=runner-mcp-build /opt/orca/runner-mcp /opt/orca/runner-mcp
 
 # Egress proxy for runners with a network allowlist: same image, different start (`docker run --entrypoint node … /opt/orca/egress-proxy/dist/index.js`), see the README.
 COPY --from=egress-proxy-build /opt/orca/egress-proxy /opt/orca/egress-proxy
+
+# Connector runtime for the knowledge base (same image, different entrypoint), see docs/knowledge.md.
+COPY --from=connectors-build /opt/orca/connectors /opt/orca/connectors
 
 COPY images/runner/entrypoint.sh /usr/local/bin/orca-runner-entrypoint
 # Git sidecar: same image, different entrypoint (`docker run --entrypoint /usr/local/bin/orca-git`), see the README.

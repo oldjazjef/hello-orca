@@ -15,6 +15,7 @@ import {
 } from "@orca/protocol";
 import { WebSocket } from "ws";
 import { AgentRelay } from "./agent-relay.js";
+import type { ConnectorExecutor } from "./connector-executor.js";
 import { ChangeSetExecutor } from "./change-set-executor.js";
 import { DEFAULT_JOB_EXECUTOR_CONFIG } from "./job-config.js";
 import { errorText } from "./errors.js";
@@ -70,6 +71,8 @@ export interface HostClientOptions {
   readonly agents?: AgentRelay;
   /** Change sets (FR-MERGE-03, FR-CHAT-06): query PR state and merge; without it merges report an error. */
   readonly changeSets?: ChangeSetExecutor;
+  /** Knowledge connectors (they run in their own containers); without it every `runConnector` fails with a clear message. */
+  readonly connectors?: ConnectorExecutor;
   /** Sign-ins of the CLIs (status and signing in from hello-orca); without them the host reports no sign-in status. */
   readonly logins?: { readonly store: LoginStore; readonly flows: LoginFlowManager };
   /** How often the sign-in status is determined again (login on the machine renewed, expiry approaching). */
@@ -341,6 +344,18 @@ export class HostClient {
             break;
           case "agentResponse":
             this.options.agents?.deliver(message);
+            break;
+          case "runConnector":
+            if (this.options.connectors === undefined) {
+              this.send({ type: "connectorRunStatus", runId: message.runId, status: "failed", error: "This host cannot run connectors." });
+            } else {
+              this.options.connectors.run(message, (report) => {
+                this.send(report);
+              });
+            }
+            break;
+          case "cancelConnectorRun":
+            queue = queue.then(() => this.options.connectors?.cancel(message.runId)).catch(this.logFailure("cancelConnectorRun"));
             break;
           case "startLogin":
             this.loginFlows()?.start(message.flowId, message.provider, (report) => {

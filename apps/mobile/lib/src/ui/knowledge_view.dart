@@ -8,6 +8,7 @@ import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/knowledge_detail_screen.dart';
 import 'package:orca_mobile/src/ui/knowledge_metrics_view.dart';
+import 'package:orca_mobile/src/ui/knowledge_sources_view.dart';
 import 'package:orca_mobile/src/ui/knowledge_starter_sheet.dart';
 import 'package:orca_mobile/src/ui/knowledge_widgets.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
@@ -31,6 +32,7 @@ class KnowledgeView extends StatefulWidget {
     required this.canAdmin,
     required this.reviewCount,
     this.revision = 0,
+    this.sourcesRevision = 0,
     this.onChanged,
     this.onOpenChat,
     super.key,
@@ -50,6 +52,9 @@ class KnowledgeView extends StatefulWidget {
   /// Changes when the server announced `knowledgeChanged`: the list reloads.
   final int revision;
 
+  /// Changes when the server announced `knowledgeSourcesChanged`: sources, runs and documents reload.
+  final int sourcesRevision;
+
   /// An entry was approved or rejected here (the project refreshes its review count).
   final VoidCallback? onChanged;
 
@@ -61,7 +66,7 @@ class KnowledgeView extends StatefulWidget {
 }
 
 /// The segments of the knowledge tab.
-enum _Segment { all, review, metrics, coverage }
+enum _Segment { all, review, metrics, coverage, sources }
 
 class _KnowledgeViewState extends State<KnowledgeView> {
   final TextEditingController _search = TextEditingController();
@@ -85,6 +90,9 @@ class _KnowledgeViewState extends State<KnowledgeView> {
   final Set<String> _selected = <String>{};
   bool _busy = false;
 
+  /// Fires when the sources changed, for the screens opened from the sources segment.
+  final ValueNotifier<int> _sourcesChanged = ValueNotifier<int>(0);
+
   @override
   void initState() {
     super.initState();
@@ -102,10 +110,14 @@ class _KnowledgeViewState extends State<KnowledgeView> {
       unawaited(_load(keepList: true));
       unawaited(_checkOwnEmpty());
     }
+    if (oldWidget.sourcesRevision != widget.sourcesRevision) {
+      _sourcesChanged.value++;
+    }
   }
 
   @override
   void dispose() {
+    _sourcesChanged.dispose();
     _debounce?.cancel();
     _search.dispose();
     super.dispose();
@@ -379,54 +391,35 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final canReview = _canReview;
-    final segments = Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: SizedBox(
-        width: double.infinity,
-        child: SegmentedButton<_Segment>(
-          key: const Key('knowledge-segments'),
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 4),
-            ),
-            textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 13)),
-          ),
-          segments: [
-            ButtonSegment(
-              value: _Segment.all,
-              label: Text(l10n.knowledgeSegmentAll, maxLines: 1),
-            ),
-            ButtonSegment(
-              value: _Segment.review,
-              label: Text(
-                l10n.knowledgeSegmentReview(widget.reviewCount),
-                maxLines: 1,
-              ),
-            ),
-            ButtonSegment(
-              value: _Segment.metrics,
-              label: Text(
-                l10n.knowledgeSegmentMetrics,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            ButtonSegment(
-              value: _Segment.coverage,
-              label: Text(
-                l10n.knowledgeSegmentCoverage,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-          selected: {_segment},
-          onSelectionChanged: (selection) => _setSegment(selection.first),
-        ),
-      ),
+    final segments = _SegmentRow(
+      key: const Key('knowledge-segments'),
+      segments: [
+        (_Segment.all, l10n.knowledgeSegmentAll),
+        (_Segment.review, l10n.knowledgeSegmentReview(widget.reviewCount)),
+        (_Segment.metrics, l10n.knowledgeSegmentMetrics),
+        (_Segment.coverage, l10n.knowledgeSegmentCoverage),
+        (_Segment.sources, l10n.knowledgeSegmentSources),
+      ],
+      selected: _segment,
+      onSelected: _setSegment,
     );
+    if (_segment == _Segment.sources) {
+      return Column(
+        children: [
+          segments,
+          Expanded(
+            child: KnowledgeSourcesView(
+              repository: widget.repository,
+              readOnly: widget.readOnly,
+              canAdmin: widget.canAdmin,
+              revision: widget.sourcesRevision,
+              changes: _sourcesChanged,
+              onFlaggedChanged: () => unawaited(_load(keepList: true)),
+            ),
+          ),
+        ],
+      );
+    }
     if (_segment == _Segment.metrics) {
       return Column(
         children: [
@@ -636,6 +629,75 @@ class _KnowledgeViewState extends State<KnowledgeView> {
   }
 }
 
+/// The segments of the tab as chips in one row; the row scrolls on narrow screens and keeps the chosen one in view.
+class _SegmentRow extends StatefulWidget {
+  const _SegmentRow({
+    required this.segments,
+    required this.selected,
+    required this.onSelected,
+    super.key,
+  });
+
+  final List<(_Segment, String)> segments;
+  final _Segment selected;
+  final ValueChanged<_Segment> onSelected;
+
+  @override
+  State<_SegmentRow> createState() => _SegmentRowState();
+}
+
+class _SegmentRowState extends State<_SegmentRow> {
+  final Map<_Segment, GlobalKey> _keys = {
+    for (final segment in _Segment.values) segment: GlobalKey(),
+  };
+
+  @override
+  void didUpdateWidget(_SegmentRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected != widget.selected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = _keys[widget.selected]?.currentContext;
+        if (context != null && context.mounted) {
+          unawaited(
+            Scrollable.ensureVisible(
+              context,
+              duration: const Duration(milliseconds: 200),
+              alignment: 0.5,
+            ),
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 48,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      children: [
+        for (final (segment, label) in widget.segments)
+          Padding(
+            key: _keys[segment],
+            padding: const EdgeInsets.only(right: 4),
+            child: ChoiceChip(
+              key: Key('knowledge-segment-${segment.name}'),
+              label: Text(label, maxLines: 1),
+              selected: widget.selected == segment,
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 8),
+              labelStyle: const TextStyle(fontSize: 13),
+              onSelected: (_) => widget.onSelected(segment),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 /// "Briefing" and, for an empty project of an owner or admin, the starter.
 class _Actions extends StatelessWidget {
   const _Actions({
@@ -803,6 +865,10 @@ class KnowledgeEntryCard extends StatelessWidget {
                   KnowledgeBadges(entry: entry),
                   const SizedBox(height: 8),
                   Text(entry.title, style: textTheme.titleSmall),
+                  if (entry.flaggedReason != null) ...[
+                    const SizedBox(height: 4),
+                    KnowledgeFlagNote(entry: entry, compact: true),
+                  ],
                   if (body.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(

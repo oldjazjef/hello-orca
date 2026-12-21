@@ -49,6 +49,18 @@ Future<void> showSaveAsKnowledgeSheet(
   BuildContext context, {
   required ChatMessage message,
   required SaveAsKnowledge save,
+}) => showSaveTextAsKnowledgeSheet(
+  context,
+  preview: message.body,
+  save: (kind, title) => save(message, kind, title),
+);
+
+/// The same sheet for any text (a note of a board): shows [preview], asks for kind and title and saves through [save].
+Future<KnowledgeEntry?> showSaveTextAsKnowledgeSheet(
+  BuildContext context, {
+  required String preview,
+  required Future<KnowledgeEntry> Function(KnowledgeKind kind, String? title)
+  save,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final l10n = AppLocalizations.of(context);
@@ -56,7 +68,7 @@ Future<void> showSaveAsKnowledgeSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _SaveSheet(message: message, save: save),
+    builder: (_) => _SaveSheet(preview: preview, save: save),
   );
   if (saved != null) {
     messenger
@@ -71,13 +83,14 @@ Future<void> showSaveAsKnowledgeSheet(
         ),
       );
   }
+  return saved;
 }
 
 class _SaveSheet extends StatefulWidget {
-  const _SaveSheet({required this.message, required this.save});
+  const _SaveSheet({required this.preview, required this.save});
 
-  final ChatMessage message;
-  final SaveAsKnowledge save;
+  final String preview;
+  final Future<KnowledgeEntry> Function(KnowledgeKind kind, String? title) save;
 
   @override
   State<_SaveSheet> createState() => _SaveSheetState();
@@ -108,7 +121,7 @@ class _SaveSheetState extends State<_SaveSheet> {
       _error = null;
     });
     try {
-      final entry = await widget.save(widget.message, _kind, _title.text);
+      final entry = await widget.save(_kind, _title.text);
       if (mounted) {
         Navigator.of(context).pop(entry);
       }
@@ -126,7 +139,7 @@ class _SaveSheetState extends State<_SaveSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
-    final preview = widget.message.body.trim();
+    final preview = widget.preview.trim();
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,

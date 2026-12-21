@@ -87,6 +87,9 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
   /// Counts up when the server announced `knowledgeChanged`: the knowledge list reloads.
   int _knowledgeRevision = 0;
 
+  /// Counts up when the server announced `knowledgeSourcesChanged`: sources, runs and documents reload.
+  int _sourcesRevision = 0;
+
   late final ApiKnowledgeRepository _knowledge = ApiKnowledgeRepository(
     api: widget.state.api!,
     workspaceId: widget.workspaceId,
@@ -129,6 +132,10 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         event.projectId == widget.project.id) {
       setState(() => _knowledgeRevision++);
       unawaited(_loadReviewCount());
+    }
+    if (event is KnowledgeSourcesChangedEvent &&
+        event.projectId == widget.project.id) {
+      setState(() => _sourcesRevision++);
     }
   }
 
@@ -457,6 +464,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
               canAdmin: widget.canAdmin,
               reviewCount: _reviewCount,
               revision: _knowledgeRevision,
+              sourcesRevision: _sourcesRevision,
               onChanged: () => unawaited(_loadReviewCount()),
               onOpenChat: () => setState(() => _tab = 0),
             )

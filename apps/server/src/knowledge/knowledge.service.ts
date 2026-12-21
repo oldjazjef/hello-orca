@@ -110,6 +110,9 @@ const entryColumns = {
   createdByName: knowledgeEntries.createdByName,
   createdAt: knowledgeEntries.createdAt,
   updatedAt: knowledgeEntries.updatedAt,
+  flaggedReason: knowledgeEntries.flaggedReason,
+  flaggedAt: knowledgeEntries.flaggedAt,
+  maintenanceCheckedAt: knowledgeEntries.maintenanceCheckedAt,
 };
 
 /** Escape for `ILIKE`: `%`, `_` and `\` stand for themselves. */
@@ -637,11 +640,11 @@ export class KnowledgeService {
     }
     const redactedNote = found.size === 0 ? undefined : `Secrets redacted: ${[...found].join(", ")}.`;
     if (Object.keys(changes).length > 0) {
-      await tx.update(knowledgeEntries).set({ ...changes, updatedAt: new Date() }).where(eq(knowledgeEntries.id, row.id));
+      await tx.update(knowledgeEntries).set({ ...changes, flaggedReason: null, flaggedAt: null, updatedAt: new Date() }).where(eq(knowledgeEntries.id, row.id));
       await this.addHistory(tx, row.id, actor, action, redactedNote ?? null, { changed: Object.keys(before), before });
     }
     if (!ignoreStatus && request.status !== undefined && request.status !== row.status) {
-      await tx.update(knowledgeEntries).set({ status: request.status, updatedAt: new Date() }).where(eq(knowledgeEntries.id, row.id));
+      await tx.update(knowledgeEntries).set({ status: request.status, flaggedReason: null, flaggedAt: null, updatedAt: new Date() }).where(eq(knowledgeEntries.id, row.id));
       await this.addHistory(tx, row.id, actor, request.status === "approved" ? "approved" : "status_changed", null, { from: row.status, to: request.status });
     }
   }
@@ -659,7 +662,7 @@ export class KnowledgeService {
       if (edit !== undefined) {
         await this.applyUpdate(tx, ctx.actor, row, edit, "edited", true);
       }
-      await tx.update(knowledgeEntries).set({ status: "approved", updatedAt: new Date() }).where(eq(knowledgeEntries.id, row.id));
+      await tx.update(knowledgeEntries).set({ status: "approved", flaggedReason: null, flaggedAt: null, updatedAt: new Date() }).where(eq(knowledgeEntries.id, row.id));
       await this.addHistory(tx, row.id, ctx.actor, "approved", edit === undefined ? null : "Approved with edits.", { from: row.status });
     });
     await this.changedFor(ctx);
@@ -920,6 +923,8 @@ function toEntry(record: EntryRecord): KnowledgeEntry {
     createdAt: toIso(row.createdAt),
     updatedAt: toIso(row.updatedAt),
     sourceCount: record.sourceCount,
+    flaggedReason: row.flaggedReason,
+    flaggedAt: row.flaggedAt === null ? null : toIso(row.flaggedAt),
     rank: record.rank,
   };
 }

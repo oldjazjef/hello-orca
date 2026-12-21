@@ -54,6 +54,8 @@ export function kindLabel(kind: BoardElementKind, count = 1): string {
       return one ? t("board.kinds.image.one") : t("board.kinds.image.other");
     case "comment":
       return one ? t("board.kinds.comment.one") : t("board.kinds.comment.other");
+    case "knowledge":
+      return one ? t("board.kinds.knowledge.one") : t("board.kinds.knowledge.other");
   }
 }
 

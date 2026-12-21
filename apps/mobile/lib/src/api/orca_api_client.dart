@@ -12,6 +12,7 @@ import 'package:orca_mobile/src/api/models/chats.dart';
 import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_connectors.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
@@ -948,6 +949,131 @@ class OrcaApiClient {
       'POST',
       '${_project(workspaceId, projectId)}/knowledge/hints/$hintId/answer',
       body: {'choice': choice.wire},
+    )).json,
+  );
+
+  /// `POST .../knowledge/from-board-element`: saves a note of a board as a knowledge entry (proposed unless trusted).
+  Future<KnowledgeEntry> knowledgeFromBoardElement(
+    String workspaceId,
+    String projectId, {
+    required String boardId,
+    required String elementId,
+    required KnowledgeKind kind,
+    String? title,
+  }) async => KnowledgeEntry.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/from-board-element',
+      body: {
+        'boardId': boardId,
+        'elementId': elementId,
+        'kind': kind.wire,
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+      },
+    )).json,
+  );
+
+  /// `GET .../knowledge/sources`: the sources (connectors) of the project with status, counters and last sync.
+  Future<List<ConnectorSource>> listKnowledgeSources(
+    String workspaceId,
+    String projectId,
+  ) async => connectorSourcesFromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/sources',
+    )).json,
+  );
+
+  /// `POST .../knowledge/sources/:id/sync` (owners and admins): starts a sync; the server answers 202.
+  Future<void> syncKnowledgeSource(
+    String workspaceId,
+    String projectId,
+    String sourceId,
+  ) async {
+    await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/sources/$sourceId/sync',
+    );
+  }
+
+  /// `GET .../knowledge/sources/:id/runs`: the sync runs of a source, newest first.
+  Future<List<KnowledgeSyncRun>> listKnowledgeSourceRuns(
+    String workspaceId,
+    String projectId,
+    String sourceId,
+  ) async => syncRunsFromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/sources/$sourceId/runs',
+    )).json,
+  );
+
+  /// `GET .../knowledge/documents`: stored documents, optionally of one source and with full-text search [query].
+  Future<KnowledgeDocumentListResponse> listKnowledgeDocuments(
+    String workspaceId,
+    String projectId, {
+    String? sourceId,
+    String query = '',
+    int limit = 30,
+    int offset = 0,
+  }) async => KnowledgeDocumentListResponse.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/documents',
+      query: {
+        'sourceId': ?sourceId,
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+        'limit': '$limit',
+        'offset': '$offset',
+      },
+    )).json,
+  );
+
+  /// `GET .../knowledge/documents/:id`: a document with its text.
+  Future<KnowledgeDocumentDetail> getKnowledgeDocument(
+    String workspaceId,
+    String projectId,
+    String documentId,
+  ) async => KnowledgeDocumentDetail.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/documents/$documentId',
+    )).json,
+  );
+
+  /// `GET .../knowledge/maintenance`.
+  Future<KnowledgeMaintenance> getKnowledgeMaintenance(
+    String workspaceId,
+    String projectId,
+  ) async => KnowledgeMaintenance.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/maintenance',
+    )).json,
+  );
+
+  /// `PUT .../knowledge/maintenance` (owners and admins): switches the maintenance on or off and sets the interval.
+  Future<KnowledgeMaintenance> updateKnowledgeMaintenance(
+    String workspaceId,
+    String projectId, {
+    bool? enabled,
+    int? intervalDays,
+  }) async => KnowledgeMaintenance.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/knowledge/maintenance',
+      body: {'enabled': ?enabled, 'intervalDays': ?intervalDays},
+    )).json,
+  );
+
+  /// `POST .../knowledge/maintenance/run` (owners and admins): checks the entries now.
+  Future<KnowledgeMaintenanceRun> runKnowledgeMaintenance(
+    String workspaceId,
+    String projectId,
+  ) async => KnowledgeMaintenanceRun.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/maintenance/run',
     )).json,
   );
 

@@ -2,6 +2,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from "@nes
 import {
   type BulkApproveKnowledgeResponse,
   type KnowledgeEntryDetail,
+  type KnowledgeFromBoardElementRequest,
   type KnowledgeFromMessageRequest,
   type KnowledgeListResponse,
   type KnowledgeReviewCountResponse,
@@ -24,14 +25,11 @@ import {
   type KnowledgeTrace,
 } from "@orca/protocol";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { chatMessages, knowledgeBases, knowledgeEdges, knowledgeEntries, projects, workspaceMembers } from "../db/schema.js";
-import { JobScheduler } from "../jobs/job-scheduler.js";
-import { JobsService } from "../jobs/jobs.service.js";
-import { teamOverviews } from "../plans/coordinator.js";
+import { boardElements, chatMessages, knowledgeBases, knowledgeEdges, knowledgeEntries, projects, workspaceMembers } from "../db/schema.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { KnowledgeJobStarter } from "./knowledge-job-starter.service.js";
 import { KnowledgeInsightService } from "./knowledge-insight.service.js";
 import { rankForStarter } from "./knowledge-match.js";
 import { KnowledgeProactivityService } from "./knowledge-proactivity.service.js";
@@ -73,9 +71,7 @@ export class KnowledgeApiService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly knowledge: KnowledgeService,
     private readonly references: KnowledgeReferencesService,
-    private readonly chat: ChatService,
-    private readonly jobs: JobsService,
-    private readonly scheduler: JobScheduler,
+    private readonly jobStarter: KnowledgeJobStarter,
     private readonly insight: KnowledgeInsightService,
     private readonly proactivity: KnowledgeProactivityService,
   ) {}
@@ -151,6 +147,49 @@ export class KnowledgeApiService {
   }
 
   /**
+   * "Save board note as knowledge": an entry from a note or text element of a board of the project, with the element as its
+   * source (`board`, ref `boardId:elementId`). Like a manual entry: approved at once if the caller may review,
+   * otherwise it waits for a review.
+   */
+  async fromBoardElement(membership: WorkspaceMembership, projectId: string, request: KnowledgeFromBoardElementRequest): Promise<KnowledgeEntryDetail> {
+    const ctx = await this.context(membership, projectId);
+    const [element] = await this.db
+      .select({ id: boardElements.id, data: boardElements.data })
+      .from(boardElements)
+      .where(and(eq(boardElements.id, request.elementId), eq(boardElements.boardId, request.boardId), eq(boardElements.projectId, projectId)))
+      .limit(1);
+    if (element === undefined) {
+      throw new NotFoundException("Board element not found.");
+    }
+    if (element.data.kind !== "note" && element.data.kind !== "text") {
+      throw new BadRequestException("Only a note or a text element can be saved as knowledge.");
+    }
+    const text = element.data.text.trim();
+    if (text === "") {
+      throw new BadRequestException("The element has no text.");
+    }
+    const trusted = ctx.mayReview;
+    const ref = `${request.boardId}:${request.elementId}`;
+    const created = await this.db.transaction((tx) =>
+      this.knowledge.insertEntry(
+        tx,
+        ctx.baseId,
+        ctx.actor,
+        {
+          kind: request.kind,
+          title: request.title ?? text.replace(/\s+/g, " ").slice(0, 120),
+          body: text,
+          status: trusted ? "approved" : "proposed",
+          sources: [{ kind: "board", ref, excerpt: text.slice(0, 500) }],
+        },
+        "Saved from a board element.",
+      ),
+    );
+    await this.knowledge.changed(projectId);
+    return this.knowledge.detailForContext(ctx, created.id);
+  }
+
+  /**
    * "Save chat message as knowledge": an entry with the message as its source. It is approved if an owner or admin wrote
    * the message and `chat_message` is a trusted source of the project, otherwise it waits for a review.
    */
@@ -214,35 +253,8 @@ export class KnowledgeApiService {
   /** A job for the project's first Claude agent (otherwise any agent) with a note in the chat as its thread root. */
   private async startJob(membership: WorkspaceMembership, projectId: string, instruction: string, label: string): Promise<{ jobId: string; jobNumber: number }> {
     await requireProject(this.db, membership.workspaceId, projectId);
-    const teams = await teamOverviews(this.db, projectId);
-    const target = teams.flatMap((overview) => overview.agents.map((agent) => ({ agent, team: overview.team }))).find((candidate) => candidate.agent.capability === "claude") ?? teams.flatMap((overview) => overview.agents.map((agent) => ({ agent, team: overview.team })))[0];
-    if (target === undefined) {
-      throw new BadRequestException(`The project has no agent that could run the ${label.toLowerCase()}. Create a team with an agent first.`);
-    }
     const actor = await this.knowledge.actingUser(membership.userId);
-    const created = await this.db.transaction(async (tx) => {
-      const root = await this.chat.insert(tx, {
-        projectId,
-        threadId: null,
-        chatId: null,
-        kind: "system",
-        body: `${label} started by ${actor.kind === "user" ? actor.name : "a member"} for @${target.agent.handle}.`,
-      });
-      const job = await this.jobs.insertJob(tx, {
-        projectId,
-        agent: target.agent,
-        team: target.team,
-        instruction,
-        repositoryAliases: await this.jobs.repositoryAliasesFor(tx, projectId, target.agent),
-        createdByUserId: membership.userId,
-        threadRoot: root,
-      });
-      return { root, job };
-    });
-    await this.chat.announce([created.root]);
-    await this.jobs.announce(projectId, created.job.id);
-    await this.scheduler.schedule(projectId);
-    return { jobId: created.job.id, jobNumber: created.job.number };
+    return this.jobStarter.start({ projectId, instruction, label, userId: membership.userId, startedBy: actor.kind === "user" ? actor.name : "a member" });
   }
 
   async graph(membership: WorkspaceMembership, projectId: string, query: KnowledgeGraphQuery): Promise<KnowledgeGraphResponse> {

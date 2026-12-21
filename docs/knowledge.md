@@ -193,13 +193,122 @@ Project (members read and propose; settings and scan for owners and admins):
 `/api/knowledge` (both also have `GET …/graph`). Changes are announced to open clients with the realtime event `knowledgeChanged`. The request and
 response schemas are in `packages/protocol/src/knowledge.ts` and `knowledge-graph.ts`.
 
+## Connectors
+
+Connectors bring documents from outside hello-orca into the knowledge base. A **source** is a connector with its settings, a host, a
+schedule and a cost brake. A sync copies the documents into hello-orca (raw text, split into searchable chunks); an **extraction job**
+then reads new and changed documents and proposes entries with source kind `document` (reference `sourceId:externalId`, with the URL).
+The proposals go through the normal review. Documents are trusted only if the project's trusted sources include `document` (default: not).
+
+**Where code runs.** Never in the server. A connector runs on a host in its own container (the runner image), started per sync.
+The server encrypts the credentials (same secret box as harness secrets) and hands them to the host only for one run, in the
+environment of the container (`ORCA_CONNECTOR_SECRETS`), never in command-line arguments. The container never sees the host token: it
+streams documents on standard output, the host uploads them over the host HTTP API (`POST /api/host/connector-runs/:runId/documents`
+and `…/finish`, bytes over HTTP, not over the socket). The container is read-only, has no capabilities, limited memory, CPU and processes,
+and a time limit. A source runs on the host chosen in its settings, by default any online host of the project's runners.
+A host that is too old (it does not announce the capability `connectors`) is refused with "too old to run connectors. Update orca-host.".
+The host protocol version stays at 14; new hosts announce the capability instead, so older hosts keep working.
+
+**Network.** The connector manifest says which URL settings name the hosts it may reach (`network.hostFields`) and which fixed hosts it needs.
+By default only those domains are allowed (through the egress proxy of the runner image; needs Node 22.21 or newer in the image for
+`NODE_USE_ENV_PROXY`). A connector without network gets `--network none`. The source setting `networkMode: "open"` allows any destination.
+External packages additionally need the install hosts (npm: `registry.npmjs.org`; GitHub: `github.com`, `codeload.github.com`, `registry.npmjs.org`).
+
+**Host folders.** Settings of type `path` (Obsidian vault) name a folder on the host. The host config `connectorRoots` lists the allowed
+parent folders (default: none); the real path must be inside one of them. The folder is mounted read-only. Sources with host
+folders need an explicit host that belongs to the acting user.
+
+### Bundled connectors
+
+| Connector | Settings (secret fields marked) | Notes |
+|---|---|---|
+| `confluence` | `baseUrl`, `email`, `apiToken` (secret), `spaceKeys` (comma separated) | Pages with changes since the cursor, storage format converted to Markdown. |
+| `jira` | `baseUrl`, `email`, `apiToken` (secret), `jql`, `requirementTypes` (default "Story, Requirement") | Issues with description, comments and links. |
+| `website` | `urls`, `maxDepth` (0 to 5, default 1), `maxPages` (default 50) | Same-host crawl, robots.txt respected, HTML converted to text. |
+| `obsidian` | `vaultPath` (host folder) or `gitUrl`, `gitBranch`, `gitToken` (secret), `subfolder` | Markdown notes, front matter and wikilinks kept. |
+| `mcp` | `transport` (`http` or `stdio`), `url`, `authorization` (secret), `command`, `args`, `env` (secret, `KEY=VALUE` lines), `searchTool`, `searchQueries` | Reads resources (and optionally search tool results) of an MCP server. |
+
+Every connector can `list`, `fetch` one document and, where the source supports it, `changesSince` (cursor). Unchanged documents (same content
+hash) are skipped; documents that disappear from a complete listing are marked deleted.
+
+### Cost brake
+
+Per source: maximum documents per sync (default 200), maximum extraction jobs per day (default 3), maximum characters per day
+(default 200 000), the agent that extracts, and "only new or changed documents" (always). When a limit is reached the sync stops
+cleanly and the remaining documents wait for the next day. The counters (jobs and characters today, documents, pending documents) are part of the
+source in the API.
+
+### Triggers and webhooks
+
+A sync starts manually, on a schedule per source (interval or cron) or by a webhook. `POST /api/knowledge/sources/:sourceId/webhook`
+needs the source's secret in the header `x-orca-webhook-token` or as `?token=`. The token is shown once when it is created
+(`KnowledgeSourceSaved.webhookToken`), stored only as a hash and compared in constant time; unknown source and wrong token both answer 401.
+Calls within 60 seconds of the last sync are debounced (they set the next sync time instead).
+
+### Knowledge maintenance
+
+Opt-in per project, default every 7 days (1 to 90). A job checks approved entries against their sources and the current documents,
+proposes updates (with a `supersedes` relation) and flags entries as probably outdated (`flaggedReason`, `flaggedAt`; cleared on edit or approval).
+`GET|PUT …/knowledge/maintenance`, `POST …/knowledge/maintenance/run`. The job runs as the person who enabled it.
+
+### Board link
+
+`POST …/knowledge/from-board-element` with `{boardId, elementId, kind?}` creates an entry from a board element with source kind `board`
+(approved if the actor may review). The board has an element type `knowledge` that shows an entry (`entryId`).
+
+### Writing your own connector
+
+A connector is a Node package (ES module) that exports `connector`: a `manifest` and an async generator `run(ctx)`.
+
+```ts
+export const connector = {
+  manifest: {
+    id: "my-wiki", name: "My wiki", version: "1.0.0",
+    settings: [
+      { key: "baseUrl", label: "Base URL", kind: "url", required: true },
+      { key: "token", label: "Token", kind: "text", secret: true, required: true },
+    ],
+    capabilities: ["list", "fetch"],
+    network: { hostFields: ["baseUrl"], hosts: [] },
+  },
+  async *run(ctx) {
+    // ctx.settings, ctx.secrets, ctx.cursor, ctx.limit, ctx.fetch, ctx.signal, ctx.log
+    yield { externalId: "page-1", title: "Page", content: "Text", url: "https://wiki.example/page-1" };
+    return { cursor: null, complete: true };
+  },
+};
+```
+
+The runtime stops after `ctx.limit` documents, validates every document (content at most 400 000 characters) and writes the result lines to standard
+output. Only `ctx.fetch` should be used for network access; secrets must not be logged. The manifest schema is `ConnectorManifest` in
+`packages/protocol/src/knowledge-connector-wire.ts`. Built-in connectors live in `packages/connectors/src/connectors`.
+
+### Approving external connectors
+
+External connectors (npm package or GitHub repository) never run until an **instance admin** approves them
+(`POST /api/knowledge/connectors/approve`): package spec, **exact version** (for GitHub the full commit SHA) and the integrity hash of the
+tarball are recorded (npm: fetched from the registry if omitted; GitHub: required). In the container, `npm pack` downloads the package,
+the hash is compared with the approved one and only then it is installed with `--ignore-scripts` and loaded. Revoking
+(`DELETE /api/knowledge/connectors/:connectorId`) makes sources of that connector fail with "not available". An external connector
+cannot take the ID of a bundled one. Dependencies of an external package are not pinned; ship one bundled file if that matters.
+Approvals are logged by the server (no audit-log entries yet).
+
 ## Stages
 
 1. **Foundation** (done): model, review, search, tools, scan, references and feedback.
 2. **Graph and proactivity** (done): graph view with metrics, hints and questions in the chat, traceability and
    coverage, rule guard in the agent's self-review, project briefing and starter. Not part of it: showing rule
    violations in the change set, and a "Rules checked" section in PR bodies (hello-orca does not write PR bodies).
-3. **Connectors:** external sources such as Confluence and Jira, installed from bundled or approved connectors, feeding
-   proposed entries with their sources.
+3. **Connectors** (done): bundled connectors (Confluence, Jira, website, Obsidian, MCP) and approved external ones run on
+   hosts, feed raw documents and extraction jobs, with cost brake, webhooks, knowledge maintenance and the board link. Web: source management, documents, maintenance,
+   admin approval of connectors, knowledge cards on boards; the app shows sources, runs, documents and board cards
+   (creating sources and approving connectors stay in the web).
 4. **External MCP endpoint:** read access to approved, non-confidential knowledge for tools outside hello-orca
    (`no_external` and `project_only` entries stay out), plus semantic search where the database offers it.
+
+Stage 3 additions (project, owners and admins change, members read): `GET|POST …/knowledge/sources`, `GET|PUT|DELETE …/sources/:id`,
+`POST …/sources/:id/test|sync|webhook-token`, `GET …/sources/:id/runs`, `POST …/sources/:id/runs/:runId/cancel`,
+`GET …/knowledge/documents[/:id]`, `GET|PUT …/knowledge/maintenance`, `POST …/knowledge/maintenance/run`, `POST …/knowledge/from-board-element`.
+Instance: `GET /api/knowledge/connectors`, `POST …/connectors/approve` and `DELETE …/connectors/:connectorId` (instance admins),
+`POST /api/knowledge/sources/:sourceId/webhook` (secret). Changes of sources and runs reach clients as the realtime event `knowledgeSourcesChanged`.
+Schemas: `knowledge-connectors.ts` and `knowledge-connector-wire.ts` in `packages/protocol/src`.

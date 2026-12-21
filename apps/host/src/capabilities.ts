@@ -1,4 +1,4 @@
-import { HostCapability } from "@orca/protocol";
+import { HOST_CONNECTORS_CAPABILITY, HostCapability } from "@orca/protocol";
 import { CommandNotFoundError, type CommandRunner, runCommand } from "./exec.js";
 
 /** CLIs that are detected automatically (FR-HOST-03). */
@@ -36,6 +36,14 @@ export async function collectCapabilities(custom: readonly HostCapability[], run
   }
   const customNames = new Set(custom.map((capability) => capability.name));
   return [...detected.filter((capability) => !customNames.has(capability.name)), ...custom];
+}
+
+/** Capability by which a host tells the server it can run knowledge connectors (hosts without it are "too old"). */
+export const CONNECTORS_CAPABILITY: HostCapability = { name: HOST_CONNECTORS_CAPABILITY };
+
+/** The capabilities plus `connectors` (this host runs connectors in their own containers); a configured capability of that name wins. */
+export function withConnectors(capabilities: readonly HostCapability[]): HostCapability[] {
+  return capabilities.some((capability) => capability.name === HOST_CONNECTORS_CAPABILITY) ? [...capabilities] : [...capabilities, CONNECTORS_CAPABILITY];
 }
 
 /** `name` or `name=version` (value of `--capability`); `undefined` if the name is invalid. */

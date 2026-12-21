@@ -35,6 +35,10 @@ export const board = {
       one: "comment",
       other: "comments",
     },
+    knowledge: {
+      one: "knowledge entry",
+      other: "knowledge entries",
+    },
   },
   sizes: {
     thin: "Thin",
@@ -83,6 +87,7 @@ export const board = {
         note: "added a note",
         image: "added an image",
         comment: "added a comment",
+        knowledge: "added a knowledge entry",
       },
       update: {
         stroke: "changed a drawing",
@@ -91,6 +96,7 @@ export const board = {
         note: "changed a note",
         image: "changed an image",
         comment: "changed a comment",
+        knowledge: "changed a knowledge entry",
       },
       delete: {
         stroke: "deleted a drawing",
@@ -99,6 +105,7 @@ export const board = {
         note: "deleted a note",
         image: "deleted an image",
         comment: "deleted a comment",
+        knowledge: "deleted a knowledge entry",
       },
     },
   },
@@ -164,5 +171,16 @@ export const board = {
   store: {
     loadFailed: "The board could not be loaded.",
     saveFailed: "The change was not saved.",
+  },
+  knowledge: {
+    open: "Open entry",
+    save: "Save as knowledge",
+    kind: "Kind of entry",
+    saving: "Saving …",
+    saveSubmit: "Save",
+    savedProposed: "Saved as a proposal. It waits for a review.",
+    saved: "Saved as knowledge.",
+    openSaved: "Open entry",
+    saveFailed: "The note could not be saved as knowledge.",
   },
 } as const satisfies MessageTree;

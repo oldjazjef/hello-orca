@@ -25,13 +25,13 @@ export type KnowledgeConfidentiality = z.infer<typeof KnowledgeConfidentiality>;
 /**
  * Where an entry comes from. As a trusted source, `chat_message` only counts for messages written by owners or admins.
  */
-export const KnowledgeSourceKind = z.enum(["manual", "chat_message", "plan", "reference", "repo_file", "job", "feedback", "human_answer", "pull_request", "test"]);
+export const KnowledgeSourceKind = z.enum(["manual", "chat_message", "plan", "reference", "repo_file", "job", "feedback", "human_answer", "pull_request", "test", "document", "board"]);
 export type KnowledgeSourceKind = z.infer<typeof KnowledgeSourceKind>;
 
 export const KnowledgeEdgeKind = z.enum(["justifies", "implements", "supersedes", "contradicts", "depends_on", "concerns", "similar_to"]);
 export type KnowledgeEdgeKind = z.infer<typeof KnowledgeEdgeKind>;
 
-export const KnowledgeAction = z.enum(["created", "edited", "approved", "rejected", "merged", "promoted", "status_changed"]);
+export const KnowledgeAction = z.enum(["created", "edited", "approved", "rejected", "merged", "promoted", "status_changed", "flagged"]);
 export type KnowledgeAction = z.infer<typeof KnowledgeAction>;
 
 export const KnowledgeActorKind = z.enum(["user", "agent", "system"]);
@@ -129,6 +129,9 @@ export const KnowledgeEntry = z.object({
   updatedAt: IsoTimestamp,
   /** Number of sources. */
   sourceCount: z.number().int().min(0),
+  /** Knowledge maintenance flagged the entry as probably outdated (why and when); cleared when someone edits or approves it. */
+  flaggedReason: z.string().nullable().default(null),
+  flaggedAt: IsoTimestamp.nullable().default(null),
   /** Search rank (only in search results, higher = better). */
   rank: z.number().nullable().default(null),
 });
@@ -374,7 +377,7 @@ export function redactSecrets(text: string): RedactionResult {
 
 // ---------------------------------------------------------------- Agent tools (runner MCP)
 
-export const KnowledgeToolName = z.enum(["knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link"]);
+export const KnowledgeToolName = z.enum(["knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag"]);
 export type KnowledgeToolName = z.infer<typeof KnowledgeToolName>;
 
 export const KNOWLEDGE_TOOL_LIMIT_MAX = 30;
@@ -408,7 +411,7 @@ export const KnowledgeRelation = z.object({ id: z.uuid(), kind: KnowledgeEdgeKin
 export type KnowledgeRelation = z.infer<typeof KnowledgeRelation>;
 
 /** Source kinds an agent may claim for a proposal. */
-export const KnowledgeAgentSourceKind = z.enum(["job", "repo_file", "human_answer"]);
+export const KnowledgeAgentSourceKind = z.enum(["job", "repo_file", "human_answer", "document"]);
 export type KnowledgeAgentSourceKind = z.infer<typeof KnowledgeAgentSourceKind>;
 
 /**
@@ -424,6 +427,8 @@ export const KnowledgeProposeInput = z.object({
   /** File path with line (`repo_file`), message ID (`human_answer`) or a short note. Without a value: this job. */
   sourceRef: z.string().trim().min(1).max(500).optional(),
   relatesTo: z.array(KnowledgeRelation).max(10).optional(),
+  /** An existing entry of the project this one replaces (knowledge maintenance): adds a `supersedes` relation; the old entry stays until a human decides. */
+  supersedes: z.uuid().optional(),
 });
 export type KnowledgeProposeInput = z.output<typeof KnowledgeProposeInput>;
 

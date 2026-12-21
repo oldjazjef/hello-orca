@@ -34,6 +34,7 @@ export const ui = {
   routeTitle: {
     home: "hello-orca",
     serverStatus: "Server status – hello-orca",
+    connectors: "Connectors – hello-orca",
     overview: "Overview – hello-orca",
     members: "Members – hello-orca",
     modelProviders: "Model providers – hello-orca",
