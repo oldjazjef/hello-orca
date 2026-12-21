@@ -543,6 +543,7 @@ String reasonLabel(AppLocalizations l10n, AttentionReason reason) =>
       AttentionReason.plan => l10n.reasonPlan,
       AttentionReason.approval => l10n.reasonApproval,
       AttentionReason.conflict => l10n.reasonConflict,
+      AttentionReason.knowledge => l10n.reasonKnowledge,
     };
 
 /// Yellow dot as in the sidebar of the web app: your input is needed.

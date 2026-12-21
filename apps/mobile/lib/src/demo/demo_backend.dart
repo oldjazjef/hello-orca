@@ -60,6 +60,11 @@ class DemoBackend extends http.BaseClient {
   final List<_Json> _projects = <_Json>[];
   final List<_Json> _chats = <_Json>[];
 
+  /// Knowledge entries per project (list shape plus `sources` and `history`), relations and settings.
+  final Map<String, List<_Json>> _knowledge = <String, List<_Json>>{};
+  final List<({String from, String to, String kind})> _knowledgeEdges = [];
+  final Map<String, _Json> _knowledgeSettings = <String, _Json>{};
+
   /// Boards per project (`BoardSummary` without counts) and elements per board.
   final Map<String, List<_Json>> _boards = <String, List<_Json>>{};
   final Map<String, List<_Json>> _board = <String, List<_Json>>{};
@@ -172,6 +177,13 @@ class DemoBackend extends http.BaseClient {
                 'reasons': <String>[],
                 'working': true,
               },
+          ],
+          'knowledgeReview': [
+            for (final project in _knowledge.keys)
+              if (_knowledgeSettingsOf(project)['reviewCountsAsWaiting'] ==
+                      true &&
+                  _proposedCount(project) > 0)
+                {'projectId': project, 'count': _proposedCount(project)},
           ],
         });
       case ('GET', ['workspaces', _, 'projects', final project, 'messages']):
@@ -397,6 +409,92 @@ class DemoBackend extends http.BaseClient {
         return _json({'providers': const <_Json>[]});
       case ('GET', ['workspaces', _, 'hosts']):
         return _json({'hosts': const <_Json>[]});
+      case ('GET', ['workspaces', _, 'projects', final project, 'knowledge']):
+        return _json(_listKnowledge(project, url.queryParameters));
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'review-count',
+        ],
+      ):
+        return _json({'count': _proposedCount(project)});
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'settings'],
+      ):
+        return _json(_knowledgeSettingsOf(project));
+      case (
+        'PUT',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'settings'],
+      ):
+        return _json(_updateKnowledgeSettings(project, _decode(body)));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'bulk-approve',
+        ],
+      ):
+        return _json(_bulkApproveKnowledge(project, _decode(body)));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'from-message',
+        ],
+      ):
+        return _json(_knowledgeFromMessage(project, _decode(body)));
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', final entry],
+      ):
+        return _json(_knowledgeDetail(project, entry));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          final entry,
+          'approve',
+        ],
+      ):
+        _reviewKnowledge(project, entry, approve: true);
+        return _json({'id': entry, 'status': 'approved'});
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          final entry,
+          'reject',
+        ],
+      ):
+        final reason = switch (_decode(body)) {
+          {'reason': final String reason} when reason.trim().isNotEmpty =>
+            reason.trim(),
+          _ => throw const FormatException('reason'),
+        };
+        _reviewKnowledge(project, entry, approve: false, reason: reason);
+        return _json({'id': entry, 'status': 'rejected'});
       case ('GET', ['workspaces', _, 'projects', _, 'merge-settings']):
         return _json({
           'mergeOrder': const <String>[],
@@ -990,6 +1088,476 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     _seedChats(weather);
     _seedFiles(weather);
     _seedBoard(weather);
+    _seedKnowledge(weather);
+  }
+
+  // ------------------------------------------------------------------ Knowledge
+
+  int _proposedCount(String project) => [
+    for (final entry in _knowledge[project] ?? const <_Json>[])
+      if (entry['status'] == 'proposed' && entry['scope'] == 'project') entry,
+  ].length;
+
+  _Json _knowledgeSettingsOf(String project) => _knowledgeSettings.putIfAbsent(
+    project,
+    () => {
+      'proactivity': 'ask',
+      'trustedSources': ['repo_file', 'human_answer', 'chat_message'],
+      'reviewers': 'owner_admin',
+      'shareWith': 'none',
+      'shareProjectIds': <String>[],
+      'reviewCountsAsWaiting': true,
+      'lastScan': null,
+    },
+  );
+
+  _Json _updateKnowledgeSettings(String project, Object? request) {
+    final settings = _knowledgeSettingsOf(project);
+    if (request is! Map<String, Object?> || request.isEmpty) {
+      throw const FormatException('settings');
+    }
+    for (final key in const [
+      'proactivity',
+      'trustedSources',
+      'reviewers',
+      'shareWith',
+      'shareProjectIds',
+      'reviewCountsAsWaiting',
+    ]) {
+      if (request.containsKey(key)) {
+        settings[key] = request[key];
+      }
+    }
+    return settings;
+  }
+
+  _Json _knowledgeActor(String kind, String name, {String? jobId}) => {
+    'kind': kind,
+    'userId': kind == 'user' ? user['id'] : null,
+    'jobId': jobId,
+    'name': name,
+  };
+
+  _Json _addKnowledge(
+    String project, {
+    required String kind,
+    required String status,
+    required String title,
+    required String body,
+    required _Json createdBy,
+    required int minutesAgo,
+    List<String> tags = const [],
+    double? confidence,
+    String scope = 'project',
+    List<_Json> sources = const [],
+  }) {
+    final id = _id();
+    final entry = <String, Object?>{
+      'id': id,
+      'baseId': _id(),
+      'scope': scope,
+      'projectId': scope == 'project' ? project : null,
+      'workspaceId': scope == 'instance' ? null : _workspace['id'],
+      'kind': kind,
+      'status': status,
+      'title': title,
+      'body': body,
+      'tags': tags,
+      'confidence': confidence,
+      'confidentiality': 'normal',
+      'validFrom': null,
+      'validUntil': null,
+      'supersededBy': null,
+      'createdBy': createdBy,
+      'createdAt': _time(minutesAgo),
+      'updatedAt': _time(minutesAgo),
+      'sourceCount': sources.length,
+      'rank': null,
+      'sources': [
+        for (final source in sources) {'id': _id(), ...source},
+      ],
+      'history': [
+        {
+          'id': _id(),
+          'at': _time(minutesAgo),
+          'actor': createdBy,
+          'action': 'created',
+          'note': null,
+          'snapshot': null,
+        },
+        if (status == 'approved' && createdBy['kind'] != 'user')
+          {
+            'id': _id(),
+            'at': _time(minutesAgo > 30 ? minutesAgo - 30 : 1),
+            'actor': _knowledgeActor('user', _text(user, 'displayName')),
+            'action': 'approved',
+            'note': null,
+            'snapshot': null,
+          },
+      ],
+    };
+    (_knowledge[project] ??= <_Json>[]).add(entry);
+    return entry;
+  }
+
+  void _seedKnowledge(String project) {
+    final me = _knowledgeActor('user', _text(user, 'displayName'));
+    final agent = _knowledgeActor('agent', 'Agent (job #2)');
+    final system = _knowledgeActor('system', 'hello-orca');
+    final offline = _addKnowledge(
+      project,
+      kind: 'decision',
+      status: 'approved',
+      title: 'Forecasts are cached on the device for 6 hours',
+      body:
+          'The app keeps the last forecast on the device and shows it when there is no network.\n\n'
+          '- **Why:** hikers use the app in places without coverage.\n'
+          '- **Limit:** after 6 hours the cached forecast is marked as outdated.\n'
+          '- **Not covered:** weather alerts, they always need a connection.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 9,
+      tags: ['offline', 'cache'],
+      confidence: 0.95,
+      sources: [
+        {
+          'kind': 'plan',
+          'ref': 'Plan: Release 2.0',
+          'url': null,
+          'excerpt': 'Cache forecasts on the device for offline use.',
+        },
+        {
+          'kind': 'chat_message',
+          'ref': _id(),
+          'url': null,
+          'excerpt': 'Hikers must see something useful without network, six hours is enough.',
+        },
+      ],
+    );
+    final alerts = _addKnowledge(
+      project,
+      kind: 'requirement',
+      status: 'approved',
+      title: 'Weather alerts need the offline cache first',
+      body:
+          'Push alerts for storms and heavy rain build on the offline cache: an alert must open with the cached '
+          'forecast of the place it is about.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 8,
+      tags: ['alerts'],
+      sources: [
+        {
+          'kind': 'plan',
+          'ref': 'Plan: Release 2.0',
+          'url': null,
+          'excerpt': null,
+        },
+      ],
+    );
+    final units = _addKnowledge(
+      project,
+      kind: 'rule',
+      status: 'approved',
+      title: 'Show temperatures in the unit of the device region',
+      body: 'Use °C where the device region uses it and °F otherwise. Never convert twice: the API always delivers °C.',
+      createdBy: agent,
+      minutesAgo: 60 * 24 * 6,
+      tags: ['units', 'ui'],
+      confidence: 0.9,
+      sources: [
+        {
+          'kind': 'repo_file',
+          'ref': 'lib/format/temperature.dart:12',
+          'url': null,
+          'excerpt': 'String formatTemperature(double celsius, Locale locale)',
+        },
+      ],
+    );
+    final mira = _addKnowledge(
+      project,
+      kind: 'concept',
+      status: 'approved',
+      title: 'Mira is the mascot of the app',
+      body:
+          'Mira is a small cloud with a friendly face. She appears on the start screen and in empty states, '
+          'never with rain unless the forecast says so.',
+      createdBy: system,
+      minutesAgo: 60 * 24 * 5,
+      tags: ['brand'],
+      sources: [
+        {'kind': 'reference', 'ref': 'mira', 'url': null, 'excerpt': null},
+      ],
+    );
+    _addKnowledge(
+      project,
+      kind: 'fact',
+      status: 'approved',
+      title: 'The weather data comes from one provider',
+      body: 'All forecasts come from the provider configured in `config/weather.yaml`. There is no fallback provider.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 4,
+      tags: ['api'],
+      sources: [
+        {
+          'kind': 'repo_file',
+          'ref': 'config/weather.yaml:3',
+          'url': null,
+          'excerpt': null,
+        },
+      ],
+    );
+    _addKnowledge(
+      project,
+      kind: 'rule',
+      status: 'approved',
+      title: 'Brand voice: short, friendly, no jargon',
+      body: 'Texts in the app and in release notes are short and friendly. No jargon, no exclamation marks.',
+      createdBy: me,
+      minutesAgo: 60 * 24 * 20,
+      tags: ['brand', 'writing'],
+      scope: 'workspace',
+      sources: [
+        {
+          'kind': 'manual',
+          'ref': 'Workspace guidelines',
+          'url': null,
+          'excerpt': null,
+        },
+      ],
+    );
+    final radar = _addKnowledge(
+      project,
+      kind: 'decision',
+      status: 'proposed',
+      title: 'Rain radar uses the provider tiles, not our own rendering',
+      body:
+          'The rain radar shows the tiles of the weather provider. Rendering our own radar from raw data would '
+          'need a server and is not planned for 2.x.',
+      createdBy: agent,
+      minutesAgo: 95,
+      tags: ['radar'],
+      confidence: 0.6,
+      sources: [
+        {
+          'kind': 'job',
+          'ref': 'Job #2',
+          'url': null,
+          'excerpt':
+              'Provider tiles are available as XYZ tiles up to zoom level 10.',
+        },
+      ],
+    );
+    _addKnowledge(
+      project,
+      kind: 'rule',
+      status: 'proposed',
+      title: 'Alerts must not wake people at night by default',
+      body:
+          'Push alerts are silent between 22:00 and 07:00 unless the person turns night alerts on. Severe storm '
+          'warnings are the only exception.',
+      createdBy: agent,
+      minutesAgo: 70,
+      tags: ['alerts', 'notifications'],
+      confidence: 0.55,
+      sources: [
+        {'kind': 'job', 'ref': 'Job #3', 'url': null, 'excerpt': null},
+      ],
+    );
+    _addKnowledge(
+      project,
+      kind: 'fact',
+      status: 'proposed',
+      title: 'The 7-day forecast screen caches per place',
+      body: 'The forecast screen keeps one cache entry per saved place, not one for the whole app.',
+      createdBy: _knowledgeActor('agent', 'Agent (job #4)'),
+      minutesAgo: 25,
+      tags: ['cache'],
+      sources: [
+        {
+          'kind': 'repo_file',
+          'ref': 'lib/forecast/cache.dart:41',
+          'url': null,
+          'excerpt': null,
+        },
+      ],
+    );
+    void edge(_Json from, _Json to, String kind) => _knowledgeEdges.add((
+      from: _text(from, 'id'),
+      to: _text(to, 'id'),
+      kind: kind,
+    ));
+    edge(offline, alerts, 'justifies');
+    edge(alerts, offline, 'depends_on');
+    edge(units, mira, 'concerns');
+    edge(radar, offline, 'similar_to');
+  }
+
+  _Json? _knowledgeEntry(String project, String id) =>
+      (_knowledge[project] ?? const <_Json>[])
+          .where((entry) => entry['id'] == id)
+          .firstOrNull;
+
+  _Json _listKnowledge(String project, Map<String, String> query) {
+    final text = (query['q'] ?? '').toLowerCase();
+    final kind = query['kind'];
+    final status = query['status'];
+    final scope = query['scope'] ?? 'all';
+    final limit = int.tryParse(query['limit'] ?? '') ?? 30;
+    final offset = int.tryParse(query['offset'] ?? '') ?? 0;
+    final matches = [
+      for (final entry in _knowledge[project] ?? const <_Json>[])
+        if ((kind == null || entry['kind'] == kind) &&
+            (status == null || entry['status'] == status) &&
+            (scope == 'all' ||
+                (scope == 'own' && entry['scope'] == 'project') ||
+                scope == entry['scope']) &&
+            (text.isEmpty ||
+                '${entry['title']} ${entry['body']} ${(entry['tags']! as List<Object?>).join(' ')}'
+                    .toLowerCase()
+                    .contains(text)))
+          entry,
+    ]..sort((a, b) => _text(b, 'updatedAt').compareTo(_text(a, 'updatedAt')));
+    final page = matches.skip(offset).take(limit).toList();
+    return {
+      'entries': [for (final entry in page) _knowledgeListShape(entry)],
+      'total': matches.length,
+      'limit': limit,
+      'offset': offset,
+    };
+  }
+
+  _Json _knowledgeListShape(_Json entry) => {
+    for (final MapEntry(:key, :value) in entry.entries)
+      if (key != 'sources' && key != 'history') key: value,
+  };
+
+  _Json _knowledgeDetail(String project, String id) {
+    final entry = _knowledgeEntry(project, id);
+    if (entry == null) {
+      throw const _NotFound();
+    }
+    _Json end(({String from, String to, String kind}) edge, String otherId) {
+      final other = _knowledgeEntry(project, otherId);
+      return {
+        'edgeId': _id(),
+        'kind': edge.kind,
+        'entryId': otherId,
+        'title': other?['title'] ?? '',
+        'entryKind': other?['kind'] ?? 'concept',
+        'entryStatus': other?['status'] ?? 'approved',
+      };
+    }
+
+    return {
+      ..._knowledgeListShape(entry),
+      'sources': entry['sources'],
+      'edgesOut': [
+        for (final edge in _knowledgeEdges)
+          if (edge.from == id) end(edge, edge.to),
+      ],
+      'edgesIn': [
+        for (final edge in _knowledgeEdges)
+          if (edge.to == id) end(edge, edge.from),
+      ],
+      'history': entry['history'],
+    };
+  }
+
+  void _reviewKnowledge(
+    String project,
+    String id, {
+    required bool approve,
+    String? reason,
+  }) {
+    final entry = _knowledgeEntry(project, id);
+    if (entry == null) {
+      throw const _NotFound();
+    }
+    if (entry['status'] == 'proposed') {
+      entry['status'] = approve ? 'approved' : 'rejected';
+      entry['updatedAt'] = _time(0);
+      (entry['history']! as List<Object?>).add({
+        'id': _id(),
+        'at': _time(0),
+        'actor': _knowledgeActor('user', _text(user, 'displayName')),
+        'action': approve ? 'approved' : 'rejected',
+        'note': reason,
+        'snapshot': null,
+      });
+    }
+    _emit('knowledgeChanged', project, null);
+  }
+
+  _Json _bulkApproveKnowledge(String project, Object? request) {
+    final ids = switch (request) {
+      {'ids': final List<Object?> ids} => ids.whereType<String>().toList(),
+      _ => throw const FormatException('ids'),
+    };
+    var approved = 0;
+    var skipped = 0;
+    for (final id in ids) {
+      final entry = _knowledgeEntry(project, id);
+      if (entry != null && entry['status'] == 'proposed') {
+        approved++;
+        _reviewKnowledge(project, id, approve: true);
+      } else {
+        skipped++;
+      }
+    }
+    return {'approved': approved, 'skipped': skipped};
+  }
+
+  _Json _knowledgeFromMessage(String project, Object? request) {
+    final (messageId, kind, title) = switch (request) {
+      {'messageId': final String id} => (
+        id,
+        switch (request['kind']) {
+          final String kind => kind,
+          _ => 'fact',
+        },
+        switch (request['title']) {
+          final String title when title.trim().isNotEmpty => title.trim(),
+          _ => null,
+        },
+      ),
+      _ => throw const FormatException('messageId'),
+    };
+    final message = _messages
+        .where((message) => message['id'] == messageId)
+        .firstOrNull;
+    if (message == null) {
+      throw const _NotFound();
+    }
+    final text = _text(message, 'body').trim();
+    final firstLine = text.split('\n').first;
+    final settings = _knowledgeSettingsOf(project);
+    final trusted =
+        (settings['trustedSources']! as List<Object?>).contains(
+          'chat_message',
+        ) &&
+        message['kind'] == 'human';
+    final entry = _addKnowledge(
+      project,
+      kind: kind,
+      status: trusted ? 'approved' : 'proposed',
+      title:
+          title ??
+          (firstLine.length > 120
+              ? '${firstLine.substring(0, 117)}…'
+              : firstLine),
+      body: text,
+      createdBy: _knowledgeActor('user', _text(user, 'displayName')),
+      minutesAgo: 0,
+      sources: [
+        {
+          'kind': 'chat_message',
+          'ref': messageId,
+          'url': null,
+          'excerpt': text.length > 300 ? text.substring(0, 300) : text,
+        },
+      ],
+    );
+    _emit('knowledgeChanged', project, null);
+    return _knowledgeListShape(entry);
   }
 
   /// A separate chat and a fork next to the main chat, as created in the web app.

@@ -2,11 +2,15 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
 import 'package:orca_mobile/src/chat/chat_controller.dart';
+import 'package:orca_mobile/src/core/errors.dart';
+import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/realtime/project_stream.dart';
 import 'package:orca_mobile/src/session/app_state.dart';
 import 'package:orca_mobile/src/ui/boards_tab.dart';
@@ -14,10 +18,12 @@ import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/files_view.dart';
 import 'package:orca_mobile/src/ui/image_gallery.dart';
+import 'package:orca_mobile/src/ui/knowledge_view.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/runs_view.dart';
+import 'package:orca_mobile/src/ui/save_as_knowledge_sheet.dart';
 import 'package:orca_mobile/src/ui/settings/project_sections.dart';
 import 'package:orca_mobile/src/ui/settings/project_settings_screen.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
@@ -65,13 +71,25 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
   StreamSubscription<StreamState>? _states;
   bool _wasDisconnected = false;
 
-  /// Open tab: chat, runs, board, files.
+  /// Open tab: chat, runs, board, files, knowledge.
   int _tab = 0;
 
   /// Tabs opened so far; board and files load only once they are opened.
   final Set<int> _visited = <int>{0, 1};
   int _boardKey = 0;
   int _filesKey = 0;
+
+  /// Proposed knowledge entries that wait for a review (badge of the knowledge tab).
+  int _reviewCount = 0;
+
+  /// Counts up when the server announced `knowledgeChanged`: the knowledge list reloads.
+  int _knowledgeRevision = 0;
+
+  late final ApiKnowledgeRepository _knowledge = ApiKnowledgeRepository(
+    api: widget.state.api!,
+    workspaceId: widget.workspaceId,
+    projectId: widget.project.id,
+  );
 
   @override
   void initState() {
@@ -89,7 +107,52 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
       }),
     );
     _startStream();
+    unawaited(_loadReviewCount());
   }
+
+  Future<void> _loadReviewCount() async {
+    try {
+      final count = await _knowledge.reviewCount();
+      if (mounted) {
+        setState(() => _reviewCount = count);
+      }
+    } on OrcaException {
+      // The badge stays as it was; an older server has no knowledge base.
+    }
+  }
+
+  void _onEvent(ProjectServerMessage event) {
+    _chat.handleEvent(event);
+    if (event is KnowledgeChangedEvent &&
+        event.projectId == widget.project.id) {
+      setState(() => _knowledgeRevision++);
+      unawaited(_loadReviewCount());
+    }
+  }
+
+  Future<KnowledgeEntry> _saveAsKnowledge(
+    ChatMessage message,
+    KnowledgeKind kind,
+    String? title,
+  ) async {
+    final entry = await _chat.api.knowledgeFromMessage(
+      widget.workspaceId,
+      widget.project.id,
+      messageId: message.id,
+      kind: kind,
+      title: title,
+    );
+    unawaited(_loadReviewCount());
+    return entry;
+  }
+
+  /// Long press on a message: only where the app may write (remote work on).
+  VoidCallback? _messageMenu(ChatMessage message) =>
+      _chat.readOnly || message.kind == ChatMessageKind.jobStatus
+      ? null
+      : () => unawaited(
+          showMessageMenu(context, message: message, save: _saveAsKnowledge),
+        );
 
   void _startStream() {
     final api = widget.state.api;
@@ -104,7 +167,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
       connect: widget.state.liveConnector,
     )..subscribe([widget.project.id]);
     _stream = stream;
-    _events = stream.events.listen(_chat.handleEvent);
+    _events = stream.events.listen(_onEvent);
     _states = stream.states.listen((state) {
       _chat.setLive(connected: state == StreamState.connected);
       if (state == StreamState.reconnecting) {
@@ -215,6 +278,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         message: message,
                         job: job,
                         onOpenJob: _openThread,
+                        onLongPress: _messageMenu(message),
                         imageLoader: _chat.imageBytes,
                         questionActions: _chat.readOnly ? null : _chat,
                         chainActions: _chat.readOnly ? null : _chat,
@@ -365,6 +429,17 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
             )
           else
             const SizedBox.shrink(),
+          if (_visited.contains(4))
+            KnowledgeView(
+              repository: _knowledge,
+              readOnly: _chat.readOnly,
+              canAdmin: widget.canAdmin,
+              reviewCount: _reviewCount,
+              revision: _knowledgeRevision,
+              onChanged: () => unawaited(_loadReviewCount()),
+            )
+          else
+            const SizedBox.shrink(),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -398,6 +473,15 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
             icon: const Icon(Icons.folder_outlined),
             selectedIcon: const Icon(Icons.folder),
             label: l10n.tabFiles,
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: _reviewCount > 0,
+              label: Text('$_reviewCount'),
+              child: const Icon(Icons.lightbulb_outline),
+            ),
+            selectedIcon: const Icon(Icons.lightbulb),
+            label: l10n.tabKnowledge,
           ),
         ],
       ),
@@ -435,6 +519,9 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         setState(() => _boardKey++);
       case 3:
         setState(() => _filesKey++);
+      case 4:
+        setState(() => _knowledgeRevision++);
+        await _loadReviewCount();
       default:
         await _chat.refreshLoaded();
     }

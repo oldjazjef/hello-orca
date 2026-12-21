@@ -10,6 +10,7 @@ enum NotifyEvent {
   plan,
   approval,
   conflict,
+  knowledge,
 
   /// A chat that was working has no open job any more.
   done;
@@ -21,6 +22,7 @@ enum NotifyEvent {
     AttentionReason.plan => plan,
     AttentionReason.approval => approval,
     AttentionReason.conflict => conflict,
+    AttentionReason.knowledge => knowledge,
   };
 }
 
@@ -60,6 +62,7 @@ class NotificationSettings {
     NotifyEvent.plan,
     NotifyEvent.approval,
     NotifyEvent.conflict,
+    NotifyEvent.knowledge,
   };
 
   final bool enabled;

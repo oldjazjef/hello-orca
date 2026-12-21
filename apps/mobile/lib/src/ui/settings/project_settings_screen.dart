@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
+import 'package:orca_mobile/src/ui/settings/knowledge_screen.dart';
 import 'package:orca_mobile/src/ui/settings/project_sections.dart';
 import 'package:orca_mobile/src/ui/settings/settings_widgets.dart';
 import 'package:orca_mobile/src/ui/settings/teams_screens.dart';
@@ -91,6 +92,13 @@ class _ProjectSettingsScreenState extends State<ProjectSettingsScreen> {
             l10n.sectionRunner,
             l10n.sectionRunnerHint,
             (settings) => RunnerScreen(settings: settings),
+          ),
+          (
+            'knowledge',
+            Icons.lightbulb_outline,
+            l10n.sectionKnowledge,
+            l10n.sectionKnowledgeHint,
+            (settings) => KnowledgeSettingsScreen(settings: settings),
           ),
           if (s.canAdmin) ...[
             (

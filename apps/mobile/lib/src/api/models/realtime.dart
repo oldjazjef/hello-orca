@@ -67,6 +67,9 @@ sealed class ProjectServerMessage {
     {'type': 'chatsChanged', 'projectId': String projectId}
         when isUuid(projectId) =>
       ChatsChangedEvent(projectId: projectId),
+    {'type': 'knowledgeChanged', 'projectId': String projectId}
+        when isUuid(projectId) =>
+      KnowledgeChangedEvent(projectId: projectId),
     {'type': 'subscribed', 'projectIds': List<Object?> projectIds} =>
       SubscribedMessage(projectIds: projectIds.map(_uuidOf).toList()),
     {
@@ -157,6 +160,13 @@ final class BoardsChangedEvent extends ProjectServerMessage {
 /// Separate chats of a project changed: new, renamed, archived or a new message (`chatsChanged`).
 final class ChatsChangedEvent extends ProjectServerMessage {
   const ChatsChangedEvent({required this.projectId});
+
+  final String projectId;
+}
+
+/// The knowledge base of a project changed: an entry was created, reviewed or edited (`knowledgeChanged`).
+final class KnowledgeChangedEvent extends ProjectServerMessage {
+  const KnowledgeChangedEvent({required this.projectId});
 
   final String projectId;
 }

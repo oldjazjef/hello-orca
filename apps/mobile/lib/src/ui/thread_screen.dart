@@ -14,6 +14,7 @@ import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
+import 'package:orca_mobile/src/ui/save_as_knowledge_sheet.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
@@ -53,6 +54,24 @@ class _ThreadScreenState extends State<ThreadScreen> {
   final ScrollController _scroll = ScrollController();
 
   ProjectChatController get _chat => widget.chat;
+
+  /// Long press on a message: "Save as knowledge", only where the app may write (remote work on).
+  VoidCallback? _messageMenu(ChatMessage message) =>
+      _chat.readOnly || message.kind == ChatMessageKind.jobStatus
+      ? null
+      : () => unawaited(
+          showMessageMenu(
+            context,
+            message: message,
+            save: (message, kind, title) => _chat.api.knowledgeFromMessage(
+              _chat.workspaceId,
+              _chat.projectId,
+              messageId: message.id,
+              kind: kind,
+              title: title,
+            ),
+          ),
+        );
 
   @override
   void initState() {
@@ -362,6 +381,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
                             showJobCard: _showsCard(message, work),
                             highlighted: message.id == focusRootId,
                             onOpenJob: _openJob,
+                            onLongPress: _messageMenu(message),
                             imageLoader: _chat.imageBytes,
                             questionActions: _chat.readOnly ? null : _chat,
                             chainActions: _chat.readOnly ? null : _chat,
