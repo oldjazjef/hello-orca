@@ -184,7 +184,9 @@ describe.skipIf(databaseUrl === undefined)("Separate chats in the project (with 
     }
     await server.sql`INSERT INTO change_sets (job_id, status) VALUES (${job.id}, 'open')`;
 
-    // Auto-merge off: a human has to approve.
+    // Auto-merge off: as long as hello-orca waits for checks or the plan, nobody is asked; then a human has to approve.
+    expect(await activity()).toEqual([]);
+    await server.sql`UPDATE change_sets SET approval_requested_at = now() WHERE job_id = ${job.id}`;
     expect(await activity()).toEqual([{ projectId, chatId: chat.id, state: "attention", reasons: ["approval"], working: false }]);
     const jobs = await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs`, { cookie: owner });
     expect(JobListResponse.parse(jobs.body).jobs[0]?.pendingDecision).toBe("approval");

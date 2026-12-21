@@ -82,7 +82,7 @@ import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { handoverText } from "./handover.js";
 import { activityOf } from "./job-activity.js";
-import { CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
+import { approvalInstruction, CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, isApprovalText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
 import { allTasksSettled, type ReportedTask, reportBackInstruction, reportBackRootText, taskTitle } from "./report-back.js";
 import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
@@ -188,6 +188,8 @@ export interface RetryOptions {
   readonly target?: ResolvedTarget | undefined;
   /** The coordinator run that started the attempt. */
   readonly requestedByJobId?: string | undefined;
+  /** hello-orca restarts by itself: the attempt stays in the chain of this job (loop protection). */
+  readonly chainFromJobId?: string | undefined;
 }
 
 /** The job row with the host and the owner of the runner (if still assigned). */
@@ -784,8 +786,8 @@ export class JobsService {
         maxTurns: origin.maxTurns,
         retryOfJobId: origin.id,
         continuesJobId: origin.id,
-        // A retry by the coordinator stays in the chain (loop protection); one by a human starts a new chain.
-        chainRootJobId: options.requestedByJobId === undefined ? null : await chainRootOf(tx, options.requestedByJobId),
+        // A retry by the coordinator or by hello-orca itself stays in the chain (loop protection); one by a human starts a new chain.
+        chainRootJobId: await chainRootOf(tx, options.requestedByJobId ?? options.chainFromJobId ?? null),
         requestedByJobId: options.requestedByJobId ?? origin.requestedByJobId,
         requestDepth: origin.requestDepth,
       })
@@ -815,10 +817,26 @@ export class JobsService {
     return { job, notes: [root], updatedMessageIds };
   }
 
+  /** Restarts a job that failed with a clearly temporary error, unless someone else already did. */
+  private async restartAfterTemporaryError(jobId: string): Promise<void> {
+    const created = await this.db.transaction(async (tx) => {
+      const [origin] = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for("update");
+      const [newer] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.retryOfJobId, jobId)).limit(1);
+      return origin?.status !== "failed" || newer !== undefined ? undefined : this.createRetry(tx, origin, { createdByUserId: origin.createdByUserId, chainFromJobId: origin.id });
+    });
+    if (created === undefined) {
+      return;
+    }
+    await this.chat.announce(created.notes);
+    await this.chat.announceUpdated(created.updatedMessageIds.map((id) => ({ id, projectId: created.job.projectId })));
+    await this.announce(created.job.projectId, created.job.id);
+    await this.scheduler.schedule(created.job.projectId);
+  }
+
   /**
    * Error handling by the coordinator: if a job fails that a running plan or other jobs
    * are waiting for, a coordinator run "failure analysis" (`recoversJobId`) starts here. It sees error, last output and
-   * task and restarts the job via `retry_job`. After `RECOVERY_MAX_ATTEMPTS` new attempts hello-orca asks a
+   * task and restarts the job via `retry_job`. A clearly temporary error is restarted once without a run. After `RECOVERY_MAX_ATTEMPTS` new attempts hello-orca asks a
    * human in the main chat. Runs before the plan is assessed so that the plan does not end as
    * failed during the analysis. Errors here must not prevent the job's result; they go to the log.
    */
@@ -882,6 +900,10 @@ export class JobsService {
     };
     if (decision === "give_up") {
       await this.chat.post({ projectId: job.projectId, threadId: job.threadRootMessageId, kind: "system", body: giveUpText(facts) });
+      return;
+    }
+    if (decision === "restart") {
+      await this.restartAfterTemporaryError(job.id);
       return;
     }
     if (decision !== "start") {
@@ -1021,7 +1043,9 @@ export class JobsService {
       return { job: undefined, notes: [note] };
     }
     // A finished job (or a finished coordinator run, whatever its state) continues: the reply is the next instruction.
-    if (origin.coordinator ? !isActiveJobStatus(origin.status) : CONTINUABLE_STATUSES.includes(origin.status)) {
+    // Exception: "yes" to an open change set is an approval. The agent cannot merge, the coordinator can.
+    const approves = !origin.coordinator && isApprovalText(input.message.body) && (await this.hasOpenChangeSet(tx, origin.id));
+    if (!approves && (origin.coordinator ? !isActiveJobStatus(origin.status) : CONTINUABLE_STATUSES.includes(origin.status))) {
       const continuation = await this.createContinuation(tx, origin, input);
       if (continuation !== undefined) {
         return continuation;
@@ -1051,7 +1075,7 @@ export class JobsService {
       projectId: input.projectId,
       agent,
       team,
-      instruction: threadReplyInstruction(input.message.body, {
+      instruction: `${approves ? `${approvalInstruction(origin.number)}\n\n` : ""}${threadReplyInstruction(input.message.body, {
         number: origin.number,
         attempt: origin.attempt,
         agentHandle: origin.agentHandle,
@@ -1061,7 +1085,7 @@ export class JobsService {
         instruction: origin.instruction,
         predecessors,
         recentMessages: recent,
-      }),
+      })}`,
       repositoryAliases: repositories,
       createdByUserId: input.createdByUserId,
       threadRoot: root,
@@ -1279,6 +1303,11 @@ export class JobsService {
       current = next;
     }
     return current;
+  }
+
+  private async hasOpenChangeSet(tx: Transaction, jobId: string): Promise<boolean> {
+    const [open] = await tx.select({ id: changeSets.id }).from(changeSets).where(and(eq(changeSets.jobId, jobId), eq(changeSets.status, "open"))).limit(1);
+    return open !== undefined;
   }
 
   /** Whether the thread got the running job's state within the last two minutes (several messages in a row get one answer). */

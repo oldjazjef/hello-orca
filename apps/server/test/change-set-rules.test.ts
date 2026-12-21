@@ -1,6 +1,7 @@
 import type { PullRequestState } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
 import {
+  approvalStep,
   AUTO_MERGE_GIVE_UP_MS,
   autoMergeDecision,
   autoMergeGivenUp,
@@ -137,5 +138,32 @@ describe("Auto-merge and hello-orca's verify loop", () => {
     expect(autoMergeDecision([member], null, { ok: false, command: "pnpm run test" })).toEqual({ kind: "blocked", reason: 'hello-orca\'s checks "pnpm run test" stayed red' });
     expect(autoMergeDecision([member], null, { ok: true, command: "pnpm run test" })).toEqual({ kind: "merge" });
     expect(autoMergeDecision([member], null)).toEqual({ kind: "merge" });
+  });
+});
+
+describe("Approval without auto-merge", () => {
+  const ready = (checks: JobRepositoryRow["checks"]): JobRepositoryRow => repo("web", { prState: "open", mergeable: true, checks });
+  const facts = { members: [ready("passing")], planStatus: null, verify: null, humansWrote: false, givenUp: false };
+
+  it("asks the human directly if checks are green and nothing needs judgement", () => {
+    expect(approvalStep(facts)).toBe("human");
+    expect(approvalStep({ ...facts, planStatus: "done" })).toBe("human");
+    // hello-orca's own verify loop counts for repositories without CI.
+    expect(approvalStep({ ...facts, members: [ready("none")], verify: { ok: true, command: "npm test" } })).toBe("human");
+  });
+
+  it("waits for running checks and a running plan, but not forever", () => {
+    expect(approvalStep({ ...facts, members: [ready("pending")] })).toBe("wait");
+    expect(approvalStep({ ...facts, members: [ready("pending")], givenUp: true })).toBe("coordinator");
+    expect(approvalStep({ ...facts, planStatus: "executing", givenUp: true })).toBe("wait");
+  });
+
+  it("lets the coordinator look at everything else", () => {
+    expect(approvalStep({ ...facts, members: [ready("failing")] })).toBe("coordinator");
+    expect(approvalStep({ ...facts, members: [ready("none")] })).toBe("coordinator");
+    expect(approvalStep({ ...facts, members: [ready(null)] })).toBe("coordinator");
+    expect(approvalStep({ ...facts, verify: { ok: false, command: null } })).toBe("coordinator");
+    expect(approvalStep({ ...facts, planStatus: "failed" })).toBe("coordinator");
+    expect(approvalStep({ ...facts, humansWrote: true })).toBe("coordinator");
   });
 });

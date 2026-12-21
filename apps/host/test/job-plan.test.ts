@@ -423,3 +423,9 @@ describe("Branches of the predecessor jobs", () => {
     expect(validateJob(assignment({ baseBranches: ["orca/job-7"] }))).toBeUndefined();
   });
 });
+
+describe("Length of the notes", () => {
+  it("stays short: every job pays for them", () => {
+    expect(orcaNote(assignment()).length).toBeLessThan(5500);
+  });
+});
