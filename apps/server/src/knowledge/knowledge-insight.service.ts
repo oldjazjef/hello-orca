@@ -6,7 +6,9 @@ import {
   type KnowledgeCoverage,
   type KnowledgeCoverageItem,
   type KnowledgeEdgeKind,
-  type KnowledgeGraphQuery,
+  KnowledgeGraphQuery,
+  type KnowledgeInsights,
+  type KnowledgeInsightsInput,
   type KnowledgeGraphResponse,
   type KnowledgeKind,
   type KnowledgeSourceKind,
@@ -20,11 +22,13 @@ import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { knowledgeBases, knowledgeEdges, knowledgeEntries, knowledgeSources, projectKnowledgeSettings, projects } from "../db/schema.js";
 import { computeClusters, computeMetrics, degreesOf, type GraphEntry, type GraphLink, isStale } from "./knowledge-graph.js";
+import { selectInsights } from "./knowledge-insights.js";
+import { topicWords } from "./knowledge-match.js";
 import type { KnowledgeViewer } from "./knowledge-visibility.js";
 import { KnowledgeService } from "./knowledge.service.js";
 
 /** What a graph is drawn from: everything a project sees, or the entries of one base (workspace, instance). */
-export type GraphSource = { readonly viewer: KnowledgeViewer } | { readonly baseId: string };
+export type GraphSource = { readonly viewer: KnowledgeViewer; /** Narrows what the viewer sees further. */ readonly restrict?: SQL | undefined } | { readonly baseId: string };
 
 /** Statuses of the graph when the query names none. */
 const DEFAULT_STATUSES: readonly KnowledgeStatus[] = ["proposed", "approved", "outdated"];
@@ -70,7 +74,7 @@ export class KnowledgeInsightService {
 
   private baseCondition(source: GraphSource, scope: KnowledgeGraphQuery["scope"]): SQL | undefined {
     if ("viewer" in source) {
-      return and(this.knowledge.visibleCondition(source.viewer), this.knowledge.scopeCondition(source.viewer, scope));
+      return and(this.knowledge.visibleCondition(source.viewer), this.knowledge.scopeCondition(source.viewer, scope), source.restrict);
     }
     return eq(knowledgeEntries.baseId, source.baseId);
   }
@@ -211,6 +215,27 @@ export class KnowledgeInsightService {
       range: info.range,
       projects: projectRows,
     };
+  }
+
+  /** The graph metrics for agents (`knowledge_insights`), over the same graph as the graph view. */
+  async insights(viewer: KnowledgeViewer, input: KnowledgeInsightsInput, restrict?: SQL): Promise<KnowledgeInsights> {
+    const graph = await this.graph({ viewer, restrict }, KnowledgeGraphQuery.parse({}));
+    const topic = input.topic === "" ? undefined : input.topic;
+    return selectInsights(graph, input, topic === undefined ? undefined : await this.matching(graph.nodes.map((node) => node.id), topic));
+  }
+
+  /** The entries among `ids` that match a topic: any of its words (as a prefix) in title, text or tags. */
+  private async matching(ids: readonly string[], topic: string): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const words = topicWords(topic);
+    const query = words.length === 0 ? sql`websearch_to_tsquery('simple', ${topic})` : sql`to_tsquery('simple', ${words.map((word) => `${word}:*`).join(" | ")})`;
+    const rows = await this.db
+      .select({ id: knowledgeEntries.id })
+      .from(knowledgeEntries)
+      .where(and(inArray(knowledgeEntries.id, [...ids]), sql`${knowledgeEntries.search} @@ ${query}`));
+    return new Set(rows.map((row) => row.id));
   }
 
   /** Entries at the other end of the edges of `ids`, in both directions, that the viewer sees. */

@@ -4,20 +4,27 @@ import {
   type KnowledgeBrief,
   type KnowledgeEntry,
   type KnowledgeGetInput,
+  type KnowledgeInsightsInput,
   type KnowledgeLinkInput,
   type KnowledgeProposeInput,
   type KnowledgeRelatedInput,
+  type KnowledgeRelatedItem,
   type KnowledgeRulesInput,
   type KnowledgeSearchInput,
   type KnowledgeStatus,
 } from "@orca/protocol";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { agentQuestions, jobs, knowledgeBases, knowledgeEntries, knowledgeSources, planTasks, plans } from "../db/schema.js";
+import { agentQuestions, jobs, knowledgeBases, knowledgeEdges, knowledgeEntries, knowledgeSources, planTasks, plans, projectKnowledgeSettings, projects } from "../db/schema.js";
 import { KnowledgeDocumentsService } from "./knowledge-documents.service.js";
+import { KnowledgeInsightService } from "./knowledge-insight.service.js";
 import { KnowledgeReferencesService } from "./knowledge-references.service.js";
+import { type TraversalEdge, traverseKnowledge } from "./knowledge-traverse.js";
 import { isTrustedSource } from "./knowledge-visibility.js";
-import { KnowledgeService } from "./knowledge.service.js";
+import { KnowledgeService, VALID_NOW } from "./knowledge.service.js";
+
+/** From this distance on, `knowledge_related` shortens the body. */
+const RELATED_FAR_BODY_MAX = 300;
 
 /** The job a knowledge tool call comes from. */
 export interface KnowledgeToolJob {
@@ -32,12 +39,10 @@ export type KnowledgeToolOutcome = { readonly ok: true; readonly result: AgentTo
 
 /** Statuses `knowledge_search` covers when the agent names none. */
 const DEFAULT_STATUSES: readonly KnowledgeStatus[] = ["approved", "proposed"];
-/** Only entries that are valid now. */
-export const VALID_NOW = sql`(${knowledgeEntries.validUntil} is null or ${knowledgeEntries.validUntil} > now()) and (${knowledgeEntries.validFrom} is null or ${knowledgeEntries.validFrom} <= now())`;
 
 /**
  * The knowledge tools of the runner MCP (`knowledge_search`, `knowledge_get`, `knowledge_related`, `knowledge_rules`,
- * `knowledge_propose`). Agents see what their project sees, never rejected entries; their proposals are approved at
+ * `knowledge_propose`, `knowledge_insights`). Agents see what their project sees, never rejected entries; their proposals are approved at
  * once only if the source kind is trusted in the project's settings.
  */
 @Injectable()
@@ -47,6 +52,7 @@ export class KnowledgeAgentService {
     private readonly knowledge: KnowledgeService,
     private readonly references: KnowledgeReferencesService,
     private readonly documents: KnowledgeDocumentsService,
+    private readonly insight: KnowledgeInsightService,
   ) {}
 
   async search(job: KnowledgeToolJob, input: KnowledgeSearchInput): Promise<KnowledgeToolOutcome> {
@@ -76,19 +82,55 @@ export class KnowledgeAgentService {
 
   async related(job: KnowledgeToolJob, input: KnowledgeRelatedInput): Promise<KnowledgeToolOutcome> {
     const viewer = this.knowledge.viewerOf(job.workspaceId, job.projectId, true);
-    if ((await this.knowledge.recordWhere(input.id, this.knowledge.visibleCondition(viewer))) === undefined) {
+    const visible = this.knowledge.visibleCondition(viewer);
+    if ((await this.knowledge.recordWhere(input.id, visible)) === undefined) {
       return { ok: false, error: "There is no knowledge entry with this ID that this project may see." };
     }
-    const [out, incoming] = await Promise.all([this.knowledge.edgeEnds(input.id, "out", viewer), this.knowledge.edgeEnds(input.id, "in", viewer)]);
-    const ends = [...out.map((end) => ({ direction: "out" as const, end })), ...incoming.map((end) => ({ direction: "in" as const, end }))].filter((item) => item.end.entryStatus !== "rejected");
-    const records = await Promise.all(ends.map((item) => this.knowledge.recordWhere(item.end.entryId, this.knowledge.visibleCondition(viewer))));
-    const entries = await this.briefs(records.flatMap((record) => (record === undefined ? [] : [this.knowledge.entryOf(record)])));
-    const byId = new Map(entries.map((entry) => [entry.id, entry]));
-    const related = ends.flatMap((item) => {
-      const entry = byId.get(item.end.entryId);
-      return entry === undefined ? [] : [{ direction: item.direction, kind: item.end.kind, entry }];
+    return { ok: true, result: { tool: "knowledge_related", ...(await this.relatedTo(input, visible)) } };
+  }
+
+  /** The entries around an entry that the caller checked, going only over entries that satisfy `visible`. */
+  async relatedTo(input: KnowledgeRelatedInput, visible: SQL): Promise<{ related: KnowledgeRelatedItem[]; truncated: boolean }> {
+    const { items, truncated } = await traverseKnowledge(input.id, input, (ids) => this.edgesOf(ids, input, visible));
+    const ids = [...new Set(items.map((item) => item.entryId))];
+    const list = ids.length === 0 ? undefined : await this.knowledge.listWhere(and(visible, inArray(knowledgeEntries.id, ids)), { q: undefined, kind: undefined, status: undefined, limit: ids.length, offset: 0 });
+    const byId = new Map((await this.briefs(list?.entries ?? [])).map((entry) => [entry.id, entry]));
+    const related = items.flatMap((item) => {
+      const entry = byId.get(item.entryId);
+      if (entry === undefined) {
+        return [];
+      }
+      const body = item.depth > 1 && entry.body.length > RELATED_FAR_BODY_MAX ? `${entry.body.slice(0, RELATED_FAR_BODY_MAX - 1)}…` : entry.body;
+      return [{ direction: item.direction, kind: item.kind, depth: item.depth, path: item.path, entry: { ...entry, body } }];
     });
-    return { ok: true, result: { tool: "knowledge_related", related: related.slice(0, 100) } };
+    return { related, truncated };
+  }
+
+  /** The relations of the entries `ids` to entries that satisfy `visible`. */
+  private async edgesOf(ids: readonly string[], input: Pick<KnowledgeRelatedInput, "direction" | "kinds">, visible: SQL): Promise<TraversalEdge[]> {
+    const directions = input.direction === "both" ? (["out", "in"] as const) : [input.direction];
+    const edges = await Promise.all(
+      directions.map(async (direction) => {
+        const own = direction === "out" ? knowledgeEdges.fromId : knowledgeEdges.toId;
+        const other = direction === "out" ? knowledgeEdges.toId : knowledgeEdges.fromId;
+        const rows = await this.db
+          .select({ nodeId: own, kind: knowledgeEdges.kind, otherId: knowledgeEntries.id, otherTitle: knowledgeEntries.title })
+          .from(knowledgeEdges)
+          .innerJoin(knowledgeEntries, eq(knowledgeEntries.id, other))
+          .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeEntries.baseId))
+          .leftJoin(projects, eq(projects.id, knowledgeBases.projectId))
+          .leftJoin(projectKnowledgeSettings, eq(projectKnowledgeSettings.projectId, knowledgeBases.projectId))
+          .where(and(inArray(own, [...ids]), input.kinds === undefined ? undefined : inArray(knowledgeEdges.kind, input.kinds), visible));
+        return rows.map((row) => ({ ...row, direction }));
+      }),
+    );
+    return edges.flat();
+  }
+
+  async insights(job: KnowledgeToolJob, input: KnowledgeInsightsInput): Promise<KnowledgeToolOutcome> {
+    await this.references.ensure(job.projectId);
+    const viewer = this.knowledge.viewerOf(job.workspaceId, job.projectId, true);
+    return { ok: true, result: { tool: "knowledge_insights", ...(await this.insight.insights(viewer, input)) } };
   }
 
   async rules(job: KnowledgeToolJob, input: KnowledgeRulesInput): Promise<KnowledgeToolOutcome> {

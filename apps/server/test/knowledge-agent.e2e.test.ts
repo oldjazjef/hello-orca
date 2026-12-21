@@ -171,7 +171,7 @@ describe.skipIf(databaseUrl === undefined)("Knowledge: agent tools, briefing, fe
 
       expect(await run(jobId, { tool: "knowledge_get", input: { id: rule.id } })).toMatchObject({ ok: true, result: { tool: "knowledge_get", entry: { title: "Name files in kebab-case", body: "All asset files use kebab-case.", validUntil: null } } });
       expect(await run(jobId, { tool: "knowledge_get", input: { id: randomUUID() } })).toMatchObject({ ok: false });
-      const related = await run(jobId, { tool: "knowledge_related", input: { id: rule.id } });
+      const related = await run(jobId, { tool: "knowledge_related", input: { id: rule.id, depth: 1, direction: "both", limit: 50 } });
       expect(related).toMatchObject({ ok: true, result: { tool: "knowledge_related", related: [{ direction: "in", kind: "justifies", entry: { id: decision.id } }] } });
 
       const rules = await run(jobId, { tool: "knowledge_rules", input: { limit: 10 } });
@@ -207,7 +207,87 @@ describe.skipIf(databaseUrl === undefined)("Knowledge: agent tools, briefing, fe
     });
   });
 
+  describe("multi-hop and insights", () => {
+    const edge = async (fromId: string, toId: string, kind: string) => {
+      expect((await server.request("POST", `${kb()}/${fromId}/edges`, { cookie: owner, body: { toId, kind } })).status).toBe(201);
+    };
+
+    async function related(jobId: string, input: Omit<Extract<AgentToolCall, { tool: "knowledge_related" }>["input"], "depth" | "direction" | "limit"> & { depth?: number; direction?: "in" | "out" | "both"; limit?: number }) {
+      const outcome = await run(jobId, { tool: "knowledge_related", input: { depth: 1, direction: "both", limit: 50, ...input } });
+      if (!outcome.ok || outcome.result.tool !== "knowledge_related") {
+        throw new Error("no related entries");
+      }
+      return outcome.result.related;
+    }
+
+    it("follows the why-chain with depth and filters, and never walks through entries it does not see", async () => {
+      const { jobId } = await startJob();
+      const rule = await seed({ kind: "rule", title: "Pool connections" });
+      const decision = await seed({ kind: "decision", title: "Use a pooler" });
+      const requirement = await seed({ kind: "requirement", title: "Many clients", body: "x".repeat(500) });
+      await edge(decision.id, rule.id, "justifies");
+      await edge(requirement.id, decision.id, "justifies");
+      await edge(rule.id, decision.id, "depends_on");
+
+      expect((await related(jobId, { id: rule.id })).map((item) => item.depth)).toEqual([1, 1]);
+      const why = await related(jobId, { id: rule.id, depth: 2, direction: "in", kinds: ["justifies"] });
+      expect(why.map((item) => [item.entry.id, item.depth])).toEqual([[decision.id, 1], [requirement.id, 2]]);
+      expect(why[1]?.path).toEqual([
+        { fromId: decision.id, kind: "justifies", toId: rule.id },
+        { fromId: requirement.id, kind: "justifies", toId: decision.id },
+      ]);
+      expect(why[1]?.entry.body).toHaveLength(300);
+      expect(await related(jobId, { id: rule.id, depth: 3, kinds: ["contradicts"] })).toEqual([]);
+
+      // A rejected entry in the middle cuts the chain.
+      await server.sql`UPDATE knowledge_entries SET status = 'rejected' WHERE id = ${decision.id}`;
+      expect(await related(jobId, { id: rule.id, depth: 3 })).toEqual([]);
+    });
+
+    it("reports gaps, contradictions, stale entries and clusters, optionally for a topic", async () => {
+      const { jobId } = await startJob();
+      const requirement = await seed({ kind: "requirement", title: "Invoices can be exported" });
+      const decision = await seed({ kind: "decision", title: "Export invoices as CSV", body: "Accounting imports CSV files directly." });
+      const other = await seed({ kind: "decision", title: "Export invoices as PDF", body: "Customers read PDF files more easily." });
+      const unrelated = await seed({ kind: "requirement", title: "Sound can be muted" });
+      await edge(decision.id, requirement.id, "justifies");
+      await edge(other.id, decision.id, "contradicts");
+      await server.sql`UPDATE knowledge_entries SET updated_at = now() - interval '400 days' WHERE id = ${decision.id}`;
+
+      const insights = async (topic?: string) => {
+        const outcome = await run(jobId, { tool: "knowledge_insights", input: { ...(topic === undefined ? {} : { topic }), limit: 10 } });
+        if (!outcome.ok || outcome.result.tool !== "knowledge_insights") {
+          throw new Error("no insights");
+        }
+        return outcome.result;
+      };
+      const all = await insights();
+      expect(all.matched).toBeNull();
+      expect(all.gaps?.map((gap) => gap.entryId)).toEqual(expect.arrayContaining([requirement.id, unrelated.id]));
+      const narrowed = await insights("invoice export");
+      expect(narrowed.matched).toBe(3);
+      expect(narrowed.gaps?.map((gap) => gap.entryId)).not.toContain(unrelated.id);
+      expect(narrowed.contradictions).toEqual([{ aId: other.id, aTitle: other.title, bId: decision.id, bTitle: decision.title }]);
+      expect(narrowed.stale?.map((entry) => entry.entryId)).toEqual([decision.id]);
+      expect(narrowed.clusters?.reduce((sum, cluster) => sum + cluster.size, 0)).toBe(3);
+      expect(await insights("kubernetes")).toMatchObject({ matched: 0, gaps: [], clusters: [], contradictions: [] });
+    });
+  });
+
   describe("job briefing", () => {
+    it("picks the rule the instruction is about over newer ones and leaves expired ones out", async () => {
+      await seed({ kind: "rule", title: "Work carefully on the artist pipeline" });
+      for (let index = 0; index < 20; index += 1) {
+        await seed({ kind: "rule", title: `Unrelated rule ${String(index)}` });
+      }
+      await seed({ kind: "rule", title: "Old work rule", validUntil: "2020-01-01T00:00:00.000Z" });
+      const { assigned } = await startJob();
+      const titles = assigned.knowledge?.rules.map((rule) => rule.title) ?? [];
+      expect(titles).toHaveLength(20);
+      expect(titles[0]).toBe("Work carefully on the artist pipeline");
+      expect(titles).not.toContain("Old work rule");
+    });
+
     it("hands the approved rules the project sees to the job, not facts and not proposals", async () => {
       await seed({ kind: "rule", title: "Reply in German", body: "All chat messages in German." });
       await seed({ kind: "fact", title: "Not a rule" });

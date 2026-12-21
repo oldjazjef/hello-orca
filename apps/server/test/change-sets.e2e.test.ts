@@ -7,7 +7,7 @@ import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer }
 import { agentBody, createProject, createTemplate, idOf, instantiate, listMessages, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
 
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
-// Fast tick for the auto-merge watcher (default 30 s); it only affects projects with auto-merge.
+// Fast tick for the auto-merge watcher (default 30 s); without auto-merge it only re-queries unknown mergeability.
 process.env["ORCA_AUTO_MERGE_INTERVAL_MS"] = "200";
 
 const AuditRow = z.object({ entries: z.array(z.object({ action: z.string(), target: z.record(z.string(), z.union([z.string(), z.number(), z.null()])) })) });
@@ -175,6 +175,58 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       expect(view.changeSet?.autoMergeNote).toContain("The coordinator is checking the approval");
     });
 
+    it("re-queries by itself while GitHub does not know the mergeability yet, then starts the approval and stops querying", async () => {
+      const { jobId } = await assignedJob();
+      reportResult(jobId);
+      const first = await socket.waitFor("refreshChangeSet", 3000);
+      // GitHub is still computing: the host reports open pull requests with unknown mergeability.
+      socket.send({
+        type: "prStatus",
+        jobId,
+        changeSetId: first.changeSetId,
+        repositories: [
+          { alias: "assets", prState: "open", mergeable: null },
+          { alias: "hello", prState: "open", mergeable: null },
+        ],
+      });
+      const reviews = async (): Promise<number> => (await server.sql`SELECT id FROM jobs WHERE reviews_job_id = ${jobId}`).length;
+      const before = messagesOf("refreshChangeSet").length;
+      const again = await nextOf("refreshChangeSet", before);
+      expect(again.jobId).toBe(jobId);
+      expect(await reviews()).toBe(0);
+      socket.send({
+        type: "prStatus",
+        jobId,
+        changeSetId: again.changeSetId,
+        repositories: [
+          { alias: "assets", prState: "open", mergeable: true },
+          { alias: "hello", prState: "open", mergeable: true },
+        ],
+      });
+      await expect.poll(reviews, { timeout: 3000 }).toBe(1);
+      const settled = messagesOf("refreshChangeSet").length;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(messagesOf("refreshChangeSet").length).toBe(settled);
+      expect(await reviews()).toBe(1);
+    });
+
+    it("does not re-query unknown mergeability while the plan of the job is still running", async () => {
+      const { jobId } = await assignedJob();
+      const [plan] = z.array(z.object({ id: z.uuid() })).parse(
+        await server.sql`INSERT INTO plans (project_id, coordinator_job_id, status, summary) VALUES (${projectId}, ${jobId}, 'executing', 'Test') RETURNING id`,
+      );
+      const planId = String(plan?.id);
+      await server.sql`INSERT INTO plan_tasks (plan_id, key, target, instruction, position, job_id) VALUES (${planId}, 'a', 'code-reviewer', 'x', 0, ${jobId})`;
+      await server.sql`INSERT INTO plan_tasks (plan_id, key, target, instruction, depends_on, position) VALUES (${planId}, 'b', 'code-reviewer', 'y', '["a"]'::jsonb, 1)`;
+      reportResult(jobId);
+      await socket.waitFor("refreshChangeSet", 3000);
+      const before = messagesOf("refreshChangeSet").length;
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      expect(messagesOf("refreshChangeSet").length).toBe(before);
+      await server.sql`UPDATE plans SET status = 'done' WHERE id = ${planId}`;
+      expect((await nextOf("refreshChangeSet", before)).jobId).toBe(jobId);
+    });
+
     it("replaces the open change set of an earlier job that pushed to the same PR", async () => {
       const first = await assignedJob();
       reportResult(first.jobId);
@@ -242,6 +294,18 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       const res = await approve(jobId);
       expect(res.status).toBe(409);
       expect(res.body).toMatchObject({ message: "The runner of Ada Admin is offline." });
+    });
+
+    it("merges via the owner's new runner if the job's runner was replaced after a restart", async () => {
+      const { jobId, changeSetId } = await readyChangeSet();
+      const [old] = z.array(z.object({ runner_id: z.uuid() })).parse(await server.sql`SELECT runner_id FROM jobs WHERE id = ${jobId}`);
+      await server.sql`UPDATE runners SET state = 'stopped', stopped_at = now() WHERE id = ${String(old?.runner_id)}`;
+      expect((await approve(jobId)).status).toBe(409);
+      const [fresh] = z.array(z.object({ id: z.uuid() })).parse(
+        await server.sql`INSERT INTO runners (project_id, host_id, owner_user_id, policy, state) SELECT project_id, host_id, owner_user_id, policy, 'running' FROM runners WHERE id = ${String(old?.runner_id)} RETURNING id`,
+      );
+      expect((await approve(jobId)).status).toBe(200);
+      expect(await socket.waitFor("mergeChangeSet", 3000)).toMatchObject({ jobId, changeSetId, runnerId: fresh?.id });
     });
 
     it("sends mergeChangeSet in the project's merge order and stores the position", async () => {

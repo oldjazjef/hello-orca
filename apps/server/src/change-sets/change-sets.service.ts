@@ -12,7 +12,7 @@ import {
   type RefreshChangeSetMessage,
   type UpdateMergeSettingsRequest,
 } from "@orca/protocol";
-import { and, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
@@ -41,6 +41,8 @@ import { type ReviewHumanMessage, type ReviewTrigger } from "./change-set-review
 
 /** How many human messages of the work's thread the approval run sees. */
 const HUMAN_MESSAGES_FOR_REVIEW = 8;
+/** How long after its creation a change set with unknown mergeability is re-queried (`mergeabilitySweep`). */
+const MERGEABILITY_RETRY_MS = 24 * 60 * 60 * 1000;
 import { type ChangeSetContext, changeSetViewOf, loadChangeSetContext, planStatusOfJob, type RunnerContext, runnerOfflineText, runnerReady } from "./change-set-loader.js";
 
 /** States in which a merge run is running or being prepared; queries and approvals are blocked then. */
@@ -276,6 +278,43 @@ export class ChangeSetsService {
       }
       if (runnerReady(context.runner)) {
         await this.pubsub.publish({ type: "hostRefreshChangeSet", hostId: context.runner.hostId, jobId, changeSetId: changeSet.id });
+      }
+    }
+  }
+
+  /**
+   * Regular mergeability check for projects without auto-merge (called by the `AutoMergeWatcher`). Right after a push GitHub
+   * often has not computed yet whether a pull request is mergeable; the single query after the job then leaves it unknown, and
+   * the change set could neither be approved nor would anyone be told about it. Such change sets are re-queried until GitHub
+   * answers (at most `MERGEABILITY_RETRY_MS` since creation); `applyPrStatus` then starts the approval. While the plan is still
+   * running, nothing is queried: the next step usually replaces the change set.
+   */
+  async mergeabilitySweep(now: Date = new Date()): Promise<void> {
+    const candidates = await this.db
+      .selectDistinct({ jobId: changeSets.jobId })
+      .from(changeSets)
+      .innerJoin(jobs, eq(jobs.id, changeSets.jobId))
+      .innerJoin(projects, eq(projects.id, jobs.projectId))
+      .innerJoin(jobRepositories, eq(jobRepositories.jobId, changeSets.jobId))
+      .where(
+        and(
+          eq(changeSets.status, "open"),
+          eq(projects.autoMerge, false),
+          isNull(projects.archivedAt),
+          isNull(jobs.closedAt),
+          isNotNull(jobRepositories.prNumber),
+          eq(jobRepositories.prState, "open"),
+          isNull(jobRepositories.mergeable),
+          gte(changeSets.createdAt, new Date(now.getTime() - MERGEABILITY_RETRY_MS)),
+        ),
+      );
+    for (const { jobId } of candidates) {
+      if ((await planStatusOfJob(this.db, jobId)) === "executing") {
+        continue;
+      }
+      const context = await loadChangeSetContext(this.db, jobId);
+      if (context?.changeSet?.status === "open" && runnerReady(context.runner)) {
+        await this.pubsub.publish({ type: "hostRefreshChangeSet", hostId: context.runner.hostId, jobId, changeSetId: context.changeSet.id });
       }
     }
   }

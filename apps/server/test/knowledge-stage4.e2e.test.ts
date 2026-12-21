@@ -161,7 +161,7 @@ describe.skipIf(databaseUrl === undefined)("Knowledge stage 4: access tokens, ex
       }
       const client = await connect((await createToken({ allProjects: false, projectIds: [projectId] })).token);
 
-      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["list_projects", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules"]);
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(["list_projects", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_insights", "knowledge_rules"]);
       expect((await call(client, "list_projects")).text).toContain("First workspace/Game");
       expect((await call(client, "list_projects")).text).not.toContain("Secret");
 
@@ -177,7 +177,14 @@ describe.skipIf(databaseUrl === undefined)("Knowledge stage 4: access tokens, ex
         expect((await call(client, "knowledge_get", { project: projectId, id })).isError).toBe(true);
         expect((await call(client, "knowledge_related", { project: projectId, id })).isError).toBe(true);
       }
-      expect((await call(client, "knowledge_related", { project: projectId, id: open.id })).text).toBe('{"related":[]}');
+      expect((await call(client, "knowledge_related", { project: projectId, id: open.id })).text).toBe('{"related":[],"truncated":false}');
+      // The graph behind the insights holds only what may leave: hidden entries are neither counted nor named.
+      const insights = await call(client, "knowledge_insights", { project: projectId });
+      expect(insights.isError).toBe(false);
+      expect(z.object({ clusters: z.array(z.object({ size: z.number() })) }).parse(JSON.parse(insights.text)).clusters.reduce((sum, cluster) => sum + cluster.size, 0)).toBe(1);
+      for (const hidden of [noExternal.id, projectOnly.id, proposed.id, "margin"]) {
+        expect(insights.text).not.toContain(hidden);
+      }
       expect((await call(client, "knowledge_get", { project: projectId, id: open.id })).text).toContain("All invoices are in EUR.");
       expect((await call(client, "knowledge_search", { project: otherId, query: "invoices" })).isError).toBe(true);
       expect((await call(client, "knowledge_search", { project: "Secret", query: "invoices" })).isError).toBe(true);

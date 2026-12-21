@@ -82,7 +82,8 @@ Every agent, including the Coordinator, has these tools in the runner MCP:
 | --- | --- |
 | `knowledge_search` | Full-text search (`query`, `kind`, `status`, `limit`); without `status`, approved and proposed entries, proposed ones marked UNCERTAIN |
 | `knowledge_get` | One entry completely, with sources |
-| `knowledge_related` | The entries it is related to, in both directions |
+| `knowledge_related` | The entries around an entry: `id`, `depth` 1–3 (default 1), `kinds` (relations to follow), `direction` `in`/`out`/`both` (default), `limit` (default 50, at most 100). Each result has its `depth` and the `path` of relations from the start; see [traversal](#traversal) |
+| `knowledge_insights` | What the [graph](#graph) shows: gaps, contradictions, stale entries, clusters and bridges (`topic`, `kinds`, `limit` per list, default 10, at most 30); see [insights](#insights-for-agents) |
 | `knowledge_rules` | Approved rules and decisions that apply to the project, optionally about a topic |
 | `knowledge_propose` | A new entry (`kind`, `title`, `body`, `tags`, `sourceKind` `job`/`repo_file`/`human_answer`, `sourceRef`, `relatesTo`); approved at once if the source kind is trusted, otherwise proposed. With `relatesTo` the job (and, for a plan subtask, the plan) is recorded as a source so the trace is complete |
 | `knowledge_link` | Links work to an entry of the project's own base: `entryId`, `kind` `job`/`plan`/`pull_request`/`test`, `ref` (PR number, test path; not needed for `job`), optional `url` and `note`. Repeating a link does nothing |
@@ -92,8 +93,22 @@ for a question that matters, they ask a human with `ask_human` and record the an
 (`sourceKind` `human_answer`). People can therefore ask the Coordinator "Why do we use X?" and get an answer with the
 entries and sources it is based on.
 
-**Briefing:** unless the project's proactivity is `off`, every job starts with up to 20 approved rules the project
-sees (title and short text) and a hint on how eagerly to use the knowledge.
+### Traversal
+
+`knowledge_related` searches breadth first over the entries the project sees; rejected entries are neither returned nor
+walked through, and `direction` and `kinds` apply to every step. Results are ordered by depth, relation kind and title.
+An entry appears at its shortest distance only; at depth 1 every relation to a neighbour is listed. From depth 2 on the
+text is cut to 300 characters (`knowledge_get` reads it all).
+
+### Insights for agents
+
+`knowledge_insights` uses the metrics of the graph view over everything the project sees (proposed, approved and
+outdated entries; the newest ones if the graph is capped). With `topic`, entries with any of its words count, together
+with the rest of their cluster if they have relations. Agents are told to use it before they plan work in an area.
+
+**Briefing:** unless the project's proactivity is `off`, every job starts with up to 20 approved, currently valid rules
+the project sees (title and short text) and a hint on how eagerly to use the knowledge. Rules of the instance base go in
+first, then those that share words with the job's instruction (title, tags, text), then the most recently confirmed.
 
 **Rule guard:** the same rules carry an instruction for the agent's final self-review: check the change against every
 rule, report each violation as `Rule violation [<rule id>]: …` and end with `Rules checked: n (violations: n)`. The
@@ -243,7 +258,7 @@ Cursor (`~/.cursor/mcp.json`):
 | Tool | Purpose |
 | --- | --- |
 | `list_projects` | The projects the token covers, and whether it may propose |
-| `knowledge_search`, `knowledge_get`, `knowledge_related`, `knowledge_rules` | As the [agent tools](#agent-tools), each with a `project` (ID or `workspace/project` name) |
+| `knowledge_search`, `knowledge_get`, `knowledge_related`, `knowledge_rules`, `knowledge_insights` | As the [agent tools](#agent-tools), each with a `project` (ID or `workspace/project` name) |
 | `knowledge_propose` | Only for tokens that may propose. The entry is **always** `proposed`, its author is `Token <name> (<user>)`, and secrets are redacted as everywhere |
 
 Only **approved** entries with confidentiality `normal` are returned, from the bases the project sees (the same rules as in
