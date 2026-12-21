@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Resvg } from "@resvg/resvg-js";
 import { type AgentOutcome, AskHumanInput, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type ChatMessage, Job, BoardResponse, JobListResponse, ThreadImageListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, type EnrolledHost, TestHostSocket } from "./host-client.js";
@@ -172,6 +173,25 @@ describe.skipIf(databaseUrl === undefined)("Tools of the runner MCP (with Postgr
       // The bytes are never in the request's stored result.
       const stored = await server.sql`SELECT outcome::text AS outcome FROM agent_requests WHERE tool = 'post_image'`;
       expect(String(stored[0]?.["outcome"])).not.toContain(PNG.toString("base64"));
+    });
+
+    it("returns a smaller PNG preview for ?width= and the original bytes otherwise", async () => {
+      const { jobId } = await startJob();
+      const big = Buffer.from(new Resvg('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><rect width="800" height="400" fill="#3366ff"/></svg>').render().asPng());
+      const outcome = await awaitOutcome(callTool(jobId, imageCall(big)));
+      const attachmentId = outcome.ok && outcome.result.tool === "post_image" ? outcome.result.attachmentId : "";
+
+      const preview = await fetch(`${attachmentUrl(projectId, attachmentId)}?width=160`, { headers: { cookie: owner } });
+      expect(preview.status).toBe(200);
+      expect(preview.headers.get("content-type")).toBe("image/png");
+      const bytes = Buffer.from(await preview.arrayBuffer());
+      // Width and height from the PNG header (IHDR).
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([160, 80]);
+
+      for (const width of ["abc", "10", "99999"]) {
+        const res = await fetch(`${attachmentUrl(projectId, attachmentId)}?width=${width}`, { headers: { cookie: owner } });
+        expect(Buffer.from(await res.arrayBuffer()).equals(big)).toBe(true);
+      }
     });
 
     it("allows an image without a caption (empty text) and deduplicates retries", async () => {

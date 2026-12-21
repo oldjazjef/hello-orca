@@ -302,6 +302,65 @@ describe("ThreadPanel (states of a task)", () => {
     expect(query("[data-testid=approve-merge]")).toBeNull();
   });
 
+  it("keeps details collapsed and offers approval in the action bar above the composer, without scrolling up", () => {
+    const changeSet: ChangeSet = {
+      id: "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b02",
+      jobId: JOB_ID,
+      status: "open",
+      mergeMethod: "squash",
+      approvedById: null,
+      approvedByName: null,
+      approvedAt: null,
+      mergedAt: null,
+      error: null,
+      mergeableByOrca: true,
+      canApprove: true,
+      canResolveConflicts: false,
+      autoMergeNote: null,
+    };
+    const job = jobWith({ status: "succeeded", finishedAt: "2026-12-06T10:05:00.000Z", pendingDecision: "approval" });
+    show(job);
+    store.openJobDetail.set({ ...detailOf(job), changeSet });
+    fixture.detectChanges();
+    expect(query("[data-testid=job-details]")?.hasAttribute("open")).toBe(false);
+    const actions = hostElement(fixture).querySelectorAll<HTMLElement>("[data-testid=thread-actions] li");
+    expect(actions).toHaveLength(1);
+    expect(actions[0]?.textContent).toContain("#142");
+    query("[data-testid=thread-action]")?.click();
+    http.expectOne(`${PROJECT_URL}/jobs/${JOB_ID}/change-set/approve-and-merge`).flush({ ...changeSet, status: "merging" });
+    for (const request of http.match(() => true)) {
+      if (request.request.url.endsWith("/output")) {
+        request.flush({ entries: [], nextAfterSeq: null });
+      } else if (request.request.url.endsWith("/messages")) {
+        request.flush({ messages: [], nextCursor: null });
+      } else {
+        request.flush({ ...detailOf(job), changeSet: { ...changeSet, status: "merging" } });
+      }
+    }
+    // The stream then reports the job without an open decision.
+    store.jobs.set([{ ...job, pendingDecision: null }]);
+    fixture.detectChanges();
+    expect(query("[data-testid=thread-actions]")).toBeNull();
+  });
+
+  it("shows a task root right below the human request that started it only as a card", () => {
+    const SUB_ID = "dddddddd-0000-4ddd-8ddd-000000000002";
+    const job = jobWith({ status: "running", instruction: "Build the banner", threadRootMessageId: SUB_ID });
+    show(job);
+    const message = (id: string, kind: ChatMessage["kind"], body: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind, authorUserId: kind === "human" ? ME : null, authorName: kind === "human" ? "Ada" : "Orca", authorAgentId: null, body, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], knowledgeHint: null, createdAt: "2026-12-06T10:00:00.000Z" });
+    store.threadMessages.set([
+      message(ROOT_ID, "human", "Start the work", null),
+      message("dddddddd-0000-4ddd-8ddd-000000000001", "human", "@coder Build the banner", null),
+      message(SUB_ID, "system", "Task for @coder: Build the banner", JOB_ID),
+    ]);
+    fixture.detectChanges();
+    const items = hostElement(fixture).querySelectorAll<HTMLElement>(".thread-messages li");
+    const last = items[items.length - 1];
+    expect(last?.classList.contains("attached")).toBe(true);
+    expect(last?.querySelector("article")?.classList.contains("message--card-only")).toBe(true);
+    expect(items[0]?.classList.contains("attached")).toBe(false);
+  });
+
   it("shows an agent question for waiting jobs with status and loads the answer into the composer (FR-MCP-03)", () => {
     show(jobWith({ status: "waiting_for_input", hostName: "My laptop", runnerOwnerName: "Ada" }));
     store.threadMessages.set([
@@ -383,7 +442,8 @@ describe("ThreadPanel (states of a task)", () => {
     fixture.detectChanges();
     const url = `${PROJECT_URL}/attachments/${imageId}`;
     const image = query("[data-testid=chat-image]");
-    expect(image?.getAttribute("src")).toBe(url);
+    // A smaller preview is shown; the link leads to the full image.
+    expect(image?.getAttribute("src")).toBe(`${url}?width=640`);
     expect(image?.getAttribute("alt")).toBe("start.png");
     expect(image?.getAttribute("loading")).toBe("lazy");
     const link = query("[data-testid=chat-image-link]");

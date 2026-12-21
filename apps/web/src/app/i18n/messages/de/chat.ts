@@ -315,6 +315,18 @@ export const chat: Messages["chat"] = {
     heading: "Thread",
     invalidHandle: "Ungültiges Handle.",
     breadcrumb: "Zurück zur Arbeit",
+    details: "Details: Branch, Host, Change Set, Ausgabe",
+    actions: "Wartet auf dich",
+    action: {
+      approve: "Change Set von #{number} ist bereit",
+      approvalManual: "Change Set von #{number} wartet auf Freigabe; hello-orca kann es nicht selbst mergen",
+      conflict: "Change Set von #{number} hat einen Merge-Konflikt",
+      stepApproval: "Change Set von #{number} ist bereit",
+      question: "Eine Frage wartet auf deine Antwort",
+      plan: "Ein Plan wartet auf deine Freigabe",
+      show: "Anzeigen",
+      showDetails: "Details zeigen",
+    },
     steps: "Schritte dieser Arbeit",
   },
   work: {

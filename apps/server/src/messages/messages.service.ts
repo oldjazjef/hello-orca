@@ -12,6 +12,7 @@ import { ContextMentionsService } from "./context-mentions.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { FilesService } from "../files/files.service.js";
+import { thumbnail } from "../files/thumbnail.js";
 import { agentQuestions, type ChatMessageRow, jobs, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
@@ -46,11 +47,13 @@ export class MessagesService {
     return this.chat.list(membership.workspaceId, projectId, query);
   }
 
-  async attachment(membership: WorkspaceMembership, projectId: string, attachmentId: string): Promise<StreamableFile> {
+  async attachment(membership: WorkspaceMembership, projectId: string, attachmentId: string, width?: number): Promise<StreamableFile> {
     const row = await this.chat.attachment(membership.workspaceId, projectId, attachmentId);
+    const preview = width === undefined ? undefined : thumbnail(row.data, row.mimeType, `attachment:${row.id}`, width);
     // encodeURIComponent leaves ' ( ) * alone; in the header parameter they must be encoded.
     const encoded = encodeURIComponent(row.fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-    return new StreamableFile(row.data, { type: row.mimeType, disposition: `inline; filename*=UTF-8''${encoded}`, length: row.sizeBytes });
+    const body = preview ?? row.data;
+    return new StreamableFile(body, { type: preview === undefined ? row.mimeType : "image/png", disposition: `inline; filename*=UTF-8''${encoded}`, length: body.length });
   }
 
   async threadImages(membership: WorkspaceMembership, projectId: string): Promise<ThreadImageListResponse> {

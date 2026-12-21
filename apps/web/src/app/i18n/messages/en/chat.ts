@@ -316,6 +316,18 @@ export const chat = {
     heading: "Thread",
     invalidHandle: "Invalid handle.",
     breadcrumb: "Back to the work",
+    details: "Details: branch, host, change set, output",
+    actions: "Waiting on you",
+    action: {
+      approve: "Change set of #{number} is ready",
+      approvalManual: "Change set of #{number} waits for approval; hello-orca cannot merge it itself",
+      conflict: "Change set of #{number} has a merge conflict",
+      stepApproval: "Change set of #{number} is ready",
+      question: "A question waits for your answer",
+      plan: "A plan waits for your approval",
+      show: "Show",
+      showDetails: "Show details",
+    },
     steps: "Steps of this work",
   },
   work: {

@@ -47,7 +47,7 @@ export class MessagesController {
     return this.messages.answerReview(membership, projectId, questionId, body);
   }
 
-  /** Bytes of a chat image. Only the four raster types (no SVG), so that an image cannot become a script. */
+  /** Bytes of a chat image; with `?width=` a smaller PNG preview (64–1600 px, never enlarged). Only the four raster types (no SVG), so that an image cannot become a script. */
   @Get("attachments/:attachmentId")
   @Header("X-Content-Type-Options", "nosniff")
   @Header("Cache-Control", "private, max-age=31536000, immutable")
@@ -55,8 +55,9 @@ export class MessagesController {
     @Membership() membership: WorkspaceMembership,
     @Param("projectId", UuidPipe) projectId: string,
     @Param("attachmentId", UuidPipe) attachmentId: string,
+    @Query("width") width?: string,
   ): Promise<StreamableFile> {
-    return this.messages.attachment(membership, projectId, attachmentId);
+    return this.messages.attachment(membership, projectId, attachmentId, thumbnailWidth(width));
   }
 
   /** Images from job threads (metadata), for the preview on the job cards in the main channel. */
@@ -75,4 +76,13 @@ export class MessagesController {
   contextCandidates(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<ContextMentionCandidateListResponse> {
     return this.messages.contextCandidates(membership, projectId);
   }
+}
+
+/** Preview width from the query: whole pixels between 64 and 1600; anything else means the original. */
+function thumbnailWidth(value: string | undefined): number | undefined {
+  if (value === undefined || !/^\d{2,4}$/.test(value)) {
+    return undefined;
+  }
+  const width = Number(value);
+  return width >= 64 && width <= 1600 ? width : undefined;
 }
