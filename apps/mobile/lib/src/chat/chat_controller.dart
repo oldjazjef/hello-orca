@@ -158,26 +158,32 @@ class ProjectChatController extends ChangeNotifier
         return future;
       });
 
-  /// Width of the previews on the board (phone screens; the server never enlarges).
-  static const int boardPreviewWidth = 480;
+  /// Largest preview kept in memory; bigger previews and originals (deep zoom) are held only by the image showing them.
+  static const int _cachedPreviewMax = 1024;
   static const int _maxParallelPreviews = 4;
   int _runningPreviews = 0;
   final List<Completer<void>> _waitingPreviews = <Completer<void>>[];
 
-  /// A small preview of a board image: loaded at most [_maxParallelPreviews] at a time and only once per image.
-  Future<Uint8List> boardImageBytes(String fileId) =>
-      _imageBytes.putIfAbsent('board:$fileId', () {
-        final future = _loadPreview(fileId);
-        unawaited(
-          future.then<void>(
-            (_) {},
-            onError: (Object _) => _imageBytes.remove('board:$fileId'),
-          ),
-        );
-        return future;
-      });
+  /// A board image [width] pixels wide (`null` = the original): loaded at most [_maxParallelPreviews] at a time,
+  /// small previews only once per image and width.
+  Future<Uint8List> boardImageBytes(String fileId, int? width) {
+    if (width == null || width > _cachedPreviewMax) {
+      return _loadPreview(fileId, width);
+    }
+    final key = 'board:$fileId:$width';
+    return _imageBytes.putIfAbsent(key, () {
+      final future = _loadPreview(fileId, width);
+      unawaited(
+        future.then<void>(
+          (_) {},
+          onError: (Object _) => _imageBytes.remove(key),
+        ),
+      );
+      return future;
+    });
+  }
 
-  Future<Uint8List> _loadPreview(String fileId) async {
+  Future<Uint8List> _loadPreview(String fileId, int? width) async {
     if (_runningPreviews >= _maxParallelPreviews) {
       final turn = Completer<void>();
       _waitingPreviews.add(turn);
@@ -186,12 +192,7 @@ class ProjectChatController extends ChangeNotifier
       _runningPreviews++;
     }
     try {
-      return await api.fileBytes(
-        workspaceId,
-        projectId,
-        fileId,
-        width: boardPreviewWidth,
-      );
+      return await api.fileBytes(workspaceId, projectId, fileId, width: width);
     } finally {
       if (_waitingPreviews.isEmpty) {
         _runningPreviews--;

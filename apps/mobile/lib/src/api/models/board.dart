@@ -1,10 +1,11 @@
-import 'dart:ui' show Offset, Rect;
+import 'dart:math' as math;
+import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
-/// Content of a board element (`BoardElementData`), discriminated by `kind`. The app only shows the board.
+/// Content of a board element (`BoardElementData`), discriminated by `kind`.
 sealed class BoardElementData {
   const BoardElementData();
 
@@ -121,6 +122,40 @@ sealed class BoardElementData {
 
   /// Area the element covers on the board (for fitting the view).
   Rect get bounds;
+
+  /// The element as sent to the server (`BoardElementData`), e.g. for a `create` operation.
+  Map<String, Object?> toJson();
+
+  /// Top left anchor (`x`/`y` on the wire); moving an element changes only this.
+  Offset get anchor;
+
+  /// The element moved by [delta].
+  BoardElementData moved(Offset delta);
+
+  /// Is the board point on the element? [tolerance] in board coordinates (like `hits` in the web app).
+  bool hits(Offset point, double tolerance) =>
+      bounds.inflate(tolerance).contains(point);
+}
+
+/// Color as `#rrggbb` (the wire form of [parseBoardColor]).
+String boardColorWire(int color) =>
+    '#${(color & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+
+/// Rounds a coordinate to a tenth (keeps requests small).
+double _round(double value) => (value * 10).roundToDouble() / 10;
+
+/// Distance from [p] to the segment [a]–[b].
+double distanceToSegment(Offset p, Offset a, Offset b) {
+  final ab = b - a;
+  final length = ab.distanceSquared;
+  if (length == 0) {
+    return (p - a).distance;
+  }
+  final t = (((p.dx - a.dx) * ab.dx + (p.dy - a.dy) * ab.dy) / length).clamp(
+    0.0,
+    1.0,
+  );
+  return (p - (a + ab * t)).distance;
 }
 
 /// Color `#rrggbb` as an ARGB value.
@@ -165,6 +200,48 @@ final class BoardStroke extends BoardElementData {
     }
     return rect.inflate(size / 2);
   }
+
+  @override
+  Offset get anchor => origin;
+
+  @override
+  BoardStroke moved(Offset delta) => BoardStroke(
+    origin: origin + delta,
+    points: points,
+    color: color,
+    size: size,
+  );
+
+  @override
+  bool hits(Offset point, double tolerance) {
+    final reach = size / 2 + tolerance;
+    if (points.length == 1) {
+      return (origin + points.first - point).distance <= reach;
+    }
+    for (var i = 1; i < points.length; i++) {
+      if (distanceToSegment(
+            point,
+            origin + points[i - 1],
+            origin + points[i],
+          ) <=
+          reach) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'stroke',
+    'x': _round(origin.dx),
+    'y': _round(origin.dy),
+    'points': [
+      for (final point in points) [_round(point.dx), _round(point.dy)],
+    ],
+    'color': boardColorWire(color),
+    'size': size,
+  };
 }
 
 enum BoardShapeKind {
@@ -206,6 +283,42 @@ final class BoardShape extends BoardElementData {
   @override
   Rect get bounds =>
       Rect.fromPoints(Offset(x, y), Offset(x + w, y + h)).inflate(size);
+
+  @override
+  Offset get anchor => Offset(x, y);
+
+  @override
+  BoardShape moved(Offset delta) => BoardShape(
+    shape: shape,
+    x: x + delta.dx,
+    y: y + delta.dy,
+    w: w,
+    h: h,
+    color: color,
+    fill: fill,
+    size: size,
+  );
+
+  @override
+  bool hits(Offset point, double tolerance) => switch (shape) {
+    BoardShapeKind.line || BoardShapeKind.arrow =>
+      distanceToSegment(point, Offset(x, y), Offset(x + w, y + h)) <=
+          size / 2 + tolerance,
+    _ => super.hits(point, tolerance),
+  };
+
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'shape',
+    'shape': shape.wire,
+    'x': _round(x),
+    'y': _round(y),
+    'w': _round(w),
+    'h': _round(h),
+    'color': boardColorWire(color),
+    'fill': fill == null ? null : boardColorWire(fill!),
+    'size': size,
+  };
 }
 
 /// Free text; [width] = wrap width, `null` = as wide as the text.
@@ -234,9 +347,33 @@ final class BoardText extends BoardElementData {
       0,
       (max, line) => line.length > max ? line.length : max,
     );
-    final w = width ?? longest * fontSize * 0.6;
+    final w = width ?? math.max(1, longest) * fontSize * 0.6;
     return Rect.fromLTWH(x, y, w, lines.length * fontSize * 1.3);
   }
+
+  @override
+  Offset get anchor => Offset(x, y);
+
+  @override
+  BoardText moved(Offset delta) => BoardText(
+    x: x + delta.dx,
+    y: y + delta.dy,
+    width: width,
+    text: text,
+    fontSize: fontSize,
+    color: color,
+  );
+
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'text',
+    'x': _round(x),
+    'y': _round(y),
+    'w': width,
+    'text': text,
+    'fontSize': fontSize,
+    'color': boardColorWire(color),
+  };
 }
 
 /// Sticky note.
@@ -253,6 +390,24 @@ final class BoardNote extends BoardElementData {
 
   @override
   Rect get bounds => rect;
+
+  @override
+  Offset get anchor => rect.topLeft;
+
+  @override
+  BoardNote moved(Offset delta) =>
+      BoardNote(rect: rect.shift(delta), text: text, color: color);
+
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'note',
+    'x': _round(rect.left),
+    'y': _round(rect.top),
+    'w': _round(rect.width),
+    'h': _round(rect.height),
+    'text': text,
+    'color': boardColorWire(color),
+  };
 }
 
 /// Image from Files.
@@ -269,6 +424,24 @@ final class BoardImage extends BoardElementData {
 
   @override
   Rect get bounds => rect;
+
+  @override
+  Offset get anchor => rect.topLeft;
+
+  @override
+  BoardImage moved(Offset delta) =>
+      BoardImage(rect: rect.shift(delta), fileId: fileId, path: path);
+
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'image',
+    'x': _round(rect.left),
+    'y': _round(rect.top),
+    'w': _round(rect.width),
+    'h': _round(rect.height),
+    'fileId': fileId,
+    'path': path,
+  };
 }
 
 /// Comment pin with replies.
@@ -287,6 +460,27 @@ final class BoardComment extends BoardElementData {
 
   @override
   Rect get bounds => Rect.fromLTWH(position.dx, position.dy - 28, 28, 28);
+
+  @override
+  Offset get anchor => position;
+
+  @override
+  BoardComment moved(Offset delta) => BoardComment(
+    position: position + delta,
+    text: text,
+    resolved: resolved,
+    replies: replies,
+  );
+
+  /// Replies are added with a `reply` operation, never sent with the element.
+  @override
+  Map<String, Object?> toJson() => {
+    'kind': 'comment',
+    'x': _round(position.dx),
+    'y': _round(position.dy),
+    'text': text,
+    'resolved': resolved,
+  };
 }
 
 /// Reply to a comment.
@@ -439,6 +633,107 @@ List<BoardSummary> boardListFromJson(Object? json) => switch (json) {
   _ => throw ApiFormatException.shape('BoardListResponse'),
 };
 
+/// Most operations per request (`BOARD_OPS_MAX`).
+const int boardOpsMax = 200;
+
+/// Most points of a stroke (`BOARD_STROKE_POINTS_MAX`).
+const int boardStrokePointsMax = 4000;
+
+/// An operation on a board (`BoardOp`); several go together in one request (`POST .../boards/:id/ops`).
+sealed class BoardOp {
+  const BoardOp();
+
+  Map<String, Object?> toJson();
+}
+
+/// New element; [id] is assigned by the client so that the app can undo it.
+final class BoardCreateOp extends BoardOp {
+  const BoardCreateOp(this.id, this.element);
+
+  final String id;
+  final BoardElementData element;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'op': 'create',
+    'id': id,
+    'element': element.toJson(),
+  };
+}
+
+/// Changes only the given fields (`BoardPatch`), e.g. `{'x': 10, 'y': 20}` or `{'text': '…'}`.
+final class BoardUpdateOp extends BoardOp {
+  const BoardUpdateOp(this.id, this.patch);
+
+  final String id;
+  final Map<String, Object?> patch;
+
+  @override
+  Map<String, Object?> toJson() => {'op': 'update', 'id': id, 'patch': patch};
+}
+
+final class BoardDeleteOp extends BoardOp {
+  const BoardDeleteOp(this.id);
+
+  final String id;
+
+  @override
+  Map<String, Object?> toJson() => {'op': 'delete', 'id': id};
+}
+
+/// Reply to a comment.
+final class BoardReplyOp extends BoardOp {
+  const BoardReplyOp(this.id, this.text);
+
+  final String id;
+  final String text;
+
+  @override
+  Map<String, Object?> toJson() => {'op': 'reply', 'id': id, 'text': text};
+}
+
+/// Patch that moves an element to [anchor] (`x`/`y`, the same for every kind).
+Map<String, Object?> movePatch(Offset anchor) => {
+  'x': _round(anchor.dx),
+  'y': _round(anchor.dy),
+};
+
+/// A new random element ID (UUID v4), like `crypto.randomUUID()` in the web app.
+String newBoardId([math.Random? random]) {
+  final source = random ?? math.Random.secure();
+  final bytes = List<int>.generate(16, (_) => source.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
+      '${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+/// Path of a board image in Files: `board/<YYYY-MM-DD>/<short-id>-<name>` (`boardImagePath` in the protocol).
+String boardImagePath(String fileName, DateTime now, String shortId) {
+  final date = now.toUtc().toIso8601String().substring(0, 10);
+  var cleaned = fileName
+      .replaceAll(RegExp(r'[^\w.-]+'), '-')
+      .replaceAll(RegExp('-+'), '-')
+      .replaceAll(RegExp(r'^[-.]+|[-.]+$'), '');
+  if (cleaned.length > 80) {
+    cleaned = cleaned.substring(0, 80);
+  }
+  return 'board/$date/$shortId-${cleaned.isEmpty ? 'image' : cleaned}';
+}
+
+/// Size of an image on the board: at most 640 wide or 480 high, aspect ratio kept (`fitImage` in the web app).
+Size fitBoardImage(double width, double height) {
+  final scale = math.min(
+    1,
+    math.min(640 / math.max(width, 1), 480 / math.max(height, 1)),
+  );
+  return Size(
+    math.max(1, (width * scale).roundToDouble()),
+    math.max(1, (height * scale).roundToDouble()),
+  );
+}
+
 /// Changes since a version (`BoardChangesResponse`).
 class BoardChanges {
   const BoardChanges({
@@ -462,6 +757,22 @@ class BoardChanges {
         reset: reset,
       ),
     _ => throw ApiFormatException.shape('BoardChangesResponse'),
+  };
+
+  /// Result of operations (`BoardOpsResponse`): like changes, never a reset.
+  factory BoardChanges.fromOpsJson(Object? json) => switch (json) {
+    {
+      'version': int version,
+      'elements': List<Object?> elements,
+      'deleted': List<Object?> deleted,
+    } =>
+      BoardChanges(
+        version: version,
+        elements: _elementsOf(elements),
+        deleted: deleted.whereType<String>().toList(),
+        reset: false,
+      ),
+    _ => throw ApiFormatException.shape('BoardOpsResponse'),
   };
 
   final int version;

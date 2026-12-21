@@ -367,6 +367,38 @@ class OrcaApiClient {
     )).json,
   );
 
+  /// `POST .../boards/:boardId/ops`: applies operations together (all or none).
+  Future<BoardChanges> boardOps(
+    String workspaceId,
+    String projectId,
+    String boardId,
+    List<BoardOp> ops,
+  ) async => BoardChanges.fromOpsJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/boards/$boardId/ops',
+      body: {
+        'ops': [for (final op in ops) op.toJson()],
+      },
+    )).json,
+  );
+
+  /// `PUT .../files/content?path=…`: stores a file at [path] in Files (an existing path is replaced).
+  Future<UploadedFile> uploadFile(
+    String workspaceId,
+    String projectId, {
+    required String path,
+    required Uint8List bytes,
+  }) async {
+    final response = await _sendRaw(
+      'PUT',
+      '/workspaces/$workspaceId/projects/$projectId/files/content',
+      query: {'path': path},
+      bytes: bytes,
+    );
+    return UploadedFile.fromJson(decodeJsonText(response.body));
+  }
+
   // ------------------------------------------------------------------ Jobs and runners (FR-MOB-06)
 
   /// `GET .../jobs`: the newest jobs of the project.
