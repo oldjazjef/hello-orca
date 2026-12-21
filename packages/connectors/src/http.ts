@@ -15,8 +15,8 @@ export function basicAuth(user: string, password: string): string {
   return `Basic ${Buffer.from(`${user}:${password}`, "utf8").toString("base64")}`;
 }
 
-/** Text of a response with a size limit; HTTP errors become a `HttpStatusError` without ever echoing request headers. */
-export async function fetchText(ctx: Pick<ConnectorContext, "fetch" | "signal" | "log">, url: string, options: HttpOptions = {}): Promise<{ text: string; headers: Headers; status: number }> {
+/** The successful response of a request (with retries on 429 and 503); HTTP errors become a `HttpStatusError` without ever echoing request headers. */
+async function fetchOk(ctx: Pick<ConnectorContext, "fetch" | "signal" | "log">, url: string, options: HttpOptions): Promise<Response> {
   for (let attempt = 0; ; attempt += 1) {
     let response: Response;
     try {
@@ -39,12 +39,28 @@ export async function fetchText(ctx: Pick<ConnectorContext, "fetch" | "signal" |
     if (!response.ok) {
       throw new HttpStatusError(response.status, describeStatus(response.status, url));
     }
-    const text = await response.text();
-    if (text.length > MAX_RESPONSE_BYTES) {
-      throw new ConnectorError(`The answer of ${hostOf(url)} is too large.`);
-    }
-    return { text, headers: response.headers, status: response.status };
+    return response;
   }
+}
+
+/** Text of a response with a size limit. */
+export async function fetchText(ctx: Pick<ConnectorContext, "fetch" | "signal" | "log">, url: string, options: HttpOptions = {}): Promise<{ text: string; headers: Headers; status: number }> {
+  const response = await fetchOk(ctx, url, options);
+  const text = await response.text();
+  if (text.length > MAX_RESPONSE_BYTES) {
+    throw new ConnectorError(`The answer of ${hostOf(url)} is too large.`);
+  }
+  return { text, headers: response.headers, status: response.status };
+}
+
+/** Bytes of a response (a file download) with the same size limit. */
+export async function fetchBytes(ctx: Pick<ConnectorContext, "fetch" | "signal" | "log">, url: string, options: HttpOptions = {}): Promise<Buffer> {
+  const response = await fetchOk(ctx, url, options);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_RESPONSE_BYTES) {
+    throw new ConnectorError(`A file of ${hostOf(url)} is too large.`);
+  }
+  return bytes;
 }
 
 /** JSON of a response, parsed with the schema (every external answer is checked). */
@@ -66,7 +82,7 @@ export async function fetchJson<S extends z.ZodType>(ctx: Pick<ConnectorContext,
 function describeStatus(status: number, url: string): string {
   const host = hostOf(url);
   if (status === 401) {
-    return `${host} rejected the credentials (401). Check the e-mail and the API token.`;
+    return `${host} rejected the credentials (401). Check the account and its token or secret.`;
   }
   if (status === 403) {
     return `${host} denied access (403). The account may lack the permission.`;

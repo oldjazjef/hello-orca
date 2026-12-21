@@ -115,6 +115,12 @@ export function connectorIcon(id: string): string {
       return "lucideBookOpen";
     case "jira":
       return "lucideSquareKanban";
+    case "sharepoint":
+      return "lucideFolderTree";
+    case "notion":
+      return "lucideNotebook";
+    case "google-drive":
+      return "lucideHardDrive";
     case "website":
       return "lucideGlobe";
     case "obsidian":

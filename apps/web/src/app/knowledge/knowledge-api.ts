@@ -6,6 +6,7 @@ import {
   KnowledgeBriefingJobResponse,
   KnowledgeCoverage,
   KnowledgeGraphResponse,
+  KnowledgeHealth,
   KnowledgeHint,
   KnowledgeStarterResponse,
   KnowledgeStarterSuggestionsResponse,
@@ -27,10 +28,14 @@ import {
 import { map, type Observable, switchMap } from "rxjs";
 
 /** Which knowledge base a view works on: a project's (with everything it sees), the workspace's or the instance's. */
-export type KnowledgeBase =
+export type KnowledgeBase = (
   | { readonly kind: "project"; readonly workspaceId: string; readonly projectId: string }
   | { readonly kind: "workspace"; readonly workspaceId: string }
-  | { readonly kind: "instance" };
+  | { readonly kind: "instance" }
+) & {
+  /** Time travel: list, graph and entries as of the end of this day (`YYYY-MM-DD`). */
+  readonly asOf?: string;
+};
 
 /** Search and filters of a list request. */
 export interface KnowledgeQuery {
@@ -63,8 +68,17 @@ export function knowledgePath(base: KnowledgeBase): string {
   }
 }
 
+function asOfParams(base: KnowledgeBase): HttpParams {
+  return base.asOf === undefined ? new HttpParams() : new HttpParams().set("asOf", base.asOf);
+}
+
+/** Download URL of the Obsidian vault of a base. */
+export function knowledgeExportUrl(base: KnowledgeBase, includeProposed: boolean): string {
+  return `${knowledgePath(base)}/export.zip${includeProposed ? "?includeProposed=true" : ""}`;
+}
+
 function paramsOf(query: KnowledgeQuery, base: KnowledgeBase): HttpParams {
-  let params = new HttpParams();
+  let params = asOfParams(base);
   const q = query.q?.trim();
   if (q !== undefined && q !== "") {
     params = params.set("q", q);
@@ -100,7 +114,7 @@ export class KnowledgeApi {
   }
 
   get(base: KnowledgeBase, entryId: string): Observable<KnowledgeEntryDetail> {
-    return this.http.get<unknown>(`${knowledgePath(base)}/${entryId}`).pipe(map((body) => KnowledgeEntryDetail.parse(body)));
+    return this.http.get<unknown>(`${knowledgePath(base)}/${entryId}`, { params: asOfParams(base) }).pipe(map((body) => KnowledgeEntryDetail.parse(body)));
   }
 
   create(base: KnowledgeBase, request: CreateKnowledgeEntryRequestInput): Observable<KnowledgeEntryDetail> {
@@ -175,13 +189,18 @@ export class KnowledgeApi {
 
   /** The graph (nodes, edges, metrics) of a base; for a project everything it sees. */
   graph(base: KnowledgeBase, filters: KnowledgeGraphFilters = {}): Observable<KnowledgeGraphResponse> {
-    let params = new HttpParams();
+    let params = asOfParams(base);
     for (const [key, value] of Object.entries(filters)) {
       if (typeof value === "string" && value !== "" && !(key === "scope" && base.kind !== "project")) {
         params = params.set(key, value);
       }
     }
     return this.http.get<unknown>(`${knowledgePath(base)}/graph`, { params }).pipe(map((body) => KnowledgeGraphResponse.parse(body)));
+  }
+
+  /** The health score of a project or a workspace, with its history. */
+  health(base: KnowledgeBase): Observable<KnowledgeHealth> {
+    return this.http.get<unknown>(`${knowledgePath(base)}/health`).pipe(map((body) => KnowledgeHealth.parse(body)));
   }
 
   trace(workspaceId: string, projectId: string, entryId: string): Observable<KnowledgeTrace> {

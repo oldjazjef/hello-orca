@@ -1,6 +1,8 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
+  asOfDate,
   KNOWLEDGE_GRAPH_MAX_NODES,
+  type KnowledgeScope,
   type KnowledgeCoverage,
   type KnowledgeCoverageItem,
   type KnowledgeEdgeKind,
@@ -52,6 +54,12 @@ export function coverageState(counts: { readonly implementedBy: number; readonly
 /** Only these relations belong to the chain requirement → decision → …; `concerns` or `depends_on` do not carry evidence. */
 const CHAIN_EDGE_KINDS = ["implements", "justifies"] as const;
 
+interface GraphRow extends Omit<GraphEntry, "projectId"> {
+  readonly createdAt: Date;
+  readonly scope: KnowledgeScope;
+  readonly projectId: string | null;
+}
+
 /** The graph, the trace and the coverage of the knowledge: read-only views over entries, edges and sources. */
 @Injectable()
 export class KnowledgeInsightService {
@@ -89,6 +97,9 @@ export class KnowledgeInsightService {
 
   /** The graph: nodes (capped), the edges between them and the metrics. */
   async graph(source: GraphSource, query: KnowledgeGraphQuery, now: Date = new Date()): Promise<KnowledgeGraphResponse> {
+    if (query.asOf !== undefined) {
+      return this.graphAsOf(source, query, asOfDate(query.asOf));
+    }
     const base = and(
       this.baseCondition(source, query.scope),
       query.kind === undefined ? undefined : eq(knowledgeEntries.kind, query.kind),
@@ -121,6 +132,58 @@ export class KnowledgeInsightService {
             .from(knowledgeEdges)
             .where(and(inArray(knowledgeEdges.fromId, ids), inArray(knowledgeEdges.toId, ids)))
             .orderBy(asc(knowledgeEdges.createdAt), asc(knowledgeEdges.id));
+    return this.assemble(rows, edgeRows, {
+      total,
+      range: bounds?.from == null || bounds.to == null ? null : { from: toIso(new Date(bounds.from)), to: toIso(new Date(bounds.to)) },
+      now,
+      staleDays: query.staleDays,
+    });
+  }
+
+  /** The graph of the past: entries and relations that existed at `at`, with the values of then; ages count from `at`. */
+  private async graphAsOf(source: GraphSource, query: KnowledgeGraphQuery, at: Date): Promise<KnowledgeGraphResponse> {
+    const statuses = query.status === undefined ? DEFAULT_STATUSES : [query.status];
+    const matching = (await this.knowledge.recordsAsOf(this.baseCondition(source, query.scope), at)).filter(
+      (record) => statuses.includes(record.entry.status) && (query.kind === undefined || record.entry.kind === query.kind),
+    );
+    const times = matching.map((record) => record.entry.createdAt.getTime());
+    const since = query.since === undefined ? -Infinity : new Date(query.since).getTime();
+    const until = query.until === undefined ? Infinity : new Date(query.until).getTime();
+    const windowed = matching.filter((record) => record.entry.createdAt.getTime() >= since && record.entry.createdAt.getTime() <= until);
+    const rows = windowed.slice(0, KNOWLEDGE_GRAPH_MAX_NODES).map((record) => ({
+      id: record.entry.id,
+      kind: record.entry.kind,
+      status: record.entry.status,
+      title: record.entry.title,
+      tags: record.entry.tags,
+      bodyLength: record.entry.body.trim().length,
+      createdAt: record.entry.createdAt,
+      updatedAt: record.entry.updatedAt,
+      scope: record.scope,
+      projectId: record.baseProjectId,
+    }));
+    const ids = rows.map((row) => row.id);
+    const edgeRows =
+      ids.length === 0
+        ? []
+        : await this.db
+            .select({ id: knowledgeEdges.id, from: knowledgeEdges.fromId, to: knowledgeEdges.toId, kind: knowledgeEdges.kind })
+            .from(knowledgeEdges)
+            .where(and(inArray(knowledgeEdges.fromId, ids), inArray(knowledgeEdges.toId, ids), lte(knowledgeEdges.createdAt, at)))
+            .orderBy(asc(knowledgeEdges.createdAt), asc(knowledgeEdges.id));
+    return this.assemble(rows, edgeRows, {
+      total: windowed.length,
+      range: times.length === 0 ? null : { from: toIso(new Date(Math.min(...times))), to: toIso(new Date(Math.max(...times))) },
+      now: at,
+      staleDays: query.staleDays,
+    });
+  }
+
+  private async assemble(
+    rows: readonly GraphRow[],
+    edgeRows: GraphLink[],
+    info: { readonly total: number; readonly range: KnowledgeGraphResponse["range"]; readonly now: Date; readonly staleDays: number },
+  ): Promise<KnowledgeGraphResponse> {
     const entries: GraphEntry[] = rows.map((row) => ({ id: row.id, kind: row.kind, status: row.status, title: row.title, tags: row.tags, bodyLength: row.bodyLength, projectId: row.projectId, updatedAt: row.updatedAt }));
     const links: GraphLink[] = edgeRows;
     const clusters = computeClusters(entries, links);
@@ -138,14 +201,14 @@ export class KnowledgeInsightService {
         degree: degrees.get(row.id) ?? 0,
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
-        stale: isStale(row, now, query.staleDays),
+        stale: isStale(row, info.now, info.staleDays),
         clusterId: clusters.get(row.id) ?? 0,
       })),
       edges: edgeRows,
-      metrics: computeMetrics(entries, links, clusters, now, query.staleDays),
-      truncated: total > rows.length,
-      total,
-      range: bounds?.from == null || bounds.to == null ? null : { from: toIso(new Date(bounds.from)), to: toIso(new Date(bounds.to)) },
+      metrics: computeMetrics(entries, links, clusters, info.now, info.staleDays),
+      truncated: info.total > rows.length,
+      total: info.total,
+      range: info.range,
       projects: projectRows,
     };
   }

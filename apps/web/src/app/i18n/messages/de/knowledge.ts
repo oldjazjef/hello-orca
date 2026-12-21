@@ -443,11 +443,11 @@ export const knowledge: Messages["knowledge"] = {
   },
   connectors: {
     heading: "Angebundene Quellen",
-    description: "Dokumente von ausserhalb von hello-orca (Confluence, Jira, Websites, Obsidian-Vaults, MCP-Server). Sie werden hereinkopiert, durchsucht und liefern Vorschläge für die Prüfung.",
+    description: "Dokumente von ausserhalb von hello-orca (Confluence, Jira, SharePoint, Notion, Google Drive, Websites, Obsidian-Vaults, MCP-Server). Sie werden hereinkopiert, durchsucht und liefern Vorschläge für die Prüfung.",
     add: "Quelle hinzufügen",
     allDocuments: "Alle Dokumente",
     empty: "Noch keine angebundenen Quellen.",
-    emptyHint: "Binde Confluence, Jira, eine Website oder einen Obsidian-Vault an. Der Konnektor läuft auf einem deiner Hosts in einem eigenen Container.",
+    emptyHint: "Binde Confluence, Jira, SharePoint, Notion, Google Drive, eine Website oder einen Obsidian-Vault an. Der Konnektor läuft auf einem deiner Hosts in einem eigenen Container.",
     emptyMember: "Quellen binden Owner und Admins an. Du kannst lesen, was sie gesammelt haben.",
     loadFailed: "Die Quellen konnten nicht geladen werden.",
     documentsLabel: "Dokumente",

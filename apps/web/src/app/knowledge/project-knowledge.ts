@@ -10,21 +10,24 @@ import { t } from "../i18n/i18n";
 import { TabBar, type TabItem } from "../ui/tab-bar";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { KnowledgeApi, type KnowledgeBase } from "./knowledge-api";
-import type { KnowledgeRights } from "./knowledge-labels";
+import { type KnowledgeRights, NO_RIGHTS } from "./knowledge-labels";
 import { KnowledgeCoverage } from "./knowledge-coverage";
 import { KnowledgeDetail } from "./knowledge-detail";
 import { KnowledgeGraph } from "./knowledge-graph";
+import { KnowledgeExportDialog } from "./knowledge-export-dialog";
+import { KnowledgeHealthView } from "./knowledge-health";
 import { KnowledgeReview } from "./knowledge-review";
 import { KnowledgeSources, type SourcesNav } from "./knowledge-sources";
 import { KnowledgeStarterDialog } from "./knowledge-starter-dialog";
+import { asOfOf, KnowledgeTimeBar } from "./knowledge-time-bar";
 import { KnowledgeView } from "./knowledge-view";
 
-/** Sub-views of the knowledge tab; they appear in the URL as `?view=graph`, `?view=coverage`, `?view=review` and `?view=sources`. */
-export type KnowledgeViewId = "list" | "graph" | "coverage" | "review" | "sources";
+/** Sub-views of the knowledge tab; they appear in the URL as `?view=graph`, `?view=coverage`, `?view=review`, `?view=health` and `?view=sources`. */
+export type KnowledgeViewId = "list" | "graph" | "coverage" | "review" | "sources" | "health";
 
 /** Resolves `?view=` of the knowledge tab; anything unknown is the list. */
 export function knowledgeViewOf(view: string | null): KnowledgeViewId {
-  return view === "graph" || view === "coverage" || view === "review" || view === "sources" ? view : "list";
+  return view === "graph" || view === "coverage" || view === "review" || view === "sources" || view === "health" ? view : "list";
 }
 
 function viewOfTab(id: string): KnowledgeViewId {
@@ -37,6 +40,8 @@ function viewOfTab(id: string): KnowledgeViewId {
       return "review";
     case "knowledge-sources":
       return "sources";
+    case "knowledge-health":
+      return "health";
     default:
       return "list";
   }
@@ -49,7 +54,7 @@ function viewOfTab(id: string): KnowledgeViewId {
 @Component({
   selector: "orca-project-knowledge",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, TabBar, KnowledgeView, KnowledgeGraph, KnowledgeCoverage, KnowledgeDetail, KnowledgeReview, KnowledgeSources, KnowledgeStarterDialog],
+  imports: [RouterLink, TabBar, KnowledgeView, KnowledgeGraph, KnowledgeCoverage, KnowledgeDetail, KnowledgeReview, KnowledgeSources, KnowledgeStarterDialog, KnowledgeTimeBar, KnowledgeHealthView, KnowledgeExportDialog],
   template: `
     <div class="bar">
       <orca-tab-bar class="views" [tabs]="tabs()" [active]="'knowledge-' + view()" [label]="t('knowledge.views.label')" (selected)="selectView($event)" />
@@ -58,6 +63,9 @@ function viewOfTab(id: string): KnowledgeViewId {
           <button type="button" class="btn btn-sm" (click)="starting.set(true)" data-testid="knowledge-starter-open">{{ t("knowledge.starter.button") }}</button>
         }
         <button type="button" class="btn btn-sm" [disabled]="briefing()" [attr.title]="t('knowledge.briefing.title')" (click)="startBriefing()" data-testid="knowledge-briefing">{{ t("knowledge.briefing.button") }}</button>
+        @if (isManager()) {
+          <button type="button" class="btn btn-sm" (click)="exporting.set(true)" data-testid="knowledge-export">{{ t("external.export.button") }}</button>
+        }
       </div>
     </div>
     @if (briefingJob(); as job) {
@@ -70,17 +78,25 @@ function viewOfTab(id: string): KnowledgeViewId {
       <p class="field-error" role="alert" data-testid="knowledge-briefing-error">{{ message }}</p>
     }
     <div class="content" [id]="'panel-knowledge-' + view()" role="tabpanel" [attr.aria-labelledby]="'tab-knowledge-' + view()">
+      @if (view() === "list" || view() === "graph") {
+        <orca-knowledge-time-bar [asOf]="asOf()" (changed)="selectDate($event)" />
+      }
       @switch (view()) {
+        @case ("health") {
+          <orca-knowledge-health [base]="base()" />
+        }
         @case ("review") {
           <orca-knowledge-review [base]="base()" [rights]="rights()" (changed)="refreshCount()" (openEntry)="openEntryInList($event)" />
         }
         @case ("graph") {
           <div class="split" [class.split--detail]="entryId() !== null">
-            <orca-knowledge-graph [base]="base()" [selectedId]="entryId()" (entrySelect)="selectEntry($event)" />
-            @if (entryId(); as id) {
-              <aside class="detail-col" data-testid="knowledge-detail-panel">
-                <orca-knowledge-detail [base]="base()" [rights]="rights()" [entryId]="id" (changed)="refreshCount()" (closed)="selectEntry(null)" (openEntry)="selectEntry($event)" />
-              </aside>
+            @for (current of [viewBase()]; track asOf()) {
+              <orca-knowledge-graph [base]="current" [selectedId]="entryId()" (entrySelect)="selectEntry($event)" />
+              @if (entryId(); as id) {
+                <aside class="detail-col" data-testid="knowledge-detail-panel">
+                  <orca-knowledge-detail [base]="current" [rights]="viewRights()" [entryId]="id" (changed)="refreshCount()" (closed)="selectEntry(null)" (openEntry)="selectEntry($event)" />
+                </aside>
+              }
             }
           </div>
         }
@@ -108,10 +124,15 @@ function viewOfTab(id: string): KnowledgeViewId {
           />
         }
         @default {
-          <orca-knowledge-view [base]="base()" [rights]="rights()" [selectedId]="entryId()" [startFlagged]="flagged()" (entrySelect)="selectEntry($event)" (changed)="refreshCount()" />
+          @for (current of [viewBase()]; track asOf()) {
+            <orca-knowledge-view [base]="current" [rights]="viewRights()" [selectedId]="entryId()" [startFlagged]="flagged()" (entrySelect)="selectEntry($event)" (changed)="refreshCount()" />
+          }
         }
       }
     </div>
+    @if (exporting()) {
+      <orca-knowledge-export-dialog [base]="base()" (closed)="exporting.set(false)" />
+    }
     @if (starting()) {
       <orca-knowledge-starter-dialog [workspaceId]="workspaceId()" [projectId]="projectId()" (closed)="starting.set(false)" (added)="onStarterAdded()" />
     }
@@ -206,7 +227,7 @@ export class ProjectKnowledge implements OnInit {
   protected readonly settings = signal<KnowledgeSettings | undefined>(undefined);
   private readonly params = toSignal(
     this.route.queryParamMap.pipe(
-      map((query) => ({ view: query.get("view"), entry: query.get("entry"), source: query.get("source"), docs: query.get("docs"), doc: query.get("doc"), flagged: query.get("flagged") })),
+      map((query) => ({ view: query.get("view"), entry: query.get("entry"), source: query.get("source"), docs: query.get("docs"), doc: query.get("doc"), flagged: query.get("flagged"), asOf: query.get("asOf") })),
     ),
     {
       initialValue: {
@@ -216,6 +237,7 @@ export class ProjectKnowledge implements OnInit {
         docs: this.route.snapshot.queryParamMap.get("docs"),
         doc: this.route.snapshot.queryParamMap.get("doc"),
         flagged: this.route.snapshot.queryParamMap.get("flagged"),
+        asOf: this.route.snapshot.queryParamMap.get("asOf"),
       },
     },
   );
@@ -224,6 +246,15 @@ export class ProjectKnowledge implements OnInit {
   protected readonly flagged = computed(() => this.params().flagged === "1");
   protected readonly sourcesNav = computed<SourcesNav>(() => ({ source: this.params().source, docs: this.params().docs === "1", doc: this.params().doc }));
   protected readonly base = computed<KnowledgeBase>(() => ({ kind: "project", workspaceId: this.workspaceId(), projectId: this.projectId() }));
+
+  /** Time travel (`?asOf=`): only the list, the graph and their detail panel look at the past. */
+  protected readonly asOf = computed(() => asOfOf(this.params().asOf));
+  protected readonly viewBase = computed<KnowledgeBase>(() => {
+    const date = this.asOf();
+    return date === undefined ? this.base() : { ...this.base(), asOf: date };
+  });
+  protected readonly viewRights = computed<KnowledgeRights>(() => (this.asOf() === undefined ? this.rights() : NO_RIGHTS));
+  protected readonly exporting = signal(false);
 
   /** Owners and admins; while the workspace list is still loading, the server decides. */
   protected readonly isManager = computed(() => {
@@ -258,6 +289,7 @@ export class ProjectKnowledge implements OnInit {
     { id: "knowledge-graph", label: t("knowledge.views.graph") },
     { id: "knowledge-coverage", label: t("knowledge.views.coverage") },
     { id: "knowledge-review", label: t("knowledge.views.review"), count: this.count() },
+    { id: "knowledge-health", label: t("external.health.tab") },
     { id: "knowledge-sources", label: t("knowledge.views.sources") },
   ]);
 
@@ -370,6 +402,10 @@ export class ProjectKnowledge implements OnInit {
   /** An entry named in the sources view (from a document) opens in the list. */
   protected openEntryInList(id: string): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { view: null, entry: id, source: null, docs: null, doc: null }, queryParamsHandling: "merge" });
+  }
+
+  protected selectDate(date: string | undefined): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { asOf: date ?? null }, queryParamsHandling: "merge" });
   }
 
   protected selectEntry(id: string | null): void {

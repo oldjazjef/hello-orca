@@ -46,6 +46,8 @@ const envSchema = z
     ORCA_UPDATE_CHECK_INTERVAL_MS: intervalMs(6 * 60 * 60 * 1000),
     WEB_DIST_DIR: z.string().min(1).default(defaultWebDistDir),
     ORCA_LOGIN_RATE_LIMIT: z.coerce.number().int().min(1).default(10),
+    /** Requests per minute and client address on the external MCP endpoint. */
+    ORCA_MCP_RATE_LIMIT: z.coerce.number().int().min(1).default(300),
     ORCA_HOST_HEARTBEAT_INTERVAL_MS: intervalMs(DEFAULT_HEARTBEAT_INTERVAL_MS),
     ORCA_HOST_OFFLINE_TIMEOUT_MS: intervalMs(DEFAULT_HOST_OFFLINE_TIMEOUT_MS),
     ORCA_HOST_SWEEP_INTERVAL_MS: intervalMs(5_000),
@@ -90,6 +92,7 @@ const envSchema = z
     },
     webDistDir: resolve(env.WEB_DIST_DIR),
     loginRateLimit: env.ORCA_LOGIN_RATE_LIMIT,
+    mcpRateLimit: env.ORCA_MCP_RATE_LIMIT,
     hostHeartbeatIntervalMs: env.ORCA_HOST_HEARTBEAT_INTERVAL_MS,
     hostOfflineTimeoutMs: env.ORCA_HOST_OFFLINE_TIMEOUT_MS,
     hostSweepIntervalMs: env.ORCA_HOST_SWEEP_INTERVAL_MS,

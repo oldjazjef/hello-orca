@@ -1,13 +1,16 @@
-import { Controller, Delete, Get, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Param, Post, Put, Query, type StreamableFile, UseGuards } from "@nestjs/common";
 import {
   AddKnowledgeEdgeRequest,
   AnswerKnowledgeHintRequest,
   BulkApproveKnowledgeRequest,
   type BulkApproveKnowledgeResponse,
   CreateKnowledgeEntryRequest,
+  GetKnowledgeQuery,
   type KnowledgeBriefingJobResponse,
   type KnowledgeCoverage,
   type KnowledgeEntryDetail,
+  KnowledgeExportQuery,
+  type KnowledgeHealth,
   KnowledgeFromBoardElementRequest,
   KnowledgeFromMessageRequest,
   KnowledgeGraphQuery,
@@ -76,6 +79,19 @@ export class KnowledgeController {
   @RequireRole(...MANAGER_ROLES)
   scan(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<KnowledgeScanResponse> {
     return this.knowledge.scan(membership, projectId);
+  }
+
+  /** The health score of the project's knowledge, with its parts and the daily history. */
+  @Get("health")
+  health(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<KnowledgeHealth> {
+    return this.knowledge.healthOf(membership, projectId);
+  }
+
+  /** The knowledge the project sees as an Obsidian vault (ZIP). */
+  @Get("export.zip")
+  @RequireRole(...MANAGER_ROLES)
+  export(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Query() query: unknown): Promise<StreamableFile> {
+    return this.knowledge.exportProject(membership, projectId, parseOrBadRequest(KnowledgeExportQuery, query).includeProposed);
   }
 
   /** The graph of what the project sees: nodes, edges and metrics (clusters, density, gaps, contradictions, staleness, bridges). */
@@ -165,8 +181,13 @@ export class KnowledgeController {
   }
 
   @Get(":entryId")
-  get(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("entryId", UuidPipe) entryId: string): Promise<KnowledgeEntryDetail> {
-    return this.knowledge.get(membership, projectId, entryId);
+  get(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("entryId", UuidPipe) entryId: string,
+    @Query() query: unknown,
+  ): Promise<KnowledgeEntryDetail> {
+    return this.knowledge.get(membership, projectId, entryId, parseOrBadRequest(GetKnowledgeQuery, query).asOf);
   }
 
   @Get(":entryId/trace")

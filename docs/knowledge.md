@@ -6,8 +6,9 @@ facts, content and concepts**, each with its **sources**, **relations** to other
 **history**. Agents search it before they decide and propose what they learn; people review what agents and
 colleagues propose.
 
-Stage 1 (this document) is the foundation: model, review, search, agent tools and the HTTP API. The graph view,
-proactive behaviour, external connectors and an external MCP endpoint come later (see [Stages](#stages)).
+On top of that foundation come the graph view and proactive behaviour, connectors to outside sources, and an
+[external MCP endpoint](#external-mcp-endpoint), a [health score](#knowledge-health), [time travel](#time-travel), an
+[Obsidian export](#obsidian-export) and optional [semantic search](#semantic-search) (see [Stages](#stages)).
 
 ## Entries
 
@@ -17,7 +18,7 @@ proactive behaviour, external connectors and an external MCP endpoint come later
 | `status` | `proposed` (waits for a review, shown as uncertain to agents), `approved`, `rejected` (hidden from agents), `outdated`, `superseded` (merged into another entry) |
 | `title`, `body` | One statement per entry; the body is Markdown and says what holds, why and when it does not |
 | `tags`, `confidence` | Free tags; confidence from 0 to 1 (optional) |
-| `confidentiality` | `normal`; `project_only` never leaves its project; `no_external` is kept for the later external MCP endpoint |
+| `confidentiality` | `normal`; `project_only` never leaves its project; `no_external` is never handed to the [external MCP endpoint](#external-mcp-endpoint) and never sent to an embedding model; `project_only` is not handed to the endpoint either |
 | `validFrom`, `validUntil` | Optional validity; rules outside it are not handed to agents |
 | creator | A person, or `Agent (job #N)` for agents, or hello-orca itself (reference sync, feedback) |
 
@@ -181,6 +182,151 @@ PR is linked) or **tested** (a test is linked), with the counts of linked jobs, 
   project as approved entries (proposed for people who may not review) with a `similar_to` relation to the original. The
   web app offers it in a dialog after creating a project and from the Knowledge tab while the project has no entries.
 
+## External MCP endpoint
+
+Tools outside hello-orca (Claude Code, Claude Desktop, Cursor, any MCP client) read the knowledge over **Streamable HTTP**
+at `https://<server>/api/mcp`. The endpoint is stateless and answers `POST` only.
+
+### Access tokens
+
+Each person creates their own tokens under **user menu → Access tokens** (`/settings/tokens`):
+
+- a name,
+- **read only** or **read and propose**,
+- all their projects (including ones they join later) or chosen ones,
+- an expiry (30 or 90 days, one year, or never; default 90 days).
+
+The token (`orca_pat_…`) is shown **once**; the server stores only its SHA-256 hash. Tokens can be revoked at any time and
+show when they were last used. A token never gives more than its owner has: leaving a project or workspace removes it from
+the token at once. It is sent as `Authorization: Bearer <token>`; anything else answers `401`. Requests are limited per
+client address (`ORCA_MCP_RATE_LIMIT`, default 300 per minute).
+
+### Connect a client
+
+Claude Code:
+
+```sh
+claude mcp add --transport http hello-orca https://<server>/api/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+Claude Desktop (`claude_desktop_config.json`, needs Node.js; `mcp-remote` bridges to the HTTP endpoint, add
+`"--allow-http"` for a plain HTTP server):
+
+```json
+{
+  "mcpServers": {
+    "hello-orca": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://<server>/api/mcp", "--header", "Authorization:${ORCA_AUTH}"],
+      "env": { "ORCA_AUTH": "Bearer <token>" }
+    }
+  }
+}
+```
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "hello-orca": {
+      "url": "https://<server>/api/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+### Tools and what they return
+
+| Tool | Purpose |
+| --- | --- |
+| `list_projects` | The projects the token covers, and whether it may propose |
+| `knowledge_search`, `knowledge_get`, `knowledge_related`, `knowledge_rules` | As the [agent tools](#agent-tools), each with a `project` (ID or `workspace/project` name) |
+| `knowledge_propose` | Only for tokens that may propose. The entry is **always** `proposed`, its author is `Token <name> (<user>)`, and secrets are redacted as everywhere |
+
+Only **approved** entries with confidentiality `normal` are returned, from the bases the project sees (the same rules as in
+[Scopes and visibility](#scopes-and-visibility)). Entries marked `no_external` or `project_only` are **never** returned,
+not even for their own project, and relations to them are left out.
+
+## Knowledge health
+
+The **Health** sub-tab of a project, and of the workspace knowledge page, rates the knowledge from 0 to 100. A project is
+measured on its own base; a workspace on its base and the bases of all its projects. The score is the weighted average of
+these parts, each between 0 and 1:
+
+| Part | Weight | Value |
+| --- | --- | --- |
+| Reviewed | 25 | approved / (approved + proposed) |
+| Not outdated | 20 | 1 − outdated or flagged / entries |
+| Free of contradictions | 15 | 1 − 2 × contradictions / entries (not below 0) |
+| Recently updated | 15 | 1 − entries unchanged for 90 days / (approved + proposed) |
+| Without gaps | 15 | 1 − gaps / (approved + proposed), gaps as in the [graph](#graph) |
+| Requirements covered | 10 | requirements with an `implements` relation or a linked job, PR or test / requirements |
+
+`score = round(100 × Σ weight·value / Σ weight)`. "Requirements covered" is left out while there are no requirements;
+without any entry there is no score. The formula is the pure function in `apps/server/src/knowledge/knowledge-health.ts`.
+
+`GET …/knowledge/health` returns the score, the counts, the parts and a `history` of one snapshot per day (the newest
+request of a day wins, at most 180 days). A day without a request has no point.
+
+## Time travel
+
+The list, the graph and the entry detail can show the knowledge **as of a date** ("View as of"; `?asOf=YYYY-MM-DD` or an ISO
+timestamp on `GET …/knowledge`, `…/graph` and `…/:id`; a date means the end of that day, UTC). The past is read only.
+Entries created by then are reconstructed from their append-only history: status, maintenance flag, kind, title, text, tags,
+confidence, confidentiality and validity.
+
+Limits:
+
+- Visibility, sharing and confidentiality are **today's**: time travel never shows something you may not read now.
+- Relations that were removed or moved by a merge since then are gone; relations added later are not shown.
+- Sources are today's sources that existed by then; a merge moves sources to the other entry.
+- A promoted entry appears in the base it is in today.
+- Revivals recorded before this stage do not say which status they led to and count as approved.
+- Search in the past matches all words as substrings, without ranking or meaning, and reads at most 5000 entries.
+
+## Obsidian export
+
+Owners and admins (instance admins for the instance base) download a base as a vault:
+`GET …/knowledge/export.zip` (project, workspace and instance; `?includeProposed=true` adds proposals), or the button
+**Export for Obsidian**. The ZIP holds `index.md` and one Markdown file per approved, outdated or superseded entry in the
+folders `Requirements`, `Decisions`, `Rules`, `Facts`, `Content` and `Concepts`. Each file has YAML front matter (`id`,
+`kind`, `status`, `scope`, `tags`, `confidentiality`, `created`, `updated`, `valid_from`, `valid_until`, `sources`), the
+text, and a `## Relations` section with `[[wikilinks]]` by file name (`- justifies → [[…]]`, `- ← justifies from [[…]]`).
+Rejected entries are never exported. A project export holds everything the project sees (its own, the workspace's, the
+instance's and shared entries, see `scope` in the front matter); a workspace or instance export holds that base. Confidential
+entries the exporting person may see are included: the file is meant for the people who run the base.
+
+## Semantic search
+
+Optional. Without it, search is full-text search as before. With it, full-text hits and the nearest entries by embedding
+are merged with reciprocal rank fusion (`1 / (60 + rank)`), for the web list, the agent tools and the external endpoint.
+
+Requirements: the database offers the [`vector` extension](https://github.com/pgvector/pgvector) and a model provider with
+an OpenAI-compatible `/embeddings` endpoint exists (kind OpenAI or OpenAI-compatible; for Ollama use
+`http://<host>:11434/v1` with a model such as `nomic-embed-text`, see [model-providers.md](model-providers.md)). An instance
+admin chooses provider and model under **Server status → Semantic search**; the server tries one request before saving.
+Entries are indexed in the background (every 30 seconds) and again when they change. If the provider fails or takes longer
+than 5 seconds, a search simply falls back to full text. If the provider's address is changed, choose it again.
+
+**What is sent.** Title and text (up to 6000 characters) of entries of **all workspaces** and the search queries go to the
+chosen provider, using its key. Rejected entries and entries marked `no_external` are never sent.
+
+### Switching Postgres to pgvector
+
+The compose files use the official `postgres:17` image, which has no `vector` extension. The
+[`pgvector/pgvector`](https://hub.docker.com/r/pgvector/pgvector) images are the official images plus the extension, so
+the data volume stays usable **with the same major version**:
+
+1. Back up the database (`docker compose exec postgres pg_dump -U orca orca > backup.sql`).
+2. In `docker-compose.yml` (or `docker-compose.coolify.yml`) set the `postgres` image to `pgvector/pgvector:pg17`. An
+   installation whose data was created with Postgres 16 uses `pgvector/pgvector:pg16`; never change the major version
+   this way.
+3. `docker compose up -d`, then choose a provider in the admin page. hello-orca runs `CREATE EXTENSION vector` itself; if
+   its database user may not, run that once as a superuser.
+
 ## HTTP API
 
 Project (members read and propose; settings and scan for owners and admins):
@@ -192,6 +338,11 @@ Project (members read and propose; settings and scan for owners and admins):
 `POST …/knowledge/briefing`, `POST …/knowledge/hints/:hintId/answer`. Workspace base: `/api/workspaces/:w/knowledge`; instance base:
 `/api/knowledge` (both also have `GET …/graph`). Changes are announced to open clients with the realtime event `knowledgeChanged`. The request and
 response schemas are in `packages/protocol/src/knowledge.ts` and `knowledge-graph.ts`.
+
+Stage 4: `GET …/knowledge/health` (project, workspace), `GET …/knowledge/export.zip` (project, workspace, instance), `asOf` on
+list, graph and entry; `GET|POST /api/access-tokens`, `DELETE /api/access-tokens/:tokenId` (the signed-in person);
+`GET|PUT /api/admin/knowledge/embeddings` (instance admins); `POST /api/mcp` (access token). Schemas:
+`knowledge-external.ts`.
 
 ## Connectors
 
@@ -225,8 +376,20 @@ folders need an explicit host that belongs to the acting user.
 | `confluence` | `baseUrl`, `email`, `apiToken` (secret), `spaceKeys` (comma separated) | Pages with changes since the cursor, storage format converted to Markdown. |
 | `jira` | `baseUrl`, `email`, `apiToken` (secret), `jql`, `requirementTypes` (default "Story, Requirement") | Issues with description, comments and links. |
 | `website` | `urls`, `maxDepth` (0 to 5, default 1), `maxPages` (default 50) | Same-host crawl, robots.txt respected, HTML converted to text. |
+| `sharepoint` | `tenantId`, `clientId`, `clientSecret` (secret), `siteUrls`, `driveIds`, `includePages` (default on) | Files of document libraries and drives and site pages through Microsoft Graph; changes by delta query. |
+| `notion` | `token` (secret), `rootIds` | Pages and databases with their subpages, blocks converted to Markdown; changes by `last_edited_time`. |
+| `google-drive` | `folderIds`, `serviceAccountJson` (secret) or `clientId`, `clientSecret` (secret), `refreshToken` (secret) | Google Docs, Sheets and Slides exported as text, plus files; changes by `modifiedTime`. |
 | `obsidian` | `vaultPath` (host folder) or `gitUrl`, `gitBranch`, `gitToken` (secret), `subfolder` | Markdown notes, front matter and wikilinks kept. |
 | `mcp` | `transport` (`http` or `stdio`), `url`, `authorization` (secret), `command`, `args`, `env` (secret, `KEY=VALUE` lines), `searchTool`, `searchQueries` | Reads resources (and optionally search tool results) of an MCP server. |
+
+**Files.** SharePoint and Google Drive read `.docx`, Markdown, plain text, CSV and HTML files up to 10 MB. PDFs and other binary
+formats are skipped. A Google Drive run that only looks for changes does not notice deleted files, or old files that were moved
+into a watched folder; the next complete listing does.
+
+**Setting them up.** SharePoint: register an app in Microsoft Entra, give it the *application* permission `Sites.Read.All` (or
+`Sites.Selected` for single sites) with admin consent, and create a client secret. Notion: create an internal integration with
+"read content" and add it to the pages (`…` → Connections). Google Drive: share the folders with the e-mail address of a service
+account and paste its JSON key, or use an OAuth client with a refresh token of scope `drive.readonly`.
 
 Every connector can `list`, `fetch` one document and, where the source supports it, `changesSince` (cursor). Unchanged documents (same content
 hash) are skipped; documents that disappear from a complete listing are marked deleted.
@@ -303,8 +466,8 @@ Approvals are logged by the server (no audit-log entries yet).
    hosts, feed raw documents and extraction jobs, with cost brake, webhooks, knowledge maintenance and the board link. Web: source management, documents, maintenance,
    admin approval of connectors, knowledge cards on boards; the app shows sources, runs, documents and board cards
    (creating sources and approving connectors stay in the web).
-4. **External MCP endpoint:** read access to approved, non-confidential knowledge for tools outside hello-orca
-   (`no_external` and `project_only` entries stay out), plus semantic search where the database offers it.
+4. **Outside and over time** (done): external MCP endpoint with personal access tokens, SharePoint, Notion and Google
+   Drive connectors, health score, time travel, Obsidian export and optional semantic search. In the web; the app follows.
 
 Stage 3 additions (project, owners and admins change, members read): `GET|POST …/knowledge/sources`, `GET|PUT|DELETE …/sources/:id`,
 `POST …/sources/:id/test|sync|webhook-token`, `GET …/sources/:id/runs`, `POST …/sources/:id/runs/:runId/cancel`,

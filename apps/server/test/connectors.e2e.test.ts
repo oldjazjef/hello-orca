@@ -164,7 +164,7 @@ describe.skipIf(databaseUrl === undefined)("Knowledge connectors (with Postgres)
       const res = await server.request("GET", `${kb()}/sources`, { cookie: owner });
       expect(res.status).toBe(200);
       const list = KnowledgeSourceListResponse.parse(res.body);
-      expect(list.connectors.map((connector) => connector.manifest.id)).toEqual(["confluence", "jira", "website", "obsidian", "mcp"]);
+      expect(list.connectors.map((connector) => connector.manifest.id)).toEqual(["confluence", "jira", "website", "obsidian", "mcp", "sharepoint", "notion", "google-drive"]);
       expect(list.sources).toEqual([]);
       expect(list.hosts).toMatchObject([{ id: host.hostId, online: true, supportsConnectors: true, hasRunner: true }]);
       expect(list.agents).toMatchObject([{ handle: "artist" }]);
@@ -739,7 +739,7 @@ describe.skipIf(databaseUrl === undefined)("Knowledge connectors (with Postgres)
       expect((await server.request("GET", "/api/knowledge/connectors", { cookie: member.cookie })).status).toBe(403);
       expect((await server.request("POST", "/api/knowledge/connectors/approve", { cookie: member.cookie, body: { origin: "npm", spec: "orca-linear", version: "1.2.3", integrity, manifest } })).status).toBe(403);
       const listed = ConnectorListResponse.parse((await server.request("GET", "/api/knowledge/connectors", { cookie: owner })).body);
-      expect(listed.connectors.map((connector) => connector.origin)).toEqual(["builtin", "builtin", "builtin", "builtin", "builtin"]);
+      expect(listed.connectors.map((connector) => connector.origin)).toEqual(Array.from({ length: 8 }, () => "builtin"));
       expect((await server.request("POST", "/api/knowledge/connectors/approve", { cookie: owner, body: { origin: "npm", spec: "orca-linear", version: "^1.2.3", integrity, manifest } })).status).toBe(400);
       expect((await server.request("POST", "/api/knowledge/connectors/approve", { cookie: owner, body: { origin: "npm", spec: "orca-jira", version: "1.2.3", integrity, manifest: { ...manifest, id: "jira" } } })).status).toBe(409);
       expect((await server.request("POST", "/api/knowledge/connectors/approve", { cookie: owner, body: { origin: "github", spec: "acme/linear", version: "main", integrity, manifest } })).status).toBe(400);

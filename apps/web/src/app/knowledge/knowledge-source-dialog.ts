@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, type OnInit, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideBlocks, lucideBookOpen, lucideGem, lucideGlobe, lucidePlug, lucideSquareKanban } from "@ng-icons/lucide";
+import { lucideBlocks, lucideBookOpen, lucideFolderTree, lucideGem, lucideGlobe, lucideHardDrive, lucideNotebook, lucidePlug, lucideSquareKanban } from "@ng-icons/lucide";
 import {
   type ConnectorInfo,
   type ConnectorSource,
@@ -58,7 +58,7 @@ interface TestState {
   selector: "orca-knowledge-source-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Dialog, Pill, ConnectorFields, KnowledgeSourceSchedule, NgIcon],
-  providers: [provideIcons({ lucideBlocks, lucideBookOpen, lucideGem, lucideGlobe, lucidePlug, lucideSquareKanban })],
+  providers: [provideIcons({ lucideBlocks, lucideBookOpen, lucideFolderTree, lucideGem, lucideGlobe, lucideHardDrive, lucideNotebook, lucidePlug, lucideSquareKanban })],
   template: `
     <orca-dialog [heading]="mode() === 'create' ? t('knowledge.connectors.dialog.addHeading') : t('knowledge.connectors.dialog.editHeading', { name: source()?.name ?? '' })" [wide]="true" (closed)="close()">
       <form class="form" (submit)="$event.preventDefault(); submit()" data-testid="source-dialog">

@@ -26,3 +26,9 @@ Notes:
 - Jobs on a provider do not wait for the host's login and ignore the host subscription's usage limits; a rejected key
   or a provider limit makes the job fail with the CLI's message.
 - Deleting a provider puts its agents back on the host login.
+
+## Embeddings for semantic search
+
+The optional [semantic search of the knowledge base](knowledge.md#semantic-search) uses the `/embeddings` endpoint of an
+**OpenAI** or **OpenAI-compatible** provider, chosen per instance by an instance admin. For Ollama, add an
+OpenAI-compatible provider with `http://<host>:11434/v1` and use an embedding model such as `nomic-embed-text`.

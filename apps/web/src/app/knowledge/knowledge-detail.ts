@@ -161,11 +161,11 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
             @if (shown.promoteInstance) {
               <button type="button" class="btn" [disabled]="busy()" (click)="promote(current, 'instance')" data-testid="knowledge-promote-instance">{{ t("knowledge.detail.promoteInstance") }}</button>
             }
-            @if (project(); as scope) {
+            @if (project() && base().asOf === undefined) {
               <button type="button" class="btn" (click)="dialog.set('board')" data-testid="knowledge-place-board">{{ t("knowledge.board.button") }}</button>
             }
           </div>
-        } @else if (project()) {
+        } @else if (project() && base().asOf === undefined) {
           <div class="actions" data-testid="knowledge-board-actions">
             <button type="button" class="btn" (click)="dialog.set('board')" data-testid="knowledge-place-board">{{ t("knowledge.board.button") }}</button>
           </div>
@@ -223,7 +223,7 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
           </ul>
         </section>
 
-        @if (project(); as scope) {
+        @if (base().asOf === undefined && project(); as scope) {
           <orca-knowledge-trace [workspaceId]="scope.workspaceId" [projectId]="scope.projectId" [entryId]="current.id" [version]="current.updatedAt" (openEntry)="openEntry.emit($event)" />
         }
 

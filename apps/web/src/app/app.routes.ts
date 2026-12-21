@@ -8,6 +8,7 @@ import { KnowledgePage } from "./knowledge/knowledge-page";
 import { ModelProvidersPage } from "./providers/model-providers-page";
 import { InvitePage } from "./invite/invite-page";
 import { LoginPage } from "./login/login-page";
+import { AccessTokensPage } from "./settings/access-tokens-page";
 import { SetupPage } from "./setup/setup-page";
 import { AppShell } from "./shell/app-shell";
 import { StartPage } from "./start/start-page";
@@ -23,6 +24,7 @@ export const routes: Routes = [
     canActivate: [authenticatedGuard],
     children: [
       { path: "", pathMatch: "full", component: StartPage, title: () => t("ui.routeTitle.home") },
+      { path: "settings/tokens", component: AccessTokensPage, title: () => t("ui.routeTitle.accessTokens") },
       { path: "admin", component: AdminPage, title: () => t("ui.routeTitle.serverStatus") },
       { path: "admin/connectors", component: AdminConnectorsPage, title: () => t("ui.routeTitle.connectors") },
       { path: "w/:workspaceId", component: WorkspacePage, title: () => t("ui.routeTitle.overview") },

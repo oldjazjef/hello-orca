@@ -252,6 +252,9 @@
           <button type="button" class="menu-item" role="menuitem" data-testid="attention-settings" (click)="attentionSettingsOpen.set(true)">
             <ng-icon name="lucideBell" size="16" aria-hidden="true" /><span class="grow">{{ t("shell.userMenu.attention") }}</span>
           </button>
+          <a class="menu-item" role="menuitem" routerLink="/settings/tokens" data-testid="access-tokens-link">
+            <ng-icon name="lucidePlug" size="16" aria-hidden="true" /><span class="grow">{{ t("external.tokens.menu") }}</span>
+          </a>
           <button type="button" class="menu-item" role="menuitem" data-testid="change-password" (click)="changePasswordOpen.set(true)">
             <ng-icon name="lucideKeyRound" size="16" aria-hidden="true" /><span class="grow">{{ t("shell.userMenu.changePassword") }}</span>
           </button>

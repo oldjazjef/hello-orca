@@ -135,7 +135,7 @@ export class KnowledgeReferencesService implements OnModuleInit, OnModuleDestroy
     }
     await this.db.transaction(async (tx) => {
       await tx.update(knowledgeEntries).set({ title: input.title, body: input.body, ...(revive ? { status: "approved" as const } : {}), updatedAt: new Date() }).where(eq(knowledgeEntries.id, existing.id));
-      await this.knowledge.addHistory(tx, existing.id, SYSTEM, revive ? "status_changed" : "edited", note, { changed: ["title", "body"], before: { title: existing.title, body: existing.body } });
+      await this.knowledge.addHistory(tx, existing.id, SYSTEM, revive ? "status_changed" : "edited", note, { changed: ["title", "body"], before: { title: existing.title, body: existing.body }, ...(revive ? { from: existing.status, to: "approved" } : {}) });
     });
     return { id: existing.id, changed: true };
   }
@@ -143,7 +143,7 @@ export class KnowledgeReferencesService implements OnModuleInit, OnModuleDestroy
   /** Entries of references that no longer exist (or decisions that were removed) become `outdated`. */
   private async retireMissing(baseId: string, wanted: ReadonlySet<string>): Promise<boolean> {
     const rows = await this.db
-      .select({ id: knowledgeEntries.id, ref: knowledgeSources.ref })
+      .select({ id: knowledgeEntries.id, ref: knowledgeSources.ref, status: knowledgeEntries.status })
       .from(knowledgeEntries)
       .innerJoin(knowledgeSources, eq(knowledgeSources.entryId, knowledgeEntries.id))
       .where(and(eq(knowledgeEntries.baseId, baseId), eq(knowledgeSources.kind, "reference"), inArray(knowledgeEntries.status, ["approved", "proposed"])));
@@ -151,7 +151,7 @@ export class KnowledgeReferencesService implements OnModuleInit, OnModuleDestroy
     for (const row of gone) {
       await this.db.transaction(async (tx) => {
         await tx.update(knowledgeEntries).set({ status: "outdated", updatedAt: new Date() }).where(eq(knowledgeEntries.id, row.id));
-        await this.knowledge.addHistory(tx, row.id, SYSTEM, "status_changed", "The reference or decision no longer exists.", { to: "outdated" });
+        await this.knowledge.addHistory(tx, row.id, SYSTEM, "status_changed", "The reference or decision no longer exists.", { from: row.status, to: "outdated" });
       });
     }
     return gone.length > 0;

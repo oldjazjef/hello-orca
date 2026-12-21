@@ -1,7 +1,10 @@
-import { Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Controller, Get, HttpCode, Param, Post, Put, Query, type StreamableFile, UseGuards } from "@nestjs/common";
 import {
   CreateKnowledgeEntryRequest,
+  GetKnowledgeQuery,
   type KnowledgeEntryDetail,
+  KnowledgeExportQuery,
+  type KnowledgeHealth,
   KnowledgeGraphQuery,
   type KnowledgeGraphResponse,
   type KnowledgeListResponse,
@@ -9,6 +12,8 @@ import {
   RejectKnowledgeRequest,
   UpdateKnowledgeEntryRequest,
 } from "@orca/protocol";
+import { eq } from "drizzle-orm";
+import { knowledgeEntries } from "../db/schema.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthenticatedUser } from "../auth/request-user.js";
 import { UuidPipe } from "../common/uuid.pipe.js";
@@ -16,6 +21,8 @@ import { parseOrBadRequest, ZodBody } from "../common/zod-validation.pipe.js";
 import { InstanceAdminGuard } from "../admin/admin.guard.js";
 import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { instanceBaseContext, workspaceBaseContext } from "./knowledge-api.service.js";
+import { KnowledgeExportService } from "./knowledge-export.service.js";
+import { KnowledgeHealthService } from "./knowledge-health.service.js";
 import { KnowledgeInsightService } from "./knowledge-insight.service.js";
 import { KnowledgeService } from "./knowledge.service.js";
 
@@ -26,7 +33,22 @@ export class WorkspaceKnowledgeController {
   constructor(
     private readonly knowledge: KnowledgeService,
     private readonly insight: KnowledgeInsightService,
+    private readonly healthScores: KnowledgeHealthService,
+    private readonly exporter: KnowledgeExportService,
   ) {}
+
+  /** The health of the workspace's base together with all its projects. */
+  @Get("health")
+  health(@Membership() membership: WorkspaceMembership): Promise<KnowledgeHealth> {
+    return this.healthScores.health({ workspaceId: membership.workspaceId, projectId: null });
+  }
+
+  @Get("export.zip")
+  @RequireRole(...MANAGER_ROLES)
+  async export(@Membership() membership: WorkspaceMembership, @Query() query: unknown): Promise<StreamableFile> {
+    const ctx = await workspaceBaseContext(this.knowledge, membership);
+    return this.exporter.export(eq(knowledgeEntries.baseId, ctx.baseId), "Workspace knowledge", parseOrBadRequest(KnowledgeExportQuery, query).includeProposed);
+  }
 
   @Get("graph")
   async graph(@Membership() membership: WorkspaceMembership, @Query() query: unknown): Promise<KnowledgeGraphResponse> {
@@ -41,9 +63,9 @@ export class WorkspaceKnowledgeController {
   }
 
   @Get(":entryId")
-  async get(@Membership() membership: WorkspaceMembership, @Param("entryId", UuidPipe) entryId: string): Promise<KnowledgeEntryDetail> {
+  async get(@Membership() membership: WorkspaceMembership, @Param("entryId", UuidPipe) entryId: string, @Query() query: unknown): Promise<KnowledgeEntryDetail> {
     const ctx = await workspaceBaseContext(this.knowledge, membership);
-    return this.knowledge.detailInBase(ctx.baseId, entryId);
+    return this.knowledge.detailInBase(ctx.baseId, entryId, parseOrBadRequest(GetKnowledgeQuery, query).asOf);
   }
 
   @Post()
@@ -87,7 +109,15 @@ export class InstanceKnowledgeController {
   constructor(
     private readonly knowledge: KnowledgeService,
     private readonly insight: KnowledgeInsightService,
+    private readonly exporter: KnowledgeExportService,
   ) {}
+
+  @Get("export.zip")
+  @UseGuards(InstanceAdminGuard)
+  async export(@CurrentUser() user: AuthenticatedUser, @Query() query: unknown): Promise<StreamableFile> {
+    const ctx = await instanceBaseContext(this.knowledge, user.id, user.isInstanceAdmin);
+    return this.exporter.export(eq(knowledgeEntries.baseId, ctx.baseId), "Instance knowledge", parseOrBadRequest(KnowledgeExportQuery, query).includeProposed);
+  }
 
   @Get("graph")
   async graph(@CurrentUser() user: AuthenticatedUser, @Query() query: unknown): Promise<KnowledgeGraphResponse> {
@@ -102,9 +132,9 @@ export class InstanceKnowledgeController {
   }
 
   @Get(":entryId")
-  async get(@CurrentUser() user: AuthenticatedUser, @Param("entryId", UuidPipe) entryId: string): Promise<KnowledgeEntryDetail> {
+  async get(@CurrentUser() user: AuthenticatedUser, @Param("entryId", UuidPipe) entryId: string, @Query() query: unknown): Promise<KnowledgeEntryDetail> {
     const ctx = await instanceBaseContext(this.knowledge, user.id, user.isInstanceAdmin);
-    return this.knowledge.detailInBase(ctx.baseId, entryId);
+    return this.knowledge.detailInBase(ctx.baseId, entryId, parseOrBadRequest(GetKnowledgeQuery, query).asOf);
   }
 
   @Post()
