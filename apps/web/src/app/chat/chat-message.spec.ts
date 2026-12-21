@@ -31,7 +31,7 @@ describe("Day separators", () => {
   });
 
   it("inserts a separator only on a change of day", () => {
-    const message = (id: string, createdAt: string): ChatMessage => ({ id, createdAt, body: "", kind: "human", projectId: id, threadId: null, chatId: null, authorUserId: null, authorName: null, authorAgentId: null, mentions: [], jobId: null, question: null, planId: null, attachments: [], files: [] });
+    const message = (id: string, createdAt: string): ChatMessage => ({ id, createdAt, body: "", kind: "human", projectId: id, threadId: null, chatId: null, authorUserId: null, authorName: null, authorAgentId: null, mentions: [], jobId: null, question: null, planId: null, attachments: [], files: [], knowledgeHint: null });
     const entries = withSeparators([message("a", at(6, 9)), message("b", at(6, 10)), message("c", at(7, 9))], now);
     expect(entries.map((entry) => entry.separator)).toEqual(["Yesterday", null, "Today"]);
   });

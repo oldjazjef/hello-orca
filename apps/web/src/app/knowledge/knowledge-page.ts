@@ -9,6 +9,8 @@ import { TabBar, type TabItem } from "../ui/tab-bar";
 import { WorkspaceState } from "../workspace/workspace-state";
 import type { KnowledgeBase } from "./knowledge-api";
 import type { KnowledgeRights } from "./knowledge-labels";
+import { KnowledgeDetail } from "./knowledge-detail";
+import { KnowledgeGraph } from "./knowledge-graph";
 import { KnowledgeView } from "./knowledge-view";
 
 /** The knowledge bases above the projects: the workspace's (`?scope=workspace`) and the instance's (`?scope=instance`). */
@@ -25,13 +27,24 @@ export function knowledgePageScopeOf(scope: string | null): KnowledgePageScope {
 @Component({
   selector: "orca-knowledge-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PageHeader, TabBar, KnowledgeView],
+  imports: [PageHeader, TabBar, KnowledgeView, KnowledgeGraph, KnowledgeDetail],
   host: { class: "page page--wide" },
   template: `
     <orca-page-header [heading]="t('knowledge.page.heading')" [description]="t('knowledge.page.description')" />
     <orca-tab-bar class="scopes" [tabs]="tabs()" [active]="'knowledge-' + scope()" [label]="t('knowledge.page.switchLabel')" (selected)="selectScope($event)" />
+    <orca-tab-bar class="scopes" [tabs]="modes()" [active]="'knowledge-mode-' + mode()" [label]="t('knowledge.views.label')" (selected)="selectMode($event)" />
     <div [id]="'panel-knowledge-' + scope()" role="tabpanel" [attr.aria-labelledby]="'tab-knowledge-' + scope()" data-testid="knowledge-page">
       @for (current of [base()]; track scope()) {
+        @if (mode() === "graph") {
+          <div class="split" [class.split--detail]="entryId() !== null">
+            <orca-knowledge-graph [base]="current" [selectedId]="entryId()" (entrySelect)="selectEntry($event)" />
+            @if (entryId(); as id) {
+              <aside class="detail-col" data-testid="knowledge-detail-panel">
+                <orca-knowledge-detail [base]="current" [rights]="rights()" [entryId]="id" (closed)="selectEntry(null)" (openEntry)="selectEntry($event)" />
+              </aside>
+            }
+          </div>
+        } @else {
         <orca-knowledge-view
           [base]="current"
           [rights]="rights()"
@@ -41,6 +54,7 @@ export function knowledgePageScopeOf(scope: string | null): KnowledgePageScope {
           [selectedId]="entryId()"
           (entrySelect)="selectEntry($event)"
         />
+        }
       }
     </div>
   `,
@@ -53,6 +67,38 @@ export function knowledgePageScopeOf(scope: string | null): KnowledgePageScope {
     .scopes {
       display: block;
     }
+    .split {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: calc(var(--spacing) * 6);
+      align-items: start;
+    }
+    .split--detail {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
+    }
+    .detail-col {
+      position: sticky;
+      inset-block-start: 0;
+      max-block-size: calc(100dvh - var(--header-height) - 8rem);
+      overflow-y: auto;
+      padding: calc(var(--spacing) * 4) calc(var(--spacing) * 5);
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--card-radius);
+      background: var(--card);
+      box-shadow: var(--shadow-xs);
+    }
+    @media (max-width: 64rem) {
+      .split--detail {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .detail-col {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        max-block-size: none;
+        border-radius: 0;
+      }
+    }
   `,
 })
 export class KnowledgePage {
@@ -63,11 +109,16 @@ export class KnowledgePage {
 
   protected readonly t = t;
   private readonly workspaceId = toSignal(this.route.paramMap.pipe(map((params) => params.get("workspaceId") ?? "")), { initialValue: this.route.snapshot.paramMap.get("workspaceId") ?? "" });
-  private readonly params = toSignal(this.route.queryParamMap.pipe(map((query) => ({ scope: query.get("scope"), entry: query.get("entry") }))), {
-    initialValue: { scope: this.route.snapshot.queryParamMap.get("scope"), entry: this.route.snapshot.queryParamMap.get("entry") },
+  private readonly params = toSignal(this.route.queryParamMap.pipe(map((query) => ({ scope: query.get("scope"), entry: query.get("entry"), view: query.get("view") }))), {
+    initialValue: { scope: this.route.snapshot.queryParamMap.get("scope"), entry: this.route.snapshot.queryParamMap.get("entry"), view: this.route.snapshot.queryParamMap.get("view") },
   });
   protected readonly scope = computed(() => knowledgePageScopeOf(this.params().scope));
   protected readonly entryId = computed(() => this.params().entry);
+  protected readonly mode = computed<"list" | "graph">(() => (this.params().view === "graph" ? "graph" : "list"));
+  protected readonly modes = computed<readonly TabItem[]>(() => [
+    { id: "knowledge-mode-list", label: t("knowledge.views.list") },
+    { id: "knowledge-mode-graph", label: t("knowledge.views.graph") },
+  ]);
   protected readonly base = computed<KnowledgeBase>(() => (this.scope() === "instance" ? { kind: "instance" } : { kind: "workspace", workspaceId: this.workspaceId() }));
   protected readonly tabs = computed<readonly TabItem[]>(() => [
     { id: "knowledge-workspace", label: t("knowledge.page.workspace") },
@@ -90,6 +141,10 @@ export class KnowledgePage {
     }
     return this.scope() === "instance" ? t("knowledge.page.readOnlyInstanceNote") : t("knowledge.page.readOnlyNote");
   });
+
+  protected selectMode(id: string): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { view: id === "knowledge-mode-graph" ? "graph" : null, entry: null }, queryParamsHandling: "merge" });
+  }
 
   protected selectScope(id: string): void {
     const scope: KnowledgePageScope = id === "knowledge-instance" ? "instance" : "workspace";

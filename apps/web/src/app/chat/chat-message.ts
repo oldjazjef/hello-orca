@@ -12,6 +12,7 @@ import { LoginRequired } from "./login-required";
 import { ChainLimit } from "./chain-limit";
 import { fileKindLabel, formatSize, isPreviewImage } from "./composer-attachments";
 import { PlanCard } from "./plan-card";
+import { KnowledgeHintCard } from "./knowledge-hint-card";
 import { QuestionCard } from "./question-card";
 import { WorkSteps, workState, workSteps } from "./work-steps";
 import { RichText } from "./rich-text";
@@ -78,7 +79,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard, WorkSteps, SaveKnowledgeDialog],
+  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard, KnowledgeHintCard, WorkSteps, SaveKnowledgeDialog],
   providers: [provideIcons({ lucideBookmarkPlus, lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -111,7 +112,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           @if (task.lead !== "") {
             <p class="lead" data-testid="assignment-lead">{{ task.lead }}</p>
           }
-        } @else if (message().body !== "" && message().planId === null) {
+        } @else if (message().body !== "" && message().planId === null && message().knowledgeHint === null) {
           @if (plainKind()) {
             <p class="body">@for (part of parts(); track $index) {<span [class.mention]="part.mention">{{ part.text }}</span>}</p>
           } @else {
@@ -153,6 +154,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
               </li>
             }
           </ul>
+        }
+        @if (message().knowledgeHint; as hint) {
+          <orca-knowledge-hint-card [hint]="hint" />
         }
         @if (message().planId; as planId) {
           <orca-plan-card [planId]="planId" />

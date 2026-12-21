@@ -39,9 +39,16 @@ describe("KnowledgeSettingsSection", () => {
     const element = setup(true);
     expect(element.querySelectorAll("input[name=knowledge-proactivity]")).toHaveLength(5);
     expect(element.querySelector<HTMLInputElement>("[data-testid=knowledge-proactivity-ask]")?.checked).toBe(true);
-    expect(element.textContent).toContain("Agents ask you when something is missing");
+    expect(element.textContent).toContain("The chat asks whether to apply");
 
     element.querySelector<HTMLInputElement>("[data-testid=knowledge-proactivity-hints]")?.click();
+    fixture.detectChanges();
+    const hints = element.querySelector<HTMLSelectElement>("[data-testid=knowledge-max-hints]");
+    expect(hints?.value).toBe("3");
+    if (hints !== null) {
+      hints.value = "5";
+      hints.dispatchEvent(new Event("change"));
+    }
     element.querySelector<HTMLInputElement>("[data-testid=knowledge-trusted-chat_message]")?.click();
     const sharing = element.querySelector<HTMLSelectElement>("[data-testid=knowledge-share-with]");
     if (sharing !== null) {
@@ -63,6 +70,8 @@ describe("KnowledgeSettingsSection", () => {
       shareWith: "selected",
       shareProjectIds: [OTHER_PROJECT],
       reviewCountsAsWaiting: false,
+      maxHints: 5,
+      suppressedEntryIds: [],
     });
     request.flush({ ...DEFAULT_KNOWLEDGE_SETTINGS, proactivity: "hints" });
     fixture.detectChanges();

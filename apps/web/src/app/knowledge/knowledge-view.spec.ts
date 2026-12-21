@@ -27,6 +27,12 @@ describe("KnowledgeView", () => {
     return hostElement(fixture);
   }
 
+
+  /** The "Trace" strip of an open entry asks for its chain once the entry is shown. */
+  function flushTrace(id: string, stages: readonly { stage: string; items: readonly unknown[] }[] = []): void {
+    http.expectOne(`${KNOWLEDGE_URL}/${id}/trace`).flush({ entryId: id, stages });
+  }
+
   afterEach(() => {
     http.verify();
   });
@@ -89,6 +95,15 @@ describe("KnowledgeView", () => {
       }),
     );
     fixture.detectChanges();
+    flushTrace(entry.id, [
+      { stage: "requirement", items: [] },
+      { stage: "decision", items: [{ stage: "decision", entryId: entry.id, label: "Why Postgres", ref: null, url: null, sourceKind: null }] },
+      { stage: "job", items: [{ stage: "job", entryId: entry.id, label: "job #12", ref: "job #12", url: null, sourceKind: "job" }] },
+    ]);
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=trace-decision]")?.textContent).toContain("Why Postgres");
+    expect(element.querySelector("[data-testid=trace-job]")?.textContent).toContain("job #12");
+    expect(element.querySelector("[data-testid=trace-requirement]")?.textContent).toContain("nothing yet");
     const panel = element.querySelector("[data-testid=knowledge-detail]");
     expect(panel?.textContent).toContain("Why Postgres");
     expect(element.querySelector("[data-testid=knowledge-sources]")?.textContent).toContain("docs/adr/0003.md:4");
@@ -105,6 +120,7 @@ describe("KnowledgeView", () => {
     http.expectOne((request) => request.url === KNOWLEDGE_URL).flush(listResponse([entry]));
     http.expectOne(`${KNOWLEDGE_URL}/${entry.id}`).flush(detailFixture(entry));
     fixture.detectChanges();
+    flushTrace(entry.id);
     for (const id of ["knowledge-approve", "knowledge-reject", "knowledge-merge", "knowledge-edit"]) {
       expect(element.querySelector(`[data-testid=${id}]`), id).not.toBeNull();
     }
@@ -122,6 +138,7 @@ describe("KnowledgeView", () => {
     http.expectOne((request) => request.url === KNOWLEDGE_URL).flush(listResponse([shared]));
     http.expectOne(`${KNOWLEDGE_URL}/${shared.id}`).flush(detailFixture(shared));
     fixture.detectChanges();
+    flushTrace(shared.id);
     expect(element.querySelector("[data-testid=knowledge-detail-actions]")).toBeNull();
     expect(element.textContent).toContain("can only be changed there");
   });

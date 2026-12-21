@@ -1,7 +1,15 @@
 import { HttpClient, HttpParams } from "@angular/common/http";
 import { inject, Injectable } from "@angular/core";
 import {
+  type AnswerKnowledgeHintRequest,
   BulkApproveKnowledgeResponse,
+  KnowledgeBriefingJobResponse,
+  KnowledgeCoverage,
+  KnowledgeGraphResponse,
+  KnowledgeHint,
+  KnowledgeStarterResponse,
+  KnowledgeStarterSuggestionsResponse,
+  KnowledgeTrace,
   type CreateKnowledgeEntryRequestInput,
   type KnowledgeEdgeKind,
   KnowledgeEntryDetail,
@@ -32,6 +40,15 @@ export interface KnowledgeQuery {
   readonly scope?: KnowledgeScopeFilter;
   readonly limit?: number;
   readonly offset?: number;
+}
+
+/** Filters of a graph request; `since` and `until` are the time window over the creation date of the entries. */
+export interface KnowledgeGraphFilters {
+  readonly kind?: KnowledgeKind;
+  readonly status?: KnowledgeStatus;
+  readonly scope?: KnowledgeScopeFilter;
+  readonly since?: string;
+  readonly until?: string;
 }
 
 /** URL of a base's knowledge routes (`…/knowledge`). */
@@ -155,4 +172,42 @@ export class KnowledgeApi {
   scan(workspaceId: string, projectId: string): Observable<KnowledgeScanResponse> {
     return this.http.post<unknown>(`${knowledgePath({ kind: "project", workspaceId, projectId })}/scan`, {}).pipe(map((body) => KnowledgeScanResponse.parse(body)));
   }
+
+  /** The graph (nodes, edges, metrics) of a base; for a project everything it sees. */
+  graph(base: KnowledgeBase, filters: KnowledgeGraphFilters = {}): Observable<KnowledgeGraphResponse> {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (typeof value === "string" && value !== "" && !(key === "scope" && base.kind !== "project")) {
+        params = params.set(key, value);
+      }
+    }
+    return this.http.get<unknown>(`${knowledgePath(base)}/graph`, { params }).pipe(map((body) => KnowledgeGraphResponse.parse(body)));
+  }
+
+  trace(workspaceId: string, projectId: string, entryId: string): Observable<KnowledgeTrace> {
+    return this.http.get<unknown>(`${knowledgePath({ kind: "project", workspaceId, projectId })}/${entryId}/trace`).pipe(map((body) => KnowledgeTrace.parse(body)));
+  }
+
+  coverage(workspaceId: string, projectId: string): Observable<KnowledgeCoverage> {
+    return this.http.get<unknown>(`${knowledgePath({ kind: "project", workspaceId, projectId })}/coverage`).pipe(map((body) => KnowledgeCoverage.parse(body)));
+  }
+
+  answerHint(workspaceId: string, projectId: string, hintId: string, request: AnswerKnowledgeHintRequest): Observable<KnowledgeHint> {
+    return this.http.post<unknown>(`${knowledgePath({ kind: "project", workspaceId, projectId })}/hints/${hintId}/answer`, request).pipe(map((body) => KnowledgeHint.parse(body)));
+  }
+
+  starterSuggestions(workspaceId: string, projectId: string): Observable<KnowledgeStarterSuggestionsResponse> {
+    return this.http
+      .get<unknown>(`${knowledgePath({ kind: "project", workspaceId, projectId })}/starter-suggestions`)
+      .pipe(map((body) => KnowledgeStarterSuggestionsResponse.parse(body)));
+  }
+
+  starter(workspaceId: string, projectId: string, entryIds: readonly string[]): Observable<KnowledgeStarterResponse> {
+    return this.http.post<unknown>(`${knowledgePath({ kind: "project", workspaceId, projectId })}/starter`, { entryIds }).pipe(map((body) => KnowledgeStarterResponse.parse(body)));
+  }
+
+  briefing(workspaceId: string, projectId: string): Observable<KnowledgeBriefingJobResponse> {
+    return this.http.post<unknown>(`${knowledgePath({ kind: "project", workspaceId, projectId })}/briefing`, {}).pipe(map((body) => KnowledgeBriefingJobResponse.parse(body)));
+  }
 }
+
