@@ -150,6 +150,9 @@ export class AgentToolsService {
     if (call.tool === "knowledge_related") {
       return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.related(job, call.input)));
     }
+    if (call.tool === "knowledge_insights") {
+      return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.insights(job, call.input)));
+    }
     if (call.tool === "knowledge_rules") {
       return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.rules(job, call.input)));
     }

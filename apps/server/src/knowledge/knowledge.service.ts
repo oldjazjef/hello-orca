@@ -44,6 +44,7 @@ import {
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { knowledgeEmbeddings } from "./knowledge-embeddings-table.js";
 import { KnowledgeEmbeddingsService, type QueryEmbedding } from "./knowledge-embeddings.service.js";
+import { rankBriefingRules } from "./knowledge-match.js";
 import { reciprocalRankFusion } from "./knowledge-fusion.js";
 import { entryAsOf, matchesText } from "./knowledge-time-travel.js";
 import { type KnowledgeViewer, type SharingSettings } from "./knowledge-visibility.js";
@@ -135,6 +136,12 @@ const VECTOR_MAX_DISTANCE = 0.75;
 function unique(values: readonly string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter((value) => value !== ""))];
 }
+
+/** Only entries that are valid now. */
+export const VALID_NOW = sql`(${knowledgeEntries.validUntil} is null or ${knowledgeEntries.validUntil} > now()) and (${knowledgeEntries.validFrom} is null or ${knowledgeEntries.validFrom} <= now())`;
+
+/** How many approved rules (the most recently confirmed) are ranked for a job briefing. */
+const BRIEFING_CANDIDATES_MAX = 500;
 
 /**
  * The knowledge bases: bases (created on first use), entries with sources, relations and history, the review workflow,
@@ -587,17 +594,34 @@ export class KnowledgeService {
     return rows.filter((row) => row.count > 0);
   }
 
-  /** The briefing for a job: proactivity and the approved rules the project sees; `undefined` if proactivity is `off`. */
-  async briefing(workspaceId: string, projectId: string): Promise<KnowledgeBriefing | undefined> {
+  /**
+   * The briefing for a job: proactivity and the approved, currently valid rules the project sees, chosen by the job's
+   * instruction (`rankBriefingRules`); `undefined` if proactivity is `off`.
+   */
+  async briefing(workspaceId: string, projectId: string, instruction: string): Promise<KnowledgeBriefing | undefined> {
     const settings = await this.settings(projectId);
     if (settings.proactivity === "off") {
       return undefined;
     }
     const viewer = this.viewerOf(workspaceId, projectId, true);
-    const list = await this.listWhere(this.visibleCondition(viewer), { kind: undefined, status: "approved", q: undefined, limit: KNOWLEDGE_BRIEFING_RULES_MAX, offset: 0 }, [sql`${knowledgeEntries.kind} = 'rule'`]);
+    const rows = await this.selectRecords(undefined)
+      .where(
+        and(
+          this.visibleCondition(viewer),
+          eq(knowledgeEntries.status, "approved"),
+          eq(knowledgeEntries.kind, "rule"),
+          VALID_NOW,
+        ),
+      )
+      .orderBy(desc(knowledgeEntries.updatedAt), asc(knowledgeEntries.id))
+      .limit(BRIEFING_CANDIDATES_MAX);
+    const candidates = rows.map((row) => {
+      const entry = toEntry(toRecord(row));
+      return { id: entry.id, title: entry.title, body: entry.body, tags: entry.tags, global: entry.scope === "instance", confirmedAt: entry.updatedAt };
+    });
     return {
       proactivity: settings.proactivity,
-      rules: list.entries.map((entry) => ({ id: entry.id, title: entry.title.slice(0, 200), body: entry.body.length > 600 ? `${entry.body.slice(0, 599)}…` : entry.body })),
+      rules: rankBriefingRules(instruction, candidates, KNOWLEDGE_BRIEFING_RULES_MAX).map((entry) => ({ id: entry.id, title: entry.title.slice(0, 200), body: entry.body.length > 600 ? `${entry.body.slice(0, 599)}…` : entry.body })),
     };
   }
 

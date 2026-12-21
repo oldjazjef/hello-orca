@@ -302,6 +302,13 @@
       "when": 1797884530538,
       "tag": "0042_knowledge_stage4",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797890565998,
+      "tag": "0043_knowledge_insights",
+      "breakpoints": true
     }
   ]
 }

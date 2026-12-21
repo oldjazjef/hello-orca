@@ -119,3 +119,36 @@ export function rankForStarter(projectText: string, candidates: readonly MatchCa
     })
     .sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1));
 }
+
+/** A rule that may go into a job briefing. */
+export interface BriefingCandidate extends Omit<MatchCandidate, "kind"> {
+  /** Rules of the instance base hold everywhere and go in first. */
+  readonly global: boolean;
+  /** When it was last confirmed or edited (ISO time). */
+  readonly confirmedAt: string;
+}
+
+/**
+ * The rules of a job briefing, best first: the global ones, then those that share words with the instruction (title
+ * weighs 3, tags 2, text 1), then the most recently confirmed. No threshold: free places are always filled.
+ */
+export function rankBriefingRules<T extends BriefingCandidate>(instruction: string, candidates: readonly T[], limit: number): T[] {
+  const wanted = topicWords(instruction);
+  const scored = candidates.map((candidate) => {
+    const title = new Set(topicWords(candidate.title));
+    const tags = new Set(candidate.tags.flatMap((tag) => topicWords(tag)));
+    const body = new Set(topicWords(candidate.body));
+    const score = wanted.reduce((sum, word) => sum + (title.has(word) ? 3 : tags.has(word) ? 2 : body.has(word) ? 1 : 0), 0);
+    return { candidate, score };
+  });
+  return scored
+    .sort(
+      (a, b) =>
+        Number(b.candidate.global) - Number(a.candidate.global) ||
+        b.score - a.score ||
+        Date.parse(b.candidate.confirmedAt) - Date.parse(a.candidate.confirmedAt) ||
+        (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0),
+    )
+    .slice(0, limit)
+    .map((item) => item.candidate);
+}

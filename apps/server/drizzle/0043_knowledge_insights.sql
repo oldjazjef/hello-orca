@@ -1,0 +1,1 @@
+ALTER TYPE "public"."agent_tool" ADD VALUE 'knowledge_insights';

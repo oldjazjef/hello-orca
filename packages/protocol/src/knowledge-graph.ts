@@ -1,7 +1,7 @@
 import { KnowledgeAsOf } from "./knowledge-external.js";
 import { z } from "zod";
 import { IsoTimestamp } from "./workspaces.js";
-import { KnowledgeEdgeKind, KnowledgeKind, KnowledgeScope, KnowledgeScopeFilter, KnowledgeSourceKind, KnowledgeStatus } from "./knowledge.js";
+import { KnowledgeBridgeReason, KnowledgeEdgeKind, KnowledgeGapReason, KnowledgeKind, KnowledgeScope, KnowledgeScopeFilter, KnowledgeSourceKind, KnowledgeStatus } from "./knowledge.js";
 
 // Knowledge base, stage 2: graph view with metrics, proactive hints in the chat, traceability and coverage, the
 // project starter and the briefing. The pure computations (clusters, density, gaps, matching) are on the server; the
@@ -52,8 +52,6 @@ export type KnowledgeGraphNode = z.infer<typeof KnowledgeGraphNode>;
 export const KnowledgeGraphEdge = z.object({ id: z.uuid(), from: z.uuid(), to: z.uuid(), kind: KnowledgeEdgeKind });
 export type KnowledgeGraphEdge = z.infer<typeof KnowledgeGraphEdge>;
 
-export const KnowledgeGapReason = z.enum(["requirement_not_implemented", "decision_not_justified", "decision_without_reason", "concept_without_rule_or_fact"]);
-export type KnowledgeGapReason = z.infer<typeof KnowledgeGapReason>;
 
 export const KnowledgeGraphCluster = z.object({
   id: z.number().int().min(0),
@@ -75,7 +73,7 @@ export const KnowledgeGraphMetrics = z.object({
   contradictions: z.array(z.object({ edgeId: z.uuid(), fromId: z.uuid(), toId: z.uuid() })),
   stale: z.array(z.object({ entryId: z.uuid(), days: z.number().int().min(0) })),
   /** Concepts used by entries of several projects, and `similar_to` edges between projects. */
-  bridges: z.array(z.object({ entryId: z.uuid(), projectIds: z.array(z.uuid()), reason: z.enum(["concept_in_projects", "similar_across_projects"]) })),
+  bridges: z.array(z.object({ entryId: z.uuid(), projectIds: z.array(z.uuid()), reason: KnowledgeBridgeReason })),
 });
 export type KnowledgeGraphMetrics = z.infer<typeof KnowledgeGraphMetrics>;
 

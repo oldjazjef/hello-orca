@@ -4,10 +4,9 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { chatMessages, knowledgeBases, knowledgeEdges, knowledgeEntries, knowledgeHints, projects, workspaces } from "../db/schema.js";
-import { VALID_NOW } from "./knowledge-agent.service.js";
 import { firstSentence, matchKnowledge, topicWords } from "./knowledge-match.js";
 import { hintBody, toHint } from "./knowledge-hint.js";
-import { KnowledgeService } from "./knowledge.service.js";
+import { KnowledgeService, VALID_NOW } from "./knowledge.service.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
 /** How many candidates the database hands to the matcher. */

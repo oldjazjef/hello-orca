@@ -381,7 +381,7 @@ export function redactSecrets(text: string): RedactionResult {
 
 // ---------------------------------------------------------------- Agent tools (runner MCP)
 
-export const KnowledgeToolName = z.enum(["knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag"]);
+export const KnowledgeToolName = z.enum(["knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag", "knowledge_insights"]);
 export type KnowledgeToolName = z.infer<typeof KnowledgeToolName>;
 
 export const KNOWLEDGE_TOOL_LIMIT_MAX = 30;
@@ -400,8 +400,24 @@ export type KnowledgeSearchInput = z.infer<typeof KnowledgeSearchInput>;
 export const KnowledgeGetInput = z.object({ id: z.uuid() });
 export type KnowledgeGetInput = z.infer<typeof KnowledgeGetInput>;
 
-export const KnowledgeRelatedInput = z.object({ id: z.uuid() });
-export type KnowledgeRelatedInput = z.infer<typeof KnowledgeRelatedInput>;
+export const KNOWLEDGE_RELATED_DEPTH_MAX = 3;
+export const KNOWLEDGE_RELATED_LIMIT_DEFAULT = 50;
+export const KNOWLEDGE_RELATED_LIMIT_MAX = 100;
+
+/** Which edges `knowledge_related` follows, seen from the entry it stands on: `out` from it, `in` towards it. */
+export const KnowledgeRelatedDirection = z.enum(["in", "out", "both"]);
+export type KnowledgeRelatedDirection = z.infer<typeof KnowledgeRelatedDirection>;
+
+/** Input of `knowledge_related`: the entries around an entry, up to `depth` relations away. */
+export const KnowledgeRelatedInput = z.object({
+  id: z.uuid(),
+  depth: z.number().int().min(1).max(KNOWLEDGE_RELATED_DEPTH_MAX).default(1),
+  /** Only follow these relations; without a value: all. */
+  kinds: z.array(KnowledgeEdgeKind).min(1).max(KnowledgeEdgeKind.options.length).optional(),
+  direction: KnowledgeRelatedDirection.default("both"),
+  limit: z.number().int().min(1).max(KNOWLEDGE_RELATED_LIMIT_MAX).default(KNOWLEDGE_RELATED_LIMIT_DEFAULT),
+});
+export type KnowledgeRelatedInput = z.output<typeof KnowledgeRelatedInput>;
 
 /** Input of `knowledge_rules`: approved rules and decisions the project must follow, optionally about a topic. */
 export const KnowledgeRulesInput = z.object({
@@ -481,9 +497,26 @@ export const KnowledgeGetResult = z.object({
 });
 export type KnowledgeGetResult = z.infer<typeof KnowledgeGetResult>;
 
+/** One relation on the way from the start entry, as it is stored (`fromId —kind→ toId`). */
+export const KnowledgePathStep = z.object({ fromId: z.uuid(), kind: KnowledgeEdgeKind, toId: z.uuid() });
+export type KnowledgePathStep = z.infer<typeof KnowledgePathStep>;
+
+/** An entry reached from the start entry: `direction` and `kind` are those of the last step of `path`. */
+export const KnowledgeRelatedItem = z.object({
+  direction: z.enum(["out", "in"]),
+  kind: KnowledgeEdgeKind,
+  depth: z.number().int().min(1).max(KNOWLEDGE_RELATED_DEPTH_MAX),
+  path: z.array(KnowledgePathStep).min(1).max(KNOWLEDGE_RELATED_DEPTH_MAX),
+  /** From depth 2 on, the body is cut short (read it with `knowledge_get`). */
+  entry: KnowledgeBrief,
+});
+export type KnowledgeRelatedItem = z.infer<typeof KnowledgeRelatedItem>;
+
 export const KnowledgeRelatedResult = z.object({
   tool: z.literal("knowledge_related"),
-  related: z.array(z.object({ direction: z.enum(["out", "in"]), kind: KnowledgeEdgeKind, entry: KnowledgeBrief })).max(100),
+  related: z.array(KnowledgeRelatedItem).max(KNOWLEDGE_RELATED_LIMIT_MAX),
+  /** `true`: `limit` cut the result. */
+  truncated: z.boolean(),
 });
 export type KnowledgeRelatedResult = z.infer<typeof KnowledgeRelatedResult>;
 
@@ -500,6 +533,43 @@ export const KnowledgeProposeResult = z.object({
   created: z.boolean(),
 });
 export type KnowledgeProposeResult = z.infer<typeof KnowledgeProposeResult>;
+
+export const KnowledgeGapReason = z.enum(["requirement_not_implemented", "decision_not_justified", "decision_without_reason", "concept_without_rule_or_fact"]);
+export type KnowledgeGapReason = z.infer<typeof KnowledgeGapReason>;
+
+/** Why an entry ties projects together. */
+export const KnowledgeBridgeReason = z.enum(["concept_in_projects", "similar_across_projects"]);
+export type KnowledgeBridgeReason = z.infer<typeof KnowledgeBridgeReason>;
+
+export const KnowledgeInsightKind = z.enum(["gaps", "contradictions", "stale", "clusters", "bridges"]);
+export type KnowledgeInsightKind = z.infer<typeof KnowledgeInsightKind>;
+
+/** Input of `knowledge_insights`: what the knowledge graph shows, optionally only around a topic. */
+export const KnowledgeInsightsInput = z.object({
+  topic: z.string().trim().max(200).optional(),
+  /** Without a value: all. */
+  kinds: z.array(KnowledgeInsightKind).min(1).max(KnowledgeInsightKind.options.length).optional(),
+  /** Per list. */
+  limit: z.number().int().min(1).max(KNOWLEDGE_TOOL_LIMIT_MAX).default(KNOWLEDGE_TOOL_LIMIT_DEFAULT),
+});
+export type KnowledgeInsightsInput = z.output<typeof KnowledgeInsightsInput>;
+
+/** The graph metrics for agents. A list is missing if it was not asked for. */
+export const KnowledgeInsights = z.object({
+  clusters: z.array(z.object({ id: z.number().int().min(0), label: z.string(), size: z.number().int().min(1), density: z.number() })).max(KNOWLEDGE_TOOL_LIMIT_MAX).optional(),
+  gaps: z.array(z.object({ entryId: z.uuid(), title: z.string(), kind: KnowledgeKind, reason: KnowledgeGapReason })).max(KNOWLEDGE_TOOL_LIMIT_MAX).optional(),
+  contradictions: z.array(z.object({ aId: z.uuid(), aTitle: z.string(), bId: z.uuid(), bTitle: z.string() })).max(KNOWLEDGE_TOOL_LIMIT_MAX).optional(),
+  stale: z.array(z.object({ entryId: z.uuid(), title: z.string(), lastConfirmed: IsoTimestamp })).max(KNOWLEDGE_TOOL_LIMIT_MAX).optional(),
+  bridges: z.array(z.object({ entryId: z.uuid(), title: z.string(), reason: KnowledgeBridgeReason })).max(KNOWLEDGE_TOOL_LIMIT_MAX).optional(),
+  /** Entries that match `topic`; `null` without a topic. */
+  matched: z.number().int().min(0).nullable(),
+  /** `true`: `limit` cut at least one list. */
+  truncated: z.boolean(),
+});
+export type KnowledgeInsights = z.infer<typeof KnowledgeInsights>;
+
+export const KnowledgeInsightsResult = KnowledgeInsights.extend({ tool: z.literal("knowledge_insights") });
+export type KnowledgeInsightsResult = z.infer<typeof KnowledgeInsightsResult>;
 
 /** Text of an entry for an agent, with the ID to cite. */
 export function knowledgeBriefText(entry: KnowledgeBrief): string {
