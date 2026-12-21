@@ -20,6 +20,12 @@ import {
   type ChatMessage,
   detectImageType,
   IMAGE_MAX_BYTES,
+  KnowledgeGetInput,
+  KnowledgeProposeInput,
+  KnowledgeRelatedInput,
+  KnowledgeRulesInput,
+  KnowledgeSearchInput,
+  knowledgeBriefText,
   ListFilesInput,
   MemoryWriteInput,
   PostImageToolInput,
@@ -160,6 +166,58 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       inputSchema: ReadMessagesInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "read_messages", input })),
+  );
+
+  server.registerTool(
+    "knowledge_search",
+    {
+      title: "Search knowledge",
+      description:
+        "Searches the project's knowledge base (requirements, decisions, rules, facts, content, concepts) with full-text search. It covers what this project sees: its own knowledge, its workspace's, the instance's and what other projects share. Search BEFORE you make a decision or an assumption. Entries marked UNCERTAIN are proposed and not yet reviewed by a human: use them as hints, not as facts. Cite the entry IDs in your answers.",
+      inputSchema: KnowledgeSearchInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_search", input })),
+  );
+
+  server.registerTool(
+    "knowledge_get",
+    {
+      title: "Read knowledge entry",
+      description: "Shows one knowledge entry completely: text, status, validity, sources and what superseded it. id comes from knowledge_search, knowledge_rules or knowledge_related.",
+      inputSchema: KnowledgeGetInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_get", input })),
+  );
+
+  server.registerTool(
+    "knowledge_related",
+    {
+      title: "Related knowledge",
+      description: "Shows the entries an entry is related to, in both directions (justifies, implements, supersedes, contradicts, depends_on, concerns, similar_to). Use it to see why a rule exists or what a decision affects.",
+      inputSchema: KnowledgeRelatedInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_related", input })),
+  );
+
+  server.registerTool(
+    "knowledge_rules",
+    {
+      title: "Rules and decisions",
+      description: "Lists the approved rules and decisions that apply to this project, optionally about a topic (e.g. \"naming\", \"database\"). Check them before you start work on that topic and follow them.",
+      inputSchema: KnowledgeRulesInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_rules", input })),
+  );
+
+  server.registerTool(
+    "knowledge_propose",
+    {
+      title: "Propose knowledge",
+      description:
+        "Records something worth keeping as a knowledge entry: a requirement, decision, rule, fact, piece of content or concept. Search first (knowledge_search) and do not duplicate. One statement per entry, with a short title and a body that says what holds and why. sourceKind says where it comes from: \"repo_file\" (sourceRef: path and line), \"human_answer\" (a human answered your question; sourceRef: the answer's message ID) or \"job\" (your own finding). Entries from sources the project trusts are approved at once, all others wait for a human review. Use relatesTo to connect it with existing entries. Never put secrets into an entry.",
+      inputSchema: KnowledgeProposeInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_propose", input })),
   );
 
   server.registerTool(
@@ -767,6 +825,20 @@ export function describeResult(result: AgentSocketResult): string {
         : `Verdicts from ${result.author ?? "a human"}:\n${reviewTextForAgent(result.images, result.comment)}`;
     case "read_messages":
       return JSON.stringify({ messages: result.messages.map(compactMessage), nextCursor: result.nextCursor }, null, 2);
+    case "knowledge_search":
+      return result.entries.length === 0
+        ? "Nothing found in the knowledge base. If the question matters, ask a human with ask_human and record the answer with knowledge_propose (sourceKind human_answer)."
+        : `${String(result.total)} match(es), showing ${String(result.entries.length)}:\n\n${result.entries.map(knowledgeBriefText).join("\n\n")}`;
+    case "knowledge_get":
+      return `${knowledgeBriefText(result.entry)}\nValid from: ${result.entry.validFrom ?? "-"}; until: ${result.entry.validUntil ?? "-"}${result.entry.supersededBy === null ? "" : `; superseded by ${result.entry.supersededBy}`}`;
+    case "knowledge_related":
+      return result.related.length === 0 ? "No related entries." : result.related.map((item) => `${item.direction === "out" ? "this -> " : "this <- "}${item.kind}:\n${knowledgeBriefText(item.entry)}`).join("\n\n");
+    case "knowledge_rules":
+      return result.entries.length === 0 ? "No approved rules or decisions found." : result.entries.map(knowledgeBriefText).join("\n\n");
+    case "knowledge_propose":
+      return !result.created
+        ? `The knowledge base already has this entry (ID ${result.id}, status ${result.status}).`
+        : `Entry saved (ID ${result.id}). ${result.status === "approved" ? "It is approved." : "It waits for a human review."}${result.redacted.length === 0 ? "" : ` Secrets were replaced by [redacted]: ${result.redacted.join(", ")}.`}`;
     case "request_job":
       return `Task #${String(result.jobNumber)} created (ID ${result.jobId}).`;
     case "propose_plan":

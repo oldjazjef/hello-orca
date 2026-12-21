@@ -36,4 +36,12 @@ describe("Role prompt of the coordinator", () => {
     expect(prompt).not.toContain("turns it into a plan");
     expect(prompt).toContain("if the human explicitly asks for a plan");
   });
+
+  it("sends the coordinator to the knowledge base, with IDs as citations and gaps as questions", () => {
+    const prompt = coordinatorTeamPrompt([], ["app"], 1);
+    expect(prompt).toContain("mcp__orca__knowledge_search");
+    expect(prompt).toContain("IDs in square brackets");
+    expect(prompt).toContain("UNCERTAIN");
+    expect(prompt).toContain("ask the human with mcp__orca__ask_human, then record the answer with mcp__orca__knowledge_propose");
+  });
 });

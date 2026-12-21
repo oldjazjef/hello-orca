@@ -34,6 +34,7 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { ReferencesService } from "../files/references.service.js";
 import { HarnessService } from "../harness/harness.service.js";
 import { AgentToolsService } from "../agent-tools/agent-tools.service.js";
@@ -218,6 +219,7 @@ export class JobsService {
     private readonly harness: HarnessService,
     private readonly references: ReferencesService,
     private readonly providers: ModelProvidersService,
+    private readonly knowledge: KnowledgeService,
   ) {}
 
   /**
@@ -1458,6 +1460,7 @@ export class JobsService {
       commitTrailer: jobCommitTrailer(row.job.number),
       ...(row.job.coordinator ? { coordinator: true } : {}),
       ...(await this.referencesFor(row.job.projectId)),
+      ...(await this.knowledgeFor(row.job.projectId)),
       harness: await this.harness.resolveForJob(row.job),
     };
   }
@@ -1466,6 +1469,16 @@ export class JobsService {
   private async providerFor(providerId: string | null): Promise<Pick<AssignJobMessage, "provider">> {
     const provider = await this.providers.jobProvider(providerId);
     return provider === undefined ? {} : { provider };
+  }
+
+  /** The knowledge briefing (approved rules the project sees); none if the project's proactivity is off. */
+  private async knowledgeFor(projectId: string): Promise<Pick<AssignJobMessage, "knowledge">> {
+    const [project] = await this.db.select({ workspaceId: projects.workspaceId }).from(projects).where(eq(projects.id, projectId)).limit(1);
+    if (project === undefined) {
+      return {};
+    }
+    const briefing = await this.knowledge.briefing(project.workspaceId, projectId);
+    return briefing === undefined ? {} : { knowledge: briefing };
   }
 
   /** The project's references for the job prompt, if Files is on and there are any. */

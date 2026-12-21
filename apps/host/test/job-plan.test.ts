@@ -27,6 +27,7 @@ import {
   mergeAbortArgv,
   mergeBaseBranchArgv,
   remoteBranchExistsArgv,
+  knowledgeNote,
   orcaNote,
   referencesNote,
   parsePullRequestUrl,
@@ -115,6 +116,11 @@ describe("Claude invocation", () => {
       "mcp__orca__save_schedule",
       "mcp__orca__delete_schedule",
       "mcp__orca__continue_work",
+      "mcp__orca__knowledge_search",
+      "mcp__orca__knowledge_get",
+      "mcp__orca__knowledge_related",
+      "mcp__orca__knowledge_rules",
+      "mcp__orca__knowledge_propose",
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
@@ -155,6 +161,11 @@ describe("Claude invocation", () => {
       "mcp__orca__save_schedule",
       "mcp__orca__delete_schedule",
       "mcp__orca__continue_work",
+      "mcp__orca__knowledge_search",
+      "mcp__orca__knowledge_get",
+      "mcp__orca__knowledge_related",
+      "mcp__orca__knowledge_rules",
+      "mcp__orca__knowledge_propose",
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
@@ -352,6 +363,25 @@ describe("References in the prompt", () => {
     const note = orcaNote(assignment({ references: [{ slug: "mira", name: "Mira", kind: "character", imageCount: 3, fileCount: 0 }] }));
     expect(note).toContain("This project has: Mira (character, slug mira, 3 images).");
     expect(note).toContain("call mcp__orca__read_reference and follow it strictly");
+  });
+
+  it("tells agents to search the knowledge base, cite entry IDs and turn gaps into questions", () => {
+    const note = orcaNote(assignment());
+    expect(note).toContain("mcp__orca__knowledge_search");
+    expect(note).toContain("cite the entry IDs");
+    expect(note).toContain("ask a human with mcp__orca__ask_human");
+    expect(note).toContain('sourceKind "human_answer"');
+    expect(note).not.toContain("Approved rules of this project");
+  });
+
+  it("puts the approved rules of the briefing into the prompt, with the wording of the proactivity", () => {
+    const rules = [{ id: "6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d", title: "Use pnpm", body: "Never\nnpm." }];
+    const note = knowledgeNote({ knowledge: { proactivity: "ask", rules } });
+    expect(note).toContain("Approved rules of this project (follow them):\n  - [6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d] Use pnpm: Never npm.");
+    expect(note).toContain("ask a human before you go on");
+    expect(knowledgeNote({ knowledge: { proactivity: "auto", rules: [] } })).toContain("on your own, without asking first");
+    expect(knowledgeNote({ knowledge: { proactivity: "silent", rules: [] } })).toContain("quietly");
+    expect(orcaNote(assignment({ knowledge: { proactivity: "hints", rules } }))).toContain("Point out relevant entries");
   });
 
   it("explains references without any and leaves them out without Files", () => {
