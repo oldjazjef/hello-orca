@@ -149,7 +149,7 @@ const TRUSTABLE: readonly KnowledgeSourceKind[] = KnowledgeSourceKind.options.fi
       display: flex;
       gap: calc(var(--spacing) * 3);
       align-items: flex-start;
-      padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 3);
+      padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
       border: var(--border-width) solid var(--border);
       border-radius: var(--control-radius);
       font-weight: 400;
@@ -171,7 +171,8 @@ const TRUSTABLE: readonly KnowledgeSourceKind[] = KnowledgeSourceKind.options.fi
     }
     .checks {
       display: grid;
-      gap: calc(var(--spacing) * 1.5);
+      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+      gap: calc(var(--spacing) * 1.5) calc(var(--spacing) * 4);
     }
     .save-bar {
       display: flex;

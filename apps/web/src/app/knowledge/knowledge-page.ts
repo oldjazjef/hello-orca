@@ -36,6 +36,7 @@ export function knowledgePageScopeOf(scope: string | null): KnowledgePageScope {
           [base]="current"
           [rights]="rights()"
           [heading]="scope() === 'workspace' ? t('knowledge.page.workspace') : t('knowledge.page.instance')"
+          [description]="scope() === 'workspace' ? t('knowledge.page.workspaceList') : t('knowledge.page.instanceList')"
           [note]="note()"
           [selectedId]="entryId()"
           (entrySelect)="selectEntry($event)"

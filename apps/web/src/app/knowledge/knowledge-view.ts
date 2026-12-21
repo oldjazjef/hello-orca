@@ -216,7 +216,7 @@ const SCOPE_FILTERS: readonly KnowledgeScopeFilter[] = ["all", "own", "shared", 
     .row--proposed {
       border-style: dashed;
       border-color: var(--input);
-      background: color-mix(in oklch, var(--warning-bg) 35%, var(--card));
+      background: color-mix(in oklch, var(--muted) 70%, var(--card));
     }
     .row--faded .row-title,
     .row--faded .row-body {

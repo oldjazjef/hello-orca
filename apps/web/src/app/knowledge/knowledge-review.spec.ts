@@ -6,12 +6,18 @@ import { fakeStreamProviders } from "../realtime/stream-test-helpers";
 import { hostElement } from "../test-dom";
 import type { KnowledgeBase } from "./knowledge-api";
 import type { KnowledgeRights } from "./knowledge-labels";
-import { KnowledgeReview } from "./knowledge-review";
+import { KnowledgeReview, similarQuery } from "./knowledge-review";
 import { detailFixture, entryFixture, KNOWLEDGE_URL, listResponse, PROJECT_ID, USER_ID, WORKSPACE_ID } from "./knowledge-test-helpers";
 
 const BASE: KnowledgeBase = { kind: "project", workspaceId: WORKSPACE_ID, projectId: PROJECT_ID };
 const REVIEWER: KnowledgeRights = { canCreate: true, canReview: true, canPromoteWorkspace: false, canPromoteInstance: false, userId: USER_ID };
 const AGENT = { kind: "agent", userId: null, jobId: null, name: "Agent (job #12)" } as const;
+
+describe("similarQuery", () => {
+  it("joins the significant words with or", () => {
+    expect(similarQuery("Use pnpm, never npm or yarn")).toBe("pnpm or never or yarn");
+  });
+});
 
 describe("KnowledgeReview", () => {
   let http: HttpTestingController;
@@ -35,7 +41,7 @@ describe("KnowledgeReview", () => {
       http.expectOne(`${KNOWLEDGE_URL}/${entry.id}`).flush(
         detailFixture({ ...entry, sources: [{ id: "00000000-0000-4000-8000-0000000000c1", kind: "job", ref: "job #12", url: null, excerpt: "I found this in CLAUDE.md." }] }),
       );
-      http.expectOne((request) => request.url === KNOWLEDGE_URL && request.params.get("q") === entry.title).flush(listResponse([entry, entryFixture({ title: "Existing similar rule" })]));
+      http.expectOne((request) => request.url === KNOWLEDGE_URL && request.params.get("q") === similarQuery(entry.title)).flush(listResponse([entry, entryFixture({ title: "Existing similar rule" })]));
     }
     fixture.detectChanges();
   }
@@ -69,8 +75,8 @@ describe("KnowledgeReview", () => {
 
   it("approves the selected proposals in one request", () => {
     const element = setup();
-    const first = entryFixture({ status: "proposed", createdBy: AGENT });
-    const second = entryFixture({ status: "proposed", createdBy: AGENT });
+    const first = entryFixture({ status: "proposed", title: "Alpha topic", createdBy: AGENT });
+    const second = entryFixture({ status: "proposed", title: "Beta topic", createdBy: AGENT });
     loadQueue([first, second]);
     const boxes = element.querySelectorAll<HTMLInputElement>("[data-testid=knowledge-review-select]");
     boxes[1]?.click();

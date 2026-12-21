@@ -15,6 +15,12 @@ import { KnowledgeRejectDialog } from "./knowledge-reject-dialog";
 
 const SIMILAR_LIMIT = 4;
 
+/** Search text for similar entries: the significant words of the title joined by "or" (a plain title would need every word). */
+export function similarQuery(title: string): string {
+  const words = [...new Set(title.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [])].slice(0, 6);
+  return words.length === 0 ? title : words.join(" or ");
+}
+
 /** One proposal in the review queue: content, source excerpt, similar entries and the review actions. */
 @Component({
   selector: "orca-knowledge-review-card",
@@ -118,7 +124,7 @@ const SIMILAR_LIMIT = 4;
       padding: calc(var(--spacing) * 4) calc(var(--spacing) * 5);
       border: var(--border-width) dashed var(--input);
       border-radius: var(--card-radius);
-      background: color-mix(in oklch, var(--warning-bg) 30%, var(--card));
+      background: color-mix(in oklch, var(--muted) 70%, var(--card));
     }
     .card.selected {
       border-color: var(--primary);
@@ -248,7 +254,7 @@ export class KnowledgeReviewCard implements OnInit {
         },
       });
     this.api
-      .list(this.base(), { q: entry.title, scope: "all", limit: SIMILAR_LIMIT + 1 })
+      .list(this.base(), { q: similarQuery(entry.title), scope: "all", limit: SIMILAR_LIMIT + 6 })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {

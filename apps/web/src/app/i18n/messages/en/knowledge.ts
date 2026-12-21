@@ -303,6 +303,8 @@ export const knowledge = {
   page: {
     heading: "Knowledge",
     description: "Knowledge that holds for the whole workspace or the whole hello-orca instance. Projects see it next to their own.",
+    workspaceList: "Rules, decisions and facts that hold for every project of this workspace. Agents see them in each project.",
+    instanceList: "Rules that hold for every workspace on this hello-orca instance.",
     navLabel: "Knowledge",
     switchLabel: "Which knowledge base",
     workspace: "Workspace",

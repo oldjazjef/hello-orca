@@ -303,6 +303,8 @@ export const knowledge: Messages["knowledge"] = {
   page: {
     heading: "Wissen",
     description: "Wissen, das für den ganzen Workspace oder die ganze hello-orca-Instanz gilt. Projekte sehen es neben ihrem eigenen.",
+    workspaceList: "Regeln, Entscheide und Fakten, die für jedes Projekt dieses Workspace gelten. Agenten sehen sie in jedem Projekt.",
+    instanceList: "Regeln, die für jeden Workspace dieser hello-orca-Instanz gelten.",
     navLabel: "Wissen",
     switchLabel: "Welche Wissensbasis",
     workspace: "Workspace",
