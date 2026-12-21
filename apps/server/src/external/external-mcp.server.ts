@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { KnowledgeGetInput, KnowledgeProposeInput, KnowledgeRelatedInput, KnowledgeRulesInput, KnowledgeSearchInput } from "@orca/protocol";
+import { KnowledgeGetInput, KnowledgeInsightsInput, KnowledgeProposeInput, KnowledgeRelatedInput, KnowledgeRulesInput, KnowledgeSearchInput } from "@orca/protocol";
 import { z } from "zod";
 import type { TokenIdentity } from "./access-tokens.service.js";
 import { type ExternalKnowledgeService, ExternalToolError } from "./external-knowledge.service.js";
@@ -46,8 +46,18 @@ export function createExternalMcpServer(identity: TokenIdentity, knowledge: Exte
   );
   server.registerTool(
     "knowledge_related",
-    { title: "Related entries", description: "The entries related to an entry, in both directions.", inputSchema: { project: Project, ...KnowledgeRelatedInput.shape }, annotations: readOnly },
+    { title: "Related entries", description: "The entries related to an entry, in both directions by default. depth 2 or 3 follows the chain further (e.g. why a rule holds); kinds, direction and limit narrow it.", inputSchema: { project: Project, ...KnowledgeRelatedInput.shape }, annotations: readOnly },
     ({ project, ...input }) => answer(() => knowledge.related(identity, project, input)),
+  );
+  server.registerTool(
+    "knowledge_insights",
+    {
+      title: "Knowledge insights",
+      description: "What the knowledge graph of a project shows: gaps, contradictions, stale entries, clusters and bridges, optionally about a topic. Use it before planning work in an area.",
+      inputSchema: { project: Project, ...KnowledgeInsightsInput.shape },
+      annotations: readOnly,
+    },
+    ({ project, ...input }) => answer(() => knowledge.insights(identity, project, input)),
   );
   server.registerTool(
     "knowledge_rules",

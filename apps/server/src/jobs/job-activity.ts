@@ -89,6 +89,8 @@ export function toolActivity(text: string): string {
         return "Reads a knowledge entry";
       case "knowledge_related":
         return "Looks at related knowledge";
+      case "knowledge_insights":
+        return "Checks gaps and contradictions in the knowledge";
       case "knowledge_rules":
         return "Looks up the project's rules";
       case "knowledge_propose":

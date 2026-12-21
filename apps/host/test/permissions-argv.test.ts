@@ -32,6 +32,7 @@ const ORCA_TOOLS = [
   "mcp__orca__knowledge_documents",
   "mcp__orca__knowledge_document_read",
   "mcp__orca__knowledge_flag",
+  "mcp__orca__knowledge_insights",
   "mcp__orca__list_files",
   "mcp__orca__read_file",
   "mcp__orca__write_file",

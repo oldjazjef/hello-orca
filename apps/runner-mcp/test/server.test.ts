@@ -53,7 +53,7 @@ describe("Runner MCP: tools and schemas", () => {
   it("provides the hello-orca tools with input schemas (incl. request_job and propose_plan)", async () => {
     const { client, close } = await connectClient(new RecordingCaller());
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "continue_work", "save_schedule", "delete_schedule", "list_pull_requests", "close_pull_request", "merge_change_set", "board_read", "board_view", "board_edit", "board_create", "list_files", "read_file", "write_file", "delete_file", "list_references", "read_reference", "record_reference", "request_review"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_insights", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "continue_work", "save_schedule", "delete_schedule", "list_pull_requests", "close_pull_request", "merge_change_set", "board_read", "board_view", "board_edit", "board_create", "list_files", "read_file", "write_file", "delete_file", "list_references", "read_reference", "record_reference", "request_review"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
     expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention", "options", "recommended"]);
@@ -265,8 +265,14 @@ describe("Runner MCP: tools and schemas", () => {
     it("describes results for Claude, including gaps and redactions", () => {
       expect(describeResult({ tool: "knowledge_search", entries: [], total: 0 })).toContain("ask_human");
       expect(describeResult({ tool: "knowledge_rules", entries: [], })).toBe("No approved rules or decisions found.");
-      expect(describeResult({ tool: "knowledge_related", related: [] })).toBe("No related entries.");
-      expect(describeResult({ tool: "knowledge_related", related: [{ direction: "in", kind: "justifies", entry }] })).toContain("this <- justifies");
+      expect(describeResult({ tool: "knowledge_related", related: [], truncated: false })).toBe("No related entries.");
+      expect(describeResult({ tool: "knowledge_related", related: [{ direction: "in", kind: "justifies", depth: 1, path: [{ fromId: MESSAGE_ID, kind: "justifies", toId: MESSAGE_ID }], entry }], truncated: false })).toContain("this <- justifies");
+      const far = describeResult({ tool: "knowledge_related", related: [{ direction: "in", kind: "justifies", depth: 2, path: [{ fromId: MESSAGE_ID, kind: "justifies", toId: MESSAGE_ID }, { fromId: MESSAGE_ID, kind: "implements", toId: MESSAGE_ID }], entry }], truncated: true });
+      expect(far).toContain(`depth 2, path [${MESSAGE_ID}] justifies [${MESSAGE_ID}]; [${MESSAGE_ID}] implements`);
+      expect(far).toContain("raise limit");
+      expect(describeResult({ tool: "knowledge_insights", matched: 2, gaps: [{ entryId: MESSAGE_ID, title: "Export", kind: "requirement", reason: "requirement_not_implemented" }], contradictions: [], truncated: false })).toBe(
+        `2 entries match the topic.\nGaps: \n- [${MESSAGE_ID}] requirement "Export": requirement_not_implemented\nContradictions: none`,
+      );
       expect(describeResult({ tool: "knowledge_propose", id: MESSAGE_ID, status: "proposed", redacted: ["JWT"], created: true })).toBe(`Entry saved (ID ${MESSAGE_ID}). It waits for a human review. Secrets were replaced by [redacted]: JWT.`);
       expect(describeResult({ tool: "knowledge_propose", id: MESSAGE_ID, status: "approved", redacted: [], created: false })).toContain("already has this entry");
     });

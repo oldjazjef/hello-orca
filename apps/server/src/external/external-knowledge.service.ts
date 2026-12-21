@@ -2,6 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import {
   type KnowledgeEntry,
   type KnowledgeGetInput,
+  type KnowledgeInsightsInput,
   type KnowledgeProposeInput,
   type KnowledgeRelatedInput,
   type KnowledgeRulesInput,
@@ -10,9 +11,10 @@ import {
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { knowledgeEntries } from "../db/schema.js";
-import { KnowledgeAgentService, VALID_NOW } from "../knowledge/knowledge-agent.service.js";
+import { KnowledgeAgentService } from "../knowledge/knowledge-agent.service.js";
+import { KnowledgeInsightService } from "../knowledge/knowledge-insight.service.js";
 import { KnowledgeReferencesService } from "../knowledge/knowledge-references.service.js";
-import { KnowledgeService } from "../knowledge/knowledge.service.js";
+import { KnowledgeService, VALID_NOW } from "../knowledge/knowledge.service.js";
 import type { AccessibleProject, TokenIdentity } from "./access-tokens.service.js";
 
 /** A message for the caller of a tool (not a server fault). */
@@ -53,6 +55,7 @@ export class ExternalKnowledgeService {
     private readonly knowledge: KnowledgeService,
     private readonly agents: KnowledgeAgentService,
     private readonly references: KnowledgeReferencesService,
+    private readonly insight: KnowledgeInsightService,
   ) {}
 
   private async scope(identity: TokenIdentity, reference: string) {
@@ -89,25 +92,15 @@ export class ExternalKnowledgeService {
   }
 
   async related(identity: TokenIdentity, project: string, input: KnowledgeRelatedInput) {
-    const { visible, viewer } = await this.scope(identity, project);
+    const { visible } = await this.scope(identity, project);
     await this.recordOf(visible, input.id);
-    const ends = [
-      ...(await this.knowledge.edgeEnds(input.id, "out", viewer)).map((end) => ({ direction: "out" as const, end })),
-      ...(await this.knowledge.edgeEnds(input.id, "in", viewer)).map((end) => ({ direction: "in" as const, end })),
-    ];
-    const related = [];
-    for (const { direction, end } of ends) {
-      const record = await this.knowledge.recordWhere(end.entryId, visible);
-      if (record === undefined) {
-        continue;
-      }
-      const [entry] = await this.briefs([this.knowledge.entryOf(record)]);
-      related.push({ direction, kind: end.kind, entry });
-      if (related.length >= 100) {
-        break;
-      }
-    }
-    return { related };
+    return this.agents.relatedTo(input, visible);
+  }
+
+  /** The graph metrics over what may leave hello-orca only. */
+  async insights(identity: TokenIdentity, project: string, input: KnowledgeInsightsInput) {
+    const { viewer } = await this.scope(identity, project);
+    return this.insight.insights(viewer, input, EXTERNAL);
   }
 
   async rules(identity: TokenIdentity, project: string, input: KnowledgeRulesInput) {
