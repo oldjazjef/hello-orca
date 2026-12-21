@@ -42,7 +42,10 @@ export function egressProxyUrl(runnerId: string): string {
   return `http://${egressProxyName(runnerId)}:${String(EGRESS_PROXY_PORT)}`;
 }
 
-/** Environment of the runner for the proxy: all common spellings, `localhost` stays direct. */
+/**
+ * Environment of the runner for the proxy: all common spellings, `localhost` stays direct. Node's own `fetch` ignores these
+ * variables unless `NODE_USE_ENV_PROXY=1` (Node 22.21+); without it Corepack cannot download pnpm or yarn (`EAI_AGAIN`).
+ */
 export function proxyEnv(proxyUrl: string): Record<string, string> {
   return {
     HTTP_PROXY: proxyUrl,
@@ -51,6 +54,7 @@ export function proxyEnv(proxyUrl: string): Record<string, string> {
     https_proxy: proxyUrl,
     NO_PROXY: "localhost,127.0.0.1",
     no_proxy: "localhost,127.0.0.1",
+    NODE_USE_ENV_PROXY: "1",
   };
 }
 
