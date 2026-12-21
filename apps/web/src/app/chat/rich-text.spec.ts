@@ -64,6 +64,12 @@ describe("Markdown extensions", () => {
       { text: "@coder", style: "mention" },
     ]);
     expect(inlineParts("ada@example.com")).toEqual([{ text: "ada@example.com", style: "plain" }]);
+    expect(inlineParts("Use @ref:mira and @job:12")).toEqual([
+      { text: "Use ", style: "plain" },
+      { text: "@ref:mira", style: "mention" },
+      { text: " and ", style: "plain" },
+      { text: "@job:12", style: "mention" },
+    ]);
   });
 
   it("recognises tables, quotes and rules", () => {

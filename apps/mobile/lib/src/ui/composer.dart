@@ -5,6 +5,8 @@ import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/chat/mentions.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/job_labels.dart';
+import 'package:orca_mobile/src/ui/references_view.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 
 /// Maximum length of a message (`MESSAGE_MAX_LENGTH` on the server).
@@ -13,11 +15,14 @@ const int messageMaxLength = 10000;
 /// At most this many files per message (`MESSAGE_FILES_MAX` on the server).
 const int messageFilesMax = 10;
 
-/// Input field with @mention completion (FR-MOB-05). The suggestions come from the server.
+/// Input field with @mention completion (FR-MOB-05): people, teams and agents, and `@ref:`, `@board:`, `@job:` for
+/// references, boards and jobs. The suggestions come from the server.
 class Composer extends StatefulWidget {
   const Composer({
     required this.candidates,
     required this.onSend,
+    this.contextCandidates = const <ContextMentionCandidate>[],
+    this.onFocus,
     this.hintText,
     this.status,
     this.onPickFiles,
@@ -25,6 +30,12 @@ class Composer extends StatefulWidget {
   });
 
   final List<MentionCandidate> candidates;
+
+  /// References, boards and jobs for `@ref:`, `@board:`, `@job:`.
+  final List<ContextMentionCandidate> contextCandidates;
+
+  /// Called when the field gets focus, e.g. to reload the suggestions.
+  final VoidCallback? onFocus;
 
   /// Placeholder text; `null` uses the default hint.
   final String? hintText;
@@ -51,7 +62,20 @@ class _ComposerState extends State<Composer> {
   final List<PendingFile> _files = [];
 
   @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (_focus.hasFocus) {
+      widget.onFocus?.call();
+    }
+  }
+
+  @override
   void dispose() {
+    _focus.removeListener(_onFocusChange);
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -65,8 +89,8 @@ class _ComposerState extends State<Composer> {
     return activeMentionQuery(_text.text, selection.baseOffset);
   }
 
-  void _pick(MentionQuery query, MentionCandidate candidate) {
-    final result = applyMentionCandidate(_text.text, query, candidate.handle);
+  void _pick(MentionQuery query, MentionSuggestion suggestion) {
+    final result = applyMentionSuggestion(_text.text, query, suggestion);
     _text.value = TextEditingValue(
       text: result.text,
       selection: TextSelection.collapsed(offset: result.cursor),
@@ -160,8 +184,12 @@ class _ComposerState extends State<Composer> {
     final l10n = AppLocalizations.of(context);
     final query = _activeQuery;
     final suggestions = query == null
-        ? const <MentionCandidate>[]
-        : filterMentionCandidates(widget.candidates, query.query);
+        ? const <MentionSuggestion>[]
+        : mentionSuggestions(
+            query,
+            widget.candidates,
+            widget.contextCandidates,
+          );
     final colors = OrcaColors.of(context);
     final canSend =
         !_sending &&
@@ -184,30 +212,28 @@ class _ComposerState extends State<Composer> {
                   border: Border.all(color: colors.border),
                   borderRadius: BorderRadius.circular(OrcaSizes.cardRadius),
                 ),
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
-                    for (final candidate in suggestions)
-                      ListTile(
-                        key: Key('mention-${candidate.handle}'),
-                        dense: true,
-                        leading: Icon(switch (candidate.kind) {
-                          MentionKind.agent => Icons.smart_toy_outlined,
-                          MentionKind.team => Icons.groups_outlined,
-                          MentionKind.user => Icons.person_outline,
-                        }, size: 20),
-                        title: Text('@${candidate.handle}'),
-                        subtitle: Text(
-                          candidate.detail == null
-                              ? candidate.label
-                              : '${candidate.label} · ${candidate.detail}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                clipBehavior: Clip.antiAlias,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: ListView(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    children: [
+                      for (final suggestion in suggestions)
+                        ListTile(
+                          key: Key('mention-${suggestion.token}'),
+                          dense: true,
+                          leading: Icon(_suggestionIcon(suggestion), size: 20),
+                          title: Text('@${suggestion.token}'),
+                          subtitle: Text(
+                            _suggestionSubtitle(l10n, suggestion),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => _pick(query!, suggestion),
                         ),
-                        onTap: () => _pick(query!, candidate),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             DecoratedBox(
@@ -352,3 +378,53 @@ class _ComposerState extends State<Composer> {
     );
   }
 }
+
+IconData _contextIcon(ContextMentionKind kind) => switch (kind) {
+  ContextMentionKind.ref => Icons.bookmark_outline,
+  ContextMentionKind.board => Icons.dashboard_outlined,
+  ContextMentionKind.job => Icons.account_tree_outlined,
+};
+
+IconData _suggestionIcon(MentionSuggestion suggestion) => switch (suggestion) {
+  PersonSuggestion(:final candidate) => switch (candidate.kind) {
+    MentionKind.agent => Icons.smart_toy_outlined,
+    MentionKind.team => Icons.groups_outlined,
+    MentionKind.user => Icons.person_outline,
+  },
+  CategorySuggestion(:final kind) => _contextIcon(kind),
+  ContextSuggestion(:final candidate) => _contextIcon(candidate.kind),
+};
+
+String _contextKindLabel(AppLocalizations l10n, ContextMentionKind kind) =>
+    switch (kind) {
+      ContextMentionKind.ref => l10n.composerContextRef,
+      ContextMentionKind.board => l10n.composerContextBoard,
+      ContextMentionKind.job => l10n.composerContextJob,
+    };
+
+/// Second line of a suggestion: name and help text in the app's language.
+String _suggestionSubtitle(
+  AppLocalizations l10n,
+  MentionSuggestion suggestion,
+) => switch (suggestion) {
+  PersonSuggestion(:final candidate) =>
+    candidate.detail == null
+        ? candidate.label
+        : '${candidate.label} · ${candidate.detail}',
+  CategorySuggestion(:final kind) => switch (kind) {
+    ContextMentionKind.ref => l10n.composerContextRefHint,
+    ContextMentionKind.board => l10n.composerContextBoardHint,
+    ContextMentionKind.job => l10n.composerContextJobHint,
+  },
+  ContextSuggestion(:final candidate) => [
+    _contextKindLabel(l10n, candidate.kind),
+    candidate.label,
+    if (candidate.referenceKind case final kind?)
+      referenceKindLabel(l10n, kind),
+    if (candidate.elementCount case final count?)
+      l10n.composerContextElements(count),
+    if (candidate.kind == ContextMentionKind.job && candidate.detail != null)
+      candidate.detail!,
+    if (candidate.jobStatus case final status?) jobStatusLabel(l10n, status),
+  ].join(' · '),
+};

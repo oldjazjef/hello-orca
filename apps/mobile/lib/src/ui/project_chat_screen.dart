@@ -244,6 +244,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         else
           Composer(
             candidates: _chat.candidates,
+            contextCandidates: _chat.contextCandidates,
+            onFocus: _chat.refreshCandidates,
             onSend: _send,
             onPickFiles: () => pickPhotos(context),
             hintText: l10n.projectMessageHint(widget.project.name),

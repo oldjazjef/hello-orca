@@ -1,6 +1,8 @@
 import {
   AssignJobMessage,
   CancelJobMessage,
+  boardMentionKey,
+  extractContextMentions,
   extractMentionHandles,
   HOST_PROTOCOL_VERSION,
   HostToServerMessage,
@@ -84,6 +86,32 @@ describe("extractMentionHandles", () => {
 
   it("returns nothing without a mention", () => {
     expect(extractMentionHandles("no name here")).toEqual([]);
+  });
+
+  it("does not take @ref:, @board: or @job: for a person, team or agent", () => {
+    expect(extractMentionHandles("@coder use @ref:mira, @board:ideas and @job:12")).toEqual(["coder"]);
+  });
+});
+
+describe("extractContextMentions", () => {
+  it("finds references, boards and jobs, lowercased and without duplicates", () => {
+    expect(extractContextMentions("Use @Ref:Mira and @ref:mira on @board:level-ideas- like @job:#12 and @job:12.")).toEqual([
+      { kind: "ref", key: "mira" },
+      { kind: "board", key: "level-ideas" },
+      { kind: "job", key: "12" },
+    ]);
+  });
+
+  it("ignores emails, paths, unknown kinds and jobs without a number", () => {
+    expect(extractContextMentions("a@ref:x src/@board:y @team:z @job:abc @ref:")).toEqual([]);
+  });
+});
+
+describe("boardMentionKey", () => {
+  it("lowercases, simplifies umlauts and replaces everything else by dashes", () => {
+    expect(boardMentionKey("Level Ideen Ä")).toBe("level-ideen-a");
+    expect(boardMentionKey("  Straße / Süd!! ")).toBe("strasse-sud");
+    expect(boardMentionKey("🎨")).toBe("board");
   });
 });
 

@@ -103,6 +103,12 @@ Runner MCP tools (group `scratchpad`, implemented on top of `list_files` and `re
   fixed rule, background or a history note (at least one). The author is "Agent (job #N)". The job prompt asks agents
   to record every decision a human takes about a reference (in the chat, an answer or a review).
 
+### Pointing to a reference in the chat
+
+Type `@ref:` in the chat (web or app) and pick a reference from the suggestions, e.g. `@ref:mira`. The message starts
+no job of its own; the agent or coordinator that gets it reads below the text which reference is meant and that it
+reads it with `read_reference`. `@board:<name>` and `@job:<number>` work the same way for boards and jobs.
+
 ## Review by a human
 
 `request_review { images, reference?, note? }` (runner MCP, group `scratchpad`) shows images from Files as a review card

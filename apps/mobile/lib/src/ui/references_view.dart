@@ -90,15 +90,17 @@ class _ReferencesViewState extends State<ReferencesView> {
   }
 }
 
-String _kindLabel(AppLocalizations l10n, ReferenceKind kind) => switch (kind) {
-  ReferenceKind.style => l10n.referenceKindStyle,
-  ReferenceKind.brand => l10n.referenceKindBrand,
-  ReferenceKind.character => l10n.referenceKindCharacter,
-  ReferenceKind.place => l10n.referenceKindPlace,
-  ReferenceKind.object => l10n.referenceKindObject,
-  ReferenceKind.template => l10n.referenceKindTemplate,
-  ReferenceKind.other => l10n.referenceKindOther,
-};
+/// Display name of a reference kind.
+String referenceKindLabel(AppLocalizations l10n, ReferenceKind kind) =>
+    switch (kind) {
+      ReferenceKind.style => l10n.referenceKindStyle,
+      ReferenceKind.brand => l10n.referenceKindBrand,
+      ReferenceKind.character => l10n.referenceKindCharacter,
+      ReferenceKind.place => l10n.referenceKindPlace,
+      ReferenceKind.object => l10n.referenceKindObject,
+      ReferenceKind.template => l10n.referenceKindTemplate,
+      ReferenceKind.other => l10n.referenceKindOther,
+    };
 
 String _historyKindLabel(AppLocalizations l10n, ReferenceHistoryKind kind) =>
     switch (kind) {
@@ -179,7 +181,10 @@ class _ReferenceCard extends StatelessWidget {
                 child: Text(reference.title, style: textTheme.titleMedium),
               ),
               if (sheet != null)
-                Pill(label: _kindLabel(l10n, sheet.kind), tone: Tone.purple),
+                Pill(
+                  label: referenceKindLabel(l10n, sheet.kind),
+                  tone: Tone.purple,
+                ),
             ],
           ),
           const SizedBox(height: 2),

@@ -54,6 +54,7 @@ describe("ChatStore with own chats", () => {
     http.expectOne(`${BASE}/jobs`).flush({ jobs: [] });
     http.expectOne(`${BASE}/thread-images`).flush({ images: [] });
     http.expectOne(`${BASE}/mention-candidates`).flush({ candidates: [] });
+    http.expectOne(`${BASE}/context-mention-candidates`).flush({ candidates: [] });
   }
 
   it("loads the history of the chosen chat and posts into that chat", () => {

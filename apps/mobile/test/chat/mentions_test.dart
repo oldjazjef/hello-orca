@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
+import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/references.dart';
 import 'package:orca_mobile/src/chat/mentions.dart';
 
 MentionCandidate candidate(
@@ -95,5 +97,122 @@ void main() {
       'koordinator',
     ]);
     expect(filterMentionCandidates(all, '', limit: 2), hasLength(2));
+  });
+
+  group('context mentions (@ref:, @board:, @job:)', () {
+    final people = [
+      candidate('coder', 'Coder', kind: MentionKind.agent),
+      candidate('ada', 'Ada Lovelace'),
+    ];
+    const context = [
+      ContextMentionCandidate(
+        kind: ContextMentionKind.ref,
+        key: 'mira',
+        label: 'Mira',
+        referenceKind: ReferenceKind.character,
+      ),
+      ContextMentionCandidate(
+        kind: ContextMentionKind.ref,
+        key: 'house-style',
+        label: 'House style',
+        referenceKind: ReferenceKind.style,
+      ),
+      ContextMentionCandidate(
+        kind: ContextMentionKind.board,
+        key: 'level-ideas',
+        label: 'Level ideas',
+        elementCount: 3,
+      ),
+      ContextMentionCandidate(
+        kind: ContextMentionKind.job,
+        key: '12',
+        label: 'Draw the title screen',
+        detail: '@coder',
+        jobStatus: JobStatus.succeeded,
+      ),
+      ContextMentionCandidate(
+        kind: ContextMentionKind.job,
+        key: '7',
+        label: 'Mira walking cycle',
+        detail: '@coder',
+        jobStatus: JobStatus.running,
+      ),
+    ];
+    List<String> tokens(String text) => mentionSuggestions(
+      activeMentionQuery(text, text.length)!,
+      people,
+      context,
+    ).map((suggestion) => suggestion.token).toList();
+
+    test('are not taken for people, teams or agents', () {
+      expect(
+        extractMentionHandles('@coder use @ref:mira, @board:ideas, @job:12'),
+        ['coder'],
+      );
+    });
+
+    test('keep the colon part in the open term', () {
+      expect(activeMentionQuery('see @ref:Mi', 11)?.query, 'ref:mi');
+      expect(activeMentionQuery('@job:#1', 7)?.query, 'job:#1');
+    });
+
+    test('a bare @ lists the categories, then people', () {
+      expect(tokens('@'), ['ref:', 'board:', 'job:', 'coder', 'ada']);
+    });
+
+    test('after the colon only items of that kind', () {
+      expect(tokens('@ref:'), ['ref:mira', 'ref:house-style']);
+      expect(tokens('@ref:sty'), ['ref:house-style']);
+      expect(tokens('@board:'), ['board:level-ideas']);
+      expect(tokens('@job:#1'), ['job:12']);
+      expect(tokens('@job:walk'), ['job:7']);
+      expect(tokens('@team:'), isEmpty);
+    });
+
+    test('from two letters also matching items without the category', () {
+      expect(tokens('@mi'), ['ref:mira', 'job:7']);
+      expect(tokens('@j'), ['job:']);
+    });
+
+    test('a category is inserted without a space, an item with one', () {
+      final open = activeMentionQuery('see @re', 7)!;
+      final category = applyMentionSuggestion(
+        'see @re',
+        open,
+        const CategorySuggestion(ContextMentionKind.ref),
+      );
+      expect(category.text, 'see @ref:');
+      expect(category.cursor, 9);
+      final item = applyMentionSuggestion(
+        'see @ref:mi',
+        activeMentionQuery('see @ref:mi', 11)!,
+        ContextSuggestion(context.first),
+      );
+      expect(item.text, 'see @ref:mira ');
+      expect(item.cursor, 14);
+    });
+
+    test('parse from the server, also without the newer fields', () {
+      final parsed = ContextMentionCandidate.fromJson({
+        'kind': 'job',
+        'key': '12',
+        'label': 'Draw',
+        'detail': '@coder',
+        'referenceKind': null,
+        'elementCount': null,
+        'jobStatus': 'running',
+      });
+      expect(parsed.token, 'job:12');
+      expect(parsed.jobStatus, JobStatus.running);
+      expect(
+        ContextMentionCandidate.fromJson({
+          'kind': 'board',
+          'key': 'b',
+          'label': 'B',
+          'detail': null,
+        }).elementCount,
+        isNull,
+      );
+    });
   });
 }

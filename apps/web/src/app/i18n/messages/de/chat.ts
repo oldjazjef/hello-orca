@@ -116,6 +116,16 @@ export const chat: Messages["chat"] = {
       team: "Team",
       agent: "Agent",
     },
+    context: {
+      ref: "Referenz",
+      board: "Board",
+      job: "Job",
+      refHint: "Referenz: Stil, Figur, Marke …",
+      boardHint: "Board dieses Projekts",
+      jobHint: "Job nach Nummer",
+      count: "{count}",
+      elements: "{count} Elemente",
+    },
   },
   message: {
     agentBadge: "Agent",
