@@ -95,6 +95,7 @@ void main() {
             'allowedCommands': ['pnpm test', 'npm run build'],
           },
           'model': 'sonnet',
+          'effort': null,
           'providerId': null,
         },
       ],

@@ -1106,6 +1106,7 @@ class OrcaApiClient {
     required int maxParallelJobs,
     required String prompt,
     required String model,
+    String? effort,
     required String? providerId,
   }) async => CoordinatorSettings.fromJson(
     (await _send(
@@ -1116,6 +1117,7 @@ class OrcaApiClient {
         'maxParallelJobs': maxParallelJobs,
         'prompt': prompt.trim(),
         'model': model.trim().isEmpty ? null : model.trim(),
+        'effort': effort,
         'providerId': providerId,
       },
     )).json,

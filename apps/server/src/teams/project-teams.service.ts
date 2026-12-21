@@ -67,6 +67,7 @@ export class ProjectTeamsService {
               permissionMode: agent.permissionMode,
               allowedCommands: agent.allowedCommands,
               model: agent.model,
+              effort: agent.effort,
               providerId: agent.providerId,
               position,
             })),
@@ -121,6 +122,7 @@ export class ProjectTeamsService {
             permissionMode: agent.permissions.mode,
             allowedCommands: agent.permissions.allowedCommands,
             model: agent.model,
+            effort: agent.effort,
             providerId: agent.providerId,
             position,
           };

@@ -92,6 +92,8 @@ export const teams = {
     model: "Model (optional)",
     modelHint: "Leave empty for the CLI default. Suggestions match the capability; any model name of the CLI works, e.g. sonnet or claude-sonnet-5-5.",
     modelPlaceholder: "CLI default",
+    effort: "Effort (optional)",
+    effortHint: "How much the model thinks; higher levels cost more tokens. Not sent to compatible model providers.",
     role: "Role or prompt addition",
     permission: "Permission",
     commands: "Approved commands",

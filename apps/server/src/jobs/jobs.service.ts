@@ -80,6 +80,7 @@ import {
 } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { handoverText } from "./handover.js";
 import { activityOf } from "./job-activity.js";
 import { CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
@@ -321,6 +322,7 @@ export class JobsService {
         permissionMode: spec.agent.permissionMode,
         allowedCommands: spec.agent.allowedCommands,
         model: spec.agent.model,
+        effort: spec.agent.effort,
         providerId: spec.agent.providerId,
         teamPrompt: spec.teamPrompt ?? teamPromptText(spec.team),
         agentPrompt: spec.agent.rolePrompt,
@@ -394,6 +396,7 @@ export class JobsService {
           permissionMode: target.agent.permissionMode,
           allowedCommands: target.agent.allowedCommands,
           model: target.agent.model,
+          effort: target.agent.effort,
           providerId: target.agent.providerId,
           teamPrompt: teamPromptText(target.team),
           agentPrompt: target.agent.rolePrompt,
@@ -766,6 +769,7 @@ export class JobsService {
         permissionMode: agent?.permissionMode ?? origin.permissionMode,
         allowedCommands: agent?.allowedCommands ?? origin.allowedCommands,
         model: agent === undefined ? origin.model : agent.model,
+        effort: agent === undefined ? origin.effort : agent.effort,
         providerId: agent === undefined ? origin.providerId : agent.providerId,
         teamPrompt: team === undefined ? origin.teamPrompt : teamPromptText(team),
         agentPrompt: agent?.rolePrompt ?? origin.agentPrompt,
@@ -1396,6 +1400,7 @@ export class JobsService {
           permissionMode: origin.permissionMode,
           allowedCommands: origin.allowedCommands,
           model: origin.model,
+          effort: origin.effort,
           providerId: origin.providerId,
           teamPrompt: origin.teamPrompt,
           agentPrompt: origin.agentPrompt,
@@ -1453,11 +1458,18 @@ export class JobsService {
       runnerId: row.runnerId,
       branch: row.job.branch,
       repositories,
-      prompt: { team: await this.teamPromptFor(row.job), agent: row.job.agentPrompt, instruction: row.job.instruction },
+      prompt: {
+        team: row.job.teamPrompt,
+        agent: row.job.agentPrompt,
+        instruction: row.job.instruction,
+        ...(await this.statusFor(row.job)),
+        ...(await this.handoverFor(row.job)),
+      },
       limits: { timeoutMs: row.job.timeoutMs, maxTurns: row.job.maxTurns },
       capability: row.job.capability,
       permissions: { mode: row.job.permissionMode, allowedCommands: row.job.allowedCommands },
       ...(row.job.model === null ? {} : { model: row.job.model }),
+      ...(row.job.effort === null ? {} : { effort: row.job.effort }),
       ...(await this.providerFor(row.job.providerId)),
       commitTrailer: jobCommitTrailer(row.job.number),
       ...(row.job.coordinator ? { coordinator: true } : {}),
@@ -1493,16 +1505,29 @@ export class JobsService {
   }
 
   /**
-   * The team prompt at start: a coordinator run additionally gets the current project state (jobs, pull requests,
-   * change sets, plans) so that it answers questions about the state from the data instead of guessing in the code. It is only built
-   * here so that it is still correct after a wait in the queue.
+   * A coordinator run additionally gets the current project state (jobs, pull requests, change sets, plans) so that it
+   * answers questions about the state from the data instead of guessing in the code. It is only built here so that it is
+   * still correct after a wait in the queue.
    */
-  private async teamPromptFor(job: JobRow): Promise<string> {
+  private async statusFor(job: JobRow): Promise<Pick<AssignJobMessage["prompt"], "status">> {
     if (!job.coordinator) {
-      return job.teamPrompt;
+      return {};
     }
     const status = await loadProjectStatus(this.db, job.projectId, { excludeJobId: job.id });
-    return `${job.teamPrompt}\n\n${projectStatusText(status)}`;
+    return { status: projectStatusText(status) };
+  }
+
+  /** For a job that continues another one: how the earlier run ended. */
+  private async handoverFor(job: JobRow): Promise<Pick<AssignJobMessage["prompt"], "handover">> {
+    if (job.continuesJobId === null) {
+      return {};
+    }
+    const [origin] = await this.db.select().from(jobs).where(eq(jobs.id, job.continuesJobId)).limit(1);
+    if (origin === undefined) {
+      return {};
+    }
+    const result = origin.summary ?? (await this.lastTextOutput(origin.id)) ?? null;
+    return { handover: handoverText({ number: origin.number, status: origin.status, result, error: origin.error, sameBranch: origin.branch === job.branch }) };
   }
 
   /** The `cancelJob` message for the host if the job is still on this host. */
@@ -1656,7 +1681,14 @@ export class JobsService {
               }),
           ...(message.usage === undefined
             ? {}
-            : { costUsd: message.usage.costUsd, inputTokens: message.usage.inputTokens, outputTokens: message.usage.outputTokens, cacheTokens: message.usage.cacheTokens }),
+            : {
+                costUsd: message.usage.costUsd,
+                inputTokens: message.usage.inputTokens,
+                outputTokens: message.usage.outputTokens,
+                cacheTokens: message.usage.cacheTokens,
+                cacheWriteTokens: message.usage.cacheWriteTokens,
+                contextTokens: message.usage.contextTokens,
+              }),
         })
         .where(and(eq(jobs.id, job.id), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
         .returning({ id: jobs.id });
@@ -2211,6 +2243,7 @@ export function toJob(row: {
     teamId: job.teamId,
     teamName: job.teamName,
     model: job.model,
+    effort: job.effort,
     instruction: job.instruction,
     repositoryAliases: job.repositoryAliases,
     createdById: job.createdByUserId,
@@ -2246,7 +2279,7 @@ export function toJob(row: {
     usage:
       job.inputTokens === null || job.outputTokens === null
         ? null
-        : { costUsd: job.costUsd, inputTokens: job.inputTokens, outputTokens: job.outputTokens, cacheTokens: job.cacheTokens ?? 0 },
+        : { costUsd: job.costUsd, inputTokens: job.inputTokens, outputTokens: job.outputTokens, cacheTokens: job.cacheTokens ?? 0, cacheWriteTokens: job.cacheWriteTokens, contextTokens: job.contextTokens },
     closedAt: job.closedAt === null ? null : toIso(job.closedAt),
     closeReason: job.closeReason,
     flowArchivedAt: job.flowArchivedAt === null ? null : toIso(job.flowArchivedAt),

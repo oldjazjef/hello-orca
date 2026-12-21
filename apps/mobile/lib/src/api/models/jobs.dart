@@ -27,6 +27,53 @@ enum JobStatus {
       this == waitingForInput;
 }
 
+/// Reasoning effort of an agent (`AgentEffort`); the CLI's default is `null`.
+const agentEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/// Costs and tokens of a job (`JobUsage`).
+class JobUsage {
+  const JobUsage({
+    required this.costUsd,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.cacheTokens,
+    required this.cacheWriteTokens,
+  });
+
+  /// `null` for jobs without usage and for older or unknown shapes.
+  static JobUsage? tryFromJson(Object? json) => switch (json) {
+    {
+      'costUsd': num? costUsd,
+      'inputTokens': int inputTokens,
+      'outputTokens': int outputTokens,
+      'cacheTokens': int cacheTokens,
+    } =>
+      JobUsage(
+        costUsd: costUsd?.toDouble(),
+        inputTokens: inputTokens,
+        outputTokens: outputTokens,
+        cacheTokens: cacheTokens,
+        cacheWriteTokens: switch (json['cacheWriteTokens']) {
+          int written => written,
+          _ => null,
+        },
+      ),
+    _ => null,
+  };
+
+  final double? costUsd;
+
+  /// Input tokens outside the prompt cache.
+  final int inputTokens;
+  final int outputTokens;
+
+  /// Tokens written to and read from the prompt cache.
+  final int cacheTokens;
+
+  /// The written part of [cacheTokens]; `null` = unknown.
+  final int? cacheWriteTokens;
+}
+
 /// Kind of an output block (`JobOutputKind`).
 enum JobOutputKind {
   text('text'),
@@ -118,6 +165,8 @@ class Job {
     required this.startedAt,
     required this.finishedAt,
     required this.model,
+    this.effort,
+    this.usage,
     required this.attempt,
     required this.activity,
     required this.latestReply,
@@ -222,6 +271,11 @@ class Job {
         startedAt: startedAt == null ? null : parseIsoTimestamp(startedAt),
         finishedAt: finishedAt == null ? null : parseIsoTimestamp(finishedAt),
         model: model,
+        effort: switch (json['effort']) {
+          String effort => effort,
+          _ => null,
+        },
+        usage: JobUsage.tryFromJson(json['usage']),
         attempt: attempt,
         activity: activity,
         latestReply: latestReply == null
@@ -281,6 +335,8 @@ class Job {
     startedAt: startedAt,
     finishedAt: finishedAt,
     model: model,
+    effort: effort,
+    usage: usage,
     attempt: attempt,
     activity: activity,
     latestReply: reply,
@@ -373,6 +429,12 @@ class Job {
 
   /// Model the job runs with; `null` = the CLI's default.
   final String? model;
+
+  /// Reasoning effort the job runs with; `null` = the CLI's default.
+  final String? effort;
+
+  /// Costs and tokens; `null` as long as the CLI has reported nothing.
+  final JobUsage? usage;
 
   /// Attempt (from 1): a retry keeps the number, only `attempt` counts up.
   final int attempt;

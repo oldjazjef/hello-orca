@@ -3,7 +3,7 @@ import { AgentRequestMessage, AgentResponseMessage } from "./agent.js";
 import { MergeMethod, MergeOutcomeStatus, PullRequestState } from "./change-sets.js";
 import { AgentLoginStatus, LoginCode, LoginFlowFields, LoginProvider } from "./logins.js";
 import { JobHarness, JobUsage, NetworkPolicy, RunnerLimits, VERIFY_MAX_REPAIR_ROUNDS } from "./harness.js";
-import { AgentModel } from "./models.js";
+import { AgentEffort, AgentModel } from "./models.js";
 import { JobProvider } from "./providers.js";
 import { AgentPermissions } from "./permissions.js";
 import { KnowledgeBriefing } from "./knowledge.js";
@@ -76,10 +76,15 @@ import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
  * never over the socket. A host announces that it can run connectors with the capability `connectors`; the server does not send
  * `runConnector` to a host without it and tells the user that the host is too old instead. An older host that receives the message anyway
  * would drop it as invalid, so the server never does that.
+ *
+ * Version 15 (token usage): `assignJob` carries `effort`, `prompt.status` and `prompt.handover` (the coordinator's project
+ * state is no longer part of `prompt.team`), and `harness` carries `resumeSameRole` and `economy`; `jobResult.usage` carries
+ * `cacheWriteTokens` and `contextTokens`. An older host would ignore them and drop the project state and the handover; older
+ * hosts are therefore rejected.
  */
 
 /** Version of the wire protocol. The server rejects hosts with a different version with a clear message (FR-SRV-13). */
-export const HOST_PROTOCOL_VERSION = 14;
+export const HOST_PROTOCOL_VERSION = 15;
 
 /** Path of the WebSocket endpoint (same origin and port as the API so that the reverse proxy suffices). */
 export const HOST_CONNECT_PATH = "/api/hosts/connect";
@@ -426,6 +431,10 @@ export const JobPrompt = z.object({
   team: z.string().max(30_000),
   agent: z.string().max(30_000),
   instruction: z.string().max(30_000),
+  /** Coordinator runs: the current project state (jobs, pull requests, change sets, plans). */
+  status: z.string().max(30_000).optional(),
+  /** Jobs that continue another one: how the earlier run ended. */
+  handover: z.string().max(30_000).optional(),
 });
 export type JobPrompt = z.infer<typeof JobPrompt>;
 
@@ -458,6 +467,8 @@ export const AssignJobMessage = z.object({
   permissions: AgentPermissions,
   /** Model of the CLI (`--model`); if absent, the CLI uses its default model. */
   model: AgentModel.optional(),
+  /** Reasoning effort of the CLI; if absent, the CLI uses its default. */
+  effort: AgentEffort.optional(),
   /** Model provider (API key or compatible endpoint) instead of the CLI's login on the host; absent = login. */
   provider: JobProvider.optional(),
   /** Line that every commit of the job carries as a trailer, e.g. `Orca-Job: #142` (FR-AUD-02). */

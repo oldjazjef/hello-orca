@@ -101,6 +101,7 @@ class TeamCard extends StatelessWidget {
                       '@${agent.handle}',
                       agent.capability,
                       ?agent.model,
+                      ?agent.effort,
                     ].join(' · '),
                   ),
               ],

@@ -99,6 +99,8 @@ import { ChainLimit } from "./chain-limit";
               <dd><code>{{ job.branch }}</code></dd>
               <dt>{{ t("chat.thread.model") }}</dt>
               <dd data-testid="job-model">{{ job.model ?? t("chat.thread.defaultModel") }}</dd>
+              <dt>{{ t("chat.thread.effort") }}</dt>
+              <dd data-testid="job-effort">{{ job.effort ?? t("chat.thread.defaultModel") }}</dd>
               <dt>Host</dt>
               <dd data-testid="job-host">{{ job.hostName ?? t("chat.thread.noHost") }}</dd>
               @if (checksText(job); as text) {

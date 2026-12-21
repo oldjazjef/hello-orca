@@ -18,6 +18,7 @@ function job(number: number, overrides: Partial<Job> = {}): Job {
     teamId: null,
     teamName: "Entwicklung",
     model: null,
+    effort: null,
     instruction: `Aufgabe ${String(number)}`,
     repositoryAliases: [],
     createdById: null,

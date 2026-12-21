@@ -14,6 +14,7 @@ export function sidebarJob(overrides: Partial<SidebarJob>): SidebarJob {
     teamId: null,
     teamName: "Code",
     model: null,
+    effort: null,
     instruction: "@coder Make the login nicer",
     repositoryAliases: [],
     createdById: null,

@@ -701,6 +701,7 @@ class _CoordinatorScreenState extends State<CoordinatorScreen> {
   final _prompt = TextEditingController();
   bool _approval = true;
   String? _providerId;
+  String? _effort;
   String _capability = 'claude';
   FieldProblem? _parallelProblem;
   FieldProblem? _modelProblem;
@@ -731,6 +732,7 @@ class _CoordinatorScreenState extends State<CoordinatorScreen> {
     _model.text = settings.model ?? '';
     _prompt.text = settings.prompt;
     _providerId = settings.providerId;
+    _effort = settings.effort;
     _capability = settings.capability;
     return (settings: settings, providers: providers);
   }
@@ -761,6 +763,7 @@ class _CoordinatorScreenState extends State<CoordinatorScreen> {
         maxParallelJobs: parallel,
         prompt: _prompt.text,
         model: _model.text,
+        effort: _effort,
         providerId: _providerId,
       ),
       failure: l10n.saveFailed,
@@ -869,6 +872,14 @@ class _CoordinatorScreenState extends State<CoordinatorScreen> {
                     ],
                   ),
                 ),
+              const SizedBox(height: 12),
+              EffortField(
+                key: const Key('coordinator-effort'),
+                value: _effort,
+                onChanged: editable
+                    ? (value) => setState(() => _effort = value)
+                    : null,
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: _prompt,

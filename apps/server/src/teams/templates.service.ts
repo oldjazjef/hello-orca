@@ -105,6 +105,7 @@ export class TemplatesService {
         permissionMode: agent.permissions.mode,
         allowedCommands: agent.permissions.allowedCommands,
         model: agent.model,
+        effort: agent.effort,
         providerId: agent.providerId,
         position,
       })),

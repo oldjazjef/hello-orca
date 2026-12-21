@@ -260,6 +260,7 @@ class _AgentRow extends StatelessWidget {
     final details = [
       agent.capability.trim(),
       if (model.isNotEmpty) model,
+      ?agent.effort,
       permissionLabel(l10n, agent.permissionMode),
     ].join(' · ');
     return OrcaCard(
@@ -537,6 +538,17 @@ class _AgentEditorScreenState extends State<AgentEditorScreen> {
                 ],
               ),
             ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: EffortField(
+              key: const Key('agent-effort'),
+              value: _agent.effort,
+              onChanged: (value) {
+                _agent.effort = value;
+                _changed();
+              },
+            ),
+          ),
           _field('rolePrompt', _role, l10n.agentRole, maxLines: 8),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),

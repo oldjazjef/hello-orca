@@ -135,6 +135,18 @@ describe("RunnerSection", () => {
     expect(query("[data-testid=runner-list]")?.textContent).toContain("starting");
   });
 
+  it("replaces the ended runner of the host when a new one starts, other hosts keep theirs", () => {
+    const ended = { state: "stopped", error: "The container no longer exists on the host." };
+    setup([host(MY_HOST, ME)], [runner("99999999-9999-4999-8999-999999999999", ME, ended), runner(OTHER_RUNNER, OTHER, ended)]);
+    query("form button")?.click();
+    http.expectOne(RUNNERS_URL).flush(runner(MY_RUNNER, ME, { state: "starting" }));
+    fixture.detectChanges();
+    const rows = queryAll("[data-testid=runner-list] tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain("starting");
+    expect(rows[1]?.textContent).toContain("Other PC");
+  });
+
   it("shows the server's message when the start is rejected (e.g. limit)", () => {
     setup([host(MY_HOST, ME)], []);
     query("form button")?.click();

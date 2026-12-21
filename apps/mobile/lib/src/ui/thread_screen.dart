@@ -786,6 +786,10 @@ class _JobFacts extends StatelessWidget {
         _MetaRow(label: l10n.metaBranch, value: job.branch, mono: true),
         if (job.model != null)
           _MetaRow(label: l10n.metaModel, value: job.model!),
+        if (job.effort != null)
+          _MetaRow(label: l10n.metaEffort, value: job.effort!),
+        if (job.usage case final usage?)
+          _MetaRow(label: l10n.metaUsage, value: usageText(l10n, usage)),
         if (job.attempt > 1)
           _MetaRow(label: l10n.metaAttempt, value: '${job.attempt}'),
         if (job.hostName != null)

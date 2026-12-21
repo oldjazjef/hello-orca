@@ -14,7 +14,7 @@ import {
   workingDirectory,
 } from "./job-plan.js";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
-import { codexProviderArgs, codexWebSearchAvailable } from "./provider-plan.js";
+import { codexProviderArgs, codexWebSearchAvailable, effortOf } from "./provider-plan.js";
 
 // Arguments for `codex exec` (Codex CLI 0.174.0, checked with `codex exec --help` and the trial run in
 // `apps/host/test/codex-plan.test.ts`). As with Claude there is no shell string: every element is one argument.
@@ -132,6 +132,26 @@ export function codexModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
   return job.model === undefined ? [] : ["--model", job.model];
 }
 
+/** `-c model_reasoning_effort` if the agent sets one and the endpoint takes it (`effortOf`). */
+export function codexEffortArgs(job: Pick<AssignJobMessage, "effort" | "provider">): string[] {
+  const effort = effortOf(job);
+  return effort === undefined ? [] : ["-c", `model_reasoning_effort=${tomlString(effort)}`];
+}
+
+/** Rough size of a token, to translate the output limit in characters into Codex's limit in tokens. */
+const CHARS_PER_TOKEN = 4;
+
+/** "Token saver" plugin for Codex: limit of a tool's output and the size at which the conversation is compacted. */
+export function codexEconomyArgs(job: Pick<AssignJobMessage, "harness">): string[] {
+  const economy = harnessOf(job).economy;
+  const chars = economy?.maxOutputChars ?? null;
+  const compact = economy?.compactAtTokens ?? null;
+  return [
+    ...(chars === null ? [] : ["-c", `tool_output_token_limit=${String(Math.floor(chars / CHARS_PER_TOKEN))}`]),
+    ...(compact === null ? [] : ["-c", `model_auto_compact_token_limit=${String(compact)}`]),
+  ];
+}
+
 /**
  * Arguments for `codex exec`. `--json` delivers the events as JSONL, `--cd` sets the working directory, the
  * approvals are never interactive (`approval_policy="never"`). The prompt comes after `--`.
@@ -144,6 +164,8 @@ export function codexArgv(job: AssignJobMessage, prompt: string, socketPath: str
     "--cd",
     workingDirectory(job),
     ...codexModelArgs(job),
+    ...codexEffortArgs(job),
+    ...codexEconomyArgs(job),
     ...codexPermissionArgs(job),
     ...(codexWebSearchAvailable(job) ? CODEX_WEB_SEARCH_ARGS : CODEX_NO_WEB_SEARCH_ARGS),
     ...codexProviderArgs(job.provider),

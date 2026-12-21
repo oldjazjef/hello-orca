@@ -16,6 +16,7 @@ const AGENT_ROW = {
   permissionMode: "edit",
   allowedCommands: "",
   model: "",
+  effort: "",
   providerId: "",
 };
 
@@ -32,6 +33,7 @@ const CODER: AgentFormSource = {
   repositoryAliases: ["game-client"],
   permissions: { mode: "edit", allowedCommands: [] },
   model: null,
+  effort: null,
   providerId: null,
 };
 
@@ -246,7 +248,7 @@ describe("TeamEditor (agents editor and validation)", () => {
         goal: "",
         description: "",
         workingMode: "",
-        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"], permissions: { mode: "edit", allowedCommands: [] }, model: null, providerId: null }],
+        agents: [{ name: "Coder", handle: "coder", rolePrompt: "", capability: "claude", repositoryAliases: ["game-client"], permissions: { mode: "edit", allowedCommands: [] }, model: null, effort: null, providerId: null }],
       },
     ]);
   });

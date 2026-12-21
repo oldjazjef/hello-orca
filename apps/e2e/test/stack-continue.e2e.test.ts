@@ -42,6 +42,11 @@ describe("continuing a finished job", () => {
     // Resumed, not restarted: the model saw the first conversation (step 2 of the original script) and the reply.
     const resumed = llm.callsOf("Create the notes page").filter((call) => call.step >= 2);
     expect(resumed.length).toBeGreaterThanOrEqual(1);
+    // Same agent, resumed session: the short prompt, not the team prompt and the notes again.
+    const prompt = resumed[0]?.userText ?? "";
+    expect(prompt).toContain(`This is job #${String(continuation.number)} now.`);
+    expect(prompt).toContain("still apply");
+    expect(prompt).not.toContain("hello-orca tools:");
     const threadTexts = (await stack.messages(project, `?threadId=${first.threadRootMessageId}`)).messages.map((message) => message.body);
     expect(threadTexts.some((text) => text.includes(`Continuing #${String(first.number)} as #${String(continuation.number)}`))).toBe(true);
   });

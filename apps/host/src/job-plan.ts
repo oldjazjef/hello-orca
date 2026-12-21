@@ -1,6 +1,7 @@
 import { type AssignJobMessage, AgentToolName, BoardToolName, DEFAULT_JOB_HARNESS, expandVariableRefs, FileToolName, type JobHarness, jobBranchName, MEMORY_MAX_CHARS, ReferenceToolName, type RepositorySpec } from "@orca/protocol";
 import { z } from "zod";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
+import { effortOf } from "./provider-plan.js";
 
 // Pure functions for a job's steps: paths, argument lists (without a shell), prompt, commit texts and links.
 // Nothing here executes anything; `DockerJobExecutor` does that.
@@ -365,6 +366,11 @@ export function referencesNote(job: Pick<AssignJobMessage, "references">): strin
  */
 export const RULE_GUARD_NOTE = "\n  Rule check: before you finish, review your change against the rules above (also after the verify command is green). For each rule that your change breaks, fix it, or if you cannot, name it in your final message as \"Rule violation [<rule id>]: <what and why>\". End your final message with one line \"Rules checked: <number> (violations: <number>)\".";
 
+/** The approved rules of the knowledge briefing with the rule check; empty without rules. */
+function approvedRulesNote(knowledge: NonNullable<AssignJobMessage["knowledge"]>): string {
+  return knowledge.rules.length === 0 ? "" : `\n  Approved rules of this project (follow them):\n${knowledge.rules.map((rule) => `  - [${rule.id}] ${rule.title}${rule.body === "" ? "" : `: ${rule.body.replace(/\s+/g, " ")}`}`).join("\n")}${RULE_GUARD_NOTE}`;
+}
+
 /**
  * Note on the project's knowledge base: the tools, how to use them, and (unless the project's proactivity is off) the
  * approved rules every job should know. The server decides which rules go in (`knowledge`); the note only formats them.
@@ -383,8 +389,7 @@ export function knowledgeNote(job: Pick<AssignJobMessage, "knowledge">): string 
     ask: " When the task conflicts with the knowledge, or the knowledge has a gap that matters, ask a human before you go on.",
     auto: " Record decisions and facts that come up during the task with knowledge_propose on your own, without asking first.",
   };
-  const rules = knowledge.rules.length === 0 ? "" : `\n  Approved rules of this project (follow them):\n${knowledge.rules.map((rule) => `  - [${rule.id}] ${rule.title}${rule.body === "" ? "" : `: ${rule.body.replace(/\s+/g, " ")}`}`).join("\n")}${RULE_GUARD_NOTE}`;
-  return `${intro}${proactivity[knowledge.proactivity]}${rules}`;
+  return `${intro}${proactivity[knowledge.proactivity]}${approvedRulesNote(knowledge)}`;
 }
 
 /** Note to the CLI: folder structure, commit trailer, hello-orca tools and that nothing is pushed. */
@@ -460,9 +465,39 @@ export function orcaNote(job: AssignJobMessage): string {
   return lines.join("\n");
 }
 
-/** Prompt of the CLI: team prompt, agent prompt, task and the hello-orca note (FR-JOB-05). */
-export function buildPrompt(job: AssignJobMessage): string {
-  const sections = [job.prompt.team, job.prompt.agent, job.prompt.instruction].map((section) => section.trim()).filter((section) => section !== "");
+/** The non-empty prompt sections, trimmed. */
+function filledSections(sections: readonly (string | undefined)[]): string[] {
+  return sections.map((section) => section?.trim() ?? "").filter((section) => section !== "");
+}
+
+/** What a resumed conversation cannot know yet: this job's number, folder, branch and commit trailer, and the current rules. */
+export function resumeNote(job: AssignJobMessage): string {
+  const lines = [
+    "Notes from hello-orca:",
+    `- This is job #${String(job.jobNumber)} now. You are working in ${workingDirectory(job)}.`,
+  ];
+  if (job.repositories.length > 0) {
+    lines.push(`- Your branch is "${localBranchOf(job)}".`);
+  }
+  if (job.coordinator !== true && job.permissions.mode !== "read_only") {
+    lines.push(`- Every commit should contain the line "${job.commitTrailer}" as a trailer.`);
+  }
+  lines.push("- Your role and the notes from hello-orca at the start of this conversation still apply.");
+  return `${lines.join("\n")}${job.knowledge === undefined ? "" : approvedRulesNote(job.knowledge)}`;
+}
+
+/**
+ * Prompt of the CLI (FR-JOB-05). A fresh conversation gets everything: team prompt, project state, agent prompt, task,
+ * handover from the earlier run, project memory and the hello-orca note. A resumed one (`resumed`: the CLI's session was
+ * actually restored) already has its role if it is unchanged (`resumeSameRole`): then task, project state and a short note
+ * are enough. With another role it gets the full prompt, without the handover it has seen itself.
+ */
+export function buildPrompt(job: AssignJobMessage, { resumed = false }: { readonly resumed?: boolean } = {}): string {
+  const { team, status, agent, instruction, handover } = job.prompt;
+  if (resumed && harnessOf(job).resumeSameRole === true) {
+    return filledSections([instruction, status, resumeNote(job)]).join("\n\n");
+  }
+  const sections = filledSections([team, status, agent, instruction, resumed ? undefined : handover]);
   const memory = harnessOf(job).memory;
   if (memory !== undefined && memory.trim() !== "") {
     sections.push(`Project memory (notes about this project, maintained by humans and the coordinator):\n${memory.trim()}`);
@@ -480,6 +515,46 @@ export function buildPrompt(job: AssignJobMessage): string {
 /** `--model <name>` for Claude if the agent specifies a model; otherwise nothing (CLI default model). */
 export function claudeModelArgs(job: Pick<AssignJobMessage, "model">): string[] {
   return job.model === undefined ? [] : ["--model", job.model];
+}
+
+/** `--effort <level>` if the agent sets one and the endpoint takes it (`effortOf`). */
+export function claudeEffortArgs(job: Pick<AssignJobMessage, "effort" | "provider">): string[] {
+  const effort = effortOf(job);
+  return effort === undefined ? [] : ["--effort", effort];
+}
+
+/** Above this, `BASH_MAX_OUTPUT_LENGTH` alone no longer raises what Claude receives inline. */
+const CLAUDE_DEFAULT_INLINE_CHARS = 30_000;
+/** Upper clamp of Claude Code's `bashOutputMaxChars` setting. */
+const CLAUDE_MAX_INLINE_CHARS = 128_000;
+
+/**
+ * "Token saver" plugin: a limit above Claude Code's default inline ceiling needs the `bashOutputMaxChars` setting, which
+ * then replaces the environment variable.
+ */
+export function claudeEconomyArgs(job: Pick<AssignJobMessage, "harness">): string[] {
+  const chars = harnessOf(job).economy?.maxOutputChars ?? null;
+  return chars === null || chars <= CLAUDE_DEFAULT_INLINE_CHARS ? [] : ["--settings", JSON.stringify({ bashOutputMaxChars: Math.min(chars, CLAUDE_MAX_INLINE_CHARS) })];
+}
+
+/**
+ * "Token saver" plugin for Claude Code: output beyond the limit goes to a file the agent can read (it gets a preview and
+ * the path), the conversation is compacted at the given size, and subagents without a model of their own use the given
+ * one. The subagent model only applies where Claude's model names exist (host login, Anthropic API) and not for an agent
+ * that already runs on Haiku.
+ */
+export function claudeEconomyEnv(job: Pick<AssignJobMessage, "harness" | "provider" | "model">): Record<string, string> {
+  const economy = harnessOf(job).economy;
+  if (economy === undefined) {
+    return {};
+  }
+  const claudeModels = job.provider === undefined || job.provider.kind === "anthropic";
+  const subagentModel = claudeModels && job.model?.includes("haiku") !== true ? economy.subagentModel : null;
+  return {
+    ...(economy.maxOutputChars === null ? {} : { BASH_MAX_OUTPUT_LENGTH: String(economy.maxOutputChars) }),
+    ...(economy.compactAtTokens === null ? {} : { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(economy.compactAtTokens) }),
+    ...(subagentModel === null ? {} : { CLAUDE_CODE_SUBAGENT_MODEL: subagentModel }),
+  };
 }
 
 function disallowedToolsArgs(job: PermissionContext): string[] {
@@ -509,6 +584,8 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string, options
     "--max-turns",
     String(job.limits.maxTurns),
     ...claudeModelArgs(job),
+    ...claudeEffortArgs(job),
+    ...claudeEconomyArgs(job),
     ...claudePermissionArgs(job),
     ...(options.resumeSessionId === undefined ? [] : ["--resume", options.resumeSessionId]),
     ...(harness.maxCostUsd === undefined ? [] : ["--max-budget-usd", String(harness.maxCostUsd)]),
@@ -520,7 +597,7 @@ export function claudeArgv(job: AssignJobMessage, mcpConfigPath: string, options
     "--allowedTools",
     ...claudeAllowedTools(job),
     "--",
-    options.prompt ?? buildPrompt(job),
+    options.prompt ?? buildPrompt(job, { resumed: options.resumeSessionId !== undefined }),
   ];
 }
 
