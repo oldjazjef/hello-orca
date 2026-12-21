@@ -155,6 +155,25 @@ class DemoBackend extends http.BaseClient {
         });
       case ('GET', ['workspaces', _, 'projects']):
         return _json({'projects': _projects});
+      case ('GET', ['workspaces', _, 'chat-activity']):
+        // Demo jobs only run; nothing waits for the reviewer.
+        final running = {
+          for (final job in _jobs.values)
+            if (const {'queued', 'running'}.contains(job['status']))
+              job['projectId'],
+        };
+        return _json({
+          'activity': [
+            for (final project in running)
+              {
+                'projectId': project,
+                'chatId': null,
+                'state': 'working',
+                'reasons': <String>[],
+                'working': true,
+              },
+          ],
+        });
       case ('GET', ['workspaces', _, 'projects', final project, 'messages']):
         final thread = url.queryParameters['threadId'];
         final chat = thread == null ? url.queryParameters['chatId'] : null;

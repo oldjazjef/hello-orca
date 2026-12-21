@@ -69,3 +69,38 @@ List<ChatActivity> parseChatActivity(Object? json) => switch (json) {
     entries.map(ChatActivity.fromJson).toList(),
   _ => throw ApiFormatException.shape('ChatActivityResponse'),
 };
+
+/// What is going on in a project, merged from its chats: why it waits for a human and whether work is happening.
+class ProjectActivity {
+  const ProjectActivity({required this.reasons, required this.working});
+
+  /// Reasons in the order of [AttentionReason]; empty if nothing waits for a human.
+  final List<AttentionReason> reasons;
+
+  /// A job is open in any chat of the project.
+  final bool working;
+
+  bool get needsInput => reasons.isNotEmpty;
+}
+
+/// Status per project from `chat-activity`; projects where nothing is going on are left out.
+Map<String, ProjectActivity> projectActivities(List<ChatActivity> activity) {
+  final reasons = <String, Set<AttentionReason>>{};
+  final working = <String, bool>{};
+  for (final entry in activity) {
+    reasons.putIfAbsent(entry.projectId, () => {}).addAll(entry.reasons);
+    working[entry.projectId] =
+        (working[entry.projectId] ?? false) || entry.working;
+  }
+  return {
+    for (final MapEntry(key: projectId, value: set) in reasons.entries)
+      if (set.isNotEmpty || working[projectId]!)
+        projectId: ProjectActivity(
+          reasons: [
+            for (final reason in AttentionReason.values)
+              if (set.contains(reason)) reason,
+          ],
+          working: working[projectId]!,
+        ),
+  };
+}

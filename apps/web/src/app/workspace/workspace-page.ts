@@ -3,10 +3,11 @@ import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideHash, lucidePlus } from "@ng-icons/lucide";
-import type { Host, WorkspaceDetail } from "@orca/protocol";
+import type { AttentionReason, Host, WorkspaceDetail } from "@orca/protocol";
 import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { AuthState } from "../auth/auth-state";
+import { ChatActivityStore } from "../chat/chat-activity";
 import { hostStatusLabel } from "../host/host-labels";
 import { formatDate, t } from "../i18n/i18n";
 import { EmptyState } from "../ui/empty-state";
@@ -46,6 +47,8 @@ export class WorkspacePage {
   private readonly authState = inject(AuthState);
   protected readonly workspaceState = inject(WorkspaceState);
   protected readonly t = t;
+  /** Per project: waiting on you (yellow) and/or running (spinner), as in the sidebar. */
+  protected readonly projectStatus = inject(ChatActivityStore).byProject;
 
   protected readonly detail = signal<DetailState>({ kind: "loading" });
   protected readonly creating = signal(false);
@@ -114,6 +117,12 @@ export class WorkspacePage {
 
   protected percent(host: Host): string {
     return `${String(Math.min(100, Math.round((host.activeRunners / Math.max(host.maxRunners, 1)) * 100)))}%`;
+  }
+
+  /** «Waiting on you · Question, Approval». */
+  protected attentionText(reasons: readonly AttentionReason[]): string {
+    const labels = reasons.map((reason) => t(`workspace.page.statusReason.${reason}`));
+    return `${t("workspace.page.statusAttention")} · ${labels.join(", ")}`;
   }
 
   protected formatDate(iso: string): string {

@@ -49,6 +49,55 @@
   text-decoration: none;
 }
 
+.project-card--attention {
+  border-color: color-mix(in oklab, oklch(0.83 0.16 85) 70%, var(--border));
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--spacing) * 1.5);
+}
+
+/* Same marks as in the sidebar: yellow dot = your input is needed, spinning arc = work is happening. */
+.activity {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+}
+
+.activity--working::before {
+  content: "";
+  box-sizing: border-box;
+  inline-size: 0.7rem;
+  block-size: 0.7rem;
+  border-radius: 50%;
+  border: 2px solid color-mix(in oklab, currentColor 25%, transparent);
+  border-block-start-color: currentColor;
+  animation: activity-spin 0.8s linear infinite;
+}
+
+.activity--attention::before {
+  content: "";
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: oklch(0.83 0.16 85);
+}
+
+@keyframes activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity--working::before {
+    animation-duration: 2.4s;
+  }
+}
+
 .card-title {
   display: flex;
   align-items: center;

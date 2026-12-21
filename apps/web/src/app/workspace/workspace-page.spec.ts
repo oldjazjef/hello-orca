@@ -4,6 +4,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { AuthState } from "../auth/auth-state";
+import { ChatActivityStore } from "../chat/chat-activity";
 import { greeting, WorkspacePage } from "./workspace-page";
 
 const WS = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -64,6 +65,20 @@ describe("WorkspacePage (overview)", () => {
     root.querySelector<HTMLButtonElement>("[data-testid=add-project-card]")?.click();
     harness.detectChanges();
     expect(root.querySelector("[role=dialog]")).not.toBeNull();
+  });
+
+  it("shows per project whether something runs or waits on you", () => {
+    expect(root.querySelector("[data-testid=project-status-attention]")).toBeNull();
+    expect(root.querySelector("[data-testid=project-status-working]")).toBeNull();
+    const projectId = "33333333-3333-4333-8333-333333333333";
+    TestBed.inject(ChatActivityStore).raw.set([
+      { projectId, chatId: null, state: "attention", reasons: ["approval"], working: true },
+      { projectId, chatId: "44444444-4444-4444-8444-444444444444", state: "attention", reasons: ["question"], working: false },
+    ]);
+    harness.detectChanges();
+    expect(root.querySelector("[data-testid=project-status-attention]")?.textContent).toBe("Waiting on you · Question, Approval");
+    expect(root.querySelector("[data-testid=project-status-working]")?.textContent).toBe("Running");
+    expect(root.querySelector("[data-testid=project-card]")?.classList).toContain("project-card--attention");
   });
 
 });
