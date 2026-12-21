@@ -13,7 +13,8 @@ export interface Viewport {
 }
 
 export const ZOOM_MIN = 0.1;
-export const ZOOM_MAX = 8;
+/** Far in, images load in full resolution (see board-images.ts). */
+export const ZOOM_MAX = 40;
 
 /** Stroke widths of the toolbar. */
 export const STROKE_SIZES = [

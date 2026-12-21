@@ -132,7 +132,7 @@ export function richBlocks(text: string): RichBlock[] {
 }
 
 const INLINE =
-  /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)»"'])|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])|(?<=^|[\s(])(@[a-zA-Z0-9-]+)/g;
+  /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)»"'])|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])|(?<=^|[\s(])(@[a-zA-Z0-9-]+(?::#?[a-zA-Z0-9-]+)?)/g;
 
 /**
  * Splits a line into text, **bold**, *italic*, `code`, links ([text](https://…) and bare URLs) and @mentions.

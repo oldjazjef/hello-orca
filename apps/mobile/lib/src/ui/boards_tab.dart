@@ -7,11 +7,13 @@ import 'package:orca_mobile/src/chat/chat_controller.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/ui/board_view.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
-/// The board tab: a bar with the open board (switch, create, rename, delete) above the board itself. In a read-only
-/// project the bar only switches boards.
+/// The board tab: a bar with the open board (switch, create, rename, delete) above the board itself, where the
+/// person draws and places notes, text, images and comments. In a read-only project the bar only switches boards and
+/// the board can only be looked at.
 class BoardsTab extends StatefulWidget {
   const BoardsTab({
     required this.chat,
@@ -112,6 +114,23 @@ class _BoardsTabState extends State<BoardsTab> {
             ),
             imageBytes: widget.chat.boardImageBytes,
             liveVersion: widget.chat.boardVersionOf(current.id),
+            editor: widget.chat.readOnly
+                ? null
+                : BoardEditor(
+                    send: (ops) => widget.chat.api.boardOps(
+                      widget.workspaceId,
+                      widget.projectId,
+                      current.id,
+                      ops,
+                    ),
+                    pickPhotos: (context) => pickPhotos(context),
+                    upload: (path, bytes) => widget.chat.api.uploadFile(
+                      widget.workspaceId,
+                      widget.projectId,
+                      path: path,
+                      bytes: bytes,
+                    ),
+                  ),
           ),
         ),
       ],

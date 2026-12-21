@@ -267,6 +267,18 @@ class OrcaApiClient {
     return MentionCandidateListResponse.fromJson(json).candidates;
   }
 
+  /// `GET .../context-mention-candidates`: references, boards and jobs for `@ref:`, `@board:`, `@job:`.
+  Future<List<ContextMentionCandidate>> contextMentionCandidates(
+    String workspaceId,
+    String projectId,
+  ) async {
+    final json = (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/context-mention-candidates',
+    )).json;
+    return ContextMentionCandidateListResponse.fromJson(json).candidates;
+  }
+
   /// `GET .../chats`: the separate chats besides the main chat, most recently active first (without archived ones).
   Future<List<ProjectChat>> listChats(
     String workspaceId,
@@ -367,6 +379,38 @@ class OrcaApiClient {
       query: {'since': '$since'},
     )).json,
   );
+
+  /// `POST .../boards/:boardId/ops`: applies operations together (all or none).
+  Future<BoardChanges> boardOps(
+    String workspaceId,
+    String projectId,
+    String boardId,
+    List<BoardOp> ops,
+  ) async => BoardChanges.fromOpsJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/boards/$boardId/ops',
+      body: {
+        'ops': [for (final op in ops) op.toJson()],
+      },
+    )).json,
+  );
+
+  /// `PUT .../files/content?path=…`: stores a file at [path] in Files (an existing path is replaced).
+  Future<UploadedFile> uploadFile(
+    String workspaceId,
+    String projectId, {
+    required String path,
+    required Uint8List bytes,
+  }) async {
+    final response = await _sendRaw(
+      'PUT',
+      '/workspaces/$workspaceId/projects/$projectId/files/content',
+      query: {'path': path},
+      bytes: bytes,
+    );
+    return UploadedFile.fromJson(decodeJsonText(response.body));
+  }
 
   // ------------------------------------------------------------------ Jobs and runners (FR-MOB-06)
 

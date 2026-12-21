@@ -290,8 +290,11 @@ export type MentionCandidate = z.infer<typeof MentionCandidate>;
 export const MentionCandidateListResponse = z.object({ candidates: z.array(MentionCandidate) });
 export type MentionCandidateListResponse = z.infer<typeof MentionCandidateListResponse>;
 
-/** `@handle` at the start of a word (not in email addresses or paths); `(?<![\w@/.-])` excludes predecessors like `a@b`. */
-const MENTION_PATTERN = /(?<![\w@/.-])@([a-z0-9][a-z0-9-]{0,31})/gi;
+/**
+ * `@handle` at the start of a word (not in email addresses or paths); `(?<![\w@/.-])` excludes predecessors like `a@b`.
+ * A handle followed by `:` is a context mention (`@ref:mira`), not a person, team or agent.
+ */
+const MENTION_PATTERN = /(?<![\w@/.-])@([a-z0-9][a-z0-9-]{0,31})(?![a-z0-9-]*:)/gi;
 
 /**
  * The handles mentioned in a message text (without `@`, lowercase, without duplicates, in order of

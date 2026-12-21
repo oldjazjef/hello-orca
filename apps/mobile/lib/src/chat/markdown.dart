@@ -220,7 +220,7 @@ final RegExp _inline = RegExp(
   r'|\*\*(.+?)\*\*'
   r'|__(.+?)__'
   r'|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])'
-  r'|(?<=^|[\s(])(@[a-zA-Z0-9-]+)',
+  r'|(?<=^|[\s(])(@[a-zA-Z0-9-]+(?::#?[a-zA-Z0-9-]+)?)',
 );
 
 /// Splits a line into text, **bold**, *italic*, `code`, links ([text](https://…) and bare URLs) and @mentions.

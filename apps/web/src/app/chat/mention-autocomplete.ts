@@ -1,4 +1,4 @@
-import type { MentionCandidate } from "@orca/protocol";
+import type { ContextMentionCandidate, ContextMentionKind, MentionCandidate } from "@orca/protocol";
 
 /** An open @mention before the cursor: position of the `@` and the text typed so far (lower case). */
 export interface ActiveMention {
@@ -6,8 +6,11 @@ export interface ActiveMention {
   readonly query: string;
 }
 
-/** `@` at the start of a word before the cursor, followed by handle characters (as on the server, FR-TEAM-05). */
-const OPEN_MENTION = /(?:^|\s)@([a-zA-Z0-9-]*)$/;
+/**
+ * `@` at the start of a word before the cursor, followed by handle characters (as on the server, FR-TEAM-05), or a
+ * context mention being typed: `@ref:mi`, `@board:`, `@job:#1`.
+ */
+const OPEN_MENTION = /(?:^|\s)@([a-zA-Z0-9-]*(?::#?[a-zA-Z0-9-]*)?)$/;
 
 /** The @mention currently being typed at the cursor; `undefined` if the cursor is not in one. */
 export function activeMention(text: string, caret: number): ActiveMention | undefined {
@@ -66,4 +69,91 @@ export function insertMention(text: string, caret: number, mention: ActiveMentio
 /** The targets a message text addresses by @mention that can trigger a task (agents and teams). */
 export function jobTargetsIn(handles: readonly string[], candidates: readonly MentionCandidate[]): MentionCandidate[] {
   return candidates.filter((candidate) => candidate.kind !== "user" && handles.includes(candidate.handle.toLowerCase()));
+}
+
+// ---------------------------------------------------------------- Context mentions (@ref:, @board:, @job:)
+
+/** The kinds of context mentions in the order the suggestions show them. */
+export const CONTEXT_KINDS: readonly ContextMentionKind[] = ["ref", "board", "job"];
+
+/** One entry of the suggestion list: a person/team/agent, a category (`@ref:` …) or a reference, board or job. */
+export type Suggestion =
+  | { readonly type: "mention"; readonly candidate: MentionCandidate }
+  | { readonly type: "category"; readonly kind: ContextMentionKind }
+  | { readonly type: "context"; readonly candidate: ContextMentionCandidate };
+
+/** Text that the suggestion inserts after the `@` (a category keeps the list open, so it has no trailing space). */
+export function suggestionToken(suggestion: Suggestion): string {
+  switch (suggestion.type) {
+    case "mention":
+      return suggestion.candidate.handle;
+    case "category":
+      return `${suggestion.kind}:`;
+    case "context":
+      return `${suggestion.candidate.kind}:${suggestion.candidate.key}`;
+  }
+}
+
+/** Stable key of a suggestion for lists. */
+export function suggestionKey(suggestion: Suggestion): string {
+  return suggestion.type === "mention" ? `${suggestion.candidate.kind}:${suggestion.candidate.handle}` : `${suggestion.type}:${suggestionToken(suggestion)}`;
+}
+
+/** References, boards or jobs of one kind that match the text after the colon: key prefix first, then name matches. */
+export function filterContext(candidates: readonly ContextMentionCandidate[], kind: ContextMentionKind | undefined, query: string, limit = 8): ContextMentionCandidate[] {
+  const needle = query.toLowerCase().replace(/^#/, "");
+  const scored: { readonly candidate: ContextMentionCandidate; readonly rank: number; readonly index: number }[] = [];
+  candidates.forEach((candidate, index) => {
+    if (kind !== undefined && candidate.kind !== kind) {
+      return;
+    }
+    const key = candidate.key.toLowerCase();
+    const label = candidate.label.toLowerCase();
+    if (needle === "" || key.startsWith(needle)) {
+      scored.push({ candidate, rank: 0, index });
+    } else if (key.includes(needle) || label.includes(needle)) {
+      scored.push({ candidate, rank: 1, index });
+    }
+  });
+  return scored
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .slice(0, limit)
+    .map((entry) => entry.candidate);
+}
+
+/**
+ * The suggestions for an open `@…`:
+ * - `@ref:mi` (also `@board:`, `@job:12`) lists only references, boards or jobs of that kind;
+ * - `@` alone lists people, teams and agents, then the categories `@ref:`, `@board:`, `@job:` (those with entries);
+ * - `@mi` also lists categories that start with it and, from two letters, references, boards and jobs whose key or
+ *   name contains it, so you find "Mira" without typing `ref:` first.
+ */
+export function suggestionsFor(
+  mention: ActiveMention,
+  candidates: readonly MentionCandidate[],
+  context: readonly ContextMentionCandidate[],
+): Suggestion[] {
+  const colon = mention.query.indexOf(":");
+  if (colon !== -1) {
+    const kind = CONTEXT_KINDS.find((entry) => entry === mention.query.slice(0, colon));
+    if (kind === undefined) {
+      return [];
+    }
+    return filterContext(context, kind, mention.query.slice(colon + 1)).map((candidate) => ({ type: "context", candidate }));
+  }
+  const query = mention.query;
+  const people = filterCandidates(candidates, query, query === "" ? 4 : 8).map((candidate): Suggestion => ({ type: "mention", candidate }));
+  const categories = CONTEXT_KINDS.filter((kind) => kind.startsWith(query) && context.some((candidate) => candidate.kind === kind)).map((kind): Suggestion => ({ type: "category", kind }));
+  const items = query.length < 2 ? [] : filterContext(context, undefined, query, 4).map((candidate): Suggestion => ({ type: "context", candidate }));
+  return [...people, ...categories, ...items];
+}
+
+/** Replaces the open `@…` with the suggestion; a category leaves the cursor right after the colon. */
+export function insertSuggestion(text: string, caret: number, mention: ActiveMention, suggestion: Suggestion): { readonly text: string; readonly caret: number } {
+  if (suggestion.type !== "category") {
+    return insertMention(text, caret, mention, suggestionToken(suggestion));
+  }
+  const insertion = `@${suggestionToken(suggestion)}`;
+  const before = text.slice(0, mention.start);
+  return { text: `${before}${insertion}${text.slice(caret)}`, caret: before.length + insertion.length };
 }

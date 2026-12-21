@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import 'dart:ui' show Rect;
+
+import 'package:orca_mobile/src/api/models/board.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/activity.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
@@ -266,6 +270,42 @@ void main() {
     await api.deleteBoard(ids.workspace, ids.project, created.id);
     expect(await api.listBoards(ids.workspace, ids.project), hasLength(2));
     expect(changes.reset, isFalse);
+
+    // Drawing in the demo: operations apply in memory, one version each.
+    final id = newBoardId();
+    final result = await api.boardOps(
+      ids.workspace,
+      ids.project,
+      boards.first.id,
+      [
+        BoardCreateOp(
+          id,
+          const BoardNote(
+            rect: Rect.fromLTWH(0, 0, 200, 200),
+            text: 'Demo',
+            color: 0xFFFFF3BF,
+          ),
+        ),
+        BoardUpdateOp(id, {'text': 'Demo 2'}),
+      ],
+    );
+    expect(result.version, board.version + 2);
+    expect((result.elements.single.data as BoardNote).text, 'Demo 2');
+    final deleted = await api.boardOps(
+      ids.workspace,
+      ids.project,
+      boards.first.id,
+      [BoardDeleteOp(id)],
+    );
+    expect(deleted.deleted, [id]);
+    expect(deleted.version, board.version + 3);
+    final uploaded = await api.uploadFile(
+      ids.workspace,
+      ids.project,
+      path: 'board/2026-12-21/abc-photo.png',
+      bytes: Uint8List.fromList([1, 2, 3]),
+    );
+    expect(uploaded.path, 'board/2026-12-21/abc-photo.png');
   });
 
   test('serves references, loop protection and verify results', () async {

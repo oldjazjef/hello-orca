@@ -58,6 +58,7 @@ import {
   type LoginRequest,
   LogoutResponse,
   MentionCandidateListResponse,
+  ContextMentionCandidateListResponse,
   ThreadImageListResponse,
   type ChangePasswordRequest,
   OkResponse,
@@ -594,6 +595,13 @@ export class ApiClient {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/mention-candidates`)
       .pipe(map((body) => MentionCandidateListResponse.parse(body)));
+  }
+
+  /** Suggestions for `@ref:`, `@board:`, `@job:`: references, boards and the newest jobs of the project. */
+  listContextMentionCandidates(workspaceId: string, projectId: string): Observable<ContextMentionCandidateListResponse> {
+    return this.http
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/context-mention-candidates`)
+      .pipe(map((body) => ContextMentionCandidateListResponse.parse(body)));
   }
 
   // ---------------------------------------------------------------- Jobs (FR-JOB-01..11)

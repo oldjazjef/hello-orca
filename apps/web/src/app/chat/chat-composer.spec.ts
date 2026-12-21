@@ -83,6 +83,30 @@ describe("ChatComposer", () => {
     expect(sent).toEqual([]);
   });
 
+  it("completes @ref:, @board: and @job: in two steps: category, then the item", () => {
+    fixture.componentRef.setInput("contextCandidates", [
+      { kind: "ref", key: "mira", label: "Mira", detail: "character", referenceKind: "character", elementCount: null, jobStatus: null },
+      { kind: "board", key: "level-ideas", label: "Level ideas", detail: "3 elements", referenceKind: null, elementCount: 3, jobStatus: null },
+      { kind: "job", key: "12", label: "Draw the title screen", detail: "@coder", referenceKind: null, elementCount: null, jobStatus: "succeeded" },
+    ]);
+    fixture.detectChanges();
+    type("@");
+    expect(suggestionHandles()).toEqual(["code-reviewer", "coder", "ref:", "board:", "job:"]);
+    type("use @ref");
+    expect(suggestionHandles()).toEqual(["ref:"]);
+    key("Enter");
+    expect(textarea().value).toBe("use @ref:");
+    expect(suggestionHandles()).toEqual(["ref:mira"]);
+    expect(hostElement(fixture).querySelector("[data-handle='ref:mira']")?.textContent).toContain("Character");
+    key("Tab");
+    expect(textarea().value).toBe("use @ref:mira ");
+    type("like @job:");
+    expect(hostElement(fixture).querySelector("[data-handle='job:12']")?.textContent).toContain("@coder · Succeeded");
+    // A context mention starts no task: it is no handle of an agent or team.
+    type("@ref:mira for @board:level-ideas");
+    expect(hostElement(fixture).querySelector("[data-testid=composer-job-hint]")).toBeNull();
+  });
+
   it("closes the suggestion list with Escape", () => {
     type("@co");
     expect(suggestionHandles().length).toBeGreaterThan(0);

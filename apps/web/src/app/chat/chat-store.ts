@@ -1,6 +1,6 @@
 import { DestroyRef, computed, inject, Injectable, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import type { ChangeSet, ChatAttachment, ChatMessage, Job, JobDetail, MentionCandidate, ProjectFile, ThreadImage } from "@orca/protocol";
+import type { ChangeSet, ChatAttachment, ChatMessage, ContextMentionCandidate, Job, JobDetail, MentionCandidate, ProjectFile, ThreadImage } from "@orca/protocol";
 import { filter, type Observable } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
@@ -31,6 +31,8 @@ export class ChatStore {
   readonly posting = signal(false);
   readonly postError = signal<string | null>(null);
   readonly candidates = signal<readonly MentionCandidate[]>([]);
+  /** References, boards and jobs for `@ref:`, `@board:`, `@job:`. */
+  readonly contextCandidates = signal<readonly ContextMentionCandidate[]>([]);
   readonly jobs = signal<readonly Job[]>([]);
   readonly jobActionError = signal<string | null>(null);
   /** Error when archiving or restoring a flow ("Jobs" tab). */
@@ -166,6 +168,17 @@ export class ChatStore {
         },
         error: () => {
           // Without suggestions writing still works; the @mention is then typed by hand.
+        },
+      });
+    this.api
+      .listContextMentionCandidates(this.workspaceId, this.projectId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.contextCandidates.set(response.candidates);
+        },
+        error: () => {
+          // As above: @ref:, @board:, @job: can still be typed by hand.
         },
       });
   }

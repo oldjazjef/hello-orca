@@ -1,5 +1,5 @@
 import { Controller, Get, Header, Param, Post, Query, StreamableFile, UseGuards } from "@nestjs/common";
-import { AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, PostMessageRequest, ReviewAnswerRequest, type ThreadImageListResponse } from "@orca/protocol";
+import { AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, ListMessagesQuery, type MentionCandidateListResponse, type ContextMentionCandidateListResponse, PostMessageRequest, ReviewAnswerRequest, type ThreadImageListResponse } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
 import { ZodBody, ZodValidationPipe } from "../common/zod-validation.pipe.js";
 import { Membership, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -68,5 +68,11 @@ export class MessagesController {
   @Get("mention-candidates")
   candidates(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<MentionCandidateListResponse> {
     return this.messages.candidates(membership, projectId);
+  }
+
+  /** Suggestions for @ref:, @board: and @job: (references, boards, newest jobs). */
+  @Get("context-mention-candidates")
+  contextCandidates(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<ContextMentionCandidateListResponse> {
+    return this.messages.contextCandidates(membership, projectId);
   }
 }

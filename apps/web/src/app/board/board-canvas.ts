@@ -79,7 +79,7 @@ const NOTE_FONT_SIZE = 18;
       <svg class="svg" xmlns="http://www.w3.org/2000/svg">
         <defs>
           <pattern id="board-grid" [attr.width]="24 * vp.zoom" [attr.height]="24 * vp.zoom" patternUnits="userSpaceOnUse" [attr.x]="-vp.x * vp.zoom" [attr.y]="-vp.y * vp.zoom">
-            <circle [attr.cx]="vp.zoom" [attr.cy]="vp.zoom" [attr.r]="Math.max(0.6, vp.zoom)" class="grid-dot" />
+            <circle [attr.cx]="Math.min(vp.zoom, 2)" [attr.cy]="Math.min(vp.zoom, 2)" [attr.r]="Math.max(0.6, Math.min(vp.zoom, 2))" class="grid-dot" />
           </pattern>
         </defs>
         @if (vp.zoom >= 0.35) {

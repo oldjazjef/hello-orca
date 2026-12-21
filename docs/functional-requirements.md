@@ -213,6 +213,7 @@ Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C*
 | FR-CHAT-06 | Display of linked PRs and change sets with status (open, merged, conflict). | S |
 | FR-CHAT-07 | Search in a project's chat history. | C |
 | FR-CHAT-08 | Presence display: who is online (humans) and which runners are active. | S |
+| FR-CHAT-09 | Context mentions: `@ref:<slug>`, `@board:<name>` and `@job:<number>` point to a reference, a board or a job. The composer (web and app) suggests them after `@`; they start no job, but the server adds to the agent's task what they point to and which tool reads it. | S |
 
 ### 4.13 Change sets and merge
 
@@ -258,6 +259,7 @@ The mobile app is implemented only in the **last expansion phase**, after the we
 | FR-MOB-08 | Approvals (Coordinator plans, jobs on own runner, change sets) can be granted directly in the app. | C |
 | FR-MOB-09 | Like the web app, the app creates projects and edits project settings (teams and agents, repositories, runners, merge, coordinator, storage, turning remote work off, delete) and the workspace's team templates, with the same permissions as the web app. Workspaces, members, hosts, model providers, scheduled jobs and the harness stay in the web app. | C |
 | FR-MOB-10 | **Remote work per project:** owners and admins turn off "Allow work from the mobile app" under project settings → Remote work (default on). The app then shows the project read-only (no input, no approvals, no answers), and the server rejects every write request (`POST`/`PUT`/`PATCH`/`DELETE` under `projects/:projectId`) of an app session with 403 `remote_work_disabled`. A session is an app session if the app signed in with `client: "app"` or with a Dart HTTP client (`User-Agent: Dart/…`, so older app versions count too); the kind is fixed at sign-in. The web and desktop clients are not affected, and the switch itself cannot be turned back on from the app. | C |
+| FR-MOB-11 | The app works on the project's **boards** like the web app: draw with a finger (pen, eraser, rectangle, ellipse, arrow), place text, notes, comments (reply, resolve) and images from the camera or gallery, select, move, edit, bring to front, delete and undo. One finger draws, two fingers zoom and move the view. Zoom goes to 4000 %; images load in the resolution their size on screen needs, up to the original. With remote work off, the board is read-only. | C |
 
 ### 4.17 Knowledge base
 

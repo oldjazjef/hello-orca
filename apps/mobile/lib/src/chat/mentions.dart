@@ -1,9 +1,10 @@
 import 'package:orca_mobile/src/api/models/chat.dart';
 
 /// `@handle` at the start of a word (not in email addresses or paths). Corresponds to `MENTION_PATTERN` in
-/// `packages/protocol/src/chat.ts`: `(?<![\w@/.-])@([a-z0-9][a-z0-9-]{0,31})`, case-insensitive.
+/// `packages/protocol/src/chat.ts`: `(?<![\w@/.-])@([a-z0-9][a-z0-9-]{0,31})(?![a-z0-9-]*:)`, case-insensitive. A
+/// handle followed by `:` is a context mention (`@ref:mira`), not a person, team or agent.
 final RegExp _mentionPattern = RegExp(
-  r'(?<![\w@/.\-])@([a-z0-9][a-z0-9-]{0,31})',
+  r'(?<![\w@/.\-])@([a-z0-9][a-z0-9-]{0,31})(?![a-z0-9\-]*:)',
   caseSensitive: false,
 );
 
@@ -44,8 +45,9 @@ class MentionQuery {
   final String query;
 }
 
+/// Also matches a context mention being typed: `@ref:mi`, `@board:`, `@job:#1`.
 final RegExp _activeMentionPattern = RegExp(
-  r'(?:^|(?<=\s))@([a-z0-9-]{0,32})$',
+  r'(?:^|(?<=\s))@([a-z0-9-]{0,32}(?::#?[a-z0-9-]{0,80})?)$',
   caseSensitive: false,
 );
 
@@ -93,4 +95,140 @@ List<MentionCandidate> filterMentionCandidates(
     }
   }
   return [...prefixMatches, ...labelMatches].take(limit).toList();
+}
+
+// ---------------------------------------------------------------- Context mentions (@ref:, @board:, @job:)
+
+/// One entry of the suggestion list: a person/team/agent, a category (`@ref:` …) or a reference, board or job.
+sealed class MentionSuggestion {
+  const MentionSuggestion();
+
+  /// What is inserted after the `@`.
+  String get token;
+}
+
+/// A person, team or agent.
+class PersonSuggestion extends MentionSuggestion {
+  const PersonSuggestion(this.candidate);
+
+  final MentionCandidate candidate;
+
+  @override
+  String get token => candidate.handle;
+}
+
+/// A category: inserts `@ref:` (no space) so that the list shows its entries next.
+class CategorySuggestion extends MentionSuggestion {
+  const CategorySuggestion(this.kind);
+
+  final ContextMentionKind kind;
+
+  @override
+  String get token => '${kind.wire}:';
+}
+
+/// A reference, board or job.
+class ContextSuggestion extends MentionSuggestion {
+  const ContextSuggestion(this.candidate);
+
+  final ContextMentionCandidate candidate;
+
+  @override
+  String get token => candidate.token;
+}
+
+/// References, boards or jobs (of [kind], or all) that match [query]: key prefix first, then matches in key or name.
+List<ContextMentionCandidate> filterContextCandidates(
+  List<ContextMentionCandidate> candidates,
+  ContextMentionKind? kind,
+  String query, {
+  int limit = 8,
+}) {
+  final needle = query.toLowerCase().replaceFirst('#', '');
+  final prefix = <ContextMentionCandidate>[];
+  final contains = <ContextMentionCandidate>[];
+  for (final candidate in candidates) {
+    if (kind != null && candidate.kind != kind) {
+      continue;
+    }
+    final key = candidate.key.toLowerCase();
+    if (needle.isEmpty || key.startsWith(needle)) {
+      prefix.add(candidate);
+    } else if (key.contains(needle) ||
+        candidate.label.toLowerCase().contains(needle)) {
+      contains.add(candidate);
+    }
+  }
+  return [...prefix, ...contains].take(limit).toList();
+}
+
+/// The suggestions for an open `@…` (like `suggestionsFor` in the web app):
+/// `@ref:mi` lists only references (also `@board:`, `@job:`); `@` lists the categories with entries, then people, teams
+/// and agents; `@mi` also lists matching categories and, from two letters, matching references, boards and jobs.
+List<MentionSuggestion> mentionSuggestions(
+  MentionQuery query,
+  List<MentionCandidate> candidates,
+  List<ContextMentionCandidate> context,
+) {
+  final colon = query.query.indexOf(':');
+  if (colon != -1) {
+    final prefix = query.query.substring(0, colon);
+    final kind = ContextMentionKind.values
+        .where((entry) => entry.wire == prefix)
+        .firstOrNull;
+    if (kind == null) {
+      return const <MentionSuggestion>[];
+    }
+    return [
+      for (final candidate in filterContextCandidates(
+        context,
+        kind,
+        query.query.substring(colon + 1),
+      ))
+        ContextSuggestion(candidate),
+    ];
+  }
+  final text = query.query;
+  final people = [
+    for (final candidate in filterMentionCandidates(
+      candidates,
+      text,
+      limit: text.isEmpty ? 4 : 6,
+    ))
+      PersonSuggestion(candidate),
+  ];
+  final categories = [
+    for (final kind in ContextMentionKind.values)
+      if (kind.wire.startsWith(text) &&
+          context.any((candidate) => candidate.kind == kind))
+        CategorySuggestion(kind),
+  ];
+  final items = [
+    if (text.length >= 2)
+      for (final candidate in filterContextCandidates(
+        context,
+        null,
+        text,
+        limit: 4,
+      ))
+        ContextSuggestion(candidate),
+  ];
+  // On the small screen the list shows about four rows: for a bare `@` the categories come first so they are seen.
+  return text.isEmpty
+      ? [...categories, ...people]
+      : [...people, ...categories, ...items];
+}
+
+/// Replaces the `@` term with the suggestion; a category leaves the cursor right after the colon (no space).
+({String text, int cursor}) applyMentionSuggestion(
+  String text,
+  MentionQuery query,
+  MentionSuggestion suggestion,
+) {
+  if (suggestion is! CategorySuggestion) {
+    return applyMentionCandidate(text, query, suggestion.token);
+  }
+  final replacement = '@${suggestion.token}';
+  final updated = text.replaceRange(query.start, query.end, replacement);
+  return (text: updated, cursor: query.start + replacement.length);
 }

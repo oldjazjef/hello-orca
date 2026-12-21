@@ -415,6 +415,8 @@ class _ThreadScreenState extends State<ThreadScreen> {
           else
             Composer(
               candidates: _chat.candidates,
+              contextCandidates: _chat.contextCandidates,
+              onFocus: _chat.refreshCandidates,
               hintText: pendingQuestion
                   ? l10n.replyToAgentHint
                   : continues

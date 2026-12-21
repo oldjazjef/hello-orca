@@ -65,6 +65,8 @@ class ProjectChatController extends ChangeNotifier
       <String, Future<Uint8List>>{};
 
   List<MentionCandidate> _candidates = const <MentionCandidate>[];
+  List<ContextMentionCandidate> _contextCandidates =
+      const <ContextMentionCandidate>[];
   List<ProjectChat> _chats = const <ProjectChat>[];
   String? _chatId;
 
@@ -83,6 +85,9 @@ class ProjectChatController extends ChangeNotifier
 
   /// Suggestions for @mentions.
   List<MentionCandidate> get candidates => _candidates;
+
+  /// References, boards and jobs for `@ref:`, `@board:`, `@job:` (empty with older servers).
+  List<ContextMentionCandidate> get contextCandidates => _contextCandidates;
 
   /// Separate chats besides the main chat (created in the web app), most recently active first.
   List<ProjectChat> get chats => _chats;
@@ -158,26 +163,32 @@ class ProjectChatController extends ChangeNotifier
         return future;
       });
 
-  /// Width of the previews on the board (phone screens; the server never enlarges).
-  static const int boardPreviewWidth = 480;
+  /// Largest preview kept in memory; bigger previews and originals (deep zoom) are held only by the image showing them.
+  static const int _cachedPreviewMax = 1024;
   static const int _maxParallelPreviews = 4;
   int _runningPreviews = 0;
   final List<Completer<void>> _waitingPreviews = <Completer<void>>[];
 
-  /// A small preview of a board image: loaded at most [_maxParallelPreviews] at a time and only once per image.
-  Future<Uint8List> boardImageBytes(String fileId) =>
-      _imageBytes.putIfAbsent('board:$fileId', () {
-        final future = _loadPreview(fileId);
-        unawaited(
-          future.then<void>(
-            (_) {},
-            onError: (Object _) => _imageBytes.remove('board:$fileId'),
-          ),
-        );
-        return future;
-      });
+  /// A board image [width] pixels wide (`null` = the original): loaded at most [_maxParallelPreviews] at a time,
+  /// small previews only once per image and width.
+  Future<Uint8List> boardImageBytes(String fileId, int? width) {
+    if (width == null || width > _cachedPreviewMax) {
+      return _loadPreview(fileId, width);
+    }
+    final key = 'board:$fileId:$width';
+    return _imageBytes.putIfAbsent(key, () {
+      final future = _loadPreview(fileId, width);
+      unawaited(
+        future.then<void>(
+          (_) {},
+          onError: (Object _) => _imageBytes.remove(key),
+        ),
+      );
+      return future;
+    });
+  }
 
-  Future<Uint8List> _loadPreview(String fileId) async {
+  Future<Uint8List> _loadPreview(String fileId, int? width) async {
     if (_runningPreviews >= _maxParallelPreviews) {
       final turn = Completer<void>();
       _waitingPreviews.add(turn);
@@ -186,12 +197,7 @@ class ProjectChatController extends ChangeNotifier
       _runningPreviews++;
     }
     try {
-      return await api.fileBytes(
-        workspaceId,
-        projectId,
-        fileId,
-        width: boardPreviewWidth,
-      );
+      return await api.fileBytes(workspaceId, projectId, fileId, width: width);
     } finally {
       if (_waitingPreviews.isEmpty) {
         _runningPreviews--;
@@ -222,8 +228,32 @@ class ProjectChatController extends ChangeNotifier
     } on OrcaException catch (exception) {
       error = exception;
     }
+    await loadContextCandidates();
     await loadChats();
     await loadChannel(null);
+  }
+
+  /// Reloads the suggestions, e.g. when the composer gets focus (references, boards and jobs change often).
+  Future<void> refreshCandidates() async {
+    try {
+      _candidates = await api.mentionCandidates(workspaceId, projectId);
+    } on OrcaException {
+      // Keep the last suggestions; a mention can still be typed by hand.
+    }
+    await loadContextCandidates();
+  }
+
+  /// Loads the suggestions for `@ref:`, `@board:`, `@job:`. Older servers without them leave the list empty.
+  Future<void> loadContextCandidates() async {
+    try {
+      _contextCandidates = await api.contextMentionCandidates(
+        workspaceId,
+        projectId,
+      );
+      notifyListeners();
+    } on OrcaException {
+      // Optional: writing works without the suggestions.
+    }
   }
 
   /// Loads the separate chats. Older servers without separate chats leave the list empty.

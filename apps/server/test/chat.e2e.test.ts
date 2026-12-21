@@ -1,4 +1,4 @@
-import { ChatMessage, MentionCandidateListResponse } from "@orca/protocol";
+import { ChatMessage, ContextMentionCandidateListResponse, MentionCandidateListResponse } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { agentBody, createProject, createTemplate, idOf, instantiate, listJobs, listMessages, postMessage, teamBody } from "./work-helpers.js";
@@ -75,6 +75,39 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
       ["user", "ada-admin"],
       ["user", "mia"],
     ]);
+  });
+
+  it("suggests references, boards and jobs for @ref:, @board:, @job: and gives the agent what they point to", async () => {
+    const base = `/api/workspaces/${workspaceId}/projects/${projectId}`;
+    const mira = { name: "Mira", kind: "character", description: "Curious apprentice mage.", traits: ["red hair"], palette: [], promptTemplate: "" };
+    expect((await server.request("PUT", `${base}/references/mira`, { cookie: owner, body: mira })).status).toBe(200);
+    expect((await server.request("POST", `${base}/boards`, { cookie: owner, body: { name: "Level Ideen Ä" } })).status).toBe(201);
+    const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
+    await instantiate(server, owner, workspaceId, projectId, template.id);
+    const first = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer draw the title screen");
+    expect(first.jobId).not.toBeNull();
+
+    const res = await server.request("GET", `${base}/context-mention-candidates`, { cookie: owner });
+    const { candidates } = ContextMentionCandidateListResponse.parse(res.body);
+    expect(candidates.map((candidate) => [candidate.kind, candidate.key, candidate.label])).toEqual([
+      ["ref", "mira", "Mira"],
+      ["board", "board", "Board"],
+      ["board", "level-ideen-a", "Level Ideen Ä"],
+      ["job", "1", "draw the title screen"],
+    ]);
+
+    // @ref: is not a mention of a person, team or agent; the coordinator gets the context below the text.
+    const message = await postMessage(server, owner, workspaceId, projectId, "Use @ref:mira on @board:level-ideen-a like in @job:1 and @job:99");
+    expect(message.mentions).toEqual([]);
+    expect(message.body).toBe("Use @ref:mira on @board:level-ideen-a like in @job:1 and @job:99");
+    const [coordinator] = await server.sql<{ instruction: string }[]>`SELECT instruction FROM jobs WHERE coordinator ORDER BY number DESC LIMIT 1`;
+    const instruction = coordinator?.instruction ?? "";
+    expect(instruction).toContain('@ref:mira = reference "Mira", character');
+    expect(instruction).toContain('mcp__orca__read_reference (reference: "mira")');
+    expect(instruction).toContain('@board:level-ideen-a = board "Level Ideen Ä"');
+    expect(instruction).toContain("@job:1 = job #1 by @code-reviewer (queued)");
+    expect(instruction).toContain("Task: @code-reviewer draw the title screen");
+    expect(instruction).toContain("@job:99: no job #99 in the project.");
   });
 
   it("creates threads: the thread list contains the root, replies stay in the thread, a mention there is a follow-up task", async () => {
