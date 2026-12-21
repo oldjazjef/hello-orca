@@ -65,8 +65,10 @@ describe.skipIf(databaseUrl === undefined)("Removed members and their hosts (wit
     expect((await hostFetch(host)).status).toBe(401);
     const rows = await server.sql`SELECT revoked_at FROM hosts WHERE id = ${host.hostId}`;
     expect(rows[0]?.["revoked_at"]).not.toBeNull();
-    const runner = (await runnersOf(server, owner, workspaceId, projectId)).find((row) => row.id === runnerId);
-    expect(runner?.state).toBe("stopped");
+    // The runner list no longer shows runners of removed hosts, hence the look into the database.
+    const [runner] = await server.sql`SELECT state FROM runners WHERE id = ${runnerId}`;
+    expect(runner?.["state"]).toBe("stopped");
+    expect(await runnersOf(server, owner, workspaceId, projectId)).toEqual([]);
     const job = Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${String(posted.jobId)}`, { cookie: owner })).body);
     expect(job.status).toBe("queued");
     const audit = await server.sql`SELECT action FROM audit_log WHERE action IN ('host.revoked', 'member.removed') `;

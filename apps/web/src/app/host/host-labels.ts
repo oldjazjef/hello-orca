@@ -60,6 +60,11 @@ export function isActiveRunner(runner: Pick<Runner, "state">): boolean {
   return runner.state === "starting" || runner.state === "running";
 }
 
+/** Puts a new runner first in the list; like in the server's list, it replaces the ended ones of its host. */
+export function withNewRunner(runners: readonly Runner[], added: Runner): Runner[] {
+  return [added, ...runners.filter((runner) => runner.id !== added.id && (runner.hostId !== added.hostId || isActiveRunner(runner)))];
+}
+
 export function capabilityText(host: Pick<Host, "capabilities">): string {
   return host.capabilities.length === 0
     ? "–"

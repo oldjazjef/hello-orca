@@ -11,7 +11,7 @@ import { FormField } from "../ui/form-field";
 import { t } from "../i18n/i18n";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { Pill, type PillVariant } from "../ui/pill";
-import { ALL_POLICIES, isActiveRunner, POLICY_LABELS, RUNNER_STATE_LABELS, startableHosts } from "./host-labels";
+import { ALL_POLICIES, isActiveRunner, POLICY_LABELS, RUNNER_STATE_LABELS, startableHosts, withNewRunner } from "./host-labels";
 
 interface Loaded {
   readonly hosts: readonly Host[];
@@ -148,7 +148,7 @@ export class RunnerSection {
                 ...loaded,
                 runners: loaded.runners.some((r) => r.id === updated.id)
                   ? loaded.runners.map((r) => (r.id === updated.id ? updated : r))
-                  : [updated, ...loaded.runners],
+                  : withNewRunner(loaded.runners, updated),
               }));
             }
           });
@@ -233,7 +233,7 @@ export class RunnerSection {
       .subscribe({
         next: (runner) => {
           this.starting.set(false);
-          this.refresh((loaded) => ({ ...loaded, runners: [runner, ...loaded.runners] }));
+          this.refresh((loaded) => ({ ...loaded, runners: withNewRunner(loaded.runners, runner) }));
         },
         error: (error: unknown) => {
           this.starting.set(false);
