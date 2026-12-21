@@ -1,11 +1,21 @@
 import { Controller, Delete, Get, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import {
   AddKnowledgeEdgeRequest,
+  AnswerKnowledgeHintRequest,
   BulkApproveKnowledgeRequest,
   type BulkApproveKnowledgeResponse,
   CreateKnowledgeEntryRequest,
+  type KnowledgeBriefingJobResponse,
+  type KnowledgeCoverage,
   type KnowledgeEntryDetail,
   KnowledgeFromMessageRequest,
+  KnowledgeGraphQuery,
+  type KnowledgeGraphResponse,
+  type KnowledgeHint,
+  KnowledgeStarterRequest,
+  type KnowledgeStarterResponse,
+  type KnowledgeStarterSuggestionsResponse,
+  type KnowledgeTrace,
   type KnowledgeListResponse,
   type KnowledgeReviewCountResponse,
   type KnowledgeScanResponse,
@@ -67,6 +77,55 @@ export class KnowledgeController {
     return this.knowledge.scan(membership, projectId);
   }
 
+  /** The graph of what the project sees: nodes, edges and metrics (clusters, density, gaps, contradictions, staleness, bridges). */
+  @Get("graph")
+  graph(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Query() query: unknown): Promise<KnowledgeGraphResponse> {
+    return this.knowledge.graph(membership, projectId, parseOrBadRequest(KnowledgeGraphQuery, query));
+  }
+
+  /** The requirements the project sees, each open, implemented or tested. */
+  @Get("coverage")
+  coverage(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<KnowledgeCoverage> {
+    return this.knowledge.coverage(membership, projectId);
+  }
+
+  /** Rules and decisions of other bases that fit this project (for the project starter). */
+  @Get("starter-suggestions")
+  starterSuggestions(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<KnowledgeStarterSuggestionsResponse> {
+    return this.knowledge.starterSuggestions(membership, projectId);
+  }
+
+  /** Copies the chosen rules and decisions into the project. */
+  @Post("starter")
+  @HttpCode(200)
+  @RequireRole(...MANAGER_ROLES)
+  starter(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @ZodBody(KnowledgeStarterRequest) body: KnowledgeStarterRequest,
+  ): Promise<KnowledgeStarterResponse> {
+    return this.knowledge.starter(membership, projectId, body.entryIds);
+  }
+
+  /** Starts a job that explains the project from its knowledge; the result appears in the chat. */
+  @Post("briefing")
+  @HttpCode(200)
+  briefing(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<KnowledgeBriefingJobResponse> {
+    return this.knowledge.briefing(membership, projectId);
+  }
+
+  /** Answers a knowledge question in the chat: apply, no, or never for this project. */
+  @Post("hints/:hintId/answer")
+  @HttpCode(200)
+  answerHint(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @Param("hintId", UuidPipe) hintId: string,
+    @ZodBody(AnswerKnowledgeHintRequest) body: AnswerKnowledgeHintRequest,
+  ): Promise<KnowledgeHint> {
+    return this.knowledge.answerHint(membership, projectId, hintId, body);
+  }
+
   @Post("from-message")
   fromMessage(
     @Membership() membership: WorkspaceMembership,
@@ -98,6 +157,11 @@ export class KnowledgeController {
   @Get(":entryId")
   get(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("entryId", UuidPipe) entryId: string): Promise<KnowledgeEntryDetail> {
     return this.knowledge.get(membership, projectId, entryId);
+  }
+
+  @Get(":entryId/trace")
+  trace(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Param("entryId", UuidPipe) entryId: string): Promise<KnowledgeTrace> {
+    return this.knowledge.trace(membership, projectId, entryId);
   }
 
   @Put(":entryId")

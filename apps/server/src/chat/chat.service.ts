@@ -4,7 +4,8 @@ import { and, desc, eq, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql }
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, jobs, type MessageAttachmentRow, messageAttachments, messageFiles, plans, projectAgents, type ProjectChatRow, projectChats, users } from "../db/schema.js";
+import { type AgentQuestionRow, agentQuestions, type ChatMessageRow, chatMessages, jobs, type KnowledgeHintRow, knowledgeHints, type MessageAttachmentRow, messageAttachments, messageFiles, plans, projectAgents, type ProjectChatRow, projectChats, users } from "../db/schema.js";
+import { toHint } from "../knowledge/knowledge-hint.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 
 interface NewChatMessageBase {
@@ -327,14 +328,15 @@ export class ChatService {
 
   private select() {
     return this.db
-      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions, questionThreadId: jobs.threadRootMessageId, planId: plans.id })
+      .select({ message: chatMessages, userName: users.displayName, agentName: projectAgents.name, question: agentQuestions, questionThreadId: jobs.threadRootMessageId, planId: plans.id, hint: knowledgeHints })
       .from(chatMessages)
       .leftJoin(users, eq(users.id, chatMessages.authorUserId))
       .leftJoin(projectAgents, eq(projectAgents.id, chatMessages.authorAgentId))
       // A question appears in the thread (`message_id`) and as a copy in the main chat (`main_message_id`); both show the same state.
       .leftJoin(agentQuestions, or(eq(agentQuestions.messageId, chatMessages.id), eq(agentQuestions.mainMessageId, chatMessages.id)))
       .leftJoin(jobs, eq(jobs.id, agentQuestions.jobId))
-      .leftJoin(plans, or(eq(plans.messageId, chatMessages.id), eq(plans.pointerMessageId, chatMessages.id)));
+      .leftJoin(plans, or(eq(plans.messageId, chatMessages.id), eq(plans.pointerMessageId, chatMessages.id)))
+      .leftJoin(knowledgeHints, eq(knowledgeHints.messageId, chatMessages.id));
   }
 }
 
@@ -370,7 +372,7 @@ export function questionStateOf(
 }
 
 function toChatMessage(
-  row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; questionThreadId: string | null; planId: string | null },
+  row: { message: ChatMessageRow; userName: string | null; agentName: string | null; question: AgentQuestionRow | null; questionThreadId: string | null; planId: string | null; hint: KnowledgeHintRow | null },
   attachments: ChatAttachment[],
   files: ChatFile[],
 ): ChatMessage {
@@ -389,6 +391,7 @@ function toChatMessage(
     jobId: message.jobId,
     question: row.question === null ? null : questionStateOf(row.question, message.id, row.questionThreadId),
     planId: row.planId,
+    knowledgeHint: row.hint === null ? null : toHint(row.hint),
     attachments,
     files,
     createdAt: toIso(message.createdAt),

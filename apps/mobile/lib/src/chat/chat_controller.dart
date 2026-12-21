@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/chats.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
@@ -28,7 +29,11 @@ class ChatTimeline {
 /// The REST responses are the source of truth; incoming events are merged into the loaded channels.
 /// After a connection drop, [refreshLoaded] reloads the loaded channels so that no gap remains.
 class ProjectChatController extends ChangeNotifier
-    implements PlanActions, QuestionActions, ChainActions {
+    implements
+        PlanActions,
+        QuestionActions,
+        ChainActions,
+        KnowledgeHintActions {
   ProjectChatController({
     required this.api,
     required this.workspaceId,
@@ -458,6 +463,10 @@ class ProjectChatController extends ChangeNotifier
       text: text,
     );
   }
+
+  @override
+  Future<KnowledgeHint> answerHint(String hintId, KnowledgeHintChoice choice) =>
+      api.answerKnowledgeHint(workspaceId, projectId, hintId, choice);
 
   @override
   Future<void> decideChain(String jobId, {required bool proceed}) async {

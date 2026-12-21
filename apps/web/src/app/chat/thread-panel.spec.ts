@@ -151,7 +151,7 @@ describe("ThreadPanel (states of a task)", () => {
 
   it("shows no job cards in the thread that only point to the same job", () => {
     show(jobWith({ status: "succeeded" }));
-    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
+    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], knowledgeHint: null, createdAt: "2026-12-06T10:00:00.000Z" });
     const OTHER_JOB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     store.threadMessages.set([message(ROOT_ID, JOB_ID), message("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", JOB_ID), message("ffffffff-ffff-4fff-8fff-ffffffffffff", OTHER_JOB)]);
     fixture.detectChanges();
@@ -165,7 +165,7 @@ describe("ThreadPanel (states of a task)", () => {
     const SUB_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     const SUB_ROOT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
     store.jobs.set([...store.jobs(), jobWith({ id: SUB_ID, number: 143, threadRootMessageId: SUB_ROOT, workJobId: JOB_ID, workThreadId: ROOT_ID, status: "running" })]);
-    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], createdAt: "2026-12-06T10:00:00.000Z" });
+    const message = (id: string, jobId: string | null): ChatMessage => ({ id, projectId: PROJECT_ID, threadId: id === ROOT_ID ? null : ROOT_ID, chatId: null, kind: "agent", authorUserId: null, authorName: "Coder", authorAgentId: AGENT_ID, body: id, mentions: [], jobId, question: null, planId: null, attachments: [], files: [], knowledgeHint: null, createdAt: "2026-12-06T10:00:00.000Z" });
     store.threadMessages.set([message(ROOT_ID, JOB_ID), message(SUB_ROOT, SUB_ID), message("ffffffff-ffff-4fff-8fff-ffffffffffff", SUB_ID)]);
     fixture.detectChanges();
     expect(hostElement(fixture).querySelectorAll("[data-testid=job-chip]")).toHaveLength(1);
@@ -337,6 +337,7 @@ describe("ThreadPanel (states of a task)", () => {
         planId: null,
         attachments: [],
         files: [],
+        knowledgeHint: null,
       },
     ]);
     fixture.detectChanges();
@@ -376,6 +377,7 @@ describe("ThreadPanel (states of a task)", () => {
         planId: null,
         attachments: [{ id: imageId, mimeType: "image/png", fileName: "start.png", sizeBytes: 1234 }],
         files: [],
+        knowledgeHint: null,
       },
     ]);
     fixture.detectChanges();
@@ -417,6 +419,7 @@ describe("ThreadPanel (states of a task)", () => {
           { fileId: pdfId, path: "chat/2026-12-06/2-report.pdf", fileName: "2-report.pdf", mimeType: "application/pdf", sizeBytes: 3 * 1024 * 1024 },
           { fileId: null, path: "chat/2026-12-06/3-old.txt", fileName: "3-old.txt", mimeType: "text/plain", sizeBytes: 10 },
         ],
+        knowledgeHint: null,
       },
     ]);
     fixture.detectChanges();

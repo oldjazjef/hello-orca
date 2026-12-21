@@ -16,6 +16,7 @@
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
             "assets": [{ "glob": "**/*", "input": "public" }],
+            "allowedCommonJsDependencies": ["events", "graphology-layout-forceatlas2", "graphology-utils/is-graph", "graphology-utils/getters"],
             "styles": ["src/styles.css"]
           },
           "configurations": {

@@ -83,7 +83,8 @@ Every agent, including the Coordinator, has these tools in the runner MCP:
 | `knowledge_get` | One entry completely, with sources |
 | `knowledge_related` | The entries it is related to, in both directions |
 | `knowledge_rules` | Approved rules and decisions that apply to the project, optionally about a topic |
-| `knowledge_propose` | A new entry (`kind`, `title`, `body`, `tags`, `sourceKind` `job`/`repo_file`/`human_answer`, `sourceRef`, `relatesTo`); approved at once if the source kind is trusted, otherwise proposed |
+| `knowledge_propose` | A new entry (`kind`, `title`, `body`, `tags`, `sourceKind` `job`/`repo_file`/`human_answer`, `sourceRef`, `relatesTo`); approved at once if the source kind is trusted, otherwise proposed. With `relatesTo` the job (and, for a plan subtask, the plan) is recorded as a source so the trace is complete |
+| `knowledge_link` | Links work to an entry of the project's own base: `entryId`, `kind` `job`/`plan`/`pull_request`/`test`, `ref` (PR number, test path; not needed for `job`), optional `url` and `note`. Repeating a link does nothing |
 
 Agents are told to search before they decide, to cite entry IDs, and to turn gaps into questions: if nothing is found
 for a question that matters, they ask a human with `ask_human` and record the answer with `knowledge_propose`
@@ -92,6 +93,10 @@ entries and sources it is based on.
 
 **Briefing:** unless the project's proactivity is `off`, every job starts with up to 20 approved rules the project
 sees (title and short text) and a hint on how eagerly to use the knowledge.
+
+**Rule guard:** the same rules carry an instruction for the agent's final self-review: check the change against every
+rule, report each violation as `Rule violation [<rule id>]: …` and end with `Rules checked: n (violations: n)`. The
+verify loop of a project is command-driven, so the check lives in this self-review and not in a separate step.
 
 ## Project settings
 
@@ -102,7 +107,79 @@ sees (title and short text) and a hint on how eagerly to use the knowledge.
 | `reviewers` | `owner_admin`, `members` | `owner_admin` |
 | `shareWith`, `shareProjectIds` | `none`, `all`, `selected` + project IDs | `none` |
 | `reviewCountsAsWaiting` | boolean | `true` |
+| `maxHints` | 1 to 5: entries a hint or question names at most | `3` |
+| `suppressedEntryIds` | entries the project said "never" to (cleared in the settings) | none |
 | `lastScan` (read-only) | job and time of the last scan | none |
+
+## Graph
+
+`GET …/knowledge/graph` (project; also `/api/workspaces/:w/knowledge/graph` and `/api/knowledge/graph`) returns what
+the viewer sees as nodes (`id`, `kind`, `status`, `title`, `scope`, `projectId`, `degree`, `createdAt`, `updatedAt`,
+`stale`, `clusterId`), edges (`id`, `from`, `to`, `kind`) and `metrics`. Filters: `kind`, `status` (default: proposed,
+approved, outdated), `scope`, `since`/`until` (creation date), `staleDays` (default 90). At most 2000 nodes are
+returned (the newest); `truncated` and `total` say so. `range` is the oldest and newest creation date of the matches
+(for the time slider; it ignores `since`/`until`).
+
+The metrics are pure functions in `apps/server/src/knowledge/knowledge-graph.ts` and deterministic:
+
+- **clusters:** greedy modularity (first phase of Louvain) over the undirected edges with a fixed node order; isolated
+  entries are grouped by their first tag. Clusters are numbered by size, labelled with their most frequent tag (or the
+  title of their best connected entry) and carry their own density.
+- **density:** edges divided by n·(n−1)/2, overall and per cluster.
+- **gaps:** requirements nothing `implements`, decisions nothing `justifies`, decisions whose text is shorter than 20
+  characters (no reason given), and concepts that no rule or fact is related to (in either direction).
+- **contradictions:** every `contradicts` edge between two shown entries.
+- **stale:** entries not edited for `staleDays` (age only; the age of sources is not compared).
+- **bridges:** concepts used by entries of several projects and `similar_to` edges between entries of different projects.
+
+The web app draws it with sigma, graphology and ForceAtlas2: colour by kind, size by degree, hollow with a dashed ring
+for proposed, faded for stale and outdated, red lines for contradictions and shaded areas per cluster. Filters, a time
+slider, a legend and the metrics panel (a click on a row focuses the node and opens the entry) sit around it; it reloads
+on `knowledgeChanged`. It is the "Graph" sub-tab of the project's Knowledge tab and a Graph/Entries toggle on the
+workspace and instance knowledge page.
+
+## Proactivity
+
+The project setting `proactivity` decides what happens when a person posts a request in the main chat, when the
+Coordinator proposes a plan and when a job starts. Matching is a full-text prefilter in the database and a pure scoring
+step (`knowledge-match.ts`: title ×3, tags ×2, text ×1; at least two topic words and a minimum score); suppressed
+entries and entries already shown in the same work thread are left out. At most `maxHints` entries are named.
+
+| Level | Behaviour |
+| --- | --- |
+| `off` | Nothing; agents have no briefing |
+| `silent` | Agents search on their own; the chat says nothing. The Coordinator is still warned about contradictions |
+| `hints` | A "Related knowledge" card in the chat (a system message with `knowledgeHint`) |
+| `ask` (default) | The card names entries of **other** bases that fit and asks "Yes, apply" / "No" / "Never for this project". Yes creates an approved `decision` ("Applies … from …", source `manual` with `entry:<id>`) related to the original with `similar_to` (proposed if the person may not review); Never adds the entries to `suppressedEntryIds` |
+| `auto` | The matching approved rules go into the Coordinator's context; it must say in its answer which rules it applied. The card tells the same |
+
+At every level except `off` the Coordinator is told when a request goes against an approved rule and must say so before
+acting. The card of a request stands in the chat right under the request (so a pending question is seen); the cards for a
+plan and for a job start stand in the work's thread. It is stored in `knowledge_hints` and sent with the chat message
+(`ChatMessage.knowledgeHint`); it is
+answered with `POST …/knowledge/hints/:hintId/answer` (`{ "choice": "yes" | "no" | "never" }`). This is deliberately not
+an `ask_human` question: those belong to a running job, and the card appears before one exists.
+
+## Traceability and coverage
+
+Only `implements` and `justifies` relations belong to the chain; `concerns` and `depends_on` carry no evidence.
+The chain **requirement → decision → plan → job → pull request → test** is built from entries, edges and sources. New
+source kinds `pull_request` and `test` hold a PR number or a test path; agents record links with `knowledge_link`, and
+`knowledge_propose` with `relatesTo` adds the job and plan. `GET …/knowledge/:id/trace` returns the six stages around an
+entry (shown as the "Trace" strip in the entry detail). `GET …/knowledge/coverage` lists every requirement the project
+sees as **open** (nothing implements it and no job or PR is linked), **implemented** (an entry implements it or a job or
+PR is linked) or **tested** (a test is linked), with the counts of linked jobs, PRs and tests ("Coverage" sub-tab).
+
+## Briefing and starter
+
+- `POST …/knowledge/briefing` (members) starts a job that explains the project in five minutes from its knowledge: what
+  holds, why, what is open, what is contradictory. Its result is posted like any job result. The "Briefing" button of the
+  Knowledge tab calls it. It shares its job start with the scan.
+- `GET …/knowledge/starter-suggestions` lists approved rules and decisions of other bases the project sees (workspace,
+  instance, sharing projects), best fit with the project's name and description first, without those already copied.
+  `POST …/knowledge/starter` (owners and admins; `{ "entryIds": [...] }`, at most 30) copies the chosen entries into the
+  project as approved entries (proposed for people who may not review) with a `similar_to` relation to the original. The
+  web app offers it in a dialog after creating a project and from the Knowledge tab while the project has no entries.
 
 ## HTTP API
 
@@ -110,15 +187,18 @@ Project (members read and propose; settings and scan for owners and admins):
 `GET|POST /api/workspaces/:w/projects/:p/knowledge`, `GET|PUT …/knowledge/:id`, `POST …/:id/approve`,
 `…/:id/approve-with-edit`, `…/:id/reject`, `…/:id/merge`, `…/:id/promote`, `POST|DELETE …/:id/edges[/:edgeId]`,
 `POST …/knowledge/bulk-approve`, `POST …/knowledge/from-message`, `GET …/knowledge/review-count`,
-`GET|PUT …/knowledge/settings`, `POST …/knowledge/scan`. Workspace base: `/api/workspaces/:w/knowledge`; instance base:
-`/api/knowledge`. Changes are announced to open clients with the realtime event `knowledgeChanged`. The request and
-response schemas are in `packages/protocol/src/knowledge.ts`.
+`GET|PUT …/knowledge/settings`, `POST …/knowledge/scan`, and for stage 2 `GET …/knowledge/graph`, `GET …/knowledge/coverage`,
+`GET …/knowledge/:id/trace`, `GET …/knowledge/starter-suggestions`, `POST …/knowledge/starter`,
+`POST …/knowledge/briefing`, `POST …/knowledge/hints/:hintId/answer`. Workspace base: `/api/workspaces/:w/knowledge`; instance base:
+`/api/knowledge` (both also have `GET …/graph`). Changes are announced to open clients with the realtime event `knowledgeChanged`. The request and
+response schemas are in `packages/protocol/src/knowledge.ts` and `knowledge-graph.ts`.
 
 ## Stages
 
 1. **Foundation** (done): model, review, search, tools, scan, references and feedback.
-2. **Graph and proactivity:** a graph view of entries and relations, and the project's proactivity setting in the UI
-   (hints and questions in the chat, based on the stored setting).
+2. **Graph and proactivity** (done): graph view with metrics, hints and questions in the chat, traceability and
+   coverage, rule guard in the agent's self-review, project briefing and starter. Not part of it: showing rule
+   violations in the change set, and a "Rules checked" section in PR bodies (hello-orca does not write PR bodies).
 3. **Connectors:** external sources such as Confluence and Jira, installed from bundled or approved connectors, feeding
    proposed entries with their sources.
 4. **External MCP endpoint:** read access to approved, non-confidential knowledge for tools outside hello-orca

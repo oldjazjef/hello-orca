@@ -27,6 +27,7 @@ import {
 } from "./knowledge-labels";
 import { KnowledgeMergeDialog } from "./knowledge-merge-dialog";
 import { KnowledgePicker } from "./knowledge-picker";
+import { KnowledgeTrace } from "./knowledge-trace";
 import { KnowledgeRejectDialog } from "./knowledge-reject-dialog";
 
 /** One line of the history: what happened, who did it, and the values before an edit. */
@@ -54,7 +55,7 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
 @Component({
   selector: "orca-knowledge-detail",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Pill, RichText, KnowledgePicker, KnowledgeEntryDialog, KnowledgeRejectDialog, KnowledgeMergeDialog],
+  imports: [RouterLink, Pill, KnowledgeTrace, RichText, KnowledgePicker, KnowledgeEntryDialog, KnowledgeRejectDialog, KnowledgeMergeDialog],
   template: `
     <header class="head">
       <button type="button" class="btn btn-ghost btn-sm close" (click)="closed.emit()" data-testid="knowledge-detail-close">{{ t("knowledge.detail.close") }}</button>
@@ -170,6 +171,9 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
                           <a [routerLink]="['/w', scope.workspaceId, 'p', scope.projectId]" [queryParams]="{ tab: 'files', view: 'references', entry: null }" queryParamsHandling="merge" data-testid="knowledge-source-reference">{{ t("knowledge.detail.openReference") }}</a>
                         }
                       }
+                      @case ("entry") {
+                        <button type="button" class="link-button" (click)="openEntry.emit(link.entryId)" data-testid="knowledge-source-entry">{{ t("knowledge.detail.openEntry") }}</button>
+                      }
                       @case ("job") {
                         @if (project(); as scope) {
                           <a [routerLink]="['/w', scope.workspaceId, 'p', scope.projectId]" [queryParams]="link.jobId === null ? { tab: 'jobs', entry: null, view: null } : { tab: 'chat', job: link.jobId, entry: null, view: null }" queryParamsHandling="merge" data-testid="knowledge-source-job">{{ t("knowledge.detail.openJob") }}</a>
@@ -187,6 +191,10 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
             }
           </ul>
         </section>
+
+        @if (project(); as scope) {
+          <orca-knowledge-trace [workspaceId]="scope.workspaceId" [projectId]="scope.projectId" [entryId]="current.id" [version]="current.updatedAt" (openEntry)="openEntry.emit($event)" />
+        }
 
         <section class="block" aria-labelledby="knowledge-relations-heading">
           <div class="block-head">

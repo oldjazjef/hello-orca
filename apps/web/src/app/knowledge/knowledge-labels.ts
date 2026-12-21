@@ -108,13 +108,17 @@ export function canEditEntry(entry: Pick<KnowledgeEntry, "scope" | "projectId" |
 }
 
 /** Link target for a source: chat messages, jobs and references lead into the app, URLs open as given. */
-export type SourceLink = { readonly kind: "external"; readonly href: string } | { readonly kind: "chat"; readonly messageId: string } | { readonly kind: "reference"; readonly slug: string } | { readonly kind: "job"; readonly jobId: string | null };
+export type SourceLink = { readonly kind: "external"; readonly href: string } | { readonly kind: "chat"; readonly messageId: string } | { readonly kind: "reference"; readonly slug: string } | { readonly kind: "job"; readonly jobId: string | null } | { readonly kind: "entry"; readonly entryId: string };
 
 export function sourceLink(source: { readonly kind: KnowledgeSourceKind; readonly ref: string; readonly url: string | null }): SourceLink | undefined {
   if (source.url !== null && /^https?:\/\//i.test(source.url)) {
     return { kind: "external", href: source.url };
   }
   switch (source.kind) {
+    case "manual": {
+      const match = /^entry:([0-9a-f-]{36})$/i.exec(source.ref);
+      return match?.[1] === undefined ? undefined : { kind: "entry", entryId: match[1] };
+    }
     case "chat_message":
     case "human_answer":
       return /^[0-9a-f-]{36}$/i.test(source.ref) ? { kind: "chat", messageId: source.ref } : undefined;

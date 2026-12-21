@@ -28,6 +28,7 @@ const ORCA_TOOLS = [
   "mcp__orca__knowledge_related",
   "mcp__orca__knowledge_rules",
   "mcp__orca__knowledge_propose",
+  "mcp__orca__knowledge_link",
   "mcp__orca__list_files",
   "mcp__orca__read_file",
   "mcp__orca__write_file",

@@ -49,4 +49,10 @@ describe("sourceLink", () => {
     expect(sourceLink({ kind: "repo_file", ref: "CLAUDE.md:12", url: null })).toBeUndefined();
     expect(sourceLink({ kind: "manual", ref: "x", url: "javascript:alert(1)" })).toBeUndefined();
   });
+
+  it("links a copied entry (`entry:<id>`) to that entry", () => {
+    const id = "00000000-0000-4000-8000-0000000000bb";
+    expect(sourceLink({ kind: "manual", ref: `entry:${id}`, url: null })).toEqual({ kind: "entry", entryId: id });
+    expect(sourceLink({ kind: "manual", ref: "entry:not-an-id", url: null })).toBeUndefined();
+  });
 });

@@ -7,6 +7,8 @@ import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/knowledge_detail_screen.dart';
+import 'package:orca_mobile/src/ui/knowledge_metrics_view.dart';
+import 'package:orca_mobile/src/ui/knowledge_starter_sheet.dart';
 import 'package:orca_mobile/src/ui/knowledge_widgets.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -30,6 +32,7 @@ class KnowledgeView extends StatefulWidget {
     required this.reviewCount,
     this.revision = 0,
     this.onChanged,
+    this.onOpenChat,
     super.key,
   });
 
@@ -50,14 +53,20 @@ class KnowledgeView extends StatefulWidget {
   /// An entry was approved or rejected here (the project refreshes its review count).
   final VoidCallback? onChanged;
 
+  /// Shows the chat (the briefing's result appears there).
+  final VoidCallback? onOpenChat;
+
   @override
   State<KnowledgeView> createState() => _KnowledgeViewState();
 }
 
+/// The segments of the knowledge tab.
+enum _Segment { all, review, metrics, coverage }
+
 class _KnowledgeViewState extends State<KnowledgeView> {
   final TextEditingController _search = TextEditingController();
   Timer? _debounce;
-  bool _review = false;
+  _Segment _segment = _Segment.all;
   KnowledgeKind? _kind;
   KnowledgeStatus? _status;
   String _query = '';
@@ -69,6 +78,10 @@ class _KnowledgeViewState extends State<KnowledgeView> {
   Object? _error;
   int _generation = 0;
   KnowledgeSettings? _settings;
+
+  /// The project has no knowledge of its own yet (offers the starter); `null` while unknown.
+  bool? _ownEmpty;
+  bool _briefing = false;
   final Set<String> _selected = <String>{};
   bool _busy = false;
 
@@ -77,13 +90,17 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     super.initState();
     unawaited(_load());
     unawaited(_loadSettings());
+    unawaited(_checkOwnEmpty());
   }
+
+  bool get _review => _segment == _Segment.review;
 
   @override
   void didUpdateWidget(KnowledgeView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.revision != widget.revision) {
       unawaited(_load(keepList: true));
+      unawaited(_checkOwnEmpty());
     }
   }
 
@@ -103,6 +120,60 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     } on OrcaException {
       // Unknown who may review: the actions stay visible and the server decides.
     }
+  }
+
+  Future<void> _checkOwnEmpty() async {
+    try {
+      final response = await widget.repository.list(
+        scope: KnowledgeScopeFilter.own,
+      );
+      if (mounted) {
+        setState(() => _ownEmpty = response.total == 0);
+      }
+    } on OrcaException {
+      // Without the count the starter stays hidden.
+    }
+  }
+
+  Future<void> _startBriefing() async {
+    if (_briefing) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    setState(() => _briefing = true);
+    try {
+      final job = await widget.repository.briefing();
+      if (mounted) {
+        showKnowledgeMessage(
+          context,
+          l10n.knowledgeBriefingStarted(job.jobNumber),
+        );
+        widget.onOpenChat?.call();
+      }
+    } on OrcaException {
+      if (mounted) {
+        showKnowledgeMessage(context, l10n.knowledgeBriefingFailed);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _briefing = false);
+      }
+    }
+  }
+
+  Future<void> _startStarter() async {
+    final l10n = AppLocalizations.of(context);
+    final created = await showKnowledgeStarterSheet(
+      context,
+      repository: widget.repository,
+    );
+    if (created == null || !mounted) {
+      return;
+    }
+    showKnowledgeMessage(context, l10n.knowledgeStarterDone(created));
+    widget.onChanged?.call();
+    unawaited(_checkOwnEmpty());
+    await _load(keepList: true);
   }
 
   bool get _canReview =>
@@ -201,16 +272,36 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     }
   }
 
-  void _setSegment(bool review) {
-    if (review == _review) {
+  void _setSegment(_Segment segment) {
+    if (segment == _segment) {
       return;
     }
+    final isList = segment == _Segment.all || segment == _Segment.review;
     setState(() {
-      _review = review;
+      _segment = segment;
       _selected.clear();
     });
-    unawaited(_load());
+    if (isList) {
+      unawaited(_load());
+    }
   }
+
+  void _openEntryById({
+    required String entryId,
+    required KnowledgeKind kind,
+    required KnowledgeStatus status,
+    required String title,
+  }) => unawaited(
+    openKnowledgeEntryById(
+      context,
+      widget.repository,
+      entryId: entryId,
+      kind: kind,
+      status: status,
+      title: title,
+      readOnly: widget.readOnly,
+    ),
+  );
 
   void _setKind(KnowledgeKind? kind) {
     setState(() => _kind = kind);
@@ -288,30 +379,93 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final canReview = _canReview;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<bool>(
-              key: const Key('knowledge-segments'),
-              showSelectedIcon: false,
-              segments: [
-                ButtonSegment(
-                  value: false,
-                  label: Text(l10n.knowledgeSegmentAll),
-                ),
-                ButtonSegment(
-                  value: true,
-                  label: Text(l10n.knowledgeSegmentReview(widget.reviewCount)),
-                ),
-              ],
-              selected: {_review},
-              onSelectionChanged: (selection) => _setSegment(selection.first),
+    final segments = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: SegmentedButton<_Segment>(
+          key: const Key('knowledge-segments'),
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 4),
+            ),
+            textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 13)),
+          ),
+          segments: [
+            ButtonSegment(
+              value: _Segment.all,
+              label: Text(l10n.knowledgeSegmentAll, maxLines: 1),
+            ),
+            ButtonSegment(
+              value: _Segment.review,
+              label: Text(
+                l10n.knowledgeSegmentReview(widget.reviewCount),
+                maxLines: 1,
+              ),
+            ),
+            ButtonSegment(
+              value: _Segment.metrics,
+              label: Text(
+                l10n.knowledgeSegmentMetrics,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            ButtonSegment(
+              value: _Segment.coverage,
+              label: Text(
+                l10n.knowledgeSegmentCoverage,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+          selected: {_segment},
+          onSelectionChanged: (selection) => _setSegment(selection.first),
+        ),
+      ),
+    );
+    if (_segment == _Segment.metrics) {
+      return Column(
+        children: [
+          segments,
+          Expanded(
+            child: KnowledgeMetricsView(
+              repository: widget.repository,
+              revision: widget.revision,
+              onOpenEntry: _openEntryById,
             ),
           ),
-        ),
+        ],
+      );
+    }
+    if (_segment == _Segment.coverage) {
+      return Column(
+        children: [
+          segments,
+          Expanded(
+            child: KnowledgeCoverageView(
+              repository: widget.repository,
+              revision: widget.revision,
+              onOpenEntry: _openEntryById,
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        segments,
+        if (!widget.readOnly && _segment == _Segment.all)
+          _Actions(
+            briefing: _briefing,
+            onBriefing: () => unawaited(_startBriefing()),
+            onStarter: widget.canAdmin && (_ownEmpty ?? false)
+                ? () => unawaited(_startStarter())
+                : null,
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: TextField(
@@ -477,6 +631,52 @@ class _KnowledgeViewState extends State<KnowledgeView> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// "Briefing" and, for an empty project of an owner or admin, the starter.
+class _Actions extends StatelessWidget {
+  const _Actions({
+    required this.briefing,
+    required this.onBriefing,
+    required this.onStarter,
+  });
+
+  final bool briefing;
+  final VoidCallback onBriefing;
+  final VoidCallback? onStarter;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            Tooltip(
+              message: l10n.knowledgeBriefingTooltip,
+              child: OutlinedButton.icon(
+                key: const Key('knowledge-briefing'),
+                onPressed: briefing ? null : onBriefing,
+                icon: const Icon(Icons.description_outlined, size: 18),
+                label: Text(l10n.knowledgeBriefing),
+              ),
+            ),
+            if (onStarter != null)
+              FilledButton.tonalIcon(
+                key: const Key('knowledge-starter'),
+                onPressed: onStarter,
+                icon: const Icon(Icons.library_add_outlined, size: 18),
+                label: Text(l10n.knowledgeStarterButton),
+              ),
+          ],
+        ),
       ),
     );
   }

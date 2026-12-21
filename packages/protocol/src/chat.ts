@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { KnowledgeReviewActivity } from "./knowledge.js";
+import { KnowledgeHint } from "./knowledge-graph.js";
 import { ImageReview } from "./review.js";
 import { IsoTimestamp } from "./workspaces.js";
 
@@ -198,6 +199,8 @@ export const ChatMessage = z.object({
   question: ChatQuestion.nullable(),
   /** Set if the message shows a coordinator's plan (FR-KOOR-03); otherwise `null`. */
   planId: z.uuid().nullable(),
+  /** Set if the message is a "Related knowledge" card or a knowledge question (proactive knowledge, stage 2); otherwise `null`. */
+  knowledgeHint: KnowledgeHint.nullable().default(null),
   /** Images of the message (from agents via `post_image`); usually empty. */
   attachments: z.array(ChatAttachment),
   /** Files a human attached (in Files); usually empty. Older servers do not send the field. */

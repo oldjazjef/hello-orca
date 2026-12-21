@@ -93,6 +93,8 @@ export function toolActivity(text: string): string {
         return "Looks up the project's rules";
       case "knowledge_propose":
         return "Proposes a knowledge entry";
+      case "knowledge_link":
+        return "Links work to a knowledge entry";
       case "memory_write":
         return "Maintains the project memory";
       case "save_schedule":

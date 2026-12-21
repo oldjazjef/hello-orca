@@ -5,6 +5,7 @@ import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
@@ -18,6 +19,7 @@ import 'package:orca_mobile/src/ui/composer.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/files_view.dart';
 import 'package:orca_mobile/src/ui/image_gallery.dart';
+import 'package:orca_mobile/src/ui/knowledge_detail_screen.dart';
 import 'package:orca_mobile/src/ui/knowledge_view.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
@@ -145,6 +147,21 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     unawaited(_loadReviewCount());
     return entry;
   }
+
+  /// Opens an entry named by a "Related knowledge" card.
+  void _openHintEntry(KnowledgeHintEntry entry) => unawaited(
+    openKnowledgeEntryById(
+      context,
+      _knowledge,
+      entryId: entry.entryId,
+      kind: entry.kind,
+      status: KnowledgeStatus.approved,
+      title: entry.title,
+      scope: entry.scope,
+      projectId: entry.projectId,
+      readOnly: _chat.readOnly,
+    ),
+  );
 
   /// Long press on a message: only where the app may write (remote work on).
   VoidCallback? _messageMenu(ChatMessage message) =>
@@ -282,6 +299,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         imageLoader: _chat.imageBytes,
                         questionActions: _chat.readOnly ? null : _chat,
                         chainActions: _chat.readOnly ? null : _chat,
+                        hintActions: _chat.readOnly ? null : _chat,
+                        onOpenKnowledgeEntry: _openHintEntry,
                         fileLoader: _chat.fileBytes,
                         previews:
                             job == null || latestCard[job.id] != message.id
@@ -439,6 +458,7 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
               reviewCount: _reviewCount,
               revision: _knowledgeRevision,
               onChanged: () => unawaited(_loadReviewCount()),
+              onOpenChat: () => setState(() => _tab = 0),
             )
           else
             const SizedBox.shrink(),

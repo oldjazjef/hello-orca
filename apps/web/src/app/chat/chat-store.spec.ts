@@ -27,6 +27,7 @@ function message(id: string, chatId: string | null, body: string): ChatMessage {
     planId: null,
     attachments: [],
     files: [],
+    knowledgeHint: null,
     createdAt: `2026-12-16T09:0${id.slice(-1)}:00.000Z`,
   };
 }

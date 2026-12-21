@@ -151,6 +151,8 @@ describe("knowledge protocol", () => {
       shareProjectIds: [],
       reviewCountsAsWaiting: true,
       lastScan: null,
+      maxHints: 3,
+      suppressedEntryIds: [],
     });
   });
 

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, type OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import {
+  KNOWLEDGE_MAX_HINTS_LIMIT,
   KnowledgeProactivity,
   KnowledgeReviewers,
   type KnowledgeSettings,
@@ -53,6 +54,26 @@ const TRUSTABLE: readonly KnowledgeSourceKind[] = KnowledgeSourceKind.options.fi
               }
             </div>
           </fieldset>
+
+          @if (current.proactivity === "hints" || current.proactivity === "ask" || current.proactivity === "auto") {
+            <div class="field">
+              <label for="knowledge-max-hints">{{ t("knowledge.settings.maxHints") }}</label>
+              <select id="knowledge-max-hints" [disabled]="!canEdit()" (change)="onMaxHints($event)" data-testid="knowledge-max-hints">
+                @for (option of hintCounts; track option) {
+                  <option [value]="option" [selected]="current.maxHints === option">{{ option }}</option>
+                }
+              </select>
+              <p class="hint">{{ t("knowledge.settings.maxHintsHint") }}</p>
+            </div>
+          }
+          @if (current.suppressedEntryIds.length > 0) {
+            <div class="field" data-testid="knowledge-suppressed">
+              <p class="hint">{{ t("knowledge.settings.suppressed", { count: current.suppressedEntryIds.length }) }}</p>
+              @if (canEdit()) {
+                <button type="button" class="btn btn-sm" (click)="patch({ suppressedEntryIds: [] })" data-testid="knowledge-suppressed-clear">{{ t("knowledge.settings.suppressedClear") }}</button>
+              }
+            </div>
+          }
 
           <fieldset class="group" [disabled]="!canEdit()">
             <legend>{{ t("knowledge.settings.trustedSources") }}</legend>
@@ -201,6 +222,7 @@ export class KnowledgeSettingsSection implements OnInit {
   protected readonly reviewerOptions = KnowledgeReviewers.options;
   protected readonly shareOptions = KnowledgeShareWith.options;
   protected readonly trustable = TRUSTABLE;
+  protected readonly hintCounts: readonly number[] = Array.from({ length: KNOWLEDGE_MAX_HINTS_LIMIT }, (_, index) => index + 1);
   protected readonly settings = signal<KnowledgeSettings | undefined>(undefined);
   protected readonly otherProjects = signal<readonly Project[]>([]);
   protected readonly loadError = signal<string | null>(null);
@@ -256,6 +278,14 @@ export class KnowledgeSettingsSection implements OnInit {
     }
   }
 
+  protected onMaxHints(event: Event): void {
+    const target = event.target;
+    const value = target instanceof HTMLSelectElement ? Number(target.value) : Number.NaN;
+    if (Number.isInteger(value) && value >= 1 && value <= KNOWLEDGE_MAX_HINTS_LIMIT) {
+      this.patch({ maxHints: value });
+    }
+  }
+
   protected onShareWith(event: Event): void {
     const target = event.target;
     const parsed = KnowledgeShareWith.safeParse(target instanceof HTMLSelectElement ? target.value : "");
@@ -276,6 +306,8 @@ export class KnowledgeSettingsSection implements OnInit {
       shareWith: current.shareWith,
       shareProjectIds: current.shareWith === "selected" ? current.shareProjectIds : [],
       reviewCountsAsWaiting: current.reviewCountsAsWaiting,
+      maxHints: current.maxHints,
+      suppressedEntryIds: current.suppressedEntryIds,
     };
     this.saving.set(true);
     this.formError.set(null);

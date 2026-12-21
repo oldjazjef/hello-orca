@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { CreateProjectRequest } from "@orca/protocol";
+import { CreateProjectRequest, type Project } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { visibleError, zodValidator } from "../auth/zod-validator";
 import { t } from "../i18n/i18n";
+import { KnowledgeStarterDialog } from "../knowledge/knowledge-starter-dialog";
 import { Dialog } from "../ui/dialog";
 import { FormField } from "../ui/form-field";
 import { WorkspaceState } from "./workspace-state";
@@ -13,9 +14,12 @@ import { WorkspaceState } from "./workspace-state";
 /** "New project" dialog (FR-PRJ-01): name and description; the new project then appears in the sidebar and the overview. */
 @Component({
   selector: "orca-create-project-dialog",
-  imports: [ReactiveFormsModule, Dialog, FormField],
+  imports: [ReactiveFormsModule, Dialog, FormField, KnowledgeStarterDialog],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (created(); as project) {
+      <orca-knowledge-starter-dialog [workspaceId]="workspaceId()" [projectId]="project.id" [closeOnEmpty]="true" (closed)="closed.emit()" />
+    } @else {
     <orca-dialog [heading]="t('workspace.createProject.heading')" (closed)="closed.emit()">
       <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <orca-form-field [label]="t('workspace.createProject.name')" inputId="project-name" [error]="error(form.controls.name)">
@@ -33,6 +37,7 @@ import { WorkspaceState } from "./workspace-state";
         </div>
       </form>
     </orca-dialog>
+    }
   `,
   styles: `
     .actions {
@@ -49,6 +54,8 @@ export class CreateProjectDialog {
   readonly workspaceId = input.required<string>();
   readonly closed = output();
   protected readonly creating = signal(false);
+  /** The new project: its dialog then offers knowledge from similar projects (closes itself when there is none). */
+  protected readonly created = signal<Project | null>(null);
   protected readonly createError = signal<string | null>(null);
   protected readonly form = inject(NonNullableFormBuilder).group({
     name: ["", zodValidator(CreateProjectRequest.shape.name)],
@@ -72,7 +79,7 @@ export class CreateProjectDialog {
       .subscribe({
         next: (project) => {
           this.workspaceState.addProject(project);
-          this.closed.emit();
+          this.created.set(project);
         },
         error: (error: unknown) => {
           this.creating.set(false);

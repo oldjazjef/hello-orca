@@ -12,6 +12,7 @@ import 'package:orca_mobile/src/api/models/chats.dart';
 import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
@@ -846,6 +847,107 @@ class OrcaApiClient {
       'PUT',
       '${_project(workspaceId, projectId)}/knowledge/settings',
       body: settings.toJson(),
+    )).json,
+  );
+
+  /// `PUT .../knowledge/settings` with only `suppressedEntryIds: []`: suggestions that were turned off with "Never for
+  /// this project" may appear again (owners and admins).
+  Future<KnowledgeSettings> resetSuppressedKnowledge(
+    String workspaceId,
+    String projectId,
+  ) async => KnowledgeSettings.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/knowledge/settings',
+      body: {'suppressedEntryIds': const <String>[]},
+    )).json,
+  );
+
+  /// `GET .../knowledge/graph`: nodes, relations and metrics (density, gaps, contradictions, stale entries, bridges).
+  Future<KnowledgeGraph> getKnowledgeGraph(
+    String workspaceId,
+    String projectId, {
+    int? staleDays,
+  }) async => KnowledgeGraph.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/graph',
+      query: {'staleDays': ?staleDays?.toString()},
+    )).json,
+  );
+
+  /// `GET .../knowledge/coverage`: the requirements, each open, implemented or tested.
+  Future<KnowledgeCoverage> getKnowledgeCoverage(
+    String workspaceId,
+    String projectId,
+  ) async => KnowledgeCoverage.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/coverage',
+    )).json,
+  );
+
+  /// `GET .../knowledge/:id/trace`: requirement, decisions, plans, jobs, pull requests and tests around an entry.
+  Future<KnowledgeTrace> getKnowledgeTrace(
+    String workspaceId,
+    String projectId,
+    String entryId,
+  ) async => KnowledgeTrace.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/$entryId/trace',
+    )).json,
+  );
+
+  /// `GET .../knowledge/starter-suggestions`: entries of other bases that fit the project.
+  Future<List<KnowledgeStarterSuggestion>> knowledgeStarterSuggestions(
+    String workspaceId,
+    String projectId,
+  ) async => switch ((await _send(
+    'GET',
+    '${_project(workspaceId, projectId)}/knowledge/starter-suggestions',
+  )).json) {
+    {'suggestions': List<Object?> suggestions} =>
+      suggestions.map(KnowledgeStarterSuggestion.fromJson).toList(),
+    _ => throw ApiFormatException.shape('KnowledgeStarterSuggestionsResponse'),
+  };
+
+  /// `POST .../knowledge/starter`: copies the chosen entries into the project as approved entries (owners and admins).
+  Future<KnowledgeStarterResult> applyKnowledgeStarter(
+    String workspaceId,
+    String projectId,
+    List<String> entryIds,
+  ) async => KnowledgeStarterResult.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/starter',
+      body: {'entryIds': entryIds},
+    )).json,
+  );
+
+  /// `POST .../knowledge/briefing`: starts the job that explains the project from its knowledge.
+  Future<KnowledgeBriefingJob> startKnowledgeBriefing(
+    String workspaceId,
+    String projectId,
+  ) async => KnowledgeBriefingJob.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/briefing',
+    )).json,
+  );
+
+  /// `POST .../knowledge/hints/:hintId/answer`: "Yes, apply", "No" or "Never for this project"; the server answers 409
+  /// if the card was answered already.
+  Future<KnowledgeHint> answerKnowledgeHint(
+    String workspaceId,
+    String projectId,
+    String hintId,
+    KnowledgeHintChoice choice,
+  ) async => KnowledgeHint.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/hints/$hintId/answer',
+      body: {'choice': choice.wire},
     )).json,
   );
 

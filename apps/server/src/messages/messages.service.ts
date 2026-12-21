@@ -15,6 +15,7 @@ import { FilesService } from "../files/files.service.js";
 import { agentQuestions, type ChatMessageRow, jobs, users } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
+import { KnowledgeProactivityService, type ProactiveMatch } from "../knowledge/knowledge-proactivity.service.js";
 import { coordinatorAgentOf } from "../plans/coordinator.js";
 import { PlansService } from "../plans/plans.service.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
@@ -38,6 +39,7 @@ export class MessagesService {
     private readonly board: BoardService,
     private readonly chats: ChatsService,
     private readonly contextMentions: ContextMentionsService,
+    private readonly proactivity: KnowledgeProactivityService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -94,6 +96,8 @@ export class MessagesService {
     // Humans see in the chat that the task comes from the board; the list for the agent would only be in the way there.
     const body = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\nContext from the board: ${board.summary}`;
     const resolved = await this.mentions.resolve(membership.workspaceId, projectId, request.body);
+    // Knowledge that fits the request: goes to the coordinator (all levels but `off`) and, as a card, into the chat under the request.
+    const proactive = request.threadId === null ? await this.matchKnowledge(membership.workspaceId, projectId, request.body) : undefined;
     const primary = request.threadId === null ? resolved.targets[0] : undefined;
     const extraTargets = request.threadId === null ? resolved.targets.slice(1) : [];
 
@@ -145,7 +149,7 @@ export class MessagesService {
       const toCoordinatorByDefault = request.threadId === null && resolved.mentions.length === 0 && (await coordinatorAgentOf(tx, projectId)) !== undefined;
       const job =
         coordinatorTarget !== undefined || toCoordinatorByDefault
-          ? await this.plans.createCoordinatorJob(tx, { projectId, message, createdByUserId: membership.userId, instruction: agentText })
+          ? await this.plans.createCoordinatorJob(tx, { projectId, message, createdByUserId: membership.userId, instruction: `${agentText}${this.proactivity.coordinatorNote(proactive, projectId)}` })
           : primary === undefined
             ? undefined
             : await this.jobs.createFromMention(tx, { projectId, message, target: primary, createdByUserId: membership.userId, instruction: agentText });
@@ -166,6 +170,10 @@ export class MessagesService {
     if (result.answer !== undefined) {
       await this.agentTools.announceAnswer(result.answer);
     }
+    if (result.job?.coordinator === true && proactive !== undefined) {
+      // The card goes in before the coordinator starts, so that it stands under the request.
+      await this.proactivity.post(membership.workspaceId, { projectId, threadId: result.message.id, stage: "request", inChat: { chatId: result.message.chatId } }, request.body, proactive);
+    }
     if (result.job !== undefined) {
       await this.jobs.announce(projectId, result.job.id);
       await this.scheduler.schedule(projectId);
@@ -175,6 +183,15 @@ export class MessagesService {
       throw new NotFoundException("Message not found.");
     }
     return stored;
+  }
+
+  /** The knowledge that fits a request; a failure never keeps the message from being posted. */
+  private async matchKnowledge(workspaceId: string, projectId: string, text: string): Promise<ProactiveMatch | undefined> {
+    try {
+      return await this.proactivity.match(workspaceId, projectId, text);
+    } catch {
+      return undefined;
+    }
   }
 
   /**

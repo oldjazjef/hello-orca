@@ -69,6 +69,8 @@ String knowledgeSourceLabel(AppLocalizations l10n, KnowledgeSourceKind kind) =>
       KnowledgeSourceKind.job => l10n.knowledgeSourceJob,
       KnowledgeSourceKind.feedback => l10n.knowledgeSourceFeedback,
       KnowledgeSourceKind.humanAnswer => l10n.knowledgeSourceHumanAnswer,
+      KnowledgeSourceKind.pullRequest => l10n.knowledgeSourcePullRequest,
+      KnowledgeSourceKind.test => l10n.knowledgeSourceTest,
     };
 
 /// Kind, status and, for proposed entries, the mark that the entry is not reviewed yet.

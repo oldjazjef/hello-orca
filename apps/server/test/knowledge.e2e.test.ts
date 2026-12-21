@@ -270,6 +270,8 @@ describe.skipIf(databaseUrl === undefined)("Knowledge base (with Postgres)", () 
         shareProjectIds: [],
         reviewCountsAsWaiting: true,
         lastScan: null,
+        maxHints: 3,
+        suppressedEntryIds: [],
       });
       expect(await setSettings({ proactivity: "hints", trustedSources: ["repo_file", "repo_file"], shareWith: "selected", shareProjectIds: [otherId] })).toMatchObject({
         proactivity: "hints",

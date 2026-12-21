@@ -12,6 +12,7 @@ import {
   instructionWithTitle,
   type MemoryWriteInput,
   type MergeChangeSetInput,
+  type ProposePlanInput,
   REQUEST_JOB_MAX_DEPTH,
   REQUEST_JOB_MAX_PER_JOB,
   type RequestJobInput,
@@ -21,9 +22,10 @@ import {
 import { and, asc, count, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { agentRequests, type AgentRequestRow, changeSets, chatMessages, type ChatMessageRow, jobDependencies, type JobRow, jobs, planTasks, plans, projectAgents, projectRepositories, runners, users } from "../db/schema.js";
+import { agentRequests, type AgentRequestRow, changeSets, chatMessages, type ChatMessageRow, jobDependencies, type JobRow, jobs, planTasks, plans, projectAgents, projectRepositories, projects, runners, users } from "../db/schema.js";
 import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { HarnessService } from "../harness/harness.service.js";
+import { KnowledgeProactivityService } from "../knowledge/knowledge-proactivity.service.js";
 import { SchedulesService } from "../schedules/schedules.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { resolveTarget } from "./coordinator.js";
@@ -68,6 +70,7 @@ export class CoordinatorToolsService {
     private readonly changeSets: ChangeSetsService,
     private readonly harness: HarnessService,
     private readonly schedules: SchedulesService,
+    private readonly proactivity: KnowledgeProactivityService,
   ) {}
 
   /** Processes one of the tool calls; the answer goes to the host immediately. */
@@ -106,11 +109,22 @@ export class CoordinatorToolsService {
         return reply(job.id, request.requestId, await this.storedOutcome(job.id, request.requestId));
       }
       await this.plans.announce(outcome);
+      if (call.tool === "propose_plan" && outcome.outcome.ok) {
+        await this.knowledgeHintForPlan(job, call.input);
+      }
       await this.jobs.afterCoordinatorClose(outcome.projectId, outcome.cancelledJobIds ?? []);
       return reply(job.id, request.requestId, outcome.outcome);
     } catch (error: unknown) {
       this.logger.error(`Tool ${call.tool} failed: ${errorText(error)}`);
       return reply(job.id, request.requestId, failure("The hello-orca server could not execute the call. Please try again."));
+    }
+  }
+
+  /** The "Related knowledge" card for a plan the coordinator proposed; never fails the tool call. */
+  private async knowledgeHintForPlan(job: OwnedJob, input: ProposePlanInput): Promise<void> {
+    const [project] = await this.db.select({ workspaceId: projects.workspaceId }).from(projects).where(eq(projects.id, job.projectId)).limit(1);
+    if (project !== undefined) {
+      await this.proactivity.onPlan(project.workspaceId, { projectId: job.projectId, threadRootMessageId: job.threadRootMessageId }, input);
     }
   }
 

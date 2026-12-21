@@ -10,6 +10,7 @@ import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/activity.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
@@ -436,5 +437,147 @@ void main() {
       (await api.getKnowledgeSettings(ids.workspace, ids.project)).reviewers,
       KnowledgeReviewers.members,
     );
+  });
+
+  test('the graph, coverage and trace of the knowledge base load', () async {
+    final ids = await firstProject();
+    final graph = await api.getKnowledgeGraph(ids.workspace, ids.project);
+    expect(graph.nodes, isNotEmpty);
+    expect(graph.metrics.density, greaterThan(0));
+    expect(graph.metrics.clusters.length, greaterThan(1));
+    expect(graph.metrics.gaps, isNotEmpty);
+    expect(graph.metrics.contradictions, isNotEmpty);
+    expect(graph.metrics.stale, isNotEmpty);
+    expect(graph.metrics.bridges, isNotEmpty);
+    expect(graph.projects, isNotEmpty);
+
+    final coverage = await api.getKnowledgeCoverage(ids.workspace, ids.project);
+    expect({
+      for (final item in coverage.items) item.state,
+    }, containsAll(KnowledgeCoverageState.values));
+
+    final tested = coverage.items.firstWhere(
+      (item) => item.state == KnowledgeCoverageState.tested,
+    );
+    final trace = await api.getKnowledgeTrace(
+      ids.workspace,
+      ids.project,
+      tested.entryId,
+    );
+    expect(trace.itemsOf(KnowledgeTraceStage.requirement), isNotEmpty);
+    expect(trace.itemsOf(KnowledgeTraceStage.decision), isNotEmpty);
+    expect(trace.itemsOf(KnowledgeTraceStage.pullRequest), isNotEmpty);
+    expect(trace.itemsOf(KnowledgeTraceStage.test), isNotEmpty);
+  });
+
+  test('the demo chat has a pending hint that can be answered once', () async {
+    final ids = await firstProject();
+    final messages = await api.listMessages(ids.workspace, ids.project);
+    final card = messages.messages
+        .where((message) => message.knowledgeHint?.canAnswer ?? false)
+        .single;
+    final hint = card.knowledgeHint!;
+    expect(hint.entries, isNotEmpty);
+    final before = (await api.listKnowledge(ids.workspace, ids.project)).total;
+
+    final answered = await api.answerKnowledgeHint(
+      ids.workspace,
+      ids.project,
+      hint.id,
+      KnowledgeHintChoice.yes,
+    );
+    expect(answered.status, KnowledgeHintStatus.applied);
+    expect(answered.appliedEntryIds.length, hint.entries.length);
+    expect(
+      (await api.listKnowledge(ids.workspace, ids.project)).total,
+      before + hint.entries.length,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(events.whereType<MessageUpdatedEvent>(), isNotEmpty);
+    await expectLater(
+      api.answerKnowledgeHint(
+        ids.workspace,
+        ids.project,
+        hint.id,
+        KnowledgeHintChoice.no,
+      ),
+      throwsA(
+        isA<ApiHttpException>().having((e) => e.statusCode, 'status', 409),
+      ),
+    );
+  });
+
+  test('"never" suppresses the entries and the reset clears them', () async {
+    final ids = await firstProject();
+    final messages = await api.listMessages(ids.workspace, ids.project);
+    final hint = messages.messages
+        .map((message) => message.knowledgeHint)
+        .whereType<KnowledgeHint>()
+        .firstWhere((hint) => hint.canAnswer);
+    final answered = await api.answerKnowledgeHint(
+      ids.workspace,
+      ids.project,
+      hint.id,
+      KnowledgeHintChoice.never,
+    );
+    expect(answered.status, KnowledgeHintStatus.never);
+    var settings = await api.getKnowledgeSettings(ids.workspace, ids.project);
+    expect(settings.suppressedEntryIds.length, hint.entries.length);
+    expect(settings.maxHints, 3);
+    settings = await api.resetSuppressedKnowledge(ids.workspace, ids.project);
+    expect(settings.suppressedEntryIds, isEmpty);
+    final changed = await api.updateKnowledgeSettings(
+      ids.workspace,
+      ids.project,
+      settings.copyWith(maxHints: 5),
+    );
+    expect(changed.maxHints, 5);
+  });
+
+  test(
+    'the starter suggests knowledge for an empty project and copies it',
+    () async {
+      final workspace = (await api.listWorkspaces()).first.id;
+      final projects = await api.listProjects(workspace);
+      final empty = projects.last.id;
+      expect(
+        (await api.listKnowledge(workspace, empty)).total,
+        0,
+        reason: 'the second demo project has no knowledge of its own',
+      );
+      final suggestions = await api.knowledgeStarterSuggestions(
+        workspace,
+        empty,
+      );
+      expect(suggestions, isNotEmpty);
+      expect(
+        suggestions.every(
+          (item) =>
+              item.kind == KnowledgeKind.rule ||
+              item.kind == KnowledgeKind.decision,
+        ),
+        isTrue,
+      );
+      final result = await api.applyKnowledgeStarter(workspace, empty, [
+        for (final item in suggestions.take(2)) item.entryId,
+      ]);
+      expect(result.created, 2);
+      final copied = await api.listKnowledge(workspace, empty);
+      expect(copied.total, 2);
+      expect(
+        copied.entries.every(
+          (entry) => entry.status == KnowledgeStatus.approved,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test('the briefing starts a job in the chat', () async {
+    final ids = await firstProject();
+    final job = await api.startKnowledgeBriefing(ids.workspace, ids.project);
+    expect(job.jobNumber, greaterThan(0));
+    final jobs = await api.listJobs(ids.workspace, ids.project);
+    expect(jobs.any((item) => item.id == job.jobId), isTrue);
   });
 }

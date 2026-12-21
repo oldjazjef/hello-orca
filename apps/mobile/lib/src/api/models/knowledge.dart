@@ -76,7 +76,9 @@ enum KnowledgeSourceKind {
   repoFile('repo_file'),
   job('job'),
   feedback('feedback'),
-  humanAnswer('human_answer');
+  humanAnswer('human_answer'),
+  pullRequest('pull_request'),
+  test('test');
 
   const KnowledgeSourceKind(this.wire);
 
@@ -185,6 +187,10 @@ const int knowledgeReasonMax = 1000;
 
 /// Most entries of one bulk approval (`KNOWLEDGE_BULK_MAX`).
 const int knowledgeBulkMax = 100;
+
+/// Entries a hint names by default and at most (`DEFAULT_KNOWLEDGE_MAX_HINTS`, `KNOWLEDGE_MAX_HINTS_LIMIT`).
+const int defaultKnowledgeMaxHints = 3;
+const int knowledgeMaxHintsLimit = 5;
 
 /// Source kinds that count as trusted by default (`DEFAULT_TRUSTED_SOURCES`).
 const Set<KnowledgeSourceKind> defaultTrustedSources = {
@@ -492,6 +498,8 @@ class KnowledgeSettings {
     required this.shareProjectIds,
     required this.reviewCountsAsWaiting,
     this.lastScan,
+    this.maxHints = defaultKnowledgeMaxHints,
+    this.suppressedEntryIds = const <String>[],
   });
 
   factory KnowledgeSettings.fromJson(Object? json) => switch (json) {
@@ -520,6 +528,17 @@ class KnowledgeSettings {
           null => null,
           final Object scan => KnowledgeLastScan.fromJson(scan),
         },
+        maxHints: switch (json['maxHints']) {
+          final int value => value.clamp(1, knowledgeMaxHintsLimit),
+          _ => defaultKnowledgeMaxHints,
+        },
+        suppressedEntryIds: switch (json['suppressedEntryIds']) {
+          final List<Object?> ids => [
+            for (final id in ids)
+              if (id is String) id,
+          ],
+          _ => const <String>[],
+        },
       ),
     _ => throw ApiFormatException.shape('KnowledgeSettings'),
   };
@@ -538,6 +557,12 @@ class KnowledgeSettings {
   final bool reviewCountsAsWaiting;
   final KnowledgeLastScan? lastScan;
 
+  /// How many entries a hint or a question names at most (1 to 5).
+  final int maxHints;
+
+  /// Entries the project never wants suggested again ("Never for this project").
+  final List<String> suppressedEntryIds;
+
   KnowledgeSettings copyWith({
     KnowledgeProactivity? proactivity,
     Set<KnowledgeSourceKind>? trustedSources,
@@ -545,6 +570,8 @@ class KnowledgeSettings {
     KnowledgeShareWith? shareWith,
     List<String>? shareProjectIds,
     bool? reviewCountsAsWaiting,
+    int? maxHints,
+    List<String>? suppressedEntryIds,
   }) => KnowledgeSettings(
     proactivity: proactivity ?? this.proactivity,
     trustedSources: trustedSources ?? this.trustedSources,
@@ -553,9 +580,12 @@ class KnowledgeSettings {
     shareProjectIds: shareProjectIds ?? this.shareProjectIds,
     reviewCountsAsWaiting: reviewCountsAsWaiting ?? this.reviewCountsAsWaiting,
     lastScan: lastScan,
+    maxHints: maxHints ?? this.maxHints,
+    suppressedEntryIds: suppressedEntryIds ?? this.suppressedEntryIds,
   );
 
-  /// Body of `PUT .../knowledge/settings` (all fields, so the server changes exactly what the form shows).
+  /// Body of `PUT .../knowledge/settings` (all fields of the form, so the server changes exactly what it shows).
+  /// [suppressedEntryIds] is not part of it: the form does not edit them, "Reset" sends them on their own.
   Map<String, Object?> toJson() => {
     'proactivity': proactivity.wire,
     'trustedSources': [
@@ -568,5 +598,6 @@ class KnowledgeSettings {
         ? shareProjectIds
         : const <String>[],
     'reviewCountsAsWaiting': reviewCountsAsWaiting,
+    'maxHints': maxHints,
   };
 }
