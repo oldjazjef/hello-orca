@@ -10,9 +10,9 @@ import {
   type KnowledgeSearchInput,
   type KnowledgeStatus,
 } from "@orca/protocol";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { knowledgeEntries, knowledgeSources } from "../db/schema.js";
+import { agentQuestions, knowledgeEntries, knowledgeSources } from "../db/schema.js";
 import { KnowledgeReferencesService } from "./knowledge-references.service.js";
 import { isTrustedSource } from "./knowledge-visibility.js";
 import { KnowledgeService } from "./knowledge.service.js";
@@ -124,7 +124,9 @@ export class KnowledgeAgentService {
     if (existing !== undefined) {
       return { ok: true, result: { tool: "knowledge_propose", id: existing.id, status: existing.status, redacted: [], created: false } };
     }
-    const status: KnowledgeStatus = isTrustedSource(settings.trustedSources, input.sourceKind) ? "approved" : "proposed";
+    // An agent's claim "a human answered this" counts only if a person really answered a question of this job.
+    const claimBacked = input.sourceKind !== "human_answer" || (await this.jobHasAnsweredQuestion(tx, job.id));
+    const status: KnowledgeStatus = claimBacked && isTrustedSource(settings.trustedSources, input.sourceKind) ? "approved" : "proposed";
     const actor = { kind: "agent", jobId: job.id, jobNumber: job.number } as const;
     const created = await this.knowledge.insertEntry(tx, base.id, actor, {
         kind: input.kind,
@@ -136,6 +138,15 @@ export class KnowledgeAgentService {
         relations: (input.relatesTo ?? []).map((relation) => ({ toId: relation.id, kind: relation.kind })),
     });
     return { ok: true, result: { tool: "knowledge_propose", id: created.id, status, redacted: created.redacted, created: true } };
+  }
+
+  private async jobHasAnsweredQuestion(tx: Transaction, jobId: string): Promise<boolean> {
+    const rows = await tx
+      .select({ id: agentQuestions.id })
+      .from(agentQuestions)
+      .where(and(eq(agentQuestions.jobId, jobId), isNotNull(agentQuestions.answeredAt)))
+      .limit(1);
+    return rows.length > 0;
   }
 
   /** Tells the clients that the project's knowledge changed (after the transaction of a proposal committed). */

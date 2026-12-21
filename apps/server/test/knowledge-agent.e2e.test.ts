@@ -119,7 +119,8 @@ describe.skipIf(databaseUrl === undefined)("Knowledge: agent tools, briefing, fe
         tool: "knowledge_propose",
         input: { kind: "rule", title: "Connect with the pooled URL", body: "Use password=hunter2hunter2 and key sk-abcdefghijklmnopqrstuvwxyz12.", sourceKind: "human_answer", sourceRef: "msg-1", relatesTo: [{ id: existing.id, kind: "implements" }] },
       });
-      expect(created).toMatchObject({ ok: true, result: { status: "approved", redacted: ["API key", "credential assignment"] } });
+      // "human_answer" is trusted, but no person answered a question of this job yet: the claim stays a proposal.
+      expect(created).toMatchObject({ ok: true, result: { status: "proposed", redacted: ["API key", "credential assignment"] } });
       const entry = (await entries("?q=pooled"))[0];
       const detail = KnowledgeEntryDetail.parse((await server.request("GET", `${kb()}/${entry?.id ?? ""}`, { cookie: owner })).body);
       expect(detail.body).toBe("Use password=[redacted] and key [redacted].");
