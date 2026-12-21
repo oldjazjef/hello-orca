@@ -97,4 +97,18 @@ const x = 1;
       CodeTokenKind.removed,
     ]);
   });
+
+  test('inlineParts: job numbers and @job: mentions, not colours or words', () {
+    expect(inlineParts('Done in #12, see (#3) and @job:#7'), const [
+      InlinePart('Done in ', InlineStyle.plain),
+      InlinePart('#12', InlineStyle.job, jobNumber: 12),
+      InlinePart(', see (', InlineStyle.plain),
+      InlinePart('#3', InlineStyle.job, jobNumber: 3),
+      InlinePart(') and ', InlineStyle.plain),
+      InlinePart('@job:#7', InlineStyle.job, jobNumber: 7),
+    ]);
+    expect(inlineParts('colour #fff and a#12 and #12abc'), const [
+      InlinePart('colour #fff and a#12 and #12abc', InlineStyle.plain),
+    ]);
+  });
 }

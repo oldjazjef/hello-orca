@@ -25,6 +25,7 @@ import 'package:orca_mobile/src/ui/knowledge_view.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
+import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/runs_view.dart';
 import 'package:orca_mobile/src/ui/save_as_knowledge_sheet.dart';
 import 'package:orca_mobile/src/ui/settings/project_sections.dart';
@@ -455,7 +456,15 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
       body: IndexedStack(
         index: _tab,
         children: [
-          chatBody,
+          JobLinks(
+            has: (number) => _chat.jobByNumber(number) != null,
+            open: (number) {
+              if (_chat.jobByNumber(number) case final job?) {
+                _openThread(job.id);
+              }
+            },
+            child: chatBody,
+          ),
           RunsView(jobs: _chat.jobs, onOpen: _openThread),
           if (_visited.contains(2))
             BoardsTab(

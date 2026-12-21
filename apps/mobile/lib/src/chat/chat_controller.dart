@@ -120,6 +120,18 @@ class ProjectChatController extends ChangeNotifier
 
   Job? jobById(String jobId) => _jobs[jobId];
 
+  /// The job with this number (its newest attempt), if known.
+  Job? jobByNumber(int number) {
+    Job? found;
+    for (final job in _jobs.values) {
+      if (job.number == number &&
+          (found == null || job.attempt > found.attempt)) {
+        found = job;
+      }
+    }
+    return found;
+  }
+
   /// Steps of the work [workJobId]: its sub-tasks (newest attempt of each), oldest first.
   List<Job> subTasksOf(String workJobId) {
     final byNumber = <int, Job>{};
@@ -141,19 +153,35 @@ class ProjectChatController extends ChangeNotifier
       _threadImages[threadId] ?? const <ChatAttachment>[];
 
   /// The bytes of an image; each image is loaded only once. An error is not cached.
-  Future<Uint8List> imageBytes(String attachmentId) => _imageBytes.putIfAbsent(
-    attachmentId,
-    () {
-      final future = api.attachmentBytes(workspaceId, projectId, attachmentId);
+  Future<Uint8List> imageBytes(String attachmentId) =>
+      _attachment(attachmentId, null);
+
+  /// A smaller preview of an image in a message (the full image opens on tap).
+  Future<Uint8List> imageThumbnail(String attachmentId) =>
+      _attachment(attachmentId, 640);
+
+  /// A small preview of an image on a card in the main chat.
+  Future<Uint8List> imagePreview(String attachmentId) =>
+      _attachment(attachmentId, 160);
+
+  Future<Uint8List> _attachment(String attachmentId, int? width) {
+    final key = width == null ? attachmentId : '$attachmentId@$width';
+    return _imageBytes.putIfAbsent(key, () {
+      final future = api.attachmentBytes(
+        workspaceId,
+        projectId,
+        attachmentId,
+        width: width,
+      );
       unawaited(
         future.then<void>(
           (_) {},
-          onError: (Object _) => _imageBytes.remove(attachmentId),
+          onError: (Object _) => _imageBytes.remove(key),
         ),
       );
       return future;
-    },
-  );
+    });
+  }
 
   /// The bytes of a file in Files (image in a message), likewise loaded only once.
   Future<Uint8List> fileBytes(String fileId) =>

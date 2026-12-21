@@ -2,29 +2,32 @@
 // blocks and text parts, `RichBody` renders them. Text stays text, links only with http(s).
 
 /// Kind of a text part within a line.
-enum InlineStyle { plain, strong, em, code, link, mention }
+/// `job` is a reference to a job by number (`#12`, `@job:12`); [InlinePart.jobNumber] holds the number.
+enum InlineStyle { plain, strong, em, code, link, mention, job }
 
 /// A piece of text within a line. `href` is set only for links.
 class InlinePart {
-  const InlinePart(this.text, this.style, {this.href});
+  const InlinePart(this.text, this.style, {this.href, this.jobNumber});
 
   final String text;
   final InlineStyle style;
   final String? href;
+  final int? jobNumber;
 
   @override
   bool operator ==(Object other) =>
       other is InlinePart &&
       other.text == text &&
       other.style == style &&
-      other.href == href;
+      other.href == href &&
+      other.jobNumber == jobNumber;
 
   @override
-  int get hashCode => Object.hash(text, style, href);
+  int get hashCode => Object.hash(text, style, href, jobNumber);
 
   @override
   String toString() =>
-      'InlinePart($text, ${style.name}${href == null ? '' : ', $href'})';
+      'InlinePart($text, ${style.name}${href == null ? '' : ', $href'}${jobNumber == null ? '' : ', #$jobNumber'})';
 }
 
 typedef InlineLine = List<InlinePart>;
@@ -220,8 +223,11 @@ final RegExp _inline = RegExp(
   r'|\*\*(.+?)\*\*'
   r'|__(.+?)__'
   r'|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])'
-  r'|(?<=^|[\s(])(@[a-zA-Z0-9-]+(?::#?[a-zA-Z0-9-]+)?)',
+  r'|(?<=^|[\s(])(@[a-zA-Z0-9-]+(?::#?[a-zA-Z0-9-]+)?)'
+  r'|(?<=^|[\s(\[,;/])#(\d{1,7})(?![\w-])',
 );
+
+final RegExp _jobMention = RegExp(r'^@job:#?(\d{1,7})$');
 
 /// Splits a line into text, **bold**, *italic*, `code`, links ([text](https://…) and bare URLs) and @mentions.
 /// Unclosed markers stay text.
@@ -250,8 +256,18 @@ InlineLine inlineParts(String line) {
       parts.add(InlinePart(strong, InlineStyle.strong));
     } else if (em != null) {
       parts.add(InlinePart(em, InlineStyle.em));
+    } else if (match.group(9) case final number?) {
+      parts.add(
+        InlinePart('#$number', InlineStyle.job, jobNumber: int.parse(number)),
+      );
     } else {
-      parts.add(InlinePart(match.group(8) ?? '', InlineStyle.mention));
+      final mention = match.group(8) ?? '';
+      final job = _jobMention.firstMatch(mention)?.group(1);
+      parts.add(
+        job == null
+            ? InlinePart(mention, InlineStyle.mention)
+            : InlinePart(mention, InlineStyle.job, jobNumber: int.parse(job)),
+      );
     }
     last = match.end;
   }
