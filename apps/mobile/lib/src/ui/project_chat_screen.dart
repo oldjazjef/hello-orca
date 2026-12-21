@@ -146,7 +146,10 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     final l10n = AppLocalizations.of(context);
     final colors = OrcaColors.of(context);
     final main = _chat.timeline(null);
-    final messages = main.messages;
+    // Copies of answered or closed questions stay in their thread only (like the web app).
+    final messages = main.messages
+        .where((message) => !message.isSettledQuestionCopy)
+        .toList();
     final error = _chat.error;
     final runningJobs = _chat.jobs.where((job) => job.status.isActive).length;
     // Image preview only on the latest card of a job (like the web app).

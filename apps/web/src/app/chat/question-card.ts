@@ -8,6 +8,15 @@ import { Pill, type PillVariant } from "../ui/pill";
 import { ChatStore } from "./chat-store";
 import { ReviewPanel } from "./review-panel";
 
+/**
+ * Whether a message is the main-chat copy of a question that is no longer open (answered or closed). The work has moved
+ * on in its thread then, and the copy would otherwise stay at the bottom of the main chat as if it still waited; the
+ * question and its answer remain in the thread, and the job card shows the progress.
+ */
+export function isSettledQuestionCopy(message: { readonly question: ChatQuestion | null }): boolean {
+  return message.question !== null && message.question.mirror && message.question.status !== "pending";
+}
+
 /** Label of a review's state in the active language. */
 export function reviewStatusLabel(status: QuestionStatus): string {
   switch (status) {

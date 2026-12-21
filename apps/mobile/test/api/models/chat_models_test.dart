@@ -89,6 +89,41 @@ void main() {
       );
     });
 
+    test('marks only the main-chat copy of a settled question', () {
+      ChatMessage withQuestion(String status, {required bool mirror}) =>
+          ChatMessage.fromJson(
+            messageJson(
+              kind: 'agent',
+              jobIdValue: jobId,
+              question: {
+                'status': status,
+                'answerMessageId': null,
+                'mirror': mirror,
+              },
+            ),
+          );
+      expect(
+        withQuestion('pending', mirror: true).isSettledQuestionCopy,
+        isFalse,
+      );
+      expect(
+        withQuestion('answered', mirror: true).isSettledQuestionCopy,
+        isTrue,
+      );
+      expect(
+        withQuestion('closed', mirror: true).isSettledQuestionCopy,
+        isTrue,
+      );
+      expect(
+        withQuestion('answered', mirror: false).isSettledQuestionCopy,
+        isFalse,
+      );
+      expect(
+        ChatMessage.fromJson(messageJson(kind: 'human')).isSettledQuestionCopy,
+        isFalse,
+      );
+    });
+
     test('rejects a question with an unknown status', () {
       final json = messageJson(
         question: {'status': 'offen', 'answerMessageId': null},
