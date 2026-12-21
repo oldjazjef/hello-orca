@@ -299,9 +299,10 @@ Approvals are logged by the server (no audit-log entries yet).
 2. **Graph and proactivity** (done): graph view with metrics, hints and questions in the chat, traceability and
    coverage, rule guard in the agent's self-review, project briefing and starter. Not part of it: showing rule
    violations in the change set, and a "Rules checked" section in PR bodies (hello-orca does not write PR bodies).
-3. **Connectors** (backend done): bundled connectors (Confluence, Jira, website, Obsidian, MCP) and approved external ones run on
-   hosts, feed raw documents and extraction jobs, with cost brake, webhooks, knowledge maintenance and the board link. The user interface
-   is a later step.
+3. **Connectors** (done): bundled connectors (Confluence, Jira, website, Obsidian, MCP) and approved external ones run on
+   hosts, feed raw documents and extraction jobs, with cost brake, webhooks, knowledge maintenance and the board link. Web: source management, documents, maintenance,
+   admin approval of connectors, knowledge cards on boards; the app shows sources, runs, documents and board cards
+   (creating sources and approving connectors stay in the web).
 4. **External MCP endpoint:** read access to approved, non-confidential knowledge for tools outside hello-orca
    (`no_external` and `project_only` entries stay out), plus semantic search where the database offers it.
 
