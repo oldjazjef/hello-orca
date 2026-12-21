@@ -385,6 +385,7 @@ export function orcaNote(job: AssignJobMessage): string {
   lines.push(
     "- Humans read your messages and your last answer in the chat. Write briefly and structured: first the result in one sentence (e.g. \"PR 116 is conflict-free, tests green.\"), then at most a few points as a list. No long paragraphs, no repeating the task. Put commands, paths, branches and file names in `backticks`, longer code or output in ```-blocks with a language (e.g. ```ts). Markdown is rendered. Reply in the language the user writes in.",
   );
+  lines.push(`- Humans can write in this task's thread while you work, and you are not notified. After each larger step and before you finish, read new messages with ${mcpToolName("read_messages")} (scope "thread"); answer questions about your progress briefly with ${mcpToolName("post_message")} and take new instructions into account.`);
   lines.push(`- ${mcpToolName("request_job")} assigns a task to another team or agent of the project (target: handle without @, title: short title for humans). The task runs as its own job; with dependsOnCurrent it only starts after you succeed. Use it only if you really need another team for a subtask.`);
   const harness = harnessOf(job);
   if (harness.scratchpad) {

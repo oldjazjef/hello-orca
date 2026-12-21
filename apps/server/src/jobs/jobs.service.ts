@@ -31,7 +31,7 @@ import {
   type LoginProvider,
   type RepositorySpec,
 } from "@orca/protocol";
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { ReferencesService } from "../files/references.service.js";
@@ -990,10 +990,27 @@ export class JobsService {
   async createThreadReply(
     tx: Transaction,
     input: { readonly projectId: string; readonly threadRootId: string; readonly focusRootId: string; readonly message: ChatMessageRow; readonly createdByUserId: string },
-  ): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
+  ): Promise<{ job: JobRow | undefined; notes: ChatMessageRow[] } | undefined> {
     const origin = await this.latestWorkJob(tx, input.projectId, input.focusRootId);
-    if (origin === undefined || RUNNER_BOUND_STATUSES.includes(origin.status)) {
+    if (origin === undefined) {
       return undefined;
+    }
+    if (RUNNER_BOUND_STATUSES.includes(origin.status)) {
+      // The running agent is not told about new thread messages (it reads them only between its steps, if at all).
+      // So that "how far are you?" does not stay unanswered, hello-orca answers right away with the job's state as plain
+      // text, without starting a job. A running coordinator run reads along itself.
+      if (origin.coordinator || (await this.recentlyToldState(tx, input.threadRootId, origin.id))) {
+        return undefined;
+      }
+      const output = await this.lastTextOutputIn(tx, origin.id);
+      const note = await this.chat.insert(tx, {
+        projectId: input.projectId,
+        threadId: input.threadRootId,
+        kind: "job_status",
+        body: runningStateText(origin, output, new Date()),
+        jobId: origin.id,
+      });
+      return { job: undefined, notes: [note] };
     }
     // A finished job (or a finished coordinator run, whatever its state) continues: the reply is the next instruction.
     if (origin.coordinator ? !isActiveJobStatus(origin.status) : CONTINUABLE_STATUSES.includes(origin.status)) {
@@ -1254,6 +1271,24 @@ export class JobsService {
       current = next;
     }
     return current;
+  }
+
+  /** Whether the thread got the running job's state within the last two minutes (several messages in a row get one answer). */
+  private async recentlyToldState(tx: Transaction, threadRootId: string, jobId: string): Promise<boolean> {
+    const [recent] = await tx
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(
+        and(
+          eq(chatMessages.threadId, threadRootId),
+          eq(chatMessages.jobId, jobId),
+          eq(chatMessages.kind, "job_status"),
+          like(chatMessages.body, `%${RUNNING_STATE_MARKER}%`),
+          sql`${chatMessages.createdAt} > now() - interval '2 minutes'`,
+        ),
+      )
+      .limit(1);
+    return recent !== undefined;
   }
 
   /** The thread's latest ten messages without the new one, oldest first ("author: text"). */
@@ -2271,4 +2306,28 @@ export function humanWaitMs(questions: readonly { readonly createdAt: Date; read
     total += Math.max(0, end.getTime() - question.createdAt.getTime());
   }
   return total;
+}
+
+/**
+ * Plain answer in the thread when a human writes while the job is running: how long it runs, what it is doing and its
+ * latest output. The message itself stays in the thread; the agent reads it between its steps.
+ */
+/** Last sentence of the state answer; also how the server recognizes it. */
+const RUNNING_STATE_MARKER = "Your message stays here; the agent reads new messages between its steps. Once it is done, a reply here continues the work.";
+
+export function runningStateText(job: Pick<JobRow, "number" | "agentHandle" | "status" | "activity" | "startedAt" | "assignedAt">, lastOutput: string | undefined, now: Date): string {
+  const since = job.startedAt ?? job.assignedAt;
+  const minutes = since === null ? undefined : Math.max(0, Math.round((now.getTime() - since.getTime()) / 60_000));
+  const state = job.status === "waiting_for_input" ? "is waiting for an answer" : job.status === "assigned" ? "is starting" : "is still running";
+  const lines = [`#${String(job.number)} (@${job.agentHandle}) ${state}${minutes === undefined ? "" : ` (${minutes === 0 ? "just started" : `for ${String(minutes)} min`})`}.`];
+  if (job.activity !== null && job.activity !== "") {
+    lines.push(`Now: ${job.activity.replace(/[.…]$/, "")}.`);
+  }
+  const output = lastOutput?.replace(/\s+/g, " ").trim() ?? "";
+  if (output !== "") {
+    lines.push(`Latest from the agent: ${output.length > 400 ? `${output.slice(0, 399)}…` : output}`);
+  }
+  lines.push(RUNNING_STATE_MARKER);
+  // One paragraph: status lines are shown as plain text.
+  return lines.join(" ");
 }

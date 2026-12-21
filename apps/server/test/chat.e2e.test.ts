@@ -123,6 +123,21 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
     expect((await server.request("GET", `${messagesPath()}?threadId=${reply.id}`, { cookie: owner })).status).toBe(404);
   });
 
+  it("answers a message in the thread of a running job right away as plain text, without starting a job", async () => {
+    const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
+    await instantiate(server, owner, workspaceId, projectId, template.id);
+    const root = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer draw the panels");
+    await server.sql`UPDATE jobs SET status = 'running', started_at = now() - interval '12 minutes', activity = 'Draws panel-3.png' WHERE thread_root_message_id = ${root.id}`;
+
+    const question = await postMessage(server, owner, workspaceId, projectId, "wie weit bist du?", root.id);
+    expect(question.jobId).toBeNull();
+    expect(await server.sql`SELECT count(*)::int AS n FROM jobs`).toEqual([{ n: 1 }]);
+    const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${root.id}`);
+    const answer = thread.messages.at(-1);
+    expect(answer).toMatchObject({ kind: "job_status", threadId: root.id });
+    expect(answer?.body).toMatch(/^#1 \(@code-reviewer\) is still running \(for 12 min\)\. Now: Draws panel-3\.png\./);
+  });
+
   it("continues a finished job when a human replies in its thread: same agent, branch and thread", async () => {
     const template = await createTemplate(server, owner, workspaceId, teamBody({ agents: [agentBody("code-reviewer")] }));
     await instantiate(server, owner, workspaceId, projectId, template.id);
@@ -145,7 +160,8 @@ describe.skipIf(databaseUrl === undefined)("Project chat (with Postgres)", () =>
     const main = await listMessages(server, owner, workspaceId, projectId);
     expect(main.messages.map((message) => message.id)).toEqual([root.id]);
 
-    // While the continuation is running, a reply starts nothing; once it is done, the next reply continues it.
+    // While the continuation is running, a reply starts nothing (hello-orca answers with the state as text); once it is
+    // done, the next reply continues it.
     await server.sql`UPDATE jobs SET status = 'running' WHERE id = ${next?.id ?? ""}`;
     await postMessage(server, owner, workspaceId, projectId, "Also the tests", root.id);
     expect(await server.sql`SELECT count(*)::int AS n FROM jobs`).toEqual([{ n: 2 }]);
