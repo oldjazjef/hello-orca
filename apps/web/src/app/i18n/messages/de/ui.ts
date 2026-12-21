@@ -5,7 +5,7 @@ export const ui: Messages["ui"] = {
     label: "Breite ändern",
     title: "Zum Ändern der Breite ziehen, Doppelklick setzt zurück",
   },
-  tabBar: { label: "Bereiche" },
+  tabBar: { waiting: "wartet auf dich", label: "Bereiche" },
   imageViewer: {
     label: "Bildansicht",
     counter: "{index} / {count}",
@@ -37,6 +37,7 @@ export const ui: Messages["ui"] = {
     members: "Mitglieder – hello-orca",
     modelProviders: "Modell-Anbieter – hello-orca",
     teamTemplates: "Team-Vorlagen – hello-orca",
+    knowledge: "Wissen – hello-orca",
     hosts: "Hosts – hello-orca",
     project: "Projekt – hello-orca",
     setup: "hello-orca einrichten",

@@ -6,6 +6,7 @@ import { chat } from "./chat";
 import { common } from "./common";
 import { harness } from "./harness";
 import { host } from "./host";
+import { knowledge } from "./knowledge";
 import { project } from "./project";
 import { providers } from "./providers";
 import { references } from "./references";
@@ -16,4 +17,4 @@ import { ui } from "./ui";
 import { workspace } from "./workspace";
 
 /** German. Typed as `Messages`, so the compiler reports missing and unknown keys. */
-export const de: Messages = { common, shell, auth, workspace, admin, host, teams, providers, harness, board, project, references, schedules, chat, ui };
+export const de: Messages = { common, shell, auth, workspace, admin, host, teams, providers, harness, board, project, references, knowledge, schedules, chat, ui };

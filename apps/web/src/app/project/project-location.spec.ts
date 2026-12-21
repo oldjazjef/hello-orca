@@ -27,13 +27,17 @@ describe("resolveLocation (tab and section from the URL)", () => {
     expect(resolveLocation("settings", "does-not-exist", true).section).toBe("teams");
   });
 
+  it("opens the knowledge tab", () => {
+    expect(resolveLocation("knowledge", null, false)).toEqual({ tab: "knowledge", section: "teams" });
+  });
+
   it("keeps members out of merge, coordinator and delete", () => {
     expect(resolveLocation("settings", null, false)).toEqual({ tab: "settings", section: "teams" });
     expect(resolveLocation("settings", "coordinator", false).section).toBe("teams");
     expect(resolveLocation("settings", "delete", false).section).toBe("teams");
     expect(resolveLocation("settings", "delete", true).section).toBe("delete");
-    expect(visibleSections(false).map((section) => section.id)).toEqual(["teams", "repositories", "runner", "schedules"]);
-    expect(visibleSections(true).length).toBe(10);
+    expect(visibleSections(false).map((section) => section.id)).toEqual(["teams", "repositories", "runner", "schedules", "knowledge"]);
+    expect(visibleSections(true).length).toBe(11);
   });
 });
 

@@ -3,19 +3,20 @@ import { t, type MessageKey } from "../i18n/i18n";
 import type { TabItem } from "../ui/tab-bar";
 
 /** The tabs of the project page; `id` appears in the URL as `?tab=…`. */
-export type ProjectTab = "chat" | "jobs" | "board" | "files" | "settings";
+export type ProjectTab = "chat" | "jobs" | "board" | "files" | "knowledge" | "settings";
 
 interface ProjectTabItem extends TabItem {
   readonly id: ProjectTab;
 }
 
-const TAB_IDS: readonly ProjectTab[] = ["chat", "jobs", "board", "files", "settings"];
+const TAB_IDS: readonly ProjectTab[] = ["chat", "jobs", "board", "files", "knowledge", "settings"];
 
 const TAB_LABELS = {
   chat: "project.tabs.chat",
   jobs: "project.tabs.jobs",
   board: "project.tabs.board",
   files: "project.tabs.files",
+  knowledge: "project.tabs.knowledge",
   settings: "project.tabs.settings",
 } as const satisfies Record<ProjectTab, MessageKey>;
 
@@ -32,6 +33,7 @@ export const SETTINGS_SECTIONS = [
   { id: "schedules", labelKey: "project.settings.sections.schedules", adminOnly: false },
   { id: "merge", labelKey: "project.settings.sections.merge", adminOnly: true },
   { id: "coordinator", labelKey: "project.settings.sections.coordinator", adminOnly: true },
+  { id: "knowledge", labelKey: "project.settings.sections.knowledge", adminOnly: false },
   { id: "harness", labelKey: "project.settings.sections.harness", adminOnly: true },
   { id: "storage", labelKey: "project.settings.sections.storage", adminOnly: true },
   { id: "remote", labelKey: "project.settings.sections.remote", adminOnly: true },
@@ -88,6 +90,8 @@ export function resolveLocation(tab: string | null, section: string | null, canA
       return { tab: "files", section: DEFAULT_SECTION };
     case "board":
       return { tab: "board", section: DEFAULT_SECTION };
+    case "knowledge":
+      return { tab: "knowledge", section: DEFAULT_SECTION };
     case "teams":
     case "runner":
     case "repositories":

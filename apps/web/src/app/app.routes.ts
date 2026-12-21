@@ -3,6 +3,7 @@ import { t } from "./i18n/i18n";
 import { authenticatedGuard, loginGuard, setupGuard } from "./auth/guards";
 import { AdminPage } from "./admin/admin-page";
 import { HostsPage } from "./host/hosts-page";
+import { KnowledgePage } from "./knowledge/knowledge-page";
 import { ModelProvidersPage } from "./providers/model-providers-page";
 import { InvitePage } from "./invite/invite-page";
 import { LoginPage } from "./login/login-page";
@@ -24,6 +25,7 @@ export const routes: Routes = [
       { path: "admin", component: AdminPage, title: () => t("ui.routeTitle.serverStatus") },
       { path: "w/:workspaceId", component: WorkspacePage, title: () => t("ui.routeTitle.overview") },
       { path: "w/:workspaceId/members", component: MembersPage, title: () => t("ui.routeTitle.members") },
+      { path: "w/:workspaceId/knowledge", component: KnowledgePage, title: () => t("ui.routeTitle.knowledge") },
       { path: "w/:workspaceId/hosts", component: HostsPage, title: () => t("ui.routeTitle.hosts") },
       { path: "w/:workspaceId/model-providers", component: ModelProvidersPage, title: () => t("ui.routeTitle.modelProviders") },
       { path: "w/:workspaceId/team-templates", component: TeamTemplatesPage, title: () => t("ui.routeTitle.teamTemplates") },

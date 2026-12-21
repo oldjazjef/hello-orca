@@ -22,6 +22,7 @@ export const workspace = {
     createdOn: "Created on {date}",
     statusWorking: "Running",
     statusAttention: "Waiting on you",
+    statusKnowledge: "Knowledge review",
     statusReason: { question: "Question", login: "Sign-in", plan: "Plan", approval: "Approval", conflict: "Conflict" },
     addProject: "Create project",
     loadingProjects: "Loading projects…",

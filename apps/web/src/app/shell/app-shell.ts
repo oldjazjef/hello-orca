@@ -4,6 +4,7 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import {
   lucideArchive,
+  lucideBookOpen,
   lucideCheck,
   lucideLanguages,
   lucideEllipsisVertical,
@@ -47,6 +48,7 @@ import { ProjectChats } from "../chat/project-chats";
 import { ChatActivityStore, chatKey, projectActivity } from "../chat/chat-activity";
 import { apiErrorMessage } from "../api/error-message";
 import { Dialog } from "../ui/dialog";
+import { ToastHost } from "../ui/toasts";
 import { hostStatusLabel } from "../host/host-labels";
 import { RunsPanel } from "./runs/runs-panel";
 import { RunsState } from "./runs/runs-state";
@@ -61,10 +63,11 @@ const THEME_MODES: readonly ThemeMode[] = ["light", "dark", "system"];
  */
 @Component({
   selector: "orca-app-shell",
-  imports: [Dialog, RouterOutlet, RouterLink, RouterLinkActive, NgIcon, RunsPanel, Avatar, Dropdown, AttentionSettingsDialog, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
+  imports: [Dialog, ToastHost, RouterOutlet, RouterLink, RouterLinkActive, NgIcon, RunsPanel, Avatar, Dropdown, AttentionSettingsDialog, ChangePasswordDialog, CreateProjectDialog, CreateWorkspaceDialog],
   providers: [
     provideIcons({
       lucideArchive,
+      lucideBookOpen,
       lucideCheck,
   lucideLanguages,
       lucideEllipsisVertical,
@@ -272,7 +275,9 @@ export class AppShell {
 
   /** Status of a project (from all its chats) or of a chat: spinner or yellow dot. */
   protected projectActivityOf(projectId: string): ChatActivityKind | undefined {
-    return projectActivity(this.chatActivity.activity(), projectId);
+    const state = projectActivity(this.chatActivity.activity(), projectId);
+    // Proposed knowledge entries wait on the person like open approvals do.
+    return state !== "attention" && this.chatActivity.knowledgeReview().has(projectId) ? "attention" : state;
   }
 
   protected chatActivityOf(projectId: string, chatId: string | null): ChatActivityKind | undefined {

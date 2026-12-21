@@ -13,6 +13,7 @@ export const project: Messages["project"] = {
     jobs: "Jobs",
     board: "Board",
     files: "Ablage",
+    knowledge: "Wissen",
     settings: "Einstellungen",
   },
   header: {
@@ -30,6 +31,7 @@ export const project: Messages["project"] = {
       merge: "Merge",
       coordinator: "Koordinator",
       harness: "Harness",
+      knowledge: "Wissen",
       storage: "Speicher",
       remote: "Remote-Arbeit",
       delete: "Projekt löschen",
