@@ -12,7 +12,7 @@ import {
   type RefreshChangeSetMessage,
   type UpdateMergeSettingsRequest,
 } from "@orca/protocol";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
@@ -25,6 +25,7 @@ import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.j
 import {
   AUTO_MERGE_GIVE_UP_REASON,
   type AutoMergeDecision,
+  approvalStep,
   autoMergeDecision,
   autoMergeGivenUp,
   changeSetMembers,
@@ -132,7 +133,6 @@ export class ChangeSetsService {
       return;
     }
     const changeSet = context.changeSet;
-    const wasReady = isReadyForApproval(changeSetMembers(context.repositories));
     const reports = new Map(message.repositories.map((report): [string, ChangeSetRepositoryReport] => [report.alias, report]));
     const { members, status } = await this.db.transaction(async (tx) => {
       for (const repository of context.repositories) {
@@ -165,13 +165,10 @@ export class ChangeSetsService {
       return { members: next, status: nextStatus };
     });
     const decision = await this.autoMergeAfterRefresh(context, changeSet, members, status);
-    // Without auto-merge the coordinator decides: it recommends and asks in the main chat. With auto-merge hello-orca merges itself
-    // or has already asked the coordinator because of the block (`noticeAutoMerge`); a second "ready for approval"
-    // next to it would be contradictory.
-    if (!wasReady && isReadyForApproval(members) && decision === undefined && !context.project.autoMerge && context.job.closedAt === null) {
-      if (!(await this.startReview(context, { kind: "ready" }))) {
-        await this.notifyReady(context);
-      }
+    // With auto-merge hello-orca merges itself or has already asked the coordinator because of the block
+    // (`noticeAutoMerge`); a second "ready for approval" next to it would be contradictory.
+    if (decision === undefined && !context.project.autoMerge && context.job.closedAt === null) {
+      await this.requestApproval(context, changeSet, members);
     }
     await this.jobs.announce(context.project.id, context.job.id);
   }
@@ -283,11 +280,10 @@ export class ChangeSetsService {
   }
 
   /**
-   * Regular mergeability check for projects without auto-merge (called by the `AutoMergeWatcher`). Right after a push GitHub
-   * often has not computed yet whether a pull request is mergeable; the single query after the job then leaves it unknown, and
-   * the change set could neither be approved nor would anyone be told about it. Such change sets are re-queried until GitHub
-   * answers (at most `MERGEABILITY_RETRY_MS` since creation); `applyPrStatus` then starts the approval. While the plan is still
-   * running, nothing is queried: the next step usually replaces the change set.
+   * Regular check for projects without auto-merge (called by the `AutoMergeWatcher`). Right after a push GitHub often has not
+   * computed yet whether a pull request is mergeable, and its checks are still running. Such change sets are re-queried until
+   * the approval was requested (at most `MERGEABILITY_RETRY_MS` since creation); `applyPrStatus` then asks. While the plan is
+   * still running, nothing is queried: the next step usually replaces the change set.
    */
   async mergeabilitySweep(now: Date = new Date()): Promise<void> {
     const candidates = await this.db
@@ -304,7 +300,8 @@ export class ChangeSetsService {
           isNull(jobs.closedAt),
           isNotNull(jobRepositories.prNumber),
           eq(jobRepositories.prState, "open"),
-          isNull(jobRepositories.mergeable),
+          isNull(changeSets.approvalRequestedAt),
+          or(isNull(jobRepositories.mergeable), eq(jobRepositories.mergeable, true)),
           gte(changeSets.createdAt, new Date(now.getTime() - MERGEABILITY_RETRY_MS)),
         ),
       );
@@ -739,8 +736,46 @@ export class ChangeSetsService {
     return context;
   }
 
+  /**
+   * Without auto-merge: asks for the approval of a change set once it is ready (`approvalStep`). A simple one goes straight
+   * to the human; the coordinator only looks at those that need judgement. Asked once (`approvalRequestedAt`) until the
+   * change set is no longer ready, e.g. because of a conflict.
+   */
+  private async requestApproval(context: ChangeSetContext, changeSet: ChangeSetRow, members: readonly JobRepositoryRow[]): Promise<void> {
+    if (!isReadyForApproval(members)) {
+      if (changeSet.approvalRequestedAt !== null) {
+        await this.db.update(changeSets).set({ approvalRequestedAt: null }).where(eq(changeSets.id, changeSet.id));
+      }
+      return;
+    }
+    if (changeSet.approvalRequestedAt !== null) {
+      return;
+    }
+    const now = new Date();
+    const step = approvalStep({
+      members,
+      planStatus: await planStatusOfJob(this.db, context.job.id),
+      verify: context.verify,
+      // The message that started the job carries the same timestamp; it is the task, not a comment on the result.
+      humansWrote: (await this.humanMessagesSince(context.job)).some((message) => message.at > context.job.createdAt),
+      givenUp: autoMergeGivenUp(changeSet.createdAt, now),
+    });
+    if (step === "wait") {
+      return;
+    }
+    // Two answers of the host can arrive at the same time: only one of them asks.
+    const claimed = await this.db.update(changeSets).set({ approvalRequestedAt: now }).where(and(eq(changeSets.id, changeSet.id), isNull(changeSets.approvalRequestedAt))).returning({ id: changeSets.id });
+    if (claimed.length === 0) {
+      return;
+    }
+    // The coordinator run sees the state just reported by the host, not the one from before the query.
+    if (step === "human" || !(await this.startReview({ ...context, repositories: [...members] }, { kind: "ready" }))) {
+      await this.notifyReady(context, step === "human");
+    }
+  }
+
   /** The "ready for approval" notification in the job's thread, mentioning the job's creator (FR-NOTI-01). */
-  private async notifyReady(context: ChangeSetContext): Promise<void> {
+  private async notifyReady(context: ChangeSetContext, green: boolean): Promise<void> {
     const number = String(context.job.number);
     const creator = await this.creatorOf(context.job.createdByUserId);
     const prefix = creator === undefined ? "" : `@${creator.handle} `;
@@ -748,7 +783,7 @@ export class ChangeSetsService {
       projectId: context.project.id,
       threadId: context.job.threadRootMessageId,
       kind: "system",
-      body: `${prefix}Change set #${number} is ready for approval`,
+      body: `${prefix}Change set #${number} is ready for approval${green ? ": no conflict, checks are green" : ""}. Click "Approve and merge" or reply with yes.`,
       mentions: creator === undefined ? [] : [{ kind: "user", id: creator.id, handle: creator.handle }],
       jobId: context.job.id,
     });

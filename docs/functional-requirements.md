@@ -169,6 +169,7 @@ Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C*
 | FR-KOOR-03 | Before execution, the Coordinator shows the plan in the chat. Whether a human must approve it is **configurable per project**. Default: approval required. | S |
 | FR-KOOR-04 | Humans can override the Coordinator at any time: change, stop, or redistribute jobs. | S |
 | FR-KOOR-05 | The Coordinator summarizes progress in the chat and reports when a change set is ready for review. | C |
+| FR-KOOR-05a | If a job that others wait for fails, the Coordinator analyses the failure (at most twice per task). A clearly temporary error (dropped connection, overloaded API, vanished host) is restarted once without an analysis. | S |
 | FR-KOOR-06 | Not every request needs a plan: questions, brainstorming, proposals, images and research the Coordinator handles in conversation, does itself or hands to agents via `request_job` without a plan. Once all tasks it placed have ended, hello-orca continues the Coordinator in the same thread with their results, so it can show them and ask (with options) where they should go: a board, a reference or Files. | S |
 
 ### 4.10 Jobs
@@ -223,6 +224,7 @@ Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C*
 | FR-MERGE-01a | One PR per plan or feature: All tasks of a plan, dependent tasks (`request_job` with `dependsOnCurrent`), follow-up tasks (mentioning an agent or team in a job's thread), and retries publish to the same branch and update its open PR. A job without its own commits (e.g. a pure review) does not push and opens no PR. There is one change set per PR: the newest replaces open older ones. | M |
 | FR-MERGE-02 | A job's PRs are linked as a **change set** and displayed together. | M |
 | FR-MERGE-03 | A change set is approved and merged only by an authorized human, optionally with a preceding review by an agent. | M |
+| FR-MERGE-03a | Without auto-merge, hello-orca asks for the approval once the plan and GitHub's checks are done. If nothing needs judgement (no conflict, checks green, no human message in the thread), it asks the creator directly without a Coordinator run; otherwise the Coordinator looks at the change set first. A plain "yes" in the thread counts as approval and goes to the Coordinator, which merges. | S |
 | FR-MERGE-04 | A change set is merged entirely or not at all. With dependencies, a defined order applies (e.g. `assets` before `game-client`). | S |
 | FR-MERGE-05 | On merge conflicts, an agent job can be started for conflict resolution. | C |
 

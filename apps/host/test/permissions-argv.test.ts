@@ -128,7 +128,7 @@ describe("Coordinator: all tools, but publish nothing", () => {
     expect(argv).not.toContain("--permission-mode");
     expect(valuesAfter(argv, "--disallowedTools")).toEqual(["Bash(git push:*)", "Bash(gh pr create:*)", "Bash(gh pr merge:*)"]);
     expect(valuesAfter(argv, "--allowedTools")).toEqual(ORCA_TOOLS);
-    expect(argv.at(-1)).toContain("all tools in the runner: shell");
+    expect(argv.at(-1)).toContain("You are the coordinator.");
     expect(argv.at(-1)).toContain("no commit and no pull request");
   });
 

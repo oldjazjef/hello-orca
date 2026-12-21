@@ -22,12 +22,28 @@ export interface RecoveryCandidate {
   readonly recovering: boolean;
 }
 
-/** `start`: start a failure analysis; `give_up`: limit reached, ask a human; `skip`: do nothing. */
-export type RecoveryDecision = "start" | "give_up" | "skip";
+/**
+ * `restart`: restart the job as it is; `start`: start a failure analysis; `give_up`: limit reached, ask a human;
+ * `skip`: do nothing.
+ */
+export type RecoveryDecision = "restart" | "start" | "give_up" | "skip";
+
+/** Errors that say nothing about the task: dropped connection, overloaded API, vanished host or container. */
+const TEMPORARY_ERROR =
+  /the host reported no result|\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EPIPE)\b|socket hang up|connection (?:error|reset|closed|dropped|lost)|network (?:error|timeout)|fetch failed|overloaded|(?:API Error|status(?: code)?|HTTP)[: ]+(?:500|502|503|504|529)\b|no such container|container \S+ is (?:not running|restarting)/i;
+
+/**
+ * Whether an error is clearly temporary. Red checks never are: their output can contain anything, also "ECONNREFUSED"
+ * from the project's own tests.
+ */
+export function isTemporaryError(error: string | null): boolean {
+  return error !== null && !error.startsWith("The checks \"") && TEMPORARY_ERROR.test(error);
+}
 
 /**
  * Whether the coordinator takes care of a finished job. Only failed (not cancelled) ordinary jobs that
- * something is waiting for. A retry does not fix a usage limit; the message about it is already in the chat.
+ * something is waiting for. A retry does not fix a usage limit; the message about it is already in the chat. The first
+ * failure with a clearly temporary error only needs a restart, no analysis; if it fails again, the coordinator looks.
  */
 export function recoveryDecision(candidate: RecoveryCandidate): RecoveryDecision {
   if (candidate.status !== "failed" || candidate.coordinator || !candidate.awaited || candidate.recovering) {
@@ -36,7 +52,10 @@ export function recoveryDecision(candidate: RecoveryCandidate): RecoveryDecision
   if (/usage limit|nutzungslimit/i.test(candidate.error ?? "")) {
     return "skip";
   }
-  return candidate.attempts >= RECOVERY_MAX_ATTEMPTS ? "give_up" : "start";
+  if (candidate.attempts >= RECOVERY_MAX_ATTEMPTS) {
+    return "give_up";
+  }
+  return candidate.attempts === 0 && isTemporaryError(candidate.error) ? "restart" : "start";
 }
 
 /** Shortens a long text to its end (for outputs the important part is usually last). */
@@ -139,6 +158,21 @@ export interface ThreadJobFacts {
 /** The coordinator's first message in a job's thread when a human writes there. */
 export function threadReplyRootText(number: number): string {
   return `The coordinator is looking at job #${String(number)} and your message.`;
+}
+
+const APPROVING_WORDS = new Set(["ja", "yes", "yep", "ok", "okay", "gut", "passt", "super", "perfekt", "go", "merge", "mergen", "freigeben", "freigegeben", "approve", "approved", "lgtm", "good", "👍"]);
+const FILLER_WORDS = new Set(["bitte", "please", "it", "looks", "sieht", "aus"]);
+const APPROVAL_MAX_WORDS = 4;
+
+/** Whether a message is nothing but an approval ("yes", "ok, merge"); anything it says beyond that needs a closer look. */
+export function isApprovalText(message: string): boolean {
+  const words = message.toLowerCase().split(/[\s.,!]+/).filter((word) => word !== "");
+  return words.length <= APPROVAL_MAX_WORDS && words.some((word) => APPROVING_WORDS.has(word)) && words.every((word) => APPROVING_WORDS.has(word) || FILLER_WORDS.has(word));
+}
+
+/** Addition to `threadReplyInstruction` when the message approves the job's open change set in words. */
+export function approvalInstruction(number: number): string {
+  return `Change set #${String(number)} is open and waits for approval; the message approves it. Merge it with mcp__orca__merge_change_set (job: ${String(number)}) and say briefly what is being merged. If the tool refuses, say why and what is to be done.`;
 }
 
 /** The coordinator's task: the human's message and the job's state. */

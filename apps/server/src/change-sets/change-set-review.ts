@@ -2,8 +2,8 @@ import type { ChecksState, JobStatus, PlanStatus, PullRequestState } from "@orca
 import { tail } from "../jobs/job-recovery.js";
 import { type AutoMergeMember, autoMergeDecision, type BranchVerify } from "./change-set-rules.js";
 
-// Approval via the coordinator: if a finished change set needs a decision (ready for approval without auto-merge,
-// or auto-merge blocked), the request does not go as a silent button into the job panel but to the coordinator. A
+// Approval via the coordinator: if a finished change set needs a decision that takes judgement (`approvalStep`, or
+// auto-merge blocked), the request does not go as a silent button into the job panel but to the coordinator. A
 // coordinator "approval" run (`reviewsJobId`) looks at the change set and merges itself via `merge_change_set`
 // if the project settings cover it, otherwise it asks specifically in the main chat. This holds the pure rules and
 // texts so that they can be tested without a database.

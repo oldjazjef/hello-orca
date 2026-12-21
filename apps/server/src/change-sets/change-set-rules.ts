@@ -182,6 +182,37 @@ export function autoMergeDecision(members: readonly AutoMergeMember[], planStatu
   return { kind: "merge" };
 }
 
+/** What the approval of a ready change set without auto-merge needs. */
+export interface ApprovalFacts {
+  readonly members: readonly AutoMergeMember[];
+  readonly planStatus: PlanStatus | null;
+  readonly verify: BranchVerify | null;
+  /** Humans wrote in the work's thread since the job started (e.g. an approval in words or a condition). */
+  readonly humansWrote: boolean;
+  /** It has been waiting for GitHub's checks for too long (`autoMergeGivenUp`). */
+  readonly givenUp: boolean;
+}
+
+/**
+ * Who is asked about a change set that is ready for approval (`isReadyForApproval`) in a project without auto-merge:
+ *
+ * - `wait`: the plan or GitHub's checks are still running; asked again on the next query.
+ * - `human`: nothing needs judgement (checks green, nothing written in the thread). hello-orca asks for the approval
+ *   itself, without a coordinator run.
+ * - `coordinator`: something has to be looked at (red checks, no checks at all, a failed plan, human messages).
+ */
+export function approvalStep(facts: ApprovalFacts): "wait" | "human" | "coordinator" {
+  const decision = autoMergeDecision(facts.members, facts.planStatus, facts.verify);
+  if (decision.kind === "blocked") {
+    return "coordinator";
+  }
+  if (decision.kind === "wait") {
+    return decision.until === "github" && facts.givenUp ? "coordinator" : "wait";
+  }
+  const checked = facts.verify?.ok === true || facts.members.every((member) => member.checks === "passing");
+  return checked && !facts.humansWrote ? "human" : "coordinator";
+}
+
 /** Latest result of hello-orca's verify loop on a change set's branch. */
 export interface BranchVerify {
   readonly ok: boolean;

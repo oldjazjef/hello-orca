@@ -241,7 +241,7 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       expect(message.jobId).not.toBeNull();
       const assigned = await assignedTo(String(message.jobId));
       expect(assigned.prompt.instruction).toBe("What could we tackle next?");
-      expect(assigned.prompt.team).toContain("propose no plan");
+      expect(assigned.prompt.team).toContain("Everything else (questions, brainstorming");
       const job = (await jobsList()).find((row) => row.id === message.jobId);
       expect(job).toMatchObject({ agentHandle: "koordinator" });
     });
@@ -463,6 +463,19 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       expect(recoveryJob.workJobId).not.toBeNull();
       const plan = await planOf(planId);
       expect(plan.status).toBe("executing");
+    });
+
+    it("restarts a job once without an analysis if the error is clearly temporary; the plan goes on with the new attempt", async () => {
+      const { planId, sprite } = await failedPlan("API Error: 529 overloaded_error");
+      const attempts = async (): Promise<{ id: string; attempt: number; chain_root_job_id: string | null }[]> => server.sql`SELECT id, attempt, chain_root_job_id FROM jobs WHERE retry_of_job_id = ${sprite}`;
+      await expect.poll(async () => (await attempts()).length, { timeout: 3000 }).toBe(1);
+      const [retry] = await attempts();
+      expect(retry?.attempt).toBe(2);
+      expect(retry?.chain_root_job_id).not.toBeNull();
+      expect(await server.sql`SELECT id FROM jobs WHERE recovers_job_id = ${sprite}`).toHaveLength(0);
+      const plan = await planOf(planId);
+      expect(plan.status).toBe("executing");
+      expect(plan.tasks.find((row) => row.key === "sprite")?.jobId).toBe(retry?.id);
     });
 
     it("retry_job with an adjusted task: the successor waits for the new attempt, runs afterwards and the plan finishes", async () => {

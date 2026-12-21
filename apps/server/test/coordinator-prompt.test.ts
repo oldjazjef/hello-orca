@@ -34,7 +34,8 @@ describe("Role prompt of the coordinator", () => {
     expect(prompt).toContain("hello-orca continues you in this thread with their results");
     expect(prompt).toMatch(/"Board".*"Reference".*"Files"/);
     expect(prompt).not.toContain("turns it into a plan");
-    expect(prompt).toContain("if the human explicitly asks for a plan");
+    expect(prompt).toContain("or the human explicitly asks for a plan");
+    expect(prompt).toContain("Put nothing on a board unless the human explicitly said so");
   });
 
   it("sends the coordinator to the knowledge base, with IDs as citations and gaps as questions", () => {
@@ -42,6 +43,11 @@ describe("Role prompt of the coordinator", () => {
     expect(prompt).toContain("mcp__orca__knowledge_search");
     expect(prompt).toContain("IDs in square brackets");
     expect(prompt).toContain("UNCERTAIN");
-    expect(prompt).toContain("ask the human with mcp__orca__ask_human, then record the answer with mcp__orca__knowledge_propose");
+    // How to close a gap is in the note every job gets (`knowledgeNote` in the host), so it is not repeated here.
+    expect(prompt).toContain("in the notes from hello-orca");
+  });
+
+  it("stays short: every coordinator run pays for it", () => {
+    expect(coordinatorTeamPrompt([], ["app"], 1).length).toBeLessThan(8000);
   });
 });

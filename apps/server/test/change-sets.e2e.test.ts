@@ -175,6 +175,45 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       expect(view.changeSet?.autoMergeNote).toContain("The coordinator is checking the approval");
     });
 
+    it("waits for running checks, then asks the creator without a coordinator run; \"yes\" in the thread goes to the coordinator", async () => {
+      const { jobId, threadId } = await assignedJob();
+      reportResult(jobId);
+      const first = await socket.waitFor("refreshChangeSet", 3000);
+      const report = (changeSetId: string, checks: "pending" | "passing"): void => {
+        socket.send({
+          type: "prStatus",
+          jobId,
+          changeSetId,
+          repositories: [
+            { alias: "assets", prState: "open", mergeable: true, checks },
+            { alias: "hello", prState: "open", mergeable: true, checks },
+          ],
+        });
+      };
+      const texts = async (): Promise<string[]> => (await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`)).messages.map((message) => message.body);
+      const before = messagesOf("refreshChangeSet").length;
+      report(first.changeSetId, "pending");
+      // hello-orca asks again by itself; until the checks are done nobody is asked.
+      const again = await nextOf("refreshChangeSet", before);
+      expect((await texts()).some((text) => text.includes("is ready for approval"))).toBe(false);
+      expect((await detailOf(jobId)).pendingDecision).toBeNull();
+
+      report(again.changeSetId, "passing");
+      const question = '@ada-admin Change set #1 is ready for approval: no conflict, checks are green. Click "Approve and merge" or reply with yes.';
+      await expect.poll(texts, { timeout: 3000 }).toContain(question);
+      await expect.poll(async () => (await detailOf(jobId)).pendingDecision, { timeout: 3000 }).toBe("approval");
+      report(again.changeSetId, "passing");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect((await texts()).filter((text) => text === question)).toHaveLength(1);
+      expect(await server.sql`SELECT id FROM jobs WHERE reviews_job_id = ${jobId}`).toHaveLength(0);
+
+      const reply = await server.request("POST", `${projectPath()}/messages`, { cookie: owner, body: { body: "Ja, bitte mergen", threadId } });
+      expect(reply.status).toBe(201);
+      const instructions = async (): Promise<string[]> => (await server.sql<{ instruction: string }[]>`SELECT instruction FROM jobs WHERE project_id = ${projectId} AND coordinator`).map((row) => row.instruction);
+      await expect.poll(async () => (await instructions()).some((text) => text.startsWith("Change set #1 is open and waits for approval; the message approves it.")), { timeout: 3000 }).toBe(true);
+      expect(await server.sql`SELECT id FROM jobs WHERE continues_job_id = ${jobId}`).toHaveLength(0);
+    });
+
     it("re-queries by itself while GitHub does not know the mergeability yet, then starts the approval and stops querying", async () => {
       const { jobId } = await assignedJob();
       reportResult(jobId);

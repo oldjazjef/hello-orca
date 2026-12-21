@@ -1,6 +1,6 @@
 import { RECOVERY_MAX_ATTEMPTS } from "@orca/protocol";
 import { describe, expect, it } from "vitest";
-import { giveUpText, recoveryDecision, recoveryInstruction, tail } from "../src/jobs/job-recovery.js";
+import { giveUpText, isApprovalText, isTemporaryError, recoveryDecision, recoveryInstruction, tail } from "../src/jobs/job-recovery.js";
 import { planProgressText, planTaskStates } from "../src/plans/plan-progress.service.js";
 
 const failed = { status: "failed", coordinator: false, error: "Test red", attempts: 0, awaited: true, recovering: false };
@@ -13,6 +13,28 @@ describe("Error handling by the coordinator", () => {
     expect(recoveryDecision({ ...failed, awaited: false })).toBe("skip");
     expect(recoveryDecision({ ...failed, recovering: true })).toBe("skip");
     expect(recoveryDecision({ ...failed, error: "Usage limit reached" })).toBe("skip");
+  });
+
+  it("restarts once without an analysis on a clearly temporary error", () => {
+    const vanished = "Time limit of 60 seconds exceeded; the host reported no result.";
+    expect(recoveryDecision({ ...failed, error: vanished })).toBe("restart");
+    expect(recoveryDecision({ ...failed, error: vanished, attempts: 1 })).toBe("start");
+    expect(isTemporaryError("API Error: 529 overloaded_error")).toBe(true);
+    expect(isTemporaryError("read ECONNRESET")).toBe(true);
+    expect(isTemporaryError("The job's time limit was exceeded.")).toBe(false);
+    expect(isTemporaryError("Test red")).toBe(false);
+    expect(isTemporaryError(null)).toBe(false);
+    // The output of red checks belongs to the project's own tests.
+    expect(isTemporaryError('The checks "npm test" stayed red.\nconnect ECONNREFUSED 127.0.0.1:5432')).toBe(false);
+  });
+
+  it("recognizes an approval in words only if the message says nothing else", () => {
+    for (const text of ["ja", "Yes!", "ok, merge", "Passt.", "looks good", "ja bitte mergen", "👍"]) {
+      expect(isApprovalText(text), text).toBe(true);
+    }
+    for (const text of ["", "aus", "bitte", "ok?", "ja, aber der Titel ist falsch", "gut, mach noch einen Test", "nicht mergen", "ok ok ok ok ok"]) {
+      expect(isApprovalText(text), text).toBe(false);
+    }
   });
 
   it("hands over to a human after the maximum number of attempts", () => {

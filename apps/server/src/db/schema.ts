@@ -807,6 +807,8 @@ export const changeSets = pgTable(
     error: text("error"),
     /** Last reason why auto-merge does not apply and was reported in the main chat; prevents repetitions. */
     autoMergeNotice: text("auto_merge_notice"),
+    /** Without auto-merge: when a human or the coordinator was asked to approve; `null` = not yet, or no longer ready. */
+    approvalRequestedAt: timestamptz("approval_requested_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [uniqueIndex("change_sets_job_unique").on(table.jobId)],
