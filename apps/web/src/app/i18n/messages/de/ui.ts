@@ -33,6 +33,7 @@ export const ui: Messages["ui"] = {
   routeTitle: {
     home: "hello-orca",
     serverStatus: "Server-Status – hello-orca",
+    connectors: "Konnektoren – hello-orca",
     overview: "Übersicht – hello-orca",
     members: "Mitglieder – hello-orca",
     modelProviders: "Modell-Anbieter – hello-orca",

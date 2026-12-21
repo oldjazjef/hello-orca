@@ -165,6 +165,7 @@ export class ProjectStream {
       case "chatsChanged":
       case "schedulesChanged":
       case "knowledgeChanged":
+      case "knowledgeSourcesChanged":
       case "projectDeleted":
         this.eventsSubject.next(message);
         break;

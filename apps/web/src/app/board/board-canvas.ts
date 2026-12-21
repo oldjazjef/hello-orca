@@ -11,8 +11,12 @@ import {
   estimateTextSize,
   unionBounds,
 } from "@orca/protocol";
+import { Router } from "@angular/router";
+import { type KnowledgeKind } from "@orca/protocol";
 import { t } from "../i18n/i18n";
+import { kindLabel } from "../knowledge/knowledge-labels";
 import { BoardComment } from "./board-comment";
+import { BoardKnowledgeActions } from "./board-knowledge-actions";
 import { BoardImageLoader, inArea, MIN_IMAGE_PIXELS, previewWidth, sizedUrl, visibleArea } from "./board-images";
 import { displayColor, hits, intersects, moved, pathOf, type Point, rectFrom, shapeRect, toScreen, toWorld, topmostAt, zoomAt } from "./board-geometry";
 import { BoardStore } from "./board-store";
@@ -52,7 +56,7 @@ const NOTE_FONT_SIZE = 18;
  */
 @Component({
   selector: "orca-board-canvas",
-  imports: [BoardComment],
+  imports: [BoardComment, BoardKnowledgeActions],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "board-canvas" },
   template: `
@@ -116,6 +120,14 @@ const NOTE_FONT_SIZE = 18;
                   <div class="note" [style.background]="data.color" data-testid="board-note" [textContent]="editing()?.id === element.id ? '' : data.text"></div>
                 </foreignObject>
               }
+              @case ("knowledge") {
+                <foreignObject [attr.x]="data.x" [attr.y]="data.y" [attr.width]="data.w" [attr.height]="data.h" class="fo">
+                  <div class="kcard" [attr.data-kind]="data.entryKind" data-testid="board-knowledge-card">
+                    <span class="kbadge">{{ knowledgeKind(data.entryKind) }}</span>
+                    <span class="ktitle">{{ data.title }}</span>
+                  </div>
+                </foreignObject>
+              }
               @case ("image") {
                 @let src = imageSources().get(element.id);
                 @if (src !== undefined) {
@@ -160,6 +172,9 @@ const NOTE_FONT_SIZE = 18;
 
       @for (badge of agentBadges(); track badge.id) {
         <span class="agent-badge" [style.left.px]="badge.left" [style.top.px]="badge.top" [attr.title]="badge.title" data-testid="board-agent-badge">{{ badge.name }}</span>
+      }
+      @if (selectionActions(); as actions) {
+        <orca-board-knowledge-actions [style.left.px]="actions.left" [style.top.px]="actions.top" [element]="actions.element" />
       }
       @if (selectionInfo(); as info) {
         <span class="selection-info" [style.left.px]="info.left" [style.top.px]="info.top" data-testid="board-selection-info">{{ info.text }}</span>
@@ -221,6 +236,7 @@ export class BoardCanvas {
   protected readonly store = inject(BoardStore);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
+  private readonly router = inject(Router);
   protected readonly Math = Math;
   protected readonly pathOf = pathOf;
   protected readonly shapeRect = shapeRect;
@@ -387,6 +403,27 @@ export class BoardCanvas {
     const updated = boardAuthorLabel(element.updatedBy);
     return { left: pos.x - 4, top: pos.y - 30, text: created === updated ? t("board.canvas.createdBy", { author: created }) : t("board.canvas.createdAndChangedBy", { created, updated }) };
   });
+
+  /** Actions for a single selected note, text or knowledge card (save as knowledge, open the entry). */
+  protected readonly selectionActions = computed(() => {
+    const ids = [...this.ui.selection()];
+    const element = ids.length === 1 && ids[0] !== undefined ? this.store.element(ids[0]) : undefined;
+    if (element === undefined || this.gesture !== undefined || this.editing() !== null) {
+      return undefined;
+    }
+    const kind = element.data.kind;
+    if (kind !== "note" && kind !== "text" && kind !== "knowledge") {
+      return undefined;
+    }
+    const data = this.dataOf(element.id) ?? element.data;
+    const box = elementBounds(data);
+    const pos = toScreen(this.ui.viewport(), { x: box.x, y: box.y + box.h });
+    return { left: pos.x - 4, top: pos.y + 12, element };
+  });
+
+  protected knowledgeKind(kind: KnowledgeKind): string {
+    return kindLabel(kind);
+  }
 
   protected readonly openCommentPin = computed(() => {
     const id = this.ui.openComment();
@@ -745,6 +782,12 @@ export class BoardCanvas {
       this.startEditing(hit);
       return;
     }
+    if (hit?.data.kind === "knowledge") {
+      // A double click on a knowledge card opens the entry in the Knowledge tab.
+      const { workspaceId, projectId } = this.store.scope;
+      void this.router.navigate(["/w", workspaceId, "p", projectId], { queryParams: { tab: "knowledge", view: null, entry: hit.data.entryId } });
+      return;
+    }
     if (hit === undefined && this.ui.tool() === "select") {
       this.editing.set({ id: null, kind: "text", x: world.x, y: world.y - TEXT_SIZE * 0.65, w: null, h: null, fontSize: TEXT_SIZE, color: this.ui.color(), text: "" });
       this.focusEditorSoon();
@@ -977,6 +1020,8 @@ function resize(start: BoardElementData, dx: number, dy: number, free: boolean):
   switch (start.kind) {
     case "note":
       return { ...start, w: Math.max(40, start.w + dx), h: Math.max(40, start.h + dy) };
+    case "knowledge":
+      return { ...start, w: Math.max(160, start.w + dx), h: Math.max(56, start.h + dy) };
     case "image": {
       if (free) {
         return { ...start, w: Math.max(16, start.w + dx), h: Math.max(16, start.h + dy) };
@@ -998,6 +1043,7 @@ function resize(start: BoardElementData, dx: number, dy: number, free: boolean):
 
 function sizePatch(data: BoardElementData): BoardPatch {
   switch (data.kind) {
+    case "knowledge":
     case "note":
     case "image":
       return { w: round(data.w), h: round(data.h) };

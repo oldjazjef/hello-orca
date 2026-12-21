@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, type OnInit, output, signal, viewChild } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { KnowledgeKind, type KnowledgeEntry, type KnowledgeEntryDetail, type KnowledgeScopeFilter, KnowledgeStatus } from "@orca/protocol";
-import { debounceTime, distinctUntilChanged, filter, Subject } from "rxjs";
+import { debounceTime, distinctUntilChanged, expand, filter, last, map, type Observable, of, Subject } from "rxjs";
 import { apiErrorMessage } from "../api/error-message";
 import { formatDate, t } from "../i18n/i18n";
 import { ProjectStream } from "../realtime/project-stream";
@@ -15,6 +15,14 @@ const SEARCH_DEBOUNCE_MS = 300;
 const RELOAD_DEBOUNCE_MS = 400;
 const PAGE_SIZE = 30;
 const MAX_PAGE = 100;
+/** How many entries the "probably outdated" filter reads at most. */
+const FLAG_SCAN_MAX = 1000;
+
+/** State of the page-by-page read for the "probably outdated" filter: the flagged entries so far and the next offset (`null` at the end). */
+interface FlagScan {
+  readonly flagged: readonly KnowledgeEntry[];
+  readonly next: number | null;
+}
 
 /** Scope choices of the filter, in the order shown. */
 const SCOPE_FILTERS: readonly KnowledgeScopeFilter[] = ["all", "own", "shared", "workspace", "instance"];
@@ -72,6 +80,10 @@ const SCOPE_FILTERS: readonly KnowledgeScopeFilter[] = ["all", "own", "shared", 
             }
           </select>
         }
+        <label class="flag-filter" [class.on]="flaggedOnly()">
+          <input type="checkbox" [checked]="flaggedOnly()" (change)="onFlagged($event)" data-testid="knowledge-filter-flagged" />
+          {{ t("knowledge.flag.filter") }}
+        </label>
       </div>
 
       @if (loadError(); as message) {
@@ -97,6 +109,9 @@ const SCOPE_FILTERS: readonly KnowledgeScopeFilter[] = ["all", "own", "shared", 
                   <span class="row-badges">
                     <orca-pill [variant]="kindVariant(entry)">{{ kindLabel(entry.kind) }}</orca-pill>
                     <orca-pill [variant]="statusVariant(entry)">{{ statusLabel(entry.status) }}</orca-pill>
+                    @if (entry.flaggedAt !== null) {
+                      <orca-pill variant="warning" data-testid="knowledge-row-flag-pill">{{ t("knowledge.flag.badge") }}</orca-pill>
+                    }
                     @if (scopeOf(entry); as label) {
                       <orca-pill>{{ label }}</orca-pill>
                     }
@@ -104,6 +119,14 @@ const SCOPE_FILTERS: readonly KnowledgeScopeFilter[] = ["all", "own", "shared", 
                   <span class="row-title">{{ entry.title }}</span>
                   @if (excerpt(entry); as text) {
                     <span class="row-body">{{ text }}</span>
+                  }
+                  @if (entry.flaggedAt !== null) {
+                    <span class="row-flag" data-testid="knowledge-row-flag">
+                      <strong>{{ t("knowledge.flag.since", { date: dateOf(entry.flaggedAt) }) }}</strong>
+                      @if (entry.flaggedReason; as reason) {
+                        {{ reason }}
+                      }
+                    </span>
                   }
                   <span class="row-meta hint">
                     {{ t("knowledge.list.by", { name: actorName(entry) }) }} · {{ t("knowledge.list.updated", { date: dateOf(entry) }) }}
@@ -218,6 +241,31 @@ const SCOPE_FILTERS: readonly KnowledgeScopeFilter[] = ["all", "own", "shared", 
       border-color: var(--input);
       background: color-mix(in oklch, var(--muted) 70%, var(--card));
     }
+    .row-flag {
+      padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 3);
+      border-radius: var(--control-radius);
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+      font-size: var(--text-sm);
+      overflow-wrap: anywhere;
+    }
+    .flag-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      padding: 0 calc(var(--spacing) * 3);
+      border: var(--border-width) solid var(--input);
+      border-radius: var(--control-radius);
+      font-size: var(--text-sm);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .flag-filter.on {
+      border-color: var(--warning-fg);
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+      font-weight: 600;
+    }
     .row--faded .row-title,
     .row--faded .row-body {
       color: var(--muted-foreground);
@@ -274,6 +322,8 @@ export class KnowledgeView implements OnInit {
   /** The text of the empty state without filters. */
   readonly emptyMessage = input<string | null>(null);
   readonly selectedId = input<string | null>(null);
+  /** Opens with the filter "probably outdated" on (link from the maintenance card). */
+  readonly startFlagged = input(false);
   readonly entrySelect = output<string | null>();
   /** An entry was created, edited or reviewed (for counters elsewhere). */
   readonly changed = output();
@@ -295,11 +345,12 @@ export class KnowledgeView implements OnInit {
   protected readonly loadError = signal<string | null>(null);
   protected readonly loadingMore = signal(false);
   protected readonly creating = signal(false);
+  protected readonly flaggedOnly = signal(false);
   private readonly detail = viewChild(KnowledgeDetail);
   private readonly searches = new Subject<string>();
   private readonly reloads = new Subject<void>();
 
-  protected readonly filtered = computed(() => this.search().trim() !== "" || this.kind() !== "" || this.status() !== "" || this.scope() !== "all");
+  protected readonly filtered = computed(() => this.search().trim() !== "" || this.kind() !== "" || this.status() !== "" || this.scope() !== "all" || this.flaggedOnly());
   protected readonly emptyText = computed(() => this.emptyMessage() ?? (this.base().kind === "project" ? t("knowledge.list.empty") : t("knowledge.list.emptyBase")));
 
   ngOnInit(): void {
@@ -321,6 +372,7 @@ export class KnowledgeView implements OnInit {
       .subscribe(() => {
         this.reloads.next();
       });
+    this.flaggedOnly.set(this.startFlagged());
     this.load(true);
   }
 
@@ -336,6 +388,10 @@ export class KnowledgeView implements OnInit {
 
   /** Loads the first page (`reset`) or reloads as many entries as are shown, without flicker. */
   private load(reset: boolean): void {
+    if (this.flaggedOnly()) {
+      this.loadFlagged();
+      return;
+    }
     const shown = this.entries()?.length ?? 0;
     const limit = reset ? PAGE_SIZE : Math.min(MAX_PAGE, Math.max(PAGE_SIZE, shown));
     this.api
@@ -351,6 +407,37 @@ export class KnowledgeView implements OnInit {
           this.loadError.set(apiErrorMessage(error, t("knowledge.list.loadFailed")));
         },
       });
+  }
+
+  /** Flags have no server filter: the approved entries are read page by page and the flagged ones kept. */
+  private loadFlagged(): void {
+    const page = (offset: number): Observable<FlagScan> =>
+      this.api.list(this.base(), { ...this.query(offset, MAX_PAGE), status: "approved" }).pipe(
+        map((response) => ({ flagged: response.entries.filter((entry) => entry.flaggedAt !== null), next: offset + MAX_PAGE < Math.min(response.total, FLAG_SCAN_MAX) ? offset + MAX_PAGE : null })),
+      );
+    const start: FlagScan = { flagged: [], next: 0 };
+    of(start)
+      .pipe(
+        expand((state) => (state.next === null ? [] : page(state.next).pipe(map((result) => ({ flagged: [...state.flagged, ...result.flagged], next: result.next }))))),
+        last(),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: (result) => {
+          this.entries.set(result.flagged);
+          this.total.set(result.flagged.length);
+          this.loadError.set(null);
+        },
+        error: (error: unknown) => {
+          this.loadError.set(apiErrorMessage(error, t("knowledge.list.loadFailed")));
+        },
+      });
+  }
+
+  protected onFlagged(event: Event): void {
+    const target = event.target;
+    this.flaggedOnly.set(target instanceof HTMLInputElement && target.checked);
+    this.load(true);
   }
 
   protected loadMore(): void {
@@ -414,8 +501,8 @@ export class KnowledgeView implements OnInit {
     return actorName(entry.createdBy);
   }
 
-  protected dateOf(entry: KnowledgeEntry): string {
-    return formatDate(entry.updatedAt, { dateStyle: "medium" });
+  protected dateOf(value: KnowledgeEntry | string): string {
+    return formatDate(typeof value === "string" ? value : value.updatedAt, { dateStyle: "medium" });
   }
 
   /** The first lines of the Markdown text as plain text for the row. */

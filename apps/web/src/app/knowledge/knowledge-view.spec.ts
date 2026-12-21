@@ -142,4 +142,78 @@ describe("KnowledgeView", () => {
     expect(element.querySelector("[data-testid=knowledge-detail-actions]")).toBeNull();
     expect(element.textContent).toContain("can only be changed there");
   });
+
+  it("shows the flag of an entry (reason and date) in the row and filters for flagged entries", () => {
+    const element = setup();
+    const flagged = entryFixture({ title: "Prices are in CHF", flaggedAt: "2026-12-10T08:00:00.000Z", flaggedReason: "The pricing page now says EUR." });
+    const fine = entryFixture({ title: "Always strict TypeScript" });
+    http.expectOne((request) => request.url === KNOWLEDGE_URL).flush(listResponse([flagged, fine]));
+    fixture.detectChanges();
+    const rows = element.querySelectorAll("[data-testid=knowledge-row]");
+    expect(rows[0]?.querySelector("[data-testid=knowledge-row-flag-pill]")?.textContent).toContain("Probably outdated");
+    expect(rows[0]?.querySelector("[data-testid=knowledge-row-flag]")?.textContent).toContain("The pricing page now says EUR.");
+    expect(rows[1]?.querySelector("[data-testid=knowledge-row-flag]")).toBeNull();
+
+    element.querySelector<HTMLInputElement>("[data-testid=knowledge-filter-flagged]")?.click();
+    http.expectOne((request) => request.url === KNOWLEDGE_URL && request.params.get("status") === "approved").flush(listResponse([flagged, fine]));
+    fixture.detectChanges();
+    const only = element.querySelectorAll("[data-testid=knowledge-row]");
+    expect(only).toHaveLength(1);
+    expect(only[0]?.textContent).toContain("Prices are in CHF");
+  });
+
+  it("explains the flag in the detail and clears it with \"Still valid\"", () => {
+    const entry = entryFixture({ title: "Prices are in CHF", flaggedAt: "2026-12-10T08:00:00.000Z", flaggedReason: "The pricing page now says EUR." });
+    const element = setup(REVIEWER, entry.id);
+    http.expectOne((request) => request.url === KNOWLEDGE_URL).flush(listResponse([entry]));
+    http.expectOne(`${KNOWLEDGE_URL}/${entry.id}`).flush(detailFixture(entry));
+    fixture.detectChanges();
+    flushTrace(entry.id);
+    const flag = element.querySelector("[data-testid=knowledge-detail-flag]");
+    expect(flag?.textContent).toContain("The pricing page now says EUR.");
+    element.querySelector<HTMLButtonElement>("[data-testid=knowledge-flag-valid]")?.click();
+    http.expectOne({ method: "PUT", url: `${KNOWLEDGE_URL}/${entry.id}` }).flush(detailFixture({ ...entry, status: "outdated", flaggedAt: null, flaggedReason: null }));
+    const approved = http.expectOne({ method: "PUT", url: `${KNOWLEDGE_URL}/${entry.id}` });
+    expect(approved.request.body).toEqual({ status: "approved" });
+    approved.flush(detailFixture({ ...entry, flaggedAt: null, flaggedReason: null }));
+    http.expectOne((request) => request.url === KNOWLEDGE_URL).flush(listResponse([{ ...entry, flaggedAt: null, flaggedReason: null }]));
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=knowledge-detail-flag]")).toBeNull();
+  });
+
+  it("places an entry on a board as a knowledge card to the right of the existing content", () => {
+    const entry = entryFixture({ title: "Why Postgres", kind: "decision" });
+    const element = setup(REVIEWER, entry.id);
+    http.expectOne((request) => request.url === KNOWLEDGE_URL).flush(listResponse([entry]));
+    http.expectOne(`${KNOWLEDGE_URL}/${entry.id}`).flush(detailFixture(entry));
+    fixture.detectChanges();
+    flushTrace(entry.id);
+    element.querySelector<HTMLButtonElement>("[data-testid=knowledge-place-board]")?.click();
+    fixture.detectChanges();
+    const boardId = "00000000-0000-4000-8000-0000000000b1";
+    const boardsUrl = `/api/workspaces/${WORKSPACE_ID}/projects/${PROJECT_ID}/boards`;
+    http.expectOne(boardsUrl).flush({ boards: [{ id: boardId, name: "Main board", elementCount: 1, version: 3, createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z" }] });
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=board-choose]")?.textContent).toContain("Main board");
+    element.querySelector<HTMLButtonElement>("[data-testid=board-place]")?.click();
+    http.expectOne(`${boardsUrl}/${boardId}`).flush({
+      board: { id: boardId, name: "Main board", elementCount: 1, version: 3, createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z" },
+      version: 3,
+      elements: [
+        {
+          id: "00000000-0000-4000-8000-0000000000a1",
+          z: 1,
+          data: { kind: "note", x: 100, y: 50, w: 200, h: 200, text: "Idea", color: "#fde68a" },
+          createdBy: { kind: "user", userId: USER_ID, name: "Eme" },
+          updatedBy: { kind: "user", userId: USER_ID, name: "Eme" },
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
+      events: [],
+    });
+    const ops = http.expectOne({ method: "POST", url: `${boardsUrl}/${boardId}/ops` });
+    expect(ops.request.body).toMatchObject({ ops: [{ op: "create", element: { kind: "knowledge", entryId: entry.id, entryKind: "decision", title: "Why Postgres", x: 348, y: 50 } }] });
+    ops.flush({ version: 4, elements: [], deleted: [] });
+  });
 });

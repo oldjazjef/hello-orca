@@ -171,4 +171,15 @@ export const board: Messages["board"] = {
     loadFailed: "Das Board konnte nicht geladen werden.",
     saveFailed: "Die Änderung wurde nicht gespeichert.",
   },
+  knowledge: {
+    open: "Eintrag öffnen",
+    save: "Als Wissen speichern",
+    kind: "Art des Eintrags",
+    saving: "Speichere …",
+    saveSubmit: "Speichern",
+    savedProposed: "Als Vorschlag gespeichert. Er wartet auf eine Prüfung.",
+    saved: "Als Wissen gespeichert.",
+    openSaved: "Eintrag öffnen",
+    saveFailed: "Die Notiz konnte nicht als Wissen gespeichert werden.",
+  },
 };

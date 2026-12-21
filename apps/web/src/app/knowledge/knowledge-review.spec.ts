@@ -34,7 +34,8 @@ describe("KnowledgeReview", () => {
   }
 
   /** Answers the queue request and, per card, the detail and the similar-entries search. */
-  function loadQueue(entries: ReturnType<typeof entryFixture>[]): void {
+  function loadQueue(entries: ReturnType<typeof entryFixture>[], approved: ReturnType<typeof entryFixture>[] = []): void {
+    http.expectOne((request) => request.url === KNOWLEDGE_URL && request.params.get("status") === "approved").flush(listResponse(approved));
     http.expectOne((request) => request.url === KNOWLEDGE_URL && request.params.get("status") === "proposed").flush(listResponse(entries));
     fixture.detectChanges();
     for (const entry of entries) {
@@ -85,9 +86,29 @@ describe("KnowledgeReview", () => {
     const request = http.expectOne({ method: "POST", url: `${KNOWLEDGE_URL}/bulk-approve` });
     expect(request.request.body).toEqual({ ids: [second.id] });
     request.flush({ approved: 1, skipped: 0 });
+    http.expectOne((req) => req.url === KNOWLEDGE_URL && req.params.get("status") === "approved").flush(listResponse([]));
     http.expectOne((req) => req.url === KNOWLEDGE_URL && req.params.get("status") === "proposed").flush(listResponse([first]));
     fixture.detectChanges();
     expect(element.querySelector("[data-testid=knowledge-review-result]")?.textContent).toContain("1 approved, 0 skipped");
+  });
+
+  it("lists entries flagged by the knowledge care with reason and date and clears the flag with \"Still valid\"", () => {
+    const element = setup();
+    const flagged = entryFixture({ title: "Prices are in CHF", flaggedAt: "2026-12-10T08:00:00.000Z", flaggedReason: "The pricing page now says EUR." });
+    loadQueue([], [flagged, entryFixture({ title: "Not flagged" })]);
+    const items = element.querySelectorAll("[data-testid=knowledge-review-flagged-item]");
+    expect(items).toHaveLength(1);
+    expect(items[0]?.textContent).toContain("Prices are in CHF");
+    expect(items[0]?.textContent).toContain("The pricing page now says EUR.");
+    element.querySelector<HTMLButtonElement>("[data-testid=knowledge-review-flag-valid]")?.click();
+    const outdated = http.expectOne({ method: "PUT", url: `${KNOWLEDGE_URL}/${flagged.id}` });
+    expect(outdated.request.body).toEqual({ status: "outdated" });
+    outdated.flush(detailFixture({ ...flagged, status: "outdated", flaggedAt: null, flaggedReason: null }));
+    const approved = http.expectOne({ method: "PUT", url: `${KNOWLEDGE_URL}/${flagged.id}` });
+    expect(approved.request.body).toEqual({ status: "approved" });
+    approved.flush(detailFixture({ ...flagged, flaggedAt: null, flaggedReason: null }));
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=knowledge-review-flagged]")).toBeNull();
   });
 
   it("lets people without review rights read but not act", () => {

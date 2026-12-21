@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, type OnInit, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { KnowledgeEntry, KnowledgeEntryDetail } from "@orca/protocol";
-import { debounceTime, filter, Subject } from "rxjs";
+import { debounceTime, filter, Subject, switchMap } from "rxjs";
 import { apiErrorMessage } from "../api/error-message";
 import { RichText } from "../chat/rich-text";
 import { formatDate, t } from "../i18n/i18n";
@@ -353,6 +353,29 @@ export class KnowledgeReviewCard implements OnInit {
       @if (loadError(); as text) {
         <p class="field-error" role="alert">{{ text }}</p>
       }
+      @if (flagged().length > 0) {
+        <section class="flagged" aria-labelledby="knowledge-flagged-heading" data-testid="knowledge-review-flagged">
+          <h3 id="knowledge-flagged-heading">{{ t("knowledge.flag.reviewHeading", { count: flagged().length }) }}</h3>
+          <p class="hint">{{ t("knowledge.flag.reviewText") }}</p>
+          <ul class="flagged-list">
+            @for (entry of flagged(); track entry.id) {
+              <li class="flagged-item" data-testid="knowledge-review-flagged-item">
+                <button type="button" class="flagged-title" (click)="openEntry.emit(entry.id)">{{ entry.title }}</button>
+                <p class="flagged-reason">
+                  <strong>{{ t("knowledge.flag.since", { date: date(entry.flaggedAt) }) }}</strong>
+                  {{ entry.flaggedReason }}
+                </p>
+                @if (rights().canReview) {
+                  <div class="inline-actions">
+                    <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="stillValid(entry)" data-testid="knowledge-review-flag-valid">{{ t("knowledge.flag.stillValid") }}</button>
+                    <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="markOutdated(entry)" data-testid="knowledge-review-flag-outdated">{{ t("knowledge.detail.markOutdated") }}</button>
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
       @if (loaded()) {
         @if (entries().length === 0) {
           <p class="hint card card--dashed" data-testid="knowledge-review-empty">{{ t("knowledge.review.empty") }}</p>
@@ -396,6 +419,56 @@ export class KnowledgeReviewCard implements OnInit {
     .load-more {
       justify-self: start;
     }
+    .flagged {
+      display: grid;
+      gap: calc(var(--spacing) * 3);
+      padding: calc(var(--spacing) * 4) calc(var(--spacing) * 5);
+      border: var(--border-width) solid color-mix(in oklch, var(--warning-fg) 40%, transparent);
+      border-radius: var(--card-radius);
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+    }
+    .flagged h3,
+    .flagged p {
+      margin: 0;
+    }
+    .flagged .hint {
+      color: inherit;
+      opacity: 0.85;
+    }
+    .flagged-list {
+      display: grid;
+      gap: calc(var(--spacing) * 3);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .flagged-item {
+      display: grid;
+      gap: calc(var(--spacing) * 1.5);
+      padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+      border-radius: var(--control-radius);
+      background: var(--card);
+      color: var(--card-foreground);
+    }
+    .flagged-title {
+      justify-self: start;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--primary);
+      font: inherit;
+      font-weight: 600;
+      text-align: start;
+      cursor: pointer;
+    }
+    .flagged-title:hover {
+      text-decoration: underline;
+    }
+    .flagged-reason {
+      font-size: var(--text-sm);
+      overflow-wrap: anywhere;
+    }
   `,
 })
 export class KnowledgeReview implements OnInit {
@@ -407,8 +480,11 @@ export class KnowledgeReview implements OnInit {
   readonly rights = input.required<KnowledgeRights>();
   /** Something was reviewed: the review count elsewhere is out of date. */
   readonly changed = output();
+  /** An entry was picked (opens in the list). */
+  readonly openEntry = output<string>();
 
   protected readonly t = t;
+  protected readonly flagged = signal<readonly KnowledgeEntry[]>([]);
   protected readonly entries = signal<readonly KnowledgeEntry[]>([]);
   protected readonly total = signal(0);
   protected readonly loaded = signal(false);
@@ -438,6 +514,18 @@ export class KnowledgeReview implements OnInit {
   }
 
   private load(): void {
+    // Entries the maintenance flagged as probably outdated (the list has no filter for it, so approved entries are read and filtered).
+    this.api
+      .list(this.base(), { status: "approved", scope: "own", limit: 100 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (response) => {
+          this.flagged.set(response.entries.filter((entry) => entry.flaggedAt !== null));
+        },
+        error: () => {
+          this.flagged.set([]);
+        },
+      });
     this.api
       .list(this.base(), { status: "proposed", scope: "own", limit: 30 })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -452,6 +540,50 @@ export class KnowledgeReview implements OnInit {
         },
         error: (error: unknown) => {
           this.loadError.set(apiErrorMessage(error, t("knowledge.review.loadFailed")));
+        },
+      });
+  }
+
+  protected date(iso: string | null): string {
+    return iso === null ? "" : formatDate(iso, { dateStyle: "medium" });
+  }
+
+  /** "Still valid": a flag goes away when the status changes, so the entry goes to "outdated" and straight back to "approved". */
+  protected stillValid(entry: KnowledgeEntry): void {
+    this.busy.set(true);
+    this.api
+      .update(this.base(), entry.id, { status: "outdated" })
+      .pipe(
+        switchMap(() => this.api.update(this.base(), entry.id, { status: "approved" })),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe({
+        next: () => {
+          this.busy.set(false);
+          this.flagged.update((list) => list.filter((other) => other.id !== entry.id));
+          this.changed.emit();
+        },
+        error: (error: unknown) => {
+          this.busy.set(false);
+          this.loadError.set(apiErrorMessage(error, t("knowledge.review.actionFailed")));
+        },
+      });
+  }
+
+  protected markOutdated(entry: KnowledgeEntry): void {
+    this.busy.set(true);
+    this.api
+      .update(this.base(), entry.id, { status: "outdated" })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.busy.set(false);
+          this.flagged.update((list) => list.filter((other) => other.id !== entry.id));
+          this.changed.emit();
+        },
+        error: (error: unknown) => {
+          this.busy.set(false);
+          this.loadError.set(apiErrorMessage(error, t("knowledge.review.actionFailed")));
         },
       });
   }

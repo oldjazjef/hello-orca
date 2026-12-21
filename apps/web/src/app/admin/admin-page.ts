@@ -36,6 +36,10 @@ const REFRESH_MS = 5000;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <orca-page-header [heading]="t('admin.page.heading')" [eyebrow]="t('admin.page.eyebrow')" [description]="t('admin.page.description')" />
+    <nav class="admin-nav" [attr.aria-label]="t('admin.page.sections')">
+      <a routerLink="/admin" class="btn btn-sm btn-primary" aria-current="page">{{ t("admin.page.heading") }}</a>
+      <a routerLink="/admin/connectors" class="btn btn-sm" data-testid="admin-connectors-link">{{ t("admin.connectors.heading") }}</a>
+    </nav>
     @let current = state();
     @switch (current.kind) {
       @case ("loading") {
@@ -222,6 +226,11 @@ const REFRESH_MS = 5000;
     }
   `,
   styles: `
+    .admin-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--spacing) * 2);
+    }
     h2.gap {
       margin-block-start: var(--stack-gap);
     }

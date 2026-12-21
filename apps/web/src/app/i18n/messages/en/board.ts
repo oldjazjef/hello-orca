@@ -172,4 +172,15 @@ export const board = {
     loadFailed: "The board could not be loaded.",
     saveFailed: "The change was not saved.",
   },
+  knowledge: {
+    open: "Open entry",
+    save: "Save as knowledge",
+    kind: "Kind of entry",
+    saving: "Saving …",
+    saveSubmit: "Save",
+    savedProposed: "Saved as a proposal. It waits for a review.",
+    saved: "Saved as knowledge.",
+    openSaved: "Open entry",
+    saveFailed: "The note could not be saved as knowledge.",
+  },
 } as const satisfies MessageTree;

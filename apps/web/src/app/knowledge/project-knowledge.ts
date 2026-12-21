@@ -15,7 +15,7 @@ import { KnowledgeCoverage } from "./knowledge-coverage";
 import { KnowledgeDetail } from "./knowledge-detail";
 import { KnowledgeGraph } from "./knowledge-graph";
 import { KnowledgeReview } from "./knowledge-review";
-import { KnowledgeSources } from "./knowledge-sources";
+import { KnowledgeSources, type SourcesNav } from "./knowledge-sources";
 import { KnowledgeStarterDialog } from "./knowledge-starter-dialog";
 import { KnowledgeView } from "./knowledge-view";
 
@@ -72,7 +72,7 @@ function viewOfTab(id: string): KnowledgeViewId {
     <div class="content" [id]="'panel-knowledge-' + view()" role="tabpanel" [attr.aria-labelledby]="'tab-knowledge-' + view()">
       @switch (view()) {
         @case ("review") {
-          <orca-knowledge-review [base]="base()" [rights]="rights()" (changed)="refreshCount()" />
+          <orca-knowledge-review [base]="base()" [rights]="rights()" (changed)="refreshCount()" (openEntry)="openEntryInList($event)" />
         }
         @case ("graph") {
           <div class="split" [class.split--detail]="entryId() !== null">
@@ -100,11 +100,15 @@ function viewOfTab(id: string): KnowledgeViewId {
             [projectId]="projectId()"
             [lastScan]="settings()?.lastScan ?? null"
             [canScan]="isManager()"
+            [nav]="sourcesNav()"
             (scanned)="loadSettings()"
+            (navChange)="navigateSources($event)"
+            (entrySelect)="openEntryInList($event)"
+            (maintenanceChanged)="refreshCount()"
           />
         }
         @default {
-          <orca-knowledge-view [base]="base()" [rights]="rights()" [selectedId]="entryId()" (entrySelect)="selectEntry($event)" (changed)="refreshCount()" />
+          <orca-knowledge-view [base]="base()" [rights]="rights()" [selectedId]="entryId()" [startFlagged]="flagged()" (entrySelect)="selectEntry($event)" (changed)="refreshCount()" />
         }
       }
     </div>
@@ -200,11 +204,25 @@ export class ProjectKnowledge implements OnInit {
 
   protected readonly t = t;
   protected readonly settings = signal<KnowledgeSettings | undefined>(undefined);
-  private readonly params = toSignal(this.route.queryParamMap.pipe(map((query) => ({ view: query.get("view"), entry: query.get("entry") }))), {
-    initialValue: { view: this.route.snapshot.queryParamMap.get("view"), entry: this.route.snapshot.queryParamMap.get("entry") },
-  });
+  private readonly params = toSignal(
+    this.route.queryParamMap.pipe(
+      map((query) => ({ view: query.get("view"), entry: query.get("entry"), source: query.get("source"), docs: query.get("docs"), doc: query.get("doc"), flagged: query.get("flagged") })),
+    ),
+    {
+      initialValue: {
+        view: this.route.snapshot.queryParamMap.get("view"),
+        entry: this.route.snapshot.queryParamMap.get("entry"),
+        source: this.route.snapshot.queryParamMap.get("source"),
+        docs: this.route.snapshot.queryParamMap.get("docs"),
+        doc: this.route.snapshot.queryParamMap.get("doc"),
+        flagged: this.route.snapshot.queryParamMap.get("flagged"),
+      },
+    },
+  );
   protected readonly view = computed(() => knowledgeViewOf(this.params().view));
   protected readonly entryId = computed(() => this.params().entry);
+  protected readonly flagged = computed(() => this.params().flagged === "1");
+  protected readonly sourcesNav = computed<SourcesNav>(() => ({ source: this.params().source, docs: this.params().docs === "1", doc: this.params().doc }));
   protected readonly base = computed<KnowledgeBase>(() => ({ kind: "project", workspaceId: this.workspaceId(), projectId: this.projectId() }));
 
   /** Owners and admins; while the workspace list is still loading, the server decides. */
@@ -331,7 +349,27 @@ export class ProjectKnowledge implements OnInit {
 
   protected selectView(id: string): void {
     const view = viewOfTab(id);
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { view: view === "list" ? null : view, entry: null }, queryParamsHandling: "merge" });
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { view: view === "list" ? null : view, entry: null, source: null, docs: null, doc: null, flagged: null }, queryParamsHandling: "merge" });
+  }
+
+  /** The sources view moves: the open source, the documents view and the open document are in the URL. */
+  protected navigateSources(change: Partial<SourcesNav>): void {
+    const queryParams: Record<string, string | null> = {};
+    if (change.source !== undefined) {
+      queryParams["source"] = change.source;
+    }
+    if (change.docs !== undefined) {
+      queryParams["docs"] = change.docs ? "1" : null;
+    }
+    if (change.doc !== undefined) {
+      queryParams["doc"] = change.doc;
+    }
+    void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: "merge" });
+  }
+
+  /** An entry named in the sources view (from a document) opens in the list. */
+  protected openEntryInList(id: string): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { view: null, entry: id, source: null, docs: null, doc: null }, queryParamsHandling: "merge" });
   }
 
   protected selectEntry(id: string | null): void {

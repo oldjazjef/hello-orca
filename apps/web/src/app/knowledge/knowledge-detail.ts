@@ -2,12 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, injec
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { KnowledgeEdgeKind, type KnowledgeEdgeEnd, type KnowledgeEntry, type KnowledgeEntryDetail, type KnowledgeHistoryEntry, type KnowledgeSource } from "@orca/protocol";
-import type { Observable } from "rxjs";
+import { type Observable, switchMap } from "rxjs";
 import { apiErrorMessage } from "../api/error-message";
 import { RichText } from "../chat/rich-text";
 import { formatDate, formatDateTime, t } from "../i18n/i18n";
 import { Pill, type PillVariant } from "../ui/pill";
 import { type KnowledgeBase, KnowledgeApi } from "./knowledge-api";
+import { KnowledgeBoardDialog } from "./knowledge-board-dialog";
 import { KnowledgeEntryDialog } from "./knowledge-entry-dialog";
 import {
   actorName,
@@ -55,7 +56,7 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
 @Component({
   selector: "orca-knowledge-detail",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Pill, KnowledgeTrace, RichText, KnowledgePicker, KnowledgeEntryDialog, KnowledgeRejectDialog, KnowledgeMergeDialog],
+  imports: [RouterLink, Pill, KnowledgeTrace, RichText, KnowledgePicker, KnowledgeEntryDialog, KnowledgeRejectDialog, KnowledgeMergeDialog, KnowledgeBoardDialog],
   template: `
     <header class="head">
       <button type="button" class="btn btn-ghost btn-sm close" (click)="closed.emit()" data-testid="knowledge-detail-close">{{ t("knowledge.detail.close") }}</button>
@@ -88,6 +89,24 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
           @case ("superseded") {
             <p class="banner">{{ t("knowledge.detail.supersededBy") }}</p>
           }
+        }
+        @if (current.flaggedAt !== null) {
+          <div class="flag" role="status" data-testid="knowledge-detail-flag">
+            <strong class="flag-title">{{ t("knowledge.flag.heading") }}</strong>
+            @if (current.flaggedReason; as reason) {
+              <p class="flag-reason" data-testid="knowledge-detail-flag-reason">{{ reason }}</p>
+            }
+            <p class="flag-date">{{ t("knowledge.flag.since", { date: date(current.flaggedAt) }) }}</p>
+            @if (canReviewEntry(current)) {
+              <div class="inline-actions">
+                <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="dismissFlag(current)" data-testid="knowledge-flag-valid">{{ t("knowledge.flag.stillValid") }}</button>
+                <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="setStatus(current, 'outdated')" data-testid="knowledge-flag-outdated">{{ t("knowledge.detail.markOutdated") }}</button>
+                @if (canEdit(current)) {
+                  <button type="button" class="btn btn-sm" (click)="dialog.set('edit')">{{ t("knowledge.detail.edit") }}</button>
+                }
+              </div>
+            }
+          </div>
         }
         @if (!own(current)) {
           <p class="hint">{{ t("knowledge.detail.readOnly", { origin: origin(current) }) }}</p>
@@ -142,6 +161,13 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
             @if (shown.promoteInstance) {
               <button type="button" class="btn" [disabled]="busy()" (click)="promote(current, 'instance')" data-testid="knowledge-promote-instance">{{ t("knowledge.detail.promoteInstance") }}</button>
             }
+            @if (project(); as scope) {
+              <button type="button" class="btn" (click)="dialog.set('board')" data-testid="knowledge-place-board">{{ t("knowledge.board.button") }}</button>
+            }
+          </div>
+        } @else if (project()) {
+          <div class="actions" data-testid="knowledge-board-actions">
+            <button type="button" class="btn" (click)="dialog.set('board')" data-testid="knowledge-place-board">{{ t("knowledge.board.button") }}</button>
           </div>
         }
         @if (actionError(); as message) {
@@ -182,6 +208,11 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
                     }
                   }
                 </span>
+                @if (documentSourceId(source); as sourceId) {
+                  @if (project(); as scope) {
+                    <a [routerLink]="['/w', scope.workspaceId, 'p', scope.projectId]" [queryParams]="{ tab: 'knowledge', view: 'sources', source: sourceId, docs: '1', doc: null, entry: null }" queryParamsHandling="merge" data-testid="knowledge-source-document">{{ t("knowledge.connectors.documents.openSource") }}</a>
+                  }
+                }
                 @if (source.excerpt; as excerpt) {
                   <blockquote class="excerpt">{{ excerpt }}</blockquote>
                 }
@@ -279,6 +310,11 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
         @case ("merge") {
           <orca-knowledge-merge-dialog [base]="base()" [entryId]="current.id" [title]="current.title" (merged)="updated($event)" (closed)="dialog.set(null)" />
         }
+        @case ("board") {
+          @if (project(); as scope) {
+            <orca-knowledge-board-dialog [workspaceId]="scope.workspaceId" [projectId]="scope.projectId" [entry]="current" (placed)="dialog.set(null)" (closed)="dialog.set(null)" />
+          }
+        }
       }
     } @else {
       <p class="hint" role="status">{{ t("knowledge.detail.loading") }}</p>
@@ -324,6 +360,29 @@ export function snapshotFields(snapshot: KnowledgeHistoryEntry["snapshot"]): str
     .banner--warning {
       background: var(--warning-bg);
       color: var(--warning-fg);
+    }
+    .flag {
+      display: grid;
+      gap: calc(var(--spacing) * 1.5);
+      padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
+      border: var(--border-width) solid color-mix(in oklch, var(--warning-fg) 40%, transparent);
+      border-inline-start-width: calc(var(--border-width) * 4);
+      border-radius: var(--control-radius);
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+    }
+    .flag p {
+      margin: 0;
+    }
+    .flag-title {
+      font-size: var(--text-sm);
+    }
+    .flag-reason {
+      overflow-wrap: anywhere;
+    }
+    .flag-date {
+      font-size: var(--text-xs);
+      opacity: 0.85;
     }
     .banner--danger {
       background: var(--danger-bg);
@@ -479,7 +538,7 @@ export class KnowledgeDetail {
   protected readonly loadError = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly actionError = signal<string | null>(null);
-  protected readonly dialog = signal<"edit" | "reject" | "merge" | null>(null);
+  protected readonly dialog = signal<"edit" | "reject" | "merge" | "board" | null>(null);
   protected readonly relating = signal(false);
   protected readonly relationKind = signal<KnowledgeEdgeKind>("justifies");
   protected readonly relationTarget = signal<KnowledgeEntry | null>(null);
@@ -663,6 +722,28 @@ export class KnowledgeDetail {
 
   protected approve(entry: KnowledgeEntry): void {
     this.run(this.api.approve(this.base(), entry.id));
+  }
+
+  /** Whether the person may review (approve, mark outdated) this entry in its base. */
+  protected canReviewEntry(entry: KnowledgeEntry): boolean {
+    return isOwnEntry(entry, this.base()) && this.rights().canReview && entry.status === "approved";
+  }
+
+  protected canEdit(entry: KnowledgeEntry): boolean {
+    return canEditEntry(entry, this.base(), this.rights());
+  }
+
+  /**
+   * "Still valid": the server clears a flag only when an entry is edited or its status changes, and approving an approved entry
+   * changes nothing, so the entry goes to "outdated" and straight back to "approved".
+   */
+  protected dismissFlag(entry: KnowledgeEntry): void {
+    this.run(this.api.update(this.base(), entry.id, { status: "outdated" }).pipe(switchMap(() => this.api.update(this.base(), entry.id, { status: "approved" }))));
+  }
+
+  /** The source a `document` source of an entry points to (its reference is `sourceId:externalId`). */
+  protected documentSourceId(source: KnowledgeSource): string | null {
+    return source.kind === "document" ? (/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/i.exec(source.ref)?.[1] ?? null) : null;
   }
 
   protected setStatus(entry: KnowledgeEntry, status: "outdated" | "approved"): void {

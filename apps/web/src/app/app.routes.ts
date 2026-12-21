@@ -1,6 +1,7 @@
 import type { Routes } from "@angular/router";
 import { t } from "./i18n/i18n";
 import { authenticatedGuard, loginGuard, setupGuard } from "./auth/guards";
+import { AdminConnectorsPage } from "./admin/admin-connectors-page";
 import { AdminPage } from "./admin/admin-page";
 import { HostsPage } from "./host/hosts-page";
 import { KnowledgePage } from "./knowledge/knowledge-page";
@@ -23,6 +24,7 @@ export const routes: Routes = [
     children: [
       { path: "", pathMatch: "full", component: StartPage, title: () => t("ui.routeTitle.home") },
       { path: "admin", component: AdminPage, title: () => t("ui.routeTitle.serverStatus") },
+      { path: "admin/connectors", component: AdminConnectorsPage, title: () => t("ui.routeTitle.connectors") },
       { path: "w/:workspaceId", component: WorkspacePage, title: () => t("ui.routeTitle.overview") },
       { path: "w/:workspaceId/members", component: MembersPage, title: () => t("ui.routeTitle.members") },
       { path: "w/:workspaceId/knowledge", component: KnowledgePage, title: () => t("ui.routeTitle.knowledge") },
