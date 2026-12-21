@@ -35,10 +35,18 @@ class KnowledgeView extends StatefulWidget {
     this.sourcesRevision = 0,
     this.onChanged,
     this.onOpenChat,
+    this.asOf,
+    this.onResetAsOf,
     super.key,
   });
 
   final KnowledgeRepository repository;
+
+  /// A past day (`2026-03-01`) whose state is shown, read only; `null` = today.
+  final String? asOf;
+
+  /// Goes back to today.
+  final VoidCallback? onResetAsOf;
 
   /// Remote work is off: the app only reads.
   final bool readOnly;
@@ -90,6 +98,14 @@ class _KnowledgeViewState extends State<KnowledgeView> {
   final Set<String> _selected = <String>{};
   bool _busy = false;
 
+  /// The knowledge of today or of the chosen past day.
+  late KnowledgeRepository _repository = _repositoryFor(widget.asOf);
+
+  KnowledgeRepository _repositoryFor(String? day) =>
+      day == null ? widget.repository : widget.repository.at(day);
+
+  bool get _past => widget.asOf != null;
+
   /// Fires when the sources changed, for the screens opened from the sources segment.
   final ValueNotifier<int> _sourcesChanged = ValueNotifier<int>(0);
 
@@ -106,6 +122,16 @@ class _KnowledgeViewState extends State<KnowledgeView> {
   @override
   void didUpdateWidget(KnowledgeView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.asOf != widget.asOf ||
+        oldWidget.repository != widget.repository) {
+      _repository = _repositoryFor(widget.asOf);
+      _selected.clear();
+      // Review, coverage and sources only exist for today.
+      if (_past && _segment != _Segment.metrics) {
+        _segment = _Segment.all;
+      }
+      unawaited(_load());
+    }
     if (oldWidget.revision != widget.revision) {
       unawaited(_load(keepList: true));
       unawaited(_checkOwnEmpty());
@@ -189,6 +215,7 @@ class _KnowledgeViewState extends State<KnowledgeView> {
   }
 
   bool get _canReview =>
+      !_past &&
       !widget.readOnly &&
       mayReview(canAdmin: widget.canAdmin, settings: _settings);
 
@@ -204,7 +231,7 @@ class _KnowledgeViewState extends State<KnowledgeView> {
       });
     }
     try {
-      final response = await widget.repository.list(
+      final response = await _repository.list(
         query: _query,
         kind: _kind,
         status: _effectiveStatus,
@@ -237,7 +264,7 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     final generation = _generation;
     setState(() => _loadingMore = true);
     try {
-      final response = await widget.repository.list(
+      final response = await _repository.list(
         query: _query,
         kind: _kind,
         status: _effectiveStatus,
@@ -306,7 +333,7 @@ class _KnowledgeViewState extends State<KnowledgeView> {
   }) => unawaited(
     openKnowledgeEntryById(
       context,
-      widget.repository,
+      _repository,
       entryId: entryId,
       kind: kind,
       status: status,
@@ -368,7 +395,7 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => KnowledgeDetailScreen(
-          repository: widget.repository,
+          repository: _repository,
           entry: entry,
           canReview: _canReview,
           readOnly: widget.readOnly,
@@ -395,14 +422,21 @@ class _KnowledgeViewState extends State<KnowledgeView> {
       key: const Key('knowledge-segments'),
       segments: [
         (_Segment.all, l10n.knowledgeSegmentAll),
-        (_Segment.review, l10n.knowledgeSegmentReview(widget.reviewCount)),
+        if (!_past)
+          (_Segment.review, l10n.knowledgeSegmentReview(widget.reviewCount)),
         (_Segment.metrics, l10n.knowledgeSegmentMetrics),
-        (_Segment.coverage, l10n.knowledgeSegmentCoverage),
-        (_Segment.sources, l10n.knowledgeSegmentSources),
+        if (!_past) ...[
+          (_Segment.coverage, l10n.knowledgeSegmentCoverage),
+          (_Segment.sources, l10n.knowledgeSegmentSources),
+        ],
       ],
       selected: _segment,
       onSelected: _setSegment,
     );
+    final banner = switch (widget.asOf) {
+      final day? => KnowledgeAsOfBanner(day: day, onReset: widget.onResetAsOf),
+      null => null,
+    };
     if (_segment == _Segment.sources) {
       return Column(
         children: [
@@ -423,10 +457,11 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     if (_segment == _Segment.metrics) {
       return Column(
         children: [
+          ?banner,
           segments,
           Expanded(
             child: KnowledgeMetricsView(
-              repository: widget.repository,
+              repository: _repository,
               revision: widget.revision,
               onOpenEntry: _openEntryById,
             ),
@@ -450,8 +485,9 @@ class _KnowledgeViewState extends State<KnowledgeView> {
     }
     return Column(
       children: [
+        ?banner,
         segments,
-        if (!widget.readOnly && _segment == _Segment.all)
+        if (!_past && !widget.readOnly && _segment == _Segment.all)
           _Actions(
             briefing: _briefing,
             onBriefing: () => unawaited(_startBriefing()),
@@ -501,7 +537,7 @@ class _KnowledgeViewState extends State<KnowledgeView> {
             label: (status) => knowledgeStatusLabel(l10n, status),
             onSelected: _setStatus,
           ),
-        if (widget.readOnly)
+        if (widget.readOnly && !_past)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
             child: Row(

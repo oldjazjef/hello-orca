@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
@@ -32,6 +33,7 @@ import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/thread_screen.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
+import 'package:share_plus/share_plus.dart';
 
 /// Project chat with the main channel, job threads and live updates (FR-MOB-05, FR-MOB-06).
 class ProjectChatScreen extends StatefulWidget {
@@ -83,6 +85,10 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
 
   /// Proposed knowledge entries that wait for a review (badge of the knowledge tab).
   int _reviewCount = 0;
+
+  /// The past day the knowledge tab shows (`2026-03-01`); `null` = today.
+  String? _asOf;
+  bool _exporting = false;
 
   /// Counts up when the server announced `knowledgeChanged`: the knowledge list reloads.
   int _knowledgeRevision = 0;
@@ -400,7 +406,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           ),
         ),
         actions: [
-          if (runningJobs > 0)
+          // The knowledge tab has one action more: the name of the project needs the room.
+          if (runningJobs > 0 && _tab != 4)
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Pill(
@@ -408,11 +415,35 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                 tone: Tone.warning,
               ),
             ),
-          IconButton(
-            tooltip: l10n.refresh,
-            icon: const Icon(Icons.refresh),
-            onPressed: () => unawaited(_refresh()),
-          ),
+          if (_tab == 4) ...[
+            IconButton(
+              key: const Key('knowledge-asof'),
+              tooltip: l10n.knowledgeAsOfPick,
+              icon: const Icon(Icons.history),
+              onPressed: () => unawaited(_pickAsOf()),
+            ),
+            PopupMenuButton<String>(
+              key: const Key('knowledge-menu'),
+              tooltip: l10n.knowledgeMore,
+              onSelected: (choice) => unawaited(
+                choice == 'export' ? _exportKnowledge() : _refresh(),
+              ),
+              itemBuilder: (context) => [
+                PopupMenuItem(value: 'refresh', child: Text(l10n.refresh)),
+                if (widget.canAdmin)
+                  PopupMenuItem(
+                    key: const Key('knowledge-export'),
+                    value: 'export',
+                    child: Text(l10n.knowledgeExport),
+                  ),
+              ],
+            ),
+          ] else
+            IconButton(
+              tooltip: l10n.refresh,
+              icon: const Icon(Icons.refresh),
+              onPressed: () => unawaited(_refresh()),
+            ),
           IconButton(
             key: const Key('project-settings'),
             tooltip: l10n.projectSettings,
@@ -460,6 +491,8 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
           if (_visited.contains(4))
             KnowledgeView(
               repository: _knowledge,
+              asOf: _asOf,
+              onResetAsOf: () => setState(() => _asOf = null),
               readOnly: _chat.readOnly,
               canAdmin: widget.canAdmin,
               reviewCount: _reviewCount,
@@ -516,6 +549,66 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
         ],
       ),
     );
+  }
+
+  /// Lets the person pick the day whose knowledge is shown.
+  Future<void> _pickAsOf() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate:
+          DateTime.tryParse(_asOf ?? '') ??
+          today.subtract(const Duration(days: 1)),
+      firstDate: DateTime(2020),
+      lastDate: today,
+      helpText: AppLocalizations.of(context).knowledgeAsOfPick,
+    );
+    if (picked != null && mounted) {
+      // Today is not the past: it shows the current knowledge again.
+      setState(
+        () => _asOf = picked.isBefore(today)
+            ? DateFormat('yyyy-MM-dd', 'en').format(picked)
+            : null,
+      );
+    }
+  }
+
+  /// Shares the knowledge as an Obsidian vault (ZIP).
+  Future<void> _exportKnowledge() async {
+    if (_exporting) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final box = context.findRenderObject() as RenderBox?;
+    _exporting = true;
+    try {
+      const name = 'hello-orca-knowledge.zip';
+      final data = await _knowledge.exportZip();
+      // share_plus writes the bytes to a temporary file for the share sheet.
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(data, mimeType: 'application/zip', name: name),
+          ],
+          fileNameOverrides: const [name],
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } on OrcaException catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(localizedErrorText(l10n, error))),
+      );
+    } on Object {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.knowledgeExportFailed)),
+      );
+    } finally {
+      _exporting = false;
+    }
   }
 
   /// Opens the project settings; leaves the project when it was deleted there.

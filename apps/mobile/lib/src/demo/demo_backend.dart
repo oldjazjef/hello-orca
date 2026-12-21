@@ -157,6 +157,28 @@ class DemoBackend extends http.BaseClient {
         return _json(user);
       case ('POST', ['auth', 'logout']):
         return _empty();
+      case ('GET', ['access-tokens']):
+        return _json(_accessTokenList());
+      case ('POST', ['access-tokens']):
+        return _json(_createAccessToken(_decode(body)), 201);
+      case ('DELETE', ['access-tokens', final id]):
+        return _json(_revokeAccessToken(id));
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'health'],
+      ):
+        return _json(_knowledgeHealth(project));
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'export.zip'],
+      ):
+        return _bytes(
+          _knowledgeExport(
+            project,
+            proposed: url.queryParameters['includeProposed'] == 'true',
+          ),
+          'application/zip',
+        );
       case ('GET', ['workspaces']):
         return _json({
           'workspaces': [_workspace],
@@ -434,7 +456,11 @@ class DemoBackend extends http.BaseClient {
       case ('GET', ['workspaces', _, 'hosts']):
         return _json({'hosts': const <_Json>[]});
       case ('GET', ['workspaces', _, 'projects', final project, 'knowledge']):
-        return _json(_listKnowledge(project, url.queryParameters));
+        return _asOf(
+          project,
+          url.queryParameters['asOf'],
+          () => _listKnowledge(project, url.queryParameters),
+        );
       case (
         'GET',
         [
@@ -609,7 +635,11 @@ class DemoBackend extends http.BaseClient {
         'GET',
         ['workspaces', _, 'projects', final project, 'knowledge', 'graph'],
       ):
-        return _json(_knowledgeGraph(project, url.queryParameters));
+        return _asOf(
+          project,
+          url.queryParameters['asOf'],
+          () => _knowledgeGraph(project, url.queryParameters),
+        );
       case (
         'GET',
         ['workspaces', _, 'projects', final project, 'knowledge', 'coverage'],
@@ -668,7 +698,11 @@ class DemoBackend extends http.BaseClient {
         'GET',
         ['workspaces', _, 'projects', final project, 'knowledge', final entry],
       ):
-        return _json(_knowledgeDetail(project, entry));
+        return _asOf(
+          project,
+          url.queryParameters['asOf'],
+          () => _knowledgeDetail(project, entry),
+        );
       case (
         'POST',
         [
@@ -1299,6 +1333,312 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     _seedConnectors(weather);
     _seedKnowledgeCards(weather);
     _seedKnowledgeHints(weather);
+  }
+
+  // ------------------------------------------------------------------ Knowledge, stage 4
+
+  /// Answers [read] on the entries as they were at the end of [day] (`asOf`); without a day on today's.
+  http.StreamedResponse _asOf(
+    String project,
+    String? day,
+    _Json Function() read,
+  ) {
+    final until = day == null
+        ? null
+        : DateTime.tryParse('${day}T23:59:59.999Z');
+    final today = _knowledge[project];
+    if (until == null || today == null) {
+      return _json(read());
+    }
+    bool before(Object? at) =>
+        at is String && !DateTime.parse(at).isAfter(until);
+    _knowledge[project] = [
+      for (final entry in today)
+        if (before(entry['createdAt']))
+          {
+            ...entry,
+            // Approved later: it still waited for its review then.
+            if (_list(entry['history']).any(
+              (item) =>
+                  item is _Json &&
+                  item['action'] == 'approved' &&
+                  !before(item['at']),
+            ))
+              'status': 'proposed',
+            if (!before(entry['updatedAt'])) 'updatedAt': entry['createdAt'],
+          },
+    ];
+    try {
+      return _json(read());
+    } finally {
+      _knowledge[project] = today;
+    }
+  }
+
+  /// The formula of `docs/knowledge.md`, on the project's own entries; the history is made up.
+  _Json _knowledgeHealth(String project) {
+    final entries = [
+      for (final entry in _knowledgeOf(project))
+        if (entry['scope'] == 'project' &&
+            const {
+              'proposed',
+              'approved',
+              'outdated',
+            }.contains(entry['status']))
+          entry,
+    ];
+    int count(bool Function(_Json entry) test) => entries.where(test).length;
+    final approved = count((entry) => entry['status'] == 'approved');
+    final proposed = count((entry) => entry['status'] == 'proposed');
+    final outdated = count(
+      (entry) =>
+          entry['status'] == 'outdated' || entry['flaggedReason'] != null,
+    );
+    final ids = {for (final entry in entries) _text(entry, 'id')};
+    final edges = _edgesAmong(ids).toList();
+    final contradictions = edges
+        .where((edge) => edge.kind == 'contradicts')
+        .length;
+    bool targeted(_Json entry, String kind) =>
+        edges.any((edge) => edge.to == entry['id'] && edge.kind == kind);
+    final requirements = count((entry) => entry['kind'] == 'requirement');
+    final covered = count(
+      (entry) =>
+          entry['kind'] == 'requirement' && targeted(entry, 'implements'),
+    );
+    final gaps = count(
+      (entry) =>
+          (entry['kind'] == 'requirement' && !targeted(entry, 'implements')) ||
+          (entry['kind'] == 'decision' && !targeted(entry, 'justifies')),
+    );
+    double share(int part, int whole) =>
+        whole == 0 ? 0 : (part / whole).clamp(0, 1).toDouble();
+    final current = approved + proposed;
+    final parts = <(String, int, double?)>[
+      ('review', 25, share(approved, current)),
+      ('freshness', 20, 1 - share(outdated, entries.length)),
+      ('consistency', 15, 1 - share(2 * contradictions, entries.length)),
+      ('currency', 15, 1),
+      ('completeness', 15, 1 - share(gaps, current)),
+      ('coverage', 10, requirements == 0 ? null : share(covered, requirements)),
+    ];
+    var sum = 0.0;
+    var weight = 0;
+    for (final (_, partWeight, value) in parts) {
+      if (value != null) {
+        sum += partWeight * value;
+        weight += partWeight;
+      }
+    }
+    final score = entries.isEmpty ? null : (100 * sum / weight).round();
+    const trend = [-19, -17, -18, -12, -13, -9, -10, -6, -7, -3, -4, -2, 0];
+    return {
+      'score': score,
+      'counts': {
+        'entries': entries.length,
+        'approved': approved,
+        'proposed': proposed,
+        'outdated': outdated,
+        'contradictions': contradictions,
+        'stale': 0,
+        'gaps': gaps,
+        'requirements': requirements,
+        'coveredRequirements': covered,
+      },
+      'components': [
+        for (final (name, partWeight, value) in parts)
+          {'name': name, 'weight': partWeight, 'value': value},
+      ],
+      'history': [
+        if (score != null)
+          for (final (index, delta) in trend.indexed)
+            {
+              'day': _time((trend.length - 1 - index) * 60 * 24 * 2 + 1)
+                  .substring(0, 10),
+              'score': (score + delta).clamp(0, 100),
+            },
+      ],
+    };
+  }
+
+  /// A small vault: one uncompressed file per entry and an index.
+  Uint8List _knowledgeExport(String project, {required bool proposed}) {
+    final entries = [
+      for (final entry in _knowledgeOf(project))
+        if (entry['status'] == 'approved' ||
+            entry['status'] == 'outdated' ||
+            (proposed && entry['status'] == 'proposed'))
+          entry,
+    ];
+    final index = entries.map((entry) => '- ${entry['title']}').join('\n');
+    return _storedZip({
+      'index.md': '# Knowledge\n\n$index\n',
+      for (final (number, entry) in entries.indexed)
+        '${entry['kind']}/${number + 1}.md':
+            '# ${entry['title']}\n\n${entry['body']}\n',
+    });
+  }
+
+  /// A ZIP archive with the [files] stored without compression.
+  static Uint8List _storedZip(Map<String, String> files) {
+    List<int> number(int value, int bytes) => [
+      for (var i = 0; i < bytes; i++) (value >> (8 * i)) & 0xff,
+    ];
+    int crc32(List<int> data) {
+      var crc = 0xffffffff;
+      for (final byte in data) {
+        crc ^= byte;
+        for (var bit = 0; bit < 8; bit++) {
+          crc = (crc >> 1) ^ (0xedb88320 & -(crc & 1));
+        }
+      }
+      return (crc ^ 0xffffffff) & 0xffffffff;
+    }
+
+    final local = <int>[];
+    final central = <int>[];
+    for (final MapEntry(key: name, value: text) in files.entries) {
+      final path = utf8.encode(name);
+      final data = utf8.encode(text);
+      // Version 2.0, UTF-8 names, stored, no time, checksum and sizes.
+      final common = [
+        ...number(20, 2),
+        ...number(0x0800, 2),
+        ...number(0, 2),
+        ...number(0, 4),
+        ...number(crc32(data), 4),
+        ...number(data.length, 4),
+        ...number(data.length, 4),
+        ...number(path.length, 2),
+        ...number(0, 2),
+      ];
+      central.addAll([
+        ...number(0x02014b50, 4),
+        ...number(20, 2),
+        ...common,
+        ...number(0, 2),
+        ...number(0, 2),
+        ...number(0, 2),
+        ...number(0, 4),
+        ...number(local.length, 4),
+        ...path,
+      ]);
+      local.addAll([...number(0x04034b50, 4), ...common, ...path, ...data]);
+    }
+    return Uint8List.fromList([
+      ...local,
+      ...central,
+      ...number(0x06054b50, 4),
+      ...number(0, 4),
+      ...number(files.length, 2),
+      ...number(files.length, 2),
+      ...number(central.length, 4),
+      ...number(local.length, 4),
+      ...number(0, 2),
+    ]);
+  }
+
+  // ------------------------------------------------------------------ Access tokens
+
+  static const String _mcpUrl = 'https://demo.hello-orca.invalid/api/mcp';
+
+  late final List<_Json> _accessTokens = [
+    _accessToken(
+      name: 'Claude Code on my laptop',
+      hint: 'k3Qd',
+      scope: 'propose',
+      projectIds: const [],
+      expiresInDays: 90,
+      createdMinutesAgo: 60 * 24 * 12,
+      usedMinutesAgo: 90,
+    ),
+    _accessToken(
+      name: 'Cursor',
+      hint: '9fTa',
+      scope: 'read',
+      projectIds: [_text(_projects.first, 'id')],
+      expiresInDays: 365,
+      createdMinutesAgo: 60 * 24 * 40,
+      usedMinutesAgo: 60 * 24 * 3,
+    ),
+  ];
+
+  List<_Json> get _tokenProjects => [
+    for (final project in _projects)
+      {
+        'id': project['id'],
+        'name': project['name'],
+        'workspaceName': _workspace['name'],
+      },
+  ];
+
+  _Json _accessToken({
+    required String name,
+    required String hint,
+    required String scope,
+    required List<Object?> projectIds,
+    required int? expiresInDays,
+    int createdMinutesAgo = 0,
+    int? usedMinutesAgo,
+  }) => {
+    'id': _id(),
+    'name': name,
+    'hint': hint,
+    'scope': scope,
+    'allProjects': projectIds.isEmpty,
+    'projects': [
+      for (final project in _tokenProjects)
+        if (projectIds.contains(project['id'])) project,
+    ],
+    'expiresAt': expiresInDays == null
+        ? null
+        : _time(createdMinutesAgo - expiresInDays * 60 * 24),
+    'revokedAt': null,
+    'lastUsedAt': usedMinutesAgo == null ? null : _time(usedMinutesAgo),
+    'createdAt': _time(createdMinutesAgo),
+  };
+
+  _Json _accessTokenList() => {
+    'tokens': _accessTokens,
+    'projects': _tokenProjects,
+    'mcpUrl': _mcpUrl,
+  };
+
+  _Json _createAccessToken(Object? request) {
+    if (request
+        case {
+          'name': final String name,
+          'scope': final String scope,
+          'allProjects': final bool allProjects,
+        }
+        when name.trim().isNotEmpty) {
+      final secret =
+          'orca_pat_demo${_id().replaceAll('-', '').substring(20)}Xy7Q';
+      final token = _accessToken(
+        name: name.trim(),
+        hint: secret.substring(secret.length - 4),
+        scope: scope,
+        projectIds: allProjects
+            ? const <Object?>[]
+            : _list(request['projectIds']),
+        expiresInDays: switch (request['expiresInDays']) {
+          final int days => days,
+          _ => null,
+        },
+      );
+      _accessTokens.insert(0, token);
+      return {'accessToken': token, 'token': secret};
+    }
+    throw const FormatException('name, scope and allProjects are required');
+  }
+
+  _Json _revokeAccessToken(String id) {
+    final token = _accessTokens.where((token) => token['id'] == id).firstOrNull;
+    if (token == null) {
+      throw const _NotFound();
+    }
+    token['revokedAt'] = _time(0);
+    return {'ok': true};
   }
 
   // ------------------------------------------------------------------ Knowledge
@@ -3114,6 +3454,47 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       charsToday: 22800,
       syncsTotal: 9,
     );
+
+    for (final (connectorId, connectorName, name, settings, documents) in [
+      (
+        'sharepoint',
+        'SharePoint',
+        'Marketing site',
+        {'siteUrls': 'https://example.sharepoint.com/sites/marketing'},
+        31,
+      ),
+      ('notion', 'Notion', 'Product handbook', <String, String>{}, 23),
+      (
+        'google-drive',
+        'Google Drive',
+        'Shared folder Weather',
+        {'folderIds': 'demo-folder'},
+        12,
+      ),
+    ]) {
+      final source = _addSource(
+        project,
+        connectorId: connectorId,
+        connectorName: connectorName,
+        name: name,
+        settings: settings,
+        secretKeys: const [],
+        hostName: 'Build laptop',
+        schedule: {'kind': 'interval', 'minutes': 1440},
+        documents: documents,
+        pending: 0,
+        jobsToday: 0,
+        charsToday: 0,
+      );
+      _syncRun(
+        source,
+        minutesAgo: 60 * 5,
+        status: 'succeeded',
+        trigger: 'schedule',
+        seen: documents,
+        unchanged: documents,
+      );
+    }
 
     // Runs, oldest first (each run is inserted at the top).
     for (final (minutesAgo, created, changed, unchanged) in [

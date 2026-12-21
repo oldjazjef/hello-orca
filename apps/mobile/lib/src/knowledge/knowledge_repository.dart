@@ -1,11 +1,26 @@
+import 'dart:typed_data';
+
 import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/knowledge_connectors.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
+import 'package:orca_mobile/src/api/models/knowledge_health.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 
 /// What the knowledge screens need from the server, for one project. The screens only know this interface, so tests
 /// can replace it.
 abstract interface class KnowledgeRepository {
+  /// The day (`2026-03-01`) whose state [list], [detail] and [graph] show; `null` = today.
+  String? get asOf;
+
+  /// The same knowledge as it was at the end of [day] (read only).
+  KnowledgeRepository at(String day);
+
+  /// Score, parts and history of the project's own base (today).
+  Future<KnowledgeHealth> health();
+
+  /// The knowledge as a ZIP for Obsidian (owners and admins).
+  Future<Uint8List> exportZip();
+
   /// One page of the entries the project sees. Without [status] all statuses.
   Future<KnowledgeListResponse> list({
     String query = '',
@@ -86,12 +101,32 @@ class ApiKnowledgeRepository implements KnowledgeRepository {
     required this.workspaceId,
     required this.projectId,
     this.pageSize = 30,
+    this.asOf,
   });
 
   final OrcaApiClient api;
   final String workspaceId;
   final String projectId;
   final int pageSize;
+
+  @override
+  final String? asOf;
+
+  @override
+  KnowledgeRepository at(String day) => ApiKnowledgeRepository(
+    api: api,
+    workspaceId: workspaceId,
+    projectId: projectId,
+    pageSize: pageSize,
+    asOf: day,
+  );
+
+  @override
+  Future<KnowledgeHealth> health() =>
+      api.getKnowledgeHealth(workspaceId, projectId);
+
+  @override
+  Future<Uint8List> exportZip() => api.exportKnowledge(workspaceId, projectId);
 
   @override
   Future<KnowledgeListResponse> list({
@@ -109,11 +144,12 @@ class ApiKnowledgeRepository implements KnowledgeRepository {
     scope: scope,
     limit: pageSize,
     offset: offset,
+    asOf: asOf,
   );
 
   @override
   Future<KnowledgeEntryDetail> detail(String entryId) =>
-      api.getKnowledge(workspaceId, projectId, entryId);
+      api.getKnowledge(workspaceId, projectId, entryId, asOf: asOf);
 
   @override
   Future<void> approve(String entryId) =>
@@ -136,7 +172,7 @@ class ApiKnowledgeRepository implements KnowledgeRepository {
 
   @override
   Future<KnowledgeGraph> graph() =>
-      api.getKnowledgeGraph(workspaceId, projectId);
+      api.getKnowledgeGraph(workspaceId, projectId, asOf: asOf);
 
   @override
   Future<KnowledgeCoverage> coverage() =>

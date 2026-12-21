@@ -250,6 +250,13 @@ final class KnowledgeCronSchedule extends KnowledgeSchedule {
   final String expression;
 }
 
+/// Product names of the bundled connectors, for a response without `connectorName`.
+const Map<String, String> _connectorNames = {
+  'sharepoint': 'SharePoint',
+  'notion': 'Notion',
+  'google-drive': 'Google Drive',
+};
+
 /// A source of a project: a connector with its settings (`ConnectorSource`). The app only reads sources; creating and
 /// editing them stays in the web app. Secret values never arrive; only the settings the app shows are kept.
 class ConnectorSource {
@@ -286,7 +293,7 @@ class ConnectorSource {
         connectorId: connectorId,
         connectorName: switch (json['connectorName']) {
           final String name when name.isNotEmpty => name,
-          _ => connectorId,
+          _ => _connectorNames[connectorId] ?? connectorId,
         },
         name: name,
         enabled: json['enabled'] != false,
@@ -308,7 +315,8 @@ class ConnectorSource {
   final String id;
   final String projectId;
 
-  /// `confluence`, `jira`, `website`, `obsidian`, `mcp` or an approved external connector.
+  /// `confluence`, `jira`, `website`, `sharepoint`, `notion`, `google-drive`, `obsidian`, `mcp` or an approved
+  /// external connector.
   final String connectorId;
   final String connectorName;
   final String name;
