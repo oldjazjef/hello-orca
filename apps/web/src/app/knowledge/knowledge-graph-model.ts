@@ -24,7 +24,7 @@ export function clusterColor(clusterId: number): string {
 
 /** Radius of a node: grows with its degree, within bounds. */
 export function nodeSize(degree: number): number {
-  return Math.min(20, 5 + 2.6 * Math.sqrt(Math.max(0, degree)));
+  return Math.min(15, 4 + 1.7 * Math.sqrt(Math.max(0, degree)));
 }
 
 /** `#rrggbb` with an alpha as `rgba(…)`, which sigma understands. */

@@ -102,7 +102,7 @@ export function buildScene(libraries: GraphLibraries, options: SceneOptions): Gr
   for (const node of data.nodes) {
     const look = nodeLook(node);
     const start = starts.get(node.id) ?? { x: 0, y: 0 };
-    graph.addNode(node.id, { x: start.x, y: start.y, size: nodeSize(node.degree), color: look.color, label: node.title, borderColor: look.borderColor, hollow: look.hollow, faded: look.faded, clusterId: node.clusterId, degree: node.degree, fixed: node.degree === 0 });
+    graph.addNode(node.id, { x: start.x, y: start.y, size: nodeSize(node.degree), color: look.color, label: node.title, borderColor: look.borderColor, hollow: look.hollow, faded: look.faded, clusterId: node.clusterId, degree: node.degree });
   }
   for (const edge of data.edges) {
     const look = edgeLook(edge.kind, dark);
@@ -110,7 +110,7 @@ export function buildScene(libraries: GraphLibraries, options: SceneOptions): Gr
   }
   if (graph.size > 0) {
     const settings = libraries.forceAtlas2.inferSettings(graph);
-    libraries.forceAtlas2.assign(graph, { iterations: graph.order > 600 ? 80 : 160, settings: { ...settings, gravity: 0.6, scalingRatio: 6, slowDown: 3, barnesHutOptimize: graph.order > 400, adjustSizes: false } });
+    libraries.forceAtlas2.assign(graph, { iterations: graph.order > 600 ? 120 : 400, settings: { ...settings, gravity: 0.35, scalingRatio: 60, slowDown: 2, barnesHutOptimize: graph.order > 400, adjustSizes: false } });
   }
 
   let hovered: string | null = null;
@@ -120,7 +120,7 @@ export function buildScene(libraries: GraphLibraries, options: SceneOptions): Gr
   const neighbours = (id: string): Set<string> => new Set(graph.hasNode(id) ? graph.neighbors(id) : []);
 
   const sigma = new libraries.Sigma(graph, options.host, {
-    settings: { renderEdgeLabels: false, labelRenderedSizeThreshold: 6, labelDensity: 0.8, enableEdgeEvents: false, minCameraRatio: 0.03, maxCameraRatio: 8, stagePadding: 40 },
+    settings: { renderEdgeLabels: false, labelRenderedSizeThreshold: 7, labelDensity: 0.35, labelGridCellSize: 140, enableEdgeEvents: false, minCameraRatio: 0.03, maxCameraRatio: 8, stagePadding: 40 },
     nodeReducer: (id, display, attributes) => {
       const active = hovered ?? focused;
       const near = active === null ? undefined : neighbours(active);
@@ -129,7 +129,7 @@ export function buildScene(libraries: GraphLibraries, options: SceneOptions): Gr
       const strong = isSelected || id === active;
       return {
         color: dimmed ? withAlpha("#94a3b8", 0.2) : display.color,
-        label: strong || (!dimmed && (attributes.degree >= 3 || near?.has(id) === true)) ? attributes.label : null,
+        label: strong || (!dimmed && (attributes.degree >= 7 || near?.has(id) === true)) ? attributes.label : null,
         labelColor,
         size: strong ? display.size * 1.35 : display.size,
         zIndex: strong ? 3 : dimmed ? 0 : 1,

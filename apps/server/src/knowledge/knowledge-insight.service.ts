@@ -11,7 +11,7 @@ import {
   type KnowledgeStatus,
   type KnowledgeTrace,
   type KnowledgeTraceItem,
-  type KnowledgeTraceStage,
+  KnowledgeTraceStage,
 } from "@orca/protocol";
 import { and, asc, desc, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { toIso } from "../common/time.js";
@@ -48,6 +48,9 @@ export function coverageState(counts: { readonly implementedBy: number; readonly
   }
   return counts.implementedBy > 0 || counts.jobs > 0 || counts.pullRequests > 0 ? "implemented" : "open";
 }
+
+/** Only these relations belong to the chain requirement → decision → …; `concerns` or `depends_on` do not carry evidence. */
+const CHAIN_EDGE_KINDS = ["implements", "justifies"] as const;
 
 /** The graph, the trace and the coverage of the knowledge: read-only views over entries, edges and sources. */
 @Injectable()
@@ -163,7 +166,7 @@ export class KnowledgeInsightService {
         .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeEntries.baseId))
         .leftJoin(projects, eq(projects.id, knowledgeBases.projectId))
         .leftJoin(projectKnowledgeSettings, eq(projectKnowledgeSettings.projectId, knowledgeBases.projectId))
-        .where(and(inArray(own, [...ids]), this.knowledge.visibleCondition(viewer)))
+        .where(and(inArray(own, [...ids]), inArray(knowledgeEdges.kind, [...CHAIN_EDGE_KINDS]), this.knowledge.visibleCondition(viewer)))
         .orderBy(asc(knowledgeEdges.createdAt), asc(knowledgeEdges.id));
       result.push(...rows.map((row) => ({ ...row, direction })));
     }
@@ -237,7 +240,7 @@ export class KnowledgeInsightService {
       seen.add(key);
       stages[stage].push({ stage, entryId: source.entryId, label: source.ref, ref: source.ref, url: source.url, sourceKind: source.kind });
     }
-    return { entryId, stages: (Object.keys(stages) as KnowledgeTraceStage[]).map((stage) => ({ stage, items: stages[stage] })) };
+    return { entryId, stages: KnowledgeTraceStage.options.map((stage) => ({ stage, items: stages[stage] })) };
   }
 
   /** The requirements the project sees, each open, implemented or tested (derived from edges and sources). */

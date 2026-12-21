@@ -3,7 +3,7 @@ import { type AnswerKnowledgeHintRequest, type KnowledgeHint, type KnowledgeHint
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { chatMessages, type KnowledgeHintRow, knowledgeBases, knowledgeEdges, knowledgeEntries, knowledgeHints, projects, workspaces } from "../db/schema.js";
+import { chatMessages, knowledgeBases, knowledgeEdges, knowledgeEntries, knowledgeHints, projects, workspaces } from "../db/schema.js";
 import { VALID_NOW } from "./knowledge-agent.service.js";
 import { firstSentence, matchKnowledge, topicWords } from "./knowledge-match.js";
 import { hintBody, toHint } from "./knowledge-hint.js";
@@ -27,6 +27,11 @@ export interface HintTarget {
   /** The thread root (the message that started the work). */
   readonly threadId: string;
   readonly stage: KnowledgeHintStage;
+  /**
+   * Set for a request in the main channel or a chat: the card stands in that chat right under the request (and not in the
+   * request's thread, where nobody would see a pending question). `threadId` still identifies the work for the dedupe.
+   */
+  readonly inChat?: { readonly chatId: string | null };
 }
 
 /** What a job or plan stage hands over. */
@@ -170,10 +175,16 @@ export class KnowledgeProactivityService {
       }
       const card: KnowledgeHintMode = mode;
       const status = card === "ask" ? "pending" : "info";
-      const message = await this.chat.insert(this.db, { projectId: target.projectId, threadId: target.threadId, kind: "system", body: hintBody(card, target.stage, entries) });
+      const body = hintBody(card, target.stage, entries);
+      const message = await this.chat.insert(
+        this.db,
+        target.inChat === undefined
+          ? { projectId: target.projectId, threadId: target.threadId, kind: "system", body }
+          : { projectId: target.projectId, threadId: null, chatId: target.inChat.chatId, kind: "system", body },
+      );
       const [row] = await this.db
         .insert(knowledgeHints)
-        .values({ projectId: target.projectId, messageId: message.id, threadId: message.threadId, mode: card, stage: target.stage, status, entries })
+        .values({ projectId: target.projectId, messageId: message.id, threadId: target.inChat === undefined ? message.threadId : target.threadId, mode: card, stage: target.stage, status, entries })
         .returning();
       if (row === undefined) {
         return undefined;

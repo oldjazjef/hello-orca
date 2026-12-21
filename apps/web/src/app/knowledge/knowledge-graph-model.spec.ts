@@ -11,10 +11,10 @@ describe("knowledge graph model", () => {
   });
 
   it("sizes nodes by degree within bounds", () => {
-    expect(nodeSize(0)).toBe(5);
-    expect(nodeSize(4)).toBeCloseTo(10.2);
-    expect(nodeSize(10_000)).toBe(20);
-    expect(nodeSize(-3)).toBe(5);
+    expect(nodeSize(0)).toBe(4);
+    expect(nodeSize(4)).toBeCloseTo(7.4);
+    expect(nodeSize(10_000)).toBe(15);
+    expect(nodeSize(-3)).toBe(4);
   });
 
   it("colours contradictions red and thicker than other edges, in light and dark", () => {

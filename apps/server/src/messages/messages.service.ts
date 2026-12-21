@@ -96,7 +96,7 @@ export class MessagesService {
     // Humans see in the chat that the task comes from the board; the list for the agent would only be in the way there.
     const body = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\nContext from the board: ${board.summary}`;
     const resolved = await this.mentions.resolve(membership.workspaceId, projectId, request.body);
-    // Knowledge that fits the request: goes to the coordinator (all levels but `off`) and, as a card, into the thread.
+    // Knowledge that fits the request: goes to the coordinator (all levels but `off`) and, as a card, into the chat under the request.
     const proactive = request.threadId === null ? await this.matchKnowledge(membership.workspaceId, projectId, request.body) : undefined;
     const primary = request.threadId === null ? resolved.targets[0] : undefined;
     const extraTargets = request.threadId === null ? resolved.targets.slice(1) : [];
@@ -172,7 +172,7 @@ export class MessagesService {
     }
     if (result.job?.coordinator === true && proactive !== undefined) {
       // The card goes in before the coordinator starts, so that it stands under the request.
-      await this.proactivity.post(membership.workspaceId, { projectId, threadId: result.message.id, stage: "request" }, request.body, proactive);
+      await this.proactivity.post(membership.workspaceId, { projectId, threadId: result.message.id, stage: "request", inChat: { chatId: result.message.chatId } }, request.body, proactive);
     }
     if (result.job !== undefined) {
       await this.jobs.announce(projectId, result.job.id);

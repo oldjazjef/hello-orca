@@ -224,20 +224,13 @@ export interface MetricRow {
       z-index: 3;
     }
     .legend {
-      position: absolute;
-      inset-block-end: calc(var(--spacing) * 3);
-      inset-inline-start: calc(var(--spacing) * 3);
-      z-index: 3;
       display: flex;
       flex-wrap: wrap;
       gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
-      max-inline-size: calc(100% - var(--spacing) * 6);
       margin: 0;
-      padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2.5);
+      padding: calc(var(--spacing) * 2.5) calc(var(--spacing) * 4);
       list-style: none;
-      border: var(--border-width) solid var(--border);
-      border-radius: var(--radius);
-      background: color-mix(in oklch, var(--card) 88%, transparent);
+      border-block-start: var(--border-width) solid var(--border);
       font-size: var(--text-xs);
       color: var(--muted-foreground);
     }
@@ -427,10 +420,15 @@ export interface MetricRow {
       position: absolute;
       inset: 0;
       inline-size: 100%;
+      block-size: 100%;
+      min-block-size: 0;
       margin: 0;
       padding: 0;
       background: none;
       border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      outline-offset: 2px;
       appearance: none;
       pointer-events: none;
     }

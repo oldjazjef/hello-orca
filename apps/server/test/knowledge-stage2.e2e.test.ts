@@ -6,6 +6,7 @@ import {
   type AgentOutcome,
   type AgentResponseMessage,
   type AgentToolCall,
+  type ChatMessage,
   ChatMessageListResponse,
   KnowledgeBriefingJobResponse,
   KnowledgeCoverage,
@@ -87,10 +88,25 @@ describe.skipIf(databaseUrl === undefined)("Knowledge stage 2: graph, proactivit
     expect(res.status).toBe(200);
   }
 
-  /** The cards in a message's thread. */
-  async function cardsIn(threadId: string): Promise<KnowledgeHint[]> {
-    const res = await server.request("GET", `${base()}/messages?threadId=${threadId}`, { cookie: owner });
-    return ChatMessageListResponse.parse(res.body).messages.flatMap((message) => (message.knowledgeHint === null ? [] : [message.knowledgeHint]));
+  /** The cards of a request: those right under it in the chat (request stage) and those in its thread (plan and job stages). */
+  async function cardMessagesOf(requestId: string): Promise<ChatMessage[]> {
+    const main = ChatMessageListResponse.parse((await server.request("GET", `${base()}/messages`, { cookie: owner })).body).messages;
+    const at = main.findIndex((message) => message.id === requestId);
+    const under: ChatMessage[] = [];
+    for (const message of main.slice(at + 1)) {
+      if (message.kind === "human") {
+        break;
+      }
+      if (message.knowledgeHint !== null) {
+        under.push(message);
+      }
+    }
+    const thread = ChatMessageListResponse.parse((await server.request("GET", `${base()}/messages?threadId=${requestId}`, { cookie: owner })).body).messages;
+    return [...under, ...thread.filter((message) => message.knowledgeHint !== null)];
+  }
+
+  async function cardsIn(requestId: string): Promise<KnowledgeHint[]> {
+    return (await cardMessagesOf(requestId)).flatMap((message) => (message.knowledgeHint === null ? [] : [message.knowledgeHint]));
   }
 
   async function shopRule(): Promise<KnowledgeEntryDetail> {
@@ -197,11 +213,12 @@ describe.skipIf(databaseUrl === undefined)("Knowledge stage 2: graph, proactivit
       const [card] = await cardsIn(message.id);
       expect(card).toMatchObject({ mode: "ask", stage: "request", status: "pending", entries: [{ entryId: rule.id, kind: "rule", title: "Lists use cursor pagination", origin: "Shop", projectId: shopId }] });
       // The plain text is there for clients that do not draw the card.
-      const thread = ChatMessageListResponse.parse((await server.request("GET", `${base()}/messages?threadId=${message.id}`, { cookie: owner })).body);
-      expect(thread.messages.find((entry) => entry.knowledgeHint !== null)?.body).toContain("Apply it in this project too?");
+      expect((await cardMessagesOf(message.id)).find((entry) => entry.knowledgeHint !== null)?.body).toContain("Apply it in this project too?");
 
       const answered = KnowledgeHint.parse((await server.request("POST", `${kb()}/hints/${card?.id ?? ""}/answer`, { cookie: owner, body: { choice: "yes" } })).body);
-      expect(answered).toMatchObject({ status: "applied", appliedEntryIds: [expect.any(String)], answeredBy: expect.any(String) });
+      expect(answered.status).toBe("applied");
+      expect(answered.appliedEntryIds).toHaveLength(1);
+      expect(answered.answeredBy).not.toBeNull();
       const decision = KnowledgeEntryDetail.parse((await server.request("GET", `${kb()}/${answered.appliedEntryIds[0] ?? ""}`, { cookie: owner })).body);
       expect(decision).toMatchObject({ kind: "decision", status: "approved", scope: "project", projectId });
       expect(decision.title).toContain("Applies rule");

@@ -154,12 +154,15 @@ entries and entries already shown in the same work thread are left out. At most 
 | `auto` | The matching approved rules go into the Coordinator's context; it must say in its answer which rules it applied. The card tells the same |
 
 At every level except `off` the Coordinator is told when a request goes against an approved rule and must say so before
-acting. The card is stored in `knowledge_hints` and sent with the chat message (`ChatMessage.knowledgeHint`); it is
+acting. The card of a request stands in the chat right under the request (so a pending question is seen); the cards for a
+plan and for a job start stand in the work's thread. It is stored in `knowledge_hints` and sent with the chat message
+(`ChatMessage.knowledgeHint`); it is
 answered with `POST …/knowledge/hints/:hintId/answer` (`{ "choice": "yes" | "no" | "never" }`). This is deliberately not
 an `ask_human` question: those belong to a running job, and the card appears before one exists.
 
 ## Traceability and coverage
 
+Only `implements` and `justifies` relations belong to the chain; `concerns` and `depends_on` carry no evidence.
 The chain **requirement → decision → plan → job → pull request → test** is built from entries, edges and sources. New
 source kinds `pull_request` and `test` hold a PR number or a test path; agents record links with `knowledge_link`, and
 `knowledge_propose` with `relatesTo` adds the job and plan. `GET …/knowledge/:id/trace` returns the six stages around an
