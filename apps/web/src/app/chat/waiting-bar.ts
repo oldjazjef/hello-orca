@@ -92,6 +92,10 @@ export function waitingItems(jobs: readonly Job[]): WaitingItem[] {
     }
   `,
   styles: `
+    :host {
+      display: block;
+      min-inline-size: 0;
+    }
     .waiting {
       display: grid;
       gap: calc(var(--spacing) * 1);
@@ -132,8 +136,10 @@ export function waitingItems(jobs: readonly Job[]): WaitingItem[] {
       min-inline-size: 0;
       font-weight: 600;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
     }
     .buttons {
       display: flex;
