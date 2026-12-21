@@ -13,7 +13,19 @@ describe("richBlocks (simple Markdown in replies)", () => {
   it("recognises bullet lists, numbered lists and headings", () => {
     const blocks = richBlocks("## Status\n- Job #29 succeeded\n- Job #30 running\n1. first\n2. then");
     expect(blocks.map((block) => block.kind)).toEqual(["heading", "list", "list"]);
-    expect(blocks[1]).toEqual({ kind: "list", ordered: false, start: 1, items: [[{ text: "Job #29 succeeded", style: "plain" }], [{ text: "Job #30 running", style: "plain" }]] });
+    expect(blocks[1]).toEqual({ kind: "list", ordered: false, start: 1, items: [
+        [
+          { text: "Job ", style: "plain" },
+          { text: "#29", style: "job", jobNumber: 29 },
+          { text: " succeeded", style: "plain" },
+        ],
+        [
+          { text: "Job ", style: "plain" },
+          { text: "#30", style: "job", jobNumber: 30 },
+          { text: " running", style: "plain" },
+        ],
+      ],
+    });
     expect(blocks[2]).toMatchObject({ kind: "list", ordered: true });
   });
 
@@ -68,8 +80,19 @@ describe("Markdown extensions", () => {
       { text: "Use ", style: "plain" },
       { text: "@ref:mira", style: "mention" },
       { text: " and ", style: "plain" },
-      { text: "@job:12", style: "mention" },
+      { text: "@job:12", style: "job", jobNumber: 12 },
     ]);
+  });
+
+  it("recognises job numbers but not anchors, colours or issue refs inside words", () => {
+    expect(inlineParts("Done in #12, see (#3).")).toEqual([
+      { text: "Done in ", style: "plain" },
+      { text: "#12", style: "job", jobNumber: 12 },
+      { text: ", see (", style: "plain" },
+      { text: "#3", style: "job", jobNumber: 3 },
+      { text: ").", style: "plain" },
+    ]);
+    expect(inlineParts("colour #fff and a#12 and #12abc")).toEqual([{ text: "colour #fff and a#12 and #12abc", style: "plain" }]);
   });
 
   it("recognises tables, quotes and rules", () => {

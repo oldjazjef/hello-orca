@@ -15,6 +15,7 @@ class ChatImage extends StatefulWidget {
     required this.imageId,
     required this.fileName,
     required this.loader,
+    this.previewLoader,
     this.maxHeight = 280,
     this.fit = BoxFit.contain,
     this.onTap,
@@ -25,6 +26,9 @@ class ChatImage extends StatefulWidget {
   final String imageId;
   final String fileName;
   final ImageLoader loader;
+
+  /// Loads a smaller version for the chat; the full-screen view still uses [loader].
+  final ImageLoader? previewLoader;
   final double maxHeight;
   final BoxFit fit;
 
@@ -36,13 +40,16 @@ class ChatImage extends StatefulWidget {
 }
 
 class _ChatImageState extends State<ChatImage> {
-  late Future<Uint8List> _bytes = widget.loader(widget.imageId);
+  late Future<Uint8List> _bytes = _load();
+
+  Future<Uint8List> _load() =>
+      (widget.previewLoader ?? widget.loader)(widget.imageId);
 
   @override
   void didUpdateWidget(ChatImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageId != widget.imageId) {
-      _bytes = widget.loader(widget.imageId);
+      _bytes = _load();
     }
   }
 

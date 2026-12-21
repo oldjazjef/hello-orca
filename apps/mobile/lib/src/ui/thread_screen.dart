@@ -21,6 +21,7 @@ import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/save_as_knowledge_sheet.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
+import 'package:orca_mobile/src/ui/rich_body.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 import 'package:orca_mobile/src/ui/work_steps.dart';
@@ -52,6 +53,7 @@ class _ThreadScreenState extends State<ThreadScreen> {
   int _outputSeq = 0;
   bool _loadingOutput = false;
   bool _busy = false;
+  bool _detailsOpen = false;
   OrcaException? _error;
   final GlobalKey _focusKey = GlobalKey();
   bool _scrolledToFocus = false;
@@ -329,131 +331,232 @@ class _ThreadScreenState extends State<ThreadScreen> {
                 .whereType<Job>(),
           ),
         );
+    final attached = _attachedRoots(messages);
+    final actions = job == null || detail == null
+        ? const <ThreadAction>[]
+        : _actions(l10n, job, detail, steps, pendingQuestion);
     return Scaffold(
       appBar: AppBar(
         title: Text(
           job == null ? l10n.taskTitle : l10n.taskTitleNumbered(job.number),
         ),
       ),
-      body: Column(
-        children: [
-          if (_error != null)
-            MaterialBanner(
-              backgroundColor: colors.danger.background,
-              content: Text(
-                localizedErrorText(l10n, _error!),
-                style: TextStyle(color: colors.danger.foreground),
-              ),
-              actions: [
-                TextButton(onPressed: _loadDetail, child: Text(l10n.reload)),
-              ],
-            ),
-          Expanded(
-            child: detail == null || job == null
-                ? const Center(child: CircularProgressIndicator())
-                : ImageGallery(
-                    images: chatGalleryImages(
-                      messages,
-                      images: _chat.imageBytes,
-                      files: _chat.fileBytes,
-                    ),
-                    child: ListView(
-                      controller: _scroll,
-                      padding: const EdgeInsets.only(bottom: 8),
-                      children: [
-                        if (work != null && job.isSubTask)
-                          _WorkBreadcrumb(
-                            work: work,
-                            onOpen: () => _openJob(work.id),
-                          ),
-                        if (steps.isNotEmpty)
-                          _StepChips(
-                            steps: steps,
-                            currentId: job.id,
-                            onOpen: _openJob,
-                          ),
-                        _JobHeader(
-                          job: job,
-                          detail: detail,
-                          runner: job.runnerId == null
-                              ? null
-                              : _chat.runnerById(job.runnerId!),
-                          chainActions: _chat.readOnly ? null : _chat,
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                          child: _ChangeSetCard(
-                            detail: detail,
-                            busy: _busy,
-                            onApprove: _chat.readOnly ? null : _approveAndMerge,
-                          ),
-                        ),
-                        if (_output.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                            child: _OutputView(output: _output),
-                          ),
-                        const SizedBox(height: 12),
-                        for (final message in messages)
-                          MessageTile(
-                            key: message.id == focusRootId ? _focusKey : null,
-                            message: message,
-                            job: message.jobId == null
-                                ? null
-                                : _chat.jobById(message.jobId!),
-                            showJobCard: _showsCard(message, work),
-                            highlighted: message.id == focusRootId,
-                            onOpenJob: _openJob,
-                            onLongPress: _messageMenu(message),
-                            imageLoader: _chat.imageBytes,
-                            questionActions: _chat.readOnly ? null : _chat,
-                            chainActions: _chat.readOnly ? null : _chat,
-                            hintActions: _chat.readOnly ? null : _chat,
-                            onOpenKnowledgeEntry: _openHintEntry,
-                            fileLoader: _chat.fileBytes,
-                            planBuilder: (planId) => PlanCard(
-                              planId: planId,
-                              actions: _chat,
-                              readOnly: _chat.readOnly,
-                              revision: _chat.planRevision,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-          ),
-          if (pendingQuestion)
-            Container(
-              width: double.infinity,
-              color: colors.warning.background,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Text(
-                l10n.agentWaitingBanner,
-                style: TextStyle(
-                  color: colors.warning.foreground,
-                  fontWeight: FontWeight.w600,
+      body: JobLinks(
+        has: (number) => _chat.jobByNumber(number) != null,
+        open: (number) {
+          if (_chat.jobByNumber(number) case final target?
+              when target.id != widget.jobId) {
+            _openJob(target.id);
+          }
+        },
+        child: Column(
+          children: [
+            if (_error != null)
+              MaterialBanner(
+                backgroundColor: colors.danger.background,
+                content: Text(
+                  localizedErrorText(l10n, _error!),
+                  style: TextStyle(color: colors.danger.foreground),
                 ),
+                actions: [
+                  TextButton(onPressed: _loadDetail, child: Text(l10n.reload)),
+                ],
               ),
+            Expanded(
+              child: detail == null || job == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : ImageGallery(
+                      images: chatGalleryImages(
+                        messages,
+                        images: _chat.imageBytes,
+                        files: _chat.fileBytes,
+                      ),
+                      child: ListView(
+                        controller: _scroll,
+                        padding: const EdgeInsets.only(bottom: 8),
+                        children: [
+                          if (work != null && job.isSubTask)
+                            _WorkBreadcrumb(
+                              work: work,
+                              onOpen: () => _openJob(work.id),
+                            ),
+                          if (steps.isNotEmpty)
+                            _StepChips(
+                              steps: steps,
+                              currentId: job.id,
+                              onOpen: _openJob,
+                            ),
+                          _JobHeader(
+                            job: job,
+                            chainActions: _chat.readOnly ? null : _chat,
+                          ),
+                          _Details(
+                            open: _detailsOpen,
+                            onToggle: () =>
+                                setState(() => _detailsOpen = !_detailsOpen),
+                            children: [
+                              _JobFacts(
+                                job: job,
+                                runner: job.runnerId == null
+                                    ? null
+                                    : _chat.runnerById(job.runnerId!),
+                              ),
+                              const SizedBox(height: 12),
+                              _ChangeSetCard(
+                                detail: detail,
+                                busy: _busy,
+                                onApprove: _chat.readOnly
+                                    ? null
+                                    : _approveAndMerge,
+                              ),
+                              if (_output.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 20),
+                                  child: _OutputView(output: _output),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          for (final message in messages)
+                            MessageTile(
+                              key: message.id == focusRootId ? _focusKey : null,
+                              message: message,
+                              job: message.jobId == null
+                                  ? null
+                                  : _chat.jobById(message.jobId!),
+                              showJobCard: _showsCard(message, work),
+                              cardOnly: attached.contains(message.id),
+                              highlighted: message.id == focusRootId,
+                              onOpenJob: _openJob,
+                              onLongPress: _messageMenu(message),
+                              imageLoader: _chat.imageBytes,
+                              thumbnailLoader: _chat.imageThumbnail,
+                              questionActions: _chat.readOnly ? null : _chat,
+                              chainActions: _chat.readOnly ? null : _chat,
+                              hintActions: _chat.readOnly ? null : _chat,
+                              onOpenKnowledgeEntry: _openHintEntry,
+                              fileLoader: _chat.fileBytes,
+                              planBuilder: (planId) => PlanCard(
+                                planId: planId,
+                                actions: _chat,
+                                readOnly: _chat.readOnly,
+                                revision: _chat.planRevision,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
             ),
-          if (_chat.readOnly)
-            const ReadOnlyNotice()
-          else
-            Composer(
-              candidates: _chat.candidates,
-              contextCandidates: _chat.contextCandidates,
-              onFocus: _chat.refreshCandidates,
-              hintText: pendingQuestion
-                  ? l10n.replyToAgentHint
-                  : continues
-                  ? l10n.replyToContinueHint
-                  : l10n.replyInThreadHint,
-              // Nothing may be sent without a loaded thread ID: the message would land in the main channel.
-              onSend: detail == null ? null : _send,
-              onPickFiles: () => pickPhotos(context),
-            ),
-        ],
+            if (actions.isNotEmpty) _ActionBar(actions: actions, busy: _busy),
+            if (_chat.readOnly)
+              const ReadOnlyNotice()
+            else
+              Composer(
+                candidates: _chat.candidates,
+                contextCandidates: _chat.contextCandidates,
+                onFocus: _chat.refreshCandidates,
+                hintText: pendingQuestion
+                    ? l10n.replyToAgentHint
+                    : continues
+                    ? l10n.replyToContinueHint
+                    : l10n.replyInThreadHint,
+                // Nothing may be sent without a loaded thread ID: the message would land in the main channel.
+                onSend: detail == null ? null : _send,
+                onPickFiles: () => pickPhotos(context),
+              ),
+          ],
+        ),
       ),
     );
+  }
+
+  /// Roots of sub-tasks right below the human request that started them: they show only their card.
+  Set<String> _attachedRoots(List<ChatMessage> messages) {
+    final ids = <String>{};
+    for (var index = 1; index < messages.length; index++) {
+      final message = messages[index];
+      final previous = messages[index - 1];
+      final job = message.jobId == null ? null : _chat.jobById(message.jobId!);
+      if (message.kind == ChatMessageKind.system &&
+          job != null &&
+          job.threadRootMessageId == message.id &&
+          previous.kind == ChatMessageKind.human &&
+          _normalized(previous.body).contains(_normalized(jobTitle(job)))) {
+        ids.add(message.id);
+      }
+    }
+    return ids;
+  }
+
+  /// What waits for the person in this thread, shown above the composer.
+  List<ThreadAction> _actions(
+    AppLocalizations l10n,
+    Job job,
+    JobDetail detail,
+    List<Job> steps,
+    bool pendingQuestion,
+  ) {
+    final actions = <ThreadAction>[];
+    final changeSet = detail.changeSet;
+    if (!_chat.readOnly &&
+        changeSet != null &&
+        changeSet.canApprove &&
+        changeSet.status == ChangeSetStatus.open) {
+      actions.add(
+        ThreadAction(
+          key: 'approve',
+          text: l10n.threadActionApprove(job.number),
+          tone: Tone.purple,
+          button: l10n.approveAndMerge,
+          primary: true,
+          onPressed: _approveAndMerge,
+        ),
+      );
+    } else if (job.pendingDecision != null) {
+      actions.add(
+        ThreadAction(
+          key: 'decision',
+          text: job.pendingDecision == PendingDecision.conflict
+              ? l10n.threadActionConflict(job.number)
+              : l10n.threadActionApprovalManual(job.number),
+          tone: job.pendingDecision == PendingDecision.conflict
+              ? Tone.danger
+              : Tone.purple,
+          button: l10n.threadActionShowDetails,
+          onPressed: () => setState(() => _detailsOpen = true),
+        ),
+      );
+    }
+    // In the work's own thread: steps waiting for approval open in their thread, where they can be approved.
+    if (!job.isSubTask) {
+      for (final step in steps) {
+        if (step.id != job.id && step.pendingDecision != null) {
+          actions.add(
+            ThreadAction(
+              key: 'step-${step.number}',
+              text: step.pendingDecision == PendingDecision.conflict
+                  ? l10n.threadActionConflict(step.number)
+                  : l10n.threadActionStepApproval(step.number),
+              tone: step.pendingDecision == PendingDecision.conflict
+                  ? Tone.danger
+                  : Tone.purple,
+              button: l10n.threadActionOpen,
+              onPressed: () => _openJob(step.id),
+            ),
+          );
+        }
+      }
+    }
+    if (pendingQuestion) {
+      actions.add(
+        ThreadAction(
+          key: 'question',
+          text: l10n.agentWaitingBanner,
+          tone: Tone.warning,
+        ),
+      );
+    }
+    return actions;
   }
 }
 
@@ -593,19 +696,13 @@ class _StepChip extends StatelessWidget {
   }
 }
 
-/// Header of the task: status, title, agent and team, branch, host and runner.
+/// Header of the task: status, title, agent and team, progress, checks and errors. Branch, host and runner are in
+/// the folded details.
 class _JobHeader extends StatelessWidget {
-  const _JobHeader({
-    required this.job,
-    required this.detail,
-    required this.runner,
-    this.chainActions,
-  });
+  const _JobHeader({required this.job, this.chainActions});
 
   final ChainActions? chainActions;
   final Job job;
-  final JobDetail detail;
-  final Runner? runner;
 
   @override
   Widget build(BuildContext context) {
@@ -624,11 +721,8 @@ class _JobHeader extends StatelessWidget {
       ?duration,
       ...job.repositoryAliases,
     ].join(' · ');
-    final runnerLabel = runner == null
-        ? null
-        : runnerStateLabel(l10n, runner!.state);
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
       decoration: BoxDecoration(
         color: colors.card,
         border: Border(bottom: BorderSide(color: colors.border)),
@@ -644,24 +738,9 @@ class _JobHeader extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(meta, style: muted),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           if (progress != null)
             _MetaRow(label: l10n.metaProgress, value: progress),
-          _MetaRow(label: l10n.metaBranch, value: job.branch, mono: true),
-          if (job.model != null)
-            _MetaRow(label: l10n.metaModel, value: job.model!),
-          if (job.effort != null)
-            _MetaRow(label: l10n.metaEffort, value: job.effort!),
-          if (job.usage case final usage?)
-            _MetaRow(label: l10n.metaUsage, value: usageText(l10n, usage)),
-          if (job.attempt > 1)
-            _MetaRow(label: l10n.metaAttempt, value: '${job.attempt}'),
-          if (job.hostName != null)
-            _MetaRow(label: l10n.metaHost, value: job.hostName!),
-          if (job.runnerOwnerName != null)
-            _MetaRow(label: l10n.metaRunnerOwner, value: job.runnerOwnerName!),
-          if (runnerLabel != null)
-            _MetaRow(label: l10n.metaRunner, value: runnerLabel),
           if (verifyText(l10n, job.verify) case final checks?)
             _MetaRow(
               label: l10n.metaChecks,
@@ -687,6 +766,187 @@ class _JobHeader extends StatelessWidget {
     );
   }
 }
+
+/// Branch, model, attempt, host and runner of the task (inside the folded details).
+class _JobFacts extends StatelessWidget {
+  const _JobFacts({required this.job, required this.runner});
+
+  final Job job;
+  final Runner? runner;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final runnerLabel = runner == null
+        ? null
+        : runnerStateLabel(l10n, runner!.state);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _MetaRow(label: l10n.metaBranch, value: job.branch, mono: true),
+        if (job.model != null)
+          _MetaRow(label: l10n.metaModel, value: job.model!),
+        if (job.effort != null)
+          _MetaRow(label: l10n.metaEffort, value: job.effort!),
+        if (job.usage case final usage?)
+          _MetaRow(label: l10n.metaUsage, value: usageText(l10n, usage)),
+        if (job.attempt > 1)
+          _MetaRow(label: l10n.metaAttempt, value: '${job.attempt}'),
+        if (job.hostName != null)
+          _MetaRow(label: l10n.metaHost, value: job.hostName!),
+        if (job.runnerOwnerName != null)
+          _MetaRow(label: l10n.metaRunnerOwner, value: job.runnerOwnerName!),
+        if (runnerLabel != null)
+          _MetaRow(label: l10n.metaRunner, value: runnerLabel),
+      ],
+    );
+  }
+}
+
+/// Folded section "Details: branch, host, change set, output"; open, it shows [children].
+class _Details extends StatelessWidget {
+  const _Details({
+    required this.open,
+    required this.onToggle,
+    required this.children,
+  });
+
+  final bool open;
+  final VoidCallback onToggle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colors.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          InkWell(
+            key: const Key('job-details-toggle'),
+            onTap: onToggle,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+              child: Row(
+                children: [
+                  Icon(
+                    open ? Icons.expand_more : Icons.chevron_right,
+                    color: colors.mutedForeground,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      AppLocalizations.of(context).threadDetails,
+                      style: TextStyle(
+                        color: colors.mutedForeground,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: children,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Something in this thread that waits for the person: shown above the composer, so it needs no scrolling up.
+class ThreadAction {
+  const ThreadAction({
+    required this.key,
+    required this.text,
+    required this.tone,
+    this.button,
+    this.primary = false,
+    this.onPressed,
+  });
+
+  final String key;
+  final String text;
+  final Tone tone;
+  final String? button;
+  final bool primary;
+  final VoidCallback? onPressed;
+}
+
+/// The bar above the composer with [actions] (approve and merge, step approvals, questions, plans).
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({required this.actions, required this.busy});
+
+  final List<ThreadAction> actions;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = OrcaColors.of(context);
+    return Container(
+      key: const Key('thread-actions'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Column(
+        children: [
+          for (final action in actions)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                decoration: BoxDecoration(
+                  color: colors.tone(action.tone).background,
+                  borderRadius: BorderRadius.circular(OrcaSizes.cardRadius),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        action.text,
+                        style: TextStyle(
+                          color: colors.tone(action.tone).foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (action.button case final label?) ...[
+                      const SizedBox(width: 8),
+                      if (action.primary)
+                        FilledButton(
+                          key: Key('thread-action-${action.key}'),
+                          onPressed: busy ? null : action.onPressed,
+                          child: Text(label),
+                        )
+                      else
+                        OutlinedButton(
+                          key: Key('thread-action-${action.key}'),
+                          onPressed: action.onPressed,
+                          child: Text(label),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Lower case, single spaces: to compare a task text with the request that started it.
+String _normalized(String text) =>
+    text.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
 
 class _MetaRow extends StatelessWidget {
   const _MetaRow({

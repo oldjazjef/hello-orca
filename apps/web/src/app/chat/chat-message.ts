@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NgTemplateOutlet } from "@angular/common";
 import { NgIcon, provideIcons } from "@ng-icons/core";
 import { lucideBookmarkPlus, lucideDownload, lucideFileText } from "@ng-icons/lucide";
 import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job } from "@orca/protocol";
@@ -18,6 +19,7 @@ import { WorkSteps, workState, workSteps } from "./work-steps";
 import { RichText } from "./rich-text";
 import { Avatar } from "../ui/avatar";
 import { Clock } from "../ui/clock";
+import { ImageGallery, ImageViewerState } from "../ui/image-viewer";
 import { Pill, type PillVariant } from "../ui/pill";
 import { jobDuration, jobProgressText, jobStatusDisplay, jobTitle } from "./job-labels";
 
@@ -79,13 +81,37 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard, KnowledgeHintCard, WorkSteps, SaveKnowledgeDialog],
+  imports: [NgTemplateOutlet, ImageGallery, PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard, KnowledgeHintCard, WorkSteps, SaveKnowledgeDialog],
   providers: [provideIcons({ lucideBookmarkPlus, lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <!-- Images of the work's thread as small previews; a click opens the full-screen viewer right here (all images browsable). -->
+    <ng-template #previewGallery let-images>
+      <div class="job-previews" orcaImageGallery [attr.aria-label]="previewLabel(images.length)" role="group" data-testid="job-previews">
+        @for (image of images; track image.id; let index = $index) {
+          <a
+            class="preview-link"
+            [class.hidden]="index >= maxPreviews"
+            [href]="imageUrl(image)"
+            target="_blank"
+            rel="noopener"
+            [attr.data-viewer-image]="image.fileName"
+            data-testid="job-preview-link"
+          >
+            @if (index < maxPreviews) {
+              <img class="preview" [src]="imageUrl(image, previewWidth)" [alt]="image.fileName" loading="lazy" data-testid="job-preview" />
+            }
+          </a>
+        }
+        @if (images.length > maxPreviews) {
+          <button type="button" class="more" (click)="openViewer(images, maxPreviews, $event)" data-testid="job-previews-more">+{{ images.length - maxPreviews }}</button>
+        }
+      </div>
+    </ng-template>
     <article
       [class]="'message message--' + message().kind"
       [class.message--question]="question() !== null"
+      [class.message--card-only]="cardOnly()"
       [attr.data-kind]="message().kind"
       data-testid="chat-message"
     >
@@ -119,10 +145,14 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             <orca-rich-text class="body" [text]="message().body" [maxLines]="20" />
           }
         }
-        @for (image of message().attachments; track image.id) {
-          <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="image.fileName" data-testid="chat-image-link">
-            <img class="image" [src]="imageUrl(image)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
-          </a>
+        @if (message().attachments.length > 0) {
+          <div class="images" data-testid="chat-images">
+          @for (image of message().attachments; track image.id) {
+            <a class="image-link" [href]="imageUrl(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="image.fileName" data-testid="chat-image-link">
+              <img class="image" [src]="imageUrl(image, thumbWidth)" [alt]="message().body || image.fileName" loading="lazy" data-testid="chat-image" />
+            </a>
+          }
+          </div>
         }
         @if (fileImages().length > 0) {
           <div class="file-images" [class.single]="fileImages().length === 1">
@@ -208,20 +238,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             }
           </div>
           @if (previews(); as images) {
-            <button
-              type="button"
-              class="job-previews"
-              (click)="openThread.emit(threadRootId())"
-              [attr.aria-label]="previewLabel(images.length)"
-              data-testid="job-previews"
-            >
-              @for (image of images.slice(0, maxPreviews); track image.id) {
-                <img class="preview" [src]="imageUrl(image)" [alt]="image.fileName" loading="lazy" data-testid="job-preview" />
-              }
-              @if (images.length > maxPreviews) {
-                <span class="more" data-testid="job-previews-more">+{{ images.length - maxPreviews }}</span>
-              }
-            </button>
+            <ng-container *ngTemplateOutlet="previewGallery; context: { $implicit: images }" />
           }
         }
         @if (assignment(); as task) {
@@ -270,6 +287,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
           @if (workRoot(); as work) {
             <orca-work-steps [work]="work" (open)="openThread.emit($event)" />
           }
+          @if (previews(); as images) {
+            <ng-container *ngTemplateOutlet="previewGallery; context: { $implicit: images }" />
+          }
           @if (reviewed(); as target) {
             <div class="review-actions" data-testid="review-actions">
               @if (target.changeSetStatus === "open" && !isActive(current)) {
@@ -299,6 +319,13 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
     }
   `,
   styles: `
+    .message--card-only > orca-avatar {
+      visibility: hidden;
+      block-size: 0;
+    }
+    .message--card-only > .content > :not(.job-card, .job-previews) {
+      display: none;
+    }
     .message {
       display: flex;
       gap: calc(var(--spacing) * 3);
@@ -371,6 +398,14 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
     .image-link {
       display: block;
       margin-block-start: calc(var(--spacing) * 1);
+    }
+    .images {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--spacing) * 2);
+    }
+    .images .image {
+      max-block-size: 12rem;
     }
     .image {
       display: block;
@@ -472,8 +507,9 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
     }
     .job-head {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: calc(var(--spacing) * 3);
+      gap: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
       min-inline-size: 0;
     }
     .job-progress {
@@ -607,6 +643,7 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
       box-shadow: 0 0 0 var(--focus-width) color-mix(in oklch, var(--ring) 30%, transparent);
     }
     .job-title {
+      flex: 1 1 12rem;
       min-inline-size: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -622,25 +659,37 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
       flex-wrap: wrap;
       align-items: center;
       gap: calc(var(--spacing) * 2);
-      padding: 0;
-      border: 0;
-      background: transparent;
+      margin-block-start: calc(var(--spacing) * 2);
+    }
+    .preview-link {
+      display: block;
+      border-radius: var(--control-radius);
+    }
+    .preview-link.hidden {
+      display: none;
+    }
+    .job-previews .more {
+      inline-size: 4.5rem;
+      block-size: 4.5rem;
+      border: var(--border-width) solid var(--border);
+      border-radius: var(--control-radius);
+      background: var(--muted);
       color: var(--muted-foreground);
       font: inherit;
-      font-size: var(--text-sm);
+      font-weight: 600;
       cursor: pointer;
     }
     .preview {
       display: block;
       inline-size: 4.5rem;
       block-size: 4.5rem;
-      object-fit: contain;
+      object-fit: cover;
       border: var(--border-width) solid var(--border);
       border-radius: var(--control-radius);
       background: var(--muted);
       image-rendering: auto;
     }
-    .job-previews:hover .preview {
+    .preview-link:hover .preview {
       border-color: var(--input);
     }
     .review-actions {
@@ -679,10 +728,13 @@ export class ChatMessageItem {
   readonly showJobCard = input(true);
   /** Show images from the job's thread as a preview on the card (in the main channel; in the thread they are already there). */
   readonly showPreviews = input(true);
+  /** Only the job card (a task root that just repeats the request right above it). */
+  readonly cardOnly = input(false);
   /** Open the thread root (the job's triggering message). */
   readonly openThread = output<string>();
 
   protected readonly store = inject(ChatStore);
+  private readonly viewer = inject(ImageViewerState);
 
   /** The "Save as knowledge" dialog is open. */
   protected readonly saveOpen = signal(false);
@@ -724,9 +776,22 @@ export class ChatMessageItem {
   }
 
   /** Address of the image bytes (`GET …/attachments/:id`) in this chat's project. */
-  protected imageUrl(image: ChatAttachment): string {
+  protected imageUrl(image: ChatAttachment, width?: number): string {
     const { workspaceId, projectId } = this.store.projectScope;
-    return `/api/workspaces/${workspaceId}/projects/${projectId}/attachments/${image.id}`;
+    const url = `/api/workspaces/${workspaceId}/projects/${projectId}/attachments/${image.id}`;
+    return width === undefined ? url : `${url}?width=${String(width)}`;
+  }
+
+  /** Width of the smaller image the chat shows (the viewer loads the original). */
+  protected readonly thumbWidth = 640;
+  protected readonly previewWidth = 160;
+
+  protected openViewer(images: readonly ChatAttachment[], index: number, event: Event): void {
+    event.stopPropagation();
+    this.viewer.open(
+      images.map((image) => ({ src: this.imageUrl(image), name: image.fileName })),
+      index,
+    );
   }
 
   /** The agent's question, if the message is one (FR-CHAT-05). */

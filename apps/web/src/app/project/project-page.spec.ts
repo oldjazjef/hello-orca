@@ -1,3 +1,4 @@
+import { ImageViewerState } from "../ui/image-viewer";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, type TestRequest, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
@@ -366,13 +367,16 @@ describe("ProjectPage (header, tabs, side panel)", () => {
       const previews = elements("[data-testid=job-previews]");
       expect(previews).toHaveLength(1);
       const image = element("[data-testid=job-preview]");
-      expect(image?.getAttribute("src")).toBe(`${PROJECT_URL}/attachments/${previewImage.attachment.id}`);
+      expect(image?.getAttribute("src")).toBe(`${PROJECT_URL}/attachments/${previewImage.attachment.id}?width=160`);
       expect(image?.getAttribute("alt")).toBe("preview.png");
+      expect(element("[data-testid=job-preview-link]")?.getAttribute("href")).toBe(`${PROJECT_URL}/attachments/${previewImage.attachment.id}`);
       // The preview hangs on the notice (the newest message about the task), not on the triggering message.
       expect(elements("[data-testid=chat-message]")[1]?.querySelector("[data-testid=job-previews]")).not.toBeNull();
-      previews[0]?.click();
+      // A click opens the image right away in the viewer instead of searching for it in the thread.
+      image?.click();
       await settle({ jobs: [job] });
-      expect(element("#thread-heading")?.textContent).toContain("#7");
+      expect(TestBed.inject(ImageViewerState).current()?.src).toBe(`${PROJECT_URL}/attachments/${previewImage.attachment.id}`);
+      expect(element("#thread-heading")).toBeNull();
     });
 
     it("opens on load with ?job= and closes through the button", async () => {

@@ -250,13 +250,16 @@ class OrcaApiClient {
   }
 
   /// `GET .../attachments/:id`: the bytes of an image. The response is not JSON; the type is given in the attachment.
+  /// With [width] the server returns a smaller PNG preview (or the original if it cannot make one).
   Future<Uint8List> attachmentBytes(
     String workspaceId,
     String projectId,
-    String attachmentId,
-  ) async => (await _sendRaw(
+    String attachmentId, {
+    int? width,
+  }) async => (await _sendRaw(
     'GET',
     '/workspaces/$workspaceId/projects/$projectId/attachments/$attachmentId',
+    query: width == null ? null : {'width': '$width'},
   )).bodyBytes;
 
   /// `GET .../mention-candidates`: suggestions for @mention completion.

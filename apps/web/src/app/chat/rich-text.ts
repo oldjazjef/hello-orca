@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, input, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from "@angular/core";
 import { NgTemplateOutlet } from "@angular/common";
 import { t } from "../i18n/i18n";
 import { codeTokens, estimatedLines, richBlocks } from "./markdown";
+import { JOB_LINKS } from "./job-links";
 
 export { inlineParts, richBlocks, type InlinePart, type RichBlock } from "./markdown";
 
@@ -110,7 +111,7 @@ export class CodeBlock {
   template: `
     <!-- No whitespace between the parts, otherwise gaps appear around bold and code. -->
     <ng-template #inline let-parts
-      >@for (part of parts; track $index) {@switch (part.style) {@case ("strong") {<strong>{{ part.text }}</strong>}@case ("em") {<em>{{ part.text }}</em>}@case ("code") {<code class="inline-code">{{ part.text }}</code>}@case ("link") {<a [href]="part.href" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">{{ part.text }}</a>}@case ("mention") {<span class="mention">{{ part.text }}</span>}@default {{{ part.text }}}}}</ng-template
+      >@for (part of parts; track $index) {@switch (part.style) {@case ("strong") {<strong>{{ part.text }}</strong>}@case ("em") {<em>{{ part.text }}</em>}@case ("code") {<code class="inline-code">{{ part.text }}</code>}@case ("link") {<a [href]="part.href" target="_blank" rel="noopener noreferrer" (click)="$event.stopPropagation()">{{ part.text }}</a>}@case ("mention") {<span class="mention">{{ part.text }}</span>}@case ("job") {@if (jobLinks?.has(part.jobNumber ?? 0)) {<button type="button" class="job-link" (click)="openJob($event, part.jobNumber ?? 0)" data-testid="job-link">{{ part.text }}</button>} @else {{{ part.text }}}}@default {{{ part.text }}}}}</ng-template
     >
     <div class="blocks" [class.clamped]="clamped()" [style.--max-lines]="maxLines()" data-testid="rich-text">
       @for (block of blocks(); track $index) {
@@ -249,6 +250,17 @@ export class CodeBlock {
       text-decoration: underline;
       text-underline-offset: 2px;
     }
+    .job-link {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--primary);
+      font: inherit;
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      cursor: pointer;
+    }
     .mention {
       padding: 0 0.3rem;
       border-radius: calc(var(--radius) / 2);
@@ -288,6 +300,7 @@ export class CodeBlock {
 })
 export class RichText {
   protected readonly t = t;
+  protected readonly jobLinks = inject(JOB_LINKS, { optional: true });
   readonly text = input.required<string>();
   /** From this many (estimated) lines on the text is shortened; `null` always shows everything. */
   readonly maxLines = input<number | null>(null);
@@ -302,6 +315,11 @@ export class RichText {
     return max !== null && estimatedLines(this.text()) > max + (this.expandable() ? 2 : 0);
   });
   protected readonly clamped = computed(() => this.long() && !this.expanded());
+
+  protected openJob(event: Event, jobNumber: number): void {
+    event.stopPropagation();
+    this.jobLinks?.open(jobNumber);
+  }
 
   protected toggle(event: Event): void {
     event.stopPropagation();

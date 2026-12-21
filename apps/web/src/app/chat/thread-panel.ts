@@ -5,7 +5,8 @@ import { lucideChevronLeft, lucideX } from "@ng-icons/lucide";
 import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { type ChangeSet, type ChatMessage, HANDLE_PATTERN, type Job, type JobRepository, type JobUsage, RetargetJobRequest, isActiveJobStatus } from "@orca/protocol";
 import { t } from "../i18n/i18n";
-import { ChangeSetView } from "./change-set";
+import { ChangeSetView, showApprove, showResolveConflicts } from "./change-set";
+import { proposedPlanId } from "./work-steps";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatStore } from "./chat-store";
 import { ChatMessageItem } from "./chat-message";
@@ -76,77 +77,83 @@ import { ChainLimit } from "./chain-limit";
             <orca-login-required [job]="job" [workspaceId]="store.projectScope.workspaceId" />
           }
           <orca-chain-limit [job]="job" />
-          <dl class="facts" data-testid="job-facts">
-            @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null && !job.chainHeld) {
-              <dt>{{ t("chat.thread.queue") }}</dt>
-              <dd data-testid="queue-reason">{{ job.queueReason }}</dd>
-            }
-            @if (job.status === "queued" && usageLimit(job); as text) {
-              <dt>{{ t("chat.thread.usage") }}</dt>
-              <dd data-testid="usage-limit">{{ text }}</dd>
-            }
-            @if (job.status !== "queued" && progress(job); as text) {
-              <dt>{{ t("chat.thread.now") }}</dt>
-              <dd data-testid="job-activity">{{ text }}</dd>
-            }
-            <dt>{{ t("chat.thread.branch") }}</dt>
-            <dd><code>{{ job.branch }}</code></dd>
-            <dt>{{ t("chat.thread.model") }}</dt>
-            <dd data-testid="job-model">{{ job.model ?? t("chat.thread.defaultModel") }}</dd>
-            <dt>{{ t("chat.thread.effort") }}</dt>
-            <dd data-testid="job-effort">{{ job.effort ?? t("chat.thread.defaultModel") }}</dd>
-            <dt>Host</dt>
-            <dd data-testid="job-host">{{ job.hostName ?? t("chat.thread.noHost") }}</dd>
-            @if (checksText(job); as text) {
-              <dt>{{ t("chat.thread.checks") }}</dt>
-              <dd [class.field-error]="job.verify?.ok === false" data-testid="job-checks">{{ text }}</dd>
-            }
-            @if (job.usage !== null) {
-              <dt>{{ t("chat.thread.consumption") }}</dt>
-              <dd data-testid="job-usage">{{ usageText(job.usage) }}</dd>
-            }
-            <dt>{{ t("chat.thread.runnerOwner") }}</dt>
-            <dd data-testid="job-owner">{{ job.runnerOwnerName ?? "–" }}</dd>
-            @if (job.error !== null) {
-              <dt>{{ t("chat.thread.error") }}</dt>
-              <dd class="field-error" data-testid="job-error">{{ job.error }}</dd>
-            }
-          </dl>
-          @if (active(job) || retryable(job)) {
-            <div class="inline-actions">
-              @if (active(job)) {
-                <button type="button" (click)="store.cancelJob(job)" data-testid="cancel-job">{{ t("chat.thread.cancel") }}</button>
-              }
-              @if (retryable(job)) {
-                <button type="button" (click)="store.retryJob(job)" data-testid="retry-job">{{ t("chat.thread.retry") }}</button>
-              }
-            </div>
+          @if (job.error !== null) {
+            <p class="field-error job-error-line" data-testid="job-error-line">{{ job.error }}</p>
           }
-          @if (retargetable(job)) {
-            <form class="retarget form" [formGroup]="retargetForm" (ngSubmit)="retarget(job)" data-testid="retarget-form">
-              <label for="retarget-target">{{ t("chat.thread.retargetLabel") }}</label>
+          <details class="job-details" [open]="detailsOpen()" (toggle)="onDetailsToggle($event)" data-testid="job-details">
+            <summary data-testid="job-details-toggle">{{ t("chat.thread.details") }}</summary>
+            <dl class="facts" data-testid="job-facts">
+              @if (job.status === "queued" && job.queueReason !== null && job.usageLimitUntil === null && !job.chainHeld) {
+                <dt>{{ t("chat.thread.queue") }}</dt>
+                <dd data-testid="queue-reason">{{ job.queueReason }}</dd>
+              }
+              @if (job.status === "queued" && usageLimit(job); as text) {
+                <dt>{{ t("chat.thread.usage") }}</dt>
+                <dd data-testid="usage-limit">{{ text }}</dd>
+              }
+              @if (job.status !== "queued" && progress(job); as text) {
+                <dt>{{ t("chat.thread.now") }}</dt>
+                <dd data-testid="job-activity">{{ text }}</dd>
+              }
+              <dt>{{ t("chat.thread.branch") }}</dt>
+              <dd><code>{{ job.branch }}</code></dd>
+              <dt>{{ t("chat.thread.model") }}</dt>
+              <dd data-testid="job-model">{{ job.model ?? t("chat.thread.defaultModel") }}</dd>
+              <dt>{{ t("chat.thread.effort") }}</dt>
+              <dd data-testid="job-effort">{{ job.effort ?? t("chat.thread.defaultModel") }}</dd>
+              <dt>Host</dt>
+              <dd data-testid="job-host">{{ job.hostName ?? t("chat.thread.noHost") }}</dd>
+              @if (checksText(job); as text) {
+                <dt>{{ t("chat.thread.checks") }}</dt>
+                <dd [class.field-error]="job.verify?.ok === false" data-testid="job-checks">{{ text }}</dd>
+              }
+              @if (job.usage !== null) {
+                <dt>{{ t("chat.thread.consumption") }}</dt>
+                <dd data-testid="job-usage">{{ usageText(job.usage) }}</dd>
+              }
+              <dt>{{ t("chat.thread.runnerOwner") }}</dt>
+              <dd data-testid="job-owner">{{ job.runnerOwnerName ?? "–" }}</dd>
+              @if (job.error !== null) {
+                <dt>{{ t("chat.thread.error") }}</dt>
+                <dd class="field-error" data-testid="job-error">{{ job.error }}</dd>
+              }
+            </dl>
+            @if (active(job) || retryable(job)) {
               <div class="inline-actions">
-                <input id="retarget-target" formControlName="target" autocomplete="off" data-testid="retarget-target" />
-                <button type="submit" data-testid="retarget-job">{{ t("chat.thread.retarget") }}</button>
+                @if (active(job)) {
+                  <button type="button" (click)="store.cancelJob(job)" data-testid="cancel-job">{{ t("chat.thread.cancel") }}</button>
+                }
+                @if (retryable(job)) {
+                  <button type="button" (click)="store.retryJob(job)" data-testid="retry-job">{{ t("chat.thread.retry") }}</button>
+                }
               </div>
-              @if (retargetError(); as message) {
-                <p class="field-error" role="alert" data-testid="retarget-error">{{ message }}</p>
-              }
-            </form>
-          }
-          <orca-change-set
-            [repositories]="changeSet()"
-            [changeSet]="changeSetOf()"
-            [busy]="store.changeSetBusy()"
-            (approve)="store.approveChangeSet(job)"
-            (refresh)="store.refreshChangeSet(job)"
-            (resolveConflicts)="store.resolveConflicts(job)"
-          />
-          <orca-job-output
-            [workspaceId]="store.projectScope.workspaceId"
-            [projectId]="store.projectScope.projectId"
-            [jobId]="job.id"
-          />
+            }
+            @if (retargetable(job)) {
+              <form class="retarget form" [formGroup]="retargetForm" (ngSubmit)="retarget(job)" data-testid="retarget-form">
+                <label for="retarget-target">{{ t("chat.thread.retargetLabel") }}</label>
+                <div class="inline-actions">
+                  <input id="retarget-target" formControlName="target" autocomplete="off" data-testid="retarget-target" />
+                  <button type="submit" data-testid="retarget-job">{{ t("chat.thread.retarget") }}</button>
+                </div>
+                @if (retargetError(); as message) {
+                  <p class="field-error" role="alert" data-testid="retarget-error">{{ message }}</p>
+                }
+              </form>
+            }
+            <orca-change-set
+              [repositories]="changeSet()"
+              [changeSet]="changeSetOf()"
+              [busy]="store.changeSetBusy()"
+              (approve)="store.approveChangeSet(job)"
+              (refresh)="store.refreshChangeSet(job)"
+              (resolveConflicts)="store.resolveConflicts(job)"
+            />
+            <orca-job-output
+              [workspaceId]="store.projectScope.workspaceId"
+              [projectId]="store.projectScope.projectId"
+              [jobId]="job.id"
+            />
+          </details>
           @if (store.jobActionError(); as message) {
             <p class="field-error" role="alert" data-testid="cancel-error">{{ message }}</p>
           }
@@ -157,14 +164,41 @@ import { ChainLimit } from "./chain-limit";
         }
         <ol class="thread-messages" orcaImageGallery data-testid="thread-messages">
           @for (message of store.threadMessages(); track message.id) {
-            <li [attr.data-message-id]="message.id" [class.focused]="message.id === focusRootId()">
-              <orca-chat-message [message]="message" [job]="jobOf(message.jobId)" [showPreviews]="false" [showJobCard]="showsCard(message)" (openThread)="store.openThread($event)" />
+            <li [attr.data-message-id]="message.id" [class.focused]="message.id === focusRootId()" [class.attached]="attached().has(message.id)">
+              <orca-chat-message
+                [message]="message"
+                [job]="jobOf(message.jobId)"
+                [showPreviews]="false"
+                [showJobCard]="showsCard(message)"
+                [cardOnly]="attached().has(message.id)"
+                (openThread)="store.openThread($event)"
+              />
             </li>
           }
         </ol>
       </div>
 
       <footer class="thread-foot">
+        @if (actions().length > 0) {
+          <ul class="action-bar" [attr.aria-label]="t('chat.thread.actions')" data-testid="thread-actions">
+            @for (action of actions(); track action.key) {
+              <li class="action" [class]="'action action--' + action.tone">
+                <span class="action-text">{{ action.text }}</span>
+                @if (action.button; as label) {
+                  <button
+                    type="button"
+                    [class]="action.primary ? 'btn btn-primary btn-sm' : 'btn btn-sm'"
+                    [disabled]="action.primary && store.changeSetBusy()"
+                    (click)="action.run()"
+                    data-testid="thread-action"
+                  >
+                    {{ label }}
+                  </button>
+                }
+              </li>
+            }
+          </ul>
+        }
         <orca-chat-composer
           inputId="thread-composer"
           [placeholder]="composerPlaceholder()"
@@ -236,6 +270,59 @@ import { ChainLimit } from "./chain-limit";
     .meta {
       color: var(--muted-foreground);
       font-size: var(--text-sm);
+    }
+    .job-details {
+      display: grid;
+      gap: calc(var(--spacing) * 3);
+    }
+    .job-details > summary {
+      cursor: pointer;
+      color: var(--muted-foreground);
+      font-size: var(--text-sm);
+      font-weight: 600;
+    }
+    .job-details[open] > summary {
+      margin-block-end: calc(var(--spacing) * 2);
+    }
+    .job-error-line {
+      margin: 0;
+    }
+    .action-bar {
+      display: grid;
+      gap: calc(var(--spacing) * 1.5);
+      margin: 0 0 calc(var(--spacing) * 2);
+      padding: 0;
+      list-style: none;
+    }
+    .action {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+      padding: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+      border-radius: var(--control-radius);
+      background: var(--muted);
+      font-size: var(--text-sm);
+    }
+    .action--purple {
+      background: var(--purple-bg);
+      color: var(--purple-fg);
+    }
+    .action--warning {
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+    }
+    .action--danger {
+      background: var(--danger-bg);
+      color: var(--danger-fg);
+    }
+    .action-text {
+      flex: 1 1 12rem;
+      min-inline-size: 0;
+      font-weight: 600;
+    }
+    .thread-messages li.attached {
+      margin-block-start: calc(var(--spacing) * -3);
     }
     .body {
       flex: 1;
@@ -427,6 +514,80 @@ export class ThreadPanel {
     // A reply to a finished job continues the work (same agent, same thread).
     return continuesOnReply(latest) ? t("chat.thread.placeholderContinue") : t("chat.thread.placeholderReply");
   });
+  /** Details (branch, host, change set, output) are folded away so the conversation comes first. */
+  protected readonly detailsOpen = signal(false);
+
+  /**
+   * Sub-task roots that only repeat the human's request right above them («Task for @coder: …» after «@coder …»):
+   * they show just the task's card, attached to that request.
+   */
+  protected readonly attached = computed<ReadonlySet<string>>(() => {
+    const messages = this.store.threadMessages();
+    const ids = new Set<string>();
+    messages.forEach((message, index) => {
+      const job = this.jobOf(message.jobId);
+      const previous = messages[index - 1];
+      if (
+        message.kind === "system" &&
+        job?.threadRootMessageId === message.id &&
+        previous?.kind === "human" &&
+        normalized(previous.body).includes(normalized(jobTitle(job)))
+      ) {
+        ids.add(message.id);
+      }
+    });
+    return ids;
+  });
+
+  /**
+   * What waits for the human in this thread, always visible above the composer (no scrolling up): approving or
+   * resolving the change set, approving a step's change set, a plan or an open question.
+   */
+  protected readonly actions = computed<readonly ThreadAction[]>(() => {
+    const job = this.job();
+    if (job === undefined) {
+      return [];
+    }
+    const list: ThreadAction[] = [];
+    const changeSet = this.changeSetOf();
+    if (changeSet !== null && showApprove(changeSet)) {
+      list.push({ key: "approve", text: t("chat.thread.action.approve", { number: job.number }), tone: "purple", button: t("chat.changeSet.approveAndMerge"), primary: true, run: () => { this.store.approveChangeSet(job); } });
+    } else if (changeSet !== null && showResolveConflicts(changeSet)) {
+      list.push({ key: "conflict", text: t("chat.thread.action.conflict", { number: job.number }), tone: "danger", button: t("chat.changeSet.resolveConflicts"), primary: false, run: () => { this.store.resolveConflicts(job); } });
+    } else if (job.pendingDecision === "approval") {
+      list.push({ key: "approval", text: t("chat.thread.action.approvalManual", { number: job.number }), tone: "purple", button: t("chat.thread.action.showDetails"), primary: false, run: () => { this.detailsOpen.set(true); } });
+    }
+    if (this.focused() === undefined) {
+      for (const step of this.steps()) {
+        if (step.id !== job.id && step.pendingDecision === "approval") {
+          list.push({ key: `step-${step.id}`, text: t("chat.thread.action.stepApproval", { number: step.number }), tone: "purple", button: t("chat.work.approve"), primary: true, run: () => { this.store.approveChangeSet(step); } });
+        }
+      }
+    }
+    const messages = this.store.threadMessages();
+    const planId = proposedPlanId(this.store.workJob() ?? job, this.steps());
+    const planMessage = planId === null ? undefined : messages.find((message) => message.planId === planId);
+    if (planMessage !== undefined) {
+      list.push({ key: "plan", text: t("chat.thread.action.plan"), tone: "purple", button: t("chat.thread.action.show"), primary: false, run: () => { this.scrollToMessage(planMessage.id); } });
+    }
+    const question = messages.find((message) => message.question?.status === "pending");
+    if (question !== undefined) {
+      list.push({ key: "question", text: t("chat.thread.action.question"), tone: "warning", button: t("chat.thread.action.show"), primary: false, run: () => { this.scrollToMessage(question.id); } });
+    }
+    return list;
+  });
+
+  protected onDetailsToggle(event: Event): void {
+    const details = event.target;
+    if (details instanceof HTMLDetailsElement) {
+      this.detailsOpen.set(details.open);
+    }
+  }
+
+  private scrollToMessage(messageId: string): void {
+    this.panel().nativeElement.querySelector(`[data-message-id="${messageId}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
   protected readonly heading = computed(() => {
     const job = this.job();
     return job === undefined ? t("chat.thread.heading") : `${jobNumberLabel(job)} ${jobTitle(job)}`;
@@ -564,4 +725,23 @@ export class ThreadPanel {
       );
     }
   }
+}
+
+/** Something in the thread that waits for the human, with the button that does it. */
+interface ThreadAction {
+  readonly key: string;
+  readonly text: string;
+  readonly tone: "purple" | "warning" | "danger";
+  readonly button: string;
+  readonly primary: boolean;
+  readonly run: () => void;
+}
+
+/** Text for comparing a request with a task title: lower case, without mentions, punctuation and extra spaces. */
+function normalized(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/@[a-z0-9:#-]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }

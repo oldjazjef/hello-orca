@@ -1,3 +1,4 @@
+import { JOB_LINKS, type JobLinks } from "../chat/job-links";
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, OnInit, output, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
@@ -28,7 +29,14 @@ type PanelKey = "job" | "boardChat" | "boardSide";
 @Component({
   selector: "orca-project-body",
   imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ReferencesSection, ProjectKnowledge, ProjectSettings, ThreadPanel, ResizeHandle, TabBar],
-  providers: [ChatStore],
+  providers: [
+    ChatStore,
+    {
+      provide: JOB_LINKS,
+      useFactory: (store: ChatStore): JobLinks => ({ has: (jobNumber) => store.jobByNumber(jobNumber) !== undefined, open: (jobNumber) => { store.openJobNumber(jobNumber); } }),
+      deps: [ChatStore],
+    },
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="main-col">

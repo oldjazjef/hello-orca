@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
@@ -6,6 +8,7 @@ import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
 import 'package:orca_mobile/src/ui/chain_limit_notice.dart';
 import 'package:orca_mobile/src/ui/chat_image.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/knowledge_hint_card.dart';
 import 'package:orca_mobile/src/ui/question_card.dart';
@@ -23,6 +26,8 @@ class MessageTile extends StatelessWidget {
     this.onOpenJob,
     this.planBuilder,
     this.imageLoader,
+    this.thumbnailLoader,
+    this.previewLoader,
     this.fileLoader,
     this.previews = const <ChatAttachment>[],
     this.showJobCard = true,
@@ -34,9 +39,20 @@ class MessageTile extends StatelessWidget {
     this.steps = const <Job>[],
     this.showWork = false,
     this.highlighted = false,
+    this.cardOnly = false,
     this.onLongPress,
     super.key,
   });
+
+  /// Only the job card, without avatar, name and text: a task's root right below the request that started it would
+  /// only repeat that request.
+  final bool cardOnly;
+
+  /// Loads a smaller version of message images (the full image opens on tap); without it [imageLoader] is used.
+  final ImageLoader? thumbnailLoader;
+
+  /// Loads small versions for the previews on a card.
+  final ImageLoader? previewLoader;
 
   final ChatMessage message;
 
@@ -170,10 +186,19 @@ class MessageTile extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: imageLoader == null
               ? Text(image.fileName)
-              : ChatImage(
-                  imageId: image.id,
-                  fileName: image.fileName,
-                  loader: imageLoader!,
+              : Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    // A preview: the full image opens on tap.
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: ChatImage(
+                      imageId: image.id,
+                      fileName: image.fileName,
+                      loader: imageLoader!,
+                      previewLoader: thumbnailLoader,
+                      maxHeight: 200,
+                    ),
+                  ),
                 ),
         ),
       if (message.files.isNotEmpty)
@@ -238,7 +263,7 @@ class MessageTile extends StatelessWidget {
             child: _Previews(
               images: previews,
               loader: imageLoader!,
-              onTap: onOpenJob == null ? null : () => onOpenJob!(jobId),
+              previewLoader: previewLoader,
             ),
           ),
       ],
@@ -259,6 +284,21 @@ class MessageTile extends StatelessWidget {
       );
     }
 
+    if (cardOnly && jobId != null) {
+      // Indented like the text of the message above (avatar 32 + gap 12).
+      return Container(
+        key: highlighted ? const Key('focused-message') : null,
+        color: highlighted ? colors.info.background : null,
+        padding: const EdgeInsets.fromLTRB(60, 0, 16, 8),
+        child: JobCard(
+          key: const Key('attached-job-card'),
+          job: job,
+          now: now,
+          chainActions: chainActions,
+          onTap: onOpenJob == null ? null : () => onOpenJob!(jobId),
+        ),
+      );
+    }
     final tile = Container(
       key: highlighted ? const Key('focused-message') : null,
       color: highlighted ? colors.info.background : null,
@@ -523,49 +563,80 @@ String fileSizeLabel(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-/// Preview of the images of a job thread on the card (at most four, then "+n").
+/// Preview of the images of a job thread on the card (the newest four, then "+n"). A tap opens the image right away
+/// in the full-screen view, where all images of the job can be browsed.
 class _Previews extends StatelessWidget {
-  const _Previews({required this.images, required this.loader, this.onTap});
+  const _Previews({
+    required this.images,
+    required this.loader,
+    this.previewLoader,
+  });
 
   static const int _max = 4;
 
   final List<ChatAttachment> images;
   final ImageLoader loader;
-  final VoidCallback? onTap;
+  final ImageLoader? previewLoader;
 
   @override
   Widget build(BuildContext context) {
     final colors = OrcaColors.of(context);
-    final shown = images.length > _max
-        ? images.sublist(images.length - _max)
-        : images;
-    return Row(
-      children: [
-        for (final image in shown)
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: SizedBox(
-              width: 64,
-              height: 64,
-              child: ChatImage(
-                imageId: image.id,
-                fileName: image.fileName,
-                loader: loader,
-                maxHeight: 64,
-                fit: BoxFit.cover,
-                onTap: onTap,
+    final start = images.length > _max ? images.length - _max : 0;
+    final gallery = [
+      for (final image in images)
+        GalleryImage(
+          id: image.id,
+          name: image.fileName,
+          loader: loader,
+          mimeType: image.mimeType.wire,
+        ),
+    ];
+    return ImageGallery(
+      images: gallery,
+      child: Row(
+        children: [
+          for (final image in images.sublist(start))
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: SizedBox(
+                key: const Key('job-preview'),
+                width: 64,
+                height: 64,
+                child: ChatImage(
+                  imageId: image.id,
+                  fileName: image.fileName,
+                  loader: loader,
+                  previewLoader: previewLoader,
+                  maxHeight: 64,
+                  fit: BoxFit.cover,
+                ),
               ),
             ),
-          ),
-        if (images.length > _max)
-          Text(
-            '+${images.length - _max}',
-            style: TextStyle(
-              color: colors.mutedForeground,
-              fontWeight: FontWeight.w600,
+          if (start > 0)
+            Material(
+              color: colors.muted,
+              borderRadius: BorderRadius.circular(OrcaSizes.radius),
+              child: InkWell(
+                key: const Key('job-previews-more'),
+                borderRadius: BorderRadius.circular(OrcaSizes.radius),
+                onTap: () => unawaited(openImageGallery(context, gallery, 0)),
+                child: SizedBox(
+                  width: 64,
+                  height: 64,
+                  child: Center(
+                    child: Text(
+                      '+$start',
+                      style: TextStyle(
+                        color: colors.mutedForeground,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

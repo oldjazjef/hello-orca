@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -5,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
+import 'package:orca_mobile/src/ui/rich_body.dart';
 
 import '../support/fixtures.dart';
 import '../support/localized_app.dart';
@@ -215,6 +219,129 @@ void main() {
     await tester.pumpAndSettle();
     expect(requested, [attachmentId]);
     expect(find.byType(Image), findsOneWidget);
+  });
+
+  testWidgets('image: shows the smaller version in the chat', (tester) async {
+    final full = <String>[];
+    final small = <String>[];
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(
+          body: MessageTile(
+            message: ChatMessage.fromJson(
+              messageJson(kind: 'agent', attachments: [attachmentJson()]),
+            ),
+            imageLoader: (id) async {
+              full.add(id);
+              return Uint8List.fromList(_onePixelPng);
+            },
+            thumbnailLoader: (id) async {
+              small.add(id);
+              return Uint8List.fromList(_onePixelPng);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(small, [attachmentId]);
+    expect(full, isEmpty);
+  });
+
+  testWidgets('job references in the text open that job', (tester) async {
+    int? opened;
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(
+          body: JobLinks(
+            has: (number) => number == 12,
+            open: (number) => opened = number,
+            child: MessageTile(
+              message: ChatMessage.fromJson(
+                messageJson(kind: 'agent', body: 'Ready in #12, not in #99'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final text = tester.widget<RichText>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is RichText &&
+            widget.text.toPlainText().contains('Ready in'),
+      ),
+    );
+    final spans = <TextSpan>[];
+    text.text.visitChildren((span) {
+      if (span is TextSpan) {
+        spans.add(span);
+      }
+      return true;
+    });
+    final link = spans.firstWhere((span) => span.text == '#12');
+    expect(link.recognizer, isNotNull);
+    (link.recognizer! as TapGestureRecognizer).onTap!();
+    expect(opened, 12);
+    expect(
+      spans
+          .firstWhere((span) => span.text?.contains('#99') ?? false)
+          .recognizer,
+      isNull,
+    );
+  });
+
+  testWidgets('card only: a task root below its request shows just the card', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(
+          body: MessageTile(
+            message: ChatMessage.fromJson(
+              messageJson(
+                kind: 'system',
+                body: 'Task for @code: Build the start page',
+                authorName: null,
+                jobIdValue: jobId,
+              ),
+            ),
+            job: Job.fromJson(jobJson()),
+            cardOnly: true,
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const Key('attached-job-card')), findsOneWidget);
+    expect(find.text('Task for @code: Build the start page'), findsNothing);
+  });
+
+  testWidgets('previews on the card open the image directly', (tester) async {
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: MessageTile(
+              message: ChatMessage.fromJson(
+                messageJson(
+                  kind: 'job_status',
+                  authorName: null,
+                  jobIdValue: jobId,
+                ),
+              ),
+              job: Job.fromJson(jobJson()),
+              onOpenJob: (_) => fail('opens the image, not the thread'),
+              imageLoader: (_) async => Uint8List.fromList(_onePixelPng),
+              previews: [ChatAttachment.fromJson(attachmentJson())],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('job-preview')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageGalleryScreen), findsOneWidget);
   });
 
   testWidgets('german: labels follow the locale', (tester) async {

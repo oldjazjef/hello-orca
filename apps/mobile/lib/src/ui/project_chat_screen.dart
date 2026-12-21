@@ -25,7 +25,10 @@ import 'package:orca_mobile/src/ui/knowledge_view.dart';
 import 'package:orca_mobile/src/ui/message_tile.dart';
 import 'package:orca_mobile/src/ui/photo_picker.dart';
 import 'package:orca_mobile/src/ui/plan_card.dart';
+import 'package:orca_mobile/src/ui/rich_body.dart';
+import 'package:orca_mobile/src/ui/job_labels.dart';
 import 'package:orca_mobile/src/ui/runs_view.dart';
+import 'package:orca_mobile/src/ui/waiting_bar.dart';
 import 'package:orca_mobile/src/ui/save_as_knowledge_sheet.dart';
 import 'package:orca_mobile/src/ui/settings/project_sections.dart';
 import 'package:orca_mobile/src/ui/settings/project_settings_screen.dart';
@@ -224,6 +227,43 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
     await _chat.send(body, files: files);
   }
 
+  /// "Merge" in the waiting bar: asks once, then approves and merges the task's change set.
+  Future<void> _approve(Job job) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.approveAndMergeTitle),
+        content: Text('#${job.number} ${jobTitle(job)}'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n.approveAndMerge),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    try {
+      await _chat.api.approveAndMerge(
+        _chat.workspaceId,
+        _chat.projectId,
+        job.id,
+      );
+    } on OrcaException catch (exception) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(localizedErrorText(l10n, exception))),
+      );
+    }
+  }
+
   void _openThread(String jobId) {
     unawaited(
       Navigator.of(context).push(
@@ -334,6 +374,11 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                     },
                   ),
                 ),
+        ),
+        WaitingBar(
+          jobs: _chat.jobs,
+          onOpen: _openThread,
+          onApprove: _chat.readOnly ? null : (job) => unawaited(_approve(job)),
         ),
         if (_chat.readOnly)
           const ReadOnlyNotice()
@@ -455,7 +500,15 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
       body: IndexedStack(
         index: _tab,
         children: [
-          chatBody,
+          JobLinks(
+            has: (number) => _chat.jobByNumber(number) != null,
+            open: (number) {
+              if (_chat.jobByNumber(number) case final job?) {
+                _openThread(job.id);
+              }
+            },
+            child: chatBody,
+          ),
           RunsView(jobs: _chat.jobs, onOpen: _openThread),
           if (_visited.contains(2))
             BoardsTab(

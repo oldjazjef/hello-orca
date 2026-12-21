@@ -11,6 +11,26 @@ Future<void> _openExternal(Uri uri) async {
   await launchUrl(uri, mode: LaunchMode.externalApplication);
 }
 
+/// Makes job references (`#12`, `@job:12`) in [RichBody] below it tappable: [open] shows that job's thread.
+class JobLinks extends InheritedWidget {
+  const JobLinks({
+    required this.has,
+    required this.open,
+    required super.child,
+    super.key,
+  });
+
+  /// Whether a job with this number exists in the project (other numbers stay plain text).
+  final bool Function(int number) has;
+  final void Function(int number) open;
+
+  static JobLinks? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<JobLinks>();
+
+  @override
+  bool updateShouldNotify(JobLinks oldWidget) => false;
+}
+
 /// Message text with Markdown like in the web app: paragraphs, headings, lists, colored code, quotes, tables,
 /// **bold**, *italic*, `code`, links and @mentions. With [maxLines] a compact preview without blocks (job card).
 class RichBody extends StatefulWidget {
@@ -81,6 +101,27 @@ class _RichBodyState extends State<RichBody> {
             color: colors.accentForeground,
             backgroundColor: colors.accent,
             fontWeight: FontWeight.w600,
+          ),
+        );
+      case InlineStyle.job:
+        final number = part.jobNumber ?? 0;
+        final links = JobLinks.maybeOf(context);
+        if (links == null || !links.has(number)) {
+          return part.text.startsWith('@')
+              ? _part(InlinePart(part.text, InlineStyle.mention), colors)
+              : TextSpan(text: part.text);
+        }
+        final recognizer = TapGestureRecognizer()
+          ..onTap = () => links.open(number);
+        _recognizers.add(recognizer);
+        return TextSpan(
+          text: part.text,
+          recognizer: recognizer,
+          style: TextStyle(
+            color: colors.primary,
+            fontWeight: FontWeight.w600,
+            decoration: TextDecoration.underline,
+            decorationColor: colors.primary,
           ),
         );
       case InlineStyle.link:

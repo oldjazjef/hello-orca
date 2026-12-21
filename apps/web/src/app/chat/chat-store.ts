@@ -244,6 +244,21 @@ export class ChatStore {
    * Opens a thread by the root of a job: a work opens its own thread; a sub-task opens the thread of its work with the
    * sub-task in focus.
    */
+  /** The newest attempt of the job with this number, if it is loaded. */
+  jobByNumber(jobNumber: number): Job | undefined {
+    return this.jobs()
+      .filter((job) => job.number === jobNumber)
+      .reduce<Job | undefined>((best, job) => (best === undefined || job.attempt > best.attempt ? job : best), undefined);
+  }
+
+  /** Opens the thread of the job with this number (`#12` in a text); unknown numbers do nothing. */
+  openJobNumber(jobNumber: number): void {
+    const job = this.jobByNumber(jobNumber);
+    if (job !== undefined) {
+      this.openThread(job.threadRootMessageId);
+    }
+  }
+
   openThread(rootId: string): void {
     const job = this.jobs().find((candidate) => candidate.threadRootMessageId === rootId);
     const threadId = job?.workThreadId ?? rootId;

@@ -4,8 +4,10 @@
 /** A piece of text within a line. `href` is only set for links. */
 export interface InlinePart {
   readonly text: string;
-  readonly style: "plain" | "strong" | "em" | "code" | "link" | "mention";
+  readonly style: "plain" | "strong" | "em" | "code" | "link" | "mention" | "job";
   readonly href?: string;
+  /** For `job`: the job number a `#12` or `@job:12` refers to. */
+  readonly jobNumber?: number;
 }
 
 export type InlineLine = readonly InlinePart[];
@@ -132,10 +134,11 @@ export function richBlocks(text: string): RichBlock[] {
 }
 
 const INLINE =
-  /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)»"'])|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])|(?<=^|[\s(])(@[a-zA-Z0-9-]+(?::#?[a-zA-Z0-9-]+)?)/g;
+  /`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)»"'])|\*\*(.+?)\*\*|__(.+?)__|(?<![\w*])\*(?!\s)([^*]+?)\*(?![\w*])|(?<=^|[\s(])(@[a-zA-Z0-9-]+(?::#?[a-zA-Z0-9-]+)?)|(?<=^|[\s([,;/])#(\d{1,7})(?![\w-])/g;
 
 /**
- * Splits a line into text, **bold**, *italic*, `code`, links ([text](https://…) and bare URLs) and @mentions.
+ * Splits a line into text, **bold**, *italic*, `code`, links ([text](https://…) and bare URLs), @mentions and job
+ * references (`#12`, `@job:12`).
  * Unclosed markers stay text.
  */
 export function inlineParts(line: string): InlinePart[] {
@@ -145,7 +148,7 @@ export function inlineParts(line: string): InlinePart[] {
     if (match.index > last) {
       parts.push({ text: line.slice(last, match.index), style: "plain" });
     }
-    const [, code, label, labelHref, url, strong, strongAlt, em, mention] = match;
+    const [, code, label, labelHref, url, strong, strongAlt, em, mention, jobRef] = match;
     if (code !== undefined) {
       parts.push({ text: code, style: "code" });
     } else if (label !== undefined && labelHref !== undefined) {
@@ -156,8 +159,11 @@ export function inlineParts(line: string): InlinePart[] {
       parts.push({ text: strong ?? strongAlt ?? "", style: "strong" });
     } else if (em !== undefined) {
       parts.push({ text: em, style: "em" });
+    } else if (jobRef !== undefined) {
+      parts.push({ text: `#${jobRef}`, style: "job", jobNumber: Number(jobRef) });
     } else {
-      parts.push({ text: mention ?? "", style: "mention" });
+      const job = /^@job:#?(\d+)$/.exec(mention ?? "");
+      parts.push(job === null ? { text: mention ?? "", style: "mention" } : { text: mention ?? "", style: "job", jobNumber: Number(job[1]) });
     }
     last = match.index + match[0].length;
   }
