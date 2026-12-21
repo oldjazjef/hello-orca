@@ -14,13 +14,15 @@ COPY apps/server/package.json apps/server/
 COPY apps/host/package.json apps/host/
 COPY apps/web/package.json apps/web/
 COPY packages/protocol/package.json packages/protocol/
+COPY packages/connectors/package.json packages/connectors/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile
 
 COPY packages/protocol packages/protocol
+COPY packages/connectors packages/connectors
 COPY apps/server apps/server
 COPY apps/web apps/web
-RUN pnpm --filter @orca/protocol build \
+RUN pnpm --filter @orca/connectors build \
     && pnpm --filter @orca/server exec tsc -p tsconfig.build.json \
     && pnpm --filter @orca/web exec ng build \
     && pnpm --filter @orca/server deploy --prod /out
