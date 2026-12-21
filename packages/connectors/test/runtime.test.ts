@@ -69,10 +69,10 @@ describe("runtime", () => {
 });
 
 describe("manifests and settings", () => {
-  it("ships five built-in connectors with unique ids, secrets marked and valid defaults", () => {
-    expect(BUILTIN_CONNECTORS.map((connector) => connector.manifest.id)).toEqual(["confluence", "jira", "website", "obsidian", "mcp"]);
+  it("ships eight built-in connectors with unique ids, secrets marked and valid defaults", () => {
+    expect(BUILTIN_CONNECTORS.map((connector) => connector.manifest.id)).toEqual(["confluence", "jira", "website", "obsidian", "mcp", "sharepoint", "notion", "google-drive"]);
     const secretKeys = BUILTIN_CONNECTORS.flatMap((connector) => connector.manifest.settings.filter((field) => field.secret).map((field) => `${connector.manifest.id}.${field.key}`));
-    expect(secretKeys).toEqual(["confluence.apiToken", "jira.apiToken", "obsidian.gitToken", "mcp.authorization", "mcp.env"]);
+    expect(secretKeys).toEqual(["confluence.apiToken", "jira.apiToken", "obsidian.gitToken", "mcp.authorization", "mcp.env", "sharepoint.clientSecret", "notion.token", "google-drive.serviceAccountJson", "google-drive.clientSecret", "google-drive.refreshToken"]);
   });
 
   it("checkSettings rejects unknown keys, secrets in settings, missing required fields and wrong types", () => {

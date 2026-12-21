@@ -26,6 +26,9 @@ IconData connectorIcon(String connectorId) => switch (connectorId) {
   'website' => Icons.language,
   'obsidian' => Icons.hub_outlined,
   'mcp' => Icons.extension_outlined,
+  'sharepoint' => Icons.folder_shared_outlined,
+  'notion' => Icons.sticky_note_2_outlined,
+  'google-drive' => Icons.add_to_drive,
   _ => Icons.cable,
 };
 

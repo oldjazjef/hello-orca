@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
+import 'package:orca_mobile/src/api/models/knowledge_health.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
+import 'package:orca_mobile/src/ui/knowledge_health_card.dart';
 import 'package:orca_mobile/src/ui/knowledge_widgets.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -77,16 +79,25 @@ class KnowledgeMetricsView extends StatefulWidget {
 class _KnowledgeMetricsViewState extends State<KnowledgeMetricsView> {
   late Future<KnowledgeGraph> _graph = widget.repository.graph();
 
+  /// The health score is always that of today, so the past has none.
+  late Future<KnowledgeHealth>? _health = _loadHealth();
+
+  Future<KnowledgeHealth>? _loadHealth() => widget.repository.asOf == null
+      ? (widget.repository.health()..ignore())
+      : null;
+
   @override
   void didUpdateWidget(KnowledgeMetricsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.revision != widget.revision) {
+    if (oldWidget.revision != widget.revision ||
+        oldWidget.repository.asOf != widget.repository.asOf) {
       _reload();
     }
   }
 
   void _reload() => setState(() {
     _graph = widget.repository.graph();
+    _health = _loadHealth();
   });
 
   @override
@@ -113,7 +124,17 @@ class _KnowledgeMetricsViewState extends State<KnowledgeMetricsView> {
             _reload();
             await _graph.then((_) {}, onError: (_) {});
           },
-          child: _MetricsList(graph: graph, onOpenEntry: widget.onOpenEntry),
+          child: _MetricsList(
+            graph: graph,
+            onOpenEntry: widget.onOpenEntry,
+            health: switch (_health) {
+              final health? => KnowledgeHealthCard(
+                health: health,
+                onRetry: _reload,
+              ),
+              null => null,
+            },
+          ),
         );
       },
     );
@@ -121,7 +142,13 @@ class _KnowledgeMetricsViewState extends State<KnowledgeMetricsView> {
 }
 
 class _MetricsList extends StatelessWidget {
-  const _MetricsList({required this.graph, required this.onOpenEntry});
+  const _MetricsList({
+    required this.graph,
+    required this.onOpenEntry,
+    this.health,
+  });
+
+  final Widget? health;
 
   final KnowledgeGraph graph;
   final OpenKnowledgeEntry onOpenEntry;
@@ -135,7 +162,9 @@ class _MetricsList extends StatelessWidget {
     if (graph.nodes.isEmpty) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
+          ?health,
           Padding(
             padding: const EdgeInsets.all(32),
             child: Text(
@@ -187,6 +216,7 @@ class _MetricsList extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
       children: [
+        if (health case final card?) ...[card, const SizedBox(height: 8)],
         OrcaCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,7 +1,8 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException, type StreamableFile } from "@nestjs/common";
 import {
   type BulkApproveKnowledgeResponse,
   type KnowledgeEntryDetail,
+  type KnowledgeHealth,
   type KnowledgeFromBoardElementRequest,
   type KnowledgeFromMessageRequest,
   type KnowledgeListResponse,
@@ -30,6 +31,8 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { boardElements, chatMessages, knowledgeBases, knowledgeEdges, knowledgeEntries, projects, workspaceMembers } from "../db/schema.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { KnowledgeJobStarter } from "./knowledge-job-starter.service.js";
+import { KnowledgeExportService } from "./knowledge-export.service.js";
+import { KnowledgeHealthService } from "./knowledge-health.service.js";
 import { KnowledgeInsightService } from "./knowledge-insight.service.js";
 import { rankForStarter } from "./knowledge-match.js";
 import { KnowledgeProactivityService } from "./knowledge-proactivity.service.js";
@@ -68,6 +71,8 @@ export const KNOWLEDGE_BRIEFING_INSTRUCTION = [
 @Injectable()
 export class KnowledgeApiService {
   constructor(
+    private readonly health: KnowledgeHealthService,
+    private readonly exporter: KnowledgeExportService,
     @Inject(DATABASE) private readonly db: Database,
     private readonly knowledge: KnowledgeService,
     private readonly references: KnowledgeReferencesService,
@@ -88,9 +93,24 @@ export class KnowledgeApiService {
     return this.knowledge.list(this.knowledge.viewerOf(membership.workspaceId, projectId), query);
   }
 
-  async get(membership: WorkspaceMembership, projectId: string, entryId: string): Promise<KnowledgeEntryDetail> {
+  async get(membership: WorkspaceMembership, projectId: string, entryId: string, asOf?: string): Promise<KnowledgeEntryDetail> {
     await requireProject(this.db, membership.workspaceId, projectId);
-    return this.knowledge.detailVisible(this.knowledge.viewerOf(membership.workspaceId, projectId), entryId);
+    return this.knowledge.detailVisible(this.knowledge.viewerOf(membership.workspaceId, projectId), entryId, asOf);
+  }
+
+  /** The health score of the project's own knowledge. */
+  async healthOf(membership: WorkspaceMembership, projectId: string): Promise<KnowledgeHealth> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    await this.references.ensure(projectId);
+    return this.health.health({ workspaceId: membership.workspaceId, projectId });
+  }
+
+  /** The Obsidian export of everything the project sees. */
+  async exportProject(membership: WorkspaceMembership, projectId: string, includeProposed: boolean): Promise<StreamableFile> {
+    const project = await requireProject(this.db, membership.workspaceId, projectId);
+    await this.references.ensure(projectId);
+    const viewer = this.knowledge.viewerOf(membership.workspaceId, projectId);
+    return this.exporter.export(this.knowledge.visibleCondition(viewer), `${project.name} knowledge`, includeProposed);
   }
 
   async reviewCount(membership: WorkspaceMembership, projectId: string): Promise<KnowledgeReviewCountResponse> {

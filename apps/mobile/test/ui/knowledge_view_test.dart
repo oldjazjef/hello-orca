@@ -1,8 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/knowledge_connectors.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
+import 'package:orca_mobile/src/api/models/knowledge_health.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
 import 'package:orca_mobile/src/ui/knowledge_view.dart';
@@ -60,6 +63,35 @@ class FakeRepository implements KnowledgeRepository {
   List<KnowledgeStarterSuggestion> suggestions = const [];
   final List<List<String>> starterCalls = [];
   int briefingCalls = 0;
+
+  @override
+  String? get asOf => pastDay;
+
+  /// Set on the copy that [at] returns.
+  String? pastDay;
+  final List<String> pastDays = [];
+  KnowledgeHealth? healthValue;
+
+  @override
+  KnowledgeRepository at(String day) {
+    pastDays.add(day);
+    return FakeRepository(entries.take(1).toList())
+      ..pastDay = day
+      ..graphValue = graphValue;
+  }
+
+  @override
+  Future<KnowledgeHealth> health() async =>
+      healthValue ??
+      const KnowledgeHealth(
+        score: null,
+        counts: {},
+        components: [],
+        history: [],
+      );
+
+  @override
+  Future<Uint8List> exportZip() async => Uint8List(0);
 
   @override
   Future<KnowledgeGraph> graph() async =>
@@ -690,5 +722,87 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('knowledge-starter')), findsNothing);
+  });
+
+  testWidgets('a past day is read only, has a banner and can be left', (
+    tester,
+  ) async {
+    final repository = FakeRepository(entries);
+    var reset = 0;
+    Widget past(String? day) => localizedApp(
+      home: Scaffold(
+        body: KnowledgeView(
+          repository: repository,
+          asOf: day,
+          onResetAsOf: () => reset++,
+          readOnly: false,
+          canAdmin: true,
+          reviewCount: 1,
+        ),
+      ),
+    );
+    await tester.pumpWidget(past(null));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('knowledge-asof-banner')), findsNothing);
+    expect(find.byKey(const Key('knowledge-briefing')), findsOneWidget);
+
+    await tester.pumpWidget(past('2026-12-01'));
+    await tester.pumpAndSettle();
+    expect(repository.pastDays, ['2026-12-01']);
+    expect(find.text('As of 12/1/2026'), findsOneWidget);
+    expect(find.byKey(const Key('knowledge-briefing')), findsNothing);
+    expect(find.byKey(const Key('knowledge-segment-review')), findsNothing);
+    expect(find.byKey(const Key('knowledge-segment-sources')), findsNothing);
+    // The list comes from the past.
+    expect(find.text('Cache for six hours'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('knowledge-asof-reset')));
+    expect(reset, 1);
+  });
+
+  testWidgets('the metrics show the health score and its parts', (
+    tester,
+  ) async {
+    final repository = FakeRepository(entries)
+      ..graphValue = KnowledgeGraph.fromJson({
+        'nodes': <Object?>[],
+        'edges': <Object?>[],
+        'metrics': {
+          'nodeCount': 0,
+          'edgeCount': 0,
+          'density': 0,
+          'clusters': <Object?>[],
+          'gaps': <Object?>[],
+          'contradictions': <Object?>[],
+          'stale': <Object?>[],
+          'bridges': <Object?>[],
+        },
+        'truncated': false,
+        'total': 0,
+        'range': null,
+        'projects': <Object?>[],
+      })
+      ..healthValue = KnowledgeHealth.fromJson({
+        'score': 72,
+        'counts': {'entries': 4},
+        'components': [
+          {'name': 'review', 'weight': 25, 'value': 0.5},
+          {'name': 'coverage', 'weight': 10, 'value': null},
+          {'name': 'from_the_future', 'weight': 1, 'value': 1},
+        ],
+        'history': [
+          {'day': '2026-12-01', 'score': 60},
+          {'day': '2026-12-02', 'score': 72},
+        ],
+      });
+    await tester.pumpWidget(app(repository));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('knowledge-segment-metrics')));
+    await tester.pumpAndSettle();
+    expect(find.text('72'), findsOneWidget);
+    expect(find.text('Needs care'), findsOneWidget);
+    expect(find.text('50 %'), findsOneWidget);
+    expect(find.text('Does not count'), findsOneWidget);
+    expect(find.byKey(const Key('health-history')), findsOneWidget);
   });
 }

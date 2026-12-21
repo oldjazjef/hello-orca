@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideBlocks, lucideBookOpen, lucideGem, lucideGlobe, lucidePlug, lucideSquareKanban } from "@ng-icons/lucide";
+import { lucideBlocks, lucideBookOpen, lucideFolderTree, lucideGem, lucideGlobe, lucideHardDrive, lucideNotebook, lucidePlug, lucideSquareKanban } from "@ng-icons/lucide";
 import type { ConnectorSource, KnowledgeLastScan, KnowledgeSourceListResponse, KnowledgeSourceSaved } from "@orca/protocol";
 import { debounceTime, filter } from "rxjs";
 import { apiErrorMessage } from "../api/error-message";
@@ -38,7 +38,7 @@ const RELOAD_DEBOUNCE_MS = 300;
   selector: "orca-knowledge-sources",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Pill, NgIcon, KnowledgeUsage, KnowledgeSourceDetail, KnowledgeSourceDialog, KnowledgeSourceDocuments, KnowledgeMaintenance],
-  providers: [provideIcons({ lucideBlocks, lucideBookOpen, lucideGem, lucideGlobe, lucidePlug, lucideSquareKanban })],
+  providers: [provideIcons({ lucideBlocks, lucideBookOpen, lucideFolderTree, lucideGem, lucideGlobe, lucideHardDrive, lucideNotebook, lucidePlug, lucideSquareKanban })],
   template: `
     <section class="stack" aria-labelledby="knowledge-sources-view-heading" data-testid="knowledge-sources-view">
       @if (nav().docs) {

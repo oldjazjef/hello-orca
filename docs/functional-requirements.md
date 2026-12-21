@@ -263,7 +263,7 @@ The mobile app is implemented only in the **last expansion phase**, after the we
 
 ### 4.17 Knowledge base
 
-Knowledge bases hold the requirements, decisions, rules, facts, content and concepts of a project with their sources, relations and a review workflow. See [knowledge.md](knowledge.md). Stages 1 (foundation), 2 (graph and proactivity) and 3 (connectors, backend) are implemented; stage 4 is planned.
+Knowledge bases hold the requirements, decisions, rules, facts, content and concepts of a project with their sources, relations and a review workflow. See [knowledge.md](knowledge.md). Stages 1 (foundation), 2 (graph and proactivity), 3 (connectors) and 4 (external access, health, time travel, export, semantic search; web) are implemented; the app follows for stage 4.
 
 | ID | Requirement | Prio |
 |---|---|---|
@@ -290,7 +290,7 @@ Knowledge bases hold the requirements, decisions, rules, facts, content and conc
 | FR-KNOW-21 | Approved rules are part of every job's briefing with an instruction for the agent's final self-review: report each violation as `Rule violation [<rule id>]` and end with `Rules checked: n (violations: n)`. | C |
 | FR-KNOW-22 | Members start a project briefing job that explains the project from its knowledge; the result is posted like any job result. | C |
 | FR-KNOW-23 | After creating a project, and from the Knowledge tab while the project has no entries, owners and admins can start with approved rules and decisions of the workspace and of sharing projects, best fit first; the chosen ones are copied with a `similar_to` relation to the original. | C |
-| FR-KNOW-24 | Projects have knowledge sources: a connector (bundled: `confluence`, `jira`, `website`, `obsidian`, `mcp`; external: only after an instance admin approved spec, exact version and integrity hash) with settings (secrets encrypted, never returned), a host (default any online host of the project's runners), a schedule and a cost brake. Connectors run in a container on the host, never in the server; the container does not get the host token. | M |
+| FR-KNOW-24 | Projects have knowledge sources: a connector (bundled: `confluence`, `jira`, `sharepoint`, `notion`, `google-drive`, `website`, `obsidian`, `mcp`; external: only after an instance admin approved spec, exact version and integrity hash) with settings (secrets encrypted, never returned), a host (default any online host of the project's runners), a schedule and a cost brake. Connectors run in a container on the host, never in the server; the container does not get the host token. | M |
 | FR-KNOW-25 | A sync (manual, scheduled or by webhook) uploads documents over the host HTTP API; the server stores raw documents and searchable chunks keyed by source and external ID with a content hash and skips unchanged ones. Hosts without the capability `connectors` are refused with a clear message. | M |
 | FR-KNOW-26 | After a sync, an extraction job reads new and changed documents with the agent tools `knowledge_documents` and `knowledge_document_read` and proposes entries with source kind `document`; they are reviewed like other proposals. | M |
 | FR-KNOW-27 | Per source cost brake: maximum documents per sync, extraction jobs per day, characters per day and the extraction agent; the counters are shown. | M |
@@ -298,6 +298,12 @@ Knowledge bases hold the requirements, decisions, rules, facts, content and conc
 | FR-KNOW-29 | Optional knowledge maintenance per project (default weekly) checks approved entries against their sources, proposes updates with `supersedes` and flags entries as probably outdated. | S |
 | FR-KNOW-30 | An entry can be created from a board element (source kind `board`); the board has an element type `knowledge` for an entry. | S |
 | FR-KNOW-31 | Instance admins list the connectors and approve or revoke external ones. Network access of a connector is limited to the domains of its settings unless the source allows open access; folders on the host need `connectorRoots`. | M |
+| FR-KNOW-32 | An external MCP endpoint (`/api/mcp`, Streamable HTTP) gives tools outside hello-orca the knowledge: search, read, relations, rules, and project list. It returns only approved entries with confidentiality `normal` of what the person may see; `no_external` and `project_only` entries are never returned. | M |
+| FR-KNOW-33 | It is authenticated by personal access tokens: per person, with a name, permission (read, or read and propose), all or chosen projects and an expiry; shown once, stored hashed, revocable, with the last use. Proposals through it are always `proposed` and name the token and person. Requests are rate limited. | M |
+| FR-KNOW-34 | Projects and workspaces have a knowledge health score from 0 to 100 with a documented formula, its parts and a daily history. | S |
+| FR-KNOW-35 | The list, graph and entry detail can show the knowledge as of an earlier date, read only, reconstructed from the history, with today's visibility rules. | S |
+| FR-KNOW-36 | Owners and admins export a knowledge base as an Obsidian vault (ZIP): one Markdown file per entry with front matter and wikilinks, without rejected entries, proposals only on request. | S |
+| FR-KNOW-37 | Where the database has the `vector` extension, an instance admin can choose a model provider that embeds entries and queries; search then merges full-text and vector results. Otherwise search works as before. `no_external` entries are never sent to the provider. | C |
 
 ## 5. MVP scope
 

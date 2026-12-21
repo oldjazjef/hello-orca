@@ -11,9 +11,11 @@ import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/chats.dart';
 import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/access_tokens.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/knowledge_connectors.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
+import 'package:orca_mobile/src/api/models/knowledge_health.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
@@ -730,6 +732,7 @@ class OrcaApiClient {
     KnowledgeScopeFilter scope = KnowledgeScopeFilter.all,
     int limit = 30,
     int offset = 0,
+    String? asOf,
   }) async => KnowledgeListResponse.fromJson(
     (await _send(
       'GET',
@@ -741,6 +744,7 @@ class OrcaApiClient {
         'scope': scope.wire,
         'limit': '$limit',
         'offset': '$offset',
+        'asOf': ?asOf,
       },
     )).json,
   );
@@ -749,11 +753,13 @@ class OrcaApiClient {
   Future<KnowledgeEntryDetail> getKnowledge(
     String workspaceId,
     String projectId,
-    String entryId,
-  ) async => KnowledgeEntryDetail.fromJson(
+    String entryId, {
+    String? asOf,
+  }) async => KnowledgeEntryDetail.fromJson(
     (await _send(
       'GET',
       '${_project(workspaceId, projectId)}/knowledge/$entryId',
+      query: {'asOf': ?asOf},
     )).json,
   );
 
@@ -869,11 +875,12 @@ class OrcaApiClient {
     String workspaceId,
     String projectId, {
     int? staleDays,
+    String? asOf,
   }) async => KnowledgeGraph.fromJson(
     (await _send(
       'GET',
       '${_project(workspaceId, projectId)}/knowledge/graph',
-      query: {'staleDays': ?staleDays?.toString()},
+      query: {'staleDays': ?staleDays?.toString(), 'asOf': ?asOf},
     )).json,
   );
 
@@ -1222,6 +1229,60 @@ class OrcaApiClient {
     '/workspaces/$workspaceId/projects/$projectId/files/archive',
     body: {'fileIds': fileIds, 'folders': folders},
   )).bodyBytes;
+
+  /// `GET .../knowledge/health`: score, parts and history of the project's own base.
+  Future<KnowledgeHealth> getKnowledgeHealth(
+    String workspaceId,
+    String projectId,
+  ) async => KnowledgeHealth.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/health',
+    )).json,
+  );
+
+  /// `GET .../knowledge/export.zip` (owners and admins): the knowledge as an Obsidian vault.
+  Future<Uint8List> exportKnowledge(
+    String workspaceId,
+    String projectId, {
+    bool includeProposed = true,
+  }) async => (await _sendRaw(
+    'GET',
+    '${_project(workspaceId, projectId)}/knowledge/export.zip',
+    query: {'includeProposed': '$includeProposed'},
+  )).bodyBytes;
+
+  // ------------------------------------------------------------------ Access tokens
+
+  /// `GET /api/access-tokens`: the person's tokens, the projects to choose from and the MCP address.
+  Future<AccessTokenList> listAccessTokens() async =>
+      AccessTokenList.fromJson((await _send('GET', '/access-tokens')).json);
+
+  /// `POST /api/access-tokens`; the response is the only time the token is readable.
+  Future<CreatedAccessToken> createAccessToken({
+    required String name,
+    required AccessTokenScope scope,
+    required bool allProjects,
+    List<String> projectIds = const <String>[],
+    required int? expiresInDays,
+  }) async => CreatedAccessToken.fromJson(
+    (await _send(
+      'POST',
+      '/access-tokens',
+      body: {
+        'name': name,
+        'scope': scope.wire,
+        'allProjects': allProjects,
+        'projectIds': allProjects ? const <String>[] : projectIds,
+        'expiresInDays': expiresInDays,
+      },
+    )).json,
+  );
+
+  /// `DELETE /api/access-tokens/:tokenId`: revokes the token.
+  Future<void> revokeAccessToken(String tokenId) async {
+    await _send('DELETE', '/access-tokens/$tokenId');
+  }
 
   // ------------------------------------------------------------------ Transport
 

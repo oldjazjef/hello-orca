@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/ui/access_tokens_screen.dart';
 import 'package:orca_mobile/src/api/models/activity.dart';
 import 'package:orca_mobile/src/api/models/auth.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
@@ -246,6 +247,12 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 );
+              } else if (choice == 'tokens') {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AccessTokensScreen(api: _api),
+                  ),
+                );
               } else if (choice == 'logout') {
                 await widget.state.signOut();
               }
@@ -267,6 +274,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   value: 'notifications',
                   child: Text(l10n.notifyMenuItem),
                 ),
+              PopupMenuItem(value: 'tokens', child: Text(l10n.accessTokens)),
               PopupMenuItem(value: 'logout', child: Text(l10n.signOut)),
             ],
           ),

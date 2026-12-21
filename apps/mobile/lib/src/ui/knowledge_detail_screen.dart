@@ -156,53 +156,72 @@ class _KnowledgeDetailScreenState extends State<KnowledgeDetailScreen> {
       },
       child: Scaffold(
         appBar: AppBar(title: Text(l10n.knowledgeEntry)),
-        body: FutureBuilder<KnowledgeEntryDetail>(
-          future: _detail,
-          builder: (context, snapshot) {
-            final error = snapshot.error;
-            if (error != null) {
-              return ErrorRetry(
-                message: error is OrcaException
-                    ? localizedErrorText(l10n, error)
-                    : l10n.knowledgeLoadFailed,
-                onRetry: _reload,
-              );
-            }
-            final detail = snapshot.data;
-            if (detail == null) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return _DetailBody(
-              detail: detail,
-              repository: widget.repository,
-              onOpenTrace: (item) => unawaited(
-                openKnowledgeEntryById(
-                  context,
-                  widget.repository,
-                  entryId: item.entryId,
-                  kind: item.stage == KnowledgeTraceStage.requirement
-                      ? KnowledgeKind.requirement
-                      : KnowledgeKind.decision,
-                  status: KnowledgeStatus.approved,
-                  title: item.label,
-                  readOnly: widget.readOnly,
+        body: _withAsOf(
+          FutureBuilder<KnowledgeEntryDetail>(
+            future: _detail,
+            builder: (context, snapshot) {
+              final error = snapshot.error;
+              if (error != null) {
+                return ErrorRetry(
+                  message: error is OrcaException
+                      ? localizedErrorText(l10n, error)
+                      : l10n.knowledgeLoadFailed,
+                  onRetry: _reload,
+                );
+              }
+              final detail = snapshot.data;
+              if (detail == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              return _DetailBody(
+                detail: detail,
+                repository: widget.repository,
+                onOpenTrace: (item) => unawaited(
+                  openKnowledgeEntryById(
+                    context,
+                    widget.repository,
+                    entryId: item.entryId,
+                    kind: item.stage == KnowledgeTraceStage.requirement
+                        ? KnowledgeKind.requirement
+                        : KnowledgeKind.decision,
+                    status: KnowledgeStatus.approved,
+                    title: item.label,
+                    readOnly: widget.readOnly,
+                  ),
                 ),
-              ),
-              onOpen: (end) => unawaited(_openNeighbour(end)),
-              actions: widget.canReview && detail.entry.uncertain
-                  ? _ReviewBar(
-                      busy: _busy,
-                      onApprove: () => unawaited(_approve()),
-                      onReject: () => unawaited(_reject(detail.entry)),
-                    )
-                  : null,
-              readOnly: widget.readOnly && detail.entry.uncertain,
-            );
-          },
+                onOpen: (end) => unawaited(_openNeighbour(end)),
+                actions:
+                    widget.canReview &&
+                        widget.repository.asOf == null &&
+                        detail.entry.uncertain
+                    ? _ReviewBar(
+                        busy: _busy,
+                        onApprove: () => unawaited(_approve()),
+                        onReject: () => unawaited(_reject(detail.entry)),
+                      )
+                    : null,
+                readOnly:
+                    widget.readOnly &&
+                    widget.repository.asOf == null &&
+                    detail.entry.uncertain,
+              );
+            },
+          ),
         ),
       ),
     );
   }
+
+  /// A past state gets a banner on top.
+  Widget _withAsOf(Widget body) => switch (widget.repository.asOf) {
+    final day? => Column(
+      children: [
+        KnowledgeAsOfBanner(day: day),
+        Expanded(child: body),
+      ],
+    ),
+    null => body,
+  };
 }
 
 class _ReviewBar extends StatelessWidget {
@@ -323,12 +342,15 @@ class _DetailBody extends StatelessWidget {
         else ...[
           _RelationGraph(detail: detail, onOpen: onOpen),
         ],
-        _Section(title: l10n.knowledgeTrace),
-        _TraceSection(
-          repository: repository,
-          entryId: entry.id,
-          onOpen: onOpenTrace,
-        ),
+        // The trace only exists for today.
+        if (repository.asOf == null) ...[
+          _Section(title: l10n.knowledgeTrace),
+          _TraceSection(
+            repository: repository,
+            entryId: entry.id,
+            onOpen: onOpenTrace,
+          ),
+        ],
         _Section(title: l10n.knowledgeHistory),
         if (detail.history.isEmpty)
           Text(l10n.knowledgeNoHistory, style: small)

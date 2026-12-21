@@ -41,6 +41,7 @@ export const ui = {
     teamTemplates: "Team templates – hello-orca",
     knowledge: "Knowledge – hello-orca",
     hosts: "Hosts – hello-orca",
+    accessTokens: "Access tokens – hello-orca",
     project: "Project – hello-orca",
     setup: "Set up hello-orca",
     login: "Sign in – hello-orca",

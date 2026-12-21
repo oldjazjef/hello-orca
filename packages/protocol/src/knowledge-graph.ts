@@ -1,3 +1,4 @@
+import { KnowledgeAsOf } from "./knowledge-external.js";
 import { z } from "zod";
 import { IsoTimestamp } from "./workspaces.js";
 import { KnowledgeEdgeKind, KnowledgeKind, KnowledgeScope, KnowledgeScopeFilter, KnowledgeSourceKind, KnowledgeStatus } from "./knowledge.js";
@@ -23,6 +24,8 @@ export const KnowledgeGraphQuery = z.object({
   since: IsoTimestamp.optional(),
   /** Entries created at or before this time. */
   until: IsoTimestamp.optional(),
+  /** Time travel: the graph as of this day or moment. */
+  asOf: KnowledgeAsOf.optional(),
   staleDays: z.coerce.number().int().min(1).max(3650).default(KNOWLEDGE_STALE_DAYS_DEFAULT),
 });
 export type KnowledgeGraphQuery = z.output<typeof KnowledgeGraphQuery>;

@@ -364,3 +364,57 @@ class _RejectDialogState extends State<_RejectDialog> {
     );
   }
 }
+
+/// Says that the knowledge of a past day is shown; [onReset] goes back to today.
+class KnowledgeAsOfBanner extends StatelessWidget {
+  const KnowledgeAsOfBanner({required this.day, this.onReset, super.key});
+
+  /// `2026-03-01`.
+  final String day;
+  final VoidCallback? onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final tone = OrcaColors.of(context).tone(Tone.warning);
+    final date = DateTime.tryParse(day);
+    return Container(
+      key: const Key('knowledge-asof-banner'),
+      width: double.infinity,
+      color: tone.background,
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      child: Row(
+        children: [
+          Icon(Icons.history, size: 20, color: tone.foreground),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.knowledgeAsOfBanner(
+                    date == null ? day : dateLabel(date, l10n.localeName),
+                  ),
+                  style: TextStyle(
+                    color: tone.foreground,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  l10n.knowledgeAsOfHint,
+                  style: TextStyle(color: tone.foreground, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          if (onReset != null)
+            TextButton(
+              key: const Key('knowledge-asof-reset'),
+              onPressed: onReset,
+              child: Text(l10n.knowledgeAsOfReset),
+            ),
+        ],
+      ),
+    );
+  }
+}

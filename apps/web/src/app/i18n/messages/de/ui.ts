@@ -40,6 +40,7 @@ export const ui: Messages["ui"] = {
     teamTemplates: "Team-Vorlagen – hello-orca",
     knowledge: "Wissen – hello-orca",
     hosts: "Hosts – hello-orca",
+    accessTokens: "Zugriffstoken – hello-orca",
     project: "Projekt – hello-orca",
     setup: "hello-orca einrichten",
     login: "Anmelden – hello-orca",

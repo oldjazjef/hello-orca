@@ -295,6 +295,13 @@
       "when": 1797879963881,
       "tag": "0041_knowledge_connectors",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797884530538,
+      "tag": "0042_knowledge_stage4",
+      "breakpoints": true
     }
   ]
 }

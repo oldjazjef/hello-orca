@@ -22,6 +22,7 @@ describe("parseConfig", () => {
       version: "dev",
       updateCheck: { enabled: true, repository: "oldjazjef/hello-orca", intervalMs: 21_600_000 },
       loginRateLimit: 10,
+      mcpRateLimit: 300,
       hostHeartbeatIntervalMs: 15_000,
       hostOfflineTimeoutMs: 45_000,
       hostSweepIntervalMs: 5_000,

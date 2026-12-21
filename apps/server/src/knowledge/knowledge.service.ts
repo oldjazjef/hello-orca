@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import {
   type AddKnowledgeEdgeRequest,
+  asOfDate,
   type BulkApproveKnowledgeResponse,
   type CreateKnowledgeEntryRequest,
   DEFAULT_KNOWLEDGE_SETTINGS,
@@ -24,7 +25,7 @@ import {
   type UpdateKnowledgeEntryRequest,
   type UpdateKnowledgeSettingsRequest,
 } from "@orca/protocol";
-import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, ne, or, type SQL, sql } from "drizzle-orm";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import {
@@ -41,6 +42,10 @@ import {
   users,
 } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
+import { knowledgeEmbeddings } from "./knowledge-embeddings-table.js";
+import { KnowledgeEmbeddingsService, type QueryEmbedding } from "./knowledge-embeddings.service.js";
+import { reciprocalRankFusion } from "./knowledge-fusion.js";
+import { entryAsOf, matchesText } from "./knowledge-time-travel.js";
 import { type KnowledgeViewer, type SharingSettings } from "./knowledge-visibility.js";
 
 /** Who does something: a person, an agent job or hello-orca itself. */
@@ -120,6 +125,13 @@ function likeContains(text: string): string {
   return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
 }
 
+/** Time travel reads at most this many entries (the newest). */
+const AS_OF_MAX_ENTRIES = 5000;
+/** Hybrid search: how many hits each side contributes, and how far (cosine distance) a vector hit may be. */
+const HYBRID_FULL_TEXT_MAX = 100;
+const HYBRID_VECTOR_MAX = 30;
+const VECTOR_MAX_DISTANCE = 0.75;
+
 function unique(values: readonly string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter((value) => value !== ""))];
 }
@@ -134,6 +146,7 @@ export class KnowledgeService {
   constructor(
     @Inject(DATABASE) readonly db: Database,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
+    private readonly embeddings: KnowledgeEmbeddingsService,
   ) {}
 
   // ------------------------------------------------------------------ Bases and contexts
@@ -326,7 +339,14 @@ export class KnowledgeService {
   }
 
   /** List and search over a condition (visibility or one base). */
-  async listWhere(base: SQL | undefined, query: Pick<ListKnowledgeQuery, "q" | "kind" | "status" | "limit" | "offset">, extra: readonly (SQL | undefined)[] = []): Promise<KnowledgeListResponse> {
+  async listWhere(base: SQL | undefined, query: Pick<ListKnowledgeQuery, "q" | "kind" | "status" | "limit" | "offset" | "asOf">, extra: readonly (SQL | undefined)[] = []): Promise<KnowledgeListResponse> {
+    if (query.asOf !== undefined) {
+      return this.listAsOf(and(base, ...extra), query, asOfDate(query.asOf));
+    }
+    const embedding = query.q === undefined || query.q === "" ? undefined : await this.embeddings.queryEmbedding(query.q);
+    if (embedding !== undefined) {
+      return this.listHybrid(and(base, ...extra, query.kind === undefined ? undefined : eq(knowledgeEntries.kind, query.kind), query.status === undefined ? undefined : eq(knowledgeEntries.status, query.status)), { ...query, q: query.q ?? "" }, embedding);
+    }
     const where = and(
       base,
       ...extra,
@@ -355,6 +375,93 @@ export class KnowledgeService {
     };
   }
 
+  /**
+   * Full-text and vector hits, fused by reciprocal rank (`q` is set). `where` carries visibility and filters and applies
+   * to both sides. `total` counts the fused hits (the vector side only takes the closest ones).
+   */
+  private async listHybrid(where: SQL | undefined, query: { readonly q: string; readonly limit: number; readonly offset: number }, embedding: QueryEmbedding): Promise<KnowledgeListResponse> {
+    const fullText = await this.idsQuery()
+      .where(and(where, this.searchCondition(query.q)))
+      .orderBy(desc(sql`ts_rank(${knowledgeEntries.search}, websearch_to_tsquery('simple', ${query.q}))`), desc(knowledgeEntries.updatedAt), asc(knowledgeEntries.id))
+      .limit(HYBRID_FULL_TEXT_MAX);
+    const distance = sql`${knowledgeEmbeddings.embedding} <=> ${`[${embedding.vector.join(",")}]`}::vector`;
+    const close = await this.idsQuery()
+      .innerJoin(knowledgeEmbeddings, eq(knowledgeEmbeddings.entryId, knowledgeEntries.id))
+      .where(and(where, eq(knowledgeEmbeddings.model, embedding.model), sql`${distance} < ${VECTOR_MAX_DISTANCE}`))
+      .orderBy(distance, asc(knowledgeEntries.id))
+      .limit(HYBRID_VECTOR_MAX);
+    const fused = reciprocalRankFusion([fullText.map((row) => row.id), close.map((row) => row.id)]);
+    const page = fused.slice(query.offset, query.offset + query.limit);
+    const rows = page.length === 0 ? [] : await this.selectRecords(undefined).where(inArray(knowledgeEntries.id, page.map((item) => item.id)));
+    const byId = new Map(rows.map((row) => [row.entry.id, row]));
+    return {
+      entries: page.flatMap((item) => {
+        const row = byId.get(item.id);
+        return row === undefined ? [] : [{ ...toEntry(toRecord(row)), rank: item.score }];
+      }),
+      total: fused.length,
+      limit: query.limit,
+      offset: query.offset,
+    };
+  }
+
+  private idsQuery() {
+    return this.db
+      .select({ id: knowledgeEntries.id })
+      .from(knowledgeEntries)
+      .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeEntries.baseId))
+      .leftJoin(projects, eq(projects.id, knowledgeBases.projectId))
+      .leftJoin(projectKnowledgeSettings, eq(projectKnowledgeSettings.projectId, knowledgeBases.projectId))
+      .$dynamic();
+  }
+
+  /**
+   * Time travel: the entries matching `where` (today's visibility) that existed at `at`, as they were then. Newest first,
+   * at most `AS_OF_MAX_ENTRIES`.
+   */
+  async recordsAsOf(where: SQL | undefined, at: Date): Promise<EntryRecord[]> {
+    const rows = await this.selectRecords(undefined)
+      .where(and(where, lte(knowledgeEntries.createdAt, at)))
+      .orderBy(desc(knowledgeEntries.createdAt), asc(knowledgeEntries.id))
+      .limit(AS_OF_MAX_ENTRIES);
+    if (rows.length === 0) {
+      return [];
+    }
+    const ids = rows.map((row) => row.entry.id);
+    const steps = await this.db
+      .select({ entryId: knowledgeHistory.entryId, at: knowledgeHistory.at, action: knowledgeHistory.action, note: knowledgeHistory.note, snapshot: knowledgeHistory.snapshot })
+      .from(knowledgeHistory)
+      .where(inArray(knowledgeHistory.entryId, ids))
+      .orderBy(asc(knowledgeHistory.at), asc(knowledgeHistory.id));
+    const history = new Map<string, typeof steps>();
+    for (const step of steps) {
+      const list = history.get(step.entryId) ?? [];
+      list.push(step);
+      history.set(step.entryId, list);
+    }
+    const counts = new Map(
+      (
+        await this.db
+          .select({ entryId: knowledgeSources.entryId, count: sql<number>`count(*)::int` })
+          .from(knowledgeSources)
+          .where(and(inArray(knowledgeSources.entryId, ids), lte(knowledgeSources.createdAt, at)))
+          .groupBy(knowledgeSources.entryId)
+      ).map((row) => [row.entryId, row.count]),
+    );
+    return rows.flatMap((row) => {
+      const record = toRecord(row);
+      const entry = entryAsOf(record.entry, history.get(record.entry.id) ?? [], at);
+      return entry === undefined ? [] : [{ ...record, entry, sourceCount: counts.get(entry.id) ?? 0, rank: null }];
+    });
+  }
+
+  private async listAsOf(where: SQL | undefined, query: Pick<ListKnowledgeQuery, "q" | "kind" | "status" | "limit" | "offset">, at: Date): Promise<KnowledgeListResponse> {
+    const records = (await this.recordsAsOf(where, at))
+      .filter((record) => (query.kind === undefined || record.entry.kind === query.kind) && (query.status === undefined || record.entry.status === query.status) && (query.q === undefined || matchesText(record.entry, query.q)))
+      .sort((a, b) => b.entry.updatedAt.getTime() - a.entry.updatedAt.getTime() || a.entry.id.localeCompare(b.entry.id));
+    return { entries: records.slice(query.offset, query.offset + query.limit).map(toEntry), total: records.length, limit: query.limit, offset: query.offset };
+  }
+
   /** List and search for a project: the knowledge it sees, optionally narrowed by scope. */
   async list(viewer: KnowledgeViewer, query: ListKnowledgeQuery): Promise<KnowledgeListResponse> {
     return this.listWhere(this.visibleCondition(viewer), query, [this.scopeCondition(viewer, query.scope)]);
@@ -374,20 +481,21 @@ export class KnowledgeService {
   }
 
   /** Entry with sources, relations (both directions) and history; 404 if the viewer does not see it. */
-  async detailVisible(viewer: KnowledgeViewer, entryId: string): Promise<KnowledgeEntryDetail> {
-    const record = await this.recordWhere(entryId, this.visibleCondition(viewer));
-    if (record === undefined) {
-      throw new NotFoundException("Knowledge entry not found.");
-    }
-    return this.detailOf(record, viewer);
+  async detailVisible(viewer: KnowledgeViewer, entryId: string, asOf?: string): Promise<KnowledgeEntryDetail> {
+    return this.detailWhere(entryId, this.visibleCondition(viewer), viewer, asOf);
   }
 
-  async detailInBase(baseId: string, entryId: string): Promise<KnowledgeEntryDetail> {
-    const record = await this.recordWhere(entryId, eq(knowledgeEntries.baseId, baseId));
+  async detailInBase(baseId: string, entryId: string, asOf?: string): Promise<KnowledgeEntryDetail> {
+    return this.detailWhere(entryId, eq(knowledgeEntries.baseId, baseId), undefined, asOf);
+  }
+
+  private async detailWhere(entryId: string, visible: SQL, viewer: KnowledgeViewer | undefined, asOf: string | undefined): Promise<KnowledgeEntryDetail> {
+    const at = asOf === undefined ? undefined : asOfDate(asOf);
+    const record = at === undefined ? await this.recordWhere(entryId, visible) : (await this.recordsAsOf(and(visible, eq(knowledgeEntries.id, entryId)), at))[0];
     if (record === undefined) {
       throw new NotFoundException("Knowledge entry not found.");
     }
-    return this.detailOf(record, undefined);
+    return this.detailOf(record, viewer, at);
   }
 
   /** The list view of a record. */
@@ -396,11 +504,19 @@ export class KnowledgeService {
   }
 
   /** Entry detail; relations to entries the viewer does not see are left out (without a viewer: all). */
-  async detailOf(record: EntryRecord, viewer: KnowledgeViewer | undefined): Promise<KnowledgeEntryDetail> {
+  async detailOf(record: EntryRecord, viewer: KnowledgeViewer | undefined, at?: Date): Promise<KnowledgeEntryDetail> {
     const id = record.entry.id;
-    const sources = await this.db.select().from(knowledgeSources).where(eq(knowledgeSources.entryId, id)).orderBy(asc(knowledgeSources.createdAt), asc(knowledgeSources.id));
-    const history = await this.db.select().from(knowledgeHistory).where(eq(knowledgeHistory.entryId, id)).orderBy(asc(knowledgeHistory.at), asc(knowledgeHistory.id));
-    const [edgesOut, edgesIn] = await Promise.all([this.edgeEnds(id, "out", viewer), this.edgeEnds(id, "in", viewer)]);
+    const sources = await this.db
+      .select()
+      .from(knowledgeSources)
+      .where(and(eq(knowledgeSources.entryId, id), at === undefined ? undefined : lte(knowledgeSources.createdAt, at)))
+      .orderBy(asc(knowledgeSources.createdAt), asc(knowledgeSources.id));
+    const history = await this.db
+      .select()
+      .from(knowledgeHistory)
+      .where(and(eq(knowledgeHistory.entryId, id), at === undefined ? undefined : lte(knowledgeHistory.at, at)))
+      .orderBy(asc(knowledgeHistory.at), asc(knowledgeHistory.id));
+    const [edgesOut, edgesIn] = await Promise.all([this.edgeEnds(id, "out", viewer, at), this.edgeEnds(id, "in", viewer, at)]);
     return {
       ...toEntry(record),
       sources: sources.map(toSource),
@@ -418,7 +534,7 @@ export class KnowledgeService {
   }
 
   /** The entries at the other end of the edges of an entry. */
-  async edgeEnds(entryId: string, direction: "out" | "in", viewer: KnowledgeViewer | undefined): Promise<KnowledgeEdgeEnd[]> {
+  async edgeEnds(entryId: string, direction: "out" | "in", viewer: KnowledgeViewer | undefined, at?: Date): Promise<KnowledgeEdgeEnd[]> {
     const own = direction === "out" ? knowledgeEdges.fromId : knowledgeEdges.toId;
     const other = direction === "out" ? knowledgeEdges.toId : knowledgeEdges.fromId;
     const rows = await this.db
@@ -435,9 +551,17 @@ export class KnowledgeService {
       .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeEntries.baseId))
       .leftJoin(projects, eq(projects.id, knowledgeBases.projectId))
       .leftJoin(projectKnowledgeSettings, eq(projectKnowledgeSettings.projectId, knowledgeBases.projectId))
-      .where(and(eq(own, entryId), viewer === undefined ? undefined : this.visibleCondition(viewer)))
+      .where(and(eq(own, entryId), viewer === undefined ? undefined : this.visibleCondition(viewer), at === undefined ? undefined : lte(knowledgeEdges.createdAt, at)))
       .orderBy(asc(knowledgeEdges.createdAt), asc(knowledgeEdges.id));
-    return rows;
+    if (at === undefined || rows.length === 0) {
+      return rows;
+    }
+    // The other ends as they were then; those that did not exist yet drop out.
+    const past = new Map((await this.recordsAsOf(inArray(knowledgeEntries.id, rows.map((row) => row.entryId)), at)).map((record) => [record.entry.id, record.entry]));
+    return rows.flatMap((row) => {
+      const entry = past.get(row.entryId);
+      return entry === undefined ? [] : [{ ...row, title: entry.title, entryKind: entry.kind, entryStatus: entry.status }];
+    });
   }
 
   /** Number of proposed entries in the project's own base. */

@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, type OnInit, si
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideBlocks, lucideBookOpen, lucideGem, lucideGlobe, lucidePlug, lucideSquareKanban } from "@ng-icons/lucide";
+import { lucideBlocks, lucideBookOpen, lucideFolderTree, lucideGem, lucideGlobe, lucideHardDrive, lucideNotebook, lucidePlug, lucideSquareKanban } from "@ng-icons/lucide";
 import { ApproveConnectorRequest, ConnectorManifest, type ConnectorInfo } from "@orca/protocol";
 import { apiErrorMessage } from "../api/error-message";
 import { formatDateTime, t } from "../i18n/i18n";
@@ -31,7 +31,7 @@ const MANIFEST_EXAMPLE = `{
 @Component({
   selector: "orca-admin-connectors-page",
   imports: [RouterLink, PageHeader, Pill, NgIcon],
-  providers: [provideIcons({ lucideBlocks, lucideBookOpen, lucideGem, lucideGlobe, lucidePlug, lucideSquareKanban })],
+  providers: [provideIcons({ lucideBlocks, lucideBookOpen, lucideFolderTree, lucideGem, lucideGlobe, lucideHardDrive, lucideNotebook, lucidePlug, lucideSquareKanban })],
   host: { class: "page" },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `

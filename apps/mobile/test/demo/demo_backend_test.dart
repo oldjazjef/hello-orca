@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'dart:ui' show Rect;
 
+import 'package:orca_mobile/src/api/models/access_tokens.dart';
 import 'package:orca_mobile/src/api/models/board.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/activity.dart';
@@ -671,5 +672,65 @@ void main() {
     expect(job.jobNumber, greaterThan(0));
     final jobs = await api.listJobs(ids.workspace, ids.project);
     expect(jobs.any((item) => item.id == job.jobId), isTrue);
+  });
+
+  test('access tokens are listed, created once and revoked', () async {
+    final before = await api.listAccessTokens();
+    expect(before.tokens, hasLength(2));
+    expect(before.projects, isNotEmpty);
+    final created = await api.createAccessToken(
+      name: 'Desktop',
+      scope: AccessTokenScope.read,
+      allProjects: false,
+      projectIds: [before.projects.first.id],
+      expiresInDays: null,
+    );
+    expect(created.token, startsWith('orca_pat_'));
+    expect(created.token, endsWith(created.accessToken.hint));
+    expect(created.accessToken.expiresAt, isNull);
+    expect(created.accessToken.projects.single.id, before.projects.first.id);
+    await api.revokeAccessToken(created.accessToken.id);
+    final after = await api.listAccessTokens();
+    expect(after.tokens, hasLength(3));
+    expect(after.tokens.first.revoked, isTrue);
+  });
+
+  test('health, time travel and export of the knowledge', () async {
+    final ids = await firstProject();
+    final health = await api.getKnowledgeHealth(ids.workspace, ids.project);
+    expect(health.score, inInclusiveRange(0, 100));
+    expect(health.components, hasLength(6));
+    expect(health.history.length, greaterThan(1));
+    expect(health.history.last.score, health.score);
+
+    // The demo starts on 2026-12-16; a week before, only the older entries existed.
+    final today = await api.listKnowledge(ids.workspace, ids.project);
+    final past = await api.listKnowledge(
+      ids.workspace,
+      ids.project,
+      asOf: '2026-12-08',
+    );
+    expect(past.total, inExclusiveRange(0, today.total));
+    final graph = await api.getKnowledgeGraph(
+      ids.workspace,
+      ids.project,
+      asOf: '2026-12-08',
+    );
+    expect(graph.nodes.length, lessThan(today.total));
+    final entry = await api.getKnowledge(
+      ids.workspace,
+      ids.project,
+      past.entries.first.id,
+      asOf: '2026-12-08',
+    );
+    expect(entry.entry.title, past.entries.first.title);
+    // The past view does not change today's.
+    expect(
+      (await api.listKnowledge(ids.workspace, ids.project)).total,
+      today.total,
+    );
+
+    final zip = await api.exportKnowledge(ids.workspace, ids.project);
+    expect(zip.sublist(0, 4), [0x50, 0x4b, 0x03, 0x04]);
   });
 }

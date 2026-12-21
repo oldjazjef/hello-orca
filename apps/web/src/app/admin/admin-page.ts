@@ -5,6 +5,7 @@ import { RouterLink } from "@angular/router";
 import type { AdminHost, AdminJob, ServerStatus } from "@orca/protocol";
 import { catchError, map, merge, Observable, of, Subject, switchMap, takeWhile, timer } from "rxjs";
 import { PageHeader } from "../ui/page-header";
+import { EmbeddingsCard } from "./embeddings-card";
 import { UpdateCard } from "./update-card";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
@@ -31,7 +32,7 @@ const REFRESH_MS = 5000;
 /** Server status for instance admins: info and counters, jobs and hosts with runners; refreshes every 5 seconds. */
 @Component({
   selector: "orca-admin-page",
-  imports: [RouterLink, PageHeader, UpdateCard],
+  imports: [RouterLink, PageHeader, UpdateCard, EmbeddingsCard],
   host: { class: "page" },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -66,6 +67,9 @@ const REFRESH_MS = 5000;
 
         <h2 class="gap">{{ t("admin.update.heading") }}</h2>
         <orca-update-card />
+
+        <h2 class="gap">{{ t("external.embeddings.heading") }}</h2>
+        <orca-embeddings-card />
 
         <h2 class="gap">{{ t("admin.page.infoHeading") }}</h2>
         <div class="tiles" data-testid="admin-tiles">

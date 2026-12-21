@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { type ConnectorDocumentMetadata, ConnectorNetworkMode, ConnectorOriginKind, type ConnectorManifest, type ConnectorSettingValues, SyncRunStatus, SyncTrigger, ConnectorRunMode } from "@orca/protocol";
+import { AccessTokenScope, type KnowledgeHealthCounts, type ConnectorDocumentMetadata, ConnectorNetworkMode, ConnectorOriginKind, type ConnectorManifest, type ConnectorSettingValues, SyncRunStatus, SyncTrigger, ConnectorRunMode } from "@orca/protocol";
 import { KnowledgeHintMode, KnowledgeHintStage, KnowledgeHintStatus, type KnowledgeHintEntry, KnowledgeAction, KnowledgeActorKind, KnowledgeConfidentiality, KnowledgeEdgeKind, KnowledgeKind, KnowledgeProactivity, KnowledgeReviewers, KnowledgeScope, KnowledgeShareWith, KnowledgeSourceKind, KnowledgeStatus, type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
@@ -1521,3 +1521,66 @@ export const knowledgeDocumentChunks = pgTable(
 );
 
 export type KnowledgeDocumentChunkRow = typeof knowledgeDocumentChunks.$inferSelect;
+
+// ---------------------------------------------------------------- Stage 4: access tokens, health, semantic search
+
+export const accessTokenScopeEnum = pgEnum("access_token_scope", AccessTokenScope.enum);
+
+/** Personal access tokens for the external MCP endpoint; like session and host tokens only the SHA-256 is stored. */
+export const personalAccessTokens = pgTable(
+  "personal_access_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    /** Last 4 characters of the token. */
+    hint: text("hint").notNull(),
+    scope: accessTokenScopeEnum("scope").notNull().default("read"),
+    allProjects: boolean("all_projects").notNull().default(false),
+    projectIds: uuid("project_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    expiresAt: timestamptz("expires_at"),
+    revokedAt: timestamptz("revoked_at"),
+    lastUsedAt: timestamptz("last_used_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("personal_access_tokens_hash_unique").on(table.tokenHash), index("personal_access_tokens_user_idx").on(table.userId)],
+);
+
+export type PersonalAccessTokenRow = typeof personalAccessTokens.$inferSelect;
+
+/** One health value per day of a project's knowledge (`project_id`) or of a whole workspace (`project_id` null). */
+export const knowledgeHealthSnapshots = pgTable(
+  "knowledge_health_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    /** UTC day `YYYY-MM-DD`. */
+    day: text("day").notNull(),
+    score: integer("score"),
+    counts: jsonb("counts").$type<KnowledgeHealthCounts>().notNull(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_health_project_day_unique").on(table.projectId, table.day).where(sql`${table.projectId} IS NOT NULL`),
+    uniqueIndex("knowledge_health_workspace_day_unique").on(table.workspaceId, table.day).where(sql`${table.projectId} IS NULL`),
+  ],
+);
+
+/** Semantic search of the instance (one row). The embeddings table itself is created at runtime if `vector` exists. */
+export const knowledgeEmbeddingSettings = pgTable(
+  "knowledge_embedding_settings",
+  {
+    id: boolean("id").primaryKey().default(true),
+    providerId: uuid("provider_id").references(() => modelProviders.id, { onDelete: "set null" }),
+    model: text("model").notNull().default(""),
+    /** The provider's address when the admin chose it; if it changes later, nothing is sent until the admin confirms again. */
+    baseUrl: text("base_url").notNull().default(""),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [check("knowledge_embedding_settings_single", sql`${table.id}`)],
+);

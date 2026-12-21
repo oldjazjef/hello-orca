@@ -443,11 +443,11 @@ export const knowledge = {
   },
   connectors: {
     heading: "Connected sources",
-    description: "Documents from outside hello-orca (Confluence, Jira, websites, Obsidian vaults, MCP servers). They are copied in, searched, and proposals for the review are drawn from them.",
+    description: "Documents from outside hello-orca (Confluence, Jira, SharePoint, Notion, Google Drive, websites, Obsidian vaults, MCP servers). They are copied in, searched, and proposals for the review are drawn from them.",
     add: "Add source",
     allDocuments: "All documents",
     empty: "No connected sources yet.",
-    emptyHint: "Add Confluence, Jira, a website or an Obsidian vault. The connector runs on one of your hosts in its own container.",
+    emptyHint: "Add Confluence, Jira, SharePoint, Notion, Google Drive, a website or an Obsidian vault. The connector runs on one of your hosts in its own container.",
     emptyMember: "Owners and admins connect sources. You can read what they collected.",
     loadFailed: "The sources could not be loaded.",
     documentsLabel: "documents",

@@ -120,6 +120,12 @@ describe("AdminPage", () => {
         request.flush(update());
       }
     }
+    // The semantic search card asks for its settings once.
+    for (const request of http.match("/api/admin/knowledge/embeddings")) {
+      if (!request.cancelled) {
+        request.flush({ vector: "unavailable", providerId: null, model: "", providers: [], indexed: 0, total: 0, lastError: null });
+      }
+    }
     http.verify();
     vi.useRealTimers();
   });

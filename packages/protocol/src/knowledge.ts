@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { KnowledgeAsOf } from "./knowledge-external.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // Knowledge base ("Wissen", stage 1 = foundation): entries (requirements, decisions, rules, facts, content, concepts)
@@ -18,7 +19,7 @@ export type KnowledgeKind = z.infer<typeof KnowledgeKind>;
 export const KnowledgeStatus = z.enum(["proposed", "approved", "rejected", "outdated", "superseded"]);
 export type KnowledgeStatus = z.infer<typeof KnowledgeStatus>;
 
-/** `project_only` never leaves its project; `no_external` is kept for the later external MCP endpoint. */
+/** `project_only` never leaves its project; `no_external` is never handed to the external MCP endpoint. */
 export const KnowledgeConfidentiality = z.enum(["normal", "project_only", "no_external"]);
 export type KnowledgeConfidentiality = z.infer<typeof KnowledgeConfidentiality>;
 
@@ -182,6 +183,8 @@ export const ListKnowledgeQuery = z.object({
   kind: KnowledgeKind.optional(),
   status: KnowledgeStatus.optional(),
   scope: KnowledgeScopeFilter.default("all"),
+  /** Time travel: the knowledge as of this day or moment. */
+  asOf: KnowledgeAsOf.optional(),
   limit: z.coerce.number().int().min(1).max(KNOWLEDGE_LIST_MAX_LIMIT).default(KNOWLEDGE_LIST_DEFAULT_LIMIT),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -340,6 +343,7 @@ export type KnowledgeReviewActivity = z.infer<typeof KnowledgeReviewActivity>;
  * pattern is kept (the name), the value is replaced.
  */
 const SECRET_PATTERNS: readonly { readonly name: string; readonly pattern: RegExp }[] = [
+  { name: "hello-orca access token", pattern: /\borca_pat_[A-Za-z0-9_-]{20,}/g },
   { name: "private key", pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g },
   { name: "GitHub fine-grained token", pattern: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g },
   { name: "GitHub token", pattern: /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g },
