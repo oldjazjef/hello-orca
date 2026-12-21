@@ -209,6 +209,8 @@ export class KnowledgeService {
       shareProjectIds: row.shareProjectIds,
       reviewCountsAsWaiting: row.reviewCountsAsWaiting,
       lastScan,
+      maxHints: row.maxHints,
+      suppressedEntryIds: row.suppressedEntryIds,
     };
   }
 
@@ -227,6 +229,8 @@ export class KnowledgeService {
       ...(request.shareWith === undefined ? {} : { shareWith: request.shareWith }),
       ...(request.shareProjectIds === undefined ? {} : { shareProjectIds: unique(request.shareProjectIds).filter((id) => id !== projectId) }),
       ...(request.reviewCountsAsWaiting === undefined ? {} : { reviewCountsAsWaiting: request.reviewCountsAsWaiting }),
+      ...(request.maxHints === undefined ? {} : { maxHints: request.maxHints }),
+      ...(request.suppressedEntryIds === undefined ? {} : { suppressedEntryIds: unique(request.suppressedEntryIds) }),
     };
     await this.db
       .insert(projectKnowledgeSettings)
@@ -234,6 +238,16 @@ export class KnowledgeService {
       .onConflictDoUpdate({ target: projectKnowledgeSettings.projectId, set: { ...values, updatedAt: new Date() } });
     await this.changed(projectId);
     return this.settings(projectId);
+  }
+
+  /** "Never for this project": entries that are not suggested again. */
+  async suppress(projectId: string, entryIds: readonly string[]): Promise<void> {
+    const current = (await this.settings(projectId)).suppressedEntryIds;
+    const suppressedEntryIds = unique([...current, ...entryIds]).slice(-500);
+    await this.db
+      .insert(projectKnowledgeSettings)
+      .values({ projectId, suppressedEntryIds })
+      .onConflictDoUpdate({ target: projectKnowledgeSettings.projectId, set: { suppressedEntryIds, updatedAt: new Date() } });
   }
 
   /** Remembers the job of the latest scan. */
@@ -267,7 +281,7 @@ export class KnowledgeService {
     return viewer.agent ? sql`(${visible} AND ${knowledgeEntries.status} <> 'rejected')` : visible;
   }
 
-  private scopeCondition(viewer: KnowledgeViewer, scope: ListKnowledgeQuery["scope"]): SQL | undefined {
+  scopeCondition(viewer: KnowledgeViewer, scope: ListKnowledgeQuery["scope"]): SQL | undefined {
     switch (scope) {
       case "all":
         return undefined;
@@ -512,6 +526,13 @@ export class KnowledgeService {
     const notes = [note, redacted.length === 0 ? undefined : `Secrets redacted: ${redacted.join(", ")}.`].filter((part): part is string => part !== undefined);
     await this.addHistory(tx, row.id, actor, "created", notes.length === 0 ? null : notes.join(" "), { status: input.status, kind: input.kind });
     return { id: row.id, redacted };
+  }
+
+  /** Adds a source to an entry (redacting secrets in the excerpt) and notes it in the history; does not touch `updatedAt`. */
+  async addSource(tx: Transaction, entryId: string, source: { kind: KnowledgeSourceInput["kind"]; ref: string; url: string | null; excerpt: string | null }, actor: KnowledgeActing): Promise<void> {
+    const excerpt = source.excerpt === null ? null : redactSecrets(source.excerpt).text;
+    await tx.insert(knowledgeSources).values({ entryId, kind: source.kind, ref: source.ref.slice(0, 500), url: source.url, excerpt });
+    await this.addHistory(tx, entryId, actor, "edited", `Source added: ${source.kind} ${source.ref}.`, { source: { kind: source.kind, ref: source.ref } });
   }
 
   async addHistory(tx: Transaction, entryId: string, actor: KnowledgeActing, action: KnowledgeAction, note: string | null, snapshot: Record<string, unknown> | null): Promise<void> {

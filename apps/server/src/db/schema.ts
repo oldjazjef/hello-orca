@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { KnowledgeAction, KnowledgeActorKind, KnowledgeConfidentiality, KnowledgeEdgeKind, KnowledgeKind, KnowledgeProactivity, KnowledgeReviewers, KnowledgeScope, KnowledgeShareWith, KnowledgeSourceKind, KnowledgeStatus, type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
+import { KnowledgeHintMode, KnowledgeHintStage, KnowledgeHintStatus, type KnowledgeHintEntry, KnowledgeAction, KnowledgeActorKind, KnowledgeConfidentiality, KnowledgeEdgeKind, KnowledgeKind, KnowledgeProactivity, KnowledgeReviewers, KnowledgeScope, KnowledgeShareWith, KnowledgeSourceKind, KnowledgeStatus, type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -1289,7 +1289,45 @@ export const projectKnowledgeSettings = pgTable("project_knowledge_settings", {
   reviewCountsAsWaiting: boolean("review_counts_as_waiting").notNull().default(true),
   lastScanJobId: uuid("last_scan_job_id").references(() => jobs.id, { onDelete: "set null" }),
   lastScanAt: timestamptz("last_scan_at"),
+  /** How many entries a hint or a question names at most. */
+  maxHints: integer("max_hints").notNull().default(3),
+  /** Entries never suggested again in this project ("Never for this project"). */
+  suppressedEntryIds: uuid("suppressed_entry_ids").array().notNull().default(sql`'{}'::uuid[]`),
   updatedAt: timestamptz("updated_at").notNull().defaultNow(),
 });
 
 export type ProjectKnowledgeSettingsRow = typeof projectKnowledgeSettings.$inferSelect;
+
+export const knowledgeHintModeEnum = pgEnum("knowledge_hint_mode", KnowledgeHintMode.enum);
+export const knowledgeHintStageEnum = pgEnum("knowledge_hint_stage", KnowledgeHintStage.enum);
+export const knowledgeHintStatusEnum = pgEnum("knowledge_hint_status", KnowledgeHintStatus.enum);
+
+/**
+ * A proactive "Related knowledge" card or knowledge question in the chat (stage 2): the entries that matched a request, a
+ * plan or a job start, and, for a question, the answer. The card is a chat message of kind `system` (`message_id`).
+ */
+export const knowledgeHints = pgTable(
+  "knowledge_hints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    messageId: uuid("message_id")
+      .notNull()
+      .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
+    /** The thread the card belongs to (the request that started the work). */
+    threadId: uuid("thread_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
+    mode: knowledgeHintModeEnum("mode").notNull(),
+    stage: knowledgeHintStageEnum("stage").notNull(),
+    status: knowledgeHintStatusEnum("status").notNull(),
+    entries: jsonb("entries").$type<KnowledgeHintEntry[]>().notNull(),
+    appliedEntryIds: uuid("applied_entry_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    answeredByName: text("answered_by_name"),
+    answeredAt: timestamptz("answered_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("knowledge_hints_message_unique").on(table.messageId), index("knowledge_hints_thread_idx").on(table.threadId)],
+);
+
+export type KnowledgeHintRow = typeof knowledgeHints.$inferSelect;

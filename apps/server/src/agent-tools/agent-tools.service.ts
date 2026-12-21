@@ -19,6 +19,7 @@ import {
   type ProjectFile,
   type QuestionOption,
   REFERENCE_IMAGE_TYPES,
+  type KnowledgeLinkInput,
   type KnowledgeProposeInput,
   type RequestReviewInput,
   type ReviewVerdict,
@@ -171,6 +172,9 @@ export class AgentToolsService {
     }
     if (call.tool === "knowledge_propose") {
       return this.guarded(job, request, () => this.knowledgePropose(job, request.requestId, call.input));
+    }
+    if (call.tool === "knowledge_link") {
+      return this.guarded(job, request, () => this.knowledgeLink(job, request.requestId, call.input));
     }
     return this.guarded(job, request, () => this.askHuman(job, request.requestId, call.input));
   }
@@ -461,6 +465,25 @@ export class AgentToolsService {
         return undefined;
       }
       const result = fromKnowledge(await this.knowledge.propose(tx, job, input));
+      await this.complete(tx, job.id, requestId, result);
+      return result;
+    });
+    if (outcome === undefined) {
+      return (await this.storedOutcome(job.id, requestId))?.outcome;
+    }
+    if (outcome.ok) {
+      await this.knowledge.announce(job.projectId);
+    }
+    return outcome;
+  }
+
+  /** `knowledge_link`: attaches a job, plan, pull request or test to an entry; stored once per request. */
+  private async knowledgeLink(job: OwnedJob, requestId: string, input: KnowledgeLinkInput): Promise<Reply> {
+    const outcome = await this.db.transaction(async (tx): Promise<AgentOutcome | undefined> => {
+      if (!(await this.claim(tx, job, requestId, "knowledge_link"))) {
+        return undefined;
+      }
+      const result = fromKnowledge(await this.knowledge.link(tx, job, input));
       await this.complete(tx, job.id, requestId, result);
       return result;
     });

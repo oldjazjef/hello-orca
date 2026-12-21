@@ -121,6 +121,7 @@ describe("Claude invocation", () => {
       "mcp__orca__knowledge_related",
       "mcp__orca__knowledge_rules",
       "mcp__orca__knowledge_propose",
+      "mcp__orca__knowledge_link",
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
@@ -166,6 +167,7 @@ describe("Claude invocation", () => {
       "mcp__orca__knowledge_related",
       "mcp__orca__knowledge_rules",
       "mcp__orca__knowledge_propose",
+      "mcp__orca__knowledge_link",
       "mcp__orca__list_files",
       "mcp__orca__read_file",
       "mcp__orca__write_file",
@@ -379,6 +381,11 @@ describe("References in the prompt", () => {
     const note = knowledgeNote({ knowledge: { proactivity: "ask", rules } });
     expect(note).toContain("Approved rules of this project (follow them):\n  - [6c1a8b1f-9a1f-4d64-9a7e-2e3f4a5b6c7d] Use pnpm: Never npm.");
     expect(note).toContain("ask a human before you go on");
+    // Rule guard: the rules are also a self-review checklist; without rules there is nothing to check.
+    expect(note).toContain("Rule check: before you finish, review your change against the rules above");
+    expect(note).toContain("Rule violation [<rule id>]");
+    expect(knowledgeNote({ knowledge: { proactivity: "ask", rules: [] } })).not.toContain("Rule check");
+    expect(note).toContain("mcp__orca__knowledge_link");
     expect(knowledgeNote({ knowledge: { proactivity: "auto", rules: [] } })).toContain("on your own, without asking first");
     expect(knowledgeNote({ knowledge: { proactivity: "silent", rules: [] } })).toContain("quietly");
     expect(orcaNote(assignment({ knowledge: { proactivity: "hints", rules } }))).toContain("Point out relevant entries");

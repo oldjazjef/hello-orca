@@ -34,6 +34,7 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { KnowledgeProactivityService } from "../knowledge/knowledge-proactivity.service.js";
 import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { ReferencesService } from "../files/references.service.js";
 import { HarnessService } from "../harness/harness.service.js";
@@ -220,6 +221,7 @@ export class JobsService {
     private readonly references: ReferencesService,
     private readonly providers: ModelProvidersService,
     private readonly knowledge: KnowledgeService,
+    private readonly proactivity: KnowledgeProactivityService,
   ) {}
 
   /**
@@ -1554,11 +1556,22 @@ export class JobsService {
       jobId: row.job.id,
     });
     await this.announce(row.job.projectId, row.job.id);
+    if (next === "running" && !row.job.coordinator) {
+      await this.knowledgeHintsAtStart(row.job);
+    }
     if (terminal) {
       await this.startRecovery(row.job.id);
       await this.planProgress.jobFinished(row.job.id);
       await this.reportBack(row.job.id);
       await this.scheduler.schedule(row.job.projectId);
+    }
+  }
+
+  /** "Related knowledge" card in the job's thread when it starts (proactivity `hints`, `ask`, `auto`). Never fails the status report. */
+  private async knowledgeHintsAtStart(job: JobRow): Promise<void> {
+    const [project] = await this.db.select({ workspaceId: projects.workspaceId }).from(projects).where(eq(projects.id, job.projectId)).limit(1);
+    if (project !== undefined) {
+      await this.proactivity.onJobStart(project.workspaceId, { projectId: job.projectId, threadRootMessageId: job.threadRootMessageId, instruction: job.instruction });
     }
   }
 

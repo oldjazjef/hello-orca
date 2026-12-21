@@ -23,6 +23,7 @@ import {
   KnowledgeGetInput,
   KnowledgeProposeInput,
   KnowledgeRelatedInput,
+  KnowledgeLinkInput,
   KnowledgeRulesInput,
   KnowledgeSearchInput,
   knowledgeBriefText,
@@ -218,6 +219,17 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       inputSchema: KnowledgeProposeInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "knowledge_propose", input })),
+  );
+
+  server.registerTool(
+    "knowledge_link",
+    {
+      title: "Link work to knowledge",
+      description:
+        "Attaches your work to an existing knowledge entry of this project (usually a requirement or decision) so that the chain requirement, decision, plan, job, pull request and test can be followed. kind \"job\" (default ref: this job), \"plan\", \"pull_request\" (ref: number or URL) or \"test\" (ref: test file path, with line). Call it when you implemented a requirement, opened a pull request for it or wrote a test for it. entryId comes from knowledge_search, knowledge_rules or knowledge_related.",
+      inputSchema: KnowledgeLinkInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_link", input })),
   );
 
   server.registerTool(
@@ -839,6 +851,8 @@ export function describeResult(result: AgentSocketResult): string {
       return !result.created
         ? `The knowledge base already has this entry (ID ${result.id}, status ${result.status}).`
         : `Entry saved (ID ${result.id}). ${result.status === "approved" ? "It is approved." : "It waits for a human review."}${result.redacted.length === 0 ? "" : ` Secrets were replaced by [redacted]: ${result.redacted.join(", ")}.`}`;
+    case "knowledge_link":
+      return result.created ? `Linked ${result.kind} ${result.ref} to entry ${result.entryId}.` : `Entry ${result.entryId} already has ${result.kind} ${result.ref}.`;
     case "request_job":
       return `Task #${String(result.jobNumber)} created (ID ${result.jobId}).`;
     case "propose_plan":

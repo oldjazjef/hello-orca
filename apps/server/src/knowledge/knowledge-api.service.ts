@@ -12,16 +12,29 @@ import {
   type UpdateKnowledgeEntryRequest,
   type UpdateKnowledgeSettingsRequest,
   type AddKnowledgeEdgeRequest,
+  type AnswerKnowledgeHintRequest,
+  KNOWLEDGE_STARTER_MAX,
+  type KnowledgeBriefingJobResponse,
+  type KnowledgeCoverage,
+  type KnowledgeGraphQuery,
+  type KnowledgeGraphResponse,
+  type KnowledgeHint,
+  type KnowledgeStarterResponse,
+  type KnowledgeStarterSuggestionsResponse,
+  type KnowledgeTrace,
 } from "@orca/protocol";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
-import { chatMessages, workspaceMembers } from "../db/schema.js";
+import { chatMessages, knowledgeBases, knowledgeEdges, knowledgeEntries, projects, workspaceMembers } from "../db/schema.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { teamOverviews } from "../plans/coordinator.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { KnowledgeInsightService } from "./knowledge-insight.service.js";
+import { rankForStarter } from "./knowledge-match.js";
+import { KnowledgeProactivityService } from "./knowledge-proactivity.service.js";
 import { KnowledgeReferencesService } from "./knowledge-references.service.js";
 import { isTrustedSource } from "./knowledge-visibility.js";
 import { KnowledgeService, type ManageContext } from "./knowledge.service.js";
@@ -41,6 +54,18 @@ export const KNOWLEDGE_SCAN_INSTRUCTION = [
   "Do not change any files in the repositories. Entries from sources the project does not trust yet wait for a human review.",
 ].join("\n");
 
+/** Instruction of the project briefing job. */
+export const KNOWLEDGE_BRIEFING_INSTRUCTION = [
+  "Explain this project in 5 minutes from its knowledge base (a project briefing).",
+  "",
+  "1. Read the knowledge: call knowledge_rules for the approved rules and decisions, knowledge_search for requirements, facts and concepts (use several queries and the kinds requirement, decision, rule, fact, concept), and knowledge_related to follow what justifies, implements or contradicts an entry.",
+  "2. Write one short briefing for a new team member, in this order: goals of the project; the key requirements; the decisions with their reasons; the rules everybody follows; open gaps (requirements nobody implemented, decisions without a reason, concepts without a rule or fact); contradictions between entries.",
+  "3. Cite the entry IDs in square brackets for every statement, e.g. [6c1a8b1f-…]. Mark entries that are UNCERTAIN (proposed, not reviewed). Do not invent anything the knowledge does not say; say plainly where it is silent.",
+  "4. Post the briefing as one message in the thread (post_message), Markdown, short sections, about 500 words at most.",
+  "",
+  "Do not change any files and do not create knowledge entries.",
+].join("\n");
+
 /** What the project's HTTP API needs on top of `KnowledgeService`: permissions, from-message and the scan. */
 @Injectable()
 export class KnowledgeApiService {
@@ -51,6 +76,8 @@ export class KnowledgeApiService {
     private readonly chat: ChatService,
     private readonly jobs: JobsService,
     private readonly scheduler: JobScheduler,
+    private readonly insight: KnowledgeInsightService,
+    private readonly proactivity: KnowledgeProactivityService,
   ) {}
 
   private async context(membership: WorkspaceMembership, projectId: string): Promise<ManageContext> {
@@ -173,11 +200,24 @@ export class KnowledgeApiService {
 
   /** Starts the knowledge scan: a normal job that reads the repositories and the chat and proposes entries. */
   async scan(membership: WorkspaceMembership, projectId: string): Promise<KnowledgeScanResponse> {
+    const started = await this.startJob(membership, projectId, KNOWLEDGE_SCAN_INSTRUCTION, "Knowledge scan");
+    await this.knowledge.recordScan(projectId, started.jobId);
+    await this.knowledge.changed(projectId);
+    return started;
+  }
+
+  /** Starts the briefing: a normal job that explains the project from its knowledge; its result is posted like any job result. */
+  async briefing(membership: WorkspaceMembership, projectId: string): Promise<KnowledgeBriefingJobResponse> {
+    return this.startJob(membership, projectId, KNOWLEDGE_BRIEFING_INSTRUCTION, "Project briefing");
+  }
+
+  /** A job for the project's first Claude agent (otherwise any agent) with a note in the chat as its thread root. */
+  private async startJob(membership: WorkspaceMembership, projectId: string, instruction: string, label: string): Promise<{ jobId: string; jobNumber: number }> {
     await requireProject(this.db, membership.workspaceId, projectId);
     const teams = await teamOverviews(this.db, projectId);
     const target = teams.flatMap((overview) => overview.agents.map((agent) => ({ agent, team: overview.team }))).find((candidate) => candidate.agent.capability === "claude") ?? teams.flatMap((overview) => overview.agents.map((agent) => ({ agent, team: overview.team })))[0];
     if (target === undefined) {
-      throw new BadRequestException("The project has no agent that could run the scan. Create a team with an agent first.");
+      throw new BadRequestException(`The project has no agent that could run the ${label.toLowerCase()}. Create a team with an agent first.`);
     }
     const actor = await this.knowledge.actingUser(membership.userId);
     const created = await this.db.transaction(async (tx) => {
@@ -186,25 +226,126 @@ export class KnowledgeApiService {
         threadId: null,
         chatId: null,
         kind: "system",
-        body: `Knowledge scan started by ${actor.kind === "user" ? actor.name : "a member"} for @${target.agent.handle}.`,
+        body: `${label} started by ${actor.kind === "user" ? actor.name : "a member"} for @${target.agent.handle}.`,
       });
       const job = await this.jobs.insertJob(tx, {
         projectId,
         agent: target.agent,
         team: target.team,
-        instruction: KNOWLEDGE_SCAN_INSTRUCTION,
+        instruction,
         repositoryAliases: await this.jobs.repositoryAliasesFor(tx, projectId, target.agent),
         createdByUserId: membership.userId,
         threadRoot: root,
       });
       return { root, job };
     });
-    await this.knowledge.recordScan(projectId, created.job.id);
     await this.chat.announce([created.root]);
     await this.jobs.announce(projectId, created.job.id);
     await this.scheduler.schedule(projectId);
-    await this.knowledge.changed(projectId);
     return { jobId: created.job.id, jobNumber: created.job.number };
+  }
+
+  async graph(membership: WorkspaceMembership, projectId: string, query: KnowledgeGraphQuery): Promise<KnowledgeGraphResponse> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    await this.references.ensure(projectId);
+    return this.insight.graph({ viewer: this.knowledge.viewerOf(membership.workspaceId, projectId) }, query);
+  }
+
+  async trace(membership: WorkspaceMembership, projectId: string, entryId: string): Promise<KnowledgeTrace> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    return this.insight.trace(this.knowledge.viewerOf(membership.workspaceId, projectId), entryId);
+  }
+
+  async coverage(membership: WorkspaceMembership, projectId: string): Promise<KnowledgeCoverage> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    await this.references.ensure(projectId);
+    return this.insight.coverage(this.knowledge.viewerOf(membership.workspaceId, projectId));
+  }
+
+  async answerHint(membership: WorkspaceMembership, projectId: string, hintId: string, request: AnswerKnowledgeHintRequest): Promise<KnowledgeHint> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    return this.proactivity.answer(membership, projectId, hintId, request);
+  }
+
+  /** Approved rules and decisions of other bases the project sees, best fit for its name and description first. */
+  async starterSuggestions(membership: WorkspaceMembership, projectId: string): Promise<KnowledgeStarterSuggestionsResponse> {
+    const project = await requireProject(this.db, membership.workspaceId, projectId);
+    const viewer = this.knowledge.viewerOf(membership.workspaceId, projectId, true);
+    const list = await this.knowledge.listWhere(this.knowledge.visibleCondition(viewer), { q: undefined, kind: undefined, status: "approved", limit: 200, offset: 0 }, [
+      sql`${knowledgeEntries.kind} in ('rule', 'decision')`,
+      sql`not (${knowledgeBases.scope} = 'project' and ${knowledgeBases.projectId} = ${projectId})`,
+    ]);
+    const ranked = rankForStarter(`${project.name} ${project.description}`, list.entries);
+    const byId = new Map(list.entries.map((entry) => [entry.id, entry]));
+    const projectIds = [...new Set(list.entries.flatMap((entry) => (entry.projectId === null ? [] : [entry.projectId])))];
+    const names = new Map((projectIds.length === 0 ? [] : await this.db.select({ id: projects.id, name: projects.name }).from(projects).where(inArray(projects.id, projectIds))).map((row) => [row.id, row.name]));
+    const copied = await this.alreadyCopied(projectId, list.entries.map((entry) => entry.id));
+    return {
+      suggestions: ranked
+        .filter((item) => !copied.has(item.id))
+        .slice(0, KNOWLEDGE_STARTER_MAX)
+        .flatMap((item) => {
+          const entry = byId.get(item.id);
+          if (entry === undefined) {
+            return [];
+          }
+          const origin = entry.scope === "project" ? (names.get(entry.projectId ?? "") ?? "") : entry.scope === "workspace" ? "Workspace" : "Instance";
+          return [{ entryId: entry.id, kind: entry.kind, title: entry.title, body: entry.body, tags: entry.tags, scope: entry.scope, origin, score: item.score }];
+        }),
+    };
+  }
+
+  /** Entries of other bases that this project's entries already point to with `similar_to` (copied before). */
+  private async alreadyCopied(projectId: string, ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) {
+      return new Set();
+    }
+    const rows = await this.db
+      .select({ toId: knowledgeEdges.toId })
+      .from(knowledgeEdges)
+      .innerJoin(knowledgeEntries, eq(knowledgeEntries.id, knowledgeEdges.fromId))
+      .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeEntries.baseId))
+      .where(and(inArray(knowledgeEdges.toId, [...ids]), eq(knowledgeBases.projectId, projectId), eq(knowledgeEdges.kind, "similar_to")));
+    return new Set(rows.map((row) => row.toId));
+  }
+
+  /** Copies the chosen rules and decisions into the project as approved entries (or proposed ones if the caller may not review). */
+  async starter(membership: WorkspaceMembership, projectId: string, entryIds: readonly string[]): Promise<KnowledgeStarterResponse> {
+    const ctx = await this.context(membership, projectId);
+    const viewer = this.knowledge.viewerOf(membership.workspaceId, projectId, true);
+    const visible = this.knowledge.visibleCondition(viewer);
+    const unique = [...new Set(entryIds)];
+    const copied = await this.alreadyCopied(projectId, unique);
+    let created = 0;
+    for (const id of unique) {
+      const source = copied.has(id) ? undefined : await this.knowledge.recordWhere(id, visible);
+      if (source === undefined || source.baseProjectId === projectId || source.entry.status !== "approved" || (source.entry.kind !== "rule" && source.entry.kind !== "decision")) {
+        continue;
+      }
+      const origin = source.scope === "project" ? ((await this.db.select({ name: projects.name }).from(projects).where(eq(projects.id, source.baseProjectId ?? "")).limit(1))[0]?.name ?? "another project") : source.scope === "workspace" ? "the workspace" : "the instance";
+      await this.db.transaction((tx) =>
+        this.knowledge.insertEntry(
+          tx,
+          ctx.baseId,
+          ctx.actor,
+          {
+            kind: source.entry.kind,
+            title: source.entry.title,
+            body: source.entry.body,
+            tags: source.entry.tags,
+            status: ctx.mayReview ? "approved" : "proposed",
+            sources: [{ kind: "manual", ref: `entry:${source.entry.id}`, excerpt: `Copied from ${origin}.` }],
+            relations: [{ toId: source.entry.id, kind: "similar_to" }],
+          },
+          `Copied from ${origin} (project starter).`,
+        ),
+      );
+      created += 1;
+    }
+    if (created > 0) {
+      await this.knowledge.changed(projectId);
+    }
+    return { created, skipped: unique.length - created };
   }
 }
 

@@ -4,6 +4,7 @@ import {
   type KnowledgeBrief,
   type KnowledgeEntry,
   type KnowledgeGetInput,
+  type KnowledgeLinkInput,
   type KnowledgeProposeInput,
   type KnowledgeRelatedInput,
   type KnowledgeRulesInput,
@@ -12,7 +13,7 @@ import {
 } from "@orca/protocol";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { agentQuestions, knowledgeEntries, knowledgeSources } from "../db/schema.js";
+import { agentQuestions, jobs, knowledgeBases, knowledgeEntries, knowledgeSources, planTasks, plans } from "../db/schema.js";
 import { KnowledgeReferencesService } from "./knowledge-references.service.js";
 import { isTrustedSource } from "./knowledge-visibility.js";
 import { KnowledgeService } from "./knowledge.service.js";
@@ -31,7 +32,7 @@ export type KnowledgeToolOutcome = { readonly ok: true; readonly result: AgentTo
 /** Statuses `knowledge_search` covers when the agent names none. */
 const DEFAULT_STATUSES: readonly KnowledgeStatus[] = ["approved", "proposed"];
 /** Only entries that are valid now. */
-const VALID_NOW = sql`(${knowledgeEntries.validUntil} is null or ${knowledgeEntries.validUntil} > now()) and (${knowledgeEntries.validFrom} is null or ${knowledgeEntries.validFrom} <= now())`;
+export const VALID_NOW = sql`(${knowledgeEntries.validUntil} is null or ${knowledgeEntries.validUntil} > now()) and (${knowledgeEntries.validFrom} is null or ${knowledgeEntries.validFrom} <= now())`;
 
 /**
  * The knowledge tools of the runner MCP (`knowledge_search`, `knowledge_get`, `knowledge_related`, `knowledge_rules`,
@@ -128,16 +129,64 @@ export class KnowledgeAgentService {
     const claimBacked = input.sourceKind !== "human_answer" || (await this.jobHasAnsweredQuestion(tx, job.id));
     const status: KnowledgeStatus = claimBacked && isTrustedSource(settings.trustedSources, input.sourceKind) ? "approved" : "proposed";
     const actor = { kind: "agent", jobId: job.id, jobNumber: job.number } as const;
+    // Traceability: an entry that relates to others also names its job, and the plan if the job is a subtask of one.
+    const planNumber = await this.planNumberOf(tx, job.id);
     const created = await this.knowledge.insertEntry(tx, base.id, actor, {
         kind: input.kind,
         title: input.title,
         body: input.body,
         tags: input.tags,
         status,
-        sources: [{ kind: input.sourceKind, ref: input.sourceRef ?? `job #${String(job.number)}` }],
+        sources: [
+          { kind: input.sourceKind, ref: input.sourceRef ?? `job #${String(job.number)}` },
+          ...(input.sourceKind !== "job" && (input.relatesTo?.length ?? 0) > 0 ? [{ kind: "job" as const, ref: `job #${String(job.number)}` }] : []),
+          ...(planNumber === undefined ? [] : [{ kind: "plan" as const, ref: `plan #${String(planNumber)}` }]),
+        ],
         relations: (input.relatesTo ?? []).map((relation) => ({ toId: relation.id, kind: relation.kind })),
     });
     return { ok: true, result: { tool: "knowledge_propose", id: created.id, status, redacted: created.redacted, created: true } };
+  }
+
+  /** Number of the plan (its coordinator job) that the job is a subtask of; `undefined` for jobs outside a plan. */
+  private async planNumberOf(tx: Transaction, jobId: string): Promise<number | undefined> {
+    const [row] = await tx
+      .select({ number: jobs.number })
+      .from(planTasks)
+      .innerJoin(plans, eq(plans.id, planTasks.planId))
+      .innerJoin(jobs, eq(jobs.id, plans.coordinatorJobId))
+      .where(eq(planTasks.jobId, jobId))
+      .limit(1);
+    return row?.number;
+  }
+
+  /**
+   * `knowledge_link`: attaches a job, plan, pull request or test as a source to an entry of the project's own base
+   * (traceability from a requirement to its implementation). Runs in the caller's transaction.
+   */
+  async link(tx: Transaction, job: KnowledgeToolJob, input: KnowledgeLinkInput): Promise<KnowledgeToolOutcome> {
+    const [row] = await tx
+      .select({ id: knowledgeEntries.id, title: knowledgeEntries.title })
+      .from(knowledgeEntries)
+      .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeEntries.baseId))
+      .where(and(eq(knowledgeEntries.id, input.entryId), eq(knowledgeBases.projectId, job.projectId), inArray(knowledgeEntries.status, ["proposed", "approved", "outdated"])))
+      .limit(1);
+    if (row === undefined) {
+      return { ok: false, error: "There is no knowledge entry with this ID in this project's own base that can be linked." };
+    }
+    if (input.ref === undefined && input.kind !== "job") {
+      return { ok: false, error: `ref is required for kind "${input.kind}" (pull request number or URL, test file path, plan number).` };
+    }
+    const ref = input.ref ?? `job #${String(job.number)}`;
+    const existing = await tx
+      .select({ id: knowledgeSources.id })
+      .from(knowledgeSources)
+      .where(and(eq(knowledgeSources.entryId, row.id), eq(knowledgeSources.kind, input.kind), eq(knowledgeSources.ref, ref)))
+      .limit(1);
+    if (existing.length > 0) {
+      return { ok: true, result: { tool: "knowledge_link", entryId: row.id, kind: input.kind, ref, created: false } };
+    }
+    await this.knowledge.addSource(tx, row.id, { kind: input.kind, ref, url: input.url ?? null, excerpt: input.note ?? null }, { kind: "agent", jobId: job.id, jobNumber: job.number });
+    return { ok: true, result: { tool: "knowledge_link", entryId: row.id, kind: input.kind, ref, created: true } };
   }
 
   private async jobHasAnsweredQuestion(tx: Transaction, jobId: string): Promise<boolean> {

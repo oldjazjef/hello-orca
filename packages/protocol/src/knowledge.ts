@@ -25,7 +25,7 @@ export type KnowledgeConfidentiality = z.infer<typeof KnowledgeConfidentiality>;
 /**
  * Where an entry comes from. As a trusted source, `chat_message` only counts for messages written by owners or admins.
  */
-export const KnowledgeSourceKind = z.enum(["manual", "chat_message", "plan", "reference", "repo_file", "job", "feedback", "human_answer"]);
+export const KnowledgeSourceKind = z.enum(["manual", "chat_message", "plan", "reference", "repo_file", "job", "feedback", "human_answer", "pull_request", "test"]);
 export type KnowledgeSourceKind = z.infer<typeof KnowledgeSourceKind>;
 
 export const KnowledgeEdgeKind = z.enum(["justifies", "implements", "supersedes", "contradicts", "depends_on", "concerns", "similar_to"]);
@@ -58,6 +58,9 @@ export const KNOWLEDGE_REASON_MAX = 1000;
 export const KNOWLEDGE_BULK_MAX = 100;
 export const KNOWLEDGE_LIST_MAX_LIMIT = 100;
 export const KNOWLEDGE_LIST_DEFAULT_LIMIT = 30;
+/** How many entries a hint names by default, and at most. */
+export const DEFAULT_KNOWLEDGE_MAX_HINTS = 3;
+export const KNOWLEDGE_MAX_HINTS_LIMIT = 5;
 /** How many approved rules go into a job briefing. */
 export const KNOWLEDGE_BRIEFING_RULES_MAX = 20;
 /** Source kinds that are auto-approved by default. */
@@ -272,6 +275,10 @@ export const KnowledgeSettings = z.object({
   /** Whether proposed entries count as "waits on you" in the chat activity. */
   reviewCountsAsWaiting: z.boolean(),
   lastScan: KnowledgeLastScan.nullable(),
+  /** How many entries a hint or a question names at most (1 to 5). */
+  maxHints: z.number().int().min(1).max(KNOWLEDGE_MAX_HINTS_LIMIT).default(DEFAULT_KNOWLEDGE_MAX_HINTS),
+  /** Entries the project never wants suggested again ("Never for this project"). */
+  suppressedEntryIds: z.array(z.uuid()).max(500).default([]),
 });
 export type KnowledgeSettings = z.infer<typeof KnowledgeSettings>;
 
@@ -283,6 +290,8 @@ export const DEFAULT_KNOWLEDGE_SETTINGS: KnowledgeSettings = {
   shareProjectIds: [],
   reviewCountsAsWaiting: true,
   lastScan: null,
+  maxHints: DEFAULT_KNOWLEDGE_MAX_HINTS,
+  suppressedEntryIds: [],
 };
 
 /** Body of `PUT …/knowledge/settings`: only the given fields change. */
@@ -294,6 +303,9 @@ export const UpdateKnowledgeSettingsRequest = z
     shareWith: KnowledgeShareWith.optional(),
     shareProjectIds: z.array(z.uuid()).max(200).optional(),
     reviewCountsAsWaiting: z.boolean().optional(),
+    maxHints: z.number().int().min(1).max(KNOWLEDGE_MAX_HINTS_LIMIT).optional(),
+    /** Replaces the list of entries that are never suggested again (to take one off it). */
+    suppressedEntryIds: z.array(z.uuid()).max(500).optional(),
   })
   .refine((request) => Object.values(request).some((value) => value !== undefined), { error: "Nothing to change." });
 export type UpdateKnowledgeSettingsRequest = z.output<typeof UpdateKnowledgeSettingsRequest>;
@@ -362,7 +374,7 @@ export function redactSecrets(text: string): RedactionResult {
 
 // ---------------------------------------------------------------- Agent tools (runner MCP)
 
-export const KnowledgeToolName = z.enum(["knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose"]);
+export const KnowledgeToolName = z.enum(["knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link"]);
 export type KnowledgeToolName = z.infer<typeof KnowledgeToolName>;
 
 export const KNOWLEDGE_TOOL_LIMIT_MAX = 30;
@@ -414,6 +426,27 @@ export const KnowledgeProposeInput = z.object({
   relatesTo: z.array(KnowledgeRelation).max(10).optional(),
 });
 export type KnowledgeProposeInput = z.output<typeof KnowledgeProposeInput>;
+
+/** What an agent may attach to an existing entry (traceability: requirement → plan → job → pull request → test). */
+export const KnowledgeLinkSourceKind = z.enum(["job", "plan", "pull_request", "test"]);
+export type KnowledgeLinkSourceKind = z.infer<typeof KnowledgeLinkSourceKind>;
+
+/**
+ * Input of `knowledge_link`: attaches a job, plan, pull request or test file to an entry of the project (usually a
+ * requirement or decision) as a source. Without `ref` the agent's own job is attached.
+ */
+export const KnowledgeLinkInput = z.object({
+  entryId: z.uuid(),
+  kind: KnowledgeLinkSourceKind,
+  /** Pull request number or URL, test file path (with line), plan or job number. Without a value: this job. */
+  ref: z.string().trim().min(1).max(500).optional(),
+  url: z.string().trim().max(2000).optional(),
+  note: z.string().max(KNOWLEDGE_EXCERPT_MAX).optional(),
+});
+export type KnowledgeLinkInput = z.output<typeof KnowledgeLinkInput>;
+
+export const KnowledgeLinkResult = z.object({ tool: z.literal("knowledge_link"), entryId: z.uuid(), kind: KnowledgeLinkSourceKind, ref: z.string(), /** `false`: the source was already there. */ created: z.boolean() });
+export type KnowledgeLinkResult = z.infer<typeof KnowledgeLinkResult>;
 
 /** An entry as the agent sees it (shortened). `uncertain`: still proposed, not reviewed by a human. */
 export const KnowledgeBrief = z.object({

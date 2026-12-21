@@ -2,6 +2,8 @@ import { Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from "@
 import {
   CreateKnowledgeEntryRequest,
   type KnowledgeEntryDetail,
+  KnowledgeGraphQuery,
+  type KnowledgeGraphResponse,
   type KnowledgeListResponse,
   ListKnowledgeQuery,
   RejectKnowledgeRequest,
@@ -14,13 +16,23 @@ import { parseOrBadRequest, ZodBody } from "../common/zod-validation.pipe.js";
 import { InstanceAdminGuard } from "../admin/admin.guard.js";
 import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { instanceBaseContext, workspaceBaseContext } from "./knowledge-api.service.js";
+import { KnowledgeInsightService } from "./knowledge-insight.service.js";
 import { KnowledgeService } from "./knowledge.service.js";
 
 /** The knowledge base of a workspace: all members read, owners and admins write and review. */
 @Controller("workspaces/:workspaceId/knowledge")
 @UseGuards(WorkspaceAccessGuard)
 export class WorkspaceKnowledgeController {
-  constructor(private readonly knowledge: KnowledgeService) {}
+  constructor(
+    private readonly knowledge: KnowledgeService,
+    private readonly insight: KnowledgeInsightService,
+  ) {}
+
+  @Get("graph")
+  async graph(@Membership() membership: WorkspaceMembership, @Query() query: unknown): Promise<KnowledgeGraphResponse> {
+    const ctx = await workspaceBaseContext(this.knowledge, membership);
+    return this.insight.graph({ baseId: ctx.baseId }, parseOrBadRequest(KnowledgeGraphQuery, query));
+  }
 
   @Get()
   async list(@Membership() membership: WorkspaceMembership, @Query() query: unknown): Promise<KnowledgeListResponse> {
@@ -72,7 +84,16 @@ export class WorkspaceKnowledgeController {
 /** The instance-wide knowledge base: every signed-in user reads, instance admins write and review. */
 @Controller("knowledge")
 export class InstanceKnowledgeController {
-  constructor(private readonly knowledge: KnowledgeService) {}
+  constructor(
+    private readonly knowledge: KnowledgeService,
+    private readonly insight: KnowledgeInsightService,
+  ) {}
+
+  @Get("graph")
+  async graph(@CurrentUser() user: AuthenticatedUser, @Query() query: unknown): Promise<KnowledgeGraphResponse> {
+    const ctx = await instanceBaseContext(this.knowledge, user.id, user.isInstanceAdmin);
+    return this.insight.graph({ baseId: ctx.baseId }, parseOrBadRequest(KnowledgeGraphQuery, query));
+  }
 
   @Get()
   async list(@CurrentUser() user: AuthenticatedUser, @Query() query: unknown): Promise<KnowledgeListResponse> {
