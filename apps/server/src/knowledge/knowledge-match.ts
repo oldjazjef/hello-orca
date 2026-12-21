@@ -129,7 +129,7 @@ export interface BriefingCandidate extends Omit<MatchCandidate, "kind"> {
 }
 
 /**
- * The rules of a job briefing, best first: the global ones, then those that share words with the instruction (title
+ * The rules of a job briefing, best first: the global ones (at most half of the places), then those that share words with the instruction (title
  * weighs 3, tags 2, text 1), then the most recently confirmed. No threshold: free places are always filled.
  */
 export function rankBriefingRules<T extends BriefingCandidate>(instruction: string, candidates: readonly T[], limit: number): T[] {
@@ -141,14 +141,13 @@ export function rankBriefingRules<T extends BriefingCandidate>(instruction: stri
     const score = wanted.reduce((sum, word) => sum + (title.has(word) ? 3 : tags.has(word) ? 2 : body.has(word) ? 1 : 0), 0);
     return { candidate, score };
   });
-  return scored
-    .sort(
-      (a, b) =>
-        Number(b.candidate.global) - Number(a.candidate.global) ||
-        b.score - a.score ||
-        Date.parse(b.candidate.confirmedAt) - Date.parse(a.candidate.confirmedAt) ||
-        (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0),
-    )
-    .slice(0, limit)
-    .map((item) => item.candidate);
+  const byRelevance = (a: (typeof scored)[number], b: (typeof scored)[number]): number =>
+    b.score - a.score ||
+    Date.parse(b.candidate.confirmedAt) - Date.parse(a.candidate.confirmedAt) ||
+    (a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0);
+  // Global rules go first, but take at most half of the places, so rules that fit the task always get room.
+  const globalFirst = scored.filter((item) => item.candidate.global).sort(byRelevance).slice(0, Math.floor(limit / 2));
+  const chosen = new Set(globalFirst.map((item) => item.candidate.id));
+  const rest = scored.filter((item) => !chosen.has(item.candidate.id)).sort(byRelevance);
+  return [...globalFirst, ...rest].slice(0, limit).map((item) => item.candidate);
 }

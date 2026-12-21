@@ -82,6 +82,11 @@ describe("rankBriefingRules", () => {
     expect(rankBriefingRules("Please add a migration for the database", rules, 2).map((item) => item.id)).toEqual(["global", "title"]);
   });
 
+  it("gives global rules at most half of the places", () => {
+    const many = [...rules, rule("global2", "Be brief", "2025-01-02T00:00:00.000Z", { global: true }), rule("global3", "Be calm", "2025-01-03T00:00:00.000Z", { global: true })];
+    expect(rankBriefingRules("Please add a migration for the database", many, 4).map((item) => item.id)).toEqual(["global3", "global2", "title", "body"]);
+  });
+
   it("falls back to recency for an instruction without topic words", () => {
     expect(rankBriefingRules("", rules, 3).map((item) => item.id)).toEqual(["global", "newest", "older"]);
   });
