@@ -8,6 +8,7 @@ import { formatDate, t } from "../i18n/i18n";
 import { ProjectStream } from "../realtime/project-stream";
 import { ProjectChats } from "./project-chats";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
+import { WaitingBar } from "./waiting-bar";
 import { ChatMessageItem, jobThreadRootId } from "./chat-message";
 import { ChatStore } from "./chat-store";
 import { isSettledQuestionCopy } from "./question-card";
@@ -54,7 +55,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
  */
 @Component({
   selector: "orca-project-chat",
-  imports: [ChatMessageItem, ChatComposer, NgIcon, ImageGallery],
+  imports: [ChatMessageItem, ChatComposer, NgIcon, ImageGallery, WaitingBar],
   providers: [provideIcons({ lucideArchive, lucideGitFork, lucideMessageSquare, lucidePencil })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -133,6 +134,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
         <button type="button" class="btn btn-primary btn-sm unseen" (click)="jumpToEnd()" data-testid="new-messages">{{ t("chat.main.newMessages") }}</button>
       }
       <div class="foot">
+        <orca-waiting-bar />
         <orca-chat-composer
           inputId="chat-composer"
           [placeholder]="placeholder()"

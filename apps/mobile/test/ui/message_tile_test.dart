@@ -221,9 +221,7 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
   });
 
-  testWidgets('image: shows the smaller version in the chat', (
-    tester,
-  ) async {
+  testWidgets('image: shows the smaller version in the chat', (tester) async {
     final full = <String>[];
     final small = <String>[];
     await tester.pumpWidget(

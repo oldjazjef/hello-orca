@@ -329,6 +329,16 @@ export const chat: Messages["chat"] = {
     },
     steps: "Schritte dieser Arbeit",
   },
+  waiting: {
+    heading: "Wartet auf dich",
+    approval: "{job}: Change Set bereit zum Mergen",
+    conflict: "{job}: Merge-Konflikt",
+    login: "{job}: Anmeldung nötig",
+    question: "{job}: Frage wartet auf deine Antwort",
+    plan: "{job}: Plan wartet auf Freigabe",
+    more: "{count} weitere",
+    less: "Weniger zeigen",
+  },
   work: {
     steps: "Schritte",
     more: "{count} frühere Schritte zeigen",

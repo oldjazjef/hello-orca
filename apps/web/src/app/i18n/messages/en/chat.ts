@@ -330,6 +330,16 @@ export const chat = {
     },
     steps: "Steps of this work",
   },
+  waiting: {
+    heading: "Waiting on you",
+    approval: "{job}: change set ready to merge",
+    conflict: "{job}: merge conflict",
+    login: "{job}: sign-in needed",
+    question: "{job}: question waiting for your answer",
+    plan: "{job}: plan waiting for approval",
+    more: "{count} more",
+    less: "Show less",
+  },
   work: {
     steps: "Steps",
     more: "Show {count} earlier steps",
