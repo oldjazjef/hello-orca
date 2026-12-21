@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
+import 'package:orca_mobile/src/api/models/activity.dart';
 import 'package:orca_mobile/src/api/models/auth.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
@@ -41,9 +42,16 @@ typedef _Overview = ({
   List<Project> projects,
 });
 
+/// How often the overview asks what is going on in the projects while it is shown.
+const _activityInterval = Duration(seconds: 20);
+
 class _HomeScreenState extends State<HomeScreen> {
   String? _workspaceId;
   late Future<_Overview> _overview = _load();
+
+  /// Per project: waits for the person and/or running, like the web overview.
+  Map<String, ProjectActivity> _activity = const {};
+  Timer? _activityTimer;
 
   OrcaApiClient get _api => widget.state.api!;
 
@@ -53,10 +61,15 @@ class _HomeScreenState extends State<HomeScreen> {
     widget.state.pendingTarget.addListener(_openPendingTarget);
     // A target set while this screen was not there yet (switching the server, cold start).
     WidgetsBinding.instance.addPostFrameCallback((_) => _openPendingTarget());
+    _activityTimer = Timer.periodic(
+      _activityInterval,
+      (_) => unawaited(_loadActivity()),
+    );
   }
 
   @override
   void dispose() {
+    _activityTimer?.cancel();
     widget.state.pendingTarget.removeListener(_openPendingTarget);
     super.dispose();
   }
@@ -108,11 +121,25 @@ class _HomeScreenState extends State<HomeScreen> {
       orElse: () => workspaces.first,
     );
     _workspaceId = workspace.id;
-    return (
-      workspaces: workspaces,
-      workspace: workspace,
-      projects: await _api.listProjects(workspace.id),
-    );
+    final projects = await _api.listProjects(workspace.id);
+    await _loadActivity();
+    return (workspaces: workspaces, workspace: workspace, projects: projects);
+  }
+
+  /// Refreshes the status of the projects; without it only the marks are missing.
+  Future<void> _loadActivity() async {
+    final workspaceId = _workspaceId;
+    if (workspaceId == null) {
+      return;
+    }
+    try {
+      final activity = projectActivities(await _api.chatActivity(workspaceId));
+      if (mounted && workspaceId == _workspaceId) {
+        setState(() => _activity = activity);
+      }
+    } on OrcaException {
+      // The next round tries again.
+    }
   }
 
   void _reload() => setState(() => _overview = _load());
@@ -160,6 +187,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if ((changed ?? false) && mounted) {
       _reload();
+    } else {
+      unawaited(_loadActivity());
     }
   }
 
@@ -307,6 +336,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: ProjectCard(
                               project: project,
+                              activity: _activity[project.id],
                               onTap: () =>
                                   unawaited(_openProject(workspace, project)),
                             ),
@@ -406,10 +436,18 @@ class _WorkspaceLabel extends StatelessWidget {
 
 /// Card of a project: “# name”, description and creation date.
 class ProjectCard extends StatelessWidget {
-  const ProjectCard({required this.project, required this.onTap, super.key});
+  const ProjectCard({
+    required this.project,
+    required this.onTap,
+    this.activity,
+    super.key,
+  });
 
   final Project project;
   final VoidCallback onTap;
+
+  /// What is going on in the project; `null` = nothing.
+  final ProjectActivity? activity;
 
   @override
   Widget build(BuildContext context) {
@@ -454,6 +492,30 @@ class ProjectCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
+              if (activity case final activity? when activity.needsInput)
+                Pill(
+                  key: const Key('project-needs-input'),
+                  label: l10n.projectNeedsInput(
+                    activity.reasons
+                        .map((reason) => reasonLabel(l10n, reason))
+                        .join(', '),
+                  ),
+                  tone: Tone.warning,
+                  leading: const _AttentionDot(),
+                ),
+              if (activity?.working ?? false)
+                Pill(
+                  key: const Key('project-working'),
+                  label: l10n.projectWorking,
+                  tone: Tone.info,
+                  leading: SizedBox.square(
+                    dimension: 10,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: colors.tone(Tone.info).foreground,
+                    ),
+                  ),
+                ),
               Pill(
                 label: l10n.createdOn(
                   dateLabel(project.createdAt, l10n.localeName),
@@ -471,4 +533,23 @@ class ProjectCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Short name of a reason for the project card.
+String reasonLabel(AppLocalizations l10n, AttentionReason reason) =>
+    switch (reason) {
+      AttentionReason.question => l10n.reasonQuestion,
+      AttentionReason.login => l10n.reasonLogin,
+      AttentionReason.plan => l10n.reasonPlan,
+      AttentionReason.approval => l10n.reasonApproval,
+      AttentionReason.conflict => l10n.reasonConflict,
+    };
+
+/// Yellow dot as in the sidebar of the web app: your input is needed.
+class _AttentionDot extends StatelessWidget {
+  const _AttentionDot();
+
+  @override
+  Widget build(BuildContext context) =>
+      const StatusDot(color: Color(0xFFF2C14E));
 }

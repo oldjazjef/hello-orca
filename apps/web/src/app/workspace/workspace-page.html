@@ -52,10 +52,19 @@
           <ul class="project-grid" data-testid="project-list">
             @for (project of ctx.projects; track project.id) {
               <li>
-                <a class="card project-card" [routerLink]="['/w', workspace.id, 'p', project.id]">
+                @let status = projectStatus().get(project.id);
+                <a class="card project-card" [class.project-card--attention]="status !== undefined && status.reasons.length > 0" [routerLink]="['/w', workspace.id, 'p', project.id]" data-testid="project-card">
                   <span class="card-title"><ng-icon name="lucideHash" size="16" aria-hidden="true" />{{ project.name }}</span>
                   <span class="muted description">{{ project.description === "" ? t("workspace.page.noDescription") : project.description }}</span>
-                  <span class="meta"><orca-pill>{{ t("workspace.page.createdOn", { date: formatDate(project.createdAt) }) }}</orca-pill></span>
+                  <span class="meta">
+                    @if (status !== undefined && status.reasons.length > 0) {
+                      <orca-pill variant="warning" data-testid="project-status-attention"><span class="activity activity--attention" aria-hidden="true"></span>{{ attentionText(status.reasons) }}</orca-pill>
+                    }
+                    @if (status?.working) {
+                      <orca-pill variant="info" data-testid="project-status-working"><span class="activity activity--working" aria-hidden="true"></span>{{ t("workspace.page.statusWorking") }}</orca-pill>
+                    }
+                    <orca-pill>{{ t("workspace.page.createdOn", { date: formatDate(project.createdAt) }) }}</orca-pill>
+                  </span>
                 </a>
               </li>
             }

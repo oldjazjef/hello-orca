@@ -495,5 +495,12 @@
   "deleteConfirmLabel": "Zum Bestätigen den Projektnamen eintippen",
   "deleteIrreversible": "Das lässt sich nicht rückgängig machen.",
   "deleteConfirm": "Endgültig löschen",
-  "deleteDone": "Das Projekt «{name}» wurde gelöscht."
+  "deleteDone": "Das Projekt «{name}» wurde gelöscht.",
+  "projectWorking": "Läuft",
+  "projectNeedsInput": "Wartet auf dich · {reasons}",
+  "reasonQuestion": "Frage",
+  "reasonLogin": "Anmeldung",
+  "reasonPlan": "Plan",
+  "reasonApproval": "Freigabe",
+  "reasonConflict": "Konflikt"
 }

@@ -98,10 +98,18 @@ class Avatar extends StatelessWidget {
 
 /// Small colored status indicator (“Running”, “Succeeded” …).
 class Pill extends StatelessWidget {
-  const Pill({required this.label, this.tone = Tone.neutral, super.key});
+  const Pill({
+    required this.label,
+    this.tone = Tone.neutral,
+    this.leading,
+    super.key,
+  });
 
   final String label;
   final Tone tone;
+
+  /// Small mark in front of the label (dot, spinner); the meaning is always in the label too.
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -112,13 +120,24 @@ class Pill extends StatelessWidget {
         color: colors.background,
         borderRadius: BorderRadius.circular(OrcaSizes.pillRadius),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: colors.foreground,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (leading case final leading?) ...[
+            leading,
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: colors.foreground,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

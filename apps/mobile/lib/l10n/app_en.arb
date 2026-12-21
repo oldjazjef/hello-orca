@@ -684,5 +684,13 @@
   "deleteIrreversible": "This cannot be undone.",
   "deleteConfirm": "Delete permanently",
   "deleteDone": "The project “{name}” was deleted.",
-  "@deleteDone": {"placeholders": {"name": {"type": "String"}}}
+  "@deleteDone": {"placeholders": {"name": {"type": "String"}}},
+  "projectWorking": "Running",
+  "projectNeedsInput": "Waiting on you · {reasons}",
+  "@projectNeedsInput": {"placeholders": {"reasons": {"type": "String"}}},
+  "reasonQuestion": "Question",
+  "reasonLogin": "Sign-in",
+  "reasonPlan": "Plan",
+  "reasonApproval": "Approval",
+  "reasonConflict": "Conflict"
 }

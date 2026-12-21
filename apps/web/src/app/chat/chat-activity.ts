@@ -1,8 +1,8 @@
 import { computed, DestroyRef, inject, Injectable, signal } from "@angular/core";
-import type { ChatActivity, ChatActivityState } from "@orca/protocol";
+import type { AttentionReason, ChatActivity, ChatActivityState } from "@orca/protocol";
 import { debounceTime, filter, type Subscription } from "rxjs";
 import { ApiClient } from "../api/api-client";
-import { AttentionSettings, effectiveState } from "../attention/attention-settings";
+import { AttentionSettings, type AttentionSettingsValue, countedReasons, effectiveState } from "../attention/attention-settings";
 import { ProjectStream } from "../realtime/project-stream";
 
 /** Delay with which events are collected before the status is reloaded. */
@@ -22,6 +22,40 @@ export function projectActivity(activity: readonly ChatActivity[], projectId: st
     }
   }
   return state;
+}
+
+/** What is going on in a project, for the overview: why it waits for you and whether work is happening. */
+export interface ProjectStatus {
+  /** Reasons that count under the settings, in a fixed order, without duplicates; empty if nothing waits for you. */
+  readonly reasons: readonly AttentionReason[];
+  /** How many chats of the project wait for you. */
+  readonly attentionChats: number;
+  /** Whether a job is open in any chat of the project. */
+  readonly working: boolean;
+}
+
+const REASON_ORDER: readonly AttentionReason[] = ["question", "login", "plan", "approval", "conflict"];
+
+/** Status of a project from the raw activity of its chats under the person's settings; `undefined` if nothing is going on. */
+export function projectStatus(raw: readonly ChatActivity[], settings: AttentionSettingsValue, projectId: string): ProjectStatus | undefined {
+  const reasons = new Set<AttentionReason>();
+  let attentionChats = 0;
+  let working = false;
+  for (const entry of raw) {
+    if (entry.projectId !== projectId) {
+      continue;
+    }
+    const counted = countedReasons(entry.reasons, settings);
+    if (counted.length > 0) {
+      attentionChats += 1;
+      counted.forEach((reason) => reasons.add(reason));
+    }
+    working ||= entry.working;
+  }
+  if (reasons.size === 0 && !working) {
+    return undefined;
+  }
+  return { reasons: REASON_ORDER.filter((reason) => reasons.has(reason)), attentionChats, working };
 }
 
 /**
@@ -49,6 +83,16 @@ export class ChatActivityStore {
   });
   /** Chats waiting on you (yellow), for the tab title and notifications. */
   readonly attention = computed(() => this.activity().filter((entry) => entry.state === "attention"));
+  /** Status per project for the overview, under the person's settings. */
+  readonly byProject = computed(() => {
+    const raw = this.raw();
+    const settings = this.settings.value();
+    const ids = new Set(raw.map((entry) => entry.projectId));
+    return new Map([...ids].flatMap((id) => {
+      const status = projectStatus(raw, settings, id);
+      return status === undefined ? [] : [[id, status] as const];
+    }));
+  });
   readonly byChat = computed(() => new Map(this.activity().map((entry) => [chatKey(entry.projectId, entry.chatId), entry.state])));
 
   constructor() {
