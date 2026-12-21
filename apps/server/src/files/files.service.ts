@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
-import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, type FileAuthor, type FilesQuota, type FilesArchiveRequest, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
+import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, REFERENCES_DIR, type FileAuthor, type FilesQuota, type FilesArchiveRequest, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
 import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
@@ -13,6 +13,7 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { jobs, type ProjectFileRow, projectFiles, projects, runners, users } from "../db/schema.js";
 import { BlobTooLargeError, FileStorage } from "./file-storage.js";
 import { mimeTypeOf } from "./mime-types.js";
+import { ReferenceChanges } from "./reference-changes.js";
 import { ZIP_MAX_BYTES, type ZipSource } from "./zip-stream.js";
 
 /** Who writes: a human (upload in the UI) or an agent in a job (via the host). */
@@ -56,6 +57,7 @@ export class FilesService {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly harness: HarnessService,
+    private readonly referenceChanges: ReferenceChanges,
   ) {
     this.storage = new FileStorage(join(config.dataDir, "files"));
   }
@@ -256,6 +258,9 @@ export class FilesService {
     for (const row of rows) {
       await this.removeBlob(projectId, row.storageKey);
     }
+    if (rows.length > 0 && prefix.startsWith(`${REFERENCES_DIR}/`)) {
+      this.referenceChanges.notify(projectId);
+    }
     return rows.length;
   }
 
@@ -386,6 +391,9 @@ export class FilesService {
     }
     if (previousKey !== undefined) {
       await this.removeBlob(projectId, previousKey);
+    }
+    if (path.startsWith(`${REFERENCES_DIR}/`)) {
+      this.referenceChanges.notify(projectId);
     }
     return this.toDto(row);
   }

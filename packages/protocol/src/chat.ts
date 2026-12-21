@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { KnowledgeReviewActivity } from "./knowledge.js";
 import { ImageReview } from "./review.js";
 import { IsoTimestamp } from "./workspaces.js";
 
@@ -388,5 +389,12 @@ export const ChatActivity = z.object({
 export type ChatActivity = z.infer<typeof ChatActivity>;
 
 /** Response of `GET /api/workspaces/:id/chat-activity`: only chats where something is going on. */
-export const ChatActivityResponse = z.object({ activity: z.array(ChatActivity) });
+export const ChatActivityResponse = z.object({
+  activity: z.array(ChatActivity),
+  /**
+   * Proposed knowledge entries that wait for a review, per project (only projects with at least one, and only if the
+   * project counts reviews as "waiting on you"). Older servers send none.
+   */
+  knowledgeReview: z.array(KnowledgeReviewActivity).default([]),
+});
 export type ChatActivityResponse = z.infer<typeof ChatActivityResponse>;

@@ -1,0 +1,169 @@
+import { Inject, Injectable } from "@nestjs/common";
+import {
+  type AgentToolResult,
+  type KnowledgeBrief,
+  type KnowledgeEntry,
+  type KnowledgeGetInput,
+  type KnowledgeProposeInput,
+  type KnowledgeRelatedInput,
+  type KnowledgeRulesInput,
+  type KnowledgeSearchInput,
+  type KnowledgeStatus,
+} from "@orca/protocol";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
+import { knowledgeEntries, knowledgeSources } from "../db/schema.js";
+import { KnowledgeReferencesService } from "./knowledge-references.service.js";
+import { isTrustedSource } from "./knowledge-visibility.js";
+import { KnowledgeService } from "./knowledge.service.js";
+
+/** The job a knowledge tool call comes from. */
+export interface KnowledgeToolJob {
+  readonly id: string;
+  readonly number: number;
+  readonly projectId: string;
+  readonly workspaceId: string;
+}
+
+/** Outcome of a tool: a result for the agent or an error text. */
+export type KnowledgeToolOutcome = { readonly ok: true; readonly result: AgentToolResult } | { readonly ok: false; readonly error: string };
+
+/** Statuses `knowledge_search` covers when the agent names none. */
+const DEFAULT_STATUSES: readonly KnowledgeStatus[] = ["approved", "proposed"];
+/** Only entries that are valid now. */
+const VALID_NOW = sql`(${knowledgeEntries.validUntil} is null or ${knowledgeEntries.validUntil} > now()) and (${knowledgeEntries.validFrom} is null or ${knowledgeEntries.validFrom} <= now())`;
+
+/**
+ * The knowledge tools of the runner MCP (`knowledge_search`, `knowledge_get`, `knowledge_related`, `knowledge_rules`,
+ * `knowledge_propose`). Agents see what their project sees, never rejected entries; their proposals are approved at
+ * once only if the source kind is trusted in the project's settings.
+ */
+@Injectable()
+export class KnowledgeAgentService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly knowledge: KnowledgeService,
+    private readonly references: KnowledgeReferencesService,
+  ) {}
+
+  async search(job: KnowledgeToolJob, input: KnowledgeSearchInput): Promise<KnowledgeToolOutcome> {
+    await this.references.ensure(job.projectId);
+    const viewer = this.knowledge.viewerOf(job.workspaceId, job.projectId, true);
+    const list = await this.knowledge.listWhere(
+      this.knowledge.visibleCondition(viewer),
+      { q: input.query, kind: input.kind, status: input.status, limit: input.limit, offset: 0 },
+      [input.status === undefined ? inArray(knowledgeEntries.status, [...DEFAULT_STATUSES]) : undefined],
+    );
+    return { ok: true, result: { tool: "knowledge_search", entries: await this.briefs(list.entries), total: list.total } };
+  }
+
+  async get(job: KnowledgeToolJob, input: KnowledgeGetInput): Promise<KnowledgeToolOutcome> {
+    const viewer = this.knowledge.viewerOf(job.workspaceId, job.projectId, true);
+    const record = await this.knowledge.recordWhere(input.id, this.knowledge.visibleCondition(viewer));
+    if (record === undefined) {
+      return { ok: false, error: "There is no knowledge entry with this ID that this project may see." };
+    }
+    const detail = await this.knowledge.detailOf(record, viewer);
+    const [brief] = await this.briefs([detail]);
+    if (brief === undefined) {
+      return { ok: false, error: "There is no knowledge entry with this ID that this project may see." };
+    }
+    return { ok: true, result: { tool: "knowledge_get", entry: { ...brief, body: detail.body, validFrom: detail.validFrom, validUntil: detail.validUntil, supersededBy: detail.supersededBy } } };
+  }
+
+  async related(job: KnowledgeToolJob, input: KnowledgeRelatedInput): Promise<KnowledgeToolOutcome> {
+    const viewer = this.knowledge.viewerOf(job.workspaceId, job.projectId, true);
+    if ((await this.knowledge.recordWhere(input.id, this.knowledge.visibleCondition(viewer))) === undefined) {
+      return { ok: false, error: "There is no knowledge entry with this ID that this project may see." };
+    }
+    const [out, incoming] = await Promise.all([this.knowledge.edgeEnds(input.id, "out", viewer), this.knowledge.edgeEnds(input.id, "in", viewer)]);
+    const ends = [...out.map((end) => ({ direction: "out" as const, end })), ...incoming.map((end) => ({ direction: "in" as const, end }))].filter((item) => item.end.entryStatus !== "rejected");
+    const records = await Promise.all(ends.map((item) => this.knowledge.recordWhere(item.end.entryId, this.knowledge.visibleCondition(viewer))));
+    const entries = await this.briefs(records.flatMap((record) => (record === undefined ? [] : [this.knowledge.entryOf(record)])));
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    const related = ends.flatMap((item) => {
+      const entry = byId.get(item.end.entryId);
+      return entry === undefined ? [] : [{ direction: item.direction, kind: item.end.kind, entry }];
+    });
+    return { ok: true, result: { tool: "knowledge_related", related: related.slice(0, 100) } };
+  }
+
+  async rules(job: KnowledgeToolJob, input: KnowledgeRulesInput): Promise<KnowledgeToolOutcome> {
+    await this.references.ensure(job.projectId);
+    const viewer = this.knowledge.viewerOf(job.workspaceId, job.projectId, true);
+    const list = await this.knowledge.listWhere(this.knowledge.visibleCondition(viewer), { q: input.topic === "" ? undefined : input.topic, kind: undefined, status: "approved", limit: input.limit, offset: 0 }, [
+      inArray(knowledgeEntries.kind, ["rule", "decision"]),
+      VALID_NOW,
+    ]);
+    return { ok: true, result: { tool: "knowledge_rules", entries: await this.briefs(list.entries) } };
+  }
+
+  /**
+   * `knowledge_propose`: a new entry in the project's base. Approved at once if the source kind is trusted in the
+   * project's settings, otherwise proposed. An entry with the same kind and title that is not rejected is returned
+   * instead of a duplicate. Runs in the caller's transaction; the caller announces the change after the commit.
+   */
+  async propose(tx: Transaction, job: KnowledgeToolJob, input: KnowledgeProposeInput): Promise<KnowledgeToolOutcome> {
+    if (input.sourceKind !== "job" && input.sourceRef === undefined) {
+      return { ok: false, error: `sourceRef is required for sourceKind "${input.sourceKind}" (file path with line, or message ID).` };
+    }
+    const viewer = this.knowledge.viewerOf(job.workspaceId, job.projectId, true);
+    for (const relation of input.relatesTo ?? []) {
+      if ((await this.knowledge.recordWhere(relation.id, this.knowledge.visibleCondition(viewer))) === undefined) {
+        return { ok: false, error: `relatesTo: there is no knowledge entry ${relation.id} that this project may see.` };
+      }
+    }
+    const base = await this.knowledge.baseFor("project", job.projectId);
+    const settings = await this.knowledge.settings(job.projectId);
+    const duplicate = await this.db
+      .select({ id: knowledgeEntries.id, status: knowledgeEntries.status })
+      .from(knowledgeEntries)
+      .where(and(eq(knowledgeEntries.baseId, base.id), eq(knowledgeEntries.kind, input.kind), sql`lower(${knowledgeEntries.title}) = lower(${input.title})`, inArray(knowledgeEntries.status, ["proposed", "approved"])))
+      .limit(1);
+    const existing = duplicate[0];
+    if (existing !== undefined) {
+      return { ok: true, result: { tool: "knowledge_propose", id: existing.id, status: existing.status, redacted: [], created: false } };
+    }
+    const status: KnowledgeStatus = isTrustedSource(settings.trustedSources, input.sourceKind) ? "approved" : "proposed";
+    const actor = { kind: "agent", jobId: job.id, jobNumber: job.number } as const;
+    const created = await this.knowledge.insertEntry(tx, base.id, actor, {
+        kind: input.kind,
+        title: input.title,
+        body: input.body,
+        tags: input.tags,
+        status,
+        sources: [{ kind: input.sourceKind, ref: input.sourceRef ?? `job #${String(job.number)}` }],
+        relations: (input.relatesTo ?? []).map((relation) => ({ toId: relation.id, kind: relation.kind })),
+    });
+    return { ok: true, result: { tool: "knowledge_propose", id: created.id, status, redacted: created.redacted, created: true } };
+  }
+
+  /** Tells the clients that the project's knowledge changed (after the transaction of a proposal committed). */
+  async announce(projectId: string): Promise<void> {
+    await this.knowledge.changed(projectId);
+  }
+
+  /** Short entries for agents, with their first sources. */
+  async briefs(entries: readonly KnowledgeEntry[]): Promise<KnowledgeBrief[]> {
+    if (entries.length === 0) {
+      return [];
+    }
+    const sources = await this.db
+      .select({ entryId: knowledgeSources.entryId, kind: knowledgeSources.kind, ref: knowledgeSources.ref, url: knowledgeSources.url })
+      .from(knowledgeSources)
+      .where(inArray(knowledgeSources.entryId, entries.map((entry) => entry.id)))
+      .orderBy(asc(knowledgeSources.createdAt), asc(knowledgeSources.id));
+    return entries.map((entry) => ({
+      id: entry.id,
+      kind: entry.kind,
+      status: entry.status,
+      uncertain: entry.status === "proposed",
+      scope: entry.scope,
+      title: entry.title,
+      body: entry.body.length > 2000 ? `${entry.body.slice(0, 1999)}…` : entry.body,
+      tags: entry.tags,
+      confidence: entry.confidence,
+      sources: sources.filter((source) => source.entryId === entry.id).slice(0, 5).map(({ kind, ref, url }) => ({ kind, ref, url })),
+    }));
+  }
+}

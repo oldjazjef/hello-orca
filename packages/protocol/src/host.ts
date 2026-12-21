@@ -6,6 +6,7 @@ import { JobHarness, JobUsage, NetworkPolicy, RunnerLimits, VERIFY_MAX_REPAIR_RO
 import { AgentModel } from "./models.js";
 import { JobProvider } from "./providers.js";
 import { AgentPermissions } from "./permissions.js";
+import { KnowledgeBriefing } from "./knowledge.js";
 import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
 
 /**
@@ -64,6 +65,10 @@ import { REFERENCES_MAX, ReferenceSummary } from "./references.js";
  * Version 14 (verify loop): `harness.verify.command` may be `null` (the host detects the checks from the repository) and allows
  * up to 5 repair rounds; `jobResult.verify` carries the effective `command`. An older host would reject `null` and fail the
  * job; older hosts are therefore rejected.
+ *
+ * Added later (compatible, no version bump): `assignJob.knowledge` (knowledge briefing: proactivity and the project's approved
+ * rules for the job prompt) and the agent tools `knowledge_*` (the host forwards unknown server tools as `agentRequest`
+ * unchanged). An older host ignores the briefing and does not offer the tools to Claude.
  */
 
 /** Version of the wire protocol. The server rejects hosts with a different version with a clear message (FR-SRV-13). */
@@ -458,6 +463,8 @@ export const AssignJobMessage = z.object({
   harness: JobHarness.optional(),
   /** References of the project (character sheets, styles) that agents should follow for images; absent = none or older server. */
   references: z.array(ReferenceSummary).max(REFERENCES_MAX).optional(),
+  /** Knowledge briefing (proactivity and approved rules of the project); absent = off or older server. Added compatibly, no version bump. */
+  knowledge: KnowledgeBriefing.optional(),
 });
 export type AssignJobMessage = z.infer<typeof AssignJobMessage>;
 
