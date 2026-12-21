@@ -54,7 +54,7 @@ function viewOfTab(id: string): KnowledgeViewId {
     <div class="bar">
       <orca-tab-bar class="views" [tabs]="tabs()" [active]="'knowledge-' + view()" [label]="t('knowledge.views.label')" (selected)="selectView($event)" />
       <div class="bar-actions">
-        @if (empty()) {
+        @if (empty() && isManager()) {
           <button type="button" class="btn btn-sm" (click)="starting.set(true)" data-testid="knowledge-starter-open">{{ t("knowledge.starter.button") }}</button>
         }
         <button type="button" class="btn btn-sm" [disabled]="briefing()" [attr.title]="t('knowledge.briefing.title')" (click)="startBriefing()" data-testid="knowledge-briefing">{{ t("knowledge.briefing.button") }}</button>
