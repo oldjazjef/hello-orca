@@ -46,6 +46,8 @@ export const knowledge = {
     human_answer: "Answer of a person",
     pull_request: "Pull request",
     test: "Test",
+    document: "Document",
+    board: "Board",
   },
   edgeOut: {
     justifies: "justifies",
@@ -73,6 +75,7 @@ export const knowledge = {
     merged: "Merged",
     promoted: "Promoted",
     status_changed: "Status changed",
+    flagged: "Marked as outdated",
   },
   actors: {
     user: "Person",

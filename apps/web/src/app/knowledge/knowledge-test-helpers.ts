@@ -31,6 +31,8 @@ export function entryFixture(overrides: Partial<KnowledgeEntry> = {}): Knowledge
     createdAt: "2026-12-01T10:00:00.000Z",
     updatedAt: "2026-12-02T10:00:00.000Z",
     sourceCount: 0,
+    flaggedReason: null,
+    flaggedAt: null,
     rank: null,
     ...overrides,
   };

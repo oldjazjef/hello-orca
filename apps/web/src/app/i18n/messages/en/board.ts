@@ -35,6 +35,10 @@ export const board = {
       one: "comment",
       other: "comments",
     },
+    knowledge: {
+      one: "knowledge entry",
+      other: "knowledge entries",
+    },
   },
   sizes: {
     thin: "Thin",
@@ -83,6 +87,7 @@ export const board = {
         note: "added a note",
         image: "added an image",
         comment: "added a comment",
+        knowledge: "added a knowledge entry",
       },
       update: {
         stroke: "changed a drawing",
@@ -91,6 +96,7 @@ export const board = {
         note: "changed a note",
         image: "changed an image",
         comment: "changed a comment",
+        knowledge: "changed a knowledge entry",
       },
       delete: {
         stroke: "deleted a drawing",
@@ -99,6 +105,7 @@ export const board = {
         note: "deleted a note",
         image: "deleted an image",
         comment: "deleted a comment",
+        knowledge: "deleted a knowledge entry",
       },
     },
   },

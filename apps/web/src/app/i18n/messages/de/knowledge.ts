@@ -46,6 +46,8 @@ export const knowledge: Messages["knowledge"] = {
     human_answer: "Antwort einer Person",
     pull_request: "Pull Request",
     test: "Test",
+    document: "Dokument",
+    board: "Board",
   },
   edgeOut: {
     justifies: "begründet",
@@ -73,6 +75,7 @@ export const knowledge: Messages["knowledge"] = {
     merged: "Zusammengeführt",
     promoted: "Hochgestuft",
     status_changed: "Status geändert",
+    flagged: "Als veraltet markiert",
   },
   actors: {
     user: "Person",
