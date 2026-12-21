@@ -6,7 +6,8 @@ import { ChangeSetsService } from "./change-sets.service.js";
 /**
  * Watcher for auto-merge: checks and mergeability change on GitHub without hello-orca's involvement. Periodically
  * (`ORCA_AUTO_MERGE_INTERVAL_MS`, default 30 s) it has open change sets that are waiting re-queried at the runner;
- * if the decision then applies, `ChangeSetsService.applyPrStatus` merges. Works via the database and is therefore harmless
+ * if the decision then applies, `ChangeSetsService.applyPrStatus` merges. Without auto-merge, only change sets whose
+ * mergeability GitHub had not computed yet are re-queried, so that their approval starts. Works via the database and is therefore harmless
  * even with multiple replicas. The timer is `unref`'d so it does not hold the process; tests set the interval
  * via the environment variable.
  */
@@ -30,8 +31,9 @@ export class AutoMergeWatcher implements OnApplicationBootstrap, BeforeApplicati
       this.running = true;
       this.changeSets
         .autoMergeSweep()
+        .then(() => this.changeSets.mergeabilitySweep())
         .catch((error: unknown) => {
-          this.logger.error(`Auto-merge check failed: ${error instanceof Error ? error.message : String(error)}`);
+          this.logger.error(`Change set check failed: ${error instanceof Error ? error.message : String(error)}`);
         })
         .finally(() => {
           this.running = false;

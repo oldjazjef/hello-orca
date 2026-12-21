@@ -51,7 +51,7 @@ export async function loadChangeSetContext(db: Database | Transaction, jobId: st
     return undefined;
   }
   const repositories = await db.select().from(jobRepositories).where(eq(jobRepositories.jobId, jobId)).orderBy(asc(jobRepositories.alias));
-  const runner = row.job.runnerId === null ? undefined : await runnerContextOf(db, row.job.runnerId);
+  const runner = row.job.runnerId === null ? undefined : await runnerForChangeSet(db, row.job.projectId, row.job.runnerId);
   const approverName = row.changeSet?.approvedBy ? await nameOf(db, row.changeSet.approvedBy) : null;
   const plan = await planOfJob(db, jobId);
   const [review] = await db
@@ -119,6 +119,34 @@ export function runnerReady(runner: RunnerContext | undefined): runner is Runner
 /** The message if the runner is not reachable for merge or query (FR-MERGE-03). */
 export function runnerOfflineText(runner: RunnerContext | undefined): string {
   return `The runner of ${runner?.ownerName ?? "the runner owner"} is offline.`;
+}
+
+/**
+ * The runner for queries and merges of a job's change set: the job's own one. If it no longer runs (every restart of the host or
+ * of Docker replaces it), a ready runner of the same owner in the same project takes over: same credentials, same repositories.
+ * Otherwise a change set from before the restart could never be approved. Without a replacement, the job's own runner stays.
+ */
+async function runnerForChangeSet(db: Database | Transaction, projectId: string, runnerId: string): Promise<RunnerContext | undefined> {
+  const own = await runnerContextOf(db, runnerId);
+  if (own === undefined) {
+    return undefined;
+  }
+  const { ownerId } = own;
+  if (runnerReady(own)) {
+    return own;
+  }
+  const replacements = await db
+    .select({ id: runners.id })
+    .from(runners)
+    .where(and(eq(runners.projectId, projectId), eq(runners.ownerUserId, ownerId), eq(runners.state, "running")))
+    .orderBy(desc(runners.createdAt));
+  for (const { id } of replacements) {
+    const candidate = await runnerContextOf(db, id);
+    if (runnerReady(candidate)) {
+      return candidate;
+    }
+  }
+  return own;
 }
 
 async function runnerContextOf(db: Database | Transaction, runnerId: string): Promise<RunnerContext | undefined> {
