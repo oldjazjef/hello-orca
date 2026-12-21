@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ChatModule } from "../chat/chat.module.js";
 import { FilesModule } from "../files/files.module.js";
 import { KnowledgeAgentService } from "./knowledge-agent.service.js";
+import { KnowledgeDocumentsService } from "./knowledge-documents.service.js";
 import { KnowledgeInsightService } from "./knowledge-insight.service.js";
 import { KnowledgeProactivityService } from "./knowledge-proactivity.service.js";
 import { KnowledgeFeedbackService } from "./knowledge-feedback.service.js";
@@ -15,7 +16,7 @@ import { KnowledgeService } from "./knowledge.service.js";
  */
 @Module({
   imports: [FilesModule, ChatModule],
-  providers: [KnowledgeService, KnowledgeAgentService, KnowledgeReferencesService, KnowledgeFeedbackService, KnowledgeInsightService, KnowledgeProactivityService],
-  exports: [KnowledgeService, KnowledgeAgentService, KnowledgeReferencesService, KnowledgeFeedbackService, KnowledgeInsightService, KnowledgeProactivityService],
+  providers: [KnowledgeService, KnowledgeDocumentsService, KnowledgeAgentService, KnowledgeReferencesService, KnowledgeFeedbackService, KnowledgeInsightService, KnowledgeProactivityService],
+  exports: [KnowledgeService, KnowledgeDocumentsService, KnowledgeAgentService, KnowledgeReferencesService, KnowledgeFeedbackService, KnowledgeInsightService, KnowledgeProactivityService],
 })
 export class KnowledgeModule {}

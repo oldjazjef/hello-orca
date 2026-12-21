@@ -1,5 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { type ConnectorDocumentMetadata, ConnectorNetworkMode, ConnectorOriginKind, type ConnectorManifest, type ConnectorSettingValues, SyncRunStatus, SyncTrigger, ConnectorRunMode } from "@orca/protocol";
 import { KnowledgeHintMode, KnowledgeHintStage, KnowledgeHintStatus, type KnowledgeHintEntry, KnowledgeAction, KnowledgeActorKind, KnowledgeConfidentiality, KnowledgeEdgeKind, KnowledgeKind, KnowledgeProactivity, KnowledgeReviewers, KnowledgeScope, KnowledgeShareWith, KnowledgeSourceKind, KnowledgeStatus, type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
@@ -1201,6 +1202,11 @@ export const knowledgeEntries = pgTable(
     createdByName: text("created_by_name").notNull().default(""),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+    /** Knowledge maintenance flagged the entry as probably outdated; cleared by an edit, an approval or a status change. */
+    flaggedReason: text("flagged_reason"),
+    flaggedAt: timestamptz("flagged_at"),
+    /** When knowledge maintenance last checked the entry against its sources (it is not checked again before its sources change). */
+    maintenanceCheckedAt: timestamptz("maintenance_checked_at"),
     search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('simple'::regconfig, coalesce(title, '') || ' ' || coalesce(body, '') || ' ' || knowledge_tags_text(tags))`),
   },
   (table) => [
@@ -1293,6 +1299,13 @@ export const projectKnowledgeSettings = pgTable("project_knowledge_settings", {
   maxHints: integer("max_hints").notNull().default(3),
   /** Entries never suggested again in this project ("Never for this project"). */
   suppressedEntryIds: uuid("suppressed_entry_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  /** Knowledge maintenance ("Wissenspflege", stage 3): opt-in, every `maintenanceIntervalDays` days. */
+  maintenanceEnabled: boolean("maintenance_enabled").notNull().default(false),
+  maintenanceIntervalDays: integer("maintenance_interval_days").notNull().default(7),
+  /** Who switched it on: the maintenance jobs run on behalf of this person (runner policies need a creator). */
+  maintenanceUserId: uuid("maintenance_user_id").references(() => users.id, { onDelete: "set null" }),
+  maintenanceLastRunAt: timestamptz("maintenance_last_run_at"),
+  maintenanceLastJobId: uuid("maintenance_last_job_id").references(() => jobs.id, { onDelete: "set null" }),
   updatedAt: timestamptz("updated_at").notNull().defaultNow(),
 });
 
@@ -1331,3 +1344,180 @@ export const knowledgeHints = pgTable(
 );
 
 export type KnowledgeHintRow = typeof knowledgeHints.$inferSelect;
+
+
+// ---------------------------------------------------------------- Knowledge connectors (stage 3)
+
+export const connectorOriginEnum = pgEnum("connector_origin", ConnectorOriginKind.enum);
+export const connectorNetworkModeEnum = pgEnum("connector_network_mode", ConnectorNetworkMode.enum);
+export const syncTriggerEnum = pgEnum("knowledge_sync_trigger", SyncTrigger.enum);
+export const syncRunStatusEnum = pgEnum("knowledge_sync_status", SyncRunStatus.enum);
+export const connectorRunModeEnum = pgEnum("knowledge_sync_mode", ConnectorRunMode.enum);
+
+/**
+ * Registry of connectors: the built-in ones (seeded at start) and external ones an instance admin approved with exact package
+ * spec, version and integrity hash. Revoking keeps the row (sources keep their settings but cannot sync).
+ */
+export const knowledgeConnectors = pgTable("knowledge_connectors", {
+  id: text("id").primaryKey(),
+  origin: connectorOriginEnum("origin").notNull(),
+  /** npm package name or `owner/repo`. */
+  spec: text("spec"),
+  version: text("version").notNull(),
+  integrity: text("integrity"),
+  manifest: jsonb("manifest").$type<ConnectorManifest>().notNull(),
+  approvedByUserId: uuid("approved_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  approvedByName: text("approved_by_name"),
+  approvedAt: timestamptz("approved_at"),
+  revokedAt: timestamptz("revoked_at"),
+  updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+});
+
+export type KnowledgeConnectorRow = typeof knowledgeConnectors.$inferSelect;
+
+/** A source of a project: a connector with its settings. Secrets are one encrypted JSON object (`SecretBox`). */
+export const knowledgeSourceConfigs = pgTable(
+  "knowledge_source_configs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    connectorId: text("connector_id").notNull(),
+    name: text("name").notNull(),
+    settings: jsonb("settings").$type<ConnectorSettingValues>().notNull().default({}),
+    secretsEncrypted: text("secrets_encrypted").notNull().default(""),
+    /** Names of the secret settings that have a value (the values never leave the server). */
+    secretKeys: text("secret_keys").array().notNull().default(sql`'{}'::text[]`),
+    hostId: uuid("host_id").references(() => hosts.id, { onDelete: "set null" }),
+    schedule: jsonb("schedule").$type<ScheduleTrigger>(),
+    timezone: text("timezone").notNull().default("Europe/Zurich"),
+    nextSyncAt: timestamptz("next_sync_at"),
+    enabled: boolean("enabled").notNull().default(true),
+    networkMode: connectorNetworkModeEnum("network_mode").notNull().default("allowlist"),
+    maxDocumentsPerSync: integer("max_documents_per_sync").notNull().default(200),
+    maxExtractionJobsPerDay: integer("max_extraction_jobs_per_day").notNull().default(3),
+    maxCharsPerDay: integer("max_chars_per_day").notNull().default(200000),
+    counterDay: text("counter_day").notNull().default(""),
+    extractionJobsToday: integer("extraction_jobs_today").notNull().default(0),
+    charsToday: integer("chars_today").notNull().default(0),
+    syncsTotal: integer("syncs_total").notNull().default(0),
+    extractionJobsTotal: integer("extraction_jobs_total").notNull().default(0),
+    extractionAgentId: uuid("extraction_agent_id").references(() => projectAgents.id, { onDelete: "set null" }),
+    /** SHA-256 (hex) of the webhook token; `null` = webhook off. The token itself is shown once. */
+    webhookTokenHash: text("webhook_token_hash"),
+    webhookLastAt: timestamptz("webhook_last_at"),
+    /** Where the last successful sync stopped (connector-specific, e.g. the newest change time). */
+    cursor: text("cursor"),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [index("knowledge_source_configs_project_idx").on(table.projectId), index("knowledge_source_configs_due_idx").on(table.nextSyncAt)],
+);
+
+export type KnowledgeSourceConfigRow = typeof knowledgeSourceConfigs.$inferSelect;
+
+/** One run of a connector on a host (sync or connection test). */
+export const knowledgeSyncRuns = pgTable(
+  "knowledge_sync_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => knowledgeSourceConfigs.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    trigger: syncTriggerEnum("trigger").notNull(),
+    mode: connectorRunModeEnum("mode").notNull().default("sync"),
+    status: syncRunStatusEnum("status").notNull().default("queued"),
+    hostId: uuid("host_id").references(() => hosts.id, { onDelete: "set null" }),
+    requestedByUserId: uuid("requested_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Cursor the run started from (stored so a retry or a late result stays consistent). */
+    cursorBefore: text("cursor_before"),
+    cursorAfter: text("cursor_after"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    dispatchedAt: timestamptz("dispatched_at"),
+    startedAt: timestamptz("started_at"),
+    finishedAt: timestamptz("finished_at"),
+    seen: integer("seen").notNull().default(0),
+    created: integer("created").notNull().default(0),
+    changed: integer("changed").notNull().default(0),
+    unchanged: integer("unchanged").notNull().default(0),
+    removed: integer("removed").notNull().default(0),
+    truncated: boolean("truncated").notNull().default(false),
+    complete: boolean("complete").notNull().default(false),
+    error: text("error"),
+    sampleTitle: text("sample_title"),
+    extractionJobId: uuid("extraction_job_id").references(() => jobs.id, { onDelete: "set null" }),
+    extractionSkipped: text("extraction_skipped"),
+  },
+  (table) => [index("knowledge_sync_runs_source_idx").on(table.sourceId, table.createdAt), index("knowledge_sync_runs_status_idx").on(table.status)],
+);
+
+export type KnowledgeSyncRunRow = typeof knowledgeSyncRuns.$inferSelect;
+
+/** A raw document of a source, keyed by source and external ID; `contentHash` lets unchanged documents be skipped. */
+export const knowledgeDocuments = pgTable(
+  "knowledge_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => knowledgeSourceConfigs.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    title: text("title").notNull(),
+    url: text("url"),
+    mime: text("mime").notNull().default("text/markdown"),
+    sourceUpdatedAt: timestamptz("source_updated_at"),
+    content: text("content").notNull().default(""),
+    contentHash: text("content_hash").notNull(),
+    metadata: jsonb("metadata").$type<ConnectorDocumentMetadata>().notNull(),
+    chars: integer("chars").notNull().default(0),
+    version: integer("version").notNull().default(1),
+    /** When hello-orca last saw the content (or title) change. */
+    changedAt: timestamptz("changed_at").notNull().defaultNow(),
+    firstSeenAt: timestamptz("first_seen_at").notNull().defaultNow(),
+    lastSeenAt: timestamptz("last_seen_at").notNull().defaultNow(),
+    lastSeenRunId: uuid("last_seen_run_id"),
+    deletedAt: timestamptz("deleted_at"),
+    /** The extraction job that received this version of the document and the hash it got. */
+    extractionJobId: uuid("extraction_job_id").references(() => jobs.id, { onDelete: "set null" }),
+    extractedHash: text("extracted_hash"),
+    extractedAt: timestamptz("extracted_at"),
+  },
+  (table) => [
+    uniqueIndex("knowledge_documents_source_external_unique").on(table.sourceId, table.externalId),
+    index("knowledge_documents_project_changed_idx").on(table.projectId, table.changedAt),
+    index("knowledge_documents_extraction_job_idx").on(table.extractionJobId),
+  ],
+);
+
+export type KnowledgeDocumentRow = typeof knowledgeDocuments.$inferSelect;
+
+/** Passages of a document for full-text search (`search` is a generated tsvector, config `simple`). */
+export const knowledgeDocumentChunks = pgTable(
+  "knowledge_document_chunks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => knowledgeDocuments.id, { onDelete: "cascade" }),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => knowledgeSourceConfigs.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    idx: integer("idx").notNull(),
+    text: text("text").notNull(),
+    search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('simple'::regconfig, coalesce(text, ''))`),
+  },
+  (table) => [uniqueIndex("knowledge_document_chunks_unique").on(table.documentId, table.idx), index("knowledge_document_chunks_search_idx").using("gin", table.search), index("knowledge_document_chunks_project_idx").on(table.projectId)],
+);
+
+export type KnowledgeDocumentChunkRow = typeof knowledgeDocumentChunks.$inferSelect;

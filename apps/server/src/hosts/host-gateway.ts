@@ -28,6 +28,7 @@ import { ChangeSetsService } from "../change-sets/change-sets.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { CoordinatorToolsService } from "../plans/coordinator-tools.service.js";
+import { ConnectorSyncService } from "../connectors/connector-sync.service.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { UpgradeRouter } from "../realtime/upgrade-router.js";
 import { HostConnections } from "./host-connections.js";
@@ -74,6 +75,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     private readonly changeSets: ChangeSetsService,
     private readonly logins: HostLoginsService,
     private readonly harness: HarnessService,
+    private readonly connectors: ConnectorSyncService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -154,6 +156,21 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
         if (this.connections.has(event.hostId)) {
           this.connections.send(event.hostId, { type: "stopRunner", runnerId: event.runnerId });
         }
+        return;
+      }
+      case "hostRunConnector": {
+        if (!this.connections.has(event.hostId)) {
+          // Not connected: the run stays queued and is sent when the host connects (see `handleHello`).
+          return;
+        }
+        const message = await this.connectors.runMessage(event.hostId, event.runId);
+        if (message !== undefined) {
+          this.connections.send(event.hostId, message);
+        }
+        return;
+      }
+      case "hostCancelConnectorRun": {
+        this.connections.send(event.hostId, { type: "cancelConnectorRun", runId: event.runId });
         return;
       }
       case "hostCancelJob": {
@@ -294,6 +311,9 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       case "mergeResult":
         await this.changeSets.applyMergeResult(state.hostId, message);
         return;
+      case "connectorRunStatus":
+        await this.connectors.onRunStatus(state.hostId, message);
+        return;
       case "agentLogins":
         await this.logins.applyLogins(state.hostId, message);
         return;
@@ -365,6 +385,10 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     });
     await this.reconcile(host.id, hello.runners);
     await this.jobs.onHostOnline(host.id);
+    // Connector runs that were queued while the host was away.
+    for (const run of await this.connectors.pendingMessages(host.id)) {
+      this.connections.send(host.id, run);
+    }
     return host.id;
   }
 

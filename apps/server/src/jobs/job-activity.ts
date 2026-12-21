@@ -95,6 +95,12 @@ export function toolActivity(text: string): string {
         return "Proposes a knowledge entry";
       case "knowledge_link":
         return "Links work to a knowledge entry";
+      case "knowledge_documents":
+        return "Lists documents of the knowledge sources";
+      case "knowledge_document_read":
+        return "Reads a document of a knowledge source";
+      case "knowledge_flag":
+        return "Flags outdated knowledge";
       case "memory_write":
         return "Maintains the project memory";
       case "save_schedule":

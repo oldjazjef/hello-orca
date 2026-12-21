@@ -9,12 +9,12 @@
     "drizzle"
   ],
   "scripts": {
-    "build": "pnpm --filter @orca/protocol build && tsc -p tsconfig.build.json",
-    "dev": "pnpm --filter @orca/protocol build && tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --env-file-if-exists=../../.env dist/main.js",
+    "build": "pnpm --filter @orca/connectors build && tsc -p tsconfig.build.json",
+    "dev": "pnpm --filter @orca/connectors build && tsc -p tsconfig.build.json --watch --preserveWatchOutput & node --watch --env-file-if-exists=../../.env dist/main.js",
     "start": "node dist/main.js",
-    "typecheck": "pnpm --filter @orca/protocol build && tsc -p tsconfig.json --noEmit",
-    "lint": "pnpm --filter @orca/protocol build && eslint .",
-    "test": "pnpm --filter @orca/protocol build && vitest run",
+    "typecheck": "pnpm --filter @orca/connectors build && tsc -p tsconfig.json --noEmit",
+    "lint": "pnpm --filter @orca/connectors build && eslint .",
+    "test": "pnpm --filter @orca/connectors build && vitest run",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
@@ -25,6 +25,7 @@
     "@nestjs/terminus": "^12.2.0",
     "@nestjs/throttler": "^6.8.0",
     "@node-rs/argon2": "~2.2.0",
+    "@orca/connectors": "workspace:*",
     "@orca/protocol": "workspace:*",
     "@resvg/resvg-js": "^2.6.2",
     "drizzle-orm": "^0.45.4",

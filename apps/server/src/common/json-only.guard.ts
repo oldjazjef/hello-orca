@@ -7,6 +7,13 @@ const MUTATING_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "
 const JSON_CONTENT_TYPE = /^application\/json\s*(;|$)/i;
 const OCTET_STREAM = /^application\/octet-stream\s*(;|$)/i;
 const BINARY_UPLOAD_KEY = "orca:binaryUpload";
+const ANY_CONTENT_TYPE_KEY = "orca:anyContentType";
+
+/**
+ * Exempts an endpoint from the content type check. Only for endpoints that do not use a session cookie and read no body
+ * (a webhook authenticated by its own secret): without a cookie a cross-site request has nothing to ride on.
+ */
+export const AnyContentType = (): MethodDecorator => SetMetadata(ANY_CONTENT_TYPE_KEY, true);
 
 /**
  * Allows an endpoint uploads with `Content-Type: application/octet-stream` if the header `x-orca-upload` is set.
@@ -29,6 +36,9 @@ export class JsonOnlyGuard implements CanActivate {
       return true;
     }
     const contentType = request.headers["content-type"] ?? "";
+    if (this.reflector.get<boolean | undefined>(ANY_CONTENT_TYPE_KEY, context.getHandler()) === true) {
+      return true;
+    }
     if (JSON_CONTENT_TYPE.test(contentType)) {
       return true;
     }

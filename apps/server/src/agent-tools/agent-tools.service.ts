@@ -19,6 +19,7 @@ import {
   type ProjectFile,
   type QuestionOption,
   REFERENCE_IMAGE_TYPES,
+  type KnowledgeFlagInput,
   type KnowledgeLinkInput,
   type KnowledgeProposeInput,
   type RequestReviewInput,
@@ -26,6 +27,7 @@ import {
   isCoordinatorCall,
 } from "@orca/protocol";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { KnowledgeDocumentsService } from "../knowledge/knowledge-documents.service.js";
 import { KnowledgeAgentService, type KnowledgeToolOutcome } from "../knowledge/knowledge-agent.service.js";
 import { type KnowledgeFeedback, KnowledgeFeedbackService } from "../knowledge/knowledge-feedback.service.js";
 import { ChatService } from "../chat/chat.service.js";
@@ -122,6 +124,7 @@ export class AgentToolsService {
     private readonly harness: HarnessService,
     private readonly knowledge: KnowledgeAgentService,
     private readonly feedback: KnowledgeFeedbackService,
+    private readonly documents: KnowledgeDocumentsService,
   ) {}
 
   /**
@@ -150,6 +153,12 @@ export class AgentToolsService {
     if (call.tool === "knowledge_rules") {
       return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.rules(job, call.input)));
     }
+    if (call.tool === "knowledge_documents") {
+      return this.guarded(job, request, async () => fromKnowledge(await this.documents.agentList(job, call.input)));
+    }
+    if (call.tool === "knowledge_document_read") {
+      return this.guarded(job, request, async () => fromKnowledge(await this.documents.agentRead(job, call.input)));
+    }
     if (call.tool === "read_messages") {
       // Reading changes nothing and is not stored; a retry returns the same history.
       return this.guarded(job, request, () => this.readMessages(job, call.input));
@@ -175,6 +184,9 @@ export class AgentToolsService {
     }
     if (call.tool === "knowledge_link") {
       return this.guarded(job, request, () => this.knowledgeLink(job, request.requestId, call.input));
+    }
+    if (call.tool === "knowledge_flag") {
+      return this.guarded(job, request, () => this.knowledgeFlag(job, request.requestId, call.input));
     }
     return this.guarded(job, request, () => this.askHuman(job, request.requestId, call.input));
   }
@@ -484,6 +496,25 @@ export class AgentToolsService {
         return undefined;
       }
       const result = fromKnowledge(await this.knowledge.link(tx, job, input));
+      await this.complete(tx, job.id, requestId, result);
+      return result;
+    });
+    if (outcome === undefined) {
+      return (await this.storedOutcome(job.id, requestId))?.outcome;
+    }
+    if (outcome.ok) {
+      await this.knowledge.announce(job.projectId);
+    }
+    return outcome;
+  }
+
+  /** `knowledge_flag` (knowledge maintenance): marks an approved entry as probably outdated; stored once per request. */
+  private async knowledgeFlag(job: OwnedJob, requestId: string, input: KnowledgeFlagInput): Promise<Reply> {
+    const outcome = await this.db.transaction(async (tx): Promise<AgentOutcome | undefined> => {
+      if (!(await this.claim(tx, job, requestId, "knowledge_flag"))) {
+        return undefined;
+      }
+      const result = fromKnowledge(await this.documents.flag(tx, job, input));
       await this.complete(tx, job.id, requestId, result);
       return result;
     });

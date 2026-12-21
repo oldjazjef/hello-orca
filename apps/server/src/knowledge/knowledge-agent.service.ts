@@ -14,6 +14,7 @@ import {
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { agentQuestions, jobs, knowledgeBases, knowledgeEntries, knowledgeSources, planTasks, plans } from "../db/schema.js";
+import { KnowledgeDocumentsService } from "./knowledge-documents.service.js";
 import { KnowledgeReferencesService } from "./knowledge-references.service.js";
 import { isTrustedSource } from "./knowledge-visibility.js";
 import { KnowledgeService } from "./knowledge.service.js";
@@ -45,6 +46,7 @@ export class KnowledgeAgentService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly knowledge: KnowledgeService,
     private readonly references: KnowledgeReferencesService,
+    private readonly documents: KnowledgeDocumentsService,
   ) {}
 
   async search(job: KnowledgeToolJob, input: KnowledgeSearchInput): Promise<KnowledgeToolOutcome> {
@@ -115,6 +117,20 @@ export class KnowledgeAgentService {
       }
     }
     const base = await this.knowledge.baseFor("project", job.projectId);
+    const document = input.sourceKind === "document" && input.sourceRef !== undefined ? await this.documents.byRef(job.projectId, input.sourceRef) : undefined;
+    if (input.sourceKind === "document" && document === undefined) {
+      return { ok: false, error: 'sourceRef for sourceKind "document" must be the "ref" that knowledge_document_read returned (a document of this project).' };
+    }
+    if (input.supersedes !== undefined) {
+      const [old] = await tx
+        .select({ id: knowledgeEntries.id })
+        .from(knowledgeEntries)
+        .where(and(eq(knowledgeEntries.id, input.supersedes), eq(knowledgeEntries.baseId, base.id), inArray(knowledgeEntries.status, ["proposed", "approved"])))
+        .limit(1);
+      if (old === undefined) {
+        return { ok: false, error: "supersedes: there is no proposed or approved entry with this ID in this project's own base." };
+      }
+    }
     const settings = await this.knowledge.settings(job.projectId);
     const duplicate = await this.db
       .select({ id: knowledgeEntries.id, status: knowledgeEntries.status })
@@ -138,11 +154,11 @@ export class KnowledgeAgentService {
         tags: input.tags,
         status,
         sources: [
-          { kind: input.sourceKind, ref: input.sourceRef ?? `job #${String(job.number)}` },
+          { kind: input.sourceKind, ref: input.sourceRef ?? `job #${String(job.number)}`, ...(document === undefined ? {} : { url: document.url, excerpt: document.title }) },
           ...(input.sourceKind !== "job" && (input.relatesTo?.length ?? 0) > 0 ? [{ kind: "job" as const, ref: `job #${String(job.number)}` }] : []),
           ...(planNumber === undefined ? [] : [{ kind: "plan" as const, ref: `plan #${String(planNumber)}` }]),
         ],
-        relations: (input.relatesTo ?? []).map((relation) => ({ toId: relation.id, kind: relation.kind })),
+        relations: [...(input.relatesTo ?? []).map((relation) => ({ toId: relation.id, kind: relation.kind })), ...(input.supersedes === undefined ? [] : [{ toId: input.supersedes, kind: "supersedes" as const }])],
     });
     return { ok: true, result: { tool: "knowledge_propose", id: created.id, status, redacted: created.redacted, created: true } };
   }

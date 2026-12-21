@@ -177,6 +177,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
       case "hostRecheckLogins":
       case "hostStopRunner":
       case "hostRunnerLimits":
+      case "hostRunConnector":
+      case "hostCancelConnectorRun":
       case "hostDisconnect":
         return;
       default:
@@ -301,6 +303,8 @@ export class ProjectStreamGateway implements OnApplicationBootstrap, BeforeAppli
         return { type: "schedulesChanged", projectId: event.projectId };
       case "knowledgeChanged":
         return { type: "knowledgeChanged", projectId: event.projectId };
+      case "knowledgeSourcesChanged":
+        return { type: "knowledgeSourcesChanged", projectId: event.projectId, sourceId: event.sourceId };
       case "boardChanged":
         // Only the version: the browser reloads the changes via the REST interface.
         return { type: "boardChanged", projectId: event.projectId, boardId: event.boardId, version: event.version };

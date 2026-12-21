@@ -8,6 +8,7 @@ import {
   type KnowledgeBriefingJobResponse,
   type KnowledgeCoverage,
   type KnowledgeEntryDetail,
+  KnowledgeFromBoardElementRequest,
   KnowledgeFromMessageRequest,
   KnowledgeGraphQuery,
   type KnowledgeGraphResponse,
@@ -124,6 +125,15 @@ export class KnowledgeController {
     @ZodBody(AnswerKnowledgeHintRequest) body: AnswerKnowledgeHintRequest,
   ): Promise<KnowledgeHint> {
     return this.knowledge.answerHint(membership, projectId, hintId, body);
+  }
+
+  @Post("from-board-element")
+  fromBoardElement(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @ZodBody(KnowledgeFromBoardElementRequest) body: KnowledgeFromBoardElementRequest,
+  ): Promise<KnowledgeEntryDetail> {
+    return this.knowledge.fromBoardElement(membership, projectId, body);
   }
 
   @Post("from-message")
