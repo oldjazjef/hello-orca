@@ -186,12 +186,19 @@ class MessageTile extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: imageLoader == null
               ? Text(image.fileName)
-              : ChatImage(
-                  imageId: image.id,
-                  fileName: image.fileName,
-                  loader: imageLoader!,
-                  previewLoader: thumbnailLoader,
-                  maxHeight: 220,
+              : Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    // A preview: the full image opens on tap.
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: ChatImage(
+                      imageId: image.id,
+                      fileName: image.fileName,
+                      loader: imageLoader!,
+                      previewLoader: thumbnailLoader,
+                      maxHeight: 200,
+                    ),
+                  ),
                 ),
         ),
       if (message.files.isNotEmpty)
