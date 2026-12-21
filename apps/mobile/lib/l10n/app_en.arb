@@ -260,6 +260,16 @@
   "@composerTooManyFiles": {
     "placeholders": {"max": {"type": "int", "format": "decimalPattern"}}
   },
+  "composerContextRef": "Reference",
+  "composerContextBoard": "Board",
+  "composerContextJob": "Job",
+  "composerContextRefHint": "Reference: style, character, brand …",
+  "composerContextBoardHint": "Board of this project",
+  "composerContextJobHint": "Job by number",
+  "composerContextElements": "{count} elements",
+  "@composerContextElements": {
+    "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}
+  },
   "composerPhoto": "Photo",
   "photoTake": "Take a photo",
   "photoFromGallery": "Choose from gallery",

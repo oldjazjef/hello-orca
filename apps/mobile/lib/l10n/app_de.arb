@@ -164,6 +164,13 @@
   "errorRequestFailed": "Die Anfrage ist fehlgeschlagen (HTTP {status}).",
 
   "composerTooManyFiles": "Höchstens {max} Dateien je Nachricht.",
+  "composerContextRef": "Referenz",
+  "composerContextBoard": "Board",
+  "composerContextJob": "Job",
+  "composerContextRefHint": "Referenz: Stil, Figur, Marke …",
+  "composerContextBoardHint": "Board dieses Projekts",
+  "composerContextJobHint": "Job nach Nummer",
+  "composerContextElements": "{count} Elemente",
   "composerPhoto": "Foto",
   "photoTake": "Foto aufnehmen",
   "photoFromGallery": "Aus der Galerie wählen",

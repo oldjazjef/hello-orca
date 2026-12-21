@@ -7,6 +7,7 @@ export * from "./board.js";
 export * from "./board-render.js";
 export * from "./board-tools.js";
 export * from "./chat.js";
+export * from "./context-mentions.js";
 export * from "./files.js";
 export * from "./harness.js";
 export * from "./health.js";

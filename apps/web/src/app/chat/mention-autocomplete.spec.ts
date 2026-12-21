@@ -1,6 +1,6 @@
-import type { MentionCandidate } from "@orca/protocol";
+import type { ContextMentionCandidate, MentionCandidate } from "@orca/protocol";
 import { extractMentionHandles } from "@orca/protocol";
-import { activeMention, filterCandidates, insertMention, jobTargetsIn, uniqueByHandle } from "./mention-autocomplete";
+import { activeMention, filterCandidates, insertMention, insertSuggestion, jobTargetsIn, suggestionsFor, suggestionToken, uniqueByHandle } from "./mention-autocomplete";
 
 const CANDIDATES: MentionCandidate[] = [
   { kind: "agent", handle: "coder", label: "Coder", detail: "Team Development · claude" },
@@ -87,5 +87,62 @@ describe("Suggestions per handle", () => {
       { kind: "agent", handle: "graphics", label: "Designer", detail: "Agent in team Graphics (codex)" },
     ];
     expect(uniqueByHandle(mixed).map((c) => c.label)).toEqual(["Designer"]);
+  });
+});
+
+const CONTEXT: ContextMentionCandidate[] = [
+  { kind: "ref", key: "mira", label: "Mira", detail: "character", referenceKind: "character", elementCount: null, jobStatus: null },
+  { kind: "ref", key: "house-style", label: "House style", detail: "style", referenceKind: "style", elementCount: null, jobStatus: null },
+  { kind: "board", key: "level-ideas", label: "Level ideas", detail: "3 elements", referenceKind: null, elementCount: 3, jobStatus: null },
+  { kind: "job", key: "12", label: "Draw the title screen", detail: "@coder", referenceKind: null, elementCount: null, jobStatus: "succeeded" },
+  { kind: "job", key: "7", label: "Mira walking cycle", detail: "@coder", referenceKind: null, elementCount: null, jobStatus: "running" },
+];
+
+function tokens(text: string): string[] {
+  const mention = activeMention(text, text.length);
+  return mention === undefined ? [] : suggestionsFor(mention, CANDIDATES, CONTEXT).map(suggestionToken);
+}
+
+describe("Context mentions (@ref:, @board:, @job:)", () => {
+  it("keeps the colon part in the open mention", () => {
+    expect(activeMention("look at @ref:Mi", 15)).toEqual({ start: 8, query: "ref:mi" });
+    expect(activeMention("@job:#1", 7)).toEqual({ start: 0, query: "job:#1" });
+  });
+
+  it("offers the three categories after people for a bare @", () => {
+    expect(tokens("@")).toEqual(["ada", "code-reviewer", "coder", "graphics", "ref:", "board:", "job:"]);
+  });
+
+  it("lists only items of the typed kind after the colon, key prefix before name match", () => {
+    expect(tokens("@ref:")).toEqual(["ref:mira", "ref:house-style"]);
+    expect(tokens("@ref:sty")).toEqual(["ref:house-style"]);
+    expect(tokens("@board:")).toEqual(["board:level-ideas"]);
+    expect(tokens("@job:#1")).toEqual(["job:12"]);
+    expect(tokens("@job:walk")).toEqual(["job:7"]);
+    expect(tokens("@team:")).toEqual([]);
+  });
+
+  it("finds references, boards and jobs by name from two letters without the category", () => {
+    expect(tokens("@mi")).toEqual(["ref:mira", "job:7"]);
+    expect(tokens("@j")).toEqual(["job:"]);
+  });
+
+  it("inserts a category without a space (the list stays open) and an item with a space", () => {
+    const text = "see @re";
+    const mention = activeMention(text, text.length);
+    expect(mention).toBeDefined();
+    if (mention === undefined) {
+      return;
+    }
+    expect(insertSuggestion(text, text.length, mention, { type: "category", kind: "ref" })).toEqual({ text: "see @ref:", caret: 9 });
+    const open = activeMention("see @ref:mi", 11);
+    if (open === undefined) {
+      throw new Error("mention expected");
+    }
+    const mira = CONTEXT[0];
+    if (mira === undefined) {
+      throw new Error("candidate expected");
+    }
+    expect(insertSuggestion("see @ref:mi", 11, open, { type: "context", candidate: mira })).toEqual({ text: "see @ref:mira ", caret: 14 });
   });
 });

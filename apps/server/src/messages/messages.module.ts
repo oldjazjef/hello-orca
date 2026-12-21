@@ -8,8 +8,9 @@ import { PlansModule } from "../plans/plans.module.js";
 import { ChatActivityController } from "./chat-activity.controller.js";
 import { ChatsController } from "./chats.controller.js";
 import { ChatsService } from "./chats.service.js";
+import { ContextMentionsService } from "./context-mentions.service.js";
 import { MessagesController } from "./messages.controller.js";
 import { MessagesService } from "./messages.service.js";
 
-@Module({ imports: [ChatModule, FilesModule, BoardModule, JobsModule, AgentToolsModule, PlansModule], controllers: [MessagesController, ChatsController, ChatActivityController], providers: [MessagesService, ChatsService] })
+@Module({ imports: [ChatModule, FilesModule, BoardModule, JobsModule, AgentToolsModule, PlansModule], controllers: [MessagesController, ChatsController, ChatActivityController], providers: [MessagesService, ChatsService, ContextMentionsService] })
 export class MessagesModule {}

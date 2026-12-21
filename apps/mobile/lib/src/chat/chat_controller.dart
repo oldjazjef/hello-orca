@@ -65,6 +65,8 @@ class ProjectChatController extends ChangeNotifier
       <String, Future<Uint8List>>{};
 
   List<MentionCandidate> _candidates = const <MentionCandidate>[];
+  List<ContextMentionCandidate> _contextCandidates =
+      const <ContextMentionCandidate>[];
   List<ProjectChat> _chats = const <ProjectChat>[];
   String? _chatId;
 
@@ -83,6 +85,9 @@ class ProjectChatController extends ChangeNotifier
 
   /// Suggestions for @mentions.
   List<MentionCandidate> get candidates => _candidates;
+
+  /// References, boards and jobs for `@ref:`, `@board:`, `@job:` (empty with older servers).
+  List<ContextMentionCandidate> get contextCandidates => _contextCandidates;
 
   /// Separate chats besides the main chat (created in the web app), most recently active first.
   List<ProjectChat> get chats => _chats;
@@ -222,8 +227,32 @@ class ProjectChatController extends ChangeNotifier
     } on OrcaException catch (exception) {
       error = exception;
     }
+    await loadContextCandidates();
     await loadChats();
     await loadChannel(null);
+  }
+
+  /// Reloads the suggestions, e.g. when the composer gets focus (references, boards and jobs change often).
+  Future<void> refreshCandidates() async {
+    try {
+      _candidates = await api.mentionCandidates(workspaceId, projectId);
+    } on OrcaException {
+      // Keep the last suggestions; a mention can still be typed by hand.
+    }
+    await loadContextCandidates();
+  }
+
+  /// Loads the suggestions for `@ref:`, `@board:`, `@job:`. Older servers without them leave the list empty.
+  Future<void> loadContextCandidates() async {
+    try {
+      _contextCandidates = await api.contextMentionCandidates(
+        workspaceId,
+        projectId,
+      );
+      notifyListeners();
+    } on OrcaException {
+      // Optional: writing works without the suggestions.
+    }
   }
 
   /// Loads the separate chats. Older servers without separate chats leave the list empty.

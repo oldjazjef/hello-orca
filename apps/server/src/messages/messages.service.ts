@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, StreamableFile } from "@nestjs/common";
-import { type AnswerQuestionRequest, type ChatMessage, type ChatMessageListResponse, type ListMessagesQuery, type MentionCandidateListResponse, type PostMessageRequest, type ProjectFile, type QuestionOption, type ReviewAnswerRequest, type ReviewVerdict, reviewSummary, type ThreadImageListResponse } from "@orca/protocol";
+import { type AnswerQuestionRequest, type ChatMessage, type ContextMentionCandidateListResponse, type ChatMessageListResponse, type ListMessagesQuery, type MentionCandidateListResponse, type PostMessageRequest, type ProjectFile, type QuestionOption, type ReviewAnswerRequest, type ReviewVerdict, reviewSummary, type ThreadImageListResponse } from "@orca/protocol";
 import { and, eq } from "drizzle-orm";
 import { AgentToolsService, type AnswerEffects, ambiguousAnswerText } from "../agent-tools/agent-tools.service.js";
 import { BoardService } from "../board/board.service.js";
@@ -8,6 +8,7 @@ import { markedImagePath, renderMarkedImage } from "../agent-tools/review-marks.
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { ChatsService } from "./chats.service.js";
+import { ContextMentionsService } from "./context-mentions.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database } from "../db/database.module.js";
 import { FilesService } from "../files/files.service.js";
@@ -36,6 +37,7 @@ export class MessagesService {
     private readonly files: FilesService,
     private readonly board: BoardService,
     private readonly chats: ChatsService,
+    private readonly contextMentions: ContextMentionsService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListMessagesQuery): Promise<ChatMessageListResponse> {
@@ -56,6 +58,11 @@ export class MessagesService {
   async candidates(membership: WorkspaceMembership, projectId: string): Promise<MentionCandidateListResponse> {
     await requireProject(this.db, membership.workspaceId, projectId);
     return { candidates: await this.mentions.candidates(membership.workspaceId, projectId) };
+  }
+
+  async contextCandidates(membership: WorkspaceMembership, projectId: string): Promise<ContextMentionCandidateListResponse> {
+    await requireProject(this.db, membership.workspaceId, projectId);
+    return { candidates: await this.contextMentions.candidates(projectId) };
   }
 
   /**
@@ -81,7 +88,9 @@ export class MessagesService {
     const files = await this.files.requireFiles(projectId, request.fileIds);
     const board = await this.board.selectionContext(projectId, request.boardElementIds);
     const withBoard = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\n${board.agentNote}`;
-    const agentText = textWithFiles(withBoard, files);
+    // @ref:, @board: and @job: point to items of the project; the agent gets what they are and how to read them.
+    const mentioned = await this.contextMentions.agentNote(projectId, request.body);
+    const agentText = textWithFiles(mentioned === "" ? withBoard : `${withBoard}\n\n${mentioned}`, files);
     // Humans see in the chat that the task comes from the board; the list for the agent would only be in the way there.
     const body = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\nContext from the board: ${board.summary}`;
     const resolved = await this.mentions.resolve(membership.workspaceId, projectId, request.body);

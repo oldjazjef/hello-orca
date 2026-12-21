@@ -266,6 +266,18 @@ class OrcaApiClient {
     return MentionCandidateListResponse.fromJson(json).candidates;
   }
 
+  /// `GET .../context-mention-candidates`: references, boards and jobs for `@ref:`, `@board:`, `@job:`.
+  Future<List<ContextMentionCandidate>> contextMentionCandidates(
+    String workspaceId,
+    String projectId,
+  ) async {
+    final json = (await _send(
+      'GET',
+      '/workspaces/$workspaceId/projects/$projectId/context-mention-candidates',
+    )).json;
+    return ContextMentionCandidateListResponse.fromJson(json).candidates;
+  }
+
   /// `GET .../chats`: the separate chats besides the main chat, most recently active first (without archived ones).
   Future<List<ProjectChat>> listChats(
     String workspaceId,

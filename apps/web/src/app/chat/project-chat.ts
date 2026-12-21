@@ -137,6 +137,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
           inputId="chat-composer"
           [placeholder]="placeholder()"
           [candidates]="store.candidates()"
+          [contextCandidates]="store.contextCandidates()"
           [disabled]="store.posting()"
           (focused)="store.refreshCandidates()"
           [uploader]="upload"

@@ -94,6 +94,7 @@ describe("ThreadPanel (states of a task)", () => {
     http.expectOne(`${PROJECT_URL}/jobs`).flush({ jobs: [] });
     http.expectOne(`${PROJECT_URL}/thread-images`).flush({ images: [] });
     http.expectOne(`${PROJECT_URL}/mention-candidates`).flush({ candidates: [] });
+    http.expectOne(`${PROJECT_URL}/context-mention-candidates`).flush({ candidates: [] });
   });
 
   afterEach(() => {

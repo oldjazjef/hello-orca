@@ -1,3 +1,5 @@
+import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/references.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
@@ -475,6 +477,95 @@ class MentionCandidateListResponse {
   };
 
   final List<MentionCandidate> candidates;
+}
+
+/// What a context mention points to (`ContextMentionKind`): `@ref:<slug>`, `@board:<key>`, `@job:<number>`.
+enum ContextMentionKind {
+  ref('ref'),
+  board('board'),
+  job('job');
+
+  const ContextMentionKind(this.wire);
+
+  final String wire;
+
+  static ContextMentionKind fromWire(String value) =>
+      enumFromWire(values, value, 'ContextMentionKind', (kind) => kind.wire);
+}
+
+/// A suggestion for `@ref:`, `@board:` or `@job:` (`ContextMentionCandidate`).
+class ContextMentionCandidate {
+  const ContextMentionCandidate({
+    required this.kind,
+    required this.key,
+    required this.label,
+    this.detail,
+    this.referenceKind,
+    this.elementCount,
+    this.jobStatus,
+  });
+
+  factory ContextMentionCandidate.fromJson(Object? json) => switch (json) {
+    {
+      'kind': String kind,
+      'key': String key,
+      'label': String label,
+      'detail': String? detail,
+    } =>
+      ContextMentionCandidate(
+        kind: ContextMentionKind.fromWire(kind),
+        key: key,
+        label: label,
+        detail: detail,
+        referenceKind: switch (json['referenceKind']) {
+          final String wire => ReferenceKind.fromWire(wire),
+          _ => null,
+        },
+        elementCount: switch (json['elementCount']) {
+          final int count => count,
+          _ => null,
+        },
+        jobStatus: switch (json['jobStatus']) {
+          final String wire => JobStatus.fromWire(wire),
+          _ => null,
+        },
+      ),
+    _ => throw ApiFormatException.shape('ContextMentionCandidate'),
+  };
+
+  final ContextMentionKind kind;
+
+  /// The part after the colon: reference slug, board key or job number.
+  final String key;
+
+  /// Reference name, board name or the job's short title.
+  final String label;
+
+  /// Help text in English (fallback): reference kind, element count or the job's agent.
+  final String? detail;
+  final ReferenceKind? referenceKind;
+  final int? elementCount;
+  final JobStatus? jobStatus;
+
+  /// What is inserted after the `@`, e.g. `ref:mira`.
+  String get token => '${kind.wire}:$key';
+}
+
+/// Response of `GET .../context-mention-candidates`.
+class ContextMentionCandidateListResponse {
+  const ContextMentionCandidateListResponse({required this.candidates});
+
+  factory ContextMentionCandidateListResponse.fromJson(
+    Object? json,
+  ) => switch (json) {
+    {'candidates': List<Object?> candidates} =>
+      ContextMentionCandidateListResponse(
+        candidates: candidates.map(ContextMentionCandidate.fromJson).toList(),
+      ),
+    _ => throw ApiFormatException.shape('ContextMentionCandidateListResponse'),
+  };
+
+  final List<ContextMentionCandidate> candidates;
 }
 
 /// Body of `POST .../messages` (`PostMessageRequest`). With `threadId` the message lands in the job thread.

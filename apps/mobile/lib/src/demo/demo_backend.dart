@@ -325,6 +325,17 @@ class DemoBackend extends http.BaseClient {
         return _bytes(await _loadImage(), 'image/png');
       case ('GET', ['workspaces', _, 'projects', _, 'mention-candidates']):
         return _json({'candidates': _candidates});
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'context-mention-candidates',
+        ],
+      ):
+        return _json({'candidates': _contextCandidates(project)});
       case ('GET', ['workspaces', _, 'projects', final project, 'jobs']):
         return _json({
           'jobs': [
@@ -1125,6 +1136,45 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
   }
 
   /// The boards of a project; the first one is created on demand like on the server.
+  /// Suggestions for `@ref:`, `@board:`, `@job:` like the server: references, boards, newest jobs.
+  List<_Json> _contextCandidates(String project) => [
+    for (final reference in _references(project))
+      if (reference['sheet'] case final _Json sheet)
+        {
+          'kind': 'ref',
+          'key': reference['slug'],
+          'label': sheet['name'],
+          'detail': sheet['kind'],
+          'referenceKind': sheet['kind'],
+          'elementCount': null,
+          'jobStatus': null,
+        },
+    for (final board in _boardsOf(project))
+      {
+        'kind': 'board',
+        'key': _text(
+          board,
+          'name',
+        ).toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-'),
+        'label': board['name'],
+        'detail': null,
+        'referenceKind': null,
+        'elementCount': (_board[_text(board, 'id')] ?? const <_Json>[]).length,
+        'jobStatus': null,
+      },
+    for (final job in _jobs.values.toList().reversed)
+      if (job['projectId'] == project)
+        {
+          'kind': 'job',
+          'key': '${job['number']}',
+          'label': _text(job, 'instruction').split('\n').first,
+          'detail': '@${job['agentHandle']}',
+          'referenceKind': null,
+          'elementCount': null,
+          'jobStatus': job['status'],
+        },
+  ];
+
   List<_Json> _boardsOf(String project) => _boards.putIfAbsent(project, () {
     final id = _id();
     _board.putIfAbsent(id, () => <_Json>[]);
