@@ -64,6 +64,9 @@ class DemoBackend extends http.BaseClient {
   final Map<String, List<_Json>> _boards = <String, List<_Json>>{};
   final Map<String, List<_Json>> _board = <String, List<_Json>>{};
 
+  /// Changes made on a board in the demo (the version grows with each operation).
+  final Map<String, int> _boardEdits = <String, int>{};
+
   /// Files of the demo projects; `text == null` serves the bundled picture.
   final Map<String, ({_Json json, String? text})> _projectFiles = {};
   final List<_Json> _runners = <_Json>[];
@@ -289,7 +292,7 @@ class DemoBackend extends http.BaseClient {
         final elements = _board[id] ?? const <_Json>[];
         return _json({
           'board': _boardSummary(board),
-          'version': elements.length,
+          'version': _boardVersion(id),
           'elements': elements,
           'events': const <Object?>[],
         });
@@ -298,12 +301,22 @@ class DemoBackend extends http.BaseClient {
         ['workspaces', _, 'projects', _, 'boards', final id, 'changes'],
       ):
         return _json({
-          'version': (_board[id] ?? const <_Json>[]).length,
+          'version': _boardVersion(id),
           'elements': const <Object?>[],
           'deleted': const <Object?>[],
           'events': const <Object?>[],
           'reset': false,
         });
+      case (
+        'POST',
+        ['workspaces', _, 'projects', _, 'boards', final id, 'ops'],
+      ):
+        return _json(_applyBoardOps(id, _decode(body)));
+      case ('PUT', ['workspaces', _, 'projects', _, 'files', 'content']):
+        final path = url.queryParameters['path'] ?? 'board/image.png';
+        final stored = _upload(path.split('/').last, body);
+        stored['path'] = path;
+        return _json(stored);
       case (
         'GET',
         ['workspaces', _, 'projects', final project, 'thread-images'],
@@ -1139,9 +1152,92 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       'id': board['id'],
       'name': board['name'],
       'elementCount': elements.length,
-      'version': elements.length,
+      'version': _boardVersion(_text(board, 'id')),
       'createdAt': board['createdAt'],
       'updatedAt': board['createdAt'],
+    };
+  }
+
+  int _boardVersion(String board) =>
+      (_board[board]?.length ?? 0) + (_boardEdits[board] ?? 0);
+
+  /// Applies board operations in memory like the server (`BoardOpsResponse`).
+  _Json _applyBoardOps(String board, Object? body) {
+    final elements = _board[board] ?? (throw const _NotFound());
+    final ops = switch (body) {
+      {'ops': final List<Object?> ops} => ops,
+      _ => const <Object?>[],
+    };
+    final by = {
+      'kind': 'user',
+      'userId': user['id'],
+      'name': user['displayName'],
+    };
+    final now = DateTime.now().toUtc().toIso8601String();
+    final changed = <String, _Json>{};
+    final deleted = <String>[];
+    _Json? find(Object? id) =>
+        elements.where((element) => element['id'] == id).firstOrNull;
+    for (final op in ops) {
+      switch (op) {
+        case {'op': 'create', 'element': final _Json data}:
+          final element = <String, Object?>{
+            'id': op['id'] ?? _id(),
+            'z': elements.length,
+            'data': {...data},
+            'createdBy': by,
+            'updatedBy': by,
+            'createdAt': now,
+            'updatedAt': now,
+          };
+          elements.add(element);
+          changed[_text(element, 'id')] = element;
+        case {
+          'op': 'update',
+          'id': final String id,
+          'patch': final _Json patch,
+        }:
+          final element = find(id);
+          if (element != null) {
+            final data = {...(element['data']! as _Json)};
+            for (final MapEntry(:key, :value) in patch.entries) {
+              if (key == 'z') {
+                element['z'] = value == 'front' ? elements.length + 1 : -1;
+              } else {
+                data[key] = value;
+              }
+            }
+            element['data'] = data;
+            element['updatedAt'] = now;
+            changed[id] = element;
+          }
+        case {'op': 'delete', 'id': final String id}:
+          elements.removeWhere((element) => element['id'] == id);
+          changed.remove(id);
+          deleted.add(id);
+        case {'op': 'reply', 'id': final String id, 'text': final String text}:
+          final element = find(id);
+          if (element != null) {
+            final data = {...(element['data']! as _Json)};
+            data['replies'] = [
+              ...?(data['replies'] as List<Object?>?),
+              {'id': _id(), 'author': by, 'text': text, 'createdAt': now},
+            ];
+            element['data'] = data;
+            changed[id] = element;
+          }
+      }
+      _boardEdits[board] = (_boardEdits[board] ?? 0) + 1;
+    }
+    // Creates also grew the list; keep the version growing by one per operation.
+    _boardEdits[board] =
+        (_boardEdits[board] ?? 0) -
+        ops.whereType<_Json>().where((op) => op['op'] == 'create').length +
+        ops.whereType<_Json>().where((op) => op['op'] == 'delete').length;
+    return {
+      'version': _boardVersion(board),
+      'elements': changed.values.toList(),
+      'deleted': deleted,
     };
   }
 
