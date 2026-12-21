@@ -24,6 +24,11 @@ export const InstanceConfig = z.object({
    * (bubblewrap) may create namespaces in the container. Weakens the runner's isolation; only set deliberately.
    */
   runnerSecurityOpts: z.array(z.string().min(1).regex(/^[a-z][a-z-]*(?:[=:].+)?$/)).default([]),
+  /**
+   * Folders of this host that knowledge connectors may read (e.g. an Obsidian vault): absolute paths. A connector gets a folder only
+   * if it lies inside one of these (symbolic links resolved) and then only read-only. Empty (default) = connectors read no host folders.
+   */
+  connectorRoots: z.array(z.string().min(1)).default([]),
 });
 export type InstanceConfig = z.infer<typeof InstanceConfig>;
 

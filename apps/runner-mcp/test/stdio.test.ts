@@ -37,7 +37,7 @@ describe("Runner MCP as a process (stdio)", () => {
     await client.connect(transport);
 
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "continue_work", "save_schedule", "delete_schedule", "list_pull_requests", "close_pull_request", "merge_change_set", "board_read", "board_view", "board_edit", "board_create", "list_files", "read_file", "write_file", "delete_file", "list_references", "read_reference", "record_reference", "request_review"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "knowledge_link", "knowledge_documents", "knowledge_document_read", "knowledge_flag", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "continue_work", "save_schedule", "delete_schedule", "list_pull_requests", "close_pull_request", "merge_change_set", "board_read", "board_view", "board_edit", "board_create", "list_files", "read_file", "write_file", "delete_file", "list_references", "read_reference", "record_reference", "request_review"]);
 
     const pending = client.callTool({ name: "post_message", arguments: { text: "Hello from the runner" } });
     const incoming = await host.nextRequest();

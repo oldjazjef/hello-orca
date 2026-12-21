@@ -108,7 +108,7 @@ describe("status", () => {
     const { context: ctx, lines, store } = context();
     await main(["status"], ctx, new AbortController().signal, "0.0.0");
     expect(lines.join("\n")).toContain("Not joined to any instance yet");
-    store.save({ serverUrl: "https://orca.example.com", hostId: HOST_ID, hostToken: "t", name: "PC", capabilities: [], runnerImage: "orca-runner", runnerSecurityOpts: [] });
+    store.save({ serverUrl: "https://orca.example.com", hostId: HOST_ID, hostToken: "t", name: "PC", capabilities: [], runnerImage: "orca-runner", runnerSecurityOpts: [], connectorRoots: [] });
     lines.length = 0;
     await main(["status"], ctx, new AbortController().signal, "0.0.0");
     const output = lines.join("\n");

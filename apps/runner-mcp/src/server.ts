@@ -20,6 +20,9 @@ import {
   type ChatMessage,
   detectImageType,
   IMAGE_MAX_BYTES,
+  KnowledgeDocumentReadInput,
+  KnowledgeDocumentsInput,
+  KnowledgeFlagInput,
   KnowledgeGetInput,
   KnowledgeProposeInput,
   KnowledgeRelatedInput,
@@ -230,6 +233,39 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
       inputSchema: KnowledgeLinkInput.shape,
     },
     async (input) => toToolResult(await caller.call({ tool: "knowledge_link", input })),
+  );
+
+  server.registerTool(
+    "knowledge_documents",
+    {
+      title: "Documents from knowledge sources",
+      description:
+        "Lists documents that connectors (Confluence, Jira, websites, Obsidian vaults, MCP servers) brought into this project: by default the ones assigned to this job (new or changed since they were last read), with since (ISO time) everything that changed after it. Read a document with knowledge_document_read.",
+      inputSchema: KnowledgeDocumentsInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_documents", input })),
+  );
+
+  server.registerTool(
+    "knowledge_document_read",
+    {
+      title: "Read a source document",
+      description:
+        "Reads one document of a knowledge source (id from knowledge_documents) as Markdown text, with its links and metadata. Long documents come in parts: call again with offset = nextOffset. To record what you learn, call knowledge_propose with sourceKind \"document\" and the sourceRef given here; Jira stories and requirements usually become requirements. Links between documents ([[wikilinks]], issue links) can become relatesTo relations.",
+      inputSchema: KnowledgeDocumentReadInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_document_read", input })),
+  );
+
+  server.registerTool(
+    "knowledge_flag",
+    {
+      title: "Flag outdated knowledge",
+      description:
+        "Knowledge maintenance: marks an approved entry as probably outdated, with the reason (what its sources say now). A human decides. If you proposed a replacement with knowledge_propose (supersedes), pass its ID as replacementId. Do not flag entries without checking their sources.",
+      inputSchema: KnowledgeFlagInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "knowledge_flag", input })),
   );
 
   server.registerTool(
@@ -665,6 +701,7 @@ const BOARD_EDIT_DESCRIPTION = [
   "- {op:\"create\", element:{kind:\"shape\", shape:\"rect\"|\"ellipse\"|\"line\"|\"arrow\", x, y, w, h, color, size, fill?}} shape; line/arrow from (x,y) to (x+w,y+h)",
   "- {op:\"create\", element:{kind:\"stroke\", x, y, points:[[dx,dy],...], color, size}} freehand stroke",
   "- {op:\"create\", element:{kind:\"comment\", x, y, text}} comment at a spot",
+  "- {op:\"create\", element:{kind:\"knowledge\", x, y, entryId, w?, h?}} card of a knowledge entry (entryId from knowledge_search); the server fills in its title and kind",
   "- {op:\"add_image\", path, x, y, w?} image from Files (put it there first with write_file); height by aspect ratio",
   "- {op:\"update\", id, patch:{x?, y?, w?, h?, text?, color?, fill?, size?, fontSize?, resolved?, z?:\"front\"|\"back\"}} move, change, to front/back",
   "- {op:\"delete\", id} delete",
@@ -851,6 +888,25 @@ export function describeResult(result: AgentSocketResult): string {
       return !result.created
         ? `The knowledge base already has this entry (ID ${result.id}, status ${result.status}).`
         : `Entry saved (ID ${result.id}). ${result.status === "approved" ? "It is approved." : "It waits for a human review."}${result.redacted.length === 0 ? "" : ` Secrets were replaced by [redacted]: ${result.redacted.join(", ")}.`}`;
+    case "knowledge_documents":
+      return result.documents.length === 0
+        ? "No documents."
+        : result.documents.map((document) => `[${document.id}] ${document.state}${document.requirementHint ? " (requirement hint)" : ""}: ${document.title} (${document.sourceName}, ${String(document.chars)} characters, changed ${document.changedAt})${document.url === null ? "" : ` ${document.url}`}`).join("\n");
+    case "knowledge_document_read":
+      return [
+        `${result.title}${result.url === null ? "" : ` <${result.url}>`}`,
+        `sourceKind "document", sourceRef "${result.ref}"${result.requirementHint ? "; this is a requirement hint (e.g. a Jira story)" : ""}`,
+        result.labels.length === 0 ? "" : `Labels: ${result.labels.join(", ")}`,
+        Object.keys(result.extra).length === 0 ? "" : `Metadata: ${Object.entries(result.extra).map(([key, value]) => `${key}=${value}`).join("; ")}`,
+        result.links.length === 0 ? "" : `Links: ${result.links.slice(0, 30).map((link) => `${link.kind} ${link.target}${link.title === undefined || link.title === link.target ? "" : ` (${link.title})`}`).join("; ")}`,
+        "",
+        result.text,
+        result.nextOffset === null ? "" : `\n[Part of ${String(result.totalChars)} characters; read on with offset ${String(result.nextOffset)}.]`,
+      ]
+        .filter((line, index) => line !== "" || index === 5)
+        .join("\n");
+    case "knowledge_flag":
+      return result.flagged ? `Entry ${result.entryId} flagged for a human review.${result.linkedReplacement ? " The replacement was linked with a supersedes relation." : ""}` : `Entry ${result.entryId} was already flagged.`;
     case "knowledge_link":
       return result.created ? `Linked ${result.kind} ${result.ref} to entry ${result.entryId}.` : `Entry ${result.entryId} already has ${result.kind} ${result.ref}.`;
     case "request_job":

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion } from "../src/capabilities.js";
+import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, withConnectors } from "../src/capabilities.js";
 import { CommandNotFoundError, type CommandRunner } from "../src/exec.js";
 
 /** A command that delivers a fixed output for `--version` per CLI; unknown CLIs are missing. */
@@ -38,5 +38,12 @@ describe("Automatically detected CLIs (FR-HOST-03)", () => {
       { name: "codex", version: "custom" },
       { name: "gpu" },
     ]);
+  });
+});
+
+describe("withConnectors", () => {
+  it("announces the connectors capability once", () => {
+    expect(withConnectors([{ name: "claude", version: "1.0.0" }]).map((capability) => capability.name)).toEqual(["claude", "connectors"]);
+    expect(withConnectors(withConnectors([])).filter((capability) => capability.name === "connectors")).toHaveLength(1);
   });
 });

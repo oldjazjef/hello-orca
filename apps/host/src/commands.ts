@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { cpus, hostname, totalmem } from "node:os";
 import { join } from "node:path";
 import type { HostCapability } from "@orca/protocol";
 import { z } from "zod";
-import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabilityOption } from "./capabilities.js";
+import { AUTO_DETECTED_CLIS, collectCapabilities, detectCliVersion, parseCapabilityOption, withConnectors } from "./capabilities.js";
+import { ConnectorExecutor } from "./connector-executor.js";
 import { FileBridge } from "./file-bridge.js";
 import { AgentRelay } from "./agent-relay.js";
 import { PullRequestBridge } from "./pull-request-bridge.js";
@@ -94,6 +95,7 @@ export async function joinCommand(
     capabilities: custom,
     runnerImage: image,
     runnerSecurityOpts: [...(options.securityOpts ?? [])],
+    connectorRoots: [],
   };
   context.store.save(instance);
   io.out(`Host "${name}" joined ${link.serverUrl}. Configuration: ${context.store.filePath} (readable by you only).`);
@@ -227,7 +229,24 @@ export async function runCommand(context: CommandContext, options: { readonly se
     changeSets: new ChangeSetExecutor({ git: gitSidecar, logger }),
     agents,
     logins: { store: loginStore, flows: loginFlows },
-    collectCapabilities: () => collectCapabilities(instance.capabilities),
+    connectors: new ConnectorExecutor({
+      docker: context.docker,
+      image: instance.runnerImage,
+      user: runnerUser,
+      roots: instance.connectorRoots,
+      realpath: (path) => {
+        try {
+          return realpathSync(path);
+        } catch {
+          return undefined;
+        }
+      },
+      serverUrl: instance.serverUrl,
+      hostId: instance.hostId,
+      hostToken: instance.hostToken,
+      logger,
+    }),
+    collectCapabilities: async () => withConnectors(await collectCapabilities(instance.capabilities)),
     resources: () => ({ cpus: Math.max(1, cpus().length), memoryMb: Math.max(1, Math.round(totalmem() / (1024 * 1024))) }),
     logger,
     onStatus: (update) => {
@@ -302,6 +321,7 @@ export async function statusCommand(context: CommandContext): Promise<void> {
     if (instance.runnerSecurityOpts.length > 0) {
       io.out(`  Runner --security-opt: ${instance.runnerSecurityOpts.join(", ")}`);
     }
+    io.out(`  Connector folders: ${instance.connectorRoots.length === 0 ? "none (connectors read no folders of this host)" : instance.connectorRoots.join(", ")}`);
     io.out(`  Custom capabilities: ${instance.capabilities.length === 0 ? "none" : instance.capabilities.map((c) => (c.version === undefined ? c.name : `${c.name}=${c.version}`)).join(", ")}`);
     const state = readRuntimeState(join(context.store.dir, stateFileName(instance.serverUrl)));
     if (state === undefined || !processAlive(state.pid)) {
