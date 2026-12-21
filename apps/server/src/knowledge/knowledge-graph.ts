@@ -240,7 +240,18 @@ export function computeMetrics(entries: readonly GraphEntry[], links: readonly G
       continue;
     }
     const inside = links.filter((link) => clusterIds.get(link.from) === id && clusterIds.get(link.to) === id).length;
-    clusters.push({ id, size: members.length, label: clusterLabel(members, degrees), density: density(members.length, inside) });
+    // A lone entry is named by its own title: a tag says little about one entry.
+    const label = members.length === 1 ? (members[0]?.title ?? "") : clusterLabel(members, degrees);
+    clusters.push({ id, size: members.length, label, density: density(members.length, inside) });
+  }
+  // Two clusters with the same name are told apart by a number ("tooling", "tooling 2").
+  const seen = new Map<string, number>();
+  for (const cluster of clusters) {
+    const count = (seen.get(cluster.label) ?? 0) + 1;
+    seen.set(cluster.label, count);
+    if (count > 1) {
+      cluster.label = `${cluster.label} ${String(count)}`;
+    }
   }
   return {
     nodeCount: entries.length,
