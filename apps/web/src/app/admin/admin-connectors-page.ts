@@ -188,7 +188,10 @@ const MANIFEST_EXAMPLE = `{
   `,
   styles: `
     .gap {
-      margin-block-start: calc(var(--spacing) * 8);
+      margin-block: calc(var(--spacing) * 6) 0;
+    }
+    h2.gap + .hint {
+      margin-block: calc(var(--spacing) * 1) 0;
     }
     .cards {
       display: grid;

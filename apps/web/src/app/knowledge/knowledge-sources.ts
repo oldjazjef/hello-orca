@@ -192,6 +192,18 @@ const RELOAD_DEBOUNCE_MS = 300;
     }
   `,
   styles: `
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: calc(var(--spacing) * 3);
+    }
+    .inline-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--spacing) * 2);
+    }
     .cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
