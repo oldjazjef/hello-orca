@@ -1,4 +1,5 @@
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_connectors.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 
@@ -45,6 +46,37 @@ abstract interface class KnowledgeRepository {
 
   /// Copies the chosen entries into the project.
   Future<KnowledgeStarterResult> applyStarter(List<String> entryIds);
+
+  /// The sources (connectors) of the project with status, counters and last sync.
+  Future<List<ConnectorSource>> sources();
+
+  /// Starts a sync of a source (owners and admins).
+  Future<void> syncSource(String sourceId);
+
+  /// The sync runs of a source, newest first.
+  Future<List<KnowledgeSyncRun>> sourceRuns(String sourceId);
+
+  /// One page of the stored documents, optionally of one source and with a search text.
+  Future<KnowledgeDocumentListResponse> documents({
+    String? sourceId,
+    String query = '',
+    int offset = 0,
+  });
+
+  /// A document with its text.
+  Future<KnowledgeDocumentDetail> document(String documentId);
+
+  /// Settings and last run of the knowledge maintenance.
+  Future<KnowledgeMaintenance> maintenance();
+
+  /// Switches the maintenance on or off and sets the interval (owners and admins).
+  Future<KnowledgeMaintenance> updateMaintenance({
+    bool? enabled,
+    int? intervalDays,
+  });
+
+  /// Checks the entries now (owners and admins).
+  Future<KnowledgeMaintenanceRun> runMaintenance();
 }
 
 /// [KnowledgeRepository] over the HTTP API.
@@ -125,4 +157,53 @@ class ApiKnowledgeRepository implements KnowledgeRepository {
   @override
   Future<KnowledgeStarterResult> applyStarter(List<String> entryIds) =>
       api.applyKnowledgeStarter(workspaceId, projectId, entryIds);
+
+  @override
+  Future<List<ConnectorSource>> sources() =>
+      api.listKnowledgeSources(workspaceId, projectId);
+
+  @override
+  Future<void> syncSource(String sourceId) =>
+      api.syncKnowledgeSource(workspaceId, projectId, sourceId);
+
+  @override
+  Future<List<KnowledgeSyncRun>> sourceRuns(String sourceId) =>
+      api.listKnowledgeSourceRuns(workspaceId, projectId, sourceId);
+
+  @override
+  Future<KnowledgeDocumentListResponse> documents({
+    String? sourceId,
+    String query = '',
+    int offset = 0,
+  }) => api.listKnowledgeDocuments(
+    workspaceId,
+    projectId,
+    sourceId: sourceId,
+    query: query,
+    limit: pageSize,
+    offset: offset,
+  );
+
+  @override
+  Future<KnowledgeDocumentDetail> document(String documentId) =>
+      api.getKnowledgeDocument(workspaceId, projectId, documentId);
+
+  @override
+  Future<KnowledgeMaintenance> maintenance() =>
+      api.getKnowledgeMaintenance(workspaceId, projectId);
+
+  @override
+  Future<KnowledgeMaintenance> updateMaintenance({
+    bool? enabled,
+    int? intervalDays,
+  }) => api.updateKnowledgeMaintenance(
+    workspaceId,
+    projectId,
+    enabled: enabled,
+    intervalDays: intervalDays,
+  );
+
+  @override
+  Future<KnowledgeMaintenanceRun> runMaintenance() =>
+      api.runKnowledgeMaintenance(workspaceId, projectId);
 }

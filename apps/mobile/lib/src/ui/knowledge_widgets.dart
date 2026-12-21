@@ -57,6 +57,7 @@ String knowledgeActionLabel(AppLocalizations l10n, KnowledgeAction action) =>
       KnowledgeAction.merged => l10n.knowledgeActionMerged,
       KnowledgeAction.promoted => l10n.knowledgeActionPromoted,
       KnowledgeAction.statusChanged => l10n.knowledgeActionStatusChanged,
+      KnowledgeAction.flagged => l10n.knowledgeActionFlagged,
     };
 
 String knowledgeSourceLabel(AppLocalizations l10n, KnowledgeSourceKind kind) =>
@@ -71,6 +72,8 @@ String knowledgeSourceLabel(AppLocalizations l10n, KnowledgeSourceKind kind) =>
       KnowledgeSourceKind.humanAnswer => l10n.knowledgeSourceHumanAnswer,
       KnowledgeSourceKind.pullRequest => l10n.knowledgeSourcePullRequest,
       KnowledgeSourceKind.test => l10n.knowledgeSourceTest,
+      KnowledgeSourceKind.document => l10n.knowledgeSourceDocument,
+      KnowledgeSourceKind.board => l10n.knowledgeSourceBoard,
     };
 
 /// Kind, status and, for proposed entries, the mark that the entry is not reviewed yet.
@@ -100,7 +103,100 @@ class KnowledgeBadges extends StatelessWidget {
             label: knowledgeStatusLabel(l10n, entry.status),
             tone: knowledgeStatusTone(entry.status),
           ),
+        if (entry.flagged)
+          Pill(
+            key: const Key('knowledge-flagged'),
+            label: l10n.knowledgeFlagged,
+            tone: Tone.warning,
+            leading: const Icon(Icons.flag_outlined, size: 12),
+          ),
       ],
+    );
+  }
+}
+
+/// Why knowledge maintenance flagged an entry (and when), under the badges of a list card or at the top of the detail.
+class KnowledgeFlagNote extends StatelessWidget {
+  const KnowledgeFlagNote({
+    required this.entry,
+    this.compact = false,
+    super.key,
+  });
+
+  final KnowledgeEntry entry;
+
+  /// In a list: the reason only, at most two lines.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final tone = OrcaColors.of(context).tone(Tone.warning);
+    final reason = entry.flaggedReason;
+    if (compact) {
+      if (reason == null) {
+        return const SizedBox.shrink();
+      }
+      return Row(
+        key: Key('knowledge-flag-reason-${entry.id}'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.flag_outlined, size: 14, color: tone.foreground),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              reason,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: tone.foreground),
+            ),
+          ),
+        ],
+      );
+    }
+    final at = entry.flaggedAt;
+    return Container(
+      key: const Key('knowledge-flag-note'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tone.background,
+        borderRadius: BorderRadius.circular(OrcaSizes.cardRadius),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.flag, size: 16, color: tone.foreground),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  at == null
+                      ? l10n.knowledgeFlagged
+                      : '${l10n.knowledgeFlagged} · ${l10n.knowledgeFlaggedOn(dateLabel(at, l10n.localeName))}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: tone.foreground,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (reason != null) ...[
+            const SizedBox(height: 6),
+            Text(reason, style: TextStyle(color: tone.foreground)),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            l10n.knowledgeFlaggedHint,
+            style: TextStyle(
+              fontSize: 12,
+              color: tone.foreground.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

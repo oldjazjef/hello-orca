@@ -70,6 +70,15 @@ sealed class ProjectServerMessage {
     {'type': 'knowledgeChanged', 'projectId': String projectId}
         when isUuid(projectId) =>
       KnowledgeChangedEvent(projectId: projectId),
+    {'type': 'knowledgeSourcesChanged', 'projectId': String projectId}
+        when isUuid(projectId) =>
+      KnowledgeSourcesChangedEvent(
+        projectId: projectId,
+        sourceId: switch (json['sourceId']) {
+          final String sourceId when isUuid(sourceId) => sourceId,
+          _ => null,
+        },
+      ),
     {'type': 'subscribed', 'projectIds': List<Object?> projectIds} =>
       SubscribedMessage(projectIds: projectIds.map(_uuidOf).toList()),
     {
@@ -169,6 +178,18 @@ final class KnowledgeChangedEvent extends ProjectServerMessage {
   const KnowledgeChangedEvent({required this.projectId});
 
   final String projectId;
+}
+
+/// A knowledge source (connector) or one of its sync runs changed: status, counters, documents
+/// (`knowledgeSourcesChanged`). `sourceId` is `null` when no single source is meant.
+final class KnowledgeSourcesChangedEvent extends ProjectServerMessage {
+  const KnowledgeSourcesChangedEvent({
+    required this.projectId,
+    required this.sourceId,
+  });
+
+  final String projectId;
+  final String? sourceId;
 }
 
 /// Confirmation of a subscription (`subscribed`).

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/api/models/knowledge_connectors.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/knowledge/knowledge_repository.dart';
@@ -160,6 +161,76 @@ class FakeRepository implements KnowledgeRepository {
   @override
   Future<KnowledgeSettings> settings() async =>
       settingsValue ?? (throw const ApiHttpException(403, 'Forbidden'));
+
+  List<ConnectorSource> sourceList = const [];
+  final List<String> synced = [];
+  List<KnowledgeSyncRun> runList = const [];
+  List<KnowledgeDocumentSummary> documentList = const [];
+  final List<String> documentQueries = [];
+  KnowledgeDocumentDetail? documentValue;
+  KnowledgeMaintenance maintenanceValue = const KnowledgeMaintenance(
+    enabled: false,
+    intervalDays: 7,
+    flaggedCount: 0,
+  );
+  final List<({bool? enabled, int? intervalDays})> maintenanceUpdates = [];
+  int maintenanceRuns = 0;
+
+  @override
+  Future<List<ConnectorSource>> sources() async => sourceList;
+
+  @override
+  Future<void> syncSource(String sourceId) async => synced.add(sourceId);
+
+  @override
+  Future<List<KnowledgeSyncRun>> sourceRuns(String sourceId) async => runList;
+
+  @override
+  Future<KnowledgeDocumentListResponse> documents({
+    String? sourceId,
+    String query = '',
+    int offset = 0,
+  }) async {
+    documentQueries.add(query);
+    final matches = [
+      for (final document in documentList)
+        if (query.isEmpty ||
+            document.title.toLowerCase().contains(query.toLowerCase()))
+          document,
+    ];
+    return KnowledgeDocumentListResponse(
+      documents: matches,
+      total: matches.length,
+    );
+  }
+
+  @override
+  Future<KnowledgeDocumentDetail> document(String documentId) async =>
+      documentValue ?? (throw StateError('no document'));
+
+  @override
+  Future<KnowledgeMaintenance> maintenance() async => maintenanceValue;
+
+  @override
+  Future<KnowledgeMaintenance> updateMaintenance({
+    bool? enabled,
+    int? intervalDays,
+  }) async {
+    maintenanceUpdates.add((enabled: enabled, intervalDays: intervalDays));
+    maintenanceValue = KnowledgeMaintenance(
+      enabled: enabled ?? maintenanceValue.enabled,
+      intervalDays: intervalDays ?? maintenanceValue.intervalDays,
+      flaggedCount: maintenanceValue.flaggedCount,
+      lastRunAt: maintenanceValue.lastRunAt,
+    );
+    return maintenanceValue;
+  }
+
+  @override
+  Future<KnowledgeMaintenanceRun> runMaintenance() async {
+    maintenanceRuns++;
+    return const KnowledgeMaintenanceRun(jobNumber: 9, candidates: 3);
+  }
 }
 
 Widget app(

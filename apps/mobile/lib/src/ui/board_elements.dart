@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/board.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
+import 'package:orca_mobile/src/ui/knowledge_widgets.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
 
@@ -143,10 +145,113 @@ class BoardElementView extends StatelessWidget {
                   imageBytes: imageBytes,
                 ),
         );
+      case BoardKnowledge(
+        :final rect,
+        :final entryKind,
+        :final title,
+        :final entryId,
+      ):
+        return Positioned(
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          child: BoardKnowledgeCard(
+            key: ValueKey('board-knowledge-$entryId'),
+            kind: entryKind,
+            title: title,
+            dark: dark,
+          ),
+        );
       case BoardComment():
         // Pins are drawn above the board in screen size (see BoardView).
         return const SizedBox.shrink();
     }
+  }
+}
+
+/// Card of a knowledge entry on the board: a badge with the kind of the entry and its title.
+class BoardKnowledgeCard extends StatelessWidget {
+  const BoardKnowledgeCard({
+    required this.kind,
+    required this.title,
+    required this.dark,
+    super.key,
+  });
+
+  final KnowledgeKind kind;
+  final String title;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = OrcaColors.of(context);
+    final tone = colors.tone(Tone.info);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: dark ? const Color(0xFF22272E) : const Color(0xFFFFFFFF),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.primary, width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x22000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                decoration: BoxDecoration(
+                  color: tone.background,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lightbulb_outline,
+                      size: 13,
+                      color: tone.foreground,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      knowledgeKindLabel(l10n, kind),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: tone.foreground,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: dark ? const Color(0xFFE6E6E6) : const Color(0xFF1E1E1E),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -564,7 +669,11 @@ void paintBoardShape(
             );
           }
       }
-    case BoardText() || BoardNote() || BoardImage() || BoardComment():
+    case BoardText() ||
+        BoardNote() ||
+        BoardImage() ||
+        BoardKnowledge() ||
+        BoardComment():
       break;
   }
 }

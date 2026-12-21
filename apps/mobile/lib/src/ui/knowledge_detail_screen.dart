@@ -274,6 +274,10 @@ class _DetailBody extends StatelessWidget {
         KnowledgeBadges(entry: entry),
         const SizedBox(height: 10),
         Text(entry.title, style: textTheme.titleLarge),
+        if (entry.flagged) ...[
+          const SizedBox(height: 10),
+          KnowledgeFlagNote(entry: entry),
+        ],
         const SizedBox(height: 6),
         Wrap(
           spacing: 12,

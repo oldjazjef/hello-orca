@@ -449,6 +449,130 @@ class DemoBackend extends http.BaseClient {
         return _json({'count': _proposedCount(project)});
       case (
         'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'sources'],
+      ):
+        return _json({
+          'sources': _sources[project] ?? const <_Json>[],
+          'connectors': const <_Json>[],
+          'hosts': const <_Json>[],
+          'agents': const <_Json>[],
+        });
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'sources',
+          final id,
+        ],
+      ):
+        return _json(_sourceById(project, id));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'sources',
+          final id,
+          'sync',
+        ],
+      ):
+        return _json(_startSync(project, id), 202);
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'sources',
+          final id,
+          'runs',
+        ],
+      ):
+        _sourceById(project, id);
+        return _json({'runs': _syncRuns[id] ?? const <_Json>[]});
+      case (
+        'GET',
+        ['workspaces', _, 'projects', final project, 'knowledge', 'documents'],
+      ):
+        return _json(_listDocuments(project, url.queryParameters));
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'documents',
+          final id,
+        ],
+      ):
+        return _json(
+          (_documents[project] ?? const <_Json>[])
+                  .where((document) => document['id'] == id)
+                  .firstOrNull ??
+              (throw const _NotFound()),
+        );
+      case (
+        'GET',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'maintenance',
+        ],
+      ):
+        return _json(_flaggedCount(project));
+      case (
+        'PUT',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'maintenance',
+        ],
+      ):
+        return _json(_updateMaintenance(project, _decode(body)));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'maintenance',
+          'run',
+        ],
+      ):
+        return _json(_runMaintenance(project), 202);
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'knowledge',
+          'from-board-element',
+        ],
+      ):
+        return _json(_knowledgeFromBoardElement(project, _decode(body)), 201);
+      case (
+        'GET',
         ['workspaces', _, 'projects', final project, 'knowledge', 'settings'],
       ):
         return _json(_knowledgeSettingsOf(project));
@@ -1172,6 +1296,8 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     _seedFiles(weather);
     _seedBoard(weather);
     _seedKnowledge(weather);
+    _seedConnectors(weather);
+    _seedKnowledgeCards(weather);
     _seedKnowledgeHints(weather);
   }
 
@@ -2769,6 +2895,741 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     ];
   }
 
+  // ------------------------------------------------------------------ Knowledge, stage 3 (connectors)
+
+  /// Sources per project (`ConnectorSource`), their runs and the stored documents (detail shape).
+  final Map<String, List<_Json>> _sources = <String, List<_Json>>{};
+  final Map<String, List<_Json>> _syncRuns = <String, List<_Json>>{};
+  final Map<String, List<_Json>> _documents = <String, List<_Json>>{};
+  final Map<String, _Json> _maintenance = <String, _Json>{};
+
+  _Json _syncRun(
+    _Json source, {
+    required int minutesAgo,
+    required String status,
+    String trigger = 'manual',
+    int seen = 0,
+    int created = 0,
+    int changed = 0,
+    int unchanged = 0,
+    int removed = 0,
+    bool truncated = false,
+    String? error,
+    int? extractionJob,
+    String? extractionSkipped,
+  }) {
+    final active = status == 'running' || status == 'queued';
+    final run = <String, Object?>{
+      'id': _id(),
+      'sourceId': source['id'],
+      'trigger': trigger,
+      'mode': 'sync',
+      'status': status,
+      'hostId': source['hostId'],
+      'hostName': source['hostName'],
+      'startedAt': status == 'queued' ? null : _time(minutesAgo),
+      'finishedAt': active ? null : _time(math.max(0, minutesAgo - 2)),
+      'createdAt': _time(minutesAgo),
+      'seen': seen,
+      'created': created,
+      'changed': changed,
+      'unchanged': unchanged,
+      'removed': removed,
+      'truncated': truncated,
+      'error': error,
+      'extractionJobId': extractionJob == null ? null : _id(),
+      'extractionJobNumber': extractionJob,
+      'extractionSkipped': extractionSkipped,
+    };
+    (_syncRuns[_text(source, 'id')] ??= <_Json>[]).insert(0, run);
+    source['lastSync'] = run;
+    return run;
+  }
+
+  _Json _addSource(
+    String project, {
+    required String connectorId,
+    required String connectorName,
+    required String name,
+    required _Json settings,
+    required List<String> secretKeys,
+    required String? hostName,
+    required _Json? schedule,
+    required int documents,
+    required int pending,
+    required int jobsToday,
+    required int charsToday,
+    int syncsTotal = 12,
+    int maxJobs = 3,
+    int maxDocuments = 200,
+    bool enabled = true,
+    bool webhook = false,
+  }) {
+    final id = _id();
+    final source = <String, Object?>{
+      'id': id,
+      'projectId': project,
+      'connectorId': connectorId,
+      'connectorName': connectorName,
+      'name': name,
+      'settings': settings,
+      'secretKeys': secretKeys,
+      'hostId': hostName == null ? null : _hostId,
+      'hostName': hostName,
+      'schedule': schedule,
+      'timezone': 'Europe/Zurich',
+      'nextSyncAt': schedule == null ? null : _time(-60 * 5),
+      'enabled': enabled,
+      'networkMode': 'allowlist',
+      'limits': {
+        'maxDocumentsPerSync': maxDocuments,
+        'maxExtractionJobsPerDay': maxJobs,
+        'maxCharsPerDay': 200000,
+      },
+      'counters': {
+        'day': _time(0).substring(0, 10),
+        'extractionJobsToday': jobsToday,
+        'charsToday': charsToday,
+        'documents': documents,
+        'pendingExtraction': pending,
+        'syncsTotal': syncsTotal,
+        'extractionJobsTotal': syncsTotal * 2,
+      },
+      'extractionAgentId': null,
+      'extractionAgentHandle': 'coordinator',
+      'webhookEnabled': webhook,
+      'webhookPath': '/api/knowledge/sources/$id/webhook',
+      'lastSync': null,
+      'createdAt': _time(60 * 24 * 30),
+      'updatedAt': _time(60),
+    };
+    (_sources[project] ??= <_Json>[]).add(source);
+    return source;
+  }
+
+  _Json _addDocument(
+    _Json source, {
+    required String externalId,
+    required String title,
+    required String url,
+    required String state,
+    required String content,
+    required int minutesAgo,
+    String mime = 'text/markdown',
+    List<String> labels = const [],
+    Map<String, String> extra = const {},
+    List<_Json> links = const [],
+  }) {
+    final document = <String, Object?>{
+      'id': _id(),
+      'sourceId': source['id'],
+      'sourceName': source['name'],
+      'externalId': externalId,
+      'title': title,
+      'url': url,
+      'mime': mime,
+      'sourceUpdatedAt': _time(minutesAgo + 30),
+      'changedAt': _time(minutesAgo),
+      'chars': content.length * 6,
+      'state': state,
+      'snippet': null,
+      'content': content,
+      'metadata': {
+        'links': links,
+        'labels': labels,
+        'requirementHint': false,
+        'extra': extra,
+      },
+      'chunkCount': 1 + content.length ~/ 800,
+      'extractedAt': state == 'extracted' ? _time(minutesAgo - 5) : null,
+    };
+    (_documents[_text(source, 'projectId')] ??= <_Json>[]).add(document);
+    return document;
+  }
+
+  /// Sources, runs, documents and maintenance of the demo project, a flagged entry and the entries that come from documents.
+  void _seedConnectors(String project) {
+    final confluence = _addSource(
+      project,
+      connectorId: 'confluence',
+      connectorName: 'Confluence',
+      name: 'Product space WEATHER',
+      settings: {'baseUrl': 'https://wiki.example.com', 'spaceKeys': 'WEATHER'},
+      secretKeys: ['apiToken'],
+      hostName: 'Build laptop',
+      schedule: {'kind': 'interval', 'minutes': 1440},
+      documents: 42,
+      pending: 5,
+      jobsToday: 2,
+      charsToday: 148200,
+      syncsTotal: 18,
+    );
+    final jira = _addSource(
+      project,
+      connectorId: 'jira',
+      connectorName: 'Jira',
+      name: 'Requirements WEA',
+      settings: {
+        'baseUrl': 'https://example.atlassian.net',
+        'jql': 'project = WEA AND type in (Story, Requirement)',
+      },
+      secretKeys: ['apiToken'],
+      hostName: 'Build laptop',
+      schedule: {'kind': 'cron', 'expression': '0 6 * * 1-5'},
+      documents: 128,
+      pending: 24,
+      jobsToday: 3,
+      charsToday: 61000,
+      syncsTotal: 40,
+      webhook: true,
+    );
+    final website = _addSource(
+      project,
+      connectorId: 'website',
+      connectorName: 'Website',
+      name: 'Weather provider docs',
+      settings: {'urls': 'https://docs.weather-provider.example/api'},
+      secretKeys: const [],
+      hostName: null,
+      schedule: {'kind': 'interval', 'minutes': 10080},
+      documents: 17,
+      pending: 0,
+      jobsToday: 0,
+      charsToday: 0,
+      syncsTotal: 6,
+      maxDocuments: 50,
+    );
+    final obsidian = _addSource(
+      project,
+      connectorId: 'obsidian',
+      connectorName: 'Obsidian',
+      name: 'Team notes vault',
+      settings: {'vaultPath': '/home/demo/vaults/weather-team'},
+      secretKeys: const [],
+      hostName: 'Build laptop',
+      schedule: null,
+      documents: 64,
+      pending: 0,
+      jobsToday: 1,
+      charsToday: 22800,
+      syncsTotal: 9,
+    );
+
+    // Runs, oldest first (each run is inserted at the top).
+    for (final (minutesAgo, created, changed, unchanged) in [
+      (60 * 24 * 6 + 20, 4, 1, 33),
+      (60 * 24 * 4 + 20, 0, 2, 38),
+      (60 * 24 * 3 + 20, 1, 0, 41),
+      (60 * 24 * 2 + 20, 0, 1, 41),
+      (60 * 24 + 20, 0, 0, 42),
+    ]) {
+      _syncRun(
+        confluence,
+        minutesAgo: minutesAgo,
+        status: 'succeeded',
+        trigger: 'schedule',
+        seen: 42,
+        created: created,
+        changed: changed,
+        unchanged: unchanged,
+        extractionJob: created + changed > 0 ? 3 : null,
+        extractionSkipped: created + changed > 0 ? null : 'nothing new',
+      );
+    }
+    _syncRun(
+      confluence,
+      minutesAgo: 35,
+      status: 'succeeded',
+      seen: 42,
+      created: 2,
+      changed: 3,
+      unchanged: 37,
+      extractionJob: 7,
+    );
+    _syncRun(
+      jira,
+      minutesAgo: 60 * 24 + 180,
+      status: 'succeeded',
+      trigger: 'schedule',
+      seen: 126,
+      created: 3,
+      changed: 4,
+      unchanged: 119,
+      extractionJob: 5,
+    );
+    _syncRun(
+      jira,
+      minutesAgo: 180,
+      status: 'succeeded',
+      trigger: 'webhook',
+      seen: 128,
+      created: 2,
+      changed: 9,
+      unchanged: 117,
+      extractionSkipped: 'daily limit of 3 extraction jobs reached',
+    );
+    _syncRun(
+      website,
+      minutesAgo: 60 * 24 * 8,
+      status: 'succeeded',
+      trigger: 'schedule',
+      seen: 17,
+      created: 1,
+      unchanged: 16,
+      extractionJob: 2,
+    );
+    _syncRun(
+      website,
+      minutesAgo: 60 * 26,
+      status: 'failed',
+      trigger: 'schedule',
+      error: 'docs.weather-provider.example answered with HTTP 503.',
+    );
+    _syncRun(
+      obsidian,
+      minutesAgo: 60 * 24 * 5,
+      status: 'succeeded',
+      seen: 61,
+      created: 3,
+      unchanged: 58,
+      extractionJob: 4,
+    );
+    _syncRun(
+      obsidian,
+      minutesAgo: 60 * 24 * 2,
+      status: 'succeeded',
+      seen: 64,
+      created: 3,
+      changed: 2,
+      unchanged: 59,
+      truncated: false,
+      extractionJob: 6,
+    );
+
+    // Documents of the Confluence space.
+    String page(String id, String title) =>
+        'https://wiki.example.com/spaces/WEATHER/pages/$id/${title.replaceAll(' ', '+')}';
+    final offlineDoc = _addDocument(
+      confluence,
+      externalId: '10234',
+      title: 'Offline mode concept',
+      url: page('10234', 'Offline mode concept'),
+      state: 'extracted',
+      minutesAgo: 35,
+      labels: ['offline', 'release-2'],
+      extra: {'space': 'WEATHER', 'author': 'Mira Keller', 'version': '14'},
+      links: [
+        {
+          'kind': 'page',
+          'target': 'Alert rules for storm warnings',
+          'title': 'Alert rules for storm warnings',
+          'url': page('10311', 'Alert rules for storm warnings'),
+        },
+      ],
+      content:
+          '# Offline mode concept\n\n'
+          'Hikers use the app in places without coverage, so the app has to show something useful without a network.\n\n'
+          '## What is cached\n\n'
+          '- The last forecast of every saved place, **3 days of hourly data**.\n'
+          '- The rain radar picture of the last visit.\n'
+          '- Weather alerts are **not** cached, they always need a connection.\n\n'
+          '## When the cache is outdated\n\n'
+          'After 6 hours the cached forecast is marked as outdated. The app still shows it, with the age next to the '
+          'temperature.\n\n'
+          '| Data | Cached | Outdated after |\n|---|---|---|\n| Forecast | yes | 6 hours |\n| Radar | last picture | 1 hour |\n'
+          '| Alerts | no | - |\n\n'
+          'See also: [Alert rules for storm warnings](${page('10311', 'Alert rules for storm warnings')}).\n',
+    );
+    final alertsDoc = _addDocument(
+      confluence,
+      externalId: '10311',
+      title: 'Alert rules for storm warnings',
+      url: page('10311', 'Alert rules for storm warnings'),
+      state: 'extracted',
+      minutesAgo: 60 * 5,
+      labels: ['alerts'],
+      extra: {'space': 'WEATHER', 'author': 'Jonas Frei', 'version': '6'},
+      content:
+          '# Alert rules for storm warnings\n\n'
+          'Storm warnings are sent per **region**, not per saved place. A region is a canton or a federal state.\n\n'
+          '1. The provider sends a warning level from 1 to 5.\n'
+          '2. From level 3 the app sends a push alert.\n'
+          '3. Level 5 ignores the night mute.\n',
+    );
+    final providerDoc = _addDocument(
+      confluence,
+      externalId: '10402',
+      title: 'Data providers',
+      url: page('10402', 'Data providers'),
+      state: 'changed',
+      minutesAgo: 60 * 24 * 3,
+      labels: ['api'],
+      extra: {'space': 'WEATHER', 'author': 'Mira Keller', 'version': '9'},
+      content:
+          '# Data providers\n\n'
+          'Since March the forecasts come from **two providers**: the main provider and a regional provider for the Alps. '
+          'If the main provider is not reachable, the app switches to the regional one.\n\n'
+          '| Provider | Used for | Fallback |\n|---|---|---|\n| Main | forecast, radar | regional |\n'
+          '| Regional | Alps forecast | main |\n',
+    );
+    _addDocument(
+      confluence,
+      externalId: '10455',
+      title: 'Release 2.0 plan',
+      url: page('10455', 'Release 2.0 plan'),
+      state: 'new',
+      minutesAgo: 60 * 3,
+      labels: ['release-2'],
+      extra: {'space': 'WEATHER', 'author': 'Jonas Frei', 'version': '2'},
+      content:
+          '# Release 2.0 plan\n\n'
+          'Milestones:\n\n'
+          '- **Week 1:** offline cache\n- **Week 2:** 7-day forecast with temperature chart\n'
+          '- **Week 3:** storm alerts\n\nOpen question: widget in 2.1?\n',
+    );
+    _addDocument(
+      confluence,
+      externalId: '10498',
+      title: 'Brand voice guide',
+      url: page('10498', 'Brand voice guide'),
+      state: 'extracted',
+      minutesAgo: 60 * 24 * 9,
+      labels: ['brand'],
+      extra: {'space': 'WEATHER', 'author': 'Mira Keller', 'version': '4'},
+      content: '# Brand voice guide\n\nShort, friendly, no jargon. No exclamation marks. Mira the mascot speaks in the first person.\n',
+    );
+    _addDocument(
+      confluence,
+      externalId: '10120',
+      title: 'Onboarding checklist (old)',
+      url: page('10120', 'Onboarding checklist (old)'),
+      state: 'removed',
+      minutesAgo: 60 * 24 * 12,
+      labels: ['archive'],
+      content:
+          '# Onboarding checklist\n\nThis page was removed in Confluence.\n',
+    );
+    _addDocument(
+      jira,
+      externalId: 'WEA-142',
+      title: 'WEA-142 Mute alerts for one place',
+      url: 'https://example.atlassian.net/browse/WEA-142',
+      state: 'new',
+      minutesAgo: 180,
+      mime: 'text/plain',
+      labels: ['alerts', 'story'],
+      extra: {
+        'status': 'In Progress',
+        'type': 'Story',
+        'assignee': 'Jonas Frei',
+      },
+      content:
+          'As a hiker I can mute alerts for one saved place, so that I am not bothered while I am at home.\n\n'
+          'Acceptance criteria:\n- The mute can be limited in time (1 day, 1 week, forever).\n'
+          '- Level 5 warnings still come through.\n',
+    );
+    _addDocument(
+      jira,
+      externalId: 'WEA-98',
+      title: 'WEA-98 Rain radar on the forecast screen',
+      url: 'https://example.atlassian.net/browse/WEA-98',
+      state: 'extracted',
+      minutesAgo: 60 * 24 * 6,
+      mime: 'text/plain',
+      labels: ['radar', 'requirement'],
+      extra: {'status': 'Done', 'type': 'Requirement'},
+      content:
+          'The forecast screen shows the rain radar of the next 2 hours.\n',
+    );
+    _addDocument(
+      website,
+      externalId: 'https://docs.weather-provider.example/api',
+      title: 'Provider API overview',
+      url: 'https://docs.weather-provider.example/api',
+      state: 'extracted',
+      minutesAgo: 60 * 24 * 8,
+      mime: 'text/html',
+      content: '# Provider API overview\n\nThe API answers in JSON. Requests are limited to 60 per minute and key.\n',
+    );
+    _addDocument(
+      obsidian,
+      externalId: 'notes/weekly-2026-12.md',
+      title: 'Weekly 2026-12',
+      url: 'obsidian://open?vault=weather-team&file=notes%2Fweekly-2026-12',
+      state: 'extracted',
+      minutesAgo: 60 * 24 * 2,
+      labels: ['weekly'],
+      content: '# Weekly 2026-12\n\n- Decide: [[Offline mode concept]] goes into 2.0\n- Open: widget in 2.1?\n',
+    );
+
+    // Entries that come from documents, and one that the maintenance flagged.
+    final threeDays = _addKnowledge(
+      project,
+      kind: 'decision',
+      status: 'approved',
+      title: 'Offline mode keeps 3 days of hourly data per place',
+      body:
+          'From the Confluence page "Offline mode concept": the app caches 3 days of hourly data for every saved '
+          'place. Alerts are never cached.',
+      createdBy: _knowledgeActor('agent', 'Agent (job #7)'),
+      minutesAgo: 60 * 24 * 2,
+      tags: ['offline', 'cache'],
+      confidence: 0.9,
+      sources: [
+        {
+          'kind': 'document',
+          'ref': '${confluence['id']}:${offlineDoc['externalId']}',
+          'url': offlineDoc['url'],
+          'excerpt':
+              'The last forecast of every saved place, 3 days of hourly data.',
+        },
+      ],
+    );
+    _addKnowledge(
+      project,
+      kind: 'rule',
+      status: 'proposed',
+      title: 'Storm warnings go out per region',
+      body:
+          'From the Confluence page "Alert rules for storm warnings": storm warnings are sent per region (canton or '
+          'federal state), not per saved place. From level 3 the app sends a push alert.',
+      createdBy: _knowledgeActor('agent', 'Agent (job #7)'),
+      minutesAgo: 40,
+      tags: ['alerts'],
+      confidence: 0.7,
+      sources: [
+        {
+          'kind': 'document',
+          'ref': '${confluence['id']}:${alertsDoc['externalId']}',
+          'url': alertsDoc['url'],
+          'excerpt': 'Storm warnings are sent per region, not per saved place.',
+        },
+      ],
+    );
+    final cacheDecision = _knowledge[project]!.firstWhere(
+      (entry) =>
+          entry['title'] == 'Forecasts are cached on the device for 6 hours',
+    );
+    _knowledgeEdges.add((
+      from: _text(threeDays, 'id'),
+      to: _text(cacheDecision, 'id'),
+      kind: 'concerns',
+    ));
+    final provider = _knowledge[project]!.firstWhere(
+      (entry) => entry['title'] == 'The weather data comes from one provider',
+    );
+    provider['body'] =
+        '${provider['body']} The Confluence page "Data providers" describes the setup.';
+    (provider['sources']! as List<Object?>).add({
+      'id': _id(),
+      'kind': 'document',
+      'ref': '${confluence['id']}:${providerDoc['externalId']}',
+      'url': providerDoc['url'],
+      'excerpt': 'Since March the forecasts come from two providers.',
+    });
+    provider['sourceCount'] = (provider['sources']! as List<Object?>).length;
+    provider['flaggedReason'] = 'The Confluence page "Data providers" changed 3 days ago and now lists two providers with a fallback.';
+    provider['flaggedAt'] = _time(60 * 24 * 2);
+    (provider['history']! as List<Object?>).add({
+      'id': _id(),
+      'at': _time(60 * 24 * 2),
+      'actor': _knowledgeActor('system', 'hello-orca'),
+      'action': 'flagged',
+      'note': provider['flaggedReason'],
+      'snapshot': null,
+    });
+
+    _maintenance[project] = {
+      'enabled': true,
+      'intervalDays': 7,
+      'lastRunAt': _time(60 * 24 * 2),
+      'lastJobId': _id(),
+      'lastJobNumber': 5,
+      'flaggedCount': 1,
+    };
+  }
+
+  _Json _flaggedCount(String project) => {
+    ..._maintenance[project]!,
+    'flaggedCount': [
+      for (final entry in _knowledge[project] ?? const <_Json>[])
+        if (entry['flaggedAt'] != null) entry,
+    ].length,
+  };
+
+  /// A knowledge card on the demo board for each of two entries.
+  void _seedKnowledgeCards(String project) {
+    final main = _text(_boardsOf(project).first, 'id');
+    final by = {
+      'kind': 'user',
+      'userId': user['id'],
+      'name': user['displayName'],
+    };
+    var z = _board[main]!.length;
+    for (final (title, y) in [
+      ('Forecasts are cached on the device for 6 hours', 90),
+      ('Weather alerts need the offline cache first', 200),
+    ]) {
+      final entry = _knowledge[project]!.firstWhere((e) => e['title'] == title);
+      _board[main]!.add({
+        'id': _id(),
+        'z': z++,
+        'data': {
+          'kind': 'knowledge',
+          'x': 780,
+          'y': y,
+          'w': 260,
+          'h': 84,
+          'entryId': entry['id'],
+          'entryKind': entry['kind'],
+          'title': title,
+        },
+        'createdBy': by,
+        'updatedBy': by,
+        'createdAt': _time(30),
+        'updatedAt': _time(30),
+      });
+    }
+  }
+
+  _Json _sourceById(String project, String id) =>
+      (_sources[project] ?? const <_Json>[])
+          .where((source) => source['id'] == id)
+          .firstOrNull ??
+      (throw const _NotFound());
+
+  /// Starts a manual sync: the run is `running` first and succeeds after the reply delay, like a host would.
+  _Json _startSync(String project, String id) {
+    final source = _sourceById(project, id);
+    if ((source['lastSync'] as _Json?)?['status'] == 'running') {
+      throw const FormatException('running');
+    }
+    final run = _syncRun(source, minutesAgo: 0, status: 'running');
+    _emit('knowledgeSourcesChanged', project, null, sourceId: id);
+    _later(() {
+      final documents = (source['counters']! as _Json)['documents']! as int;
+      run
+        ..['status'] = 'succeeded'
+        ..['finishedAt'] = _time(0)
+        ..['seen'] = documents
+        ..['changed'] = 1
+        ..['unchanged'] = documents - 1
+        ..['extractionSkipped'] = 'nothing new';
+      final counters = source['counters']! as _Json;
+      counters['syncsTotal'] = (counters['syncsTotal']! as int) + 1;
+      _emit('knowledgeSourcesChanged', project, null, sourceId: id);
+    });
+    return {'runId': run['id'], 'status': 'queued'};
+  }
+
+  _Json _listDocuments(String project, Map<String, String> query) {
+    final text = (query['q'] ?? '').toLowerCase();
+    final sourceId = query['sourceId'];
+    final limit = int.tryParse(query['limit'] ?? '') ?? 30;
+    final offset = int.tryParse(query['offset'] ?? '') ?? 0;
+    final matches = [
+      for (final document in _documents[project] ?? const <_Json>[])
+        if ((sourceId == null || document['sourceId'] == sourceId) &&
+            (text.isEmpty ||
+                '${document['title']} ${document['content']}'
+                    .toLowerCase()
+                    .contains(text)))
+          document,
+    ]..sort((a, b) => _text(b, 'changedAt').compareTo(_text(a, 'changedAt')));
+    return {
+      'documents': [
+        for (final document in matches.skip(offset).take(limit))
+          {
+            for (final MapEntry(:key, :value) in document.entries)
+              if (key != 'content' &&
+                  key != 'metadata' &&
+                  key != 'chunkCount' &&
+                  key != 'extractedAt')
+                key: value,
+          },
+      ],
+      'total': matches.length,
+      'limit': limit,
+      'offset': offset,
+    };
+  }
+
+  _Json _updateMaintenance(String project, Object? request) {
+    final settings = _maintenance[project] ?? (throw const _NotFound());
+    if (request is! _Json || request.isEmpty) {
+      throw const FormatException('maintenance');
+    }
+    if (request['enabled'] case final bool enabled) {
+      settings['enabled'] = enabled;
+    }
+    if (request['intervalDays'] case final int days
+        when days >= 1 && days <= 90) {
+      settings['intervalDays'] = days;
+    }
+    return _flaggedCount(project);
+  }
+
+  _Json _runMaintenance(String project) {
+    final settings = _maintenance[project] ?? (throw const _NotFound());
+    settings['lastRunAt'] = _time(0);
+    settings['lastJobNumber'] = _nextJobNumber;
+    return {'jobId': _id(), 'jobNumber': _nextJobNumber, 'candidates': 4};
+  }
+
+  /// `POST .../knowledge/from-board-element`: a note of a board becomes an entry with source kind `board`.
+  _Json _knowledgeFromBoardElement(String project, Object? request) {
+    final (boardId, elementId, kind, title) = switch (request) {
+      {'boardId': final String board, 'elementId': final String element} => (
+        board,
+        element,
+        switch (request['kind']) {
+          final String kind => kind,
+          _ => 'fact',
+        },
+        switch (request['title']) {
+          final String title when title.trim().isNotEmpty => title.trim(),
+          _ => null,
+        },
+      ),
+      _ => throw const FormatException('boardId'),
+    };
+    final element = (_board[boardId] ?? (throw const _NotFound()))
+        .where((element) => element['id'] == elementId)
+        .firstOrNull;
+    final data = element?['data'];
+    if (data is! _Json || data['kind'] != 'note' && data['kind'] != 'text') {
+      throw const _NotFound();
+    }
+    final text = _text(data, 'text').trim();
+    final firstLine = text.split('\n').first;
+    final trusted =
+        (_knowledgeSettingsOf(project)['trustedSources']! as List<Object?>)
+            .contains('board');
+    final entry = _addKnowledge(
+      project,
+      kind: kind,
+      status: trusted ? 'approved' : 'proposed',
+      title:
+          title ??
+          (firstLine.length > 120
+              ? '${firstLine.substring(0, 117)}…'
+              : firstLine),
+      body: text,
+      createdBy: _knowledgeActor('user', _text(user, 'displayName')),
+      minutesAgo: 0,
+      sources: [
+        {
+          'kind': 'board',
+          'ref': '$boardId:$elementId',
+          'url': null,
+          'excerpt': text.length > 300 ? text.substring(0, 300) : text,
+        },
+      ],
+    );
+    _emit('knowledgeChanged', project, null);
+    return _knowledgeListShape(entry);
+  }
+
   late DateTime _now;
 
   String _project(String name, String description) {
@@ -3047,7 +3908,13 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     }
   }
 
-  void _emit(String type, String project, _Json? message, {_Json? job}) {
+  void _emit(
+    String type,
+    String project,
+    _Json? message, {
+    _Json? job,
+    String? sourceId,
+  }) {
     if (_closed) {
       return;
     }
@@ -3057,6 +3924,7 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
         'projectId': project,
         'message': ?message,
         'job': ?job,
+        if (type == 'knowledgeSourcesChanged') 'sourceId': sourceId,
       }),
     );
   }
