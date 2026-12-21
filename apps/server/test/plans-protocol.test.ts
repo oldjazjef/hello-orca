@@ -92,6 +92,7 @@ describe("Coordinator plans: schemas and rules (FR-KOOR-03, FR-MCP-04)", () => {
         maxParallelJobs: 3,
         prompt: "Prompt",
         model: null,
+        effort: null,
         providerId: null,
       });
       expect(UpdateCoordinatorSettingsRequest.parse({ planApprovalRequired: true, maxParallelJobs: 1, prompt: "x", model: " opus " }).model).toBe("opus");

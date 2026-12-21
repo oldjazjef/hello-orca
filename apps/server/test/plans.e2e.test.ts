@@ -268,7 +268,7 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       // max_parallel_jobs = 1 and a job is running: the coordinator still gets its own slot.
       const question = await postMessage(server, owner, workspaceId, projectId, "ok are all jobs done?");
       const assigned = await assignedTo(String(question.jobId));
-      const team = assigned.prompt.team;
+      const team = assigned.prompt.status ?? "";
       const numbers = new Map((await jobsList()).map((job) => [job.id, job.number]));
       const n = (id: string): string => `#${String(numbers.get(id))}`;
       expect(team).toContain("Current project state");

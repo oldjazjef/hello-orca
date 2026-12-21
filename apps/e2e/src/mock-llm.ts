@@ -49,6 +49,8 @@ export interface MockCall {
   readonly model: string;
   /** Text of the tool results the CLI sent back with this request (the answers to the previous step). */
   readonly toolResults: readonly string[];
+  /** Text of the request's latest user message (the prompt of a new or resumed run); empty for Codex. */
+  readonly userText: string;
   /** Names of the tools the CLI offered. */
   readonly tools: readonly string[];
 }
@@ -249,6 +251,7 @@ export class MockLlm {
     answered: number,
     toolResults: string[],
     tools: string[],
+    userText = "",
   ): MockStep | undefined {
     const script = this.find(firstUserText);
     if (
@@ -267,6 +270,7 @@ export class MockLlm {
       step: answered,
       model,
       toolResults,
+      userText,
       tools,
     });
     return (
@@ -301,6 +305,7 @@ export class MockLlm {
             answered,
             toolResultTexts(input.messages.at(-1)),
             tools,
+            contentText(input.messages.filter((message) => message.role === "user").at(-1)?.content ?? ""),
           );
     this.counter += 1;
     const id = `msg_mock_${String(this.counter)}`;

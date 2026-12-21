@@ -77,7 +77,7 @@ describe("CoordinatorSettingsSection (FR-KOOR-01/03)", () => {
     fixture.detectChanges();
 
     const request = http.expectOne({ method: "PUT", url: COORDINATOR_URL });
-    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", model: "opus", providerId: null });
+    expect(request.request.body).toEqual({ planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", model: "opus", effort: null, providerId: null });
     request.flush({ handle: "koordinator", planApprovalRequired: false, maxParallelJobs: 5, prompt: "Split into small tasks.", capability: "claude", model: "opus", providerId: null });
     fixture.detectChanges();
   });

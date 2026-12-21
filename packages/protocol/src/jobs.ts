@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentEffort } from "./models.js";
 import { ChangeSet, ChangeSetStatus, PendingDecision, PullRequestState } from "./change-sets.js";
 import { JobUsage } from "./harness.js";
 import { JobOutputChunk, JobStatus, type JobLimits } from "./host.js";
@@ -45,6 +46,8 @@ export const Job = z.object({
   teamName: z.string(),
   /** Model the job runs with (at the time of creation); `null` = CLI default. */
   model: z.string().nullable(),
+  /** Reasoning effort the job runs with; `null` = CLI default. */
+  effort: AgentEffort.nullable().default(null),
   instruction: z.string(),
   repositoryAliases: z.array(z.string()),
   createdById: z.uuid().nullable(),

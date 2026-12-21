@@ -13,6 +13,7 @@ class AgentDraft {
     this.permissionMode = PermissionMode.edit,
     this.allowedCommands = '',
     this.model = '',
+    this.effort,
     this.providerId,
   });
 
@@ -26,6 +27,7 @@ class AgentDraft {
     permissionMode: agent.permissionMode,
     allowedCommands: agent.allowedCommands.join('\n'),
     model: agent.model ?? '',
+    effort: agent.effort,
     providerId: agent.providerId,
   );
 
@@ -40,6 +42,7 @@ class AgentDraft {
     permissionMode: permissionMode,
     allowedCommands: allowedCommands,
     model: model,
+    effort: effort,
     providerId: providerId,
   );
 
@@ -57,6 +60,9 @@ class AgentDraft {
   /// One approved command per line.
   String allowedCommands;
   String model;
+
+  /// Reasoning effort; `null` = CLI default.
+  String? effort;
   String? providerId;
 
   Map<String, Object?> toJson() => {
@@ -73,6 +79,7 @@ class AgentDraft {
           : const <String>[],
     },
     'model': model.trim().isEmpty ? null : model.trim(),
+    'effort': effort,
     'providerId': providerId,
   };
 }

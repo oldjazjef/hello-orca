@@ -3,7 +3,7 @@ import { codexArgv } from "./codex-plan.js";
 import { claudeSessionCopyArgv, codexSessionCheckArgv } from "./harness-plan.js";
 import { codexStderrOutput, createCodexParser, type CodexLineParser } from "./codex-stream.js";
 import type { AgentPaths } from "./job-executor.js";
-import { buildPrompt, claudeArgv, claudeEnv, type LaunchOptions, projectEnv } from "./job-plan.js";
+import { buildPrompt, claudeArgv, claudeEconomyEnv, claudeEnv, type LaunchOptions, projectEnv } from "./job-plan.js";
 import { withClaudeToken } from "./login-sync.js";
 import { claudeProviderEnv, codexProviderEnv } from "./provider-plan.js";
 import { errorOutput, type FinalResult, type ParsedLine, parseStreamLine } from "./stream-json.js";
@@ -81,8 +81,8 @@ export const CLAUDE_ADAPTER: CliAdapter = {
   launch: (job, paths, options) => {
     const argv = claudeArgv(job, paths.mcpConfigPath, options);
     return job.provider === undefined
-      ? { argv: withClaudeToken(argv), env: { ...claudeEnv(), ...projectEnv(job) } }
-      : { argv, env: { ...claudeEnv(), ...projectEnv(job), ...claudeProviderEnv(job) } };
+      ? { argv: withClaudeToken(argv), env: { ...claudeEnv(), ...claudeEconomyEnv(job), ...projectEnv(job) } }
+      : { argv, env: { ...claudeEnv(), ...claudeEconomyEnv(job), ...projectEnv(job), ...claudeProviderEnv(job) } };
   },
   createParser: () => ({ parseLine: parseStreamLine }),
   classifyStderr: (line) => errorOutput(line),
@@ -94,7 +94,7 @@ export const CODEX_ADAPTER: CliAdapter = {
   enforcesTurnLimit: false,
   resumesSessions: true,
   sessionRestoreArgv: (sessionId) => codexSessionCheckArgv(sessionId),
-  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job), paths.socketPath, options?.proxyUrl, options?.resumeSessionId), env: { TZ: "UTC", ...projectEnv(job), ...codexProviderEnv(job.provider) } }),
+  launch: (job, paths, options) => ({ argv: codexArgv(job, options?.prompt ?? buildPrompt(job, { resumed: options?.resumeSessionId !== undefined }), paths.socketPath, options?.proxyUrl, options?.resumeSessionId), env: { TZ: "UTC", ...projectEnv(job), ...codexProviderEnv(job.provider) } }),
   createParser: (): CodexLineParser => createCodexParser(),
   classifyStderr: codexStderrOutput,
   failure: (run) => codexFailure(run),

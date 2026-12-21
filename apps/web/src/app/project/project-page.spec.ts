@@ -35,6 +35,7 @@ const job: Job = {
   teamId: null,
   teamName: "Development",
   model: null,
+  effort: null,
   instruction: "@coder Build the start screen",
   repositoryAliases: ["game-client"],
   createdById: null,

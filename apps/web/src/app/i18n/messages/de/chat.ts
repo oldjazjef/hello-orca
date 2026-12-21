@@ -297,6 +297,7 @@ export const chat: Messages["chat"] = {
     branch: "Branch",
     model: "Modell",
     defaultModel: "Standard der CLI",
+    effort: "Denkaufwand",
     noHost: "Noch kein Host zugewiesen",
     consumption: "Verbrauch",
     checks: "Prüfungen",

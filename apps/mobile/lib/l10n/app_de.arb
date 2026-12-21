@@ -893,5 +893,12 @@
   "knowledgeAsOfReset": "Heute",
   "knowledgeMore": "Mehr",
   "knowledgeExport": "Für Obsidian exportieren",
-  "knowledgeExportFailed": "Der Export ist fehlgeschlagen."
+  "knowledgeExportFailed": "Der Export ist fehlgeschlagen.",
+  "agentEffort": "Denkaufwand (optional)",
+  "agentEffortHint": "Wie viel das Modell nachdenkt; höhere Stufen kosten mehr Tokens. Wird nicht an kompatible Modell-Anbieter gesendet.",
+  "agentEffortDefault": "Standard der CLI",
+  "metaEffort": "Denkaufwand",
+  "metaUsage": "Verbrauch",
+  "usageTokens": "{input} Tokens ein, {output} aus",
+  "usageTokensCached": "{input} Tokens ein ({percent} % aus dem Cache, {written} in den Cache geschrieben), {output} aus"
 }

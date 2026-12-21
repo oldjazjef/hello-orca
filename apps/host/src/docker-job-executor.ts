@@ -54,7 +54,7 @@ import {
   secretValues,
   toolGroupsOf,
 } from "./job-plan.js";
-import { detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
+import { addCacheWrites, detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
@@ -107,6 +107,8 @@ interface CliRun extends CliRunFacts {
   readonly sessionId: string | undefined;
   /** Consumption of this run. */
   readonly usage: UsageDelta | undefined;
+  /** Size of the conversation at the end of this run. */
+  readonly contextTokens: number | undefined;
 }
 
 export interface DockerJobExecutorOptions {
@@ -573,13 +575,14 @@ export class DockerJobExecutor implements JobExecutor {
     const splitter = new LineSplitter();
     const stderrSplitter = new LineSplitter();
     const stderr: string[] = [];
-    const seen: { final: FinalResult | undefined; usageLimit: boolean; usageLimitResetsAt: Date | undefined; turns: number; sessionId: string | undefined; usage: UsageDelta | undefined } = {
+    const seen: { final: FinalResult | undefined; usageLimit: boolean; usageLimitResetsAt: Date | undefined; turns: number; sessionId: string | undefined; usage: UsageDelta | undefined; contextTokens: number | undefined } = {
       final: undefined,
       usageLimit: false,
       usageLimitResetsAt: undefined,
       turns: 0,
       sessionId: undefined,
       usage: undefined,
+      contextTokens: undefined,
     };
 
     const handleLine = (line: string): void => {
@@ -597,9 +600,11 @@ export class DockerJobExecutor implements JobExecutor {
           inputTokens: (before?.inputTokens ?? 0) + parsed.usage.inputTokens,
           outputTokens: (before?.outputTokens ?? 0) + parsed.usage.outputTokens,
           cacheTokens: (before?.cacheTokens ?? 0) + parsed.usage.cacheTokens,
+          cacheWriteTokens: addCacheWrites(before?.cacheWriteTokens, parsed.usage.cacheWriteTokens),
           ...(before?.costUsd === undefined && parsed.usage.costUsd === undefined ? {} : { costUsd: (before?.costUsd ?? 0) + (parsed.usage.costUsd ?? 0) }),
         };
       }
+      seen.contextTokens = parsed.contextTokens ?? seen.contextTokens;
       seen.usageLimit ||= parsed.usageLimit;
       seen.usageLimitResetsAt = parsed.usageLimitResetsAt ?? seen.usageLimitResetsAt;
       if (parsed.turnStarted === true) {
@@ -664,6 +669,7 @@ export class DockerJobExecutor implements JobExecutor {
       stderrTail: stderr.slice(-STDERR_TAIL_LINES).join("\n"),
       sessionId: seen.sessionId,
       usage: seen.usage,
+      contextTokens: seen.contextTokens,
     };
   }
 

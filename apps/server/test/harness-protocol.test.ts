@@ -4,9 +4,13 @@ import { expandVariableRefs, HARNESS_PLUGINS, isEnvReference, isReservedEnvName,
 describe("Harness protocol", () => {
   it("knows all twelve plugins with defaults", () => {
     expect(HARNESS_PLUGINS.map((plugin) => plugin.id).sort()).toEqual(
-      ["board", "browser", "environment", "limits", "mcp-servers", "memory", "network", "sandbox", "scratchpad", "session", "usage", "verify"],
+      ["board", "browser", "economy", "environment", "limits", "mcp-servers", "memory", "network", "sandbox", "scratchpad", "session", "usage", "verify"],
     );
-    expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "limits", "network", "scratchpad", "session", "usage", "verify"]);
+    expect(HARNESS_PLUGINS.filter((plugin) => plugin.defaultEnabled).map((plugin) => plugin.id).sort()).toEqual(["board", "browser", "economy", "limits", "network", "scratchpad", "session", "usage", "verify"]);
+    expect(parseHarnessState("economy", true, {})).toMatchObject({ ok: true, state: { config: { maxOutputChars: 12_000, compactAtTokens: 200_000, subagentModel: "sonnet" } } });
+    expect(parseHarnessState("economy", true, { subagentModel: "", maxOutputChars: null })).toMatchObject({ ok: true, state: { config: { subagentModel: null, maxOutputChars: null } } });
+    expect(parseHarnessState("economy", true, { maxOutputChars: 100 }).ok).toBe(false);
+    expect(parseHarnessState("session", true, {})).toMatchObject({ ok: true, state: { config: { maxColdTokens: 60_000 } } });
   });
 
   it("checks configurations and blocks reserved variables", () => {

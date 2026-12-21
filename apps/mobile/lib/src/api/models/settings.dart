@@ -71,6 +71,7 @@ class Agent {
     required this.permissionMode,
     required this.allowedCommands,
     required this.model,
+    this.effort,
     required this.providerId,
   });
 
@@ -100,6 +101,10 @@ class Agent {
         permissionMode: PermissionMode.fromWire(mode),
         allowedCommands: _strings(commands, 'Agent'),
         model: model,
+        effort: switch (json['effort']) {
+          String effort => effort,
+          _ => null,
+        },
         providerId: providerId,
       ),
     _ => throw ApiFormatException.shape('Agent'),
@@ -120,6 +125,9 @@ class Agent {
 
   /// Model of the CLI; `null` = CLI default.
   final String? model;
+
+  /// Reasoning effort; `null` = CLI default.
+  final String? effort;
 
   /// Model provider; `null` = the CLI login on the host.
   final String? providerId;
@@ -249,6 +257,7 @@ class CoordinatorSettings {
     required this.handle,
     required this.capability,
     required this.model,
+    this.effort,
     required this.providerId,
   });
 
@@ -269,6 +278,10 @@ class CoordinatorSettings {
         handle: handle,
         capability: capability,
         model: model,
+        effort: switch (json['effort']) {
+          String effort => effort,
+          _ => null,
+        },
         providerId: providerId,
       ),
     _ => throw ApiFormatException.shape('CoordinatorSettings'),
@@ -280,6 +293,7 @@ class CoordinatorSettings {
   final String handle;
   final String capability;
   final String? model;
+  final String? effort;
   final String? providerId;
 }
 

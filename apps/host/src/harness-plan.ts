@@ -269,16 +269,25 @@ export function maskSecrets(text: string, secrets: readonly string[]): string {
   return result;
 }
 
+/** Adds two counts of tokens written to the cache; `null` only if neither run reported one. */
+export function addCacheWrites(a: number | null | undefined, b: number | null | undefined): number | null {
+  return (a ?? b) == null ? null : (a ?? 0) + (b ?? 0);
+}
+
 /** Sums up the consumption of all runs of a job (first run and repair rounds) and remembers the last session. */
 export class UsageTally {
   private cost: number | undefined;
   private input = 0;
   private output = 0;
   private cache = 0;
+  private cacheWrite: number | null = null;
+  private context: number | null = null;
   private reported = false;
   private session: string | undefined;
 
-  add(run: { readonly usage: UsageDelta | undefined; readonly sessionId: string | undefined }): void {
+  add(run: { readonly usage: UsageDelta | undefined; readonly sessionId: string | undefined; readonly contextTokens?: number | undefined }): void {
+    // The size of the conversation is the latest value, not a sum.
+    this.context = run.contextTokens ?? this.context;
     if (run.sessionId !== undefined) {
       this.session = run.sessionId;
     }
@@ -289,6 +298,7 @@ export class UsageTally {
     this.input += run.usage.inputTokens;
     this.output += run.usage.outputTokens;
     this.cache += run.usage.cacheTokens;
+    this.cacheWrite = addCacheWrites(this.cacheWrite, run.usage.cacheWriteTokens);
     if (run.usage.costUsd !== undefined) {
       this.cost = (this.cost ?? 0) + run.usage.costUsd;
     }
@@ -297,7 +307,7 @@ export class UsageTally {
   /** What belongs in the job's result: consumption (if reported) and session. */
   facts(): { usage?: JobUsage; sessionId?: string } {
     return {
-      ...(this.reported ? { usage: { costUsd: this.cost ?? null, inputTokens: this.input, outputTokens: this.output, cacheTokens: this.cache } } : {}),
+      ...(this.reported ? { usage: { costUsd: this.cost ?? null, inputTokens: this.input, outputTokens: this.output, cacheTokens: this.cache, cacheWriteTokens: this.cacheWrite, contextTokens: this.context } } : {}),
       ...(this.session === undefined ? {} : { sessionId: this.session }),
     };
   }

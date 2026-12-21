@@ -1,3 +1,4 @@
+import 'package:intl/intl.dart';
 import 'package:orca_mobile/l10n/app_localizations.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
@@ -269,4 +270,33 @@ String? verifyText(AppLocalizations l10n, JobVerify? verify) {
   return verify.repairRounds == 0
       ? l10n.checksGreen(command)
       : l10n.checksGreenRounds(verify.repairRounds, command);
+}
+
+/// Cost in US dollars, two decimals (three below one cent): "$0.42".
+String _costText(double cost) =>
+    '\$${cost.toStringAsFixed(cost < 0.01 && cost > 0 ? 3 : 2)}';
+
+/// Usage of a job, like `formatUsage` of the web app: "$0.42 · 120,000 tokens in (92% from cache, 8,000 written to
+/// cache), 3,210 out".
+String usageText(AppLocalizations l10n, JobUsage usage) {
+  final number = NumberFormat.decimalPattern(l10n.localeName);
+  final allInput = usage.inputTokens + usage.cacheTokens;
+  final input = number.format(allInput);
+  final output = number.format(usage.outputTokens);
+  final written = usage.cacheWriteTokens;
+  final String tokens;
+  if (written == null) {
+    tokens = l10n.usageTokens(input, output);
+  } else {
+    final read = usage.cacheTokens > written ? usage.cacheTokens - written : 0;
+    final percent = allInput == 0 ? 0 : (read * 100 / allInput).round();
+    tokens = l10n.usageTokensCached(
+      input,
+      percent,
+      number.format(written),
+      output,
+    );
+  }
+  final cost = usage.costUsd;
+  return cost == null ? tokens : '${_costText(cost)} · $tokens';
 }

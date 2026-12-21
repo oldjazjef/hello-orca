@@ -104,7 +104,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build server and runner MCP server
-        run: pnpm --filter @orca/server --filter @orca/runner-mcp build
+        run: pnpm --workspace-concurrency=1 --filter @orca/server --filter @orca/runner-mcp build
 
       # Codex's workspace sandbox uses unprivileged user namespaces, which Ubuntu 24.04 restricts by default (the runner
       # container allows them).

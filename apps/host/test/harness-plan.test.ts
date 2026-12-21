@@ -74,7 +74,7 @@ describe("harness-plan", () => {
     expect(tally.facts()).toEqual({});
     tally.add({ usage: { costUsd: 0.5, inputTokens: 10, outputTokens: 5, cacheTokens: 1 }, sessionId: "s1" });
     tally.add({ usage: { costUsd: 0.25, inputTokens: 4, outputTokens: 2, cacheTokens: 0 }, sessionId: "s2" });
-    expect(tally.facts()).toEqual({ usage: { costUsd: 0.75, inputTokens: 14, outputTokens: 7, cacheTokens: 1 }, sessionId: "s2" });
+    expect(tally.facts()).toEqual({ usage: { costUsd: 0.75, inputTokens: 14, outputTokens: 7, cacheTokens: 1, cacheWriteTokens: null, contextTokens: null }, sessionId: "s2" });
   });
 });
 

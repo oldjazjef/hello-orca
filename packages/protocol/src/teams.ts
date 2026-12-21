@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CapabilityName } from "./host.js";
-import { OptionalAgentModel } from "./models.js";
+import { AgentEffort, OptionalAgentEffort, OptionalAgentModel } from "./models.js";
 import { AgentPermissions, DEFAULT_AGENT_PERMISSIONS } from "./permissions.js";
 import { HANDLE_PATTERN } from "./workspaces.js";
 import { IsoTimestamp, RepositoryAlias } from "./workspaces.js";
@@ -38,6 +38,8 @@ export const AgentInput = z.object({
   permissions: AgentPermissions.default(DEFAULT_AGENT_PERMISSIONS),
   /** Model of the CLI (e.g. `sonnet`); empty or `null` = CLI default. */
   model: OptionalAgentModel,
+  /** Reasoning effort; empty or `null` = CLI default. */
+  effort: OptionalAgentEffort,
   /** Model provider of the workspace (API key or compatible endpoint); `null` = the CLI's own login on the host. */
   providerId: z.uuid().nullable().default(null),
 });
@@ -84,6 +86,8 @@ export const Agent = z.object({
   permissions: AgentPermissions,
   /** Model of the CLI; `null` = CLI default. */
   model: z.string().nullable(),
+  /** Reasoning effort; `null` = CLI default. */
+  effort: AgentEffort.nullable().default(null),
   /** Model provider; `null` = the CLI's own login on the host. */
   providerId: z.uuid().nullable(),
 });

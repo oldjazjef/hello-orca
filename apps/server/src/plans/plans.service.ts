@@ -313,7 +313,7 @@ export class PlansService {
     if (agent === undefined) {
       throw new ConflictException("The project has no coordinator.");
     }
-    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: effectiveCoordinatorPrompt(agent.rolePrompt), handle: agent.handle, capability: agent.capability, model: agent.model, providerId: agent.providerId };
+    return { planApprovalRequired: project.required, maxParallelJobs: project.maxParallelJobs, prompt: effectiveCoordinatorPrompt(agent.rolePrompt), handle: agent.handle, capability: agent.capability, model: agent.model, effort: agent.effort, providerId: agent.providerId };
   }
 
   /** Stores the settings (owners and admins only, checked in the controller). */
@@ -326,7 +326,7 @@ export class PlansService {
         throw new ConflictException("The project has no coordinator.");
       }
       await this.providers.assertAgentProviders(tx, membership.workspaceId, [{ capability: agent.capability, providerId: request.providerId }]);
-      await tx.update(projectAgents).set({ rolePrompt: request.prompt, model: request.model, providerId: request.providerId }).where(eq(projectAgents.id, agent.id));
+      await tx.update(projectAgents).set({ rolePrompt: request.prompt, model: request.model, effort: request.effort, providerId: request.providerId }).where(eq(projectAgents.id, agent.id));
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
         actorUserId: membership.userId,

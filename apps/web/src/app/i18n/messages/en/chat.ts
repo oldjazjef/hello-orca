@@ -298,6 +298,7 @@ export const chat = {
     branch: "Branch",
     model: "Model",
     defaultModel: "CLI default",
+    effort: "Effort",
     noHost: "No host assigned yet",
     consumption: "Consumption",
     checks: "Checks",

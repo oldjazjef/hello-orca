@@ -46,6 +46,10 @@ export const harness = {
       title: "Resume session",
       summary: "New attempts and follow-up tasks continue the predecessor's session instead of starting from zero.",
     },
+    economy: {
+      title: "Token saver",
+      summary: "Keeps token use low: caps the command output the agent reads, compacts long conversations earlier and runs subagents on a cheaper model.",
+    },
     memory: {
       title: "Project memory",
       summary: "Notes about the project that every job gets in its prompt. The coordinator maintains them.",
@@ -78,11 +82,19 @@ export const harness = {
     limitPlaceholder: "e.g. 5",
     hint: "Applies to Claude: the job ends as soon as its costs reach the limit. Codex reports no costs; only tokens count there.",
     tokens: "{input} tokens in, {output} out",
+    tokensCached: "{input} tokens in ({percent}% from cache, {written} written to cache), {output} out",
   },
   session: {
     onRetry: "New attempts continue the session of the failed job",
     onFollowUp: "Follow-up tasks in the thread continue the predecessor's session",
+    maxColdTokens: "Start fresh above this many tokens once the cache has expired (empty = always resume)",
     hint: "Works for Claude and Codex, also with a model provider, but only when the follow-up uses the same agent type as its predecessor. If the session is no longer in the runner (e.g. after a new runner), the job starts fresh.",
+  },
+  economy: {
+    maxOutputChars: "Command output the agent reads, in characters (empty = CLI default)",
+    compactAtTokens: "Compact the conversation at this many tokens (empty = CLI default)",
+    subagentModel: "Model for subagents (empty = no override, Claude only)",
+    hint: "Longer output is saved to a file in the runner; the agent gets a preview and the path and reads more when it needs to. The subagent model applies to Claude on the host's login or the Anthropic API, not to agents on Haiku, and not to subagents that name a model of their own.",
   },
   verify: {
     command: "Own command (empty = detect from the repository)",

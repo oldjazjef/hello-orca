@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { AccessTokenScope, type KnowledgeHealthCounts, type ConnectorDocumentMetadata, ConnectorNetworkMode, ConnectorOriginKind, type ConnectorManifest, type ConnectorSettingValues, SyncRunStatus, SyncTrigger, ConnectorRunMode } from "@orca/protocol";
+import { AccessTokenScope, type KnowledgeHealthCounts, type ConnectorDocumentMetadata, ConnectorNetworkMode, ConnectorOriginKind, type ConnectorManifest, type ConnectorSettingValues, SyncRunStatus, SyncTrigger, ConnectorRunMode, type AgentEffort } from "@orca/protocol";
 import { KnowledgeHintMode, KnowledgeHintStage, KnowledgeHintStatus, type KnowledgeHintEntry, KnowledgeAction, KnowledgeActorKind, KnowledgeConfidentiality, KnowledgeEdgeKind, KnowledgeKind, KnowledgeProactivity, KnowledgeReviewers, KnowledgeScope, KnowledgeShareWith, KnowledgeSourceKind, KnowledgeStatus, type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
@@ -447,6 +447,8 @@ export const teamTemplateAgents = pgTable(
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     /** Model of the CLI (e.g. `sonnet`); `null` = the CLI's default. */
     model: text("model"),
+    /** Reasoning effort of the CLI; `null` = the CLI's default. */
+    effort: text("effort").$type<AgentEffort>(),
     /** Model provider (API key or endpoint); `null` = the CLI's login on the host. */
     providerId: uuid("provider_id").references(() => modelProviders.id, { onDelete: "set null" }),
     position: integer("position").notNull().default(0),
@@ -504,6 +506,8 @@ export const projectAgents = pgTable(
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     /** Model of the CLI (e.g. `sonnet`); `null` = the CLI's default. */
     model: text("model"),
+    /** Reasoning effort of the CLI; `null` = the CLI's default. */
+    effort: text("effort").$type<AgentEffort>(),
     /** Model provider (API key or endpoint); `null` = the CLI's login on the host. */
     providerId: uuid("provider_id").references(() => modelProviders.id, { onDelete: "set null" }),
     position: integer("position").notNull().default(0),
@@ -622,6 +626,8 @@ export const jobs = pgTable(
     allowedCommands: jsonb("allowed_commands").$type<string[]>().notNull().default([]),
     /** Model of the agent at the time of creation; `null` = the CLI's default. */
     model: text("model"),
+    /** Reasoning effort of the agent at the time of creation; `null` = the CLI's default. */
+    effort: text("effort").$type<AgentEffort>(),
     /** Model provider of the agent at the time of creation; `null` = the CLI's login on the host (or the provider was deleted). */
     providerId: uuid("provider_id").references(() => modelProviders.id, { onDelete: "set null" }),
     /** Prompt parts at the time of creation; later changes to the team do not affect existing jobs. */
@@ -698,6 +704,10 @@ export const jobs = pgTable(
     inputTokens: bigint("input_tokens", { mode: "number" }),
     outputTokens: bigint("output_tokens", { mode: "number" }),
     cacheTokens: bigint("cache_tokens", { mode: "number" }),
+    /** The part of `cacheTokens` that was written to the cache; `null` = unknown. */
+    cacheWriteTokens: bigint("cache_write_tokens", { mode: "number" }),
+    /** Size of the conversation at the end of the run (decides whether it is resumed); `null` = unknown. */
+    contextTokens: bigint("context_tokens", { mode: "number" }),
     /** Verify loop ("Verify loop" plugin): green/red, repair rounds and command; `null` if nothing was checked. */
     verifyOk: boolean("verify_ok"),
     verifyRepairRounds: integer("verify_repair_rounds"),

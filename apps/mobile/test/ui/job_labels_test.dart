@@ -13,6 +13,37 @@ final DateTime now = DateTime.utc(2026, 1, 2, 3, 30);
 final l10n = AppLocalizationsEn();
 
 void main() {
+  test('Usage: cache split when known, effort and usage parse from a job', () {
+    JobUsage usage(int? written, {double? cost = 0.42}) => JobUsage(
+      costUsd: cost,
+      inputTokens: 9600,
+      outputTokens: 3210,
+      cacheTokens: 110400,
+      cacheWriteTokens: written,
+    );
+    expect(
+      usageText(l10n, usage(8000)),
+      r'$0.42 · 120,000 tokens in (85% from cache, 8,000 written to cache), '
+      '3,210 out',
+    );
+    expect(
+      usageText(l10n, usage(null, cost: null)),
+      '120,000 tokens in, 3,210 out',
+    );
+    final parsed = job({
+      'effort': 'low',
+      'usage': {
+        'costUsd': 1,
+        'inputTokens': 2,
+        'outputTokens': 3,
+        'cacheTokens': 4,
+      },
+    });
+    expect(parsed.effort, 'low');
+    expect(parsed.usage?.cacheWriteTokens, isNull);
+    expect(job({}).usage, isNull);
+  });
+
   test('Status: change set replaces "Succeeded", closed takes precedence', () {
     expect(
       jobStatusDisplay(

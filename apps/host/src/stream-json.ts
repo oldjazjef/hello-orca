@@ -12,7 +12,11 @@ const ContentBlock = z.union([TextBlock, ToolUseBlock, OtherBlock]);
 
 const AssistantEvent = z.looseObject({
   type: z.literal("assistant"),
+  /** Set for messages of a subagent. */
+  parent_tool_use_id: z.string().nullable().optional(),
   message: z.looseObject({
+    /** Token counters of this request; checked on their own (`contextTokensOf`). */
+    usage: z.unknown().optional(),
     content: z.array(ContentBlock).optional(),
     error: z.string().optional(),
   }),
@@ -71,11 +75,15 @@ export interface UsageDelta {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheTokens: number;
+  /** The part of `cacheTokens` that was written; `null`/missing = the CLI does not say. */
+  readonly cacheWriteTokens?: number | null;
 }
 
 export interface ParsedLine {
   /** Session of the CLI, if the line names it (for resuming). */
   readonly sessionId?: string;
+  /** Size of the main conversation after this request, if the line names it. */
+  readonly contextTokens?: number;
   /** Costs and tokens, if the line names them. */
   readonly usage?: UsageDelta;
   readonly chunks: readonly JobOutputChunk[];
@@ -197,7 +205,19 @@ function assistantLine(event: z.infer<typeof AssistantEvent>): ParsedLine {
   if (errors.length > 0 && !usageLimit) {
     usageLimit = texts.some((text) => isUsageLimitText(text));
   }
-  return { chunks, final: undefined, usageLimit };
+  const contextTokens = event.parent_tool_use_id == null ? contextTokensOf(event.message.usage) : undefined;
+  return { chunks, final: undefined, usageLimit, ...(contextTokens === undefined ? {} : { contextTokens }) };
+}
+
+/** Size of the conversation after a request: all input (new, written to and read from the cache) plus the answer. */
+function contextTokensOf(raw: unknown): number | undefined {
+  const usage = ClaudeUsage.safeParse(raw);
+  if (!usage.success) {
+    return undefined;
+  }
+  const { input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens } = usage.data;
+  const total = (input_tokens ?? 0) + (cache_creation_input_tokens ?? 0) + (cache_read_input_tokens ?? 0) + (output_tokens ?? 0);
+  return total > 0 ? total : undefined;
 }
 
 /** The event `rate_limit_event`: only a rejected request without extra usage is a usage limit. */
@@ -234,6 +254,7 @@ function resultLine(event: z.infer<typeof ResultEvent>): ParsedLine {
             inputTokens: usage?.input_tokens ?? 0,
             outputTokens: usage?.output_tokens ?? 0,
             cacheTokens: (usage?.cache_creation_input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0),
+            cacheWriteTokens: usage?.cache_creation_input_tokens ?? null,
           },
         }),
   };

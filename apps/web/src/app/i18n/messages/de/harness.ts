@@ -45,6 +45,10 @@ export const harness: Messages["harness"] = {
       title: "Sitzung fortsetzen",
       summary: "Neue Versuche und Folgeaufträge setzen die Sitzung des Vorgängers fort, statt bei null zu starten.",
     },
+    economy: {
+      title: "Token-Sparmodus",
+      summary: "Hält den Token-Verbrauch tief: begrenzt die Befehlsausgabe, die der Agent liest, verdichtet lange Gespräche früher und lässt Subagents auf einem günstigeren Modell laufen.",
+    },
     memory: {
       title: "Projektgedächtnis",
       summary: "Notizen zum Projekt, die jeder Job im Prompt bekommt. Der Koordinator pflegt sie.",
@@ -77,11 +81,19 @@ export const harness: Messages["harness"] = {
     limitPlaceholder: "z. B. 5",
     hint: "Gilt für Claude: Der Job endet, sobald seine Kosten die Grenze erreichen. Codex meldet keine Kosten; dort zählen nur Tokens.",
     tokens: "{input} Tokens ein, {output} aus",
+    tokensCached: "{input} Tokens ein ({percent} % aus dem Cache, {written} in den Cache geschrieben), {output} aus",
   },
   session: {
     onRetry: "Neue Versuche setzen die Sitzung des fehlgeschlagenen Jobs fort",
     onFollowUp: "Folgeaufträge im Thread setzen die Sitzung des Vorgängers fort",
+    maxColdTokens: "Über so vielen Tokens frisch starten, sobald der Cache abgelaufen ist (leer = immer fortsetzen)",
     hint: "Gilt für Claude und Codex, auch mit Modell-Anbieter, aber nur wenn die Folgeaufgabe denselben Agent-Typ wie der Vorgänger nutzt. Ist die Sitzung im Runner nicht mehr da (z. B. nach einem neuen Runner), startet der Job frisch.",
+  },
+  economy: {
+    maxOutputChars: "Befehlsausgabe, die der Agent liest, in Zeichen (leer = Standard der CLI)",
+    compactAtTokens: "Gespräch ab so vielen Tokens verdichten (leer = Standard der CLI)",
+    subagentModel: "Modell für Subagents (leer = keine Vorgabe, nur Claude)",
+    hint: "Längere Ausgaben werden im Runner in eine Datei geschrieben; der Agent bekommt eine Vorschau und den Pfad und liest bei Bedarf weiter. Das Subagent-Modell gilt für Claude mit der Anmeldung des Hosts oder der Anthropic-API, nicht für Agents auf Haiku und nicht für Subagents, die selbst ein Modell nennen.",
   },
   verify: {
     command: "Eigener Befehl (leer = aus dem Repository erkennen)",

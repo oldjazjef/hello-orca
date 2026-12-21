@@ -23,6 +23,7 @@ import { type JobRow, jobs, projectHarnessPlugins, runners } from "../db/schema.
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { loadSecretKey, SecretBox } from "./secret-box.js";
+import { shouldResume } from "./should-resume.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 
@@ -276,7 +277,8 @@ export class HarnessService implements OnModuleInit {
     const verify = stateOf(states, "verify");
     const usage = stateOf(states, "usage");
     const memory = stateOf(states, "memory");
-    const resumeSessionId = await this.sessionToResume(job, stateOf(states, "session"));
+    const resume = await this.sessionToResume(job, stateOf(states, "session"));
+    const economy = stateOf(states, "economy");
     const writes = !job.coordinator && job.permissionMode !== "read_only";
     return {
       ...DEFAULT_JOB_HARNESS,
@@ -288,15 +290,19 @@ export class HarnessService implements OnModuleInit {
       ...(verify.enabled && (verify.config.command !== null || verify.config.autoDetect) && writes
         ? { verify: { command: verify.config.command, maxRepairRounds: verify.config.maxRepairRounds, failIfRed: verify.config.failIfRed, timeoutSec: verify.config.timeoutSec } }
         : {}),
-      ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+      ...resume,
+      ...(economy.enabled ? { economy: economy.config } : {}),
       ...(usage.enabled && usage.config.maxCostUsdPerJob !== null && job.capability === "claude" ? { maxCostUsd: usage.config.maxCostUsdPerJob } : {}),
       ...(memory.enabled ? { memoryEnabled: true } : {}),
       ...(memory.enabled && memory.config.text.trim() !== "" ? { memory: memory.config.text.trim() } : {}),
     };
   }
 
-  /** The predecessor's session (new attempt or follow-up task) if the plugin is on, both use the same CLI (Claude or Codex) and the session is known. */
-  private async sessionToResume(job: JobRow, session: Extract<HarnessPluginState, { id: "session" }>): Promise<string | undefined> {
+  /**
+   * The predecessor's session (new attempt or follow-up task) if the plugin is on, both use the same CLI (Claude or
+   * Codex), the session is known and resuming it is worth it (`shouldResume`).
+   */
+  private async sessionToResume(job: JobRow, session: Extract<HarnessPluginState, { id: "session" }>): Promise<Pick<JobHarness, "resumeSessionId" | "resumeSameRole"> | undefined> {
     if (!session.enabled || job.continuesJobId === null) {
       return undefined;
     }
@@ -304,7 +310,22 @@ export class HarnessService implements OnModuleInit {
     if (isRetry ? !session.config.onRetry : !session.config.onFollowUp) {
       return undefined;
     }
-    const [origin] = await this.db.select({ sessionId: jobs.sessionId, capability: jobs.capability }).from(jobs).where(eq(jobs.id, job.continuesJobId)).limit(1);
-    return origin?.capability === job.capability && origin.sessionId !== null ? origin.sessionId : undefined;
+    const [origin] = await this.db.select().from(jobs).where(eq(jobs.id, job.continuesJobId)).limit(1);
+    if (origin?.capability !== job.capability || origin.sessionId === null) {
+      return undefined;
+    }
+    const worthIt = shouldResume({
+      contextTokens: origin.contextTokens,
+      maxColdTokens: session.config.maxColdTokens,
+      finishedAt: origin.finishedAt,
+      now: new Date(),
+      capability: job.capability,
+      onProvider: origin.providerId !== null,
+    });
+    if (!worthIt) {
+      return undefined;
+    }
+    const resumeSameRole = origin.agentId === job.agentId && origin.teamPrompt === job.teamPrompt && origin.agentPrompt === job.agentPrompt && origin.permissionMode === job.permissionMode;
+    return { resumeSessionId: origin.sessionId, resumeSameRole };
   }
 }
