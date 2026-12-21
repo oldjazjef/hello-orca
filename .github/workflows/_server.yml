@@ -87,6 +87,8 @@ jobs:
     name: Docker images (${{ matrix.arch }})
     needs: meta
     strategy:
+      # One architecture failing must not cancel the other (amd64 also produces the offline image files).
+      fail-fast: false
       matrix:
         include:
           - arch: amd64
@@ -130,6 +132,23 @@ jobs:
           tags: ${{ needs.meta.outputs.runner }}:${{ needs.meta.outputs.version }}-${{ matrix.arch }}
           cache-from: type=gha,scope=orca-runner-${{ matrix.arch }}
           cache-to: type=gha,scope=orca-runner-${{ matrix.arch }},mode=max
+
+      # GHCR does not always serve a freshly pushed tag at once. With a warm cache the runner push finishes ~2 s before
+      # the host build resolves its base, which then failed with "not found" (v0.0.16). Wait until the tag resolves.
+      - name: Wait for orca-runner on GHCR
+        env:
+          IMAGE: ${{ needs.meta.outputs.runner }}:${{ needs.meta.outputs.version }}-${{ matrix.arch }}
+        run: |
+          for i in $(seq 1 30); do
+            if docker buildx imagetools inspect "$IMAGE" > /dev/null 2>&1; then
+              echo "$IMAGE is available."
+              exit 0
+            fi
+            echo "Waiting for $IMAGE ($i/30) ..."
+            sleep 5
+          done
+          echo "::error::$IMAGE was pushed but GHCR does not serve it after 150 s."
+          exit 1
 
       - name: Build and push orca-host
         uses: docker/build-push-action@v7
