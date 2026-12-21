@@ -62,12 +62,16 @@ export type SchedulesChangedEvent = z.infer<typeof SchedulesChangedEvent>;
 export const KnowledgeChangedEvent = z.object({ type: z.literal("knowledgeChanged"), projectId: z.uuid() });
 export type KnowledgeChangedEvent = z.infer<typeof KnowledgeChangedEvent>;
 
+/** A knowledge source (connector) or one of its sync runs changed: status, counters, documents. The browser reloads the source list. */
+export const KnowledgeSourcesChangedEvent = z.object({ type: z.literal("knowledgeSourcesChanged"), projectId: z.uuid(), sourceId: z.uuid().nullable() });
+export type KnowledgeSourcesChangedEvent = z.infer<typeof KnowledgeSourcesChangedEvent>;
+
 /** The project was deleted. Open views leave it; no further events arrive. */
 export const ProjectDeletedEvent = z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() });
 export type ProjectDeletedEvent = z.infer<typeof ProjectDeletedEvent>;
 
 /** Events of a project that the server sends to subscribed browsers. */
-export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, BoardsChangedEvent, ChatsChangedEvent, SchedulesChangedEvent, KnowledgeChangedEvent, ProjectDeletedEvent]);
+export const ProjectEvent = z.discriminatedUnion("type", [MessageCreatedEvent, MessageUpdatedEvent, JobUpdatedEvent, RunnerUpdatedEvent, JobOutputEvent, BoardChangedEvent, BoardsChangedEvent, ChatsChangedEvent, SchedulesChangedEvent, KnowledgeChangedEvent, KnowledgeSourcesChangedEvent, ProjectDeletedEvent]);
 export type ProjectEvent = z.infer<typeof ProjectEvent>;
 
 export const SubscribedMessage = z.object({ type: z.literal("subscribed"), projectIds: z.array(z.uuid()) });
@@ -96,6 +100,7 @@ export const ProjectServerMessage = z.discriminatedUnion("type", [
   ChatsChangedEvent,
   SchedulesChangedEvent,
   KnowledgeChangedEvent,
+  KnowledgeSourcesChangedEvent,
   ProjectDeletedEvent,
   SubscribedMessage,
   StreamErrorMessage,
@@ -125,6 +130,7 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("chatsChanged"), projectId: z.uuid() }),
   z.object({ type: z.literal("schedulesChanged"), projectId: z.uuid() }),
   z.object({ type: z.literal("knowledgeChanged"), projectId: z.uuid() }),
+  z.object({ type: z.literal("knowledgeSourcesChanged"), projectId: z.uuid(), sourceId: z.uuid().nullable() }),
   /** The project is deleted; the data no longer exists, so the event carries only the ID. */
   z.object({ type: z.literal("projectDeleted"), projectId: z.uuid() }),
   /** To the replica holding the host's socket: send `assignJob` for the job. */
@@ -135,6 +141,10 @@ export const PubSubEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("hostMergeChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
   /** To the replica holding the host's socket: send `refreshChangeSet` for the change set (FR-CHAT-06). */
   z.object({ type: z.literal("hostRefreshChangeSet"), hostId: z.uuid(), jobId: z.uuid(), changeSetId: z.uuid() }),
+  /** To the replica holding the host's socket: send `runConnector` for the sync run (knowledge connectors). */
+  z.object({ type: z.literal("hostRunConnector"), hostId: z.uuid(), runId: z.uuid() }),
+  /** To the replica holding the host's socket: send `cancelConnectorRun`. */
+  z.object({ type: z.literal("hostCancelConnectorRun"), hostId: z.uuid(), runId: z.uuid() }),
   /** To the replica holding the host's socket: send `stopRunner` (e.g. when deleting the project, the row is already gone then). */
   z.object({ type: z.literal("hostStopRunner"), hostId: z.uuid(), runnerId: z.uuid() }),
   /** To the replica holding the host's socket: send `runnerLimits` with the project's current limits ("Sandbox" plugin). */

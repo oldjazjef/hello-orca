@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FileAuthor, FilePath } from "./files.js";
+import { KnowledgeKind } from "./knowledge.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // Boards of a project: each one a free canvas like a whiteboard on which humans and agents draw,
@@ -111,6 +112,22 @@ export const BoardImageData = z.object({
   path: z.string().max(512).nullable().default(null),
 });
 
+/**
+ * Card of a knowledge entry (stage 3): refers to an entry of the project's knowledge by ID. `title` and `entryKind` are filled in
+ * by the server from the entry when the card is placed (and are what clients and the agents' image show); the entry itself is
+ * the source of truth.
+ */
+export const BoardKnowledgeData = z.object({
+  kind: z.literal("knowledge"),
+  x: Coord,
+  y: Coord,
+  w: PositiveExtent.default(260),
+  h: PositiveExtent.default(84),
+  entryId: z.uuid(),
+  entryKind: KnowledgeKind.default("fact"),
+  title: z.string().max(200).default(""),
+});
+
 /** Reply to a comment. */
 export const BoardReply = z.object({
   id: z.uuid(),
@@ -131,11 +148,11 @@ export const BoardCommentData = z.object({
 });
 
 /** Content of an element, discriminated by `kind`. */
-export const BoardElementData = z.discriminatedUnion("kind", [BoardStrokeData, BoardShapeData, BoardTextData, BoardNoteData, BoardImageData, BoardCommentData]);
+export const BoardElementData = z.discriminatedUnion("kind", [BoardStrokeData, BoardShapeData, BoardTextData, BoardNoteData, BoardImageData, BoardCommentData, BoardKnowledgeData]);
 export type BoardElementData = z.infer<typeof BoardElementData>;
 export type BoardElementKind = BoardElementData["kind"];
 
-export const BoardElementKindSchema = z.enum(["stroke", "shape", "text", "note", "image", "comment"]);
+export const BoardElementKindSchema = z.enum(["stroke", "shape", "text", "note", "image", "comment", "knowledge"]);
 
 /** English names of the element kinds (history, agents). */
 export const BOARD_KIND_LABELS: Readonly<Record<BoardElementKind, string>> = {
@@ -145,6 +162,7 @@ export const BOARD_KIND_LABELS: Readonly<Record<BoardElementKind, string>> = {
   note: "Note",
   image: "Image",
   comment: "Comment",
+  knowledge: "Knowledge card",
 };
 
 /** Plural of the element kinds ("2 notes"). */
@@ -155,6 +173,7 @@ export const BOARD_KIND_PLURALS: Readonly<Record<BoardElementKind, string>> = {
   note: "Notes",
   image: "Images",
   comment: "Comments",
+  knowledge: "Knowledge cards",
 };
 
 /** Short summary of a selection for humans, e.g. "2 notes, 1 image". */
@@ -372,6 +391,7 @@ export function elementBounds(data: BoardElementData): BoardBounds {
     }
     case "note":
     case "image":
+    case "knowledge":
       return { x: data.x, y: data.y, w: data.w, h: data.h };
     case "comment":
       return { x: data.x, y: data.y - BOARD_PIN_SIZE, w: BOARD_PIN_SIZE, h: BOARD_PIN_SIZE };
@@ -424,6 +444,7 @@ const PATCH_FIELDS: Readonly<Record<BoardElementKind, ReadonlySet<string>>> = {
   note: new Set(["x", "y", "w", "h", "text", "color"]),
   image: new Set(["x", "y", "w", "h"]),
   comment: new Set(["x", "y", "text", "resolved"]),
+  knowledge: new Set(["x", "y", "w", "h"]),
 };
 
 /** Short name of an author, e.g. "Ada" or "frontend (Job #4)". */
