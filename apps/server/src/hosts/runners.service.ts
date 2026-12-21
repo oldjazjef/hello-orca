@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { Runner, RunnerPolicy, StartRunnerMessage } from "@orca/protocol";
-import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { AuditService } from "../audit/audit.service.js";
 import { toIso } from "../common/time.js";
@@ -75,10 +75,29 @@ export class RunnersService {
     return this.get(created.id);
   }
 
-  /** FR-RUN-05: all runners of the project, visible to all members (including policy). Active first. */
+  /**
+   * FR-RUN-05: the runners of the project, visible to all members (including policy). Active first. Every restart of a host
+   * leaves an ended runner behind; jobs still refer to it, so the row stays. Of the ended runners, the list therefore only
+   * contains the one that is the latest on its host (it shows why nothing runs there), and none of removed hosts.
+   */
   async list(workspaceId: string, projectId: string): Promise<Runner[]> {
     await this.findProject(workspaceId, projectId);
-    const rows = await this.selectViews(eq(runners.projectId, projectId)).limit(LIST_LIMIT);
+    const newer = alias(runners, "newer_runners");
+    const isLatestOnHost = notExists(
+      this.db
+        .select({ id: newer.id })
+        .from(newer)
+        .where(
+          and(
+            eq(newer.projectId, runners.projectId),
+            eq(newer.hostId, runners.hostId),
+            sql`(${newer.createdAt}, ${newer.id}) > (${runners.createdAt}, ${runners.id})`,
+          ),
+        ),
+    );
+    const rows = await this.selectViews(
+      and(eq(runners.projectId, projectId), or(inArray(runners.state, ACTIVE_STATES), and(isNull(hosts.revokedAt), isLatestOnHost))),
+    ).limit(LIST_LIMIT);
     return rows.map(toRunner).sort((a, b) => Number(isStopped(a)) - Number(isStopped(b)));
   }
 

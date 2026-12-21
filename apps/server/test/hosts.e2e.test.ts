@@ -223,6 +223,44 @@ describe.skipIf(databaseUrl === undefined)("Hosts and runners (with Postgres)", 
     });
   });
 
+  describe("Runner list", () => {
+    it("shows only the latest ended runner per host, and none next to an active one or on removed hosts", async () => {
+      const a = await enrollHost(server, owner, workspaceId, "A");
+      const b = await enrollHost(server, owner, workspaceId, "B");
+      const projectId = await createProject();
+      const otherProjectId = await createProject();
+      const insert = async (host: Awaited<ReturnType<typeof enrollHost>>, project: string, state: string, minutesAgo: number): Promise<string> => {
+        const [row] = await server.sql`
+          INSERT INTO runners (project_id, host_id, owner_user_id, state, error, created_at)
+          SELECT ${project}, id, owner_user_id, ${state}::runner_state, ${state === "running" ? null : "The container no longer exists on the host."},
+                 now() - ${minutesAgo} * interval '1 minute'
+          FROM hosts WHERE id = ${host.hostId} RETURNING id`;
+        return String(row?.["id"]);
+      };
+      const listed = async (project: string): Promise<string[]> =>
+        RunnerListResponse.parse((await server.request("GET", runnersPath(project), { cookie: owner })).body).runners.map((runner) => runner.id);
+
+      for (const minutesAgo of [60, 50, 40]) {
+        await insert(a, projectId, "stopped", minutesAgo);
+      }
+      const latestA = await insert(a, projectId, "stopped", 30);
+      await insert(b, projectId, "stopped", 20);
+      const latestB = await insert(b, projectId, "failed", 10);
+      const elsewhere = await insert(a, otherProjectId, "stopped", 90);
+      expect(await listed(projectId)).toEqual([latestB, latestA]);
+      expect(await listed(otherProjectId)).toEqual([elsewhere]);
+
+      // A new runner replaces the ended one of its host.
+      const active = await insert(a, projectId, "running", 5);
+      expect(await listed(projectId)).toEqual([active, latestB]);
+
+      await server.request("DELETE", `${hostsPath()}/${b.hostId}`, { body: {}, cookie: owner });
+      expect(await listed(projectId)).toEqual([active]);
+      // The rows stay, jobs refer to them.
+      expect(await server.sql`SELECT id FROM runners`).toHaveLength(8);
+    });
+  });
+
   describe("Managing hosts", () => {
     it("pauses, changes the limit and pushes the settings; only the owner may", async () => {
       const host = await enrollHost(server, owner, workspaceId);
