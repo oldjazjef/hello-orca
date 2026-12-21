@@ -10,6 +10,7 @@ import { ProjectChats } from "./project-chats";
 import { ChatComposer, type ChatUploader, type ComposerSubmission } from "./chat-composer";
 import { ChatMessageItem, jobThreadRootId } from "./chat-message";
 import { ChatStore } from "./chat-store";
+import { isSettledQuestionCopy } from "./question-card";
 import { ImageGallery } from "../ui/image-viewer";
 
 /** Distance from the end in pixels below which the chat counts as "at the bottom" and follows along. */
@@ -94,7 +95,7 @@ export function withSeparators(messages: readonly ChatMessage[], now: Date): Cha
           @if (store.nextCursor() !== null) {
             <button type="button" class="older" (click)="store.loadOlder()" [disabled]="store.loadingOlder()" data-testid="load-older">{{ t("chat.main.loadOlder") }}</button>
           }
-          @if (store.messages().length === 0 && store.loadError() === null) {
+          @if (visibleMessages().length === 0 && store.loadError() === null) {
             <p class="hint empty" data-testid="chat-empty">{{ t("chat.main.empty") }}</p>
           }
           <ol class="messages" orcaImageGallery data-testid="chat-messages" aria-live="polite" aria-relevant="additions">
@@ -335,7 +336,7 @@ export class ProjectChat {
       return null;
     }
     let last: string | null = null;
-    for (const message of this.store.messages()) {
+    for (const message of this.visibleMessages()) {
       if (message.chatId !== chatId) {
         last = message.id;
       }
@@ -347,11 +348,13 @@ export class ProjectChat {
   protected readonly forking = signal(false);
   protected readonly chatError = signal<string | null>(null);
 
-  protected readonly entries = computed(() => withSeparators(this.store.messages(), new Date()));
+  /** The messages shown: copies of questions that are already answered or closed stay in their thread only. */
+  protected readonly visibleMessages = computed(() => this.store.messages().filter((message) => !isSettledQuestionCopy(message)));
+  protected readonly entries = computed(() => withSeparators(this.visibleMessages(), new Date()));
   /** Per job the newest message in the main channel: only its card shows the image preview, so it does not appear twice. */
   private readonly latestCardByJob = computed(() => {
     const latest = new Map<string, string>();
-    for (const message of this.store.messages()) {
+    for (const message of this.visibleMessages()) {
       if (message.jobId !== null) {
         latest.set(message.jobId, message.id);
       }
@@ -386,7 +389,7 @@ export class ProjectChat {
     });
     // After rendering, jump to the end while the user is at the bottom; otherwise show the hint.
     afterRenderEffect(() => {
-      const newest = this.store.messages().at(-1)?.id ?? null;
+      const newest = this.visibleMessages().at(-1)?.id ?? null;
       const element = this.scroller().nativeElement;
       if (this.following() || this.lastNewest === null) {
         element.scrollTop = element.scrollHeight;

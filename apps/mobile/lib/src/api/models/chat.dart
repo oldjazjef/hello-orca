@@ -400,6 +400,16 @@ class ChatMessage {
   /// Files from Files that a human attached.
   final List<ChatFile> files;
   final DateTime createdAt;
+
+  /// The main-chat copy of a question that is no longer open (answered or closed). The work has moved on in its
+  /// thread then; the copy would otherwise stay at the bottom of the main chat as if it still waited. The question and
+  /// its answer remain in the thread, the job card shows the progress.
+  bool get isSettledQuestionCopy {
+    final question = this.question;
+    return question != null &&
+        question.mirror &&
+        question.status != QuestionStatus.pending;
+  }
 }
 
 /// Response of `GET .../messages`: sorted ascending; `nextCursor` fetches older messages.
