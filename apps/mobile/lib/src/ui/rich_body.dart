@@ -19,6 +19,7 @@ class RichBody extends StatefulWidget {
     this.style,
     this.maxLines,
     this.openLink = _openExternal,
+    this.extraAction,
     super.key,
   });
 
@@ -26,6 +27,9 @@ class RichBody extends StatefulWidget {
   final TextStyle? style;
   final int? maxLines;
   final LinkOpener openLink;
+
+  /// Adds an entry to the menu of a text selection (long press on the text), e.g. "Save as knowledge".
+  final ({String label, VoidCallback onPressed})? extraAction;
 
   @override
   State<RichBody> createState() => _RichBodyState();
@@ -319,7 +323,23 @@ class _RichBodyState extends State<RichBody> {
         overflow: TextOverflow.ellipsis,
       );
     }
+    final extra = widget.extraAction;
     return SelectionArea(
+      contextMenuBuilder: extra == null
+          ? null
+          : (context, state) => AdaptiveTextSelectionToolbar.buttonItems(
+              anchors: state.contextMenuAnchors,
+              buttonItems: [
+                ...state.contextMenuButtonItems,
+                ContextMenuButtonItem(
+                  label: extra.label,
+                  onPressed: () {
+                    state.hideToolbar();
+                    extra.onPressed();
+                  },
+                ),
+              ],
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

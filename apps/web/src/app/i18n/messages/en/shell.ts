@@ -40,6 +40,7 @@ export const shell = {
     members: "Members",
     modelProviders: "Model providers",
     teamTemplates: "Team templates",
+    knowledge: "Knowledge",
     serverStatus: "Server status",
     updateBadge: "Update",
     updateAvailable: "hello-orca {version} is available",

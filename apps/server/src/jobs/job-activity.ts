@@ -83,6 +83,16 @@ export function toolActivity(text: string): string {
         const work = /"work"\s*:\s*(\d+)/.exec(input)?.[1];
         return work === undefined ? "Continues an earlier work" : `Continues the work of #${work}`;
       }
+      case "knowledge_search":
+        return "Searches the knowledge base";
+      case "knowledge_get":
+        return "Reads a knowledge entry";
+      case "knowledge_related":
+        return "Looks at related knowledge";
+      case "knowledge_rules":
+        return "Looks up the project's rules";
+      case "knowledge_propose":
+        return "Proposes a knowledge entry";
       case "memory_write":
         return "Maintains the project memory";
       case "save_schedule":

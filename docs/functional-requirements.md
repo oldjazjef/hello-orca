@@ -261,6 +261,29 @@ The mobile app is implemented only in the **last expansion phase**, after the we
 | FR-MOB-10 | **Remote work per project:** owners and admins turn off "Allow work from the mobile app" under project settings → Remote work (default on). The app then shows the project read-only (no input, no approvals, no answers), and the server rejects every write request (`POST`/`PUT`/`PATCH`/`DELETE` under `projects/:projectId`) of an app session with 403 `remote_work_disabled`. A session is an app session if the app signed in with `client: "app"` or with a Dart HTTP client (`User-Agent: Dart/…`, so older app versions count too); the kind is fixed at sign-in. The web and desktop clients are not affected, and the switch itself cannot be turned back on from the app. | C |
 | FR-MOB-11 | The app works on the project's **boards** like the web app: draw with a finger (pen, eraser, rectangle, ellipse, arrow), place text, notes, comments (reply, resolve) and images from the camera or gallery, select, move, edit, bring to front, delete and undo. One finger draws, two fingers zoom and move the view. Zoom goes to 4000 %; images load in the resolution their size on screen needs, up to the original. With remote work off, the board is read-only. | C |
 
+### 4.17 Knowledge base
+
+Knowledge bases hold the requirements, decisions, rules, facts, content and concepts of a project with their sources, relations and a review workflow. See [knowledge.md](knowledge.md). Stage 1 (foundation) is implemented; stages 2 to 4 are planned.
+
+| ID | Requirement | Prio |
+|---|---|---|
+| FR-KNOW-01 | There is one knowledge base per instance, per workspace and per project (created on first use). Deleting a project or workspace deletes its base. | M |
+| FR-KNOW-02 | An entry has a kind (`requirement`, `decision`, `rule`, `fact`, `content`, `concept`), a status (`proposed`, `approved`, `rejected`, `outdated`, `superseded`), title, Markdown body, tags, confidence (0 to 1, optional), confidentiality (`normal`, `project_only`, `no_external`), optional validity period, the entry that superseded it, and its creator (a person or "Agent (job #N)"). | M |
+| FR-KNOW-03 | An entry has any number of sources (`manual`, `chat_message`, `plan`, `reference`, `repo_file`, `job`, `feedback`, `human_answer`) with a reference, optional link and excerpt, and typed relations to other entries (`justifies`, `implements`, `supersedes`, `contradicts`, `depends_on`, `concerns`, `similar_to`). | M |
+| FR-KNOW-04 | Every change is recorded in an append-only history (actor, action, note, changed fields). | M |
+| FR-KNOW-05 | Search is PostgreSQL full-text search over title, body and tags, filtered by kind, status and scope (`own`, `shared`, `workspace`, `instance`, `all`) and paged. | M |
+| FR-KNOW-06 | A project sees its own base, its workspace's base, the instance base and the bases of other projects of the same workspace that share with it (`none` by default, `all`, or selected projects). `project_only` entries never leave their project. Agents never see rejected entries. | M |
+| FR-KNOW-07 | Entries created by people who may review (owners and admins, or all members per project setting) are approved at once; all others are proposed. Reviewers approve (also with edits), reject with a reason, merge duplicates, bulk approve and mark entries outdated. Owners and admins promote approved entries to the workspace base, instance admins to the instance base. | M |
+| FR-KNOW-08 | Entries from trusted source kinds of the project (default: repo files, human answers, chat messages written by owners or admins) are approved without a review. | S |
+| FR-KNOW-09 | On every create and edit, secrets (API keys, tokens, private keys, JWTs, `password=` assignments) in title, body and excerpts are replaced by `[redacted]` and the history says so. | M |
+| FR-KNOW-10 | A chat message can be saved as an entry with the message as its source. | S |
+| FR-KNOW-11 | Reference sheets are synced into the project base: one `content` entry per reference and one `decision` entry per decision, related with `concerns`. The sync is idempotent. | S |
+| FR-KNOW-12 | When a human rejects images of a review with a reason, the reason becomes a proposed `rule` (source `feedback`); it is never approved automatically. | S |
+| FR-KNOW-13 | Agents (including the Coordinator) use the tools `knowledge_search`, `knowledge_get`, `knowledge_related`, `knowledge_rules` and `knowledge_propose`. Proposed entries are marked uncertain. Agents search before they decide, cite entry IDs, and turn a gap into a question to a human whose answer they record. | M |
+| FR-KNOW-14 | Unless the project's proactivity is `off`, up to 20 approved rules the project sees are part of every job's briefing. | S |
+| FR-KNOW-15 | Owners and admins start a knowledge scan: a normal job that reads documentation and chat decisions and proposes entries with exact sources. The last scan is shown in the settings. | S |
+| FR-KNOW-16 | Per project settings: proactivity (`off`, `silent`, `hints`, `ask`, `auto`; default `ask`), trusted sources, who reviews, sharing, and whether proposed entries count as "waiting on you" (default yes). Changes reach open clients through the realtime event `knowledgeChanged`. | M |
+
 ## 5. MVP scope
 
 The first runnable end-to-end slice comprises only **Must** requirements, in this order:

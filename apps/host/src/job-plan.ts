@@ -359,6 +359,28 @@ export function referencesNote(job: Pick<AssignJobMessage, "references">): strin
   return `${intro} This project has: ${listed}. Before you create or change anything that one of them applies to (an image, a text, a design…), call ${mcpToolName("read_reference")} and follow it strictly: keep every fixed rule, use only the palette, start your prompt from the prompt template and use the reference files as input or model. Compare your result with the reference; for images, put them into Files and ask for a review with ${mcpToolName("request_review")} (reference set) before you call them done.`;
 }
 
+/**
+ * Note on the project's knowledge base: the tools, how to use them, and (unless the project's proactivity is off) the
+ * approved rules every job should know. The server decides which rules go in (`knowledge`); the note only formats them.
+ */
+export function knowledgeNote(job: Pick<AssignJobMessage, "knowledge">): string {
+  const tools = `${mcpToolName("knowledge_search")} (full-text search), ${mcpToolName("knowledge_get")}, ${mcpToolName("knowledge_related")} (what justifies, replaces or contradicts an entry) and ${mcpToolName("knowledge_rules")} (approved rules and decisions, optionally for a topic)`;
+  const intro = `- Knowledge base: the project's requirements, decisions, rules, facts and concepts, with sources. Tools: ${tools}. Search it before you make a decision or an assumption and follow what it says; cite the entry IDs (in square brackets) when you rely on one. Entries marked UNCERTAIN are proposed and not yet reviewed by a human: treat them as hints. If you find nothing on a question that matters, do not guess: ask a human with ${mcpToolName("ask_human")}, then record the answer with ${mcpToolName("knowledge_propose")} (sourceKind "human_answer", sourceRef the answer's message ID), so the gap is closed for the next task. Also propose with ${mcpToolName("knowledge_propose")} what you learn that later tasks need (sourceKind "repo_file" with path and line, or "job"); search first so you create no duplicates, and never put secrets into an entry.`;
+  const knowledge = job.knowledge;
+  if (knowledge === undefined) {
+    return intro;
+  }
+  const proactivity: Record<typeof knowledge.proactivity, string> = {
+    off: "",
+    silent: " Use the knowledge quietly; do not mention it unless it matters for the result.",
+    hints: " Point out relevant entries and conflicts between the task and the knowledge in your messages.",
+    ask: " When the task conflicts with the knowledge, or the knowledge has a gap that matters, ask a human before you go on.",
+    auto: " Record decisions and facts that come up during the task with knowledge_propose on your own, without asking first.",
+  };
+  const rules = knowledge.rules.length === 0 ? "" : `\n  Approved rules of this project (follow them):\n${knowledge.rules.map((rule) => `  - [${rule.id}] ${rule.title}${rule.body === "" ? "" : `: ${rule.body.replace(/\s+/g, " ")}`}`).join("\n")}`;
+  return `${intro}${proactivity[knowledge.proactivity]}${rules}`;
+}
+
 /** Note to the CLI: folder structure, commit trailer, hello-orca tools and that nothing is pushed. */
 export function orcaNote(job: AssignJobMessage): string {
   const lines = ["Notes from hello-orca:"];
@@ -394,6 +416,7 @@ export function orcaNote(job: AssignJobMessage): string {
   if (harness.scratchpad) {
     lines.push(referencesNote(job));
   }
+  lines.push(knowledgeNote(job));
   if (harness.board) {
     lines.push(`- Boards of the project: shared canvases of humans and agents with drawings, shapes, texts, notes, images and comments. A project can have several boards (by topic); the board tools take an optional board name, without it they use the first board. ${mcpToolName("board_read")} lists the boards and returns all elements as JSON (world coordinates in pixels, y pointing down) and who last changed them, ${mcpToolName("board_view")} shows the board or a region as an image, ${mcpToolName("board_edit")} creates, moves, changes and deletes elements and answers comments. ${mcpToolName("board_create")} creates a new, empty board (e.g. one per topic); create one yourself when the work needs a board that does not exist yet instead of asking a human. ${harness.scratchpad ? `You put images into Files with ${mcpToolName("write_file")} and place them with the operation add_image. ` : ""}Read and view boards whenever it helps. Change a board (place images, notes, drafts) only when a human explicitly asks for it (e.g. "put it on the board"); otherwise ask with ${mcpToolName("ask_human")} first, and never put the same image on a board twice.`);
   }

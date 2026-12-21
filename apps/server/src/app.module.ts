@@ -10,6 +10,7 @@ import { HarnessModule } from "./harness/harness.module.js";
 import { SchedulesModule } from "./schedules/schedules.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { HostsModule } from "./hosts/hosts.module.js";
+import { KnowledgeApiModule } from "./knowledge/knowledge-api.module.js";
 import { InvitationsModule } from "./invitations/invitations.module.js";
 import { MessagesModule } from "./messages/messages.module.js";
 import { ProjectsModule } from "./projects/projects.module.js";
@@ -35,6 +36,7 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     InvitationsModule,
     ProjectsModule,
     FilesModule,
+    KnowledgeApiModule,
     BoardModule,
     HostsModule,
     TeamsModule,

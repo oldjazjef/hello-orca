@@ -7,7 +7,9 @@ import 'dart:ui' show Rect;
 
 import 'package:orca_mobile/src/api/models/board.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
+import 'package:orca_mobile/src/api/models/activity.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
@@ -332,5 +334,107 @@ void main() {
       folders: const ['design'],
     );
     expect(zip.take(2), [0x50, 0x4b]);
+  });
+
+  test(
+    'the knowledge base can be listed, reviewed and filled from a message',
+    () async {
+      final ids = await firstProject();
+      final review = await api.knowledgeReviewCount(ids.workspace, ids.project);
+      expect(review, greaterThan(0));
+
+      final proposed = await api.listKnowledge(
+        ids.workspace,
+        ids.project,
+        status: KnowledgeStatus.proposed,
+      );
+      expect(proposed.total, review);
+      expect(proposed.entries.every((entry) => entry.uncertain), isTrue);
+
+      final found = await api.listKnowledge(
+        ids.workspace,
+        ids.project,
+        query: 'offline',
+      );
+      expect(found.entries, isNotEmpty);
+
+      final approved = found.entries.firstWhere(
+        (entry) => entry.status == KnowledgeStatus.approved,
+      );
+      final detail = await api.getKnowledge(
+        ids.workspace,
+        ids.project,
+        approved.id,
+      );
+      expect(detail.sources, isNotEmpty);
+      expect(detail.edgesOut.length + detail.edgesIn.length, greaterThan(0));
+      expect(detail.history, isNotEmpty);
+
+      // Activity reports the waiting review for the project.
+      final activity = await api.chatActivity(ids.workspace);
+      expect(
+        activity.any(
+          (entry) =>
+              entry.projectId == ids.project &&
+              entry.reasons.contains(AttentionReason.knowledge),
+        ),
+        isTrue,
+      );
+
+      await api.approveKnowledge(
+        ids.workspace,
+        ids.project,
+        proposed.entries.first.id,
+      );
+      await api.rejectKnowledge(
+        ids.workspace,
+        ids.project,
+        proposed.entries[1].id,
+        reason: 'Wrong.',
+      );
+      expect(
+        await api.knowledgeReviewCount(ids.workspace, ids.project),
+        review - 2,
+      );
+      final result = await api.bulkApproveKnowledge(
+        ids.workspace,
+        ids.project,
+        [for (final entry in proposed.entries.skip(2)) entry.id],
+      );
+      expect(result.approved, proposed.total - 2);
+
+      final message = (await api.listMessages(
+        ids.workspace,
+        ids.project,
+      )).messages.firstWhere((m) => m.kind == ChatMessageKind.human);
+      final saved = await api.knowledgeFromMessage(
+        ids.workspace,
+        ids.project,
+        messageId: message.id,
+        kind: KnowledgeKind.rule,
+      );
+      expect(saved.kind, KnowledgeKind.rule);
+      expect(saved.title, isNotEmpty);
+      expect(events.any((event) => event is KnowledgeChangedEvent), isTrue);
+    },
+  );
+
+  test('the knowledge settings are kept and checked', () async {
+    final ids = await firstProject();
+    final settings = await api.getKnowledgeSettings(ids.workspace, ids.project);
+    expect(settings.proactivity, KnowledgeProactivity.ask);
+    final saved = await api.updateKnowledgeSettings(
+      ids.workspace,
+      ids.project,
+      settings.copyWith(
+        proactivity: KnowledgeProactivity.hints,
+        reviewers: KnowledgeReviewers.members,
+      ),
+    );
+    expect(saved.proactivity, KnowledgeProactivity.hints);
+    expect(
+      (await api.getKnowledgeSettings(ids.workspace, ids.project)).reviewers,
+      KnowledgeReviewers.members,
+    );
   });
 }

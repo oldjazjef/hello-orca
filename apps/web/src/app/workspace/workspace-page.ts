@@ -48,7 +48,10 @@ export class WorkspacePage {
   protected readonly workspaceState = inject(WorkspaceState);
   protected readonly t = t;
   /** Per project: waiting on you (yellow) and/or running (spinner), as in the sidebar. */
-  protected readonly projectStatus = inject(ChatActivityStore).byProject;
+  private readonly chatActivity = inject(ChatActivityStore);
+  protected readonly projectStatus = this.chatActivity.byProject;
+  /** Proposed knowledge entries waiting for a review, per project. */
+  protected readonly knowledgeReview = this.chatActivity.knowledgeReview;
 
   protected readonly detail = signal<DetailState>({ kind: "loading" });
   protected readonly creating = signal(false);

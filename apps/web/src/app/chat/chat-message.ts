@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideDownload, lucideFileText } from "@ng-icons/lucide";
+import { lucideBookmarkPlus, lucideDownload, lucideFileText } from "@ng-icons/lucide";
 import { type ChatAttachment, type ChatFile, type ChatMessage, type ChatQuestion, isActiveJobStatus, type Job } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { formatTime, t } from "../i18n/i18n";
+import { SaveKnowledgeDialog } from "../knowledge/save-knowledge-dialog";
 import { ChatStore } from "./chat-store";
 import { LoginRequired } from "./login-required";
 import { ChainLimit } from "./chain-limit";
@@ -77,8 +78,8 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
  */
 @Component({
   selector: "orca-chat-message",
-  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard, WorkSteps],
-  providers: [provideIcons({ lucideDownload, lucideFileText })],
+  imports: [PlanCard, Avatar, Pill, RichText, NgIcon, LoginRequired, ChainLimit, QuestionCard, WorkSteps, SaveKnowledgeDialog],
+  providers: [provideIcons({ lucideBookmarkPlus, lucideDownload, lucideFileText })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article
@@ -95,6 +96,11 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
             <orca-pill variant="info">{{ t("chat.message.agentBadge") }}</orca-pill>
           }
           <time [attr.datetime]="message().createdAt">{{ time() }}</time>
+          @if (canSaveAsKnowledge()) {
+            <button type="button" class="save-knowledge" [attr.title]="t('knowledge.save.menuTitle')" (click)="saveOpen.set(true)" data-testid="save-as-knowledge">
+              <ng-icon name="lucideBookmarkPlus" size="14" aria-hidden="true" />{{ t("knowledge.save.menu") }}
+            </button>
+          }
         </header>
         @if (question(); as question) {
           <p class="question-heading" data-testid="question-heading">
@@ -278,6 +284,15 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
         </div>
       </article>
     }
+    @if (saveOpen()) {
+      <orca-save-knowledge-dialog
+        [workspaceId]="workspaceId()"
+        [projectId]="store.projectScope.projectId"
+        [messageId]="message().id"
+        [body]="message().body"
+        (closed)="saveOpen.set(false)"
+      />
+    }
   `,
   styles: `
     .message {
@@ -321,6 +336,29 @@ export function jobThreadRootId(message: ChatMessage, job: Job | undefined): str
     time {
       color: var(--muted-foreground);
       font-size: var(--text-xs);
+    }
+    .save-knowledge {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 1);
+      margin-inline-start: auto;
+      padding: 0 calc(var(--spacing) * 1.5);
+      border: 0;
+      border-radius: var(--control-radius);
+      background: none;
+      color: var(--muted-foreground);
+      font: inherit;
+      font-size: var(--text-xs);
+      cursor: pointer;
+      opacity: 0;
+    }
+    .message:hover .save-knowledge,
+    .save-knowledge:focus-visible {
+      opacity: 1;
+    }
+    .save-knowledge:hover {
+      color: var(--primary);
+      background: var(--muted);
     }
     .body {
       white-space: pre-wrap;
@@ -640,7 +678,15 @@ export class ChatMessageItem {
   /** Open the thread root (the job's triggering message). */
   readonly openThread = output<string>();
 
-  private readonly store = inject(ChatStore);
+  protected readonly store = inject(ChatStore);
+
+  /** The "Save as knowledge" dialog is open. */
+  protected readonly saveOpen = signal(false);
+  /** People and agents write statements worth keeping; system lines, job status and tasks do not. */
+  protected readonly canSaveAsKnowledge = computed(() => {
+    const message = this.message();
+    return (message.kind === "human" || message.kind === "agent") && message.body.trim() !== "" && message.planId === null && this.assignment() === null;
+  });
 
   protected workspaceId(): string {
     return this.store.projectScope.workspaceId;

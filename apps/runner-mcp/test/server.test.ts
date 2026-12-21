@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { type AgentSocketCall, type AgentSocketOutcome, type ChatMessage, detectImageType, IMAGE_MAX_BYTES, type ProjectFile } from "@orca/protocol";
+import { type AgentSocketCall, type AgentSocketOutcome, type ChatMessage, detectImageType, IMAGE_MAX_BYTES, type KnowledgeBrief, type ProjectFile } from "@orca/protocol";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,7 +53,7 @@ describe("Runner MCP: tools and schemas", () => {
   it("provides the hello-orca tools with input schemas (incl. request_job and propose_plan)", async () => {
     const { client, close } = await connectClient(new RecordingCaller());
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "continue_work", "save_schedule", "delete_schedule", "list_pull_requests", "close_pull_request", "merge_change_set", "board_read", "board_view", "board_edit", "board_create", "list_files", "read_file", "write_file", "delete_file", "list_references", "read_reference", "record_reference", "request_review"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["post_message", "post_image", "ask_human", "read_messages", "knowledge_search", "knowledge_get", "knowledge_related", "knowledge_rules", "knowledge_propose", "request_job", "propose_plan", "retry_job", "release_job", "close_job", "close_plan", "continue_work", "save_schedule", "delete_schedule", "list_pull_requests", "close_pull_request", "merge_change_set", "board_read", "board_view", "board_edit", "board_create", "list_files", "read_file", "write_file", "delete_file", "list_references", "read_reference", "record_reference", "request_review"]);
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get("post_message")?.inputSchema.required).toEqual(["text"]);
     expect(Object.keys(byName.get("ask_human")?.inputSchema.properties ?? {})).toEqual(["question", "mention", "options", "recommended"]);
@@ -229,6 +229,46 @@ describe("Runner MCP: tools and schemas", () => {
       nextCursor: "41",
     });
     await close();
+  });
+
+  describe("knowledge tools", () => {
+    const entry: KnowledgeBrief = { id: MESSAGE_ID, kind: "rule", status: "proposed", uncertain: true, scope: "project", title: "Use pnpm", body: "Never npm.", tags: [], confidence: null, sources: [{ kind: "repo_file", ref: "web/CLAUDE.md:3", url: null }] };
+
+    it("passes the calls on with defaults and shows uncertain entries as such, with their IDs", async () => {
+      const caller = new RecordingCaller();
+      caller.outcome = { ok: true, result: { tool: "knowledge_search", entries: [entry], total: 1 } };
+      const { client, close } = await connectClient(caller);
+      const result = await client.callTool({ name: "knowledge_search", arguments: { query: "pnpm" } });
+      expect(caller.calls).toEqual([{ tool: "knowledge_search", input: { query: "pnpm", limit: 10 } }]);
+      expect(textOf(result)).toContain(`[${MESSAGE_ID}] rule: Use pnpm (UNCERTAIN`);
+      expect(textOf(result)).toContain("repo_file:web/CLAUDE.md:3");
+
+      await client.callTool({ name: "knowledge_propose", arguments: { kind: "decision", title: "Use Postgres", body: "Because.", sourceKind: "repo_file", sourceRef: "docs/adr/1.md:1", relatesTo: [{ id: MESSAGE_ID, kind: "justifies" }] } });
+      expect(caller.calls[1]).toEqual({
+        tool: "knowledge_propose",
+        input: { kind: "decision", title: "Use Postgres", body: "Because.", sourceKind: "repo_file", sourceRef: "docs/adr/1.md:1", relatesTo: [{ id: MESSAGE_ID, kind: "justifies" }] },
+      });
+      await close();
+    });
+
+    it("rejects invalid input before it reaches the host", async () => {
+      const caller = new RecordingCaller();
+      const { client, close } = await connectClient(caller);
+      expect((await client.callTool({ name: "knowledge_get", arguments: { id: "nope" } })).isError).toBe(true);
+      expect((await client.callTool({ name: "knowledge_propose", arguments: { kind: "opinion", title: "x", body: "y" } })).isError).toBe(true);
+      expect((await client.callTool({ name: "knowledge_search", arguments: { query: "x", limit: 500 } })).isError).toBe(true);
+      expect(caller.calls).toEqual([]);
+      await close();
+    });
+
+    it("describes results for Claude, including gaps and redactions", () => {
+      expect(describeResult({ tool: "knowledge_search", entries: [], total: 0 })).toContain("ask_human");
+      expect(describeResult({ tool: "knowledge_rules", entries: [], })).toBe("No approved rules or decisions found.");
+      expect(describeResult({ tool: "knowledge_related", related: [] })).toBe("No related entries.");
+      expect(describeResult({ tool: "knowledge_related", related: [{ direction: "in", kind: "justifies", entry }] })).toContain("this <- justifies");
+      expect(describeResult({ tool: "knowledge_propose", id: MESSAGE_ID, status: "proposed", redacted: ["JWT"], created: true })).toBe(`Entry saved (ID ${MESSAGE_ID}). It waits for a human review. Secrets were replaced by [redacted]: JWT.`);
+      expect(describeResult({ tool: "knowledge_propose", id: MESSAGE_ID, status: "approved", redacted: [], created: false })).toContain("already has this entry");
+    });
   });
 
   it("caps the limit at 100 and rejects an unknown scope", async () => {

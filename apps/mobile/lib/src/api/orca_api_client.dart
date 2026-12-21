@@ -11,6 +11,7 @@ import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/chats.dart';
 import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
+import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
@@ -711,6 +712,139 @@ class OrcaApiClient {
     (await _send(
       'PUT',
       '${_project(workspaceId, projectId)}/merge-settings',
+      body: settings.toJson(),
+    )).json,
+  );
+
+  // ------------------------------------------------------------------ Knowledge ("Wissen")
+
+  /// `GET .../knowledge`: entries the project sees, with full-text search [query], filters and paging.
+  Future<KnowledgeListResponse> listKnowledge(
+    String workspaceId,
+    String projectId, {
+    String query = '',
+    KnowledgeKind? kind,
+    KnowledgeStatus? status,
+    KnowledgeScopeFilter scope = KnowledgeScopeFilter.all,
+    int limit = 30,
+    int offset = 0,
+  }) async => KnowledgeListResponse.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge',
+      query: {
+        if (query.trim().isNotEmpty) 'q': query.trim(),
+        'kind': ?kind?.wire,
+        'status': ?status?.wire,
+        'scope': scope.wire,
+        'limit': '$limit',
+        'offset': '$offset',
+      },
+    )).json,
+  );
+
+  /// `GET .../knowledge/:id`: an entry with sources, relations and history.
+  Future<KnowledgeEntryDetail> getKnowledge(
+    String workspaceId,
+    String projectId,
+    String entryId,
+  ) async => KnowledgeEntryDetail.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/$entryId',
+    )).json,
+  );
+
+  /// `POST .../knowledge/:id/approve` (reviewers).
+  Future<void> approveKnowledge(
+    String workspaceId,
+    String projectId,
+    String entryId,
+  ) async {
+    await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/$entryId/approve',
+    );
+  }
+
+  /// `POST .../knowledge/:id/reject` with a reason (reviewers).
+  Future<void> rejectKnowledge(
+    String workspaceId,
+    String projectId,
+    String entryId, {
+    required String reason,
+  }) async {
+    await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/$entryId/reject',
+      body: {'reason': reason.trim()},
+    );
+  }
+
+  /// `POST .../knowledge/bulk-approve` (reviewers).
+  Future<BulkApproveResult> bulkApproveKnowledge(
+    String workspaceId,
+    String projectId,
+    List<String> ids,
+  ) async => BulkApproveResult.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/bulk-approve',
+      body: {'ids': ids},
+    )).json,
+  );
+
+  /// `POST .../knowledge/from-message`: saves a chat message as a knowledge entry (proposed unless trusted).
+  Future<KnowledgeEntry> knowledgeFromMessage(
+    String workspaceId,
+    String projectId, {
+    required String messageId,
+    required KnowledgeKind kind,
+    String? title,
+  }) async => KnowledgeEntry.fromJson(
+    (await _send(
+      'POST',
+      '${_project(workspaceId, projectId)}/knowledge/from-message',
+      body: {
+        'messageId': messageId,
+        'kind': kind.wire,
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+      },
+    )).json,
+  );
+
+  /// `GET .../knowledge/review-count`: proposed entries that wait for a review.
+  Future<int> knowledgeReviewCount(
+    String workspaceId,
+    String projectId,
+  ) async => switch ((await _send(
+    'GET',
+    '${_project(workspaceId, projectId)}/knowledge/review-count',
+  )).json) {
+    {'count': int count} => count,
+    _ => throw ApiFormatException.shape('KnowledgeReviewCountResponse'),
+  };
+
+  /// `GET .../knowledge/settings`.
+  Future<KnowledgeSettings> getKnowledgeSettings(
+    String workspaceId,
+    String projectId,
+  ) async => KnowledgeSettings.fromJson(
+    (await _send(
+      'GET',
+      '${_project(workspaceId, projectId)}/knowledge/settings',
+    )).json,
+  );
+
+  /// `PUT .../knowledge/settings` (owners and admins).
+  Future<KnowledgeSettings> updateKnowledgeSettings(
+    String workspaceId,
+    String projectId,
+    KnowledgeSettings settings,
+  ) async => KnowledgeSettings.fromJson(
+    (await _send(
+      'PUT',
+      '${_project(workspaceId, projectId)}/knowledge/settings',
       body: settings.toJson(),
     )).json,
   );

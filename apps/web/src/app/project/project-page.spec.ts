@@ -214,7 +214,7 @@ describe("ProjectPage (header, tabs, side panel)", () => {
       expect(element("[data-testid=project-name]")?.textContent).toContain("# Game");
       expect(element("orca-project-header")?.textContent).toContain("Browser game");
       const labels = Array.from(element("[role=tablist]")?.querySelectorAll("[role=tab]") ?? []).map((item) => item.textContent.trim());
-      expect(labels).toEqual(["Chat", "Jobs", "Board", "Files", "Settings"]);
+      expect(labels).toEqual(["Chat", "Jobs", "Board", "Files", "Knowledge", "Settings"]);
       expect(tab("chat")?.getAttribute("aria-selected")).toBe("true");
       expect(element("#panel-chat")?.hidden).toBe(false);
       expect(element("#panel-jobs")).toBeNull();
@@ -301,6 +301,7 @@ describe("ProjectPage (header, tabs, side panel)", () => {
         "Schedules",
         "Merge",
         "Coordinator",
+        "Knowledge",
         "Harness",
         "Storage",
         "Remote work",

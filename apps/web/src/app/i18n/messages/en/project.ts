@@ -14,6 +14,7 @@ export const project = {
     jobs: "Jobs",
     board: "Board",
     files: "Files",
+    knowledge: "Knowledge",
     settings: "Settings",
   },
   header: {
@@ -31,6 +32,7 @@ export const project = {
       merge: "Merge",
       coordinator: "Coordinator",
       harness: "Harness",
+      knowledge: "Knowledge",
       storage: "Storage",
       remote: "Remote work",
       delete: "Delete project",

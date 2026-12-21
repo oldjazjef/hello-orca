@@ -19,11 +19,14 @@ import {
   type ProjectFile,
   type QuestionOption,
   REFERENCE_IMAGE_TYPES,
+  type KnowledgeProposeInput,
   type RequestReviewInput,
   type ReviewVerdict,
   isCoordinatorCall,
 } from "@orca/protocol";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { KnowledgeAgentService, type KnowledgeToolOutcome } from "../knowledge/knowledge-agent.service.js";
+import { type KnowledgeFeedback, KnowledgeFeedbackService } from "../knowledge/knowledge-feedback.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { FilesService } from "../files/files.service.js";
@@ -62,6 +65,8 @@ export interface AnswerEffects {
   readonly notes: readonly ChatMessageRow[];
   /** For a review against a reference: the entry for the reference's history, written after the commit. */
   readonly referenceHistory?: { readonly slug: ReferenceSlug; readonly entry: ReferenceHistoryEntry } | undefined;
+  /** For a rejection with a reason: what the knowledge base learns from it (a proposed rule), recorded after the commit. */
+  readonly feedback?: KnowledgeFeedback | undefined;
 }
 
 /** A job that waits for an answer in a thread (for the note when a reply is not clearly addressed). */
@@ -114,6 +119,8 @@ export class AgentToolsService {
     private readonly files: FilesService,
     private readonly references: ReferencesService,
     private readonly harness: HarnessService,
+    private readonly knowledge: KnowledgeAgentService,
+    private readonly feedback: KnowledgeFeedbackService,
   ) {}
 
   /**
@@ -129,6 +136,18 @@ export class AgentToolsService {
     if (isCoordinatorCall(call)) {
       // `CoordinatorToolsService` handles these tools; the host gateway forwards them there.
       return this.reply(job.id, request.requestId, failure("This tool is not available here."));
+    }
+    if (call.tool === "knowledge_search") {
+      return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.search(job, call.input)));
+    }
+    if (call.tool === "knowledge_get") {
+      return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.get(job, call.input)));
+    }
+    if (call.tool === "knowledge_related") {
+      return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.related(job, call.input)));
+    }
+    if (call.tool === "knowledge_rules") {
+      return this.guarded(job, request, async () => fromKnowledge(await this.knowledge.rules(job, call.input)));
     }
     if (call.tool === "read_messages") {
       // Reading changes nothing and is not stored; a retry returns the same history.
@@ -149,6 +168,9 @@ export class AgentToolsService {
     }
     if (call.tool === "request_review") {
       return this.guarded(job, request, () => this.requestReview(job, request.requestId, call.input));
+    }
+    if (call.tool === "knowledge_propose") {
+      return this.guarded(job, request, () => this.knowledgePropose(job, request.requestId, call.input));
     }
     return this.guarded(job, request, () => this.askHuman(job, request.requestId, call.input));
   }
@@ -303,6 +325,7 @@ export class AgentToolsService {
       requestId: row.question.requestId,
       hostId: row.hostId ?? undefined,
       notes: [note],
+      feedback: review === null || input.verdicts === null ? undefined : reviewFeedback(row.job, row.question.id, review, input),
       referenceHistory:
         review?.reference === null || review?.reference === undefined
           ? undefined
@@ -314,6 +337,9 @@ export class AgentToolsService {
   async announceAnswer(effects: AnswerEffects): Promise<void> {
     if (effects.referenceHistory !== undefined) {
       await this.references.addHistory(effects.projectId, effects.referenceHistory.slug, effects.referenceHistory.entry, { kind: "agent", jobId: effects.jobId });
+    }
+    if (effects.feedback !== undefined) {
+      await this.feedback.record(effects.feedback);
     }
     await this.chat.announce(effects.notes);
     await this.chat.announceUpdated(effects.questionMessageIds.map((id) => ({ id, projectId: effects.projectId })));
@@ -426,6 +452,25 @@ export class AgentToolsService {
     // Deliberately not placed on the board: images go there only when a human asks for it (board_edit add_image).
     await this.chat.announce([outcome.message]);
     return outcome.outcome;
+  }
+
+  /** `knowledge_propose`: stored once per request, so that a retry after a reconnect creates no second entry. */
+  private async knowledgePropose(job: OwnedJob, requestId: string, input: KnowledgeProposeInput): Promise<Reply> {
+    const outcome = await this.db.transaction(async (tx): Promise<AgentOutcome | undefined> => {
+      if (!(await this.claim(tx, job, requestId, "knowledge_propose"))) {
+        return undefined;
+      }
+      const result = fromKnowledge(await this.knowledge.propose(tx, job, input));
+      await this.complete(tx, job.id, requestId, result);
+      return result;
+    });
+    if (outcome === undefined) {
+      return (await this.storedOutcome(job.id, requestId))?.outcome;
+    }
+    if (outcome.ok) {
+      await this.knowledge.announce(job.projectId);
+    }
+    return outcome;
   }
 
   private async askHuman(job: OwnedJob, requestId: string, input: AskHumanInput): Promise<Reply> {
@@ -660,6 +705,38 @@ export function ambiguousAnswerText(waiting: readonly WaitingJob[]): string {
 /** The messages a question is attached to: in the thread and, if present, the copy in the main chat. */
 function questionMessageIdsOf(question: Pick<AgentQuestionRow, "messageId" | "mainMessageId">): string[] {
   return question.mainMessageId === null ? [question.messageId] : [question.messageId, question.mainMessageId];
+}
+
+/** The result of a knowledge tool as the outcome of a tool call. */
+function fromKnowledge(outcome: KnowledgeToolOutcome): AgentOutcome {
+  return outcome.ok ? { ok: true, result: outcome.result } : failure(outcome.error);
+}
+
+/**
+ * What the knowledge base learns from an image review with rejected images: the reasons the human wrote. Without any
+ * reason there is nothing to learn from. Applies only to reviews answered with verdicts.
+ */
+function reviewFeedback(job: Pick<JobRow, "projectId" | "number">, questionId: string, review: NonNullable<AgentQuestionRow["review"]>, input: AnswerInput): KnowledgeFeedback | undefined {
+  const verdicts = input.verdicts ?? [];
+  const rejected = review.images.flatMap((image, index) => {
+    const verdict = verdicts[index];
+    return verdict === undefined || verdict.approved ? [] : [{ path: image.path, comment: verdict.comment.trim() }];
+  });
+  if (rejected.length === 0) {
+    return undefined;
+  }
+  const overall = input.text?.trim() ?? "";
+  const text = [...rejected.map((image) => image.comment), overall].filter((part) => part !== "").join(" ");
+  if (text === "") {
+    return undefined;
+  }
+  const against = review.reference === null ? "" : ` against the reference "${review.reference.name}" (${review.reference.slug})`;
+  return {
+    projectId: job.projectId,
+    text,
+    ref: `review:${questionId}`,
+    context: `Image review in job #${String(job.number)} rejected ${rejected.map((image) => (image.comment === "" ? image.path : `${image.path} (${image.comment})`)).join("; ")}${against}.`,
+  };
 }
 
 function ok(result: AgentToolResult): AgentOutcome {

@@ -21,6 +21,7 @@ export const workspace: Messages["workspace"] = {
     createdOn: "Erstellt am {date}",
     statusWorking: "Läuft",
     statusAttention: "Wartet auf dich",
+    statusKnowledge: "Wissens-Review",
     statusReason: { question: "Frage", login: "Anmeldung", plan: "Plan", approval: "Freigabe", conflict: "Konflikt" },
     addProject: "Projekt anlegen",
     loadingProjects: "Projekte werden geladen …",

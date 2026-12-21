@@ -132,5 +132,6 @@ String _title(AppLocalizations l10n, NotifyEvent event) => switch (event) {
   NotifyEvent.plan => l10n.notifyTitlePlan,
   NotifyEvent.approval => l10n.notifyTitleApproval,
   NotifyEvent.conflict => l10n.notifyTitleConflict,
+  NotifyEvent.knowledge => l10n.notifyTitleKnowledge,
   NotifyEvent.done => l10n.notifyTitleDone,
 };

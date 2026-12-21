@@ -11,6 +11,7 @@ import { clampWidth, type PanelWidthLimits, loadWidth, saveWidth } from "../ui/p
 import { ResizeHandle } from "../ui/resize-handle";
 import { TabBar, type TabItem } from "../ui/tab-bar";
 import { t } from "../i18n/i18n";
+import { ProjectKnowledge } from "../knowledge/project-knowledge";
 import { JobsView } from "./jobs-view";
 import { ProjectFilesSection } from "./project-files-section";
 import { ReferencesSection } from "./references-section";
@@ -26,7 +27,7 @@ type PanelKey = "job" | "boardChat" | "boardSide";
  */
 @Component({
   selector: "orca-project-body",
-  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ReferencesSection, ProjectSettings, ThreadPanel, ResizeHandle, TabBar],
+  imports: [ProjectChat, JobsView, BoardView, ProjectFilesSection, ReferencesSection, ProjectKnowledge, ProjectSettings, ThreadPanel, ResizeHandle, TabBar],
   providers: [ChatStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -65,6 +66,12 @@ type PanelKey = "job" | "boardChat" | "boardSide";
               <orca-project-files [workspaceId]="workspaceId()" [projectId]="project().id" />
             </div>
           }
+        </section>
+      }
+
+      @if (location().tab === "knowledge") {
+        <section id="panel-knowledge" class="panel files-panel" role="tabpanel" aria-labelledby="tab-knowledge">
+          <orca-project-knowledge [workspaceId]="workspaceId()" [projectId]="project().id" />
         </section>
       }
 
@@ -115,7 +122,7 @@ type PanelKey = "job" | "boardChat" | "boardSide";
       </div>
     }
 
-    @if (store.openThreadId() !== null && location().tab !== "settings" && location().tab !== "board") {
+    @if (store.openThreadId() !== null && location().tab !== "settings" && location().tab !== "board" && location().tab !== "knowledge") {
       <div class="side" data-testid="job-side" [style.inline-size.px]="widthOf('job')">
         <orca-resize-handle
           [width]="widthOf('job')"

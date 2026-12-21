@@ -7,6 +7,7 @@ import { ProjectTeamsSection } from "../teams/project-teams-section";
 import { CoordinatorSettingsSection } from "./coordinator-settings-section";
 import { HarnessEditor } from "../harness/harness-editor";
 import { DeleteProjectSection } from "./delete-project-section";
+import { KnowledgeSettingsSection } from "../knowledge/knowledge-settings-section";
 import { MergeSettingsSection } from "./merge-settings-section";
 import { type SettingsSection, visibleSections } from "./project-location";
 import { FilesQuotaSection } from "./files-quota-section";
@@ -20,7 +21,7 @@ import { SchedulesSection } from "../schedules/schedules-section";
  */
 @Component({
   selector: "orca-project-settings",
-  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, FilesQuotaSection, DeleteProjectSection, SchedulesSection],
+  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, FilesQuotaSection, DeleteProjectSection, SchedulesSection, KnowledgeSettingsSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="snav" [attr.aria-label]="t('project.settings.navLabel')">
@@ -58,6 +59,9 @@ import { SchedulesSection } from "../schedules/schedules-section";
         }
         @case ("coordinator") {
           <orca-coordinator-settings [workspaceId]="workspaceId()" [projectId]="projectId()" />
+        }
+        @case ("knowledge") {
+          <orca-knowledge-settings [workspaceId]="workspaceId()" [projectId]="projectId()" [canEdit]="canAdmin()" />
         }
         @case ("harness") {
           <orca-harness-editor [workspaceId]="workspaceId()" [projectId]="projectId()" />

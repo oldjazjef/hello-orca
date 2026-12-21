@@ -7,7 +7,11 @@ enum AttentionReason {
   login('login'),
   plan('plan'),
   approval('approval'),
-  conflict('conflict');
+  conflict('conflict'),
+
+  /// Proposed knowledge entries wait for a review. The server reports them separately (`knowledgeReview`); the app
+  /// merges them into the activity of the project's main chat.
+  knowledge('knowledge');
 
   const AttentionReason(this.wire);
 
@@ -64,11 +68,61 @@ class ChatActivity {
 }
 
 /// Parses `GET /workspaces/:id/chat-activity`.
+///
+/// `knowledgeReview` (proposed knowledge entries per project; absent on older servers) becomes the reason
+/// [AttentionReason.knowledge] of the project's main chat.
 List<ChatActivity> parseChatActivity(Object? json) => switch (json) {
-  {'activity': List<Object?> entries} =>
+  {'activity': List<Object?> entries} => _withKnowledgeReview(
     entries.map(ChatActivity.fromJson).toList(),
+    switch (json['knowledgeReview']) {
+      final List<Object?> counts => counts,
+      _ => const <Object?>[],
+    },
+  ),
   _ => throw ApiFormatException.shape('ChatActivityResponse'),
 };
+
+List<ChatActivity> _withKnowledgeReview(
+  List<ChatActivity> activity,
+  List<Object?> counts,
+) {
+  final projects = <String>{
+    for (final entry in counts)
+      if (entry
+          case {'projectId': final String projectId, 'count': final int count}
+          when isUuid(projectId) && count >= 1)
+        projectId,
+  };
+  if (projects.isEmpty) {
+    return activity;
+  }
+  final result = <ChatActivity>[];
+  for (final entry in activity) {
+    if (entry.chatId == null && projects.remove(entry.projectId)) {
+      result.add(
+        ChatActivity(
+          projectId: entry.projectId,
+          chatId: null,
+          reasons: {...entry.reasons, AttentionReason.knowledge},
+          working: entry.working,
+        ),
+      );
+    } else {
+      result.add(entry);
+    }
+  }
+  for (final projectId in projects) {
+    result.add(
+      ChatActivity(
+        projectId: projectId,
+        chatId: null,
+        reasons: const {AttentionReason.knowledge},
+        working: false,
+      ),
+    );
+  }
+  return result;
+}
 
 /// What is going on in a project, merged from its chats: why it waits for a human and whether work is happening.
 class ProjectActivity {

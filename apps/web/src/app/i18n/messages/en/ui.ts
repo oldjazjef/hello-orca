@@ -6,7 +6,7 @@ export const ui = {
     label: "Resize",
     title: "Drag to resize, double-click to reset",
   },
-  tabBar: { label: "Sections" },
+  tabBar: { waiting: "waiting on you", label: "Sections" },
   imageViewer: {
     label: "Image viewer",
     counter: "{index} / {count}",
@@ -38,6 +38,7 @@ export const ui = {
     members: "Members – hello-orca",
     modelProviders: "Model providers – hello-orca",
     teamTemplates: "Team templates – hello-orca",
+    knowledge: "Knowledge – hello-orca",
     hosts: "Hosts – hello-orca",
     project: "Project – hello-orca",
     setup: "Set up hello-orca",

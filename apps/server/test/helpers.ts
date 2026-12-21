@@ -43,7 +43,7 @@ export async function startServer(): Promise<TestServer> {
   await app.listen(0);
   const baseUrl = await app.getUrl();
   const sql = postgres(databaseUrl, { max: 2 });
-  await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
+  await sql`TRUNCATE audit_log, project_repositories, knowledge_bases, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
   return {
     baseUrl,
     app,
@@ -77,7 +77,7 @@ export async function startServer(): Promise<TestServer> {
       // truncating is then not a test failure but is retried.
       for (let attempt = 1; ; attempt += 1) {
         try {
-          await sql`TRUNCATE audit_log, project_repositories, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
+          await sql`TRUNCATE audit_log, project_repositories, knowledge_bases, projects, invitations, sessions, workspace_members, workspaces, users, instance_settings CASCADE`;
           return;
         } catch (error: unknown) {
           const deadlock = typeof error === "object" && error !== null && "code" in error && error.code === "40P01";

@@ -1,5 +1,5 @@
 import { computed, DestroyRef, inject, Injectable, signal } from "@angular/core";
-import type { AttentionReason, ChatActivity, ChatActivityState } from "@orca/protocol";
+import type { AttentionReason, ChatActivity, ChatActivityState, KnowledgeReviewActivity } from "@orca/protocol";
 import { debounceTime, filter, type Subscription } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { AttentionSettings, type AttentionSettingsValue, countedReasons, effectiveState } from "../attention/attention-settings";
@@ -73,6 +73,10 @@ export class ChatActivityStore {
   private readonly settings = inject(AttentionSettings);
   /** As the server reports it, with all reasons. */
   readonly raw = signal<readonly ChatActivity[]>([]);
+  /** Proposed knowledge entries per project that count as "waiting on you" (as the server reports them). */
+  private readonly knowledgeRaw = signal<readonly KnowledgeReviewActivity[]>([]);
+  /** Number of knowledge proposals waiting for a review, per project (only projects with at least one). */
+  readonly knowledgeReview = computed(() => new Map(this.knowledgeRaw().map((entry) => [entry.projectId, entry.count])));
   /** Under the person's settings (what counts as "waiting on you"); chats with nothing going on drop out. */
   readonly activity = computed<readonly ChatActivity[]>(() => {
     const settings = this.settings.value();
@@ -98,7 +102,7 @@ export class ChatActivityStore {
   constructor() {
     const events = this.stream.events
       .pipe(
-        filter((event) => event.type === "jobUpdated" || event.type === "chatsChanged" || event.type === "projectDeleted" || ((event.type === "messageCreated" || event.type === "messageUpdated") && event.message.planId !== null)),
+        filter((event) => event.type === "jobUpdated" || event.type === "chatsChanged" || event.type === "knowledgeChanged" || event.type === "projectDeleted" || ((event.type === "messageCreated" || event.type === "messageUpdated") && event.message.planId !== null)),
         debounceTime(RELOAD_DEBOUNCE_MS),
       )
       .subscribe(() => {
@@ -117,6 +121,7 @@ export class ChatActivityStore {
     }
     this.workspaceId = workspaceId;
     this.raw.set([]);
+    this.knowledgeRaw.set([]);
     this.reload();
   }
 
@@ -130,6 +135,7 @@ export class ChatActivityStore {
       next: (response) => {
         if (this.workspaceId === workspaceId) {
           this.raw.set(response.activity);
+          this.knowledgeRaw.set(response.knowledgeReview);
         }
       },
       error: () => {

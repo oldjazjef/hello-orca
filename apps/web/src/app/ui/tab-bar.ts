@@ -5,6 +5,8 @@ import { t } from "../i18n/i18n";
 export interface TabItem {
   readonly id: string;
   readonly label: string;
+  /** A number shown as a small badge next to the label (e.g. proposals waiting for a review). */
+  readonly count?: number;
 }
 
 /**
@@ -32,6 +34,9 @@ export interface TabItem {
           (keydown)="onKeydown($event)"
         >
           {{ tab.label }}
+          @if (tab.count !== undefined && tab.count > 0) {
+            <span class="count" data-testid="tab-count">{{ tab.count }}<span class="sr-only"> {{ t("ui.tabBar.waiting") }}</span></span>
+          }
         </button>
       }
     </div>
@@ -62,6 +67,19 @@ export interface TabItem {
       color: var(--primary);
       border-block-end-color: var(--primary);
       font-weight: 600;
+    }
+    .count {
+      display: inline-block;
+      min-inline-size: 1.25rem;
+      margin-inline-start: calc(var(--spacing) * 1.5);
+      padding: 0 calc(var(--spacing) * 1.5);
+      border-radius: var(--pill-radius);
+      background: var(--warning-bg);
+      color: var(--warning-fg);
+      font-size: var(--text-xs);
+      font-weight: 600;
+      line-height: 1.25rem;
+      text-align: center;
     }
     .tablist--pills {
       border-block-end: 0;

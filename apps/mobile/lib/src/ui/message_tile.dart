@@ -30,10 +30,15 @@ class MessageTile extends StatelessWidget {
     this.steps = const <Job>[],
     this.showWork = false,
     this.highlighted = false,
+    this.onLongPress,
     super.key,
   });
 
   final ChatMessage message;
+
+  /// Long press on the message (menu with "Save as knowledge"); also offered in the menu of a text selection.
+  /// `null` = none (read-only project).
+  final VoidCallback? onLongPress;
 
   /// Steps of the work this card stands for (its sub-tasks), shown below the card in the main chat.
   final List<Job> steps;
@@ -136,6 +141,9 @@ class MessageTile extends StatelessWidget {
           padding: const EdgeInsets.only(top: 2),
           child: RichBody(
             message.body,
+            extraAction: onLongPress == null
+                ? null
+                : (label: l10n.knowledgeSaveAs, onPressed: onLongPress!),
             style: muted
                 ? textTheme.bodyMedium?.copyWith(
                     color: colors.mutedForeground,
@@ -231,7 +239,7 @@ class MessageTile extends StatelessWidget {
       );
     }
 
-    return Container(
+    final tile = Container(
       key: highlighted ? const Key('focused-message') : null,
       color: highlighted ? colors.info.background : null,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -243,6 +251,16 @@ class MessageTile extends StatelessWidget {
           Expanded(child: body),
         ],
       ),
+    );
+    final longPress = onLongPress;
+    if (longPress == null || message.body.trim().isEmpty) {
+      return tile;
+    }
+    return GestureDetector(
+      key: Key('message-${message.id}'),
+      behavior: HitTestBehavior.translucent,
+      onLongPress: longPress,
+      child: tile,
     );
   }
 }

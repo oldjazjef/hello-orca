@@ -5,6 +5,7 @@ import type { ProjectDetail } from "@orca/protocol";
 import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { t } from "../i18n/i18n";
+import { ChatActivityStore } from "../chat/chat-activity";
 import { ProjectStream } from "../realtime/project-stream";
 import { WorkspaceState } from "../workspace/workspace-state";
 import { projectTabs, resolveLocation, visibleTabs } from "./project-location";
@@ -90,6 +91,7 @@ export class ProjectPage {
   private readonly destroyRef = inject(DestroyRef);
   private readonly workspaceState = inject(WorkspaceState);
   private readonly stream = inject(ProjectStream);
+  private readonly chatActivity = inject(ChatActivityStore);
 
   protected readonly t = t;
   protected readonly state = signal<PageState>({ kind: "loading" });
@@ -98,7 +100,14 @@ export class ProjectPage {
     const current = this.state();
     return current.kind === "loaded" ? current.project.plugins : undefined;
   });
-  protected readonly tabs = computed(() => visibleTabs(this.plugins() ?? ["scratchpad", "board"]));
+  /** Proposed knowledge entries of this project that wait on the person (badge on the "Knowledge" tab). */
+  private readonly knowledgeWaiting = computed(() => {
+    const current = this.state();
+    return current.kind === "loaded" ? (this.chatActivity.knowledgeReview().get(current.project.id) ?? 0) : 0;
+  });
+  protected readonly tabs = computed(() =>
+    visibleTabs(this.plugins() ?? ["scratchpad", "board"]).map((tab) => (tab.id === "knowledge" ? { ...tab, count: this.knowledgeWaiting() } : tab)),
+  );
   protected readonly boardAvailable = computed(() => this.plugins()?.includes("board") ?? true);
   private readonly params = toSignal(
     this.route.queryParamMap.pipe(map((query) => ({ tab: query.get("tab"), section: query.get("section"), board: query.get("board") }))),
@@ -162,7 +171,12 @@ export class ProjectPage {
       return;
     }
     const id = target.id;
-    const queryParams = id === "settings" ? { tab: id, section: resolveLocation("settings", this.params().section ?? "teams", this.canAdmin()).section } : { tab: id };
+    const queryParams =
+      id === "settings"
+        ? { tab: id, section: resolveLocation("settings", this.params().section ?? "teams", this.canAdmin()).section }
+        : id === "knowledge"
+          ? { tab: id, view: null, entry: null }
+          : { tab: id };
     void this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: "merge" });
   }
 }

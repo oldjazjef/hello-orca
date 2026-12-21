@@ -50,6 +50,7 @@ class _NotificationSettingsScreenState
     NotifyEvent.plan => l10n.notifyEventPlan,
     NotifyEvent.approval => l10n.notifyEventApproval,
     NotifyEvent.conflict => l10n.notifyEventConflict,
+    NotifyEvent.knowledge => l10n.notifyEventKnowledge,
     NotifyEvent.done => l10n.notifyEventDone,
   };
 

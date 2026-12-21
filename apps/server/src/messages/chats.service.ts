@@ -4,6 +4,7 @@ import { ACTIVE_JOB_STATUSES, AttentionReason, CHAT_TITLE_MAX_LENGTH } from "@or
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { pendingDecisionColumn, toPendingDecision } from "../change-sets/pending-decision.js";
 import { ChatService } from "../chat/chat.service.js";
+import { KnowledgeService } from "../knowledge/knowledge.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { toIso } from "../common/time.js";
 import { DATABASE, type Database } from "../db/database.module.js";
@@ -24,6 +25,7 @@ export class ChatsService {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly chat: ChatService,
+    private readonly knowledge: KnowledgeService,
   ) {}
 
   async list(membership: WorkspaceMembership, projectId: string, query: ListChatsQuery): Promise<ProjectChatListResponse> {
@@ -40,7 +42,8 @@ export class ChatsService {
    * What is going on in the chats of all projects of the workspace. A chat waits for a human ("attention") if a job asks
    * a question or needs a sign-in, a plan waits for approval, or a finished change set waits for a decision
    * (`Job.pendingDecision`); otherwise it is "working" as long as a job is open. `reasons` lists why, so that clients
-   * can let people choose what counts as "waiting on you".
+   * can let people choose what counts as "waiting on you". `knowledgeReview` adds, per project, how many proposed
+   * knowledge entries wait for a review (only projects whose setting `reviewCountsAsWaiting` is on).
    */
   async activity(workspaceId: string): Promise<ChatActivityResponse> {
     const workspaceProjects = this.db.select({ id: projects.id }).from(projects).where(eq(projects.workspaceId, workspaceId));
@@ -100,7 +103,7 @@ export class ChatsService {
       const reasons = AttentionReason.options.filter((reason) => chat.reasons.has(reason));
       return { projectId: chat.projectId, chatId: chat.chatId, state: reasons.length > 0 ? "attention" : "working", reasons, working: chat.working };
     });
-    return { activity };
+    return { activity, knowledgeReview: await this.knowledge.reviewActivity(workspaceId) };
   }
 
   /** New, empty chat or fork of a chat from a message of its main channel (including inherited ones). */

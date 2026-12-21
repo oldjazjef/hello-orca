@@ -1,6 +1,6 @@
 import { type AnyPgColumn, bigint, boolean, doublePrecision, check, customType, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
+import { KnowledgeAction, KnowledgeActorKind, KnowledgeConfidentiality, KnowledgeEdgeKind, KnowledgeKind, KnowledgeProactivity, KnowledgeReviewers, KnowledgeScope, KnowledgeShareWith, KnowledgeSourceKind, KnowledgeStatus, type ImageReview, type ReviewVerdict, AgentOutcome, type BoardAction, type BoardElementData, type BoardElementKind, type FileAuthor, AgentToolName, AuditAction, ModelProviderKind, type AuditTarget, SessionClient, ChangeSetStatus, ChatMessageKind, ChecksState, DEFAULT_JOB_LIMITS, HANDLE_PATTERN, type AgentLoginStatus, type HostCapability, type HostResources, HostStatus, LoginFlowState, LoginProvider, type ImageMimeType, JobOutputChunk, JobStatus, MergeMethod, type Mention, PermissionMode, type QuestionOption, PlanStatus, PullRequestState, RunnerPolicy, RunnerState, type ScheduleCatchUp, type ScheduleOverlap, type SchedulePausedReason, type ScheduleTrigger } from "@orca/protocol";
 
 /** Registration mode of the instance (FR-SRV-14); `invite_only` is the default. */
 export const registrationModeEnum = pgEnum("registration_mode", ["invite_only", "open"]);
@@ -1130,3 +1130,166 @@ export const projectSchedules = pgTable(
 
 export type ProjectScheduleRow = typeof projectSchedules.$inferSelect;
 
+
+// ---------------------------------------------------------------- Knowledge base
+
+/** Values come from the knowledge enums in `@orca/protocol`. */
+export const knowledgeScopeEnum = pgEnum("knowledge_scope", KnowledgeScope.enum);
+export const knowledgeKindEnum = pgEnum("knowledge_kind", KnowledgeKind.enum);
+export const knowledgeStatusEnum = pgEnum("knowledge_status", KnowledgeStatus.enum);
+export const knowledgeConfidentialityEnum = pgEnum("knowledge_confidentiality", KnowledgeConfidentiality.enum);
+export const knowledgeSourceKindEnum = pgEnum("knowledge_source_kind", KnowledgeSourceKind.enum);
+export const knowledgeEdgeKindEnum = pgEnum("knowledge_edge_kind", KnowledgeEdgeKind.enum);
+export const knowledgeActionEnum = pgEnum("knowledge_action", KnowledgeAction.enum);
+export const knowledgeActorKindEnum = pgEnum("knowledge_actor_kind", KnowledgeActorKind.enum);
+export const knowledgeProactivityEnum = pgEnum("knowledge_proactivity", KnowledgeProactivity.enum);
+export const knowledgeReviewersEnum = pgEnum("knowledge_reviewers", KnowledgeReviewers.enum);
+export const knowledgeShareWithEnum = pgEnum("knowledge_share_with", KnowledgeShareWith.enum);
+
+/** PostgreSQL full-text search vector. */
+const tsvector = customType<{ data: string; driverData: string }>({ dataType: () => "tsvector" });
+
+/**
+ * A knowledge base: one for the instance, one per workspace, one per project (created on first use). Deleting the
+ * workspace or project deletes the base with its entries.
+ */
+export const knowledgeBases = pgTable(
+  "knowledge_bases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    scope: knowledgeScopeEnum("scope").notNull(),
+    workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_bases_instance_unique").on(table.scope).where(sql`${table.scope} = 'instance'`),
+    uniqueIndex("knowledge_bases_workspace_unique").on(table.workspaceId).where(sql`${table.scope} = 'workspace'`),
+    uniqueIndex("knowledge_bases_project_unique").on(table.projectId).where(sql`${table.scope} = 'project'`),
+    check(
+      "knowledge_bases_scope_owner",
+      sql`(${table.scope} = 'instance' AND ${table.workspaceId} IS NULL AND ${table.projectId} IS NULL) OR (${table.scope} = 'workspace' AND ${table.workspaceId} IS NOT NULL AND ${table.projectId} IS NULL) OR (${table.scope} = 'project' AND ${table.projectId} IS NOT NULL AND ${table.workspaceId} IS NULL)`,
+    ),
+  ],
+);
+
+export type KnowledgeBaseRow = typeof knowledgeBases.$inferSelect;
+
+/** An entry of a knowledge base. `search` is a generated tsvector over title, body and tags (config `simple`). */
+export const knowledgeEntries = pgTable(
+  "knowledge_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    baseId: uuid("base_id")
+      .notNull()
+      .references(() => knowledgeBases.id, { onDelete: "cascade" }),
+    kind: knowledgeKindEnum("kind").notNull(),
+    status: knowledgeStatusEnum("status").notNull().default("proposed"),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    /** 0 to 1; `null` = unknown. */
+    confidence: doublePrecision("confidence"),
+    confidentiality: knowledgeConfidentialityEnum("confidentiality").notNull().default("normal"),
+    validFrom: timestamptz("valid_from"),
+    validUntil: timestamptz("valid_until"),
+    supersededBy: uuid("superseded_by").references((): AnyPgColumn => knowledgeEntries.id, { onDelete: "set null" }),
+    createdByKind: knowledgeActorKindEnum("created_by_kind").notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdByJobId: uuid("created_by_job_id").references(() => jobs.id, { onDelete: "set null" }),
+    /** Name at the time ("Agent (job #12)" for agents). */
+    createdByName: text("created_by_name").notNull().default(""),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+    search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('simple'::regconfig, coalesce(title, '') || ' ' || coalesce(body, '') || ' ' || knowledge_tags_text(tags))`),
+  },
+  (table) => [
+    index("knowledge_entries_base_status_idx").on(table.baseId, table.status),
+    index("knowledge_entries_search_idx").using("gin", table.search),
+    check("knowledge_entries_confidence_range", sql`${table.confidence} IS NULL OR (${table.confidence} >= 0 AND ${table.confidence} <= 1)`),
+  ],
+);
+
+export type KnowledgeEntryRow = typeof knowledgeEntries.$inferSelect;
+
+/** Where an entry comes from (several per entry). */
+export const knowledgeSources = pgTable(
+  "knowledge_sources",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id")
+      .notNull()
+      .references(() => knowledgeEntries.id, { onDelete: "cascade" }),
+    kind: knowledgeSourceKindEnum("kind").notNull(),
+    ref: text("ref").notNull(),
+    url: text("url"),
+    excerpt: text("excerpt"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("knowledge_sources_entry_idx").on(table.entryId), index("knowledge_sources_kind_ref_idx").on(table.kind, table.ref)],
+);
+
+export type KnowledgeSourceRow = typeof knowledgeSources.$inferSelect;
+
+/** A typed relation between two entries. */
+export const knowledgeEdges = pgTable(
+  "knowledge_edges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fromId: uuid("from_id")
+      .notNull()
+      .references(() => knowledgeEntries.id, { onDelete: "cascade" }),
+    toId: uuid("to_id")
+      .notNull()
+      .references(() => knowledgeEntries.id, { onDelete: "cascade" }),
+    kind: knowledgeEdgeKindEnum("kind").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("knowledge_edges_unique").on(table.fromId, table.toId, table.kind),
+    index("knowledge_edges_to_idx").on(table.toId),
+    check("knowledge_edges_no_self", sql`${table.fromId} <> ${table.toId}`),
+  ],
+);
+
+export type KnowledgeEdgeRow = typeof knowledgeEdges.$inferSelect;
+
+/** Append-only history of an entry. */
+export const knowledgeHistory = pgTable(
+  "knowledge_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    entryId: uuid("entry_id")
+      .notNull()
+      .references(() => knowledgeEntries.id, { onDelete: "cascade" }),
+    at: timestamptz("at").notNull().defaultNow(),
+    actorKind: knowledgeActorKindEnum("actor_kind").notNull(),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorJobId: uuid("actor_job_id").references(() => jobs.id, { onDelete: "set null" }),
+    actorName: text("actor_name").notNull().default(""),
+    action: knowledgeActionEnum("action").notNull(),
+    note: text("note"),
+    snapshot: jsonb("snapshot").$type<Record<string, unknown>>(),
+  },
+  (table) => [index("knowledge_history_entry_idx").on(table.entryId, table.at)],
+);
+
+export type KnowledgeHistoryRow = typeof knowledgeHistory.$inferSelect;
+
+/** Knowledge settings of a project (a row is created on first change; without one the defaults apply). */
+export const projectKnowledgeSettings = pgTable("project_knowledge_settings", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  proactivity: knowledgeProactivityEnum("proactivity").notNull().default("ask"),
+  trustedSources: knowledgeSourceKindEnum("trusted_sources").array().notNull().default(sql`ARRAY['repo_file','human_answer','chat_message']::knowledge_source_kind[]`),
+  reviewers: knowledgeReviewersEnum("reviewers").notNull().default("owner_admin"),
+  shareWith: knowledgeShareWithEnum("share_with").notNull().default("none"),
+  shareProjectIds: uuid("share_project_ids").array().notNull().default(sql`'{}'::uuid[]`),
+  reviewCountsAsWaiting: boolean("review_counts_as_waiting").notNull().default(true),
+  lastScanJobId: uuid("last_scan_job_id").references(() => jobs.id, { onDelete: "set null" }),
+  lastScanAt: timestamptz("last_scan_at"),
+  updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+});
+
+export type ProjectKnowledgeSettingsRow = typeof projectKnowledgeSettings.$inferSelect;

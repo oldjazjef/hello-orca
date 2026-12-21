@@ -1,5 +1,5 @@
 // Rules of the settings forms. They are the same as in `@orca/protocol` (handles, capabilities, models, aliases,
-// approved commands, Git addresses, branches), so that the app rejects what the server would reject, before sending.
+// approved commands, Git addresses, branches, knowledge titles and reasons), so that the app rejects what the server would reject, before sending.
 
 /// Why a value is invalid. The UI turns it into a localized text.
 enum FieldProblem {
@@ -162,3 +162,13 @@ FieldProblem? checkBranch(String value) {
       !branch.endsWith('.lock');
   return valid ? null : FieldProblem.branch;
 }
+
+/// Title of a knowledge entry (`Title` in `knowledge.ts`): required, at most 200 characters.
+FieldProblem? checkKnowledgeTitle(String value) => checkName(value, max: 200);
+
+/// Optional title when saving a chat message as knowledge: empty means "take it from the message".
+FieldProblem? checkOptionalKnowledgeTitle(String value) =>
+    value.trim().isEmpty ? null : checkKnowledgeTitle(value);
+
+/// Reason of a rejection (`RejectKnowledgeRequest`): required, at most 1000 characters.
+FieldProblem? checkKnowledgeReason(String value) => checkName(value, max: 1000);
