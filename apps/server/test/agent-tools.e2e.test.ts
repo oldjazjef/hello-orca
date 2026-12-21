@@ -186,20 +186,12 @@ describe.skipIf(databaseUrl === undefined)("Tools of the runner MCP (with Postgr
       expect(withImages[0]?.body).toBe("");
     });
 
-    it("also puts the image on the board (Files under board/…, with caption), only once even on a retry", async () => {
+    it("does not put the image on the board by itself (only when a human asks, via board_edit)", async () => {
       const { jobId } = await startJob();
-      const requestId = callTool(jobId, imageCall(PNG, "Draft home page"));
-      await awaitOutcome(requestId);
-      callTool(jobId, imageCall(PNG, "Draft home page"), socket, requestId);
-      await expect.poll(() => socket.messages.filter((message) => message.type === "agentResponse" && message.requestId === requestId).length, { timeout: 2000 }).toBe(2);
+      await awaitOutcome(callTool(jobId, imageCall(PNG, "Draft home page")));
       const res = await fetch(`${server.baseUrl}/api/workspaces/${workspaceId}/projects/${projectId}/board`, { headers: { cookie: owner } });
       const board = BoardResponse.parse(await res.json());
-      const images = board.elements.filter((element) => element.data.kind === "image");
-      expect(images).toHaveLength(1);
-      expect(images[0]?.data).toMatchObject({ kind: "image", w: 480 });
-      expect(images[0]?.data.kind === "image" ? images[0].data.path : null).toMatch(/^board\/\d{4}-\d{2}-\d{2}\/[0-9a-f]{8}-Cafe-1-\.png$/);
-      expect(images[0]?.createdBy).toMatchObject({ kind: "agent", jobId });
-      expect(board.elements.find((element) => element.data.kind === "text")?.data).toMatchObject({ kind: "text", text: "Draft home page" });
+      expect(board.elements).toHaveLength(0);
     });
 
     it("rejects data that does not match the given image type", async () => {

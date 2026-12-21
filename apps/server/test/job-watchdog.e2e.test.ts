@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { type AssignJobMessage, Job } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, TestHostSocket, type EnrolledHost } from "./host-client.js";
@@ -93,5 +94,23 @@ describe.skipIf(databaseUrl === undefined)("Time and round limit (FR-JOB-09, wit
     await server.sql`UPDATE jobs SET assigned_at = now() - interval '2 hours' WHERE id = ${running.jobId}`;
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${running.jobId}`, { cookie: owner })).body).status).toBe("succeeded");
+  });
+
+  it("does not count the time the job waited for a human (question or review)", async () => {
+    await postMessage(server, owner, workspaceId, projectId, "@code-reviewer asks");
+    const assigned = await current().waitFor("assignJob");
+    current().send({ type: "jobStatus", jobId: assigned.jobId, status: "running" });
+    current().send({ type: "agentRequest", jobId: assigned.jobId, requestId: randomUUID(), call: { tool: "ask_human", input: { question: "Which colour?" } } });
+    await expect.poll(async () => Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${assigned.jobId}`, { cookie: owner })).body).status, { timeout: 2000 }).toBe("waiting_for_input");
+
+    // Assigned 2 hours ago, but 90 minutes of it the question was open: 30 minutes of work, below the limit.
+    await server.sql`UPDATE jobs SET assigned_at = now() - interval '2 hours' WHERE id = ${assigned.jobId}`;
+    await server.sql`UPDATE agent_questions SET created_at = now() - interval '90 minutes' WHERE job_id = ${assigned.jobId}`;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${assigned.jobId}`, { cookie: owner })).body).status).toBe("waiting_for_input");
+
+    // The question was only open for 30 minutes: 90 minutes of work, over the limit.
+    await server.sql`UPDATE agent_questions SET created_at = now() - interval '30 minutes' WHERE job_id = ${assigned.jobId}`;
+    await expect.poll(async () => Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${assigned.jobId}`, { cookie: owner })).body).status, { timeout: 3000 }).toBe("failed");
   });
 });

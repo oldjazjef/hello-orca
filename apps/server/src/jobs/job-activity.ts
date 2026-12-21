@@ -95,6 +95,8 @@ export function toolActivity(text: string): string {
         return path === undefined ? "Fetches a file from Files" : `Fetches ${baseName(path)} from Files`;
       case "write_file":
         return path === undefined ? "Puts a file into Files" : `Puts ${baseName(path)} into Files`;
+      case "delete_file":
+        return path === undefined ? "Deletes a file from Files" : `Deletes ${baseName(path)} from Files`;
       default:
         return `Uses ${orca}`;
     }

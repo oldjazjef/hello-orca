@@ -201,7 +201,7 @@ describe.skipIf(databaseUrl === undefined)("References of a project (with Postgr
         body: { verdicts: [{ approved: true }, { approved: false, comment: "Hair is brown", marks: [{ x: 0.5, y: 0.1 }] }], comment: "Close." },
       });
       expect(answered.status).toBe(201);
-      expect(answered.body).toMatchObject({ threadId, body: "Reviewed: 1 of 2 images approved, 1 rejected.\n- Image 2: Hair is brown\n\nClose." });
+      expect(answered.body).toMatchObject({ threadId, body: "Reviewed (#1): 1 of 2 images approved, 1 rejected.\n- Image 2 (`mira-run-2.png`): Hair is brown\n\nClose." });
 
       const outcome = await outcomeOf(requestId);
       expect(outcome.ok && outcome.result.tool === "request_review" ? outcome.result.messageId : "").toMatch(/^[0-9a-f-]{36}$/);
@@ -246,6 +246,19 @@ describe.skipIf(databaseUrl === undefined)("References of a project (with Postgr
       await expect.poll(async () => (await messages(`?threadId=${threadId}`)).some((message) => message.body === "Running pose, frame 1."), { timeout: 3000 }).toBe(true);
       await postMessage(server, owner, workspaceId, projectId, "Looks fine, go on.", threadId);
       expect(await outcomeOf(requestId)).toMatchObject({ ok: true, result: { tool: "request_review", images: null, comment: "Looks fine, go on." } });
+    });
+
+    it("passes files attached to a written review answer on to the agent", async () => {
+      const requestId = callTool({ tool: "request_review", input: { images: ["art/mira-run-1.png"], note: "Frame 1." } });
+      await expect.poll(async () => (await messages(`?threadId=${threadId}`)).some((message) => message.body === "Frame 1."), { timeout: 3000 }).toBe(true);
+      await upload("chat/2026-12-21/abcd1234-fist.png", "FIST");
+      const file = (await server.sql<{ id: string }[]>`SELECT id FROM project_files WHERE path = 'chat/2026-12-21/abcd1234-fist.png'`)[0]?.id ?? "";
+      const res = await server.request("POST", `${base()}/messages`, { cookie: owner, body: { body: "The fist like this.", threadId, fileIds: [file] } });
+      expect(res.status).toBe(201);
+      const outcome = await outcomeOf(requestId);
+      const comment = outcome.ok && outcome.result.tool === "request_review" ? (outcome.result.comment ?? "") : "";
+      expect(comment).toContain("The fist like this.");
+      expect(comment).toContain("chat/2026-12-21/abcd1234-fist.png");
     });
   });
 

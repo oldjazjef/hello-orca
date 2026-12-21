@@ -43,7 +43,7 @@ const ErrorBody = z.object({
 class FileToolError extends Error {}
 
 /**
- * Executes the Files tools (`list_files`, `read_file`, `write_file`) for a job: over HTTP against the server,
+ * Executes the Files tools (`list_files`, `read_file`, `write_file`, `delete_file`) for a job: over HTTP against the server,
  * with the host token. The bytes are in the runner's staging folder (`stagingDir`, `/orca/files`
  * in the container); they never go through the job socket or the WebSocket.
  *
@@ -92,6 +92,10 @@ export class FileBridge {
           const staged = randomUUID();
           await writeStaged(join(stagingDir, staged), response);
           return { ok: true, result: { tool: "read_file", file, staged } };
+        }
+        case "delete_file": {
+          await this.request(jobId, `/content?path=${encodeURIComponent(call.input.path)}`, "DELETE");
+          return { ok: true, result: { tool: "delete_file", path: call.input.path } };
         }
         case "write_file": {
           const source = join(stagingDir, call.input.staged);
@@ -169,7 +173,7 @@ export class FileBridge {
   private async request(
     jobId: string,
     suffix: string,
-    method: "GET" | "PUT" | "POST" = "GET",
+    method: "GET" | "PUT" | "POST" | "DELETE" = "GET",
     headers: Record<string, string> = {},
     body?: Uint8Array<ArrayBuffer>,
     area: "files" | "board" = "files",

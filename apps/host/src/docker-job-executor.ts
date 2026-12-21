@@ -214,9 +214,21 @@ export class DockerJobExecutor implements JobExecutor {
       repositories: job.repositories.map((repository) => toEntry(repository.alias, job.branch, false, 0, undefined, undefined, undefined)),
       startCommits: new Map(),
     };
-    const timer = setTimeout(() => {
-      this.abort(job.jobId, "timeout");
-    }, job.limits.timeoutMs);
+    // The time limit pauses while the agent waits for a human (question, review): at the deadline the waiting time is
+    // added on and the timer is set again, until the job has really worked for `timeoutMs`.
+    const startedAt = Date.now();
+    let timer: NodeJS.Timeout | undefined;
+    const arm = (delay: number): void => {
+      timer = setTimeout(() => {
+        const remaining = startedAt + job.limits.timeoutMs + (this.options.agents.humanWaitMs?.(job.jobId) ?? 0) - Date.now();
+        if (remaining > 0) {
+          arm(remaining);
+          return;
+        }
+        this.abort(job.jobId, "timeout");
+      }, delay);
+    };
+    arm(job.limits.timeoutMs);
     send({ type: "jobStatus", jobId: job.jobId, status: "running" });
 
     const networkMark = await this.options.egress?.mark(job.runnerId).catch(() => undefined);

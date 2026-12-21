@@ -201,6 +201,25 @@ export class FilesService {
     return this.write(job.projectId, path, body, { kind: "agent", jobId: job.id });
   }
 
+  /**
+   * `delete_file`: an agent deletes a file by its path (tidying up drafts, duplicates). 404 if it does not exist.
+   * Reference sheets stay protected: a reference is removed by humans in the web app.
+   */
+  async removeByJob(job: FileJob, path: string): Promise<ProjectFile> {
+    if (path.startsWith("references/") && path.endsWith("/reference.json")) {
+      throw new BadRequestException("Reference sheets cannot be deleted by agents. Ask a human to delete the reference.");
+    }
+    const [row] = await this.db
+      .delete(projectFiles)
+      .where(and(eq(projectFiles.projectId, job.projectId), eq(projectFiles.path, path)))
+      .returning();
+    if (row === undefined) {
+      throw new NotFoundException(`There is no file "${path}" in Files.`);
+    }
+    await this.removeBlob(job.projectId, row.storageKey);
+    return this.toDto(row);
+  }
+
   async downloadForJob(job: FileJob, path: string): Promise<FileDownload> {
     const [row] = await this.db
       .select()

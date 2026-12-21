@@ -23,8 +23,7 @@ import {
   type ReviewVerdict,
   isCoordinatorCall,
 } from "@orca/protocol";
-import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
-import { BoardService } from "../board/board.service.js";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { MentionsService } from "../chat/mentions.service.js";
 import { FilesService } from "../files/files.service.js";
@@ -65,6 +64,14 @@ export interface AnswerEffects {
   readonly referenceHistory?: { readonly slug: ReferenceSlug; readonly entry: ReferenceHistoryEntry } | undefined;
 }
 
+/** A job that waits for an answer in a thread (for the note when a reply is not clearly addressed). */
+export interface WaitingJob {
+  readonly number: number;
+  readonly agentName: string;
+  /** Waits for an image review (otherwise for an answer to a question). */
+  readonly review: boolean;
+}
+
 /** What a closed question is attached to, so the host can deliver the server's answer. */
 interface ClosedQuestion {
   readonly requestId: string;
@@ -81,6 +88,8 @@ export interface AnswerInput {
   readonly text: string | null;
   /** One verdict per image for a review answered with the review card; otherwise `null`. */
   readonly verdicts: ReviewVerdict[] | null;
+  /** Per image of a review: the copy in Files with the marks drawn in (`undefined` for images without marks). */
+  readonly marked?: readonly (string | undefined)[] | undefined;
 }
 
 /** Result of a request before it is sent as a message; `undefined`: no answer yet (open question). */
@@ -102,7 +111,6 @@ export class AgentToolsService {
     @Inject(PUBSUB) private readonly pubsub: PubSub,
     private readonly chat: ChatService,
     private readonly mentions: MentionsService,
-    private readonly board: BoardService,
     private readonly files: FilesService,
     private readonly references: ReferencesService,
     private readonly harness: HarnessService,
@@ -158,6 +166,11 @@ export class AgentToolsService {
   /**
    * A human's message in a job's thread answers the open question (FR-MCP-03). Runs in the same
    * transaction context as storing the message. `undefined` if no question is open.
+   *
+   * Several jobs of one work can wait at the same time (e.g. three image reviews). The message goes to exactly one:
+   * the job of the sub-task the human replied in, else the job whose number the text names ("#12 …"), else the only
+   * waiting job. If that is still not clear, it goes to none: `ambiguous` lists the waiting jobs so that the caller
+   * can ask the human which one is meant (instead of guessing and handing the answer to the wrong job).
    */
   async answerOpenQuestion(
     tx: Transaction,
@@ -172,8 +185,8 @@ export class AgentToolsService {
       /** Answer text for the agent; without a value, the message text (with files, supplemented by their paths). */
       readonly answerText?: string | undefined;
     },
-  ): Promise<AnswerEffects | undefined> {
-    const [row] = await tx
+  ): Promise<AnswerEffects | { readonly ambiguous: readonly WaitingJob[] } | undefined> {
+    const rows = await tx
       .select({ question: agentQuestions, job: jobs, hostId: runners.hostId })
       .from(agentQuestions)
       .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
@@ -188,10 +201,10 @@ export class AgentToolsService {
           isNull(agentQuestions.closedAt),
         ),
       )
-      .orderBy(sql`${jobs.threadRootMessageId} = ${input.focusRootId} desc`, desc(agentQuestions.createdAt))
-      .limit(1);
+      .orderBy(desc(agentQuestions.createdAt));
+    const row = pickQuestion(rows, input.focusRootId, input.answer.body);
     if (row === undefined) {
-      return undefined;
+      return rows.length === 0 ? undefined : { ambiguous: rows.map((entry) => ({ number: entry.job.number, agentName: entry.job.agentName, review: entry.question.review !== null })) };
     }
     return this.applyAnswer(tx, row, {
       answer: input.answer,
@@ -255,8 +268,15 @@ export class AgentToolsService {
               tool: "request_review",
               messageId: input.answer.id,
               author: input.authorName,
-              images: input.verdicts === null ? null : review.images.map((image, index) => ({ path: image.path, ...(input.verdicts?.[index] ?? { approved: false, comment: "", marks: [] }) })),
-              comment: text,
+              images:
+                input.verdicts === null
+                  ? null
+                  : review.images.map((image, index) => {
+                      const marked = input.marked?.[index];
+                      return { path: image.path, ...(input.verdicts?.[index] ?? { approved: false, comment: "", marks: [] }), ...(marked === undefined ? {} : { marked }) };
+                    }),
+              // Answered in words: the agent gets the text with attached files and board context, like for a question.
+              comment: input.verdicts === null ? (input.agentText === "" ? text : input.agentText) : text,
             },
     };
     await tx
@@ -403,13 +423,8 @@ export class AgentToolsService {
     if (outcome === undefined) {
       return (await this.storedOutcome(job.id, requestId))?.outcome;
     }
+    // Deliberately not placed on the board: images go there only when a human asks for it (board_edit add_image).
     await this.chat.announce([outcome.message]);
-    // Graphical results also belong on the board so that humans and agents can keep working on them there.
-    try {
-      await this.board.placeJobImage(job.projectId, job.id, { fileName: withImageExtension(input.fileName, input.mimeType), bytes: data, caption: input.caption });
-    } catch (error: unknown) {
-      this.logger.warn(`Image of job ${String(job.number)} not placed on the board: ${error instanceof Error ? error.message : String(error)}`);
-    }
     return outcome.outcome;
   }
 
@@ -617,6 +632,31 @@ export class AgentToolsService {
   }
 }
 
+/**
+ * Which open question a free reply in the thread answers (newest first in `rows`): the one of the sub-task the human
+ * replied in, else the one whose job number the text names as "#N" (exactly one), else the only one; otherwise none.
+ */
+export function pickQuestion<T extends { readonly job: Pick<JobRow, "number" | "threadRootMessageId"> }>(rows: readonly T[], focusRootId: string, text: string): T | undefined {
+  const focused = rows.find((row) => row.job.threadRootMessageId === focusRootId);
+  if (focused !== undefined) {
+    return focused;
+  }
+  const named = new Set([...text.matchAll(/(?<![\w#])#(\d{1,7})\b/g)].map((match) => Number(match[1])));
+  const byNumber = rows.filter((row) => named.has(row.job.number));
+  if (new Set(byNumber.map((row) => row.job.number)).size === 1) {
+    return byNumber[0];
+  }
+  return new Set(rows.map((row) => row.job.number)).size === 1 ? rows[0] : undefined;
+}
+
+/** Note in the thread when a reply could not be assigned to one of several waiting jobs. */
+export function ambiguousAnswerText(waiting: readonly WaitingJob[]): string {
+  const numbers = [...new Map(waiting.map((job) => [job.number, job])).values()];
+  const list = numbers.map((job) => `#${String(job.number)} (${job.agentName}, ${job.review ? "review" : "question"})`).join(", ");
+  const example = numbers[0] === undefined ? "#1" : `#${String(numbers[0].number)}`;
+  return `Several jobs are waiting for you here: ${list}. Your message was not passed on, so that it does not reach the wrong job. Answer on the card of the job you mean, reply inside its step, or write its number, e.g. "${example} looks good".`;
+}
+
 /** The messages a question is attached to: in the thread and, if present, the copy in the main chat. */
 function questionMessageIdsOf(question: Pick<AgentQuestionRow, "messageId" | "mainMessageId">): string[] {
   return question.mainMessageId === null ? [question.messageId] : [question.messageId, question.mainMessageId];
@@ -651,18 +691,6 @@ function statusLabel(status: JobStatus): string {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** File name with the extension that matches the verified image type (Files derives the type from the extension). */
-function withImageExtension(fileName: string, mimeType: PostImageInput["mimeType"]): string {
-  const extensions: Record<PostImageInput["mimeType"], readonly string[]> = {
-    "image/png": [".png"],
-    "image/jpeg": [".jpg", ".jpeg"],
-    "image/gif": [".gif"],
-    "image/webp": [".webp"],
-  };
-  const allowed = extensions[mimeType];
-  return allowed.some((extension) => fileName.toLowerCase().endsWith(extension)) ? fileName : `${fileName}${allowed[0] ?? ""}`;
 }
 
 /** History entry of a reference for an answered review against it: how many images passed and why others did not. */

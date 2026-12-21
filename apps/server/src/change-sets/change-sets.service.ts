@@ -12,12 +12,12 @@ import {
   type RefreshChangeSetMessage,
   type UpdateMergeSettingsRequest,
 } from "@orca/protocol";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { type ChangeSetRow, changeSets, jobRepositories, type JobRepositoryRow, type JobRow, jobs, projectRepositories, projects, users, workspaceMembers } from "../db/schema.js";
+import { type ChangeSetRow, changeSets, chatMessages, jobRepositories, type JobRepositoryRow, type JobRow, jobs, projectRepositories, projects, users, workspaceMembers } from "../db/schema.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { mayApproveChangeSet } from "../jobs/job-permissions.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -37,7 +37,10 @@ import {
   statusAfterMerge,
   statusAfterRefresh,
 } from "./change-set-rules.js";
-import { type ReviewTrigger } from "./change-set-review.js";
+import { type ReviewHumanMessage, type ReviewTrigger } from "./change-set-review.js";
+
+/** How many human messages of the work's thread the approval run sees. */
+const HUMAN_MESSAGES_FOR_REVIEW = 8;
 import { type ChangeSetContext, changeSetViewOf, loadChangeSetContext, planStatusOfJob, type RunnerContext, runnerOfflineText, runnerReady } from "./change-set-loader.js";
 
 /** States in which a merge run is running or being prepared; queries and approvals are blocked then. */
@@ -503,8 +506,28 @@ export class ChangeSetsService {
           checks: member.checks,
         })),
         plan: context.plan,
+        humanMessages: await this.humanMessagesSince(context.job),
       },
     });
+  }
+
+  /** The thread of the work a job belongs to: its own thread, or the outer one if the job is a sub-task in it. */
+  private async workThreadOf(job: Pick<JobRow, "threadRootMessageId">): Promise<string> {
+    const [root] = await this.db.select({ threadId: chatMessages.threadId }).from(chatMessages).where(eq(chatMessages.id, job.threadRootMessageId)).limit(1);
+    return root?.threadId ?? job.threadRootMessageId;
+  }
+
+  /** The latest messages humans wrote in the work's thread since the job was created (oldest first). */
+  private async humanMessagesSince(job: Pick<JobRow, "threadRootMessageId" | "createdAt" | "projectId">): Promise<ReviewHumanMessage[]> {
+    const thread = await this.workThreadOf(job);
+    const rows = await this.db
+      .select({ id: chatMessages.id, body: chatMessages.body, at: chatMessages.createdAt, author: users.displayName })
+      .from(chatMessages)
+      .leftJoin(users, eq(users.id, chatMessages.authorUserId))
+      .where(and(eq(chatMessages.projectId, job.projectId), eq(chatMessages.threadId, thread), eq(chatMessages.kind, "human"), gte(chatMessages.createdAt, job.createdAt)))
+      .orderBy(desc(chatMessages.createdAt))
+      .limit(HUMAN_MESSAGES_FOR_REVIEW);
+    return rows.reverse().map((row) => ({ id: row.id, author: row.author ?? "Someone", at: row.at, text: row.body }));
   }
 
   /**
@@ -527,7 +550,10 @@ export class ChangeSetsService {
     if (context?.changeSet === undefined) {
       return failed(`Job #${String(input.job)} has no change set. A later attempt or step on the same branch may have taken it over.`);
     }
-    const approver = await this.humanApprover(context, coordinator);
+    const approver = input.approvalMessageId === undefined ? await this.humanApprover(context, coordinator) : await this.approverInThread(context, input.approvalMessageId);
+    if (input.approvalMessageId !== undefined && approver === undefined) {
+      return failed("That message is not an approval hello-orca can accept: it must be a human's message in this work's thread, written after the job started, by someone who may approve the change set. Ask the human instead.");
+    }
     if (!context.project.autoMerge && approver === undefined) {
       return failed("\"Auto-merge\" is off in this project. Ask a human whether they approve the change set.");
     }
@@ -562,6 +588,25 @@ export class ChangeSetsService {
   }
 
   /**
+   * The human who approved in words in the work's thread (`approvalMessageId` of `merge_change_set`): only a human's
+   * message in that thread, written after the job was created, by a member who could also approve by hand.
+   */
+  private async approverInThread(context: ChangeSetContext, messageId: string): Promise<{ id: string; name: string } | undefined> {
+    const [message] = await this.db
+      .select({ authorUserId: chatMessages.authorUserId, threadId: chatMessages.threadId, kind: chatMessages.kind, createdAt: chatMessages.createdAt, projectId: chatMessages.projectId })
+      .from(chatMessages)
+      .where(eq(chatMessages.id, messageId))
+      .limit(1);
+    if (message?.kind !== "human" || message.authorUserId === null || message.projectId !== context.job.projectId || message.createdAt < context.job.createdAt) {
+      return undefined;
+    }
+    if (message.threadId !== (await this.workThreadOf(context.job))) {
+      return undefined;
+    }
+    return this.approverFor(context, message.authorUserId);
+  }
+
+  /**
    * The human on whose behalf the coordinator may approve: only for a run that a human triggered themselves
    * (not failure analysis or approval run), and only if that human could also approve the change set by hand.
    */
@@ -572,20 +617,25 @@ export class ChangeSetsService {
     if (coordinator.createdByUserId === null || coordinator.recoversJobId !== null || coordinator.reviewsJobId !== null) {
       return undefined;
     }
+    return this.approverFor(context, coordinator.createdByUserId);
+  }
+
+  /** The member with their name if they could approve the change set by hand; otherwise `undefined`. */
+  private async approverFor(context: ChangeSetContext, userId: string): Promise<{ id: string; name: string } | undefined> {
     const [member] = await this.db
       .select({ role: workspaceMembers.role, name: users.displayName })
       .from(workspaceMembers)
       .innerJoin(users, eq(users.id, workspaceMembers.userId))
-      .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, coordinator.createdByUserId)))
+      .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, userId)))
       .limit(1);
     if (member === undefined) {
       return undefined;
     }
-    const membership: WorkspaceMembership = { workspaceId: context.workspaceId, userId: coordinator.createdByUserId, role: member.role };
+    const membership: WorkspaceMembership = { workspaceId: context.workspaceId, userId, role: member.role };
     if (!mayApproveChangeSet(membership, context.project.membersMayMerge, context.job.createdByUserId)) {
       return undefined;
     }
-    return { id: coordinator.createdByUserId, name: member.name };
+    return { id: userId, name: member.name };
   }
 
   /** Re-query the PR state (FR-CHAT-06): the host answers with `prStatus`, the result arrives as `jobUpdated`. */

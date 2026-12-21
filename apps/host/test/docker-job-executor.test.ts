@@ -420,7 +420,7 @@ describe("Tool channel in the job", () => {
     const claude = exec.calls.find((call) => call.argv.includes("claude"));
     expect(claude?.argv).toContain("--mcp-config");
     expect(claude?.argv[claude.argv.indexOf("--mcp-config") + 1]).toBe("/orca/jobs/fake/mcp.json");
-    expect(claude?.env).toEqual({ MCP_TOOL_TIMEOUT: String(60 * 60 * 1000), CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "30000" });
+    expect(claude?.env).toEqual({ MCP_TOOL_TIMEOUT: String(24 * 60 * 60 * 1000), CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "30000" });
     expect(resultOf(sent).status).toBe("succeeded");
   });
 

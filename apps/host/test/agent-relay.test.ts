@@ -230,6 +230,24 @@ describe("AgentRelay", () => {
       expect(client.lines).toEqual([]);
     });
 
+    it("counts the time a question waits for a human (the job's time limit pauses meanwhile), not other tools", async () => {
+      let now = 1_000;
+      relay = new AgentRelay({ runsDir, logger: silentLogger() }, () => now);
+      relay.attach((message) => {
+        sent.push(message);
+      });
+      const { client } = await connectJob(JOB_ID);
+      client.send({ requestId: REQUEST_TWO, call: callPostMessage("Hello") });
+      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Which colour?" } } });
+      await waitUntil(() => sent.length === 2);
+      now += 60_000;
+      expect(relay.humanWaitMs(JOB_ID)).toBe(60_000);
+      relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST, outcome: { ok: true, result: { tool: "ask_human", messageId: randomUUID(), answer: "Red", author: "Eme", choice: null } } });
+      now += 30_000;
+      expect(relay.humanWaitMs(JOB_ID)).toBe(60_000);
+      expect(relay.humanWaitMs(OTHER_JOB)).toBe(0);
+    });
+
     it("ignores responses to unknown requests and to other jobs", async () => {
       const { client } = await connectJob(JOB_ID);
       client.send({ requestId: REQUEST, call: callPostMessage("Hello") });

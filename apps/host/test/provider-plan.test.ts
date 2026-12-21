@@ -15,7 +15,7 @@ describe("model providers for Claude Code", () => {
   it("runs on the Anthropic API key without the login token wrapper", () => {
     const launch = CLAUDE_ADAPTER.launch(job({ provider: { kind: "anthropic", baseUrl: "https://api.anthropic.com", apiKey: "sk-ant-test-1234" } }), PATHS);
     expect(launch.argv[0]).toBe("claude");
-    expect(launch.env).toEqual({ MCP_TOOL_TIMEOUT: "3600000", CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "30000", ANTHROPIC_API_KEY: "sk-ant-test-1234" });
+    expect(launch.env).toEqual({ MCP_TOOL_TIMEOUT: "86400000", CLAUDE_CODE_MCP_STARTUP_WAIT_MS: "30000", ANTHROPIC_API_KEY: "sk-ant-test-1234" });
   });
 
   it("points a compatible endpoint at the base URL and maps every model alias to the agent's model", () => {
