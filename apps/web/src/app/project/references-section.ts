@@ -15,6 +15,7 @@ import {
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { formatDateTime, t } from "../i18n/i18n";
+import { ImageGallery, ImageViewerState, isPlainClick } from "../ui/image-viewer";
 import { Pill } from "../ui/pill";
 
 /** A decision in the form; `at` and `by` are missing until the server has saved it. */
@@ -85,7 +86,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
 @Component({
   selector: "orca-references",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Pill],
+  imports: [ImageGallery, Pill],
   template: `
     <section class="section" aria-labelledby="references-heading" data-testid="references">
       <div class="section-head">
@@ -110,34 +111,32 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
           <ul class="ref-grid" role="list">
             @for (reference of list; track reference.slug) {
               <li>
-                <button
-                  type="button"
-                  class="ref-card"
-                  [class.selected]="editing()?.slug === reference.slug"
-                  (click)="open(reference)"
-                  [attr.aria-pressed]="editing()?.slug === reference.slug"
-                  data-testid="reference-card"
-                >
-                  <span class="thumbs" aria-hidden="true">
+                <!-- A click on an image shows it full screen; anywhere else on the card opens the editor. -->
+                <div class="ref-card" [class.selected]="editing()?.slug === reference.slug">
+                  <div class="thumbs">
                     @for (image of reference.images.slice(0, 3); track image.id) {
-                      <img [src]="contentUrl(image)" alt="" loading="lazy" />
+                      <a class="thumb" [href]="contentUrl(image)" target="_blank" rel="noopener" (click)="openImage($event, reference, $index)" data-testid="reference-thumb">
+                        <img [src]="contentUrl(image)" [alt]="nameOf(image.path)" loading="lazy" />
+                      </a>
                     } @empty {
                       <span class="thumb-empty"></span>
                     }
-                  </span>
-                  <span class="ref-name">{{ reference.sheet?.name ?? reference.slug }}</span>
-                  <span class="ref-meta">
-                    @if (reference.sheet; as sheet) {
-                      <orca-pill variant="info">{{ kindLabel(sheet.kind) }}</orca-pill>
-                    } @else {
-                      <orca-pill variant="warning">{{ t("references.invalid") }}</orca-pill>
-                    }
-                    <span class="hint">{{ imageCount(reference.images.length) }}</span>
-                    @if (reference.files.length > 0) {
-                      <span class="hint">{{ fileCount(reference.files.length) }}</span>
-                    }
-                  </span>
-                </button>
+                  </div>
+                  <button type="button" class="ref-open" (click)="open(reference)" [attr.aria-pressed]="editing()?.slug === reference.slug" data-testid="reference-card">
+                    <span class="ref-name">{{ reference.sheet?.name ?? reference.slug }}</span>
+                    <span class="ref-meta">
+                      @if (reference.sheet; as sheet) {
+                        <orca-pill variant="info">{{ kindLabel(sheet.kind) }}</orca-pill>
+                      } @else {
+                        <orca-pill variant="warning">{{ t("references.invalid") }}</orca-pill>
+                      }
+                      <span class="hint">{{ imageCount(reference.images.length) }}</span>
+                      @if (reference.files.length > 0) {
+                        <span class="hint">{{ fileCount(reference.files.length) }}</span>
+                      }
+                    </span>
+                  </button>
+                </div>
               </li>
             }
           </ul>
@@ -211,10 +210,12 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
               <p class="hint">{{ t("references.form.imagesHint") }}</p>
             </div>
             @if (currentReference(); as reference) {
-              <div class="image-row">
+              <div class="image-row" orcaImageGallery>
                 @for (image of reference.images; track image.id) {
                   <figure class="image">
-                    <img [src]="contentUrl(image)" [alt]="nameOf(image.path)" />
+                    <a class="image-link" [href]="contentUrl(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="nameOf(image.path)" data-testid="reference-image-link">
+                      <img [src]="contentUrl(image)" [alt]="nameOf(image.path)" />
+                    </a>
                     <figcaption>{{ nameOf(image.path) }}</figcaption>
                     <button
                       type="button"
@@ -421,18 +422,35 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
       gap: calc(var(--spacing) * 3);
     }
     .ref-card {
-      inline-size: 100%;
+      position: relative;
+      block-size: 100%;
+      align-content: start;
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       gap: calc(var(--spacing) * 2);
       padding: calc(var(--spacing) * 3);
-      text-align: left;
       background: var(--card);
       color: var(--card-foreground);
       border: var(--border-width) solid var(--border);
       border-radius: var(--card-radius);
-      cursor: pointer;
+    }
+    .ref-open {
+      display: grid;
+      gap: calc(var(--spacing) * 2);
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
       font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    /* The button's click area covers the whole card; the images lie above it. */
+    .ref-open::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
     }
     .ref-card:hover {
       border-color: var(--input);
@@ -446,10 +464,23 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
       gap: calc(var(--spacing) * 1);
       block-size: 4.5rem;
     }
-    .thumbs img,
+    .thumb,
     .thumb-empty {
       flex: 1;
       min-inline-size: 0;
+    }
+    .thumb {
+      position: relative;
+      z-index: 1;
+    }
+    .thumb,
+    .image-link {
+      display: block;
+      cursor: zoom-in;
+    }
+    .thumb img,
+    .thumb-empty {
+      inline-size: 100%;
       block-size: 100%;
       object-fit: contain;
       image-rendering: pixelated;
@@ -540,6 +571,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
       inline-size: 7.5rem;
     }
     .image img {
+      display: block;
       inline-size: 100%;
       block-size: 7.5rem;
       object-fit: contain;
@@ -651,6 +683,7 @@ export class ReferencesSection implements OnInit {
 
   private readonly api = inject(ApiClient);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly viewer = inject(ImageViewerState);
 
   protected readonly t = t;
   protected readonly kinds = ReferenceKind.options;
@@ -795,6 +828,18 @@ export class ReferencesSection implements OnInit {
     this.editing.set({ slug: reference.slug });
     this.draft.set(reference.sheet === null ? { ...EMPTY_DRAFT, name: reference.slug } : sheetToDraft(reference.sheet));
     this.resetMessages();
+  }
+
+  /** Shows an image of a card full screen, with all images of the reference to browse (the card itself shows only three). */
+  protected openImage(event: MouseEvent, reference: ProjectReference, index: number): void {
+    if (!isPlainClick(event)) {
+      return;
+    }
+    event.preventDefault();
+    this.viewer.open(
+      reference.images.map((image) => ({ src: this.contentUrl(image), name: this.nameOf(image.path) })),
+      index,
+    );
   }
 
   protected close(): void {
