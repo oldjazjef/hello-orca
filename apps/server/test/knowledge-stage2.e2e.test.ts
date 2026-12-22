@@ -264,14 +264,23 @@ describe.skipIf(databaseUrl === undefined)("Knowledge stage 2: graph, proactivit
       expect((await server.request("POST", `${kb()}/hints/${card?.id ?? ""}/answer`, { cookie: owner, body: { choice: "yes" } })).status).toBe(409);
     });
 
-    it("auto: states the applied rules on a card and hands them to the coordinator as binding", async () => {
+    it("auto: hands the rules to the coordinator as binding, without a card", async () => {
       const rule = await shopRule();
       await setProactivity("auto");
       const message = await postMessage(server, owner, workspaceId, projectId, REQUEST);
-      expect(await cardsIn(message.id)).toMatchObject([{ mode: "auto", status: "info", entries: [{ entryId: rule.id }] }]);
+      expect(await cardsIn(message.id)).toEqual([]);
       const [job] = await server.sql<{ instruction: string }[]>`SELECT instruction FROM jobs WHERE id = ${String(message.jobId)}`;
       expect(job?.instruction).toContain(`[${rule.id}]`);
-      expect(job?.instruction).toContain("follow them, and state in your answer which ones you applied");
+      expect(job?.instruction).toContain("These approved entries apply to this task: follow them.");
+    });
+
+    it("posts no card in a project whose settings nobody changed", async () => {
+      const rule = await shopRule();
+      const message = await postMessage(server, owner, workspaceId, projectId, REQUEST);
+      expect(await cardsIn(message.id)).toEqual([]);
+      const [job] = await server.sql<{ instruction: string }[]>`SELECT instruction FROM jobs WHERE id = ${String(message.jobId)}`;
+      expect(job?.instruction).toContain(`[${rule.id}]`);
+      expect(job?.instruction).toContain("Do not list them in your answer unless the human asks");
     });
 
     it("silent and off: no card; silent still warns the coordinator, off adds nothing", async () => {

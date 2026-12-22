@@ -93,7 +93,8 @@ export function sourceFixture(overrides: Partial<ConnectorSource> = {}): Connect
     hostName: "build-box",
     schedule: { kind: "cron", expression: "0 3 * * *" },
     timezone: "Europe/Zurich",
-    nextSyncAt: "2026-12-22T02:00:00.000Z",
+    // Always in the future, whenever the tests run.
+    nextSyncAt: new Date(Date.now() + 12 * 3_600_000).toISOString(),
     enabled: true,
     networkMode: "allowlist",
     limits: { maxDocumentsPerSync: 200, maxExtractionJobsPerDay: 3, maxCharsPerDay: 200_000 },

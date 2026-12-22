@@ -149,7 +149,7 @@ enum KnowledgeProactivity {
 
   static KnowledgeProactivity fromWire(String wire) => values.firstWhere(
     (level) => level.wire == wire,
-    orElse: () => KnowledgeProactivity.ask,
+    orElse: () => KnowledgeProactivity.silent,
   );
 }
 

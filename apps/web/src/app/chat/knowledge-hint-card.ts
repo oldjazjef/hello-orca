@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideChevronDown, lucideChevronRight } from "@ng-icons/lucide";
 import type { KnowledgeHint, KnowledgeHintChoice, KnowledgeHintEntry } from "@orca/protocol";
 import { apiErrorMessage } from "../api/error-message";
 import { t } from "../i18n/i18n";
@@ -25,32 +27,40 @@ export function hintEntryLink(entry: KnowledgeHintEntry, workspaceId: string, pr
 /**
  * The "Related knowledge" card the server posts under a request, a plan or a job start. `hints` and `auto` only inform;
  * `ask` offers "Yes, apply" (creates decisions in this project), "No" and "Never for this project" while it is pending.
+ * The entries are collapsed until someone opens them; an open question and its buttons stay visible.
  */
 @Component({
   selector: "orca-knowledge-hint-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Pill, RouterLink],
+  imports: [NgIcon, Pill, RouterLink],
+  providers: [provideIcons({ lucideChevronDown, lucideChevronRight })],
   template: `
     @let h = current();
     <section class="hint-card" [attr.data-status]="h.status" [attr.data-mode]="h.mode" [attr.aria-label]="t('knowledge.hint.ariaLabel')" data-testid="knowledge-hint">
-      <header class="head">
+      <button type="button" class="toggle" [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())" data-testid="hint-toggle">
+        <ng-icon [name]="expanded() ? 'lucideChevronDown' : 'lucideChevronRight'" size="16" aria-hidden="true" />
         <strong>{{ heading() }}</strong>
-      </header>
-      <p class="lead">{{ lead() }}</p>
-      <ul class="entries">
-        @for (entry of h.entries; track entry.entryId) {
-          <li class="entry" data-testid="hint-entry">
-            <span class="entry-head">
-              <orca-pill [variant]="variant(entry)">{{ kindLabel(entry.kind) }}</orca-pill>
-              <a class="entry-title" [routerLink]="link(entry).commands" [queryParams]="link(entry).queryParams" queryParamsHandling="merge" [attr.title]="t('knowledge.hint.open')">{{ entry.title }}</a>
-              <span class="hint origin">{{ t("knowledge.hint.from", { origin: entry.origin }) }}</span>
-            </span>
-            @if (entry.snippet !== "") {
-              <span class="snippet">{{ entry.snippet }}</span>
-            }
-          </li>
-        }
-      </ul>
+        <span class="count">{{ h.entries.length }}</span>
+      </button>
+      @if (expanded() || h.status === "pending") {
+        <p class="lead">{{ lead() }}</p>
+      }
+      @if (expanded()) {
+        <ul class="entries" data-testid="hint-entries">
+          @for (entry of h.entries; track entry.entryId) {
+            <li class="entry" data-testid="hint-entry">
+              <span class="entry-head">
+                <orca-pill [variant]="variant(entry)">{{ kindLabel(entry.kind) }}</orca-pill>
+                <a class="entry-title" [routerLink]="link(entry).commands" [queryParams]="link(entry).queryParams" queryParamsHandling="merge" [attr.title]="t('knowledge.hint.open')">{{ entry.title }}</a>
+                <span class="hint origin">{{ t("knowledge.hint.from", { origin: entry.origin }) }}</span>
+              </span>
+              @if (entry.snippet !== "") {
+                <span class="snippet">{{ entry.snippet }}</span>
+              }
+            </li>
+          }
+        </ul>
+      }
       @if (h.status === "pending") {
         <div class="actions">
           <button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="answer('yes')" data-testid="hint-yes">{{ t("knowledge.hint.yes") }}</button>
@@ -85,6 +95,24 @@ export function hintEntryLink(entry: KnowledgeHintEntry, workspaceId: string, pr
     }
     .hint-card[data-status="pending"] {
       border-inline-start-color: var(--warning-fg);
+    }
+    .toggle {
+      display: flex;
+      align-items: center;
+      gap: calc(var(--spacing) * 2);
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      text-align: start;
+      cursor: pointer;
+    }
+    .toggle:hover strong {
+      text-decoration: underline;
+    }
+    .count {
+      color: var(--muted-foreground);
     }
     .lead {
       margin: 0;
@@ -142,6 +170,7 @@ export class KnowledgeHintCard {
     const input = this.hint();
     return local !== null && local.id === input.id && input.status === "pending" ? local : input;
   });
+  protected readonly expanded = signal(false);
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
 

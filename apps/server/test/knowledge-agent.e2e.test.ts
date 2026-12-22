@@ -297,7 +297,7 @@ describe.skipIf(databaseUrl === undefined)("Knowledge: agent tools, briefing, fe
       const { jobId, assigned } = await startJob();
       await run(jobId, { tool: "knowledge_propose", input: { kind: "rule", title: "Proposed rule stays out", body: "b", sourceKind: "job" } });
       const briefing = assigned.knowledge;
-      expect(briefing?.proactivity).toBe("ask");
+      expect(briefing?.proactivity).toBe("silent");
       expect(briefing?.rules.map((rule) => rule.title).sort()).toEqual(["Reply in German", "Workspace rule: be brief"]);
       expect(briefing?.rules.find((rule) => rule.title === "Reply in German")?.body).toBe("All chat messages in German.");
     });
