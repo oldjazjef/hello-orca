@@ -857,7 +857,7 @@
   "knowledgeProactivityOff": "Off",
   "knowledgeProactivityOffHelp": "Agents do not use the knowledge of this project.",
   "knowledgeProactivitySilent": "Silent",
-  "knowledgeProactivitySilentHelp": "Agents use the knowledge in the background and say nothing about it.",
+  "knowledgeProactivitySilentHelp": "Agents use the knowledge in the background and say nothing about it unless you ask.",
   "knowledgeProactivityHints": "Hints",
   "knowledgeProactivityHintsHelp": "Agents point out in the chat which knowledge they relied on.",
   "knowledgeProactivityAsk": "Ask",

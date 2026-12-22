@@ -263,7 +263,7 @@ describe.skipIf(databaseUrl === undefined)("Knowledge base (with Postgres)", () 
     it("starts with safe defaults and validates changes", async () => {
       const res = await server.request("GET", `${kb()}/settings`, { cookie: member });
       expect(KnowledgeSettings.parse(res.body)).toEqual({
-        proactivity: "ask",
+        proactivity: "silent",
         trustedSources: ["repo_file", "human_answer", "chat_message"],
         reviewers: "owner_admin",
         shareWith: "none",

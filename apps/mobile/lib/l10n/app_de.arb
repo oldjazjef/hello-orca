@@ -656,7 +656,7 @@
   "knowledgeProactivityOff": "Aus",
   "knowledgeProactivityOffHelp": "Agenten nutzen das Wissen dieses Projekts nicht.",
   "knowledgeProactivitySilent": "Still",
-  "knowledgeProactivitySilentHelp": "Agenten nutzen das Wissen im Hintergrund und sagen nichts dazu.",
+  "knowledgeProactivitySilentHelp": "Agenten nutzen das Wissen im Hintergrund und sagen nichts dazu, ausser du fragst danach.",
   "knowledgeProactivityHints": "Hinweise",
   "knowledgeProactivityHintsHelp": "Agenten weisen im Chat darauf hin, auf welches Wissen sie sich stützen.",
   "knowledgeProactivityAsk": "Nachfragen",
