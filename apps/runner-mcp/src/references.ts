@@ -9,6 +9,7 @@ import {
   fillTemplate,
   findReference,
   groupReferenceFiles,
+  linkedFilePaths,
   type ProjectFile,
   type ProjectReference,
   ReadReferenceToolInput,
@@ -73,7 +74,29 @@ export async function loadReferences(caller: AgentCaller, filesDir: string): Pro
       await rm(staged.value, { force: true });
     }
   }
-  return { ok: true, value: groupReferenceFiles(files, sheets) };
+  // Files that a sheet links outside its folder; a link to a deleted file finds nothing.
+  const linked: ProjectFile[] = [];
+  for (const path of linkedFilePaths(sheets)) {
+    const found = await caller.call({ tool: "list_files", input: { prefix: path } });
+    const file = found.ok && found.result.tool === "list_files" ? found.result.files.find((entry) => entry.path === path) : undefined;
+    if (file !== undefined && !files.some((entry) => entry.id === file.id)) {
+      linked.push(file);
+    }
+  }
+  return { ok: true, value: groupReferenceFiles([...files, ...linked], sheets) };
+}
+
+/** Target for a reference file in the container; files of the same name from different folders get a number. */
+function freeTarget(dir: string, path: string, taken: Set<string>): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  const [stem, extension] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  let target = join(dir, name);
+  for (let counter = 2; taken.has(target); counter += 1) {
+    target = join(dir, `${stem}-${String(counter)}${extension}`);
+  }
+  taken.add(target);
+  return target;
 }
 
 /** `list_references`: name, kind and number of images and other files of every reference. */
@@ -140,6 +163,7 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
   const targetDir = join(readDir, REFERENCES_DIR, reference.slug);
   await mkdir(targetDir, { recursive: true });
   const others: string[] = [];
+  const taken = new Set<string>();
   for (const file of reference.files) {
     const staged = await stage(caller, filesDir, file.path);
     if (!staged.ok) {
@@ -147,7 +171,7 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
       continue;
     }
     try {
-      const target = join(targetDir, file.path.slice(file.path.lastIndexOf("/") + 1));
+      const target = freeTarget(targetDir, file.path, taken);
       await copyFile(staged.value, target);
       others.push(target);
     } finally {
@@ -161,7 +185,7 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
       continue;
     }
     try {
-      const target = join(targetDir, image.path.slice(image.path.lastIndexOf("/") + 1));
+      const target = freeTarget(targetDir, image.path, taken);
       await copyFile(staged.value, target);
       saved.push(target);
       if (index < REFERENCE_TOOL_IMAGES_MAX && image.sizeBytes <= REFERENCE_TOOL_IMAGE_MAX_BYTES) {

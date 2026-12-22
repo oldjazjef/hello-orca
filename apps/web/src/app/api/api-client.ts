@@ -67,6 +67,8 @@ import {
   Project,
   ProjectDetail,
   ProjectFile,
+  type MoveFilesRequest,
+  MoveFilesResponse,
   ProjectFileListResponse,
   ProjectReference,
   ProjectReferenceListResponse,
@@ -302,6 +304,11 @@ export class ApiClient {
   /** ZIP of a selection (single files by ID, folders by path); the archive is built and streamed by the server. */
   downloadFilesArchive(workspaceId: string, projectId: string, request: FilesArchiveRequest): Observable<Blob> {
     return this.http.post(`${this.filesPath(workspaceId, projectId)}/archive`, request, { responseType: "blob" });
+  }
+
+  /** Renames or moves files and folders (all or none); references, boards and attachments follow. */
+  moveFiles(workspaceId: string, projectId: string, request: MoveFilesRequest): Observable<MoveFilesResponse> {
+    return this.http.post<unknown>(`${this.filesPath(workspaceId, projectId)}/move`, request).pipe(map((body) => MoveFilesResponse.parse(body)));
   }
 
   removeFile(workspaceId: string, projectId: string, fileId: string): Observable<OkResponse> {

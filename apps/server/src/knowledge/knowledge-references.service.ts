@@ -2,8 +2,8 @@ import { Inject, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } f
 import { type ProjectReference, type ReferenceSheet } from "@orca/protocol";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, ne } from "drizzle-orm";
-import { DATABASE, type Database } from "../db/database.module.js";
-import { knowledgeEdges, knowledgeEntries, knowledgeSources } from "../db/schema.js";
+import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
+import { knowledgeBases, knowledgeEdges, knowledgeEntries, knowledgeSources } from "../db/schema.js";
 import { ReferenceChanges } from "../files/reference-changes.js";
 import { ReferencesService } from "../files/references.service.js";
 import { KnowledgeService, type NewKnowledgeEntry } from "./knowledge.service.js";
@@ -62,6 +62,36 @@ export class KnowledgeReferencesService implements OnModuleInit, OnModuleDestroy
       if (this.running.get(projectId) === next) {
         this.running.delete(projectId);
       }
+    }
+  }
+
+  /**
+   * A reference got another folder name or other paths in its decisions (files moved in Files): its entries keep their
+   * identity and history, only their source refs follow. Runs in the caller's transaction, before the next sync.
+   */
+  async moveRefs(tx: Transaction, projectId: string, moved: readonly { readonly from: MovedSheet; readonly to: MovedSheet }[]): Promise<void> {
+    const refs = new Map<string, string>();
+    for (const { from, to } of moved) {
+      refs.set(from.slug, to.slug);
+      from.sheet.decisions.forEach((decision, index) => {
+        const next = to.sheet.decisions[index];
+        if (next !== undefined) {
+          refs.set(decisionRef(from.slug, decision.at, decision.decision), decisionRef(to.slug, next.at, next.decision));
+        }
+      });
+    }
+    const changed = [...refs].filter(([from, to]) => from !== to);
+    if (changed.length === 0) {
+      return;
+    }
+    const rows = await tx
+      .select({ id: knowledgeSources.id, ref: knowledgeSources.ref })
+      .from(knowledgeSources)
+      .innerJoin(knowledgeEntries, eq(knowledgeEntries.id, knowledgeSources.entryId))
+      .innerJoin(knowledgeBases, eq(knowledgeBases.id, knowledgeEntries.baseId))
+      .where(and(eq(knowledgeBases.projectId, projectId), eq(knowledgeSources.kind, "reference"), inArray(knowledgeSources.ref, changed.map(([from]) => from))));
+    for (const row of rows) {
+      await tx.update(knowledgeSources).set({ ref: refs.get(row.ref) ?? row.ref }).where(eq(knowledgeSources.id, row.id));
     }
   }
 
@@ -156,6 +186,12 @@ export class KnowledgeReferencesService implements OnModuleInit, OnModuleDestroy
     }
     return gone.length > 0;
   }
+}
+
+/** A reference sheet with its folder name, before or after a move. */
+export interface MovedSheet {
+  readonly slug: string;
+  readonly sheet: Pick<ReferenceSheet, "decisions">;
 }
 
 /** Stable ref of a decision: the reference, plus a hash of its date and text (so renaming the sheet does not matter). */

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'dart:ui' show Rect;
 
+import 'package:orca_mobile/src/api/models/files.dart';
 import 'package:orca_mobile/src/api/models/access_tokens.dart';
 import 'package:orca_mobile/src/api/models/board.dart';
 import 'package:orca_mobile/src/api/models/chat.dart';
@@ -231,7 +232,21 @@ void main() {
       isTrue,
     );
 
+    final icon = (await api.listFiles(
+      ids.workspace,
+      ids.project,
+    )).files.firstWhere((file) => file.path == 'design/icons/sun.png');
+    final moved = await api.moveFiles(ids.workspace, ids.project, const [
+      MoveItem.folder(from: 'design/icons', to: 'design/mira'),
+    ]);
+    expect(moved.movedFiles, 2);
+    expect(moved.updatedReferences, ['Mira']);
     final files = await api.listFiles(ids.workspace, ids.project);
+    expect(
+      files.files.firstWhere((file) => file.id == icon.id).path,
+      'design/mira/sun.png',
+    );
+    expect(files.references[icon.id], ['Mira']);
     expect(
       files.files.map((file) => file.path),
       contains('docs/release-2.0.md'),

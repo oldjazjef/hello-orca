@@ -88,6 +88,7 @@ class ProjectFileListResponse {
     required this.files,
     required this.usedBytes,
     required this.quotaBytes,
+    this.references = const {},
   });
 
   factory ProjectFileListResponse.fromJson(Object? json) => switch (json) {
@@ -100,6 +101,8 @@ class ProjectFileListResponse {
         files: files.map(ProjectFile.fromJson).toList(),
         usedBytes: usedBytes,
         quotaBytes: quotaBytes,
+        // Older servers do not send which references use a file.
+        references: _referencesByFile(json['references']),
       ),
     _ => throw ApiFormatException.shape('ProjectFileListResponse'),
   };
@@ -107,4 +110,71 @@ class ProjectFileListResponse {
   final List<ProjectFile> files;
   final int usedBytes;
   final int quotaBytes;
+
+  /// Names of the references that use a file, by file ID.
+  final Map<String, List<String>> references;
+
+  /// Names of the references that use a file below the folder [prefix] (ending with `/`).
+  List<String> referencesBelow(String prefix) => {
+    for (final file in files)
+      if (file.path.startsWith(prefix)) ...?references[file.id],
+  }.toList()..sort();
+}
+
+Map<String, List<String>> _referencesByFile(Object? json) {
+  final names = <String, List<String>>{};
+  if (json is List<Object?>) {
+    for (final use in json) {
+      if (use case {'fileId': final String fileId, 'name': final String name}) {
+        (names[fileId] ??= []).add(name);
+      }
+    }
+  }
+  return names;
+}
+
+/// A file or folder with its complete new path (`MoveItem`); renaming is a move within the same folder.
+class MoveItem {
+  const MoveItem.file({required String this.fileId, required this.to})
+    : from = null;
+
+  /// [from] and [to] without a trailing slash.
+  const MoveItem.folder({required String this.from, required this.to})
+    : fileId = null;
+
+  final String? fileId;
+  final String? from;
+  final String to;
+
+  Map<String, Object?> toJson() => fileId == null
+      ? {'kind': 'folder', 'from': from, 'to': to}
+      : {'kind': 'file', 'fileId': fileId, 'to': to};
+}
+
+/// Response of `POST .../files/move` (`MoveFilesResponse`).
+class MoveFilesResponse {
+  const MoveFilesResponse({
+    required this.movedFiles,
+    required this.updatedReferences,
+  });
+
+  factory MoveFilesResponse.fromJson(Object? json) => switch (json) {
+    {
+      'movedFiles': int movedFiles,
+      'updatedReferences': List<Object?> updated,
+    } =>
+      MoveFilesResponse(
+        movedFiles: movedFiles,
+        updatedReferences: [
+          for (final reference in updated)
+            if (reference case {'name': String name}) name,
+        ],
+      ),
+    _ => throw ApiFormatException.shape('MoveFilesResponse'),
+  };
+
+  final int movedFiles;
+
+  /// Names of the references whose paths were updated.
+  final List<String> updatedReferences;
 }

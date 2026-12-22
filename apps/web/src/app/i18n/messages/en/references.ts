@@ -73,6 +73,7 @@ export const references = {
     imagesHint: "Images, PDFs, texts… Agents get images as images and every file in their container.",
     imagesAfterSave: "Save the reference first, then add files.",
     addImages: "Add files",
+    unlink: "Unlink {name} (the file stays in Files)",
     removeImage: "Remove file {name}",
     noImages: "No files yet.",
     save: "Save",

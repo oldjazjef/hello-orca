@@ -73,6 +73,7 @@ export const references: Messages["references"] = {
     imagesHint: "Bilder, PDFs, Texte … Agents bekommen Bilder als Bilder und jede Datei in ihren Container.",
     imagesAfterSave: "Speichere die Referenz zuerst, dann kannst du Dateien hinzufügen.",
     addImages: "Dateien hinzufügen",
+    unlink: "Verknüpfung mit {name} lösen (die Datei bleibt in der Ablage)",
     removeImage: "Datei {name} entfernen",
     noImages: "Noch keine Dateien.",
     save: "Speichern",

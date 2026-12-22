@@ -126,8 +126,26 @@ describe("Runner MCP: references", () => {
     expect(result.content).toEqual([{ type: "text", text: "There is no reference \"bob\". Known: mira." }]);
   });
 
+  it("reads files the sheet links outside its folder; same names do not overwrite each other", async () => {
+    const linking = JSON.stringify({ name: "Mira", kind: "character", linkedFiles: ["art/front.png", "art/deleted.png"] });
+    const caller = new FilesCaller(
+      filesDir,
+      storeOf([
+        ["references/mira/reference.json", "application/json", linking],
+        ["references/mira/front.png", "image/png", "INSIDE"],
+        ["art/front.png", "image/png", "LINKED"],
+        ["art/front.png.txt", "text/plain", "unrelated"],
+      ]),
+    );
+    const result = CallToolResultSchema.parse(await readReference(caller, filesDir, readDir, "unavailable", { reference: "mira" }));
+    expect(result.content.filter((part) => part.type === "image")).toHaveLength(2);
+    expect(readdirSync(join(readDir, "references", "mira")).sort()).toEqual(["front-2.png", "front.png"]);
+    expect(readFileSync(join(readDir, "references", "mira", "front.png"), "utf8")).toBe("INSIDE");
+    expect(readFileSync(join(readDir, "references", "mira", "front-2.png"), "utf8")).toBe("LINKED");
+  });
+
   it("finds a reference by slug or display name", () => {
-    const reference = { slug: "old-bob", sheet: { version: 1 as const, name: "Old Bob", kind: "character" as const, description: "", context: "", traits: [], decisions: [], palette: [], promptTemplate: "", history: [] }, problem: null, images: [], files: [], updatedAt: "2026-12-16T10:00:00.000Z" };
+    const reference = { slug: "old-bob", sheet: { version: 1 as const, name: "Old Bob", kind: "character" as const, description: "", context: "", traits: [], decisions: [], palette: [], promptTemplate: "", linkedFiles: [], history: [] }, problem: null, images: [], files: [], updatedAt: "2026-12-16T10:00:00.000Z" };
     expect(findReference([reference], "old-bob")).toBe(reference);
     expect(findReference([reference], " old bob ")).toBe(reference);
     expect(findReference([reference], "bob")).toBeUndefined();

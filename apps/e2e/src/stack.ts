@@ -210,12 +210,13 @@ export class Stack {
     }
     this.hostAbort.abort();
     await this.hostRun?.catch(() => undefined);
-    await this.rig.stop();
+    // The server first: its data folder is inside the rig's folder, which `rig.stop()` deletes.
     const child = this.serverProcess;
     if (child?.exitCode === null) {
       child.kill("SIGTERM");
       await new Promise((done) => child.once("exit", done));
     }
+    await this.rig.stop();
     await this.sql?.end();
   }
 
