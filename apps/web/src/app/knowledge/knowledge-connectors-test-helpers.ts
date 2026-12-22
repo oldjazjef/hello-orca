@@ -82,9 +82,6 @@ export function runFixture(overrides: Partial<KnowledgeSyncRun> = {}): Knowledge
   };
 }
 
-/** Always ahead of the clock, so that "in …" stays true; the same for every fixture of a run. */
-const NEXT_SYNC_AT = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
-
 export function sourceFixture(overrides: Partial<ConnectorSource> = {}): ConnectorSource {
   return {
     id: SOURCE_ID,
