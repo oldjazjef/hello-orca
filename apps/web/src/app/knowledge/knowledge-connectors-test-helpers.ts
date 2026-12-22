@@ -1,6 +1,8 @@
 import type { ConnectorInfo, ConnectorSource, KnowledgeDocumentDetail, KnowledgeSourceListResponse, KnowledgeSyncRun } from "@orca/protocol";
 import { PROJECT_ID } from "./knowledge-test-helpers";
 
+/** Always in the future, whenever the tests run; one value per run, so that fixtures stay equal. */
+const NEXT_SYNC_AT = new Date(Date.now() + 12 * 3_600_000).toISOString();
 export const SOURCE_ID = "00000000-0000-4000-8000-00000000a001";
 export const SOURCE_ID_2 = "00000000-0000-4000-8000-00000000a002";
 export const HOST_ID = "00000000-0000-4000-8000-00000000b001";
@@ -93,8 +95,7 @@ export function sourceFixture(overrides: Partial<ConnectorSource> = {}): Connect
     hostName: "build-box",
     schedule: { kind: "cron", expression: "0 3 * * *" },
     timezone: "Europe/Zurich",
-    // Always in the future, whenever the tests run.
-    nextSyncAt: new Date(Date.now() + 12 * 3_600_000).toISOString(),
+    nextSyncAt: NEXT_SYNC_AT,
     enabled: true,
     networkMode: "allowlist",
     limits: { maxDocumentsPerSync: 200, maxExtractionJobsPerDay: 3, maxCharsPerDay: 200_000 },
