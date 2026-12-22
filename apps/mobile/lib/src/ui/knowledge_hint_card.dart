@@ -9,7 +9,8 @@ import 'package:orca_mobile/src/ui/widgets.dart';
 
 /// The "Related knowledge" card the server posts under a request, a plan or a job start. `hints` and `auto` only
 /// inform; `ask` offers "Yes, apply", "No" and "Never for this project" while it is pending. Without [actions] (remote
-/// work off) the card is read-only.
+/// work off) the card is read-only. The entries are collapsed until the heading is tapped; an open question stays
+/// visible.
 class KnowledgeHintCard extends StatefulWidget {
   const KnowledgeHintCard({
     required this.hint,
@@ -33,6 +34,7 @@ class KnowledgeHintCard extends StatefulWidget {
 class _KnowledgeHintCardState extends State<KnowledgeHintCard> {
   /// The card as the server answered; wins over the message until the message itself shows the answered state.
   KnowledgeHint? _answered;
+  bool _expanded = false;
   bool _busy = false;
   String? _error;
 
@@ -123,33 +125,65 @@ class _KnowledgeHintCardState extends State<KnowledgeHintCard> {
             Container(width: 3, color: accent),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.lightbulb_outline, size: 18, color: accent),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(heading, style: textTheme.titleSmall),
+                    Semantics(
+                      button: true,
+                      expanded: _expanded,
+                      child: InkWell(
+                        key: const Key('hint-toggle'),
+                        onTap: () => setState(() => _expanded = !_expanded),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.lightbulb_outline,
+                                size: 18,
+                                color: accent,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  heading,
+                                  style: textTheme.titleSmall,
+                                ),
+                              ),
+                              Text(
+                                '${hint.entries.length}',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: colors.mutedForeground,
+                                ),
+                              ),
+                              Icon(
+                                _expanded
+                                    ? Icons.expand_less
+                                    : Icons.expand_more,
+                                size: 20,
+                                color: colors.mutedForeground,
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      lead,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: colors.mutedForeground,
                       ),
                     ),
-                    for (final entry in hint.entries)
-                      _HintEntry(
-                        entry: entry,
-                        onTap: widget.onOpenEntry == null
-                            ? null
-                            : () => widget.onOpenEntry!(entry),
+                    if (_expanded || pending)
+                      Text(
+                        lead,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: colors.mutedForeground,
+                        ),
                       ),
+                    if (_expanded)
+                      for (final entry in hint.entries)
+                        _HintEntry(
+                          entry: entry,
+                          onTap: widget.onOpenEntry == null
+                              ? null
+                              : () => widget.onOpenEntry!(entry),
+                        ),
                     if (pending) ...[
                       const SizedBox(height: 12),
                       if (answerable)

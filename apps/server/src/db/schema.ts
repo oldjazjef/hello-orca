@@ -1299,7 +1299,7 @@ export const projectKnowledgeSettings = pgTable("project_knowledge_settings", {
   projectId: uuid("project_id")
     .primaryKey()
     .references(() => projects.id, { onDelete: "cascade" }),
-  proactivity: knowledgeProactivityEnum("proactivity").notNull().default("ask"),
+  proactivity: knowledgeProactivityEnum("proactivity").notNull().default("silent"),
   trustedSources: knowledgeSourceKindEnum("trusted_sources").array().notNull().default(sql`ARRAY['repo_file','human_answer','chat_message']::knowledge_source_kind[]`),
   reviewers: knowledgeReviewersEnum("reviewers").notNull().default("owner_admin"),
   shareWith: knowledgeShareWithEnum("share_with").notNull().default("none"),

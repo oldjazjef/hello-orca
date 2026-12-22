@@ -43,8 +43,9 @@ export interface HintJob {
 /**
  * Proactive knowledge (stage 2): when a person posts a request, when the coordinator proposes a plan and when a job
  * starts, the approved rules and decisions that fit the text are looked up. Depending on the project's proactivity the
- * chat gets a "Related knowledge" card (`hints`), a question whether to apply them here (`ask`), or the rules go to the
- * coordinator as binding context (`auto`). `silent` and `off` post nothing. The coordinator additionally gets the
+ * chat gets a "Related knowledge" card (`hints`) or a question whether to apply them here (`ask`). `auto` hands the rules
+ * to the coordinator as binding context without a card; `silent` (the default) and `off` post nothing either: unless a
+ * project opts in, knowledge appears in the chat only when someone asks for it. The coordinator additionally gets the
  * matches (all levels except `off`) with the instruction to say when a request goes against an approved rule.
  */
 @Injectable()
@@ -107,10 +108,12 @@ export class KnowledgeProactivityService {
     const mode = match.settings.proactivity;
     const apply =
       mode === "auto"
-        ? "These approved entries apply to this task: follow them, and state in your answer which ones you applied (with their IDs in square brackets)."
+        ? "These approved entries apply to this task: follow them. Do not list them in your answer unless the human asks which knowledge applies."
         : mode === "ask"
           ? "Entries marked \"not yet applied in this project\" come from elsewhere and are not binding here until a human applies them (hello-orca asks them in the chat); entries of this project are binding."
-          : "Follow the approved entries of this project; mention the ones that matter.";
+          : mode === "silent"
+            ? "Follow the approved entries of this project. Do not list them in your answer unless the human asks about the knowledge."
+            : "Follow the approved entries of this project; mention the ones that matter.";
     return [
       "",
       "",
@@ -150,7 +153,7 @@ export class KnowledgeProactivityService {
   }
 
   /**
-   * Posts the card for a request, plan or job: `hints` and `auto` as information, `ask` as a question about the entries
+   * Posts the card for a request, plan or job: `hints` as information, `ask` as a question about the entries
    * of other bases. Returns `undefined` if there is nothing to show. Never throws: a hint must not break the work.
    */
   async post(workspaceId: string, target: HintTarget, text: string, precomputed?: ProactiveMatch): Promise<KnowledgeHint | undefined> {
@@ -161,7 +164,7 @@ export class KnowledgeProactivityService {
         return undefined;
       }
       const mode = match.settings.proactivity;
-      if (mode === "off" || mode === "silent") {
+      if (mode !== "hints" && mode !== "ask") {
         return undefined;
       }
       // Entries of other bases that an own entry already points to were applied here: their copies speak for them.

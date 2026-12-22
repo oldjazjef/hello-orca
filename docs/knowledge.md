@@ -118,7 +118,7 @@ verify loop of a project is command-driven, so the check lives in this self-revi
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `proactivity` | `off`, `silent`, `hints`, `ask`, `auto` | `ask` |
+| `proactivity` | `off`, `silent`, `hints`, `ask`, `auto` | `silent` |
 | `trustedSources` | list of source kinds | `repo_file`, `human_answer`, `chat_message` (owner/admin only) |
 | `reviewers` | `owner_admin`, `members` | `owner_admin` |
 | `shareWith`, `shareProjectIds` | `none`, `all`, `selected` + project IDs | `none` |
@@ -164,14 +164,15 @@ entries and entries already shown in the same work thread are left out. At most 
 | Level | Behaviour |
 | --- | --- |
 | `off` | Nothing; agents have no briefing |
-| `silent` | Agents search on their own; the chat says nothing. The Coordinator is still warned about contradictions |
+| `silent` (default) | Agents search on their own; the chat says nothing unless someone asks the Coordinator about the knowledge. The Coordinator is still warned about contradictions |
 | `hints` | A "Related knowledge" card in the chat (a system message with `knowledgeHint`) |
-| `ask` (default) | The card names entries of **other** bases that fit and asks "Yes, apply" / "No" / "Never for this project". Yes creates an approved `decision` ("Applies … from …", source `manual` with `entry:<id>`) related to the original with `similar_to` (proposed if the person may not review); Never adds the entries to `suppressedEntryIds` |
-| `auto` | The matching approved rules go into the Coordinator's context; it must say in its answer which rules it applied. The card tells the same |
+| `ask` | The card names entries of **other** bases that fit and asks "Yes, apply" / "No" / "Never for this project". Yes creates an approved `decision` ("Applies … from …", source `manual` with `entry:<id>`) related to the original with `similar_to` (proposed if the person may not review); Never adds the entries to `suppressedEntryIds` |
+| `auto` | The matching approved rules go into the Coordinator's context; it follows them without a card and names them only when asked |
 
 At every level except `off` the Coordinator is told when a request goes against an approved rule and must say so before
 acting. The card of a request stands in the chat right under the request (so a pending question is seen); the cards for a
-plan and for a job start stand in the work's thread. It is stored in `knowledge_hints` and sent with the chat message
+plan and for a job start stand in the work's thread. The entries on a card are collapsed until
+someone opens them. It is stored in `knowledge_hints` and sent with the chat message
 (`ChatMessage.knowledgeHint`); it is
 answered with `POST …/knowledge/hints/:hintId/answer` (`{ "choice": "yes" | "no" | "never" }`). This is deliberately not
 an `ask_human` question: those belong to a running job, and the card appears before one exists.

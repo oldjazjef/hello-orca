@@ -38,7 +38,7 @@ describe("KnowledgeSettingsSection", () => {
   it("explains each proactivity level and saves the changes", () => {
     const element = setup(true);
     expect(element.querySelectorAll("input[name=knowledge-proactivity]")).toHaveLength(5);
-    expect(element.querySelector<HTMLInputElement>("[data-testid=knowledge-proactivity-ask]")?.checked).toBe(true);
+    expect(element.querySelector<HTMLInputElement>("[data-testid=knowledge-proactivity-silent]")?.checked).toBe(true);
     expect(element.textContent).toContain("The chat asks whether to apply");
 
     element.querySelector<HTMLInputElement>("[data-testid=knowledge-proactivity-hints]")?.click();
