@@ -1,7 +1,7 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
-import type { ProjectFile, ProjectFileListResponse } from "@orca/protocol";
+import type { ProjectFile, ProjectFileListResponse, ProjectFileReference } from "@orca/protocol";
 import { archiveName, FILES_CHUNK, formatBytes, ProjectFilesSection } from "./project-files-section";
 import { hostElement } from "../test-dom";
 
@@ -29,8 +29,8 @@ function uuid(n: number): string {
   return `8a1b2c3d-4e5f-4a6b-8c7d-${n.toString(16).padStart(12, "0")}`;
 }
 
-function listBody(files: ProjectFile[]): ProjectFileListResponse {
-  return { files, usedBytes: 2048, quotaBytes: 1024 * 1024, fileMaxBytes: 4096 };
+function listBody(files: ProjectFile[], references: ProjectFileReference[] = []): ProjectFileListResponse {
+  return { files, references, usedBytes: 2048, quotaBytes: 1024 * 1024, fileMaxBytes: 4096 };
 }
 
 describe("ProjectFilesSection (files)", () => {
@@ -125,6 +125,90 @@ describe("ProjectFilesSection (files)", () => {
     element.querySelector<HTMLButtonElement>("[data-testid=files-clear-selection]")?.click();
     fixture.detectChanges();
     expect(element.querySelector("[data-testid=files-selection-bar]")).toBeNull();
+  });
+
+  describe("renaming and moving", () => {
+    function load(files: ProjectFile[], references: ProjectFileReference[] = []): HTMLElement {
+      fixture.detectChanges();
+      http.expectOne(FILES_URL).flush(listBody(files, references));
+      fixture.detectChanges();
+      return hostElement(fixture);
+    }
+
+    function submitWith(element: HTMLElement, value: string): void {
+      const input = element.querySelector<HTMLInputElement>("[data-testid=move-input]");
+      if (input === null) {
+        throw new Error("The dialog is not open");
+      }
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+      element.querySelector<HTMLButtonElement>("[data-testid=move-submit]")?.click();
+      fixture.detectChanges();
+    }
+
+    it("marks files and folders that references use", () => {
+      const element = load(
+        [file("art/deep/a.png", uuid(1)), file("art/b.png", uuid(2)), file("logo.png", uuid(3)), file("notes.md", uuid(4))],
+        [
+          { fileId: uuid(1), slug: "mira", name: "Mira" },
+          { fileId: uuid(2), slug: "style", name: "Style" },
+          { fileId: uuid(3), slug: "mira", name: "Mira" },
+        ],
+      );
+      expect(element.querySelector("[data-testid=files-folder-row] [data-testid=files-reference]")?.textContent).toBe("2 references");
+      const rows = element.querySelectorAll("[data-testid=files-row]");
+      expect(rows[0]?.querySelector("[data-testid=files-reference]")?.textContent).toBe("Reference: Mira");
+      expect(rows[1]?.querySelector("[data-testid=files-reference]")).toBeNull();
+    });
+
+    it("renames a file in its folder, names the updated references and reloads", () => {
+      const element = load([file("logo.png", uuid(1)), file("notes.md", uuid(2))], [{ fileId: uuid(1), slug: "mira", name: "Mira" }]);
+      element.querySelector<HTMLButtonElement>("[data-testid=files-rename]")?.click();
+      fixture.detectChanges();
+      expect(element.querySelector<HTMLInputElement>("[data-testid=move-input]")?.value).toBe("logo.png");
+      expect(element.querySelector("[data-testid=move-references]")?.textContent).toContain("Used by: Mira");
+
+      submitWith(element, "notes.md");
+      expect(element.querySelector("[data-testid=move-error]")?.textContent).toBe("“notes.md” already exists.");
+      submitWith(element, "a/b.png");
+      expect(element.querySelector("[data-testid=move-error]")?.textContent).toContain("must not contain “/”");
+
+      submitWith(element, "brand.png");
+      const request = http.expectOne(`${FILES_URL}/move`);
+      expect(request.request.body).toEqual({ items: [{ kind: "file", fileId: uuid(1), to: "brand.png" }] });
+      request.flush({ movedFiles: 1, updatedReferences: [{ slug: "mira", name: "Mira" }] });
+      http.expectOne(FILES_URL).flush(listBody([file("brand.png", uuid(1)), file("notes.md", uuid(2))]));
+      fixture.detectChanges();
+      expect(element.querySelector("[data-testid=move-dialog]")).toBeNull();
+      expect(element.querySelector("[data-testid=files-notice]")?.textContent).toBe("Moved: 1 file. Paths updated in: Mira.");
+    });
+
+    it("moves a selection of files and folders into a chosen folder, never into itself", () => {
+      const element = load([file("art/a.png", uuid(1)), file("art/deep/b.png", uuid(2)), file("final/c.png", uuid(3)), file("notes.md", uuid(4))]);
+      const boxes = element.querySelectorAll<HTMLInputElement>("[data-testid=files-select-row]");
+      boxes[0]?.click();
+      boxes[2]?.click();
+      fixture.detectChanges();
+      element.querySelector<HTMLButtonElement>("[data-testid=files-move-selection]")?.click();
+      fixture.detectChanges();
+      const folders = element.querySelectorAll<HTMLButtonElement>("[data-testid=move-folders] button");
+      expect(Array.from(folders).map((button) => button.textContent)).toEqual(["All files", "final"]);
+      submitWith(element, "art/deep");
+      expect(element.querySelector("[data-testid=move-error]")?.textContent).toContain("cannot be moved into itself");
+
+      folders[1]?.click();
+      element.querySelector<HTMLButtonElement>("[data-testid=move-submit]")?.click();
+      const request = http.expectOne(`${FILES_URL}/move`);
+      expect(request.request.body).toEqual({
+        items: [
+          { kind: "folder", from: "art", to: "final/art" },
+          { kind: "file", fileId: uuid(4), to: "final/notes.md" },
+        ],
+      });
+      request.flush({ message: "gone" }, { status: 500, statusText: "Error" });
+      fixture.detectChanges();
+      expect(element.querySelector("[data-testid=move-error]")).not.toBeNull();
+    });
   });
 
   it("names the archive after a single folder", () => {

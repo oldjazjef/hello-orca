@@ -205,7 +205,7 @@ describe("reference sync texts", () => {
     expect(decisionRef("mira", "2026-01-01T00:00:00.000Z", "No hat")).toBe(decisionRef("mira", "2026-01-01T00:00:00.000Z", "No hat"));
     expect(decisionRef("mira", "2026-01-01T00:00:00.000Z", "No hat")).not.toBe(decisionRef("mira", "2026-01-01T00:00:00.000Z", "Red hair"));
     expect(decisionRef("mira", "a", "b")).toMatch(/^mira#[0-9a-f]{12}$/);
-    const text = contentText({ version: 1, name: "Mira", kind: "character", description: "Mage.", context: "Main figure.", traits: ["red hair"], decisions: [], palette: ["#ff0000"], promptTemplate: "", history: [] });
+    const text = contentText({ version: 1, name: "Mira", kind: "character", description: "Mage.", context: "Main figure.", traits: ["red hair"], decisions: [], palette: ["#ff0000"], promptTemplate: "", linkedFiles: [], history: [] });
     expect(text).toBe("Mage.\n\nMain figure.\n\nFixed rules:\n- red hair\n\nPalette: #ff0000");
   });
 });

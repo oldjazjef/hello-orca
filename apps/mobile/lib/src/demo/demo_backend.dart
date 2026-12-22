@@ -74,6 +74,9 @@ class DemoBackend extends http.BaseClient {
 
   /// Files of the demo projects; `text == null` serves the bundled picture.
   final Map<String, ({_Json json, String? text})> _projectFiles = {};
+
+  /// IDs of the files the reference "Mira" uses; they stay its files when they are moved.
+  final Set<String> _miraFiles = {};
   final List<_Json> _runners = <_Json>[];
   final List<Timer> _timers = <Timer>[];
   int _nextId = 1;
@@ -262,6 +265,11 @@ class DemoBackend extends http.BaseClient {
         ];
         return _json({
           'files': files,
+          'references': [
+            for (final file in files)
+              if (_miraFiles.contains(file['id']))
+                {'fileId': file['id'], 'slug': 'mira', 'name': 'Mira'},
+          ],
           'usedBytes': files.fold<int>(
             0,
             (sum, file) => sum + (file['sizeBytes'] as int? ?? 0),
@@ -271,6 +279,11 @@ class DemoBackend extends http.BaseClient {
         });
       case ('GET', ['workspaces', _, 'projects', final project, 'references']):
         return _json({'references': _references(project)});
+      case (
+        'POST',
+        ['workspaces', _, 'projects', final project, 'files', 'move'],
+      ):
+        return _json(_moveFiles(project, _decode(body)));
       case ('POST', ['workspaces', _, 'projects', _, 'files', 'archive']):
         // An empty ZIP archive (only the end-of-central-directory record): the demo has no file contents to pack.
         return _bytes(
@@ -2863,7 +2876,7 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
           'images': [
             for (final file in _projectFiles.values)
               if (file.json['projectId'] == project &&
-                  _text(file.json, 'path').startsWith('design/icons/') &&
+                  _miraFiles.contains(file.json['id']) &&
                   entry.key == 'mira')
                 file.json,
           ],
@@ -2871,6 +2884,42 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
           'updatedAt': _time(30),
         },
     ];
+  }
+
+  /// Renames and moves like the server (the app checks the targets before): new paths, same IDs.
+  _Json _moveFiles(String project, Object? body) {
+    final moved = <String>{};
+    for (final item in _list(switch (body) {
+      {'items': final items} => items,
+      _ => null,
+    })) {
+      for (final MapEntry(key: id, value: file) in _projectFiles.entries) {
+        if (file.json['projectId'] != project) {
+          continue;
+        }
+        final path = _text(file.json, 'path');
+        switch (item) {
+          case {'kind': 'file', 'fileId': final fileId, 'to': final String to}
+              when fileId == id:
+            file.json['path'] = to;
+            moved.add(id);
+          case {
+                'kind': 'folder',
+                'from': final String from,
+                'to': final String to,
+              }
+              when path.startsWith('$from/'):
+            file.json['path'] = '$to${path.substring(from.length)}';
+            moved.add(id);
+        }
+      }
+    }
+    return {
+      'movedFiles': moved.length,
+      'updatedReferences': [
+        if (moved.any(_miraFiles.contains)) {'slug': 'mira', 'name': 'Mira'},
+      ],
+    };
   }
 
   void _seedFiles(String project) {
@@ -2884,6 +2933,9 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     }) {
       final id = _id();
       final agent = author != _text(user, 'displayName');
+      if (path.startsWith('design/icons/')) {
+        _miraFiles.add(id);
+      }
       _projectFiles[id] = (
         json: {
           'id': id,

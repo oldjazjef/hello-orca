@@ -49,6 +49,7 @@ references/
   ],
   "palette": ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222"],
   "promptTemplate": "Pixel-art sprite of Mira, {pose}, facing {direction}. Only the palette, 1 px outline, no anti-aliasing.",
+  "linkedFiles": ["episode-1/mira-back.png"],
   "history": [
     { "at": "2026-12-16T15:00:00.000Z", "by": "Eme", "kind": "created", "text": "Mira" },
     { "at": "2026-12-17T09:12:00.000Z", "by": "Eme", "kind": "decision", "text": "Mira wears no hat" },
@@ -58,7 +59,24 @@ references/
 }
 ```
 
-`context`, `decisions` and `history` are optional (older sheets stay valid).
+`context`, `decisions`, `linkedFiles` and `history` are optional (older sheets stay valid).
+
+### Renaming and moving files
+
+Files and folders can be renamed and moved in **Files** (web and app). Files that a reference uses carry a label with
+its name: files in its folder, linked files and files whose path one of its texts names. When they move, the reference
+follows in the same transaction:
+
+- Paths in the description, background, rules, decisions and prompt template are rewritten, also paths relative to the
+  reference's folder. The history keeps its old entries and notes the move.
+- A file moved out of the reference's folder stays part of the reference through `linkedFiles`; moved back, the link is
+  dropped. `read_reference` hands linked files to the agent like the others. Removing a linked file in the editor
+  only removes the link.
+- Renaming the folder `references/<slug>/` renames the reference; its knowledge entries stay the same entries. The
+  folder with its sheet cannot leave `references/`.
+
+Boards, chat attachments and image reviews get the new path too. Nothing is ever overwritten: a target that exists is
+refused (409), and a request moves everything or nothing.
 
 ### Background, decisions and history
 
@@ -85,6 +103,8 @@ API (any workspace member):
 - `GET /api/workspaces/:w/projects/:p/references`: all references with sheet, problem and images
 - `PUT /api/workspaces/:w/projects/:p/references/:slug`: create or replace the sheet (body = `ReferenceSheet`)
 - `DELETE /api/workspaces/:w/projects/:p/references/:slug`: delete the folder with all images
+- `POST /api/workspaces/:w/projects/:p/files/move`: rename or move,
+  `{ items: [{ kind: "file", fileId, to } | { kind: "folder", from, to }] }` with complete new paths
 - Images: the normal Files upload, `PUT …/files/content?path=references/<slug>/<name>`
 
 ## For agents

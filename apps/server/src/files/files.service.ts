@@ -9,7 +9,7 @@ import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { requireProject } from "../common/project-lookup.js";
-import { DATABASE, type Database } from "../db/database.module.js";
+import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { jobs, type ProjectFileRow, projectFiles, projects, runners, users } from "../db/schema.js";
 import { BlobTooLargeError, FileStorage } from "./file-storage.js";
 import { mimeTypeOf } from "./mime-types.js";
@@ -246,6 +246,52 @@ export class FilesService {
     return this.write(projectId, path, Readable.from([bytes]), writer);
   }
 
+  /** The files with these exact paths (e.g. files a reference links); missing ones are left out. */
+  async listByPaths(projectId: string, paths: readonly string[]): Promise<ProjectFile[]> {
+    if (paths.length === 0) {
+      return [];
+    }
+    const rows = await this.db
+      .select()
+      .from(projectFiles)
+      .where(and(eq(projectFiles.projectId, projectId), inArray(projectFiles.path, [...paths])))
+      .orderBy(asc(projectFiles.path));
+    return rows.map((row) => this.toDto(row));
+  }
+
+  /**
+   * Replaces the content of an existing file within the caller's transaction, which must hold the project's lock. The
+   * caller discards `newKey` with `discardBlob` if the transaction fails, or `oldKey` once it is committed.
+   */
+  async replaceContent(tx: Transaction, projectId: string, path: string, bytes: Buffer, writer: FileWriter): Promise<{ newKey: string; oldKey: string }> {
+    const author = await this.authorOf(writer);
+    const blob = await this.storage.write(projectId, Readable.from([bytes]), this.config.files.fileMaxBytes);
+    const where = and(eq(projectFiles.projectId, projectId), eq(projectFiles.path, path));
+    const [existing] = await tx.select({ storageKey: projectFiles.storageKey }).from(projectFiles).where(where).limit(1);
+    if (existing === undefined) {
+      await this.removeBlob(projectId, blob.storageKey);
+      throw new NotFoundException(`There is no file "${path}" in Files.`);
+    }
+    await tx
+      .update(projectFiles)
+      .set({
+        storageKey: blob.storageKey,
+        sizeBytes: blob.sizeBytes,
+        sha256: blob.sha256,
+        updatedByUserId: author.userId,
+        updatedByJobId: author.jobId,
+        updatedByJobNumber: author.jobNumber,
+        updatedByName: author.name,
+        updatedAt: new Date(),
+      })
+      .where(where);
+    return { newKey: blob.storageKey, oldKey: existing.storageKey };
+  }
+
+  async discardBlob(projectId: string, storageKey: string): Promise<void> {
+    await this.removeBlob(projectId, storageKey);
+  }
+
   /** Deletes all files under a prefix (e.g. a reference folder); returns how many were deleted. */
   async removeByPrefix(projectId: string, prefix: string): Promise<number> {
     if (prefix === "" || !prefix.endsWith("/")) {
@@ -326,6 +372,7 @@ export class FilesService {
       .limit(FILE_LIST_MAX);
     return {
       files: rows.map((row) => this.toDto(row)),
+      references: [],
       usedBytes: await this.usedBytes(projectId),
       quotaBytes: await this.quotaBytesOf(projectId),
       fileMaxBytes: this.config.files.fileMaxBytes,

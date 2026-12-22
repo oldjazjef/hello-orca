@@ -1,21 +1,17 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, type OnInit, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideCornerLeftUp, lucideFolder } from "@ng-icons/lucide";
-import {
-  FILE_PATH_MAX_DEPTH,
-  FILE_PATH_MAX_LENGTH,
-  FILE_SEGMENT_MAX_LENGTH,
-  filePathProblem,
-  type ProjectFile,
-  type ProjectFileListResponse,
-} from "@orca/protocol";
+import { lucideCornerLeftUp, lucideFolder, lucideDownload, lucideFolderInput, lucidePencil, lucideTrash2 } from "@ng-icons/lucide";
+import type { MoveFilesResponse, ProjectFile, ProjectFileListResponse } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { formatDateTime, formatNumber, t } from "../i18n/i18n";
 import { isPreviewImage } from "../chat/composer-attachments";
 import { EmptyState } from "../ui/empty-state";
 import { ImageGallery } from "../ui/image-viewer";
+import { Pill } from "../ui/pill";
+import { localizedPathProblem } from "./file-path-problem";
+import { type MoveMode, type MoveSource, MoveFilesDialog } from "./move-files-dialog";
 import {
   type FilesEntry,
   type FilesLayout,
@@ -72,48 +68,6 @@ export function formatTime(iso: string): string {
   return formatDateTime(iso, { dateStyle: "short", timeStyle: "short" });
 }
 
-// Control characters, backslash and slash are forbidden in a path segment (same rule as `filePathProblem`).
-// eslint-disable-next-line no-control-regex
-const FORBIDDEN_SEGMENT_CHARS = /[\u0000-\u001f\u007f/\\]/;
-
-/**
- * Path problem in the active language, or `undefined` if the path is valid. The rules come from `filePathProblem` in
- * `@orca/protocol` (English only); this maps them to translated texts.
- */
-export function localizedPathProblem(path: string): string | undefined {
-  if (filePathProblem(path) === undefined) {
-    return undefined;
-  }
-  if (path === "") {
-    return t("project.files.pathProblem.empty");
-  }
-  if (path.length > FILE_PATH_MAX_LENGTH) {
-    return t("project.files.pathProblem.tooLong", { max: FILE_PATH_MAX_LENGTH });
-  }
-  const segments = path.split("/");
-  if (segments.length > FILE_PATH_MAX_DEPTH) {
-    return t("project.files.pathProblem.tooDeep", { max: FILE_PATH_MAX_DEPTH });
-  }
-  for (const segment of segments) {
-    if (segment === "") {
-      return t("project.files.pathProblem.slashes");
-    }
-    if (segment === "." || segment === "..") {
-      return t("project.files.pathProblem.dots");
-    }
-    if (segment.trim() !== segment) {
-      return t("project.files.pathProblem.spaces");
-    }
-    if (segment.length > FILE_SEGMENT_MAX_LENGTH) {
-      return t("project.files.pathProblem.segmentTooLong", { max: FILE_SEGMENT_MAX_LENGTH });
-    }
-    if (FORBIDDEN_SEGMENT_CHARS.test(segment)) {
-      return t("project.files.pathProblem.forbidden");
-    }
-  }
-  return filePathProblem(path);
-}
-
 function entryKey(entry: FilesEntry): string {
   return entry.kind === "folder" ? `folder:${entry.path}` : `file:${entry.file.id}`;
 }
@@ -144,8 +98,8 @@ function saveBlobFromUrl(url: string, name: string): void {
 @Component({
   selector: "orca-project-files",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EmptyState, NgIcon, ImageGallery],
-  providers: [provideIcons({ lucideFolder, lucideCornerLeftUp })],
+  imports: [EmptyState, NgIcon, ImageGallery, MoveFilesDialog, Pill],
+  providers: [provideIcons({ lucideFolder, lucideCornerLeftUp, lucideDownload, lucideFolderInput, lucidePencil, lucideTrash2 })],
   template: `
     <section class="section" aria-labelledby="files-heading" data-testid="project-files">
       <div class="section-head">
@@ -184,6 +138,10 @@ function saveBlobFromUrl(url: string, name: string): void {
         <p class="field-error" role="alert" data-testid="files-error">{{ message }}</p>
       }
 
+      @if (notice(); as message) {
+        <p class="hint" role="status" data-testid="files-notice">{{ message }}</p>
+      }
+
       @if (list(); as current) {
         @if (current.files.length === 0) {
           <orca-empty-state
@@ -219,6 +177,7 @@ function saveBlobFromUrl(url: string, name: string): void {
               <button type="button" class="btn btn-sm btn-primary" [disabled]="busy()" (click)="downloadSelection()" data-testid="files-download-selection">
                 {{ selectionIsSingleFile() ? t("project.files.select.download") : t("project.files.select.downloadZip") }}
               </button>
+              <button type="button" class="btn btn-sm" [disabled]="busy()" (click)="moveSelection()" data-testid="files-move-selection">{{ t("project.files.move.action") }}</button>
               <button type="button" class="btn btn-sm btn-ghost" (click)="clearSelection()" data-testid="files-clear-selection">{{ t("project.files.select.clear") }}</button>
             </div>
           }
@@ -267,11 +226,41 @@ function saveBlobFromUrl(url: string, name: string): void {
                         <button type="button" class="link" (click)="openFolder(entry.path)" [attr.aria-label]="t('project.files.layout.openFolder', { name: entry.name })">
                           <ng-icon class="icon folder-icon" name="lucideFolder" aria-hidden="true" />{{ entry.name }}
                         </button>
+                        @if (referenceNames(entry); as names) {
+                          @if (names.length > 0) {
+                            <orca-pill class="reference" variant="purple" [title]="names.join(', ')" data-testid="files-reference">{{ referenceLabel(names) }}</orca-pill>
+                          }
+                        }
                       </td>
                       <td class="num">{{ formatBytes(entry.sizeBytes) }}</td>
                       <td class="hint wide-only">{{ fileCountLabel(entry.fileCount) }}</td>
                       <td class="num wide-only">{{ formatTime(entry.updatedAt) }}</td>
-                      <td></td>
+                      <td class="actions">
+                        <div class="actions-inner">
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-ghost icon-btn"
+                          (click)="startMove('rename', [entry])"
+                          [disabled]="busy()"
+                          [title]="t('project.files.move.rename')"
+                          [attr.aria-label]="t('project.files.move.renameLabel', { path: pathOf(entry) })"
+                          data-testid="files-rename"
+                        >
+                          <ng-icon name="lucidePencil" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-ghost icon-btn"
+                          (click)="startMove('move', [entry])"
+                          [disabled]="busy()"
+                          [title]="t('project.files.move.action')"
+                          [attr.aria-label]="t('project.files.move.actionLabel', { path: pathOf(entry) })"
+                          data-testid="files-move"
+                        >
+                          <ng-icon name="lucideFolderInput" aria-hidden="true" />
+                        </button>
+                        </div>
+                      </td>
                     </tr>
                   } @else {
                     <tr [class.selected]="isSelected(entry)" data-testid="files-row">
@@ -285,21 +274,57 @@ function saveBlobFromUrl(url: string, name: string): void {
                           }
                         }
                         <a [href]="contentUrl(entry.file)" target="_blank" rel="noopener" [attr.data-viewer-image]="isImage(entry.file) ? entry.file.path : null">{{ nameOf(entry.file.path) }}</a>
+                        @if (referenceNames(entry); as names) {
+                          @if (names.length > 0) {
+                            <orca-pill class="reference" variant="purple" [title]="names.join(', ')" data-testid="files-reference">{{ referenceLabel(names) }}</orca-pill>
+                          }
+                        }
                       </td>
                       <td class="num">{{ formatBytes(entry.file.sizeBytes) }}</td>
                       <td class="wide-only">{{ authorOf(entry.file) }}</td>
                       <td class="num wide-only">{{ formatTime(entry.file.updatedAt) }}</td>
                       <td class="actions">
                         <div class="actions-inner">
-                        <a class="btn btn-sm" [href]="contentUrl(entry.file) + '?download=1'" download>{{ t("project.files.download") }}</a>
                         <button
                           type="button"
-                          class="btn btn-sm btn-ghost danger"
+                          class="btn btn-sm btn-ghost icon-btn"
+                          (click)="startMove('rename', [entry])"
+                          [disabled]="busy()"
+                          [title]="t('project.files.move.rename')"
+                          [attr.aria-label]="t('project.files.move.renameLabel', { path: pathOf(entry) })"
+                          data-testid="files-rename"
+                        >
+                          <ng-icon name="lucidePencil" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-ghost icon-btn"
+                          (click)="startMove('move', [entry])"
+                          [disabled]="busy()"
+                          [title]="t('project.files.move.action')"
+                          [attr.aria-label]="t('project.files.move.actionLabel', { path: pathOf(entry) })"
+                          data-testid="files-move"
+                        >
+                          <ng-icon name="lucideFolderInput" aria-hidden="true" />
+                        </button>
+                        <a
+                          class="btn btn-sm btn-ghost icon-btn"
+                          [href]="contentUrl(entry.file) + '?download=1'"
+                          download
+                          [title]="t('project.files.download')"
+                          [attr.aria-label]="t('project.files.downloadLabel', { path: entry.file.path })"
+                        >
+                          <ng-icon name="lucideDownload" aria-hidden="true" />
+                        </a>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-ghost icon-btn danger"
+                          [title]="t('project.files.remove')"
                           (click)="remove(entry.file)"
                           [disabled]="busy()"
                           [attr.aria-label]="t('project.files.removeLabel', { path: entry.file.path })"
                         >
-                          {{ t("project.files.remove") }}
+                          <ng-icon name="lucideTrash2" aria-hidden="true" />
                         </button>
                         </div>
                       </td>
@@ -321,6 +346,19 @@ function saveBlobFromUrl(url: string, name: string): void {
         <p class="hint" role="status">{{ t("project.files.loading") }}</p>
       }
     </section>
+
+    @if (moving(); as job) {
+      <orca-move-files-dialog
+        [workspaceId]="workspaceId()"
+        [projectId]="projectId()"
+        [mode]="job.mode"
+        [sources]="job.sources"
+        [files]="list()?.files ?? []"
+        [folder]="uploadFolder()"
+        (closed)="moving.set(undefined)"
+        (moved)="onMoved($event)"
+      />
+    }
   `,
   styles: `
     /* Fills the files view: heading, upload and toolbar stay put, only the table body scrolls. */
@@ -469,9 +507,19 @@ function saveBlobFromUrl(url: string, name: string): void {
     }
     .actions-inner {
       display: flex;
-      gap: calc(var(--spacing) * 2);
-      justify-content: flex-end;
+      align-items: center;
+      gap: calc(var(--spacing) * 1);
       white-space: nowrap;
+    }
+    .icon-btn {
+      padding-inline: calc(var(--spacing) * 2);
+      font-size: 1.05rem;
+      color: var(--muted-foreground);
+    }
+    .reference {
+      display: flex;
+      inline-size: fit-content;
+      margin-block-start: calc(var(--spacing) * 1);
     }
     .check {
       inline-size: 1%;
@@ -497,7 +545,7 @@ function saveBlobFromUrl(url: string, name: string): void {
     .more-row td {
       text-align: center;
     }
-    .danger {
+    .icon-btn.danger {
       color: var(--destructive);
     }
     /* Small screens: less above the table so it keeps most of the height; fewer columns. */
@@ -529,6 +577,10 @@ function saveBlobFromUrl(url: string, name: string): void {
         inline-size: 100%;
         min-inline-size: 9rem;
       }
+      .actions-inner {
+        display: grid;
+        grid-template-columns: repeat(2, max-content);
+      }
       .section > .scroller {
         min-block-size: 10rem;
       }
@@ -546,6 +598,10 @@ export class ProjectFilesSection implements OnInit {
   protected readonly list = signal<ProjectFileListResponse | undefined>(undefined);
   protected readonly error = signal<string | undefined>(undefined);
   protected readonly busy = signal(false);
+  /** Result of the last move, e.g. which references were updated. */
+  protected readonly notice = signal<string | undefined>(undefined);
+  /** The open rename or move dialog. */
+  protected readonly moving = signal<{ readonly mode: MoveMode; readonly sources: readonly MoveSource[] } | undefined>(undefined);
   protected readonly formatBytes = formatBytes;
   protected readonly formatTime = formatTime;
   protected readonly parentOf = parentFolder;
@@ -559,6 +615,15 @@ export class ProjectFilesSection implements OnInit {
   /** Selected rows: `file:<id>` or `folder:<path>`. A folder stands for everything below it. */
   protected readonly selection = signal<ReadonlySet<string>>(new Set());
   protected readonly formatNumber = formatNumber;
+
+  /** Names of the references that use a file, by file ID. */
+  private readonly referencesByFile = computed(() => {
+    const names = new Map<string, string[]>();
+    for (const { fileId, name } of this.list()?.references ?? []) {
+      names.set(fileId, [...(names.get(fileId) ?? []), name]);
+    }
+    return names;
+  });
 
   protected readonly crumbs = computed(() => folderCrumbs(this.folder()));
   protected readonly entries = computed<readonly FilesEntry[]>(() => {
@@ -624,6 +689,49 @@ export class ProjectFilesSection implements OnInit {
 
   protected clearSelection(): void {
     this.selection.set(new Set());
+  }
+
+  protected pathOf(entry: FilesEntry): string {
+    return entry.kind === "folder" ? entry.path : entry.file.path;
+  }
+
+  /** References that use the file, or any file below the folder. */
+  protected referenceNames(entry: FilesEntry): readonly string[] {
+    const byFile = this.referencesByFile();
+    if (entry.kind === "file") {
+      return byFile.get(entry.file.id) ?? [];
+    }
+    if (byFile.size === 0) {
+      return [];
+    }
+    const below = (this.list()?.files ?? []).filter((file) => file.path.startsWith(`${entry.path}/`));
+    return [...new Set(below.flatMap((file) => byFile.get(file.id) ?? []))].sort((a, b) => a.localeCompare(b));
+  }
+
+  protected referenceLabel(names: readonly string[]): string {
+    return names.length === 1 ? t("project.files.reference.one", { name: names[0] ?? "" }) : t("project.files.reference.other", { count: formatNumber(names.length) });
+  }
+
+  protected startMove(mode: MoveMode, entries: readonly FilesEntry[]): void {
+    this.notice.set(undefined);
+    this.error.set(undefined);
+    this.moving.set({
+      mode,
+      sources: entries.map((entry) => ({ kind: entry.kind, path: this.pathOf(entry), fileId: entry.kind === "file" ? entry.file.id : undefined, references: this.referenceNames(entry) })),
+    });
+  }
+
+  protected moveSelection(): void {
+    this.startMove("move", this.entries().filter((entry) => this.isSelected(entry)));
+  }
+
+  protected onMoved(result: MoveFilesResponse): void {
+    const names = result.updatedReferences.map((reference) => reference.name).join(", ");
+    const files = this.fileCountLabel(result.movedFiles);
+    this.notice.set(names === "" ? t("project.files.move.done", { files }) : t("project.files.move.doneReferences", { files, names }));
+    this.moving.set(undefined);
+    this.clearSelection();
+    this.reload();
   }
 
   private selectedFile(): ProjectFile | undefined {

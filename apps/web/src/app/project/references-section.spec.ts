@@ -17,6 +17,7 @@ const mira: ProjectReference = {
     decisions: [{ at: "2026-12-17T09:00:00.000Z", by: "Eme", decision: "No hat", reason: "Hid the face." }],
     palette: ["#d9452b"],
     promptTemplate: "Sprite of Mira, {pose}.",
+    linkedFiles: [],
     history: [
       { at: "2026-12-16T10:00:00.000Z", by: "Eme", kind: "created", text: "Mira" },
       { at: "2026-12-17T09:00:00.000Z", by: "Eme", kind: "decision", text: "No hat" },
@@ -56,6 +57,7 @@ describe("draftToSheet", () => {
         ],
         palette: ["#AABBCC"],
         promptTemplate: " p ",
+        linkedFiles: ["art/a.png"],
       }),
     ).toEqual({
       version: 1,
@@ -67,6 +69,7 @@ describe("draftToSheet", () => {
       decisions: [{ at: "2026-12-17T09:00:00.000Z", by: "Eme", decision: "No hat", reason: "" }],
       palette: ["#aabbcc"],
       promptTemplate: "p",
+      linkedFiles: ["art/a.png"],
     });
   });
 });
@@ -118,6 +121,26 @@ describe("ReferencesSection", () => {
     input.dispatchEvent(new Event("input"));
     fixture.detectChanges();
   }
+
+  it("shows a linked file with its path and only removes the link", () => {
+    const sheet = mira.sheet;
+    const image = mira.images[0];
+    if (sheet === null || image === undefined) {
+      throw new Error("The fixture has no sheet or image");
+    }
+    http.expectOne(BASE).flush({ references: [{ ...mira, sheet: { ...sheet, linkedFiles: ["art/front.png"] }, images: [{ ...image, path: "art/front.png" }] }] });
+    fixture.detectChanges();
+    button("[data-testid=reference-card]").click();
+    fixture.detectChanges();
+    expect(query("[data-testid=reference-images] figcaption").textContent).toBe("art/front.png");
+    button("[data-testid=reference-images] figure button").click();
+    const request = http.expectOne(`${BASE}/mira`);
+    expect(request.request.method).toBe("PUT");
+    expect(request.request.body).toMatchObject({ name: "Mira", linkedFiles: [] });
+    request.flush({ ...mira, images: [] });
+    fixture.detectChanges();
+    expect(hostElement(fixture).querySelector("[data-testid=reference-images] img")).toBeNull();
+  });
 
   it("lists references and opens one in the editor", () => {
     http.expectOne(BASE).flush({ references: [mira] });
@@ -178,7 +201,7 @@ describe("ReferencesSection", () => {
     button("[data-testid=reference-save]").click();
     const request = http.expectOne(`${BASE}/old-bob`);
     expect(request.request.method).toBe("PUT");
-    expect(request.request.body).toEqual({ version: 1, name: "Old Bob", kind: "style", description: "", context: "", traits: ["grey beard", "brown hat"], decisions: [], palette: ["#d9452b"], promptTemplate: "" });
+    expect(request.request.body).toEqual({ version: 1, name: "Old Bob", kind: "style", description: "", context: "", traits: ["grey beard", "brown hat"], decisions: [], palette: ["#d9452b"], promptTemplate: "", linkedFiles: [] });
     request.flush({ ...mira, slug: "old-bob", images: [], sheet: { ...mira.sheet, name: "Old Bob" } });
     fixture.detectChanges();
     expect(hostElement(fixture).querySelectorAll("[data-testid=reference-card]")).toHaveLength(1);
