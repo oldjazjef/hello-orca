@@ -54,8 +54,33 @@ describe("KnowledgeHintCard", () => {
     http.verify();
   });
 
+  it("is collapsed until its heading is clicked, and closes again", () => {
+    const element = setup(hint({ mode: "auto", status: "info", entries: [entry(), entry({ entryId: OTHER_ID })] }));
+    const toggle = element.querySelector<HTMLButtonElement>("[data-testid=hint-toggle]");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle?.textContent).toContain("2");
+    expect(element.querySelector("[data-testid=hint-entries]")).toBeNull();
+    expect(element.textContent).not.toContain("These approved entries apply");
+    toggle?.click();
+    fixture.detectChanges();
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(element.querySelectorAll("[data-testid=hint-entry]")).toHaveLength(2);
+    toggle?.click();
+    fixture.detectChanges();
+    expect(element.querySelector("[data-testid=hint-entries]")).toBeNull();
+  });
+
+  it("keeps an open question and its buttons visible while the entries are collapsed", () => {
+    const element = setup(hint());
+    expect(element.querySelector("[data-testid=hint-entries]")).toBeNull();
+    expect(element.textContent).toContain("Apply them in this project too?");
+    expect(element.querySelector("[data-testid=hint-yes]")).not.toBeNull();
+  });
+
   it("lists the entries of an information card without buttons", () => {
     const element = setup(hint({ mode: "hints", status: "info", entries: [entry(), entry({ entryId: OTHER_ID, kind: "decision", title: "Use Postgres" })] }));
+    element.querySelector<HTMLButtonElement>("[data-testid=hint-toggle]")?.click();
+    fixture.detectChanges();
     expect(element.textContent).toContain("Related knowledge");
     expect(element.querySelectorAll("[data-testid=hint-entry]")).toHaveLength(2);
     expect(element.textContent).toContain("from Admin tool");

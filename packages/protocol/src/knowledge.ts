@@ -289,7 +289,8 @@ export const KnowledgeSettings = z.object({
 export type KnowledgeSettings = z.infer<typeof KnowledgeSettings>;
 
 export const DEFAULT_KNOWLEDGE_SETTINGS: KnowledgeSettings = {
-  proactivity: "ask",
+  // Knowledge appears in the chat only when someone asks for it; `hints` and `ask` are opt-in.
+  proactivity: "silent",
   trustedSources: [...DEFAULT_TRUSTED_SOURCES],
   reviewers: "owner_admin",
   shareWith: "none",
