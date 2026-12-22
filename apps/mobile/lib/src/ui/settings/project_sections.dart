@@ -8,6 +8,7 @@ import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/files/file_tree.dart';
 import 'package:orca_mobile/src/settings/team_draft.dart';
 import 'package:orca_mobile/src/settings/validators.dart';
+import 'package:orca_mobile/src/ui/mention_text_field.dart';
 import 'package:orca_mobile/src/ui/settings/settings_widgets.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -881,7 +882,12 @@ class _CoordinatorScreenState extends State<CoordinatorScreen> {
                     : null,
               ),
               const SizedBox(height: 12),
-              TextField(
+              MentionTextField(
+                fieldKey: const Key('coordinator-prompt'),
+                loadCandidates: () => _s.api.contextMentionCandidates(
+                  _s.workspaceId,
+                  _s.projectId,
+                ),
                 controller: _prompt,
                 enabled: editable,
                 minLines: 6,

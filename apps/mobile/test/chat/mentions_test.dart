@@ -99,7 +99,7 @@ void main() {
     expect(filterMentionCandidates(all, '', limit: 2), hasLength(2));
   });
 
-  group('context mentions (@ref:, @board:, @job:)', () {
+  group('context mentions (@ref:, @board:, @file:, @job:)', () {
     final people = [
       candidate('coder', 'Coder', kind: MentionKind.agent),
       candidate('ada', 'Ada Lovelace'),
@@ -122,6 +122,16 @@ void main() {
         key: 'level-ideas',
         label: 'Level ideas',
         elementCount: 3,
+      ),
+      ContextMentionCandidate(
+        kind: ContextMentionKind.file,
+        key: 'drafts/logo.png',
+        label: 'logo.png',
+      ),
+      ContextMentionCandidate(
+        kind: ContextMentionKind.file,
+        key: 'Ideen/Logo neu.png',
+        label: 'Logo neu.png',
       ),
       ContextMentionCandidate(
         kind: ContextMentionKind.job,
@@ -157,7 +167,7 @@ void main() {
     });
 
     test('a bare @ lists the categories, then people', () {
-      expect(tokens('@'), ['ref:', 'board:', 'job:', 'coder', 'ada']);
+      expect(tokens('@'), ['ref:', 'board:', 'file:', 'job:', 'coder', 'ada']);
     });
 
     test('after the colon only items of that kind', () {
@@ -167,6 +177,16 @@ void main() {
       expect(tokens('@job:#1'), ['job:12']);
       expect(tokens('@job:walk'), ['job:7']);
       expect(tokens('@team:'), isEmpty);
+    });
+
+    test('files by any part of the path, paths with spaces quoted', () {
+      expect(tokens('@file:drafts/'), ['file:drafts/logo.png']);
+      expect(tokens('@file:logo'), [
+        'file:drafts/logo.png',
+        'file:"Ideen/Logo neu.png"',
+      ]);
+      expect(tokens('@file:"ideen/logo n'), ['file:"Ideen/Logo neu.png"']);
+      expect(activeMentionQuery('@file:drafts/logo.png ', 22), isNull);
     });
 
     test('from two letters also matching items without the category', () {

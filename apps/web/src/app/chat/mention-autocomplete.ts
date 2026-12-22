@@ -1,4 +1,4 @@
-import type { ContextMentionCandidate, ContextMentionKind, MentionCandidate } from "@orca/protocol";
+import { type ContextMentionCandidate, type ContextMentionKind, contextMentionToken, type MentionCandidate } from "@orca/protocol";
 
 /** An open @mention before the cursor: position of the `@` and the text typed so far (lower case). */
 export interface ActiveMention {
@@ -8,9 +8,9 @@ export interface ActiveMention {
 
 /**
  * `@` at the start of a word before the cursor, followed by handle characters (as on the server, FR-TEAM-05), or a
- * context mention being typed: `@ref:mi`, `@board:`, `@job:#1`.
+ * context mention being typed: `@ref:mi`, `@board:`, `@job:#1`, `@file:drafts/lo`, `@file:"my dra`.
  */
-const OPEN_MENTION = /(?:^|\s)@([a-zA-Z0-9-]*(?::#?[a-zA-Z0-9-]*)?)$/;
+const OPEN_MENTION = /(?:^|\s)@([a-z0-9-]*(?::#?[a-z0-9-]*)?|file:(?:"[^"\n]*|[^\s"]*))$/i;
 
 /** The @mention currently being typed at the cursor; `undefined` if the cursor is not in one. */
 export function activeMention(text: string, caret: number): ActiveMention | undefined {
@@ -71,12 +71,12 @@ export function jobTargetsIn(handles: readonly string[], candidates: readonly Me
   return candidates.filter((candidate) => candidate.kind !== "user" && handles.includes(candidate.handle.toLowerCase()));
 }
 
-// ---------------------------------------------------------------- Context mentions (@ref:, @board:, @job:)
+// ---------------------------------------------------------------- Context mentions (@ref:, @board:, @file:, @job:)
 
 /** The kinds of context mentions in the order the suggestions show them. */
-export const CONTEXT_KINDS: readonly ContextMentionKind[] = ["ref", "board", "job"];
+export const CONTEXT_KINDS: readonly ContextMentionKind[] = ["ref", "board", "file", "job"];
 
-/** One entry of the suggestion list: a person/team/agent, a category (`@ref:` …) or a reference, board or job. */
+/** One entry of the suggestion list: a person/team/agent, a category (`@ref:` …) or a reference, board, file or job. */
 export type Suggestion =
   | { readonly type: "mention"; readonly candidate: MentionCandidate }
   | { readonly type: "category"; readonly kind: ContextMentionKind }
@@ -90,7 +90,7 @@ export function suggestionToken(suggestion: Suggestion): string {
     case "category":
       return `${suggestion.kind}:`;
     case "context":
-      return `${suggestion.candidate.kind}:${suggestion.candidate.key}`;
+      return contextMentionToken(suggestion.candidate);
   }
 }
 
@@ -99,9 +99,9 @@ export function suggestionKey(suggestion: Suggestion): string {
   return suggestion.type === "mention" ? `${suggestion.candidate.kind}:${suggestion.candidate.handle}` : `${suggestion.type}:${suggestionToken(suggestion)}`;
 }
 
-/** References, boards or jobs of one kind that match the text after the colon: key prefix first, then name matches. */
+/** References, boards, files or jobs of one kind that match the text after the colon: key prefix first, then name matches. */
 export function filterContext(candidates: readonly ContextMentionCandidate[], kind: ContextMentionKind | undefined, query: string, limit = 8): ContextMentionCandidate[] {
-  const needle = query.toLowerCase().replace(/^#/, "");
+  const needle = query.toLowerCase().replace(/^[#"]/, "");
   const scored: { readonly candidate: ContextMentionCandidate; readonly rank: number; readonly index: number }[] = [];
   candidates.forEach((candidate, index) => {
     if (kind !== undefined && candidate.kind !== kind) {
@@ -123,9 +123,9 @@ export function filterContext(candidates: readonly ContextMentionCandidate[], ki
 
 /**
  * The suggestions for an open `@…`:
- * - `@ref:mi` (also `@board:`, `@job:12`) lists only references, boards or jobs of that kind;
- * - `@` alone lists people, teams and agents, then the categories `@ref:`, `@board:`, `@job:` (those with entries);
- * - `@mi` also lists categories that start with it and, from two letters, references, boards and jobs whose key or
+ * - `@ref:mi` (also `@board:`, `@file:logo`, `@job:12`) lists only entries of that kind;
+ * - `@` alone lists people, teams and agents, then the categories `@ref:`, `@board:`, `@file:`, `@job:` (those with entries);
+ * - `@mi` also lists categories that start with it and, from two letters, references, boards, files and jobs whose key or
  *   name contains it, so you find "Mira" without typing `ref:` first.
  */
 export function suggestionsFor(

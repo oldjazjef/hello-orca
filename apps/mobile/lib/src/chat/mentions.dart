@@ -45,9 +45,10 @@ class MentionQuery {
   final String query;
 }
 
-/// Also matches a context mention being typed: `@ref:mi`, `@board:`, `@job:#1`.
+/// Also matches a context mention being typed: `@ref:mi`, `@board:`, `@job:#1`, `@file:drafts/lo`,
+/// `@file:"my dra`.
 final RegExp _activeMentionPattern = RegExp(
-  r'(?:^|(?<=\s))@([a-z0-9-]{0,32}(?::#?[a-z0-9-]{0,80})?)$',
+  r'(?:^|(?<=\s))@([a-z0-9-]{0,32}(?::#?[a-z0-9-]{0,80})?|file:(?:"[^"\n]*|[^\s"]*))$',
   caseSensitive: false,
 );
 
@@ -97,9 +98,9 @@ List<MentionCandidate> filterMentionCandidates(
   return [...prefixMatches, ...labelMatches].take(limit).toList();
 }
 
-// ---------------------------------------------------------------- Context mentions (@ref:, @board:, @job:)
+// ---------------------------------------------------------------- Context mentions (@ref:, @board:, @file:, @job:)
 
-/// One entry of the suggestion list: a person/team/agent, a category (`@ref:` …) or a reference, board or job.
+/// One entry of the suggestion list: a person/team/agent, a category (`@ref:` …) or a reference, board, file or job.
 sealed class MentionSuggestion {
   const MentionSuggestion();
 
@@ -127,7 +128,7 @@ class CategorySuggestion extends MentionSuggestion {
   String get token => '${kind.wire}:';
 }
 
-/// A reference, board or job.
+/// A reference, board, file or job.
 class ContextSuggestion extends MentionSuggestion {
   const ContextSuggestion(this.candidate);
 
@@ -137,14 +138,14 @@ class ContextSuggestion extends MentionSuggestion {
   String get token => candidate.token;
 }
 
-/// References, boards or jobs (of [kind], or all) that match [query]: key prefix first, then matches in key or name.
+/// References, boards, files or jobs (of [kind], or all) that match [query]: key prefix first, then matches in key or name.
 List<ContextMentionCandidate> filterContextCandidates(
   List<ContextMentionCandidate> candidates,
   ContextMentionKind? kind,
   String query, {
   int limit = 8,
 }) {
-  final needle = query.toLowerCase().replaceFirst('#', '');
+  final needle = query.toLowerCase().replaceFirst(RegExp('^[#"]'), '');
   final prefix = <ContextMentionCandidate>[];
   final contains = <ContextMentionCandidate>[];
   for (final candidate in candidates) {
@@ -163,7 +164,7 @@ List<ContextMentionCandidate> filterContextCandidates(
 }
 
 /// The suggestions for an open `@…` (like `suggestionsFor` in the web app):
-/// `@ref:mi` lists only references (also `@board:`, `@job:`); `@` lists the categories with entries, then people, teams
+/// `@ref:mi` lists only references (also `@board:`, `@file:`, `@job:`); `@` lists the categories with entries, then people, teams
 /// and agents; `@mi` also lists matching categories and, from two letters, matching references, boards and jobs.
 List<MentionSuggestion> mentionSuggestions(
   MentionQuery query,

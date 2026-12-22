@@ -14,6 +14,7 @@ import {
 } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
+import { MentionField } from "../chat/mention-field";
 import { formatDateTime, t } from "../i18n/i18n";
 import { ImageGallery, ImageViewerState, isPlainClick } from "../ui/image-viewer";
 import { Pill } from "../ui/pill";
@@ -86,7 +87,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
 @Component({
   selector: "orca-references",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ImageGallery, Pill],
+  imports: [ImageGallery, MentionField, Pill],
   template: `
     <section class="section" aria-labelledby="references-heading" data-testid="references">
       <div class="section-head">
@@ -154,6 +155,8 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
             }
           </div>
 
+          <p class="hint">{{ t("chat.composer.context.fieldHint") }}</p>
+
           <div class="row">
             <label class="field grow">
               {{ t("references.form.name") }}
@@ -187,6 +190,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
               [value]="draft().description"
               (input)="patch({ description: value($event) })"
               [attr.placeholder]="t('references.form.descriptionPlaceholder')"
+              [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }"
               data-testid="reference-description"
             ></textarea>
           </label>
@@ -200,6 +204,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
               [value]="draft().context"
               (input)="patch({ context: value($event) })"
               [attr.placeholder]="t('references.form.contextPlaceholder')"
+              [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }"
               data-testid="reference-context"
             ></textarea>
           </label>
@@ -263,6 +268,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
               [value]="draft().traits"
               (input)="patch({ traits: value($event) })"
               [attr.placeholder]="t('references.form.traitsPlaceholder')"
+              [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }"
               data-testid="reference-traits"
             ></textarea>
           </label>
@@ -279,6 +285,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
                     [attr.placeholder]="t('references.form.decisionPlaceholder')"
                     [attr.aria-label]="t('references.form.decisionLabel', { index: $index + 1 })"
                     maxlength="500"
+                    [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }"
                     data-testid="reference-decision-text"
                   />
                   <input
@@ -287,6 +294,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
                     [attr.placeholder]="t('references.form.reasonPlaceholder')"
                     [attr.aria-label]="t('references.form.reasonLabel', { index: $index + 1 })"
                     maxlength="1000"
+                    [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }"
                     data-testid="reference-decision-reason"
                   />
                   <span class="hint">{{ decisionMeta(decision) }}</span>
@@ -332,6 +340,7 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
               [value]="draft().promptTemplate"
               (input)="patch({ promptTemplate: value($event) })"
               [attr.placeholder]="t('references.form.templatePlaceholder', { example: '{subject}' })"
+              [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }"
               data-testid="reference-template"
             ></textarea>
           </label>

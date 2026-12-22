@@ -120,10 +120,13 @@ export const chat = {
     context: {
       ref: "Reference",
       board: "Board",
+      file: "File",
       job: "Job",
       refHint: "Reference: style, character, brand …",
       boardHint: "Board of this project",
+      fileHint: "File in Files",
       jobHint: "Job by number",
+      fieldHint: "Type @ to point to references, boards or files.",
       count: "{count}",
       elements: "{count} elements",
     },

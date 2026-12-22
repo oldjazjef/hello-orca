@@ -11,6 +11,7 @@ import {
   type ScheduleOverlap,
 } from "@orca/protocol";
 import { ChatStore } from "../chat/chat-store";
+import { MentionField, type MentionScope } from "../chat/mention-field";
 import { formatDateTime, t } from "../i18n/i18n";
 import { browserTimeZone, DEFAULT_REPEAT, REPEAT_MODES, type RepeatMode, type RepeatModel, repeatModeLabel, repeatModelOf, timeZones, triggerOf, weekdayNames } from "./schedule-text";
 
@@ -35,6 +36,7 @@ function bounded(text: string, min: number, max: number, fallback: number): numb
 @Component({
   selector: "orca-schedule-form",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [MentionField],
   template: `
     <form class="card form" (submit)="submit($event)" novalidate data-testid="schedule-form">
       <h3 class="form-title">{{ schedule() === null ? t("schedules.form.newHeading") : t("schedules.form.editHeading") }}</h3>
@@ -55,7 +57,7 @@ function bounded(text: string, min: number, max: number, fallback: number): numb
       </div>
       <label>
         {{ t("schedules.form.instruction") }}
-        <textarea rows="3" [value]="instruction()" (input)="instruction.set(value($event))" [placeholder]="t('schedules.form.instructionPlaceholder')" maxlength="4000" data-testid="schedule-instruction"></textarea>
+        <textarea rows="3" [orcaMentions]="scope()" [value]="instruction()" (input)="instruction.set(value($event))" [placeholder]="t('schedules.form.instructionPlaceholder')" maxlength="4000" data-testid="schedule-instruction"></textarea>
       </label>
 
       <fieldset class="when">
@@ -265,6 +267,8 @@ function bounded(text: string, min: number, max: number, fallback: number): numb
 })
 export class ScheduleForm {
   protected readonly t = t;
+  /** Project whose references, boards and files the task can point to with `@`. */
+  readonly scope = input<MentionScope | null>(null);
   protected readonly value = valueOf;
   protected readonly checked = checkedOf;
   protected readonly bounded = bounded;

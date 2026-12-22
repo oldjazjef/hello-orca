@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   applyReferenceRecord,
+  contextMentionHint,
+  extractContextMentions,
   fillTemplate,
   findReference,
   groupReferenceFiles,
@@ -15,6 +17,7 @@ import {
   REFERENCE_TOOL_IMAGE_MAX_BYTES,
   REFERENCE_TOOL_IMAGES_MAX,
   REFERENCES_DIR,
+  type ReferenceSheet,
   referenceSheetPath,
   referenceSlugOf,
   type ReferenceSlug,
@@ -96,6 +99,13 @@ export async function listReferences(caller: AgentCaller, filesDir: string | und
   return { content: [{ type: "text", text: JSON.stringify(list, null, 1) }] };
 }
 
+/** What the sheet points to with `@ref:`, `@board:`, `@file:` and `@job:` and how to open it; `undefined` without any. */
+function mentionsNote(sheet: ReferenceSheet, slug: ReferenceSlug): string | undefined {
+  const texts = [sheet.description, sheet.context, ...sheet.traits, ...sheet.decisions.flatMap((decision) => [decision.decision, decision.reason]), sheet.promptTemplate];
+  const mentions = extractContextMentions(texts.join("\n")).filter((mention) => mention.kind !== "ref" || mention.key !== slug);
+  return mentions.length === 0 ? undefined : `The reference points to these items of the project; open those that matter for your task:\n${mentions.map(contextMentionHint).join("\n")}`;
+}
+
 /**
  * `read_reference`: the sheet as text (with the filled prompt template), the reference images as image content for the
  * model, and all reference files (images and others) in the container (`<readDir>/references/<slug>/…`) for tools.
@@ -170,6 +180,7 @@ export async function readReference(caller: AgentCaller, filesDir: string | unde
     sheet.promptTemplate === "" ? undefined : `Prompt template${open.length > 0 ? ` (open placeholders: ${open.map((name) => `{${name}}`).join(", ")})` : ""}:\n${fillTemplate(sheet.promptTemplate, values)}`,
     saved.length === 0 ? "The reference has no images." : `Reference images (shown above, also in the container):\n${saved.map((path) => `- ${path}`).join("\n")}`,
     others.length === 0 ? undefined : `Other reference files (read them, e.g. guides or templates):\n${others.map((path) => `- ${path}`).join("\n")}`,
+    mentionsNote(sheet, reference.slug),
     skipped.length === 0 ? undefined : `Not fetched: ${skipped.join("; ")}`,
   ].filter((line): line is string => line !== undefined);
   content.push({ type: "text", text: lines.join("\n\n") });

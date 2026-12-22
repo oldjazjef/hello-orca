@@ -597,10 +597,10 @@ export class ApiClient {
       .pipe(map((body) => MentionCandidateListResponse.parse(body)));
   }
 
-  /** Suggestions for `@ref:`, `@board:`, `@job:`: references, boards and the newest jobs of the project. */
+  /** Suggestions for `@ref:`, `@board:`, `@file:`, `@job:`: references, boards, the last changed files and the newest jobs. */
   listContextMentionCandidates(workspaceId: string, projectId: string): Observable<ContextMentionCandidateListResponse> {
     return this.http
-      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/context-mention-candidates`)
+      .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}/context-mention-candidates`, { params: { files: "true" } })
       .pipe(map((body) => ContextMentionCandidateListResponse.parse(body)));
   }
 

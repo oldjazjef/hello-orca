@@ -164,7 +164,7 @@ describe("ProjectPage (header, tabs, side panel)", () => {
       request.flush({ entries: [], nextAfterSeq: null });
     } else if (url === `${PROJECT_URL}/thread-images`) {
       request.flush({ images: jobs.length > 0 ? [previewImage] : [] });
-    } else if (url === `${PROJECT_URL}/mention-candidates` || url === `${PROJECT_URL}/context-mention-candidates`) {
+    } else if (url === `${PROJECT_URL}/mention-candidates` || url === `${PROJECT_URL}/context-mention-candidates?files=true`) {
       request.flush({ candidates: [] });
     } else if (url === `${PROJECT_URL}/files`) {
       request.flush({ files: [], usedBytes: 0, quotaBytes: 1024, fileMaxBytes: 1024 });

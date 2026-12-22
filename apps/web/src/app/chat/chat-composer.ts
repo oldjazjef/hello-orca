@@ -1,18 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, input, output, signal, viewChild } from "@angular/core";
 import { NgIcon, provideIcons } from "@ng-icons/core";
-import { lucideBookmark, lucideFileText, lucideLayoutDashboard, lucidePaperclip, lucideWorkflow, lucideX } from "@ng-icons/lucide";
-import { type ContextMentionCandidate, type ContextMentionKind, extractMentionHandles, type MentionCandidate, MESSAGE_FILES_MAX, type ProjectFile } from "@orca/protocol";
+import { lucideFileText, lucidePaperclip, lucideX } from "@ng-icons/lucide";
+import { type ContextMentionCandidate, extractMentionHandles, type MentionCandidate, MESSAGE_FILES_MAX, type ProjectFile } from "@orca/protocol";
 import type { Observable, Subscription } from "rxjs";
 import { apiErrorMessage } from "../api/error-message";
 import { t } from "../i18n/i18n";
-import { Avatar } from "../ui/avatar";
-import { Pill, type PillVariant } from "../ui/pill";
 import { formatSize, isPreviewImage, type PendingAttachment, pastedFiles, roomFor, uploadNameOf } from "./composer-attachments";
-import { JOB_STATUS_LABELS } from "./job-labels";
-import { activeMention, insertSuggestion, jobTargetsIn, type Suggestion, suggestionKey, suggestionsFor, suggestionToken } from "./mention-autocomplete";
-
-const CONTEXT_LABEL_KEYS = { ref: "chat.composer.context.ref", board: "chat.composer.context.board", job: "chat.composer.context.job" } as const;
-const CONTEXT_HINT_KEYS = { ref: "chat.composer.context.refHint", board: "chat.composer.context.boardHint", job: "chat.composer.context.jobHint" } as const;
+import { activeMention, insertSuggestion, jobTargetsIn, type Suggestion, suggestionsFor } from "./mention-autocomplete";
+import { MentionList } from "./mention-list";
 
 /** Uploads a file for a message (into the project files) and returns it with its ID. */
 export type ChatUploader = (name: string, content: Blob) => Observable<ProjectFile>;
@@ -25,7 +20,7 @@ export interface ComposerSubmission {
 
 /**
  * Input for chat messages. Enter sends, Shift+Enter inserts a new line. When you type `@`, the component suggests
- * the project's people, teams and agents, and `@ref:`, `@board:`, `@job:` for references, boards and jobs (arrow keys,
+ * the project's people, teams and agents, and `@ref:`, `@board:`, `@file:`, `@job:` for references, boards, files and jobs (arrow keys,
  * Enter or Tab accept).
  *
  * With `uploader` it also accepts files: images from the clipboard (Ctrl+V), by drag and drop, or via the "Attach
@@ -34,50 +29,18 @@ export interface ComposerSubmission {
 @Component({
   selector: "orca-chat-composer",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Avatar, Pill, NgIcon],
-  providers: [provideIcons({ lucidePaperclip, lucideX, lucideFileText, lucideBookmark, lucideLayoutDashboard, lucideWorkflow })],
+  imports: [MentionList, NgIcon],
+  providers: [provideIcons({ lucidePaperclip, lucideX, lucideFileText })],
   template: `
     <div class="composer">
       @if (suggestions().length > 0) {
-        <ul class="suggestions" role="listbox" [attr.aria-label]="t('chat.composer.mentionSuggestions')" data-testid="mention-suggestions">
-          @for (item of suggestions(); track suggestionKey(item); let index = $index) {
-            <li
-              role="option"
-              [attr.aria-selected]="index === activeIndex()"
-              [class.active]="index === activeIndex()"
-              [attr.data-handle]="token(item)"
-              [attr.data-type]="item.type"
-              (mousedown)="$event.preventDefault(); choose(item)"
-            >
-              @switch (item.type) {
-                @case ("mention") {
-                  <orca-avatar [name]="item.candidate.label" size="sm" />
-                  <strong>&#64;{{ item.candidate.handle }}</strong>
-                  <orca-pill [variant]="kindVariant(item.candidate)" [attr.data-kind]="item.candidate.kind" data-testid="mention-kind">{{ kindLabel(item.candidate) }}</orca-pill>
-                  <span class="label">{{ item.candidate.label }}</span>
-                  @if (item.candidate.detail !== null) {
-                    <small class="detail">{{ item.candidate.detail }}</small>
-                  }
-                }
-                @case ("category") {
-                  <span class="context-icon" aria-hidden="true"><ng-icon [name]="contextIcon(item.kind)" size="1rem" /></span>
-                  <strong>&#64;{{ item.kind }}:</strong>
-                  <span class="label">{{ categoryLabel(item.kind) }}</span>
-                  <small class="detail">{{ categoryCount(item.kind) }}</small>
-                }
-                @case ("context") {
-                  <span class="context-icon" aria-hidden="true"><ng-icon [name]="contextIcon(item.candidate.kind)" size="1rem" /></span>
-                  <strong>&#64;{{ token(item) }}</strong>
-                  <orca-pill [variant]="contextVariant(item.candidate.kind)" [attr.data-kind]="item.candidate.kind" data-testid="mention-kind">{{ contextKindLabel(item.candidate.kind) }}</orca-pill>
-                  <span class="label">{{ item.candidate.label }}</span>
-                  @if (contextDetail(item.candidate); as detail) {
-                    <small class="detail">{{ detail }}</small>
-                  }
-                }
-              }
-            </li>
-          }
-        </ul>
+        <orca-mention-list
+          class="suggestions"
+          [suggestions]="suggestions()"
+          [activeIndex]="activeIndex()"
+          [counts]="contextCandidates()"
+          (chosen)="choose($event)"
+        />
       }
       <div
         class="card-box"
@@ -327,45 +290,6 @@ export interface ComposerSubmission {
       inset-inline: 0;
       z-index: 5;
       margin: 0 0 calc(var(--spacing) * 2);
-      padding: calc(var(--spacing) * 1.5);
-      list-style: none;
-      background: var(--popover);
-      color: var(--popover-foreground);
-      border: var(--border-width) solid var(--border);
-      border-radius: var(--card-radius);
-      box-shadow: var(--shadow-lg);
-      max-block-size: 16rem;
-      overflow-y: auto;
-    }
-    .suggestions li {
-      display: flex;
-      gap: calc(var(--spacing) * 2);
-      align-items: center;
-      padding: calc(var(--spacing) * 1.5) calc(var(--spacing) * 2);
-      border-radius: var(--control-radius);
-      cursor: pointer;
-    }
-    .suggestions li.active,
-    .suggestions li:hover {
-      background: var(--accent);
-      color: var(--accent-foreground);
-    }
-    .label {
-      color: var(--muted-foreground);
-      font-size: var(--text-sm);
-    }
-    .detail {
-      margin-inline-start: auto;
-    }
-    .context-icon {
-      display: inline-grid;
-      place-items: center;
-      inline-size: 1.5rem;
-      block-size: 1.5rem;
-      border-radius: 999px;
-      background: var(--muted);
-      color: var(--muted-foreground);
-      flex: none;
     }
   `,
 })
@@ -374,7 +298,7 @@ export class ChatComposer {
   /** Identifier for the label (unique when several composers are on one page). */
   readonly inputId = input.required<string>();
   readonly candidates = input<readonly MentionCandidate[]>([]);
-  /** References, boards and jobs for `@ref:`, `@board:`, `@job:`. */
+  /** References, boards, files and jobs for `@ref:`, `@board:`, `@file:`, `@job:`. */
   readonly contextCandidates = input<readonly ContextMentionCandidate[]>([]);
   readonly disabled = input(false);
   /** In the main channel an @mention of an agent or team triggers a task; in a thread it does not. */
@@ -425,8 +349,6 @@ export class ChatComposer {
     }
     return suggestionsFor(mention, this.candidates(), this.contextCandidates());
   });
-  protected readonly suggestionKey = suggestionKey;
-  protected readonly token = suggestionToken;
   protected readonly handles = computed(() => extractMentionHandles(this.text()));
   protected readonly jobTargets = computed(() => jobTargetsIn(this.handles(), this.candidates()));
   protected readonly handlesText = computed(() => this.jobTargets().map((candidate) => `@${candidate.handle}`).join(", "));
@@ -624,75 +546,5 @@ export class ChatComposer {
     element.value = next;
     element.focus();
     element.setSelectionRange(position, position);
-  }
-
-  protected kindVariant(candidate: MentionCandidate): PillVariant {
-    switch (candidate.kind) {
-      case "agent":
-        return "info";
-      case "team":
-        return "success";
-      case "user":
-        return "neutral";
-    }
-  }
-
-  protected kindLabel(candidate: MentionCandidate): string {
-    switch (candidate.kind) {
-      case "user":
-        return t("chat.composer.kind.user");
-      case "team":
-        return t("chat.composer.kind.team");
-      case "agent":
-        return t("chat.composer.kind.agent");
-    }
-  }
-
-  protected contextIcon(kind: ContextMentionKind): string {
-    switch (kind) {
-      case "ref":
-        return "lucideBookmark";
-      case "board":
-        return "lucideLayoutDashboard";
-      case "job":
-        return "lucideWorkflow";
-    }
-  }
-
-  protected contextVariant(kind: ContextMentionKind): PillVariant {
-    switch (kind) {
-      case "ref":
-        return "purple";
-      case "board":
-        return "warning";
-      case "job":
-        return "info";
-    }
-  }
-
-  protected contextKindLabel(kind: ContextMentionKind): string {
-    return t(CONTEXT_LABEL_KEYS[kind]);
-  }
-
-  /** "Reference", "Board", "Job" with what the category lists. */
-  protected categoryLabel(kind: ContextMentionKind): string {
-    return t(CONTEXT_HINT_KEYS[kind]);
-  }
-
-  protected categoryCount(kind: ContextMentionKind): string {
-    const count = this.contextCandidates().filter((candidate) => candidate.kind === kind).length;
-    return t("chat.composer.context.count", { count });
-  }
-
-  /** Detail of a reference, board or job in the active language. */
-  protected contextDetail(candidate: ContextMentionCandidate): string | null {
-    switch (candidate.kind) {
-      case "ref":
-        return candidate.referenceKind === null ? null : t(`references.kinds.${candidate.referenceKind}`);
-      case "board":
-        return candidate.elementCount === null ? null : t("chat.composer.context.elements", { count: candidate.elementCount });
-      case "job":
-        return [candidate.detail, candidate.jobStatus === null ? null : JOB_STATUS_LABELS[candidate.jobStatus]].filter((part) => part !== null).join(" · ");
-    }
   }
 }

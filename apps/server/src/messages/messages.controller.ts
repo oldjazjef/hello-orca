@@ -71,10 +71,10 @@ export class MessagesController {
     return this.messages.candidates(membership, projectId);
   }
 
-  /** Suggestions for @ref:, @board: and @job: (references, boards, newest jobs). */
+  /** Suggestions for @ref:, @board: and @job: (references, boards, newest jobs), with `?files=true` also for @file:. */
   @Get("context-mention-candidates")
-  contextCandidates(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<ContextMentionCandidateListResponse> {
-    return this.messages.contextCandidates(membership, projectId);
+  contextCandidates(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Query("files") files?: string): Promise<ContextMentionCandidateListResponse> {
+    return this.messages.contextCandidates(membership, projectId, files === "true");
   }
 }
 

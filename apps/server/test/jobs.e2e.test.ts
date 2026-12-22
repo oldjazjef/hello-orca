@@ -1,4 +1,4 @@
-import { type AssignJobMessage, type ChatMessage, Job, JobListResponse, ProjectTeamListResponse, Runner, SidebarJobListResponse } from "@orca/protocol";
+import { type AssignJobMessage, type ChatMessage, ContextMentionCandidateListResponse, Job, JobListResponse, ProjectTeamListResponse, Runner, SidebarJobListResponse, UPLOAD_HEADER } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connectHost, enrollHost, helloFor, TestHostSocket, type EnrolledHost } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
@@ -128,6 +128,41 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
   });
 
   describe("Scheduling (FR-JOB-03/04)", () => {
+    it("explains @ref:, @board: and @file: mentions in the agent's and team's prompts when the job is assigned", async () => {
+      const base = `/api/workspaces/${workspaceId}/projects/${projectId}`;
+      const mira = { name: "Mira", kind: "character", description: "Apprentice mage.", traits: [], palette: [], promptTemplate: "" };
+      expect((await server.request("PUT", `${base}/references/mira`, { cookie: owner, body: mira })).status).toBe(200);
+      const upload = await fetch(`${server.baseUrl}${base}/files/content?path=${encodeURIComponent("guides/tone of voice.md")}`, {
+        method: "PUT",
+        headers: { cookie: owner, "content-type": "application/octet-stream", [UPLOAD_HEADER]: "1" },
+        body: "Friendly.",
+      });
+      expect(upload.status).toBe(200);
+      const role = 'Draw like @ref:mira, write like @file:"guides/tone of voice.md".';
+      const template = await createTemplate(server, owner, workspaceId, teamBody({ name: "Comics", handle: "comics", goal: "Fill the @board:board", agents: [{ ...agentBody("artist"), rolePrompt: role }] }));
+      await instantiate(server, owner, workspaceId, projectId, template.id);
+
+      const { socket } = await hostWithRunner();
+      await postMessage(server, owner, workspaceId, projectId, "@artist draw @ref:mira again, not @file:gone.png");
+      const { prompt } = await socket.waitFor("assignJob");
+      expect(prompt.agent.startsWith(`${role}\n\nYour instructions point to these items of the project`)).toBe(true);
+      expect(prompt.agent).toContain('- @ref:mira = reference "Mira", character');
+      expect(prompt.agent).toContain('- @file:"guides/tone of voice.md" = file in Files (text/markdown, 9 bytes): fetch it with mcp__orca__read_file (path: "guides/tone of voice.md").');
+      expect(prompt.agent).toContain('- @board:board = board "Board" (0 elements)');
+      // The chat message brought its own note; it is not explained twice.
+      expect(prompt.instruction).toContain("- @file:gone.png: no file with this path in Files");
+      expect(prompt.instruction.match(/- @ref:mira = /g)).toHaveLength(1);
+      expect(prompt.instruction).not.toContain("Your instructions point to");
+      // The stored role stays as written.
+      expect(await server.sql`SELECT agent_prompt FROM jobs WHERE number = 1`).toEqual([{ agent_prompt: role }]);
+
+      // Files are only suggested on request: older apps do not know the kind.
+      const kinds = async (query: string): Promise<string[]> =>
+        ContextMentionCandidateListResponse.parse((await server.request("GET", `${base}/context-mention-candidates${query}`, { cookie: owner })).body).candidates.map((entry) => `${entry.kind}:${entry.key}`);
+      expect(await kinds("")).toEqual(["ref:mira", "board:board", "job:1"]);
+      expect(await kinds("?files=true")).toEqual(["ref:mira", "board:board", "job:1", "file:guides/tone of voice.md"]);
+    });
+
     it("assigns the job to a running runner and sends assignJob to the host", async () => {
       const { socket, runnerId } = await hostWithRunner();
       const message = await postMessage(server, owner, workspaceId, projectId, "@code-reviewer check the module");

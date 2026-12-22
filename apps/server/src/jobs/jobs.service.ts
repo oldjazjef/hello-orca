@@ -12,6 +12,7 @@ import {
   type JobDetail,
   type JobListResponse,
   JOB_LIST_LIMIT,
+  JOB_PROMPT_TEXT_MAX,
   SIDEBAR_JOBS_RECENT_DAYS,
   type SidebarJobListResponse,
   type SidebarPullRequest,
@@ -49,6 +50,7 @@ import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { requireProject } from "../common/project-lookup.js";
 import { formatUtcClock, toIso } from "../common/time.js";
+import { ContextMentionsService } from "../messages/context-mentions.service.js";
 import { teamPromptText } from "../teams/team-views.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { ModelProvidersService } from "../providers/model-providers.service.js";
@@ -225,6 +227,7 @@ export class JobsService {
     private readonly providers: ModelProvidersService,
     private readonly knowledge: KnowledgeService,
     private readonly proactivity: KnowledgeProactivityService,
+    private readonly contextMentions: ContextMentionsService,
   ) {}
 
   /**
@@ -1477,6 +1480,7 @@ export class JobsService {
       .where(and(eq(jobDependencies.jobId, row.job.id), eq(jobs.status, "succeeded")))
       .orderBy(asc(jobs.number));
     const baseBranches = predecessors.map((predecessor) => predecessor.branch);
+    const harness = await this.harness.resolveForJob(row.job);
     return {
       type: "assignJob",
       ...(row.job.existingBranch ? { existingBranch: true } : {}),
@@ -1488,9 +1492,7 @@ export class JobsService {
       branch: row.job.branch,
       repositories,
       prompt: {
-        team: row.job.teamPrompt,
-        agent: row.job.agentPrompt,
-        instruction: row.job.instruction,
+        ...(await this.promptTexts(row.job, harness.memory ?? "")),
         ...(await this.statusFor(row.job)),
         ...(await this.handoverFor(row.job)),
       },
@@ -1504,8 +1506,20 @@ export class JobsService {
       ...(row.job.coordinator ? { coordinator: true } : {}),
       ...(await this.referencesFor(row.job.projectId)),
       ...(await this.knowledgeFor(row.job.projectId, row.job.instruction)),
-      harness: await this.harness.resolveForJob(row.job),
+      harness,
     };
+  }
+
+  /**
+   * Team, agent and task texts of a job with a note on what their `@ref:`, `@board:`, `@file:` and `@job:` mentions point
+   * to. The stored prompts stay as written; the project memory is only read for its mentions. A chat message brings its
+   * own note, so only tasks from elsewhere (schedule, plan, another agent) get one here.
+   */
+  private async promptTexts(job: JobRow, memory: string): Promise<Pick<AssignJobMessage["prompt"], "team" | "agent" | "instruction">> {
+    const view = (jobId: string): Promise<Job | undefined> => this.view(jobId);
+    const role = await this.contextMentions.promptNote(job.projectId, [job.teamPrompt, job.agentPrompt, memory].join("\n"), view);
+    const task = await this.contextMentions.promptNote(job.projectId, job.instruction, view);
+    return { team: job.teamPrompt, agent: withNote(job.agentPrompt, role), instruction: withNote(job.instruction, task) };
   }
 
   /** The job's model provider with its key, if the agent runs on one instead of the host's login. */
@@ -2418,4 +2432,13 @@ export function runningStateText(job: Pick<JobRow, "number" | "agentHandle" | "s
   lines.push(RUNNING_STATE_MARKER);
   // One paragraph: status lines are shown as plain text.
   return lines.join(" ");
+}
+
+/** Appends a note to a prompt text; a text that would become too long for the host stays as it is. */
+function withNote(text: string, note: string): string {
+  if (note === "") {
+    return text;
+  }
+  const joined = text === "" ? note : `${text}\n\n${note}`;
+  return joined.length > JOB_PROMPT_TEXT_MAX ? text : joined;
 }

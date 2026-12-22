@@ -47,7 +47,7 @@ type Editing = { readonly kind: "none" } | { readonly kind: "new" } | { readonly
       }
 
       @if (editing().kind === "new") {
-        <orca-schedule-form [saving]="saving()" [error]="formError()" (saved)="create($event)" (cancelled)="closeForm()" />
+        <orca-schedule-form [scope]="{ workspaceId: workspaceId(), projectId: projectId() }" [saving]="saving()" [error]="formError()" (saved)="create($event)" (cancelled)="closeForm()" />
       }
 
       @if (store.loaded() && store.schedules().length === 0 && editing().kind !== "new") {
@@ -61,7 +61,7 @@ type Editing = { readonly kind: "none" } | { readonly kind: "new" } | { readonly
         @for (schedule of store.schedules(); track schedule.id) {
           <li class="card item" [class.item--off]="!schedule.enabled" data-testid="schedule-item">
             @if (editing().kind === "edit" && editedId() === schedule.id) {
-              <orca-schedule-form [schedule]="schedule" [saving]="saving()" [error]="formError()" (saved)="update(schedule, $event)" (cancelled)="closeForm()" />
+              <orca-schedule-form [scope]="{ workspaceId: workspaceId(), projectId: projectId() }" [schedule]="schedule" [saving]="saving()" [error]="formError()" (saved)="update(schedule, $event)" (cancelled)="closeForm()" />
             } @else {
               <div class="item-head">
                 <div class="item-title">

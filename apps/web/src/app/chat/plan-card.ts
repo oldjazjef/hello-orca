@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, signal, untracked } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import type { Observable } from "rxjs";
 import { type EditPlanRequest, EditPlanRequest as EditPlanSchema, HANDLE_PATTERN, MESSAGE_MAX_LENGTH, PLAN_MAX_TASKS, type Plan, type PlanStatus, type PlanTaskView } from "@orca/protocol";
@@ -9,6 +9,7 @@ import { ChatStore } from "./chat-store";
 import { Pill, type PillVariant } from "../ui/pill";
 import { jobStatusDisplay } from "./job-labels";
 import { splitInstruction } from "./markdown";
+import { MentionField } from "./mention-field";
 import { RichText } from "./rich-text";
 
 /** A subtask in edit mode (before approval, FR-KOOR-04). */
@@ -159,7 +160,7 @@ function eventValue(event: Event): string {
 @Component({
   selector: "orca-plan-card",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Pill, RichText],
+  imports: [MentionField, Pill, RichText],
   template: `
     @if (plan(); as current) {
       <section class="plan" data-testid="plan-card" [attr.data-status]="current.status" [attr.aria-label]="t('chat.plan.ariaLabel')">
@@ -186,7 +187,7 @@ function eventValue(event: Event): string {
                 <label [attr.for]="'plan-target-' + task.key">{{ t("chat.plan.targetHandle") }}</label>
                 <input [id]="'plan-target-' + task.key" [value]="task.target" (input)="setTarget(task.key, $event)" data-testid="draft-target" />
                 <label [attr.for]="'plan-instruction-' + task.key">{{ t("chat.plan.task") }}</label>
-                <textarea [id]="'plan-instruction-' + task.key" rows="2" [value]="task.instruction" (input)="setInstruction(task.key, $event)" data-testid="draft-instruction"></textarea>
+                <textarea [id]="'plan-instruction-' + task.key" rows="2" [orcaMentions]="scope()" [value]="task.instruction" (input)="setInstruction(task.key, $event)" data-testid="draft-instruction"></textarea>
                 <button type="button" (click)="removeTask(task.key)" data-testid="remove-task">{{ t("chat.plan.removeSubtask") }}</button>
               </li>
             }
@@ -342,6 +343,11 @@ export class PlanCard {
 
   private readonly api = inject(ApiClient);
   private readonly store = inject(ChatStore);
+  /** Project of the plan for the `@` suggestions (one object per plan, so that the binding stays stable). */
+  protected readonly scope = computed(() => {
+    this.planId();
+    return this.store.projectScope;
+  });
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly plan = signal<Plan | undefined>(undefined);

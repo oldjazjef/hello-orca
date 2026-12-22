@@ -87,7 +87,7 @@ interface Group {
                   <orca-network-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
                 }
                 @if (entry.state.id === "memory") {
-                  <orca-memory-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
+                  <orca-memory-form [scope]="{ workspaceId: workspaceId(), projectId: projectId() }" [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />
                 }
                 @if (entry.state.id === "mcp-servers") {
                   <orca-mcp-servers-form [config]="entry.state.config" [saving]="busy() === entry.info.id" [error]="formError(entry.info.id)" (saved)="save(entry.info.id, $event)" />

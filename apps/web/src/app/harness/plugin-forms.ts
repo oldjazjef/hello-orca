@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, Directive, effect, input, output, signal, untracked } from "@angular/core";
 import { type CustomMcpServer, type EnvVariable, MEMORY_MAX_CHARS, NETWORK_ALLOW_MAX, NETWORK_DEFAULT_ALLOW, VERIFY_MAX_REPAIR_ROUNDS } from "@orca/protocol";
 import type { HarnessConfigInputs, HarnessConfigs } from "@orca/protocol";
+import { MentionField, type MentionScope } from "../chat/mention-field";
 import { t } from "../i18n/i18n";
 import { checkedOf, linesOf, numberOrNull, textOf } from "./form-helpers";
 
@@ -470,11 +471,12 @@ export class NetworkPluginForm extends PluginForm {
 @Component({
   selector: "orca-memory-form",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [MentionField],
   template: `
     <form class="stack" (submit)="submit($event)">
       <label>
         {{ t("harness.memory.label") }}
-        <textarea rows="10" [value]="body()" (input)="body.set(text($event))" [placeholder]="t('harness.memory.placeholder')" data-testid="memory-text"></textarea>
+        <textarea rows="10" [orcaMentions]="scope()" [value]="body()" (input)="body.set(text($event))" [placeholder]="t('harness.memory.placeholder')" data-testid="memory-text"></textarea>
       </label>
       <p class="hint">{{ t("harness.memory.hint", { count: body().length, max }) }}</p>
       <div class="actions">
@@ -489,6 +491,8 @@ export class NetworkPluginForm extends PluginForm {
 })
 export class MemoryPluginForm extends PluginForm {
   readonly config = input.required<HarnessConfigs["memory"]>();
+  /** Project whose references, boards and files the text can point to with `@`. */
+  readonly scope = input.required<MentionScope>();
   readonly saved = output<HarnessConfigInputs["memory"]>();
   protected readonly body = signal("");
   protected readonly max = MEMORY_MAX_CHARS;

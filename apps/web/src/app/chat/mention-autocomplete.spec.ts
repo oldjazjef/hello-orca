@@ -94,6 +94,8 @@ const CONTEXT: ContextMentionCandidate[] = [
   { kind: "ref", key: "mira", label: "Mira", detail: "character", referenceKind: "character", elementCount: null, jobStatus: null },
   { kind: "ref", key: "house-style", label: "House style", detail: "style", referenceKind: "style", elementCount: null, jobStatus: null },
   { kind: "board", key: "level-ideas", label: "Level ideas", detail: "3 elements", referenceKind: null, elementCount: 3, jobStatus: null },
+  { kind: "file", key: "drafts/logo.png", label: "logo.png", detail: null, referenceKind: null, elementCount: null, jobStatus: null },
+  { kind: "file", key: "Ideen/Logo neu.png", label: "Logo neu.png", detail: null, referenceKind: null, elementCount: null, jobStatus: null },
   { kind: "job", key: "12", label: "Draw the title screen", detail: "@coder", referenceKind: null, elementCount: null, jobStatus: "succeeded" },
   { kind: "job", key: "7", label: "Mira walking cycle", detail: "@coder", referenceKind: null, elementCount: null, jobStatus: "running" },
 ];
@@ -103,14 +105,14 @@ function tokens(text: string): string[] {
   return mention === undefined ? [] : suggestionsFor(mention, CANDIDATES, CONTEXT).map(suggestionToken);
 }
 
-describe("Context mentions (@ref:, @board:, @job:)", () => {
+describe("Context mentions (@ref:, @board:, @file:, @job:)", () => {
   it("keeps the colon part in the open mention", () => {
     expect(activeMention("look at @ref:Mi", 15)).toEqual({ start: 8, query: "ref:mi" });
     expect(activeMention("@job:#1", 7)).toEqual({ start: 0, query: "job:#1" });
   });
 
-  it("offers the three categories after people for a bare @", () => {
-    expect(tokens("@")).toEqual(["ada", "code-reviewer", "coder", "graphics", "ref:", "board:", "job:"]);
+  it("offers the categories after people for a bare @", () => {
+    expect(tokens("@")).toEqual(["ada", "code-reviewer", "coder", "graphics", "ref:", "board:", "file:", "job:"]);
   });
 
   it("lists only items of the typed kind after the colon, key prefix before name match", () => {
@@ -120,6 +122,14 @@ describe("Context mentions (@ref:, @board:, @job:)", () => {
     expect(tokens("@job:#1")).toEqual(["job:12"]);
     expect(tokens("@job:walk")).toEqual(["job:7"]);
     expect(tokens("@team:")).toEqual([]);
+  });
+
+  it("completes files by any part of the path and quotes paths with spaces", () => {
+    expect(activeMention("see @file:drafts/lo", 19)).toEqual({ start: 4, query: "file:drafts/lo" });
+    expect(tokens("@file:drafts/")).toEqual(["file:drafts/logo.png"]);
+    expect(tokens("@file:logo")).toEqual(["file:drafts/logo.png", 'file:"Ideen/Logo neu.png"']);
+    expect(tokens('@file:"ideen/logo n')).toEqual(['file:"Ideen/Logo neu.png"']);
+    expect(tokens("@file:drafts/logo.png ")).toEqual([]);
   });
 
   it("finds references, boards and jobs by name from two letters without the category", () => {
