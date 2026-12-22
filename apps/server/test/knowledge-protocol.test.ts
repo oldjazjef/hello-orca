@@ -142,9 +142,9 @@ describe("review and trust", () => {
 });
 
 describe("knowledge protocol", () => {
-  it("has safe defaults: share with nobody, ask, owners and admins review, reviews wait on you", () => {
+  it("has safe defaults: share with nobody, silent, owners and admins review, reviews wait on you", () => {
     expect(KnowledgeSettings.parse(DEFAULT_KNOWLEDGE_SETTINGS)).toEqual({
-      proactivity: "ask",
+      proactivity: "silent",
       trustedSources: ["repo_file", "human_answer", "chat_message"],
       reviewers: "owner_admin",
       shareWith: "none",

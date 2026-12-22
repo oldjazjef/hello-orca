@@ -267,10 +267,10 @@ export const knowledge = {
     },
     proactivityHints: {
       off: "Agents do not use the knowledge unless you ask them to.",
-      silent: "Agents read the knowledge in the background and say nothing about it. The coordinator still warns about requests that go against a rule.",
+      silent: "Agents read the knowledge in the background and say nothing about it unless you ask. The coordinator still warns about requests that go against a rule. Recommended.",
       hints: "The chat shows related rules and decisions under requests, plans and tasks.",
-      ask: "The chat asks whether to apply rules and decisions of other projects here; agents also ask when something is missing. Recommended.",
-      auto: "Matching approved rules apply right away, the coordinator says which; agents record what they learn themselves.",
+      ask: "The chat asks whether to apply rules and decisions of other projects here; agents also ask when something is missing.",
+      auto: "Matching approved rules apply right away, without a card in the chat; agents record what they learn themselves.",
     },
     trustedSources: "Trusted sources",
     trustedSourcesHint: "Entries from these sources count as reviewed right away. Chat messages only count when an owner or admin wrote them.",

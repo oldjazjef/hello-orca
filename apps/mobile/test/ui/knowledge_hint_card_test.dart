@@ -70,6 +70,10 @@ void main() {
       card(KnowledgeHint.fromJson(hintJson()), actions: actions),
     );
     expect(find.text('Related knowledge'), findsOneWidget);
+    // Collapsed: the question and its buttons show, the entries do not.
+    expect(find.text('Warnings combine colour with an icon'), findsNothing);
+    await tester.tap(find.byKey(const Key('hint-toggle')));
+    await tester.pumpAndSettle();
     expect(find.text('Warnings combine colour with an icon'), findsOneWidget);
     expect(find.text('from Workspace'), findsOneWidget);
     expect(find.text('Yes, apply'), findsOneWidget);
@@ -153,6 +157,14 @@ void main() {
       ),
     );
     expect(find.text('Related knowledge for this task'), findsOneWidget);
+    // Only the heading until it is tapped.
+    expect(find.byKey(const Key('hint-entry-$_entry')), findsNothing);
+    expect(
+      find.text('These approved entries apply to this work.'),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const Key('hint-toggle')));
+    await tester.pumpAndSettle();
     expect(
       find.text('These approved entries apply to this work.'),
       findsOneWidget,

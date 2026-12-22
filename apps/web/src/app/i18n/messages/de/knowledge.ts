@@ -267,10 +267,10 @@ export const knowledge: Messages["knowledge"] = {
     },
     proactivityHints: {
       off: "Agenten nutzen das Wissen nur, wenn du es verlangst.",
-      silent: "Agenten lesen das Wissen im Hintergrund und sagen nichts dazu. Der Koordinator warnt trotzdem, wenn eine Anfrage gegen eine Regel verstösst.",
+      silent: "Agenten lesen das Wissen im Hintergrund und sagen nichts dazu, ausser du fragst danach. Der Koordinator warnt trotzdem, wenn eine Anfrage gegen eine Regel verstösst. Empfohlen.",
       hints: "Der Chat zeigt verwandte Regeln und Entscheide unter Anfragen, Plänen und Aufgaben.",
-      ask: "Der Chat fragt, ob Regeln und Entscheide anderer Projekte auch hier gelten sollen; Agenten fragen zudem nach, wenn etwas fehlt. Empfohlen.",
-      auto: "Passende freigegebene Regeln gelten sofort, der Koordinator sagt welche; Agenten halten Gelerntes selbst fest.",
+      ask: "Der Chat fragt, ob Regeln und Entscheide anderer Projekte auch hier gelten sollen; Agenten fragen zudem nach, wenn etwas fehlt.",
+      auto: "Passende freigegebene Regeln gelten sofort, ohne Karte im Chat; Agenten halten Gelerntes selbst fest.",
     },
     trustedSources: "Vertrauenswürdige Quellen",
     trustedSourcesHint: "Einträge aus diesen Quellen gelten sofort als geprüft. Chat-Nachrichten zählen nur, wenn ein Owner oder Admin sie geschrieben hat.",
