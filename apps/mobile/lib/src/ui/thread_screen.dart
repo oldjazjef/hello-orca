@@ -432,10 +432,12 @@ class _ThreadScreenState extends State<ThreadScreen> {
                               imageLoader: _chat.imageBytes,
                               thumbnailLoader: _chat.imageThumbnail,
                               questionActions: _chat.readOnly ? null : _chat,
+                              reviewActions: _chat.readOnly ? null : _chat,
                               chainActions: _chat.readOnly ? null : _chat,
                               hintActions: _chat.readOnly ? null : _chat,
                               onOpenKnowledgeEntry: _openHintEntry,
                               fileLoader: _chat.fileBytes,
+                              filePreviewLoader: _chat.boardImageBytes,
                               planBuilder: (planId) => PlanCard(
                                 planId: planId,
                                 actions: _chat,

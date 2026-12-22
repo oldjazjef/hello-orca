@@ -70,6 +70,61 @@ Map<String, Object?> messageJson({
   'createdAt': timestamp,
 };
 
+/// A file in Files as an image of a review or reference.
+Map<String, Object?> projectImageJson(String id, String path) => {
+  'id': id,
+  'projectId': projectId,
+  'path': path,
+  'mimeType': 'image/png',
+  'sizeBytes': 3,
+  'sha256': 'a' * 64,
+  'updatedBy': {
+    'kind': 'agent',
+    'jobId': null,
+    'jobNumber': 3,
+    'name': 'Agent artist',
+  },
+  'createdAt': timestamp,
+  'updatedAt': timestamp,
+};
+
+const String reviewQuestionId = 'abababab-abab-4bab-8bab-abababababab';
+const String referenceImageId = '11111111-1111-4111-8111-111111111111';
+const String firstResultId = '22222222-2222-4222-8222-222222222222';
+const String secondResultId = '33333333-3333-4333-8333-333333333333';
+
+/// An image review with one reference image and two results.
+Map<String, Object?> reviewQuestionJson({
+  String status = 'pending',
+  String? answerText,
+  List<Map<String, Object?>>? verdicts,
+}) => {
+  'id': reviewQuestionId,
+  'status': status,
+  'answerMessageId': null,
+  'options': const <Object?>[],
+  'recommended': null,
+  'choice': null,
+  'answerText': answerText,
+  'answeredBy': status == 'answered' ? 'Anna' : null,
+  'threadId': threadId,
+  'mirror': true,
+  'review': {
+    'reference': {
+      'slug': 'mira',
+      'name': 'Mira',
+      'images': [
+        projectImageJson(referenceImageId, 'references/mira/front.png'),
+      ],
+    },
+    'images': [
+      projectImageJson(firstResultId, 'art/run-1.png'),
+      projectImageJson(secondResultId, 'art/run-2.png'),
+    ],
+    'verdicts': verdicts,
+  },
+};
+
 const String attachmentId = '0f1e2d3c-4b5a-4968-8776-655443322110';
 
 Map<String, Object?> attachmentJson({String mimeType = 'image/png'}) => {

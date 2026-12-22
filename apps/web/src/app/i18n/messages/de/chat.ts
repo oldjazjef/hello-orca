@@ -256,6 +256,7 @@ export const chat: Messages["chat"] = {
     rejected: "Abgelehnt",
     commentPlaceholder: "Was stimmt nicht? z. B. Haare müssen rot sein",
     markHint: "Klicke ins Bild, um die Stelle zu markieren.",
+    enlarge: "Gross öffnen",
     clearMarks: "Markierungen entfernen",
     markLabel: "Markierung {index}",
     overallPlaceholder: "Gesamtkommentar (optional)",

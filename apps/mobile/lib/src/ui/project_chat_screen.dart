@@ -351,10 +351,12 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                         onLongPress: _messageMenu(message),
                         imageLoader: _chat.imageBytes,
                         questionActions: _chat.readOnly ? null : _chat,
+                        reviewActions: _chat.readOnly ? null : _chat,
                         chainActions: _chat.readOnly ? null : _chat,
                         hintActions: _chat.readOnly ? null : _chat,
                         onOpenKnowledgeEntry: _openHintEntry,
                         fileLoader: _chat.fileBytes,
+                        filePreviewLoader: _chat.boardImageBytes,
                         previews:
                             job == null || latestCard[job.id] != message.id
                             ? const []

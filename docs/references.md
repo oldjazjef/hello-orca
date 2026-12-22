@@ -154,7 +154,8 @@ in the job's thread and in the main chat, next to the reference images when a re
 (status "waiting for answer") like for `ask_human`.
 
 On the card a human marks each image as **Fits** or **Reject**; a rejected image takes a comment and marks (click into
-the image, stored as relative positions 0..1). "Approve all" and an optional overall comment are there too. The answer
+the image, in the mobile app "Mark spots"; stored as relative positions 0..1). A click on any other image of the card
+opens it full screen, where reference and results can be browsed; a rejected image has an "Enlarge" link for that. "Approve all" and an optional overall comment are there too. The answer
 (`POST …/questions/:id/review`, body `ReviewAnswerRequest`) goes back to the agent as `request_review` result:
 
 ```
@@ -172,7 +173,8 @@ The result of every review against a reference is added to its history. After th
 (`POST …/references/:slug/images { fileId }`), so the set of reference images grows with every approved picture.
 
 Storage: `agent_questions.review` (images and reference at request time) and `agent_questions.review_verdicts`
-(migration `0031_image_review`). The mobile app shows a review like a question and can answer it in words.
+(migration `0031_image_review`). The mobile app shows the same card and can review too (read-only when
+remote work is turned off for the project).
 
 The mobile app (Files → References) shows each reference read-only with background, rules, decisions (with reason,
 date and author) and the history (expandable, newest first).

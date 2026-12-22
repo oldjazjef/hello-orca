@@ -1,9 +1,13 @@
+import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { NgIcon, provideIcons } from "@ng-icons/core";
+import { lucideMaximize2 } from "@ng-icons/lucide";
 import { type ChatQuestion, type ImageReview, type ProjectFile, REVIEW_COMMENT_MAX_LENGTH, REVIEW_MARKS_MAX, type ReviewMark, type ReviewVerdictInput } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { t } from "../i18n/i18n";
+import { ImageGallery } from "../ui/image-viewer";
 import { Pill } from "../ui/pill";
 import { ChatStore } from "./chat-store";
 
@@ -25,22 +29,26 @@ export function relativePosition(event: MouseEvent, element: Element): ReviewMar
 
 /**
  * Image review inside a question card (`request_review`): the reference's images, then the results; per image
- * "Fits" or "Reject" with a comment and marks (click into the image). After the review, approved images can be added
- * to the reference.
+ * "Fits" or "Reject" with a comment and marks. A click on an image opens it full screen; on a rejected image a click
+ * marks the spot instead, and the link below opens it. After the review, approved images can be added to the
+ * reference.
  */
 @Component({
   selector: "orca-review-panel",
-  imports: [Pill],
+  imports: [ImageGallery, NgIcon, NgTemplateOutlet, Pill],
+  providers: [provideIcons({ lucideMaximize2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let r = review();
-    <div class="review" data-testid="review-panel">
+    <div class="review" orcaImageGallery data-testid="review-panel">
       @if (r.reference; as reference) {
         <div class="reference">
           <span class="caption">{{ t("chat.review.reference", { name: reference.name }) }}</span>
           <div class="ref-row">
             @for (image of reference.images; track image.id) {
-              <img class="ref-img" [src]="url(image)" [alt]="t('chat.review.referenceAlt', { name: nameOf(image) })" loading="lazy" />
+              <a class="ref-link" [href]="url(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="nameOf(image)" data-testid="review-reference-link">
+                <img class="ref-img" [src]="url(image)" [alt]="t('chat.review.referenceAlt', { name: nameOf(image) })" loading="lazy" />
+              </a>
             }
           </div>
         </div>
@@ -54,20 +62,31 @@ export function relativePosition(event: MouseEvent, element: Element): ReviewMar
           @let verdict = shown()[i] ?? undecided;
           <li class="result" [attr.data-verdict]="verdict.approved === null ? 'open' : verdict.approved ? 'approved' : 'rejected'" data-testid="review-image">
             <div class="frame">
-              <button
-                type="button"
-                class="image-button"
-                [disabled]="!open() || verdict.approved !== false"
-                (click)="addMark(i, $event)"
-                [attr.aria-label]="t('chat.review.markHint')"
-              >
-                <img [src]="url(image)" [alt]="t('chat.review.imageAlt', { index: i + 1, name: nameOf(image) })" />
+              <ng-template #picture>
+                <img [src]="url(image)" [alt]="t('chat.review.imageAlt', { index: i + 1, name: nameOf(image) })" (load)="setRatio(image, $event)" />
                 @for (mark of verdict.marks; track $index) {
                   <span class="mark" [style.left.%]="mark.x * 100" [style.top.%]="mark.y * 100" [attr.aria-label]="t('chat.review.markLabel', { index: $index + 1 })">{{ $index + 1 }}</span>
                 }
-              </button>
+              </ng-template>
+              @if (open() && verdict.approved === false) {
+                <button type="button" class="image-button" [style.--ratio]="ratios().get(image.id)" (click)="addMark(i, $event)" [attr.aria-label]="t('chat.review.markHint')">
+                  <ng-container *ngTemplateOutlet="picture" />
+                </button>
+              } @else {
+                <a class="image-link" [style.--ratio]="ratios().get(image.id)" [href]="url(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="nameOf(image)" data-testid="review-image-link">
+                  <ng-container *ngTemplateOutlet="picture" />
+                </a>
+              }
             </div>
-            <span class="image-label">{{ t("chat.review.imageLabel", { index: i + 1 }) }}</span>
+            <span class="image-label">
+              {{ t("chat.review.imageLabel", { index: i + 1 }) }}
+              @if (open() && verdict.approved === false) {
+                <a class="enlarge" [href]="url(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="nameOf(image)" data-testid="review-enlarge">
+                  <ng-icon name="lucideMaximize2" size="0.75rem" aria-hidden="true" />
+                  {{ t("chat.review.enlarge") }}
+                </a>
+              }
+            </span>
             @if (open()) {
               <div class="verdict-buttons">
                 <button type="button" class="btn btn-sm" [class.on-approve]="verdict.approved === true" [attr.aria-pressed]="verdict.approved === true" (click)="decide(i, true)" data-testid="review-approve">
@@ -158,7 +177,12 @@ export function relativePosition(event: MouseEvent, element: Element): ReviewMar
       gap: calc(var(--spacing) * 2);
       flex-wrap: wrap;
     }
+    .ref-link {
+      display: block;
+      cursor: zoom-in;
+    }
     .ref-img {
+      display: block;
       inline-size: 4.5rem;
       block-size: 4.5rem;
       object-fit: contain;
@@ -186,6 +210,10 @@ export function relativePosition(event: MouseEvent, element: Element): ReviewMar
       max-inline-size: 100%;
     }
     .frame {
+      display: grid;
+      place-items: center;
+      block-size: 6.5rem;
+      background: var(--muted);
       border-radius: var(--radius);
       border: 2px solid var(--border);
       overflow: hidden;
@@ -196,22 +224,35 @@ export function relativePosition(event: MouseEvent, element: Element): ReviewMar
     .result[data-verdict="rejected"] .frame {
       border-color: var(--destructive);
     }
-    .image-button {
+    /* As large as the shown image itself (not the frame), so that marks are relative to the image. */
+    .image-button,
+    .image-link {
       position: relative;
       display: block;
-      inline-size: 100%;
+      inline-size: min(100%, 6.5rem * var(--ratio, 1));
+      aspect-ratio: var(--ratio, 1);
       padding: 0;
       border: 0;
-      background: var(--muted);
-      cursor: default;
+      background: none;
     }
-    .result[data-verdict="rejected"] .image-button:not(:disabled) {
+    .image-button {
       cursor: crosshair;
     }
-    .image-button img {
+    .image-link {
+      cursor: zoom-in;
+    }
+    .enlarge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      color: var(--primary);
+      cursor: zoom-in;
+    }
+    .image-button img,
+    .image-link img {
       display: block;
       inline-size: 100%;
-      block-size: 6.5rem;
+      block-size: 100%;
       object-fit: contain;
       image-rendering: pixelated;
     }
@@ -231,6 +272,10 @@ export function relativePosition(event: MouseEvent, element: Element): ReviewMar
       pointer-events: none;
     }
     .image-label {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: calc(var(--spacing) * 1);
       font-size: var(--text-xs);
       color: var(--muted-foreground);
     }
@@ -310,6 +355,8 @@ export class ReviewPanel {
   protected readonly comment = signal("");
   /** Drafted verdicts by image index while the review is open. */
   protected readonly drafts = signal<readonly DraftVerdict[]>([]);
+  /** Width divided by height of each loaded result (by file ID). */
+  protected readonly ratios = signal<ReadonlyMap<string, number>>(new Map());
   /** Images already copied into the reference in this session. */
   protected readonly added = signal<ReadonlySet<string>>(new Set());
 
@@ -334,6 +381,14 @@ export class ReviewPanel {
 
   protected nameOf(file: ProjectFile): string {
     return file.path.slice(file.path.lastIndexOf("/") + 1);
+  }
+
+  protected setRatio(image: ProjectFile, event: Event): void {
+    const target = event.target;
+    if (target instanceof HTMLImageElement && target.naturalWidth > 0 && target.naturalHeight > 0) {
+      const ratio = target.naturalWidth / target.naturalHeight;
+      this.ratios.update((ratios) => new Map(ratios).set(image.id, ratio));
+    }
   }
 
   protected decide(index: number, approved: boolean): void {

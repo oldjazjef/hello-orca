@@ -257,6 +257,7 @@ export const chat = {
     rejected: "Rejected",
     commentPlaceholder: "What is wrong? e.g. hair must be red",
     markHint: "Click on the image to mark the spot.",
+    enlarge: "Enlarge",
     clearMarks: "Remove marks",
     markLabel: "Mark {index}",
     overallPlaceholder: "Overall comment (optional)",

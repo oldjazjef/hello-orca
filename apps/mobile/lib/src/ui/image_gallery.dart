@@ -9,6 +9,12 @@ import 'package:share_plus/share_plus.dart';
 /// Loads the bytes of an image (with the session cookie, therefore not through `Image.network`).
 typedef ImageLoader = Future<Uint8List> Function(String imageId);
 
+/// Loads an image from Files scaled down to a width in pixels (`null` = the original).
+typedef SizedImageLoader = Future<Uint8List> Function(
+  String fileId,
+  int? width,
+);
+
 /// One image that can be shown in the full-screen gallery.
 @immutable
 class GalleryImage {

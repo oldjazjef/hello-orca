@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import type { ChatQuestion, ImageReview, ProjectFile } from "@orca/protocol";
 import { hostElement } from "../test-dom";
+import { ImageViewerState } from "../ui/image-viewer";
 import { ChatStore } from "./chat-store";
 import { relativePosition, ReviewPanel } from "./review-panel";
 
@@ -87,7 +88,7 @@ describe("ReviewPanel", () => {
     }
     comment.value = "Hair is brown";
     comment.dispatchEvent(new Event("input"));
-    const imageButton = all("[data-testid=review-image] .image-button")[1];
+    const imageButton = all("[data-testid=review-image] .image-button")[0];
     imageButton?.dispatchEvent(new MouseEvent("click", { clientX: 0, clientY: 0 }));
     fixture.detectChanges();
     expect(all(".mark")).toHaveLength(1);
@@ -102,6 +103,24 @@ describe("ReviewPanel", () => {
       comment: "",
     });
     request.flush({});
+  });
+
+  it("opens images full screen on a click, also while a rejected image takes marks", () => {
+    setUp(question());
+    const viewer = TestBed.inject(ImageViewerState);
+    all("[data-testid=review-image-link]")[0]?.click();
+    expect(viewer.images().map((image) => image.name)).toEqual(["front.png", "run-1.png", "run-2.png"]);
+    expect(viewer.current()?.name).toBe("run-1.png");
+    all("[data-testid=review-reference-link]")[0]?.click();
+    expect(viewer.current()?.name).toBe("front.png");
+    viewer.close();
+
+    all("[data-testid=review-reject]")[1]?.click();
+    fixture.detectChanges();
+    all(".image-button")[0]?.click();
+    expect(viewer.isOpen()).toBe(false);
+    all("[data-testid=review-enlarge]")[0]?.click();
+    expect(viewer.current()?.name).toBe("run-2.png");
   });
 
   it("after the review shows the verdicts and adds an approved image to the reference", () => {

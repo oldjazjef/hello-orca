@@ -15,6 +15,7 @@ import 'package:orca_mobile/src/api/models/knowledge.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
+import 'package:orca_mobile/src/api/models/review.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
@@ -155,6 +156,37 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  test('sending a review stores the verdicts and resumes the job', () async {
+    final ids = await firstProject();
+    final messages = await api.listMessages(ids.workspace, ids.project);
+    final question = messages.messages
+        .map((m) => m.question)
+        .whereType<ChatQuestion>()
+        .firstWhere((q) => q.review != null);
+    expect(question.review!.reference!.images, isNotEmpty);
+    expect(question.review!.images, hasLength(2));
+    await api.answerReview(
+      ids.workspace,
+      ids.project,
+      question.id!,
+      verdicts: const [
+        ReviewVerdict(approved: true),
+        ReviewVerdict(
+          approved: false,
+          comment: 'Outline is too thick',
+          marks: [ReviewMark(x: 0.5, y: 0.25)],
+        ),
+      ],
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final updated = events.whereType<MessageUpdatedEvent>().firstWhere(
+      (event) => event.message.question?.id == question.id,
+    );
+    final verdicts = updated.message.question!.review!.verdicts!;
+    expect(verdicts.map((verdict) => verdict.approved), [true, false]);
+    expect(verdicts.last.marks.single.y, 0.25);
   });
 
   test('the plan can be approved and the change set merged', () async {

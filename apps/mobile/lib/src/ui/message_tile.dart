@@ -6,6 +6,7 @@ import 'package:orca_mobile/src/api/models/chat.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
+import 'package:orca_mobile/src/chat/review_actions.dart';
 import 'package:orca_mobile/src/ui/chain_limit_notice.dart';
 import 'package:orca_mobile/src/ui/chat_image.dart';
 import 'package:orca_mobile/src/ui/image_gallery.dart';
@@ -29,9 +30,11 @@ class MessageTile extends StatelessWidget {
     this.thumbnailLoader,
     this.previewLoader,
     this.fileLoader,
+    this.filePreviewLoader,
     this.previews = const <ChatAttachment>[],
     this.showJobCard = true,
     this.questionActions,
+    this.reviewActions,
     this.chainActions,
     this.hintActions,
     this.onOpenKnowledgeEntry,
@@ -84,6 +87,9 @@ class MessageTile extends StatelessWidget {
   /// Loads images from Files (files of a message); without it they appear as a file.
   final ImageLoader? fileLoader;
 
+  /// Loads smaller versions of images from Files (review cards); without it [fileLoader] is used.
+  final SizedImageLoader? filePreviewLoader;
+
   /// Images from the job's thread as a preview on the card (in the main channel).
   final List<ChatAttachment> previews;
 
@@ -92,6 +98,9 @@ class MessageTile extends StatelessWidget {
 
   /// Answers questions via their card; without it the card only shows the state.
   final QuestionActions? questionActions;
+
+  /// Reviews submitted images via their card; `null` in a read-only project.
+  final ReviewActions? reviewActions;
 
   /// Loop protection decisions on the job card; `null` in a read-only project.
   final ChainActions? chainActions;
@@ -231,6 +240,9 @@ class MessageTile extends StatelessWidget {
           child: QuestionCard(
             question: question,
             actions: questionActions,
+            reviewActions: reviewActions,
+            fileLoader: fileLoader,
+            filePreviewLoader: filePreviewLoader,
             threadLabel: job == null
                 ? null
                 : AppLocalizations.of(context).threadOfTask(job!.number),
