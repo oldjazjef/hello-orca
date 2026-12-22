@@ -80,6 +80,9 @@ export function runFixture(overrides: Partial<KnowledgeSyncRun> = {}): Knowledge
   };
 }
 
+/** Always ahead of the clock, so that "in …" stays true; the same for every fixture of a run. */
+const NEXT_SYNC_AT = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+
 export function sourceFixture(overrides: Partial<ConnectorSource> = {}): ConnectorSource {
   return {
     id: SOURCE_ID,
@@ -93,7 +96,7 @@ export function sourceFixture(overrides: Partial<ConnectorSource> = {}): Connect
     hostName: "build-box",
     schedule: { kind: "cron", expression: "0 3 * * *" },
     timezone: "Europe/Zurich",
-    nextSyncAt: "2026-12-22T02:00:00.000Z",
+    nextSyncAt: NEXT_SYNC_AT,
     enabled: true,
     networkMode: "allowlist",
     limits: { maxDocumentsPerSync: 200, maxExtractionJobsPerDay: 3, maxCharsPerDay: 200_000 },

@@ -274,7 +274,8 @@ class OrcaApiClient {
     return MentionCandidateListResponse.fromJson(json).candidates;
   }
 
-  /// `GET .../context-mention-candidates`: references, boards and jobs for `@ref:`, `@board:`, `@job:`.
+  /// `GET .../context-mention-candidates`: references, boards, files and jobs for
+  /// `@ref:`, `@board:`, `@file:`, `@job:` (older servers send no files).
   Future<List<ContextMentionCandidate>> contextMentionCandidates(
     String workspaceId,
     String projectId,
@@ -282,6 +283,7 @@ class OrcaApiClient {
     final json = (await _send(
       'GET',
       '/workspaces/$workspaceId/projects/$projectId/context-mention-candidates',
+      query: const {'files': 'true'},
     )).json;
     return ContextMentionCandidateListResponse.fromJson(json).candidates;
   }

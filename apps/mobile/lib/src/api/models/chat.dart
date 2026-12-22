@@ -486,10 +486,12 @@ class MentionCandidateListResponse {
   final List<MentionCandidate> candidates;
 }
 
-/// What a context mention points to (`ContextMentionKind`): `@ref:<slug>`, `@board:<key>`, `@job:<number>`.
+/// What a context mention points to (`ContextMentionKind`): `@ref:<slug>`, `@board:<key>`,
+/// `@file:<path>`, `@job:<number>`.
 enum ContextMentionKind {
   ref('ref'),
   board('board'),
+  file('file'),
   job('job');
 
   const ContextMentionKind(this.wire);
@@ -500,7 +502,7 @@ enum ContextMentionKind {
       enumFromWire(values, value, 'ContextMentionKind', (kind) => kind.wire);
 }
 
-/// A suggestion for `@ref:`, `@board:` or `@job:` (`ContextMentionCandidate`).
+/// A suggestion for `@ref:`, `@board:`, `@file:` or `@job:` (`ContextMentionCandidate`).
 class ContextMentionCandidate {
   const ContextMentionCandidate({
     required this.kind,
@@ -542,10 +544,10 @@ class ContextMentionCandidate {
 
   final ContextMentionKind kind;
 
-  /// The part after the colon: reference slug, board key or job number.
+  /// The part after the colon: reference slug, board key, path in Files or job number.
   final String key;
 
-  /// Reference name, board name or the job's short title.
+  /// Reference name, board name, file name or the job's short title.
   final String label;
 
   /// Help text in English (fallback): reference kind, element count or the job's agent.
@@ -554,8 +556,14 @@ class ContextMentionCandidate {
   final int? elementCount;
   final JobStatus? jobStatus;
 
-  /// What is inserted after the `@`, e.g. `ref:mira`.
-  String get token => '${kind.wire}:$key';
+  /// What is inserted after the `@`, e.g. `ref:mira`; a path that would not be read back as typed is quoted
+  /// (`contextMentionToken` in the protocol).
+  String get token =>
+      kind == ContextMentionKind.file && _quotedPath.hasMatch(key)
+      ? '${kind.wire}:"$key"'
+      : '${kind.wire}:$key';
+
+  static final RegExp _quotedPath = RegExp(r'''\s|[.,;:!?)\]}>'`*_]$''');
 }
 
 /// Response of `GET .../context-mention-candidates`.

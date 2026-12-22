@@ -31,7 +31,7 @@ export class ChatStore {
   readonly posting = signal(false);
   readonly postError = signal<string | null>(null);
   readonly candidates = signal<readonly MentionCandidate[]>([]);
-  /** References, boards and jobs for `@ref:`, `@board:`, `@job:`. */
+  /** References, boards, files and jobs for `@ref:`, `@board:`, `@file:`, `@job:`. */
   readonly contextCandidates = signal<readonly ContextMentionCandidate[]>([]);
   readonly jobs = signal<readonly Job[]>([]);
   readonly jobActionError = signal<string | null>(null);
@@ -178,7 +178,7 @@ export class ChatStore {
           this.contextCandidates.set(response.candidates);
         },
         error: () => {
-          // As above: @ref:, @board:, @job: can still be typed by hand.
+          // As above: @ref:, @board:, @file:, @job: can still be typed by hand.
         },
       });
   }

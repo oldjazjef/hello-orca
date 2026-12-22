@@ -7,6 +7,7 @@ import {
   boardSelectionSummary,
   BOARD_EVENTS_RECENT,
   BOARD_KIND_LABELS,
+  boardMentionKey,
   BOARD_REPLIES_MAX,
   BOARDS_MAX,
   DEFAULT_BOARD_NAME,
@@ -90,14 +91,14 @@ export class BoardService {
     return this.select(projectId, selector);
   }
 
-  /** The board an agent names (name case-insensitive, or ID); without a name the default board. */
+  /** The board an agent names (name case-insensitive, ID, or the key of an `@board:` mention); without a name the default board. */
   async select(projectId: string, selector: string | undefined): Promise<BoardRow> {
     if (selector === undefined) {
       return this.defaultBoard(projectId);
     }
     const all = await this.boardRows(projectId);
     const wanted = selector.trim().toLowerCase();
-    const found = all.find((row) => row.id === wanted) ?? all.find((row) => row.name.toLowerCase() === wanted);
+    const found = all.find((row) => row.id === wanted) ?? all.find((row) => row.name.toLowerCase() === wanted) ?? all.find((row) => boardMentionKey(row.name) === wanted);
     if (found === undefined) {
       throw new NotFoundException(`There is no board "${selector}". Boards: ${all.map((row) => `"${row.name}"`).join(", ")}.`);
     }

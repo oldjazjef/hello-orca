@@ -6,6 +6,7 @@ import { type ChatMessage, MESSAGE_BOARD_ELEMENTS_MAX } from "@orca/protocol";
 import { ApiClient } from "../api/api-client";
 import { apiErrorMessage } from "../api/error-message";
 import { BoardStore } from "./board-store";
+import { MentionField } from "../chat/mention-field";
 import { t } from "../i18n/i18n";
 import { BoardUi, selectionSummary } from "./board-ui";
 
@@ -16,7 +17,7 @@ import { BoardUi, selectionSummary } from "./board-ui";
  */
 @Component({
   selector: "orca-board-task",
-  imports: [NgIcon],
+  imports: [MentionField, NgIcon],
   providers: [provideIcons({ lucideSend, lucideSparkles, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "(keydown)": "$event.stopPropagation()", "(pointerdown)": "$event.stopPropagation()" },
@@ -32,6 +33,7 @@ import { BoardUi, selectionSummary } from "./board-ui";
         <textarea
           #field
           rows="3"
+          [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }"
           [placeholder]="t('board.task.placeholder')"
           [attr.aria-label]="t('board.task.label')"
           data-testid="board-task-input"
@@ -159,6 +161,9 @@ export class BoardTask {
   }
 
   protected onKey(event: KeyboardEvent): void {
+    if (event.defaultPrevented) {
+      return; // The key was for the @ suggestions.
+    }
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       this.send();

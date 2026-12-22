@@ -65,9 +65,9 @@ export class MessagesService {
     return { candidates: await this.mentions.candidates(membership.workspaceId, projectId) };
   }
 
-  async contextCandidates(membership: WorkspaceMembership, projectId: string): Promise<ContextMentionCandidateListResponse> {
+  async contextCandidates(membership: WorkspaceMembership, projectId: string, withFiles: boolean): Promise<ContextMentionCandidateListResponse> {
     await requireProject(this.db, membership.workspaceId, projectId);
-    return { candidates: await this.contextMentions.candidates(projectId) };
+    return { candidates: await this.contextMentions.candidates(projectId, withFiles) };
   }
 
   /**
@@ -93,8 +93,8 @@ export class MessagesService {
     const files = await this.files.requireFiles(projectId, request.fileIds);
     const board = await this.board.selectionContext(projectId, request.boardElementIds);
     const withBoard = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\n${board.agentNote}`;
-    // @ref:, @board: and @job: point to items of the project; the agent gets what they are and how to read them.
-    const mentioned = await this.contextMentions.agentNote(projectId, request.body);
+    // @ref:, @board:, @file: and @job: point to items of the project; the agent gets what they are and how to read them.
+    const mentioned = await this.contextMentions.agentNote(projectId, request.body, (jobId) => this.jobs.view(jobId));
     const agentText = textWithFiles(mentioned === "" ? withBoard : `${withBoard}\n\n${mentioned}`, files);
     // Humans see in the chat that the task comes from the board; the list for the agent would only be in the way there.
     const body = request.boardElementIds.length === 0 ? request.body : `${request.body}\n\nContext from the board: ${board.summary}`;

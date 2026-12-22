@@ -150,6 +150,10 @@ class _ProjectTeamsScreenState extends State<ProjectTeamsScreen> {
           title: l10n.teamEdit,
           initial: TeamDraft.of(team),
           providers: providers,
+          loadCandidates: () => widget.api.contextMentionCandidates(
+            widget.workspaceId,
+            widget.projectId,
+          ),
           onSave: (input) => widget.api.updateProjectTeam(
             widget.workspaceId,
             widget.projectId,

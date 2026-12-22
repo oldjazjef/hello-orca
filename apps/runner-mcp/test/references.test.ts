@@ -108,6 +108,17 @@ describe("Runner MCP: references", () => {
     expect(readdirSync(filesDir)).toEqual([]);
   });
 
+  it("says how to open what the sheet points to with @ref:, @board: and @file:", async () => {
+    const pointing = JSON.stringify({ name: "Mira", kind: "character", description: "Sister of @ref:bob, see @ref:mira.", context: "Drawn on @board:level-ideas.", traits: ['Cloak as in @file:"drafts/my cloak.png"'], palette: [], promptTemplate: "" });
+    const caller = new FilesCaller(filesDir, storeOf([["references/mira/reference.json", "application/json", pointing]]));
+    const result = CallToolResultSchema.parse(await readReference(caller, filesDir, readDir, "unavailable", { reference: "mira" }));
+    const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+    expect(text).toContain('- @ref:bob: another reference; read it with mcp__orca__read_reference (reference: "bob").');
+    expect(text).toContain('- @board:level-ideas: a board; look at it with mcp__orca__board_view and read it with mcp__orca__board_read (board: "level-ideas").');
+    expect(text).toContain('- @file:"drafts/my cloak.png": a file in Files; fetch it with mcp__orca__read_file (path: "drafts/my cloak.png").');
+    expect(text).not.toContain("- @ref:mira:");
+  });
+
   it("names the known references when one is missing", async () => {
     const caller = new FilesCaller(filesDir, storeOf([["references/mira/reference.json", "application/json", sheet]]));
     const result = await readReference(caller, filesDir, readDir, "unavailable", { reference: "bob" });

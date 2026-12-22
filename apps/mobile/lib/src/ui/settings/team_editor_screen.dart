@@ -4,6 +4,7 @@ import 'package:orca_mobile/src/api/models/settings.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/settings/team_draft.dart';
 import 'package:orca_mobile/src/settings/validators.dart';
+import 'package:orca_mobile/src/ui/mention_text_field.dart';
 import 'package:orca_mobile/src/ui/settings/settings_widgets.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -19,6 +20,7 @@ class TeamEditorScreen extends StatefulWidget {
     required this.initial,
     required this.providers,
     required this.onSave,
+    this.loadCandidates,
     super.key,
   });
 
@@ -28,6 +30,9 @@ class TeamEditorScreen extends StatefulWidget {
   /// Model providers of the workspace; an empty list offers only the CLI login.
   final List<ModelProviderSummary> providers;
   final SaveTeam onSave;
+
+  /// What `@` in the prompts can point to; `null` for a workspace template.
+  final ContextCandidatesLoader? loadCandidates;
 
   @override
   State<TeamEditorScreen> createState() => _TeamEditorScreenState();
@@ -91,6 +96,7 @@ class _TeamEditorScreenState extends State<TeamEditorScreen> {
           initial: original.copy(),
           takenHandles: taken,
           providers: widget.providers,
+          loadCandidates: widget.loadCandidates,
         ),
       ),
     );
@@ -139,12 +145,14 @@ class _TeamEditorScreenState extends State<TeamEditorScreen> {
     String label, {
     String? hint,
     int maxLines = 1,
+    bool prompt = false,
   }) {
     final l10n = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        key: Key('team-$key'),
+      child: MentionTextField(
+        fieldKey: Key('team-$key'),
+        loadCandidates: prompt ? widget.loadCandidates : null,
         controller: controller,
         minLines: 1,
         maxLines: maxLines,
@@ -181,19 +189,23 @@ class _TeamEditorScreenState extends State<TeamEditorScreen> {
         children: [
           _field('name', _name, l10n.teamNameLabel),
           _field('handle', _handle, l10n.teamHandle, hint: l10n.teamHandleHint),
-          _field('task', _task, l10n.teamTask, maxLines: 6),
-          _field('goal', _goal, l10n.teamGoal, maxLines: 6),
+          if (widget.loadCandidates != null)
+            SettingsHint(l10n.mentionFieldHint),
+          _field('task', _task, l10n.teamTask, maxLines: 6, prompt: true),
+          _field('goal', _goal, l10n.teamGoal, maxLines: 6, prompt: true),
           _field(
             'description',
             _description,
             l10n.teamDescription,
             maxLines: 6,
+            prompt: true,
           ),
           _field(
             'workingMode',
             _workingMode,
             l10n.teamWorkingMode,
             maxLines: 6,
+            prompt: true,
           ),
           const SizedBox(height: 8),
           Text(
@@ -315,12 +327,16 @@ class AgentEditorScreen extends StatefulWidget {
     required this.initial,
     required this.takenHandles,
     required this.providers,
+    this.loadCandidates,
     super.key,
   });
 
   final AgentDraft initial;
   final Set<String> takenHandles;
   final List<ModelProviderSummary> providers;
+
+  /// What `@` in the prompts can point to; `null` for a workspace template.
+  final ContextCandidatesLoader? loadCandidates;
 
   @override
   State<AgentEditorScreen> createState() => _AgentEditorScreenState();
@@ -414,13 +430,15 @@ class _AgentEditorScreenState extends State<AgentEditorScreen> {
     String label, {
     String? hint,
     int maxLines = 1,
+    bool prompt = false,
     String? placeholder,
   }) {
     final l10n = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        key: Key('agent-$key'),
+      child: MentionTextField(
+        fieldKey: Key('agent-$key'),
+        loadCandidates: prompt ? widget.loadCandidates : null,
         controller: controller,
         minLines: 1,
         maxLines: maxLines,
@@ -549,7 +567,13 @@ class _AgentEditorScreenState extends State<AgentEditorScreen> {
               },
             ),
           ),
-          _field('rolePrompt', _role, l10n.agentRole, maxLines: 8),
+          _field(
+            'rolePrompt',
+            _role,
+            l10n.agentRole,
+            maxLines: 8,
+            prompt: true,
+          ),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: DropdownButtonFormField<PermissionMode>(

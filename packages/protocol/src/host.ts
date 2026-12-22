@@ -426,15 +426,18 @@ export type RunnerLimitsMessage = z.infer<typeof RunnerLimitsMessage>;
 export const StopRunnerMessage = z.object({ type: z.literal("stopRunner"), runnerId: z.uuid() });
 export type StopRunnerMessage = z.infer<typeof StopRunnerMessage>;
 
+/** Maximum length of each text of a job's prompt. */
+export const JOB_PROMPT_TEXT_MAX = 30_000;
+
 /** The three prompt parts of a job (FR-JOB-05); the server assembles them from team, agent and task. */
 export const JobPrompt = z.object({
-  team: z.string().max(30_000),
-  agent: z.string().max(30_000),
-  instruction: z.string().max(30_000),
+  team: z.string().max(JOB_PROMPT_TEXT_MAX),
+  agent: z.string().max(JOB_PROMPT_TEXT_MAX),
+  instruction: z.string().max(JOB_PROMPT_TEXT_MAX),
   /** Coordinator runs: the current project state (jobs, pull requests, change sets, plans). */
-  status: z.string().max(30_000).optional(),
+  status: z.string().max(JOB_PROMPT_TEXT_MAX).optional(),
   /** Jobs that continue another one: how the earlier run ended. */
-  handover: z.string().max(30_000).optional(),
+  handover: z.string().max(JOB_PROMPT_TEXT_MAX).optional(),
 });
 export type JobPrompt = z.infer<typeof JobPrompt>;
 

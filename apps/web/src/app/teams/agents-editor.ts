@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input } from "@an
 import { AgentEffort, type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli } from "@orca/protocol";
 import { type AbstractControl, type FormArray, ReactiveFormsModule } from "@angular/forms";
 import { visibleError } from "../auth/zod-validator";
+import { MentionField, type MentionScope } from "../chat/mention-field";
 import { t } from "../i18n/i18n";
 import { ModelProvidersStore } from "../providers/model-providers-store";
 import { FormField } from "../ui/form-field";
@@ -14,7 +15,7 @@ import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup,
 @Component({
   selector: "orca-agents-editor",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, FormField],
+  imports: [ReactiveFormsModule, FormField, MentionField],
   template: `
     <div class="agents" data-testid="agents-editor">
       <h3>{{ t("teams.agents.heading") }}</h3>
@@ -70,7 +71,7 @@ import { type AgentGroup, firstInvalidAlias, firstInvalidCommand, newAgentGroup,
             </select>
           </orca-form-field>
           <orca-form-field [label]="t('teams.agents.role')" [inputId]="'agent-' + index + '-role'" [error]="error(agent.controls.rolePrompt)">
-            <textarea [id]="'agent-' + index + '-role'" formControlName="rolePrompt" rows="3"></textarea>
+            <textarea [id]="'agent-' + index + '-role'" formControlName="rolePrompt" rows="3" [orcaMentions]="scope()"></textarea>
           </orca-form-field>
           <orca-form-field [label]="t('teams.agents.permission')" [inputId]="'agent-' + index + '-mode'" [hint]="help(agent.controls.permissionMode.value)">
             <select [id]="'agent-' + index + '-mode'" formControlName="permissionMode">
@@ -137,6 +138,13 @@ export class AgentsEditor {
   readonly agents = input.required<FormArray<AgentGroup>>();
   /** Workspace whose model providers can be chosen; without it only the host login is offered. */
   readonly workspaceId = input<string | null>(null);
+  /** Project whose references, boards and files the prompts can point to with `@`; `null` for a template. */
+  readonly projectId = input<string | null>(null);
+  protected readonly scope = computed<MentionScope | null>(() => {
+    const workspaceId = this.workspaceId();
+    const projectId = this.projectId();
+    return workspaceId === null || projectId === null ? null : { workspaceId, projectId };
+  });
 
   private readonly store = inject(ModelProvidersStore);
   protected readonly providers = computed<readonly ModelProvider[]>(() => {

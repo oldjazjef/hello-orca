@@ -2936,7 +2936,7 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
   }
 
   /// The boards of a project; the first one is created on demand like on the server.
-  /// Suggestions for `@ref:`, `@board:`, `@job:` like the server: references, boards, newest jobs.
+  /// Suggestions for `@ref:`, `@board:`, `@job:`, `@file:` like the server.
   List<_Json> _contextCandidates(String project) => [
     for (final reference in _references(project))
       if (reference['sheet'] case final _Json sheet)
@@ -2973,6 +2973,19 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
           'elementCount': null,
           'jobStatus': job['status'],
         },
+    for (final reference in _references(project))
+      if (reference['images'] case final List<Object?> images)
+        for (final image in images)
+          if (image case {'path': final String path})
+            {
+              'kind': 'file',
+              'key': path,
+              'label': path.split('/').last,
+              'detail': null,
+              'referenceKind': null,
+              'elementCount': null,
+              'jobStatus': null,
+            },
   ];
 
   List<_Json> _boardsOf(String project) => _boards.putIfAbsent(project, () {

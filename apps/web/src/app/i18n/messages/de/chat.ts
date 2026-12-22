@@ -119,10 +119,13 @@ export const chat: Messages["chat"] = {
     context: {
       ref: "Referenz",
       board: "Board",
+      file: "Datei",
       job: "Job",
       refHint: "Referenz: Stil, Figur, Marke …",
       boardHint: "Board dieses Projekts",
+      fileHint: "Datei aus der Ablage",
       jobHint: "Job nach Nummer",
+      fieldHint: "Mit @ verweist du auf Referenzen, Boards oder Dateien.",
       count: "{count}",
       elements: "{count} Elemente",
     },

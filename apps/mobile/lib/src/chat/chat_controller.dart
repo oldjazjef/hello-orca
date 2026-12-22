@@ -91,7 +91,7 @@ class ProjectChatController extends ChangeNotifier
   /// Suggestions for @mentions.
   List<MentionCandidate> get candidates => _candidates;
 
-  /// References, boards and jobs for `@ref:`, `@board:`, `@job:` (empty with older servers).
+  /// References, boards, files and jobs for `@ref:`, `@board:`, `@file:`, `@job:` (empty with older servers).
   List<ContextMentionCandidate> get contextCandidates => _contextCandidates;
 
   /// Separate chats besides the main chat (created in the web app), most recently active first.
@@ -276,7 +276,7 @@ class ProjectChatController extends ChangeNotifier
     await loadContextCandidates();
   }
 
-  /// Loads the suggestions for `@ref:`, `@board:`, `@job:`. Older servers without them leave the list empty.
+  /// Loads the suggestions for `@ref:`, `@board:`, `@file:`, `@job:`. Older servers without them leave the list empty.
   Future<void> loadContextCandidates() async {
     try {
       _contextCandidates = await api.contextMentionCandidates(

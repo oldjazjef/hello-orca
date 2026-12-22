@@ -214,7 +214,7 @@ Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C*
 | FR-CHAT-06 | Display of linked PRs and change sets with status (open, merged, conflict). | S |
 | FR-CHAT-07 | Search in a project's chat history. | C |
 | FR-CHAT-08 | Presence display: who is online (humans) and which runners are active. | S |
-| FR-CHAT-09 | Context mentions: `@ref:<slug>`, `@board:<name>` and `@job:<number>` point to a reference, a board or a job. The composer (web and app) suggests them after `@`; they start no job, but the server adds to the agent's task what they point to and which tool reads it. | S |
+| FR-CHAT-09 | Context mentions: `@ref:<slug>`, `@board:<name>`, `@file:<path>` and `@job:<number>` point to a reference, a board, a file or a job. The composer (web and app) suggests them after `@`; they start no job, but the server adds to the agent's task what they point to and which tool reads it. They also work in reference sheets and in prompts (teams, agents, coordinator, scheduled jobs, plan steps, project memory). | S |
 
 ### 4.13 Change sets and merge
 

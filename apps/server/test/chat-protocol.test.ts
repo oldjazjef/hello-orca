@@ -2,6 +2,7 @@ import {
   AssignJobMessage,
   CancelJobMessage,
   boardMentionKey,
+  contextMentionToken,
   extractContextMentions,
   extractMentionHandles,
   HOST_PROTOCOL_VERSION,
@@ -103,7 +104,22 @@ describe("extractContextMentions", () => {
   });
 
   it("ignores emails, paths, unknown kinds and jobs without a number", () => {
-    expect(extractContextMentions("a@ref:x src/@board:y @team:z @job:abc @ref:")).toEqual([]);
+    expect(extractContextMentions("a@ref:x src/@board:y @team:z @job:abc @ref: @file:")).toEqual([]);
+  });
+
+  it("finds files by path, keeps their case and leaves the punctuation of the sentence out", () => {
+    expect(extractContextMentions('Like @file:Drafts/logo-v2.png, (@file:a/b.md) and @file:"Ideen/Logo neu.png".')).toEqual([
+      { kind: "file", key: "Drafts/logo-v2.png" },
+      { kind: "file", key: "a/b.md" },
+      { kind: "file", key: "Ideen/Logo neu.png" },
+    ]);
+    expect(extractMentionHandles("@coder see @file:drafts/a.png")).toEqual(["coder"]);
+  });
+
+  it("writes mentions so that they are read back the same", () => {
+    for (const key of ["drafts/logo.png", "Ideen/Logo neu.png", "notes (1)", "Entwürfe/ä.md"]) {
+      expect(extractContextMentions(`x @${contextMentionToken({ kind: "file", key })} y`)).toEqual([{ kind: "file", key }]);
+    }
   });
 });
 

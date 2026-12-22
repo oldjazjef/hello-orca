@@ -4,6 +4,7 @@ import { NonNullableFormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { AgentEffort, type CoordinatorSettings, type ModelProvider, modelSuggestionsFor, PROVIDER_MODEL_SUGGESTIONS, providerCli, UpdateCoordinatorSettingsRequest as UpdateSettingsSchema } from "@orca/protocol";
 import { ModelProvidersStore } from "../providers/model-providers-store";
 import type { z } from "zod";
+import { MentionField } from "../chat/mention-field";
 import { t } from "../i18n/i18n";
 import { FormField } from "../ui/form-field";
 import { ApiClient } from "../api/api-client";
@@ -16,7 +17,7 @@ import { apiErrorMessage } from "../api/error-message";
 @Component({
   selector: "orca-coordinator-settings",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ReactiveFormsModule, FormField],
+  imports: [ReactiveFormsModule, FormField, MentionField],
   template: `
     <section class="stack" aria-labelledby="coordinator-settings-heading" data-testid="coordinator-settings">
       <div>
@@ -67,7 +68,7 @@ import { apiErrorMessage } from "../api/error-message";
               </select>
             </orca-form-field>
             <orca-form-field [label]="t('project.coordinator.prompt')" inputId="coordinator-prompt" [hint]="t('project.coordinator.promptHint')">
-              <textarea id="coordinator-prompt" formControlName="prompt" rows="6" data-testid="coordinator-prompt-input"></textarea>
+              <textarea id="coordinator-prompt" formControlName="prompt" rows="6" [orcaMentions]="{ workspaceId: workspaceId(), projectId: projectId() }" data-testid="coordinator-prompt-input"></textarea>
             </orca-form-field>
             @if (formError(); as message) {
               <p class="field-error" role="alert" data-testid="coordinator-form-error">{{ message }}</p>

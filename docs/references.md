@@ -103,11 +103,27 @@ Runner MCP tools (group `scratchpad`, implemented on top of `list_files` and `re
   fixed rule, background or a history note (at least one). The author is "Agent (job #N)". The job prompt asks agents
   to record every decision a human takes about a reference (in the chat, an answer or a review).
 
-### Pointing to a reference in the chat
+### Pointing to references, boards and files with `@`
 
-Type `@ref:` in the chat (web or app) and pick a reference from the suggestions, e.g. `@ref:mira`. The message starts
-no job of its own; the agent or coordinator that gets it reads below the text which reference is meant and that it
-reads it with `read_reference`. `@board:<name>` and `@job:<number>` work the same way for boards and jobs.
+Type `@` and pick from the suggestions:
+
+| Mention | Points to |
+| --- | --- |
+| `@ref:mira` | a reference |
+| `@board:level-ideas` | a board (its name in lowercase with dashes) |
+| `@file:drafts/logo.png`, `@file:"drafts/my logo.png"` | a file in Files (quoted if the path has spaces) |
+| `@job:12` | a job |
+
+- **In the chat** (web and app): the message starts no job of its own; the agent or coordinator that gets it reads below
+  the text what is meant and which tool opens it.
+- **In a reference** (web; all text fields, decisions and the prompt template): `read_reference` ends with a list of the
+  items the sheet points to and how to open them.
+- **In prompts**: team fields and agent roles, the coordinator prompt (web and app), scheduled jobs, plan steps, tasks from
+  the board and the project memory (web). The server resolves the mentions when it assigns a job, so the note is up to
+  date; the stored prompt stays as written. At most 10 mentions of the prompts and 10 of the task are explained.
+
+These fields do not suggest jobs, since the texts outlive them, but `@job:12` works when typed. Workspace team templates
+belong to no project and have no suggestions; mentions typed there work once the team is in a project.
 
 ## Review by a human
 

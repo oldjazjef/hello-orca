@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { ReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, PayloadTooLargeException } from "@nestjs/common";
-import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, REFERENCES_DIR, type FileAuthor, type FilesQuota, type FilesArchiveRequest, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
-import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { CHAT_UPLOAD_PREFIX, FILE_LIST_MAX, REFERENCE_SHEET_FILE, REFERENCES_DIR, type FileAuthor, type FilesQuota, type FilesArchiveRequest, type JobStatus, type ProjectFile, type ProjectFileListResponse, safeUploadName } from "@orca/protocol";
+import { and, asc, desc, eq, inArray, like, notLike, or, sql } from "drizzle-orm";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { requireProject } from "../common/project-lookup.js";
@@ -272,6 +272,17 @@ export class FilesService {
       .where(and(eq(projectFiles.id, fileId), eq(projectFiles.projectId, projectId)))
       .limit(1);
     return row === undefined ? undefined : this.toDto(row);
+  }
+
+  /** The last changed files of the project (suggestions for `@file:`), newest first, without the reference sheets. */
+  async newest(projectId: string, limit: number): Promise<ProjectFile[]> {
+    const rows = await this.db
+      .select()
+      .from(projectFiles)
+      .where(and(eq(projectFiles.projectId, projectId), notLike(projectFiles.path, `${REFERENCES_DIR}/%/${REFERENCE_SHEET_FILE}`)))
+      .orderBy(desc(projectFiles.updatedAt), asc(projectFiles.path))
+      .limit(limit);
+    return rows.map((row) => this.toDto(row));
   }
 
   /** A file of the project by its path; `undefined` if it does not exist (e.g. for board images). */

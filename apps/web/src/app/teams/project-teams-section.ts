@@ -75,7 +75,7 @@ const optionalHandle = zodValidator(Handle);
 
     @if (editingTeam(); as team) {
       <orca-dialog [heading]="t('teams.project.editHeading')" [wide]="true" (closed)="editingId.set(null)">
-        <orca-team-editor [workspaceId]="workspaceId()" [submitLabel]="t('teams.project.saveTeam')" [initial]="sourceOf(team)" [busy]="saving()" (saved)="save(team, $event)" (cancelled)="editingId.set(null)" />
+        <orca-team-editor [workspaceId]="workspaceId()" [projectId]="projectId()" [submitLabel]="t('teams.project.saveTeam')" [initial]="sourceOf(team)" [busy]="saving()" (saved)="save(team, $event)" (cancelled)="editingId.set(null)" />
       </orca-dialog>
     }
 
