@@ -100,6 +100,7 @@ export class HostRig {
 
   async stop(): Promise<void> {
     await this.jobs.drain();
+    await Promise.all([this.exec.close(), this.git.close()]);
     await this.llm.stop();
     await this.github.stop();
     rmSync(this.root, {
