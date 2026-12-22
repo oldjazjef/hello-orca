@@ -6,11 +6,13 @@ import 'package:orca_mobile/src/api/models/chats.dart';
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
+import 'package:orca_mobile/src/api/models/review.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/api/models/realtime.dart';
 import 'package:orca_mobile/src/api/orca_api_client.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/chat/plan_actions.dart';
+import 'package:orca_mobile/src/chat/review_actions.dart';
 import 'package:orca_mobile/src/chat/pending_file.dart';
 
 /// Messages of a channel: the main channel (`threadId` null) or a job thread.
@@ -32,6 +34,7 @@ class ProjectChatController extends ChangeNotifier
     implements
         PlanActions,
         QuestionActions,
+        ReviewActions,
         ChainActions,
         KnowledgeHintActions {
   ProjectChatController({
@@ -202,7 +205,7 @@ class ProjectChatController extends ChangeNotifier
   int _runningPreviews = 0;
   final List<Completer<void>> _waitingPreviews = <Completer<void>>[];
 
-  /// A board image [width] pixels wide (`null` = the original): loaded at most [_maxParallelPreviews] at a time,
+  /// An image from Files (board, review card) [width] pixels wide (`null` = the original): loaded at most [_maxParallelPreviews] at a time,
   /// small previews only once per image and width.
   Future<Uint8List> boardImageBytes(String fileId, int? width) {
     if (width == null || width > _cachedPreviewMax) {
@@ -491,6 +494,29 @@ class ProjectChatController extends ChangeNotifier
       text: text,
     );
   }
+
+  final Map<String, ReviewDraft> _reviewDrafts = <String, ReviewDraft>{};
+
+  @override
+  ReviewDraft reviewDraft(String questionId, int images) =>
+      _reviewDrafts.putIfAbsent(questionId, () => ReviewDraft(images));
+
+  @override
+  Future<void> answerReview(
+    String questionId, {
+    required List<ReviewVerdict> verdicts,
+    String comment = '',
+  }) => api.answerReview(
+    workspaceId,
+    projectId,
+    questionId,
+    verdicts: verdicts,
+    comment: comment,
+  );
+
+  @override
+  Future<void> addReferenceImage(String slug, String fileId) =>
+      api.addReferenceImage(workspaceId, projectId, slug, fileId);
 
   @override
   Future<KnowledgeHint> answerHint(String hintId, KnowledgeHintChoice choice) =>

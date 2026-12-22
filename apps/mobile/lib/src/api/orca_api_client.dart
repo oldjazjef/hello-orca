@@ -19,6 +19,7 @@ import 'package:orca_mobile/src/api/models/knowledge_health.dart';
 import 'package:orca_mobile/src/api/models/plans.dart';
 import 'package:orca_mobile/src/api/models/projects.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
+import 'package:orca_mobile/src/api/models/review.dart';
 import 'package:orca_mobile/src/api/models/runners.dart';
 import 'package:orca_mobile/src/api/models/settings.dart';
 import 'package:orca_mobile/src/api/session_cookie.dart';
@@ -204,6 +205,25 @@ class OrcaApiClient {
       'POST',
       '/workspaces/$workspaceId/projects/$projectId/questions/$questionId/answer',
       body: <String, Object?>{'choice': choice, 'text': text},
+    )).json;
+    return ChatMessage.fromJson(json);
+  }
+
+  /// `POST .../questions/:questionId/review`: one verdict per image and an optional overall comment.
+  Future<ChatMessage> answerReview(
+    String workspaceId,
+    String projectId,
+    String questionId, {
+    required List<ReviewVerdict> verdicts,
+    String comment = '',
+  }) async {
+    final json = (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/questions/$questionId/review',
+      body: <String, Object?>{
+        'verdicts': [for (final verdict in verdicts) verdict.toJson()],
+        'comment': comment,
+      },
     )).json;
     return ChatMessage.fromJson(json);
   }
@@ -1224,6 +1244,20 @@ class OrcaApiClient {
       '/workspaces/$workspaceId/projects/$projectId/references',
     )).json,
   ).references;
+
+  /// `POST .../references/:slug/images`: copies an image from Files into the reference.
+  Future<ProjectReference> addReferenceImage(
+    String workspaceId,
+    String projectId,
+    String slug,
+    String fileId,
+  ) async => ProjectReference.fromJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/references/$slug/images',
+      body: {'fileId': fileId},
+    )).json,
+  );
 
   /// `POST .../files/archive`: a ZIP of the selected files and folders (folder paths without trailing slash).
   Future<Uint8List> filesArchive(

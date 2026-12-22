@@ -1,6 +1,7 @@
 import 'package:orca_mobile/src/api/models/jobs.dart';
 import 'package:orca_mobile/src/api/models/knowledge_graph.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
+import 'package:orca_mobile/src/api/models/review.dart';
 import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/core/wire.dart';
 
@@ -93,6 +94,7 @@ class ChatQuestion {
     this.answeredBy,
     this.threadId,
     this.mirror = false,
+    this.review,
   });
 
   factory ChatQuestion.fromJson(Object? json) => switch (json) {
@@ -125,6 +127,10 @@ class ChatQuestion {
         },
         threadId: _uuidOrNull(json['threadId']),
         mirror: json['mirror'] == true,
+        review: switch (json['review']) {
+          null => null,
+          final Object review => ImageReview.fromJson(review),
+        },
       ),
     _ => throw ApiFormatException.shape('ChatQuestion'),
   };
@@ -155,6 +161,9 @@ class ChatQuestion {
 
   /// `true` for the copy in the main chat.
   final bool mirror;
+
+  /// Images to review (`request_review`); `null` for an ordinary question.
+  final ImageReview? review;
 
   /// Answering is only possible while the question is open and the server provides its ID.
   bool get canAnswer => status == QuestionStatus.pending && id != null;

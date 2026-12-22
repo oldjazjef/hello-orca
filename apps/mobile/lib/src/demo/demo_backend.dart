@@ -239,6 +239,37 @@ class DemoBackend extends http.BaseClient {
         ],
       ):
         return _json(_answer(project, question, _decode(body)));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'questions',
+          final question,
+          'review',
+        ],
+      ):
+        return _json(_answerReview(project, question, _decode(body)));
+      case (
+        'POST',
+        [
+          'workspaces',
+          _,
+          'projects',
+          final project,
+          'references',
+          final slug,
+          'images',
+        ],
+      ):
+        return _json(
+          _references(project).firstWhere(
+            (reference) => reference['slug'] == slug,
+            orElse: () => throw const _NotFound(),
+          ),
+        );
       case ('PUT', ['workspaces', _, 'projects', _, 'chat-uploads']):
         return _json(_upload(url.queryParameters['name'] ?? 'photo.jpg', body));
       case (
@@ -945,6 +976,61 @@ class DemoBackend extends http.BaseClient {
     return answer;
   }
 
+  _Json _answerReview(String project, String questionId, Object? request) {
+    final (verdicts, comment) = switch (request) {
+      {'verdicts': final List<Object?> verdicts, 'comment': String comment} => (
+        verdicts,
+        comment.trim(),
+      ),
+      _ => throw const FormatException('review'),
+    };
+    final questions = [
+      for (final message in _messages)
+        if (_questionId(message) == questionId) message,
+    ];
+    if (questions.isEmpty) {
+      throw const _NotFound();
+    }
+    final approved = verdicts
+        .where((verdict) => verdict is _Json && verdict['approved'] == true)
+        .length;
+    final thread = _question(questions.first)['threadId'];
+    final answer = _message(
+      project: project,
+      kind: 'human',
+      body: [
+        'Reviewed: $approved of ${verdicts.length} images approved.',
+        if (comment.isNotEmpty) comment,
+      ].join('\n\n'),
+      thread: thread is String ? thread : null,
+    );
+    for (final message in questions) {
+      final question = _question(message);
+      message['question'] = {
+        ...question,
+        'status': 'answered',
+        'answerMessageId': answer['id'],
+        'answerText': comment.isEmpty ? null : comment,
+        'answeredBy': user['displayName'],
+        'review': switch (question['review']) {
+          final _Json review => {...review, 'verdicts': verdicts},
+          _ => null,
+        },
+      };
+      _emit('messageUpdated', project, message);
+    }
+    _emit('messageCreated', project, answer);
+    final jobId = questions.first['jobId'];
+    final job = jobId is String ? _jobs[jobId] : null;
+    if (job != null) {
+      _updateJob(job, {
+        'status': 'running',
+        'activity': 'Working on the review',
+      });
+    }
+    return answer;
+  }
+
   _Json _upload(String name, Uint8List bytes) {
     final id = _id();
     final mimeType = _mimeType(name);
@@ -1298,6 +1384,9 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
       question: question(mirror: true),
     );
 
+    _seedFiles(weather);
+    _seedReview(weather);
+
     // Second project: a merged job.
     final siteRoot = _message(
       project: website,
@@ -1328,7 +1417,6 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     _updateJob(siteJob, {'latestReply': _reply(siteReply)}, emit: false);
 
     _seedChats(weather);
-    _seedFiles(weather);
     _seedBoard(weather);
     _seedKnowledge(weather);
     _seedConnectors(weather);
@@ -2826,6 +2914,65 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     );
   }
 
+  /// A job that submitted images for review: the card appears in its thread and in the main chat.
+  void _seedReview(String project) {
+    final root = _message(
+      project: project,
+      kind: 'human',
+      body: '@frontend Draw Mira for the empty states.',
+      minutesAgo: 18,
+      author: _text(user, 'displayName'),
+    );
+    final job = _addJob(
+      project: project,
+      root: root,
+      agent: ('frontend', 'Frontend', 'App'),
+      instruction: 'Draw Mira for the empty states.',
+      status: 'waiting_for_input',
+      startedMinutesAgo: 17,
+    );
+    final reference = _references(project)
+        .firstWhere((reference) => reference['slug'] == 'mira');
+    final questionId = _id();
+    for (final mirror in [false, true]) {
+      _message(
+        project: project,
+        kind: 'agent',
+        author: 'Frontend',
+        thread: mirror ? null : _text(root, 'id'),
+        job: _text(job, 'id'),
+        minutesAgo: 4,
+        body: 'Mira for the empty states: does she match the reference?',
+        question: {
+          'id': questionId,
+          'status': 'pending',
+          'answerMessageId': null,
+          'options': const <Object?>[],
+          'recommended': null,
+          'choice': null,
+          'answerText': null,
+          'answeredBy': null,
+          'threadId': root['id'],
+          'mirror': mirror,
+          'review': {
+            'reference': {
+              'slug': 'mira',
+              'name': 'Mira',
+              'images': reference['images'],
+            },
+            'images': [
+              for (final file in _projectFiles.values)
+                if (file.json['projectId'] == project &&
+                    _text(file.json, 'path').startsWith('design/mira/'))
+                  file.json,
+            ],
+            'verdicts': null,
+          },
+        },
+      );
+    }
+  }
+
   static List<int> _zeros(int count) => List<int>.filled(count, 0);
 
   /// The demo project's references, grouped from the files under `references/<slug>/`.
@@ -2906,6 +3053,8 @@ Pull request: [weather-app#42](https://github.com/example/weather-app/pull/42)''
     add('design/forecast-screen.png', 'image/png', 12, 'Frontend');
     add('design/icons/storm.png', 'image/png', 65, 'Frontend');
     add('design/icons/sun.png', 'image/png', 66, 'Frontend');
+    add('design/mira/empty-list.png', 'image/png', 5, 'Frontend');
+    add('design/mira/offline.png', 'image/png', 5, 'Frontend');
     add(
       'board/2026-12-16/sketch.png',
       'image/png',
