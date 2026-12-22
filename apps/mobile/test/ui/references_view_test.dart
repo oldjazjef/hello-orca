@@ -1,13 +1,21 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:orca_mobile/src/api/models/references.dart';
+import 'package:orca_mobile/src/ui/chat_image.dart';
+import 'package:orca_mobile/src/ui/image_gallery.dart';
 import 'package:orca_mobile/src/ui/references_view.dart';
 
 import '../support/localized_app.dart';
 
-ProjectReference reference() => ProjectReference.fromJson({
+/// 1×1 transparent PNG.
+final Uint8List _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+);
+
+ProjectReference reference({List<Object?> images = const []}) => ProjectReference.fromJson({
   'slug': 'mira',
   'sheet': {
     'version': 1,
@@ -44,7 +52,7 @@ ProjectReference reference() => ProjectReference.fromJson({
     ],
   },
   'problem': null,
-  'images': <Object?>[],
+  'images': images,
   'updatedAt': '2026-01-02T03:04:05.000Z',
 });
 
@@ -110,6 +118,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Edited: description, colors'), findsOneWidget);
     expect(find.textContaining('Agent (job #3)'), findsOneWidget);
+  });
+
+  testWidgets('tapping an image opens it full screen', (tester) async {
+    Map<String, Object?> image(int number) => {
+      'id': '7d0b0c1e-2f3a-4b5c-8d6e-7f8091a2b3c$number',
+      'path': 'references/mira/$number.png',
+      'mimeType': 'image/png',
+      'sizeBytes': 3,
+      'updatedBy': {'kind': 'user', 'userId': null, 'name': 'Eme'},
+      'updatedAt': '2026-01-02T03:04:05.000Z',
+    };
+    await tester.pumpWidget(
+      localizedApp(
+        home: Scaffold(
+          body: ReferencesView(
+            load: () async => [
+              reference(images: [image(1), image(2)]),
+            ],
+            bytes: (_) async => _png,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ChatImage).at(1));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImageGalleryScreen), findsOneWidget);
+    expect(find.text('2 / 2'), findsOneWidget);
   });
 
   testWidgets('empty list shows a hint', (tester) async {
