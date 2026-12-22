@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
 import type { ProjectReference } from "@orca/protocol";
 import { hostElement } from "../test-dom";
+import { ImageViewerState } from "../ui/image-viewer";
 import { draftToSheet, ReferencesSection } from "./references-section";
 
 const WORKSPACE_ID = "0c9c4a3e-5f7a-4f55-9d5e-6f5d1d1c9b01";
@@ -161,6 +162,34 @@ describe("ReferencesSection", () => {
     expect(history.textContent).toContain("History (3)");
     expect(history.querySelector("li")?.textContent).toContain("Edited: description, palette");
     expect(history.textContent).toContain("Agent (job #4)");
+  });
+
+  it("shows a card's image full screen without opening the editor, with all images to browse", () => {
+    const [front] = mira.images;
+    if (front === undefined) {
+      throw new Error("image missing");
+    }
+    const images = ["front", "side", "back", "top"].map((name, at) => ({ ...front, id: `7d0b0c1e-2f3a-4b5c-8d6e-7f8091a2b3c${String(at)}`, path: `references/mira/${name}.png` }));
+    http.expectOne(BASE).flush({ references: [{ ...mira, images }] });
+    fixture.detectChanges();
+    const thumbs = hostElement(fixture).querySelectorAll<HTMLElement>("[data-testid=reference-thumb]");
+    expect(thumbs).toHaveLength(3);
+    thumbs[1]?.click();
+    fixture.detectChanges();
+    const viewer = TestBed.inject(ImageViewerState);
+    expect(viewer.images().map((image) => image.name)).toEqual(["front.png", "side.png", "back.png", "top.png"]);
+    expect(viewer.current()?.name).toBe("side.png");
+    expect(viewer.current()?.src).toContain("/7d0b0c1e-2f3a-4b5c-8d6e-7f8091a2b3c1/content");
+    expect(hostElement(fixture).querySelector("[data-testid=reference-editor]")).toBeNull();
+  });
+
+  it("shows an image of the editor full screen", () => {
+    http.expectOne(BASE).flush({ references: [mira] });
+    fixture.detectChanges();
+    button("[data-testid=reference-card]").click();
+    fixture.detectChanges();
+    query("[data-testid=reference-image-link]").click();
+    expect(TestBed.inject(ImageViewerState).current()?.name).toBe("front.png");
   });
 
   it("adds a decision and sends it without date so the server dates it", () => {

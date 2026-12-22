@@ -97,6 +97,8 @@ warning.
 background, decisions (decision and reason per row), palette (colour pickers) and prompt template; the history is shown
 read-only below (newest first); `{placeholders}` in the template are listed below it. Reference images
 are added after the first save and are stored in the reference's folder.
+A click on an image (on a card or in the editor; in the mobile app on the card) shows it full screen, where the
+reference's other images can be browsed.
 
 API (any workspace member):
 

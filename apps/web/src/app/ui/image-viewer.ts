@@ -35,6 +35,11 @@ export function swipeStep(dx: number, dy: number): -1 | 0 | 1 {
   return dx < 0 ? 1 : -1;
 }
 
+/** Whether a click should open the viewer; with a modifier key or another button the browser follows the link itself. */
+export function isPlainClick(event: MouseEvent): boolean {
+  return !event.defaultPrevented && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+}
+
 /** Which images are open in the viewer, app-wide (one viewer at a time). */
 @Injectable({ providedIn: "root" })
 export class ImageViewerState {
@@ -78,7 +83,7 @@ export class ImageGallery {
   private readonly viewer = inject(ImageViewerState);
 
   protected onClick(event: MouseEvent): void {
-    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+    if (!isPlainClick(event)) {
       return;
     }
     const target = event.target;
