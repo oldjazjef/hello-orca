@@ -540,6 +540,13 @@ class _ProjectChatScreenState extends State<ProjectChatScreen> {
                       fileIds: fileIds,
                       folders: folders,
                     ),
+              move: _chat.readOnly
+                  ? null
+                  : (items) => _chat.api.moveFiles(
+                      widget.workspaceId,
+                      widget.project.id,
+                      items,
+                    ),
             )
           else
             const SizedBox.shrink(),

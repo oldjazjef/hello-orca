@@ -68,6 +68,26 @@ String parentFolder(String prefix) {
   return slash == -1 ? '' : trimmed.substring(0, slash + 1);
 }
 
+/// Every folder of the project (without trailing slash), alphabetical.
+List<String> allFolders(List<ProjectFile> files) {
+  final folders = <String>{};
+  for (final file in files) {
+    for (
+      var slash = file.path.lastIndexOf('/');
+      slash > 0;
+      slash = file.path.lastIndexOf('/', slash - 1)
+    ) {
+      folders.add(file.path.substring(0, slash));
+    }
+  }
+  return folders.toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+}
+
+/// Whether a file or folder has the path [path].
+bool pathExists(List<ProjectFile> files, String path) =>
+    files.any((file) => file.path == path || file.path.startsWith('$path/'));
+
 /// File size for humans: `512 B`, `12 KB`, `3.4 MB`.
 String formatBytes(int bytes) {
   if (bytes < 1024) {

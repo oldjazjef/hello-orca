@@ -157,6 +157,46 @@ function spawnLocal(
   };
 }
 
+/**
+ * The commands of a test that still run. When a test ends the host may still fetch a mirror or run an agent; such a command
+ * would write its folders again while the cleanup deletes them (ENOTEMPTY), so the cleanup closes this first.
+ */
+class RunningCommands {
+  private closed = false;
+  private readonly running = new Set<ExecProcess>();
+
+  /** Starts a command, or refuses it once the test is over. */
+  run(start: () => ExecProcess): ExecProcess {
+    if (this.closed) {
+      return {
+        finished: Promise.resolve({
+          exitCode: 1,
+          stdout: "",
+          stderr: "The test is over: no new commands.\n",
+        }),
+        kill: () => undefined,
+      };
+    }
+    const command = start();
+    this.running.add(command);
+    const done = (): void => {
+      this.running.delete(command);
+    };
+    command.finished.then(done, done);
+    return command;
+  }
+
+  /** Refuses new commands, ends the running ones and waits until they are gone. */
+  async close(): Promise<void> {
+    this.closed = true;
+    const running = [...this.running];
+    for (const command of running) {
+      command.kill();
+    }
+    await Promise.allSettled(running.map((command) => command.finished));
+  }
+}
+
 /** Claude Code and Codex in the runner image's versions, if `scripts/install-clis.sh` installed them; they come first in the PATH. */
 export const CLI_BIN = join(REPO_ROOT, "apps/e2e/.clis/node_modules/.bin");
 
@@ -383,8 +423,14 @@ export interface LocalExecCall {
 /** `ContainerExec` that runs the commands locally with the container's paths mapped to its folders. */
 export class LocalExec implements ContainerExec {
   readonly calls: LocalExecCall[] = [];
+  private readonly commands = new RunningCommands();
 
   constructor(private readonly docker: LocalDocker) {}
+
+  /** Ends the commands that still run; no new ones start. */
+  close(): Promise<void> {
+    return this.commands.close();
+  }
 
   start(
     container: string,
@@ -434,13 +480,15 @@ export class LocalExec implements ContainerExec {
         ]),
       ),
     };
-    return spawnLocal(command, args, {
-      ...options,
-      ...(options.cwd === undefined
-        ? {}
-        : { cwd: mapPaths(options.cwd, local.mappings) }),
-      env,
-    });
+    return this.commands.run(() =>
+      spawnLocal(command, args, {
+        ...options,
+        ...(options.cwd === undefined
+          ? {}
+          : { cwd: mapPaths(options.cwd, local.mappings) }),
+        env,
+      }),
+    );
   }
 }
 
@@ -448,6 +496,7 @@ export class LocalExec implements ContainerExec {
 export class LocalGitSidecar implements GitSidecar {
   /** Every sidecar command, for assertions. */
   readonly calls: string[][] = [];
+  private readonly commands = new RunningCommands();
   private counter = 0;
 
   constructor(
@@ -456,10 +505,23 @@ export class LocalGitSidecar implements GitSidecar {
     private readonly root: string,
   ) {}
 
+  /** Ends the commands that still run; no new ones start. */
+  close(): Promise<void> {
+    return this.commands.close();
+  }
+
   start(
     runnerId: string | undefined,
     argv: readonly string[],
     options: Pick<ExecOptions, "onStdout" | "onStderr"> = {},
+  ): ExecProcess {
+    return this.commands.run(() => this.startCommand(runnerId, argv, options));
+  }
+
+  private startCommand(
+    runnerId: string | undefined,
+    argv: readonly string[],
+    options: Pick<ExecOptions, "onStdout" | "onStderr">,
   ): ExecProcess {
     this.calls.push([...argv]);
     if (argv[0] === "gh") {

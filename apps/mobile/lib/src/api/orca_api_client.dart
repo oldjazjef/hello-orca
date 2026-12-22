@@ -1259,6 +1259,21 @@ class OrcaApiClient {
     )).json,
   );
 
+  /// `POST .../files/move`: renames or moves files and folders, all or none; references follow.
+  Future<MoveFilesResponse> moveFiles(
+    String workspaceId,
+    String projectId,
+    List<MoveItem> items,
+  ) async => MoveFilesResponse.fromJson(
+    (await _send(
+      'POST',
+      '/workspaces/$workspaceId/projects/$projectId/files/move',
+      body: {
+        'items': [for (final item in items) item.toJson()],
+      },
+    )).json,
+  );
+
   /// `POST .../files/archive`: a ZIP of the selected files and folders (folder paths without trailing slash).
   Future<Uint8List> filesArchive(
     String workspaceId,

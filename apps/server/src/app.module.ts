@@ -6,6 +6,7 @@ import { BoardModule } from "./board/board.module.js";
 import { ConfigModule } from "./config/config.module.js";
 import { DatabaseModule } from "./db/database.module.js";
 import { ExternalAccessModule } from "./external/external-access.module.js";
+import { FileMovesModule } from "./file-moves/file-moves.module.js";
 import { FilesModule } from "./files/files.module.js";
 import { HarnessModule } from "./harness/harness.module.js";
 import { SchedulesModule } from "./schedules/schedules.module.js";
@@ -38,6 +39,7 @@ import { WorkspacesModule } from "./workspaces/workspaces.module.js";
     InvitationsModule,
     ProjectsModule,
     FilesModule,
+    FileMovesModule,
     ConnectorsModule,
     KnowledgeApiModule,
     ExternalAccessModule,

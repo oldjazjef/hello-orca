@@ -99,8 +99,14 @@ export const ProjectFile = z.object({
 });
 export type ProjectFile = z.infer<typeof ProjectFile>;
 
+/** That a reference (`references/<slug>/`) uses a file: it lies in its folder, is linked in its sheet or named in its texts. */
+export const ProjectFileReference = z.object({ fileId: z.uuid(), slug: z.string(), name: z.string() });
+export type ProjectFileReference = z.infer<typeof ProjectFileReference>;
+
 export const ProjectFileListResponse = z.object({
   files: z.array(ProjectFile).max(FILE_LIST_MAX),
+  /** Which of the files are used by which references (only for humans; empty for agents and older servers). */
+  references: z.array(ProjectFileReference).default([]),
   /** Space used by all files of the project and the upper limits. */
   usedBytes: z.number().int().min(0),
   quotaBytes: z.number().int().min(0),

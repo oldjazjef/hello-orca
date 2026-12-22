@@ -7,6 +7,7 @@ import { UuidPipe } from "../common/uuid.pipe.js";
 import { parseOrBadRequest } from "../common/zod-validation.pipe.js";
 import { MANAGER_ROLES, Membership, RequireRole, WorkspaceAccessGuard, type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { FilesService } from "./files.service.js";
+import { ReferencesService } from "./references.service.js";
 import { sendFile, sendThumbnail } from "./send-file.js";
 import { canThumbnail } from "./thumbnail.js";
 import { zipStream } from "./zip-stream.js";
@@ -21,12 +22,16 @@ const DownloadQuery = z.object({ download: z.enum(["0", "1"]).optional(), w: z.c
 @Controller("workspaces/:workspaceId/projects/:projectId/files")
 @UseGuards(WorkspaceAccessGuard)
 export class FilesController {
-  constructor(private readonly files: FilesService) {}
+  constructor(
+    private readonly files: FilesService,
+    private readonly references: ReferencesService,
+  ) {}
 
   @Get()
-  list(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Query() query: unknown): Promise<ProjectFileListResponse> {
+  async list(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string, @Query() query: unknown): Promise<ProjectFileListResponse> {
     const { prefix } = parseOrBadRequest(ListFilesQuery, query);
-    return this.files.listForMember(membership.workspaceId, projectId, prefix);
+    const list = await this.files.listForMember(membership.workspaceId, projectId, prefix);
+    return { ...list, references: await this.references.usesOf(projectId, list.files) };
   }
 
   /** Space limit of the project's Files and its use. Any member of the workspace. */

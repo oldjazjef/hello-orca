@@ -409,6 +409,43 @@ export class BoardService {
     return result;
   }
 
+  /**
+   * Images on boards record the path of their file: after files were moved in Files, their elements get the new path,
+   * as events of the person who moved them. Runs in the caller's transaction; pass the result to `publishVersions`
+   * after the commit.
+   */
+  async moveImagePaths(tx: Transaction, projectId: string, userId: string, paths: ReadonlyMap<string, string>): Promise<{ boardId: string; version: number }[]> {
+    const find = () => tx.select().from(boardElements).where(and(eq(boardElements.projectId, projectId), eq(boardElements.kind, "image")));
+    const isMoved = (row: BoardElementRow): boolean => row.data.kind === "image" && paths.has(row.data.fileId);
+    const boardIds = [...new Set((await find()).filter(isMoved).map((row) => row.boardId))].sort();
+    if (boardIds.length === 0) {
+      return [];
+    }
+    const actor = await this.actorOf({ kind: "user", userId });
+    const now = new Date();
+    // The boards are locked first (as in `apply`), then the elements are read again.
+    await tx.select({ id: boards.id }).from(boards).where(inArray(boards.id, boardIds)).orderBy(asc(boards.id)).for("update");
+    const versions = new Map<string, number>();
+    for (const row of await find()) {
+      const path = row.data.kind === "image" ? paths.get(row.data.fileId) : undefined;
+      if (row.data.kind !== "image" || path === undefined || !boardIds.includes(row.boardId)) {
+        continue;
+      }
+      const seq = (versions.get(row.boardId) ?? (await this.version(tx, row.boardId))) + 1;
+      versions.set(row.boardId, seq);
+      await tx.update(boardElements).set({ data: { ...row.data, path }, updatedBy: actor, updatedAt: now }).where(eq(boardElements.id, row.id));
+      await tx.insert(boardEvents).values({ projectId, boardId: row.boardId, seq, action: "update", elementId: row.id, kind: row.kind, actor, createdAt: now });
+    }
+    return [...versions].map(([boardId, version]) => ({ boardId, version }));
+  }
+
+  /** Reports new board versions to the project's browsers. */
+  async publishVersions(projectId: string, versions: readonly { readonly boardId: string; readonly version: number }[]): Promise<void> {
+    for (const { boardId, version } of versions) {
+      await this.pubsub.publish({ type: "boardChanged", projectId, boardId, version });
+    }
+  }
+
   private async applyOne(
     tx: Transaction,
     { projectId, boardId }: BoardTarget,

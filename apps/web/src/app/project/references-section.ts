@@ -37,9 +37,11 @@ interface Draft {
   readonly decisions: readonly DraftDecision[];
   readonly palette: readonly string[];
   readonly promptTemplate: string;
+  /** Files outside the reference's folder; they get here when a file is moved out of it in Files. */
+  readonly linkedFiles: readonly string[];
 }
 
-const EMPTY_DRAFT: Draft = { name: "", kind: "style", description: "", context: "", traits: "", decisions: [], palette: [], promptTemplate: "" };
+const EMPTY_DRAFT: Draft = { name: "", kind: "style", description: "", context: "", traits: "", decisions: [], palette: [], promptTemplate: "", linkedFiles: [] };
 
 /**
  * Form fields → sheet (empty lines and surrounding spaces of the traits dropped, empty decisions dropped, colours in
@@ -61,6 +63,7 @@ export function draftToSheet(draft: Draft): ReferenceSheetInput {
       .map((decision) => ({ ...(decision.at === undefined ? {} : { at: decision.at }), by: decision.by, decision: decision.decision.trim(), reason: decision.reason.trim() })),
     palette: draft.palette.map((color) => color.toLowerCase()),
     promptTemplate: draft.promptTemplate.trim(),
+    linkedFiles: [...draft.linkedFiles],
   };
 }
 
@@ -74,6 +77,7 @@ export function sheetToDraft(sheet: ReferenceSheet): Draft {
     decisions: sheet.decisions,
     palette: sheet.palette,
     promptTemplate: sheet.promptTemplate,
+    linkedFiles: sheet.linkedFiles,
   };
 }
 
@@ -221,13 +225,14 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
                     <a class="image-link" [href]="contentUrl(image)" target="_blank" rel="noopener" [attr.data-viewer-image]="nameOf(image.path)" data-testid="reference-image-link">
                       <img [src]="contentUrl(image)" [alt]="nameOf(image.path)" />
                     </a>
-                    <figcaption>{{ nameOf(image.path) }}</figcaption>
+                    <figcaption>{{ labelOf(image.path) }}</figcaption>
                     <button
                       type="button"
                       class="btn btn-sm btn-ghost danger remove-image"
                       (click)="removeImage(image)"
                       [disabled]="busy()"
-                      [attr.aria-label]="t('references.form.removeImage', { name: nameOf(image.path) })"
+                      [title]="removeLabel(image)"
+                      [attr.aria-label]="removeLabel(image)"
                     >
                       ×
                     </button>
@@ -235,13 +240,14 @@ const DEFAULT_COLORS = ["#d9452b", "#f2c9a0", "#2f5fb3", "#5b3a1e", "#222222", "
                 }
                 @for (file of reference.files; track file.id) {
                   <span class="file-chip" data-testid="reference-file">
-                    <a class="mono" [href]="contentUrl(file)" target="_blank" rel="noopener">{{ nameOf(file.path) }}</a>
+                    <a class="mono" [href]="contentUrl(file)" target="_blank" rel="noopener">{{ labelOf(file.path) }}</a>
                     <button
                       type="button"
                       class="btn btn-sm btn-ghost danger"
                       (click)="removeImage(file)"
                       [disabled]="busy()"
-                      [attr.aria-label]="t('references.form.removeImage', { name: nameOf(file.path) })"
+                      [title]="removeLabel(file)"
+                      [attr.aria-label]="removeLabel(file)"
                     >
                       ×
                     </button>
@@ -750,6 +756,20 @@ export class ReferencesSection implements OnInit {
     return path.slice(path.lastIndexOf("/") + 1);
   }
 
+  /** A file outside the reference's folder: only linked. */
+  private isLinked(path: string): boolean {
+    return this.currentReference()?.sheet?.linkedFiles.includes(path) === true;
+  }
+
+  /** Name of a file in the folder, the whole path of a linked one. */
+  protected labelOf(path: string): string {
+    return this.isLinked(path) ? path : this.nameOf(path);
+  }
+
+  protected removeLabel(file: ProjectFile): string {
+    return this.isLinked(file.path) ? t("references.form.unlink", { name: file.path }) : t("references.form.removeImage", { name: this.nameOf(file.path) });
+  }
+
   protected prefixOf(slug: ReferenceSlug): string {
     return referencePrefix(slug);
   }
@@ -913,7 +933,12 @@ export class ReferencesSection implements OnInit {
     this.uploadNext(slug, files, 0);
   }
 
+  /** Deletes a file of the reference; a linked file lies elsewhere in Files and only loses its link. */
   protected removeImage(image: ProjectFile): void {
+    if (this.isLinked(image.path)) {
+      this.unlink(image.path);
+      return;
+    }
     this.busy.set(true);
     this.api
       .removeFile(this.workspaceId(), this.projectId(), image.id)
@@ -926,6 +951,30 @@ export class ReferencesSection implements OnInit {
         error: (error: unknown) => {
           this.busy.set(false);
           this.error.set(apiErrorMessage(error, t("references.form.removeFailed")));
+        },
+      });
+  }
+
+  /** Saves the stored sheet without the link; unsaved changes in the form stay as they are. */
+  private unlink(path: string): void {
+    const reference = this.currentReference();
+    if (reference === undefined || reference.sheet === null) {
+      return;
+    }
+    const without = (paths: readonly string[]): string[] => paths.filter((entry) => entry !== path);
+    this.busy.set(true);
+    this.api
+      .saveReference(this.workspaceId(), this.projectId(), reference.slug, { ...reference.sheet, linkedFiles: without(reference.sheet.linkedFiles) })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (saved) => {
+          this.busy.set(false);
+          this.draft.update((draft) => ({ ...draft, linkedFiles: without(draft.linkedFiles) }));
+          this.upsert(saved);
+        },
+        error: (error: unknown) => {
+          this.busy.set(false);
+          this.error.set(apiErrorMessage(error, t("references.form.saveFailed")));
         },
       });
   }

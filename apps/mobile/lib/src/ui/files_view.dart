@@ -9,6 +9,7 @@ import 'package:orca_mobile/src/core/errors.dart';
 import 'package:orca_mobile/src/files/file_tree.dart';
 import 'package:orca_mobile/src/ui/error_text.dart';
 import 'package:orca_mobile/src/ui/image_gallery.dart';
+import 'package:orca_mobile/src/ui/move_files.dart';
 import 'package:orca_mobile/src/ui/references_view.dart';
 import 'package:orca_mobile/src/ui/theme.dart';
 import 'package:orca_mobile/src/ui/widgets.dart';
@@ -26,15 +27,19 @@ typedef ZipBuilder = Future<Uint8List> Function(
   List<String> folders,
 );
 
+/// Renames or moves files and folders.
+typedef FilesMover = Future<MoveFilesResponse> Function(List<MoveItem> items);
+
 /// Files of a project: folders, files with image thumbnails, preview, share or open in another app. A long press
-/// starts a selection for a ZIP download (only with [zip]; read-only projects have none), the second tab shows the
-/// references.
+/// starts a selection to rename, move or download as ZIP (only with [zip] and [move]; read-only projects have
+/// neither), the second tab shows the references. Files that references use are labelled.
 class FilesView extends StatefulWidget {
   const FilesView({
     required this.load,
     required this.bytes,
     this.loadReferences,
     this.zip,
+    this.move,
     super.key,
   });
 
@@ -46,6 +51,9 @@ class FilesView extends StatefulWidget {
 
   /// Builds the ZIP of a selection; `null` = no selecting (read-only project).
   final ZipBuilder? zip;
+
+  /// Renames and moves the selection; `null` = read-only project.
+  final FilesMover? move;
 
   @override
   State<FilesView> createState() => _FilesViewState();
@@ -59,7 +67,9 @@ class _FilesViewState extends State<FilesView> {
   /// Selected file IDs and folder paths (with trailing slash); empty = not selecting.
   final Set<String> _selectedFiles = <String>{};
   final Set<String> _selectedFolders = <String>{};
-  bool _zipping = false;
+
+  /// A ZIP is being built or files are being moved.
+  bool _busy = false;
 
   bool get _selecting =>
       _selectedFiles.isNotEmpty || _selectedFolders.isNotEmpty;
@@ -81,15 +91,76 @@ class _FilesViewState extends State<FilesView> {
     _selectedFolders.clear();
   });
 
+  /// Asks for the new name or folder of the selection and applies it.
+  Future<void> _moveSelection(
+    ProjectFileListResponse data, {
+    required bool rename,
+  }) async {
+    final move = widget.move;
+    if (move == null || _busy) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final sources = [
+      for (final folder in _selectedFolders)
+        MoveSource.folder(
+          folder.substring(0, folder.length - 1),
+          references: data.referencesBelow(folder),
+        ),
+      for (final file in data.files)
+        if (_selectedFiles.contains(file.id))
+          MoveSource.file(
+            file,
+            references: data.references[file.id] ?? const [],
+          ),
+    ];
+    if (sources.isEmpty) {
+      return;
+    }
+    final items = rename
+        ? await askRename(context, sources.first, data.files)
+        : await askMove(context, sources, data.files);
+    if (items == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await move(items);
+      final names = result.updatedReferences.join(', ');
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            names.isEmpty
+                ? l10n.filesMoved(result.movedFiles)
+                : '${l10n.filesMoved(result.movedFiles)} ${l10n.filesReferencesUpdated(names)}',
+          ),
+        ),
+      );
+      if (mounted) {
+        _clearSelection();
+        await _reload();
+      }
+    } on OrcaException catch (exception) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(localizedErrorText(l10n, exception))),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _downloadZip() async {
     final zip = widget.zip;
-    if (zip == null || _zipping) {
+    if (zip == null || _busy) {
       return;
     }
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final box = context.findRenderObject() as RenderBox?;
-    setState(() => _zipping = true);
+    setState(() => _busy = true);
     try {
       final data = await zip(_selectedFiles.toList(), [
         for (final path in _selectedFolders) path.substring(0, path.length - 1),
@@ -118,14 +189,16 @@ class _FilesViewState extends State<FilesView> {
       messenger.showSnackBar(SnackBar(content: Text(l10n.filesZipFailed)));
     } finally {
       if (mounted) {
-        setState(() => _zipping = false);
+        setState(() => _busy = false);
       }
     }
   }
 
   Future<void> _reload() async {
     final next = widget.load();
-    setState(() => _files = next);
+    setState(() {
+      _files = next;
+    });
     try {
       await next;
     } on OrcaException {
@@ -228,13 +301,21 @@ class _FilesViewState extends State<FilesView> {
               if (_selecting)
                 _SelectionBar(
                   count: _selectedFiles.length + _selectedFolders.length,
-                  zipping: _zipping,
+                  busy: _busy,
                   onClear: _clearSelection,
                   onSelectAll: () => setState(() {
                     _selectedFiles.addAll(listing.files.map((f) => f.id));
                     _selectedFolders.addAll(listing.folders.map((f) => f.path));
                   }),
-                  onZip: _downloadZip,
+                  onZip: widget.zip == null ? null : _downloadZip,
+                  onRename:
+                      widget.move == null ||
+                          _selectedFiles.length + _selectedFolders.length != 1
+                      ? null
+                      : () => unawaited(_moveSelection(data, rename: true)),
+                  onMove: widget.move == null
+                      ? null
+                      : () => unawaited(_moveSelection(data, rename: false)),
                 )
               else
                 _PathBar(
@@ -265,7 +346,10 @@ class _FilesViewState extends State<FilesView> {
                         )
                       : Icon(Icons.folder, color: colors.primary),
                   title: Text(folder.name),
-                  subtitle: Text(l10n.filesFolderCount(folder.fileCount)),
+                  subtitle: _WithReferences(
+                    names: data.referencesBelow(folder.path),
+                    child: Text(l10n.filesFolderCount(folder.fileCount)),
+                  ),
                   trailing: _selecting ? null : const Icon(Icons.chevron_right),
                   onTap: _selecting
                       ? () => _toggleFolder(folder.path)
@@ -287,11 +371,14 @@ class _FilesViewState extends State<FilesView> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text(
-                    '${formatBytes(file.sizeBytes)} · ${_author(l10n, file.updatedBy)} · '
-                    '${dateLabel(file.updatedAt, Localizations.localeOf(context).toLanguageTag())}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  subtitle: _WithReferences(
+                    names: data.references[file.id] ?? const [],
+                    child: Text(
+                      '${formatBytes(file.sizeBytes)} · ${_author(l10n, file.updatedBy)} · '
+                      '${dateLabel(file.updatedAt, Localizations.localeOf(context).toLanguageTag())}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   onTap: _selecting
                       ? () => _toggleFile(file.id)
@@ -315,21 +402,57 @@ String _author(AppLocalizations l10n, FileAuthor author) {
       : author.name;
 }
 
-/// Replaces the path bar while files are selected: count, select all, ZIP download, cancel.
+/// The details of a file or folder, with a label below if references use it.
+class _WithReferences extends StatelessWidget {
+  const _WithReferences({required this.names, required this.child});
+
+  final List<String> names;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (names.isEmpty) {
+      return child;
+    }
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        child,
+        const SizedBox(height: 4),
+        Pill(
+          key: const Key('files-reference'),
+          label: names.length == 1
+              ? l10n.filesReference(names.first)
+              : l10n.filesReferenceCount(names.length),
+          tone: Tone.purple,
+        ),
+      ],
+    );
+  }
+}
+
+/// Replaces the path bar while files are selected: count, select all, rename, move, ZIP download, cancel.
 class _SelectionBar extends StatelessWidget {
   const _SelectionBar({
     required this.count,
-    required this.zipping,
+    required this.busy,
     required this.onClear,
     required this.onSelectAll,
     required this.onZip,
+    required this.onRename,
+    required this.onMove,
   });
 
   final int count;
-  final bool zipping;
+  final bool busy;
   final VoidCallback onClear;
   final VoidCallback onSelectAll;
-  final VoidCallback onZip;
+  final VoidCallback? onZip;
+
+  /// Only for a single file or folder.
+  final VoidCallback? onRename;
+  final VoidCallback? onMove;
 
   @override
   Widget build(BuildContext context) {
@@ -355,7 +478,7 @@ class _SelectionBar extends StatelessWidget {
             onPressed: onSelectAll,
             icon: const Icon(Icons.select_all),
           ),
-          if (zipping)
+          if (busy)
             const Padding(
               padding: EdgeInsets.all(12),
               child: SizedBox.square(
@@ -363,13 +486,29 @@ class _SelectionBar extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
-          else
-            IconButton(
-              key: const Key('files-zip'),
-              tooltip: l10n.filesDownloadZip,
-              onPressed: onZip,
-              icon: const Icon(Icons.archive_outlined),
-            ),
+          else ...[
+            if (onRename != null)
+              IconButton(
+                key: const Key('files-rename'),
+                tooltip: l10n.filesRename,
+                onPressed: onRename,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            if (onMove != null)
+              IconButton(
+                key: const Key('files-move'),
+                tooltip: l10n.filesMove,
+                onPressed: onMove,
+                icon: const Icon(Icons.drive_file_move_outlined),
+              ),
+            if (onZip != null)
+              IconButton(
+                key: const Key('files-zip'),
+                tooltip: l10n.filesDownloadZip,
+                onPressed: onZip,
+                icon: const Icon(Icons.archive_outlined),
+              ),
+          ],
         ],
       ),
     );

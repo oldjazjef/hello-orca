@@ -184,6 +184,22 @@ describe.skipIf(databaseUrl === undefined)("References of a project (with Postgr
       return ChatMessageListResponse.parse(res.body).messages;
     }
 
+    it("follows files and a reference that are moved while the review is open", async () => {
+      const requestId = callTool({ tool: "request_review", input: { images: ["art/mira-run-1.png"], reference: "mira", note: "" } });
+      const open = async () => (await messages()).find((message) => message.question?.review != null)?.question;
+      await expect.poll(async () => (await open()) !== undefined, { timeout: 3000 }).toBe(true);
+      const moved = await server.request("POST", `${base()}/files/move`, {
+        cookie: owner,
+        body: { items: [{ kind: "folder", from: "art", to: "final/art" }, { kind: "folder", from: "references/mira", to: "references/mira-mage" }] },
+      });
+      expect(moved.status).toBe(200);
+      const question = await open();
+      expect(question?.review).toMatchObject({ images: [{ path: "final/art/mira-run-1.png" }], reference: { slug: "mira-mage", images: [{ path: "references/mira-mage/front.png" }] } });
+      await server.request("POST", `${base()}/questions/${question?.id ?? ""}/review`, { cookie: owner, body: { verdicts: [{ approved: true }] } });
+      expect(await outcomeOf(requestId)).toMatchObject({ ok: true, result: { images: [{ path: "final/art/mira-run-1.png", approved: true }] } });
+      await expect.poll(async () => (await list())[0]?.sheet?.history.map((entry) => entry.kind), { timeout: 3000 }).toEqual(["created", "note", "review"]);
+    });
+
     it("shows the images next to the reference, takes verdicts per image and lets approved images join the reference", async () => {
       const requestId = callTool({ tool: "request_review", input: { images: ["art/mira-run-1.png", "art/mira-run-2.png"], reference: "Mira", note: "" } });
       await expect.poll(async () => (await messages()).some((message) => message.question?.review !== null && message.question?.review !== undefined), { timeout: 3000 }).toBe(true);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ProjectFile } from "./files.js";
+import { FilePath, ProjectFile } from "./files.js";
 import { IsoTimestamp } from "./workspaces.js";
 
 // References of a project: anything work should stay consistent with across many tasks, e.g. a style guide, a brand, a
@@ -28,6 +28,8 @@ export const REFERENCE_RULES_MAX = 60;
 export const REFERENCE_DECISIONS_MAX = 100;
 /** Maximum number of history entries; when more come, the oldest are dropped. */
 export const REFERENCE_HISTORY_MAX = 200;
+/** Maximum number of files outside its folder that a reference links. */
+export const REFERENCE_LINKED_FILES_MAX = 200;
 /** How many of the latest history entries `read_reference` shows the agent. */
 export const REFERENCE_TOOL_HISTORY_MAX = 30;
 
@@ -102,6 +104,8 @@ export const ReferenceSheet = z.object({
   palette: z.array(HexColor).max(64).default([]),
   /** Prompt every task about this reference starts from; `{placeholders}` are filled per task. */
   promptTemplate: z.string().max(4000).default(""),
+  /** Files that belong to the reference but lie outside its folder (moved elsewhere in Files), by path. */
+  linkedFiles: z.array(FilePath).max(REFERENCE_LINKED_FILES_MAX).default([]),
   /** How the reference came to be, oldest first (at most `REFERENCE_HISTORY_MAX`, older entries are dropped). */
   history: z.array(ReferenceHistoryEntry).max(REFERENCE_HISTORY_MAX).default([]),
 });
@@ -200,7 +204,8 @@ export function fillTemplate(template: string, values: Readonly<Record<string, s
 
 /**
  * Groups files under `references/` into references. The sheet's content is passed in by the caller (the server reads
- * it from disk); a folder without a valid sheet still appears, with a problem text.
+ * it from disk); a folder without a valid sheet still appears, with a problem text. Files a sheet links outside its
+ * folder count as part of the reference if `files` contains them; links to deleted files are left out.
  */
 export function groupReferenceFiles(files: readonly ProjectFile[], sheets: ReadonlyMap<ReferenceSlug, unknown>): ProjectReference[] {
   const bySlug = new Map<ReferenceSlug, ProjectFile[]>();
@@ -214,19 +219,26 @@ export function groupReferenceFiles(files: readonly ProjectFile[], sheets: Reado
   for (const [slug, folder] of bySlug) {
     const raw = sheets.get(slug);
     const parsed = raw === undefined ? undefined : ReferenceSheet.safeParse(raw);
+    const linkedPaths = new Set<string>(parsed?.data?.linkedFiles);
+    const members = [...folder, ...files.filter((file) => linkedPaths.has(file.path) && !file.path.startsWith(referencePrefix(slug)))];
     const updatedAt = folder.map((file) => file.updatedAt).reduce((latest, at) => (at > latest ? at : latest));
     references.push({
       slug,
       sheet: parsed?.success === true ? parsed.data : null,
       problem: raw === undefined ? `${REFERENCE_SHEET_FILE} is missing.` : parsed?.success === true ? null : `${REFERENCE_SHEET_FILE} is not valid.`,
-      images: folder.filter(isReferenceImage),
-      files: folder.filter((file) => !isReferenceImage(file) && !isReferenceSheet(file)),
+      images: members.filter(isReferenceImage),
+      files: members.filter((file) => !isReferenceImage(file) && !isReferenceSheet(file)),
       updatedAt,
     });
   }
   return references
     .sort((a, b) => (a.sheet?.name ?? a.slug).localeCompare(b.sheet?.name ?? b.slug))
     .slice(0, REFERENCES_MAX);
+}
+
+/** Paths of all files that the sheets link outside their folders (invalid sheets are skipped). */
+export function linkedFilePaths(sheets: ReadonlyMap<ReferenceSlug, unknown>): string[] {
+  return [...new Set([...sheets.values()].flatMap((raw) => ReferenceSheet.safeParse(raw).data?.linkedFiles ?? []))];
 }
 
 /** Finds a reference by slug or (case-insensitive) display name. */

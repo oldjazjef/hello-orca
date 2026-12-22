@@ -2,8 +2,12 @@ import { BadRequestException, Inject, Injectable, Logger, NotFoundException } fr
 import { eq } from "drizzle-orm";
 import {
   appendReferenceHistory,
+  fileReferences,
   groupReferenceFiles,
   isReferenceSheet,
+  linkedFilePaths,
+  type ProjectFile,
+  type ProjectFileReference,
   type ProjectReference,
   type ProjectReferenceListResponse,
   REFERENCE_SHEET_MAX_BYTES,
@@ -160,7 +164,14 @@ export class ReferencesService {
       const bytes = await this.files.readBytes(projectId, file.id);
       sheets.set(slug, bytes === undefined ? undefined : parseJson(bytes.toString("utf8")));
     }
-    return groupReferenceFiles(files, sheets);
+    const linked = await this.files.listByPaths(projectId, linkedFilePaths(sheets));
+    const known = new Set(files.map((file) => file.id));
+    return groupReferenceFiles([...files, ...linked.filter((file) => !known.has(file.id))], sheets);
+  }
+
+  /** Which of these files are used by which references (shown as a label in Files). */
+  async usesOf(projectId: string, files: readonly ProjectFile[]): Promise<ProjectFileReference[]> {
+    return fileReferences(files, await this.list(projectId));
   }
 }
 
