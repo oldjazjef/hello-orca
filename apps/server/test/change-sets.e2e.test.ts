@@ -249,6 +249,37 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       expect(await reviews()).toBe(1);
     });
 
+    it("a reply in the thread and the start of the approval at the same moment do not deadlock", async () => {
+      const { jobId, threadId } = await assignedJob();
+      reportResult(jobId);
+      await changeSetIdOf(jobId);
+      const waitingForLock = async (): Promise<number> =>
+        z.array(z.object({ count: z.number() })).parse(await server.sql`SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)[0]?.count ?? 0;
+
+      // Holding the project's row stops both transactions at the job counter: first the reply, then the approval, which
+      // already holds the job's row that the reply's continuation refers to.
+      let reply: Promise<{ status: number }> | undefined;
+      await server.sql.begin(async (tx) => {
+        await tx`UPDATE projects SET job_counter = job_counter WHERE id = ${projectId}`;
+        reply = server.request("POST", `${projectPath()}/messages`, { cookie: owner, body: { body: "Yes, add the title", threadId } });
+        await expect.poll(waitingForLock, { timeout: 3000 }).toBe(1);
+        await answerRefresh(jobId, await changeSetIdOf(jobId), [
+          { alias: "assets", prState: "open", mergeable: true, checks: "none" },
+          { alias: "hello", prState: "open", mergeable: true, checks: "none" },
+        ]);
+        await expect.poll(waitingForLock, { timeout: 3000 }).toBe(2);
+      });
+
+      expect((await reply)?.status).toBe(201);
+      // Which of the two gets the lock first is up to PostgreSQL; both jobs must exist.
+      const created = async (): Promise<unknown> =>
+        server.sql`SELECT continues_job_id, reviews_job_id FROM jobs WHERE id <> ${jobId} ORDER BY continues_job_id NULLS LAST`;
+      await expect.poll(created, { timeout: 3000 }).toEqual([
+        { continues_job_id: jobId, reviews_job_id: null },
+        { continues_job_id: null, reviews_job_id: jobId },
+      ]);
+    });
+
     it("does not re-query unknown mergeability while the plan of the job is still running", async () => {
       const { jobId } = await assignedJob();
       const [plan] = z.array(z.object({ id: z.uuid() })).parse(
