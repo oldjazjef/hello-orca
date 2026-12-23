@@ -823,7 +823,9 @@ export class JobsService {
   /** Restarts a job that failed with a clearly temporary error, unless someone else already did. */
   private async restartAfterTemporaryError(jobId: string): Promise<void> {
     const created = await this.db.transaction(async (tx) => {
-      const [origin] = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for("update");
+      // "no key update" (here and for the other job locks): a plain "update" lock would also block transactions that only
+      // refer to this job by foreign key (e.g. a reply that continues it) and deadlock with them on the job counter.
+      const [origin] = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for("no key update");
       const [newer] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.retryOfJobId, jobId)).limit(1);
       return origin?.status !== "failed" || newer !== undefined ? undefined : this.createRetry(tx, origin, { createdByUserId: origin.createdByUserId, chainFromJobId: origin.id });
     });
@@ -923,7 +925,7 @@ export class JobsService {
         return undefined;
       }
       // Against a double start (two replicas, result and time watchdog at the same time): the job is locked.
-      const [locked] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, job.id)).for("update");
+      const [locked] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, job.id)).for("no key update");
       const [again] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.recoversJobId, job.id)).limit(1);
       if (locked === undefined || again !== undefined) {
         return undefined;
@@ -961,7 +963,7 @@ export class JobsService {
    */
   async startChangeSetReview(input: NewChangeSetReview): Promise<boolean> {
     const created = await this.db.transaction(async (tx) => {
-      const [job] = await tx.select().from(jobs).where(eq(jobs.id, input.jobId)).for("update");
+      const [job] = await tx.select().from(jobs).where(eq(jobs.id, input.jobId)).for("no key update");
       if (job === undefined) {
         return undefined;
       }
@@ -1208,7 +1210,7 @@ export class JobsService {
 
   /** Starts the coordinator's continuation with the results, if all its tasks have ended and it was not yet reported back. */
   private async createReportBack(tx: Transaction, parentId: string): Promise<{ job: JobRow; notes: ChatMessageRow[] } | undefined> {
-    const [parent] = await tx.select().from(jobs).where(eq(jobs.id, parentId)).for("update");
+    const [parent] = await tx.select().from(jobs).where(eq(jobs.id, parentId)).for("no key update");
     if (parent === undefined || !parent.coordinator || parent.reportedBackAt !== null || parent.recoversJobId !== null || parent.reviewsJobId !== null) {
       return undefined;
     }
