@@ -271,7 +271,9 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       });
 
       expect((await reply)?.status).toBe(201);
-      const created = async (): Promise<unknown> => server.sql`SELECT continues_job_id, reviews_job_id FROM jobs WHERE id <> ${jobId} ORDER BY number`;
+      // Which of the two gets the lock first is up to PostgreSQL; both jobs must exist.
+      const created = async (): Promise<unknown> =>
+        server.sql`SELECT continues_job_id, reviews_job_id FROM jobs WHERE id <> ${jobId} ORDER BY continues_job_id NULLS LAST`;
       await expect.poll(created, { timeout: 3000 }).toEqual([
         { continues_job_id: jobId, reviews_job_id: null },
         { continues_job_id: null, reviews_job_id: jobId },
