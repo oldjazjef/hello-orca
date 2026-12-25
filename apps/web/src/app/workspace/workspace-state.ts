@@ -99,6 +99,15 @@ export class WorkspaceState {
     );
   }
 
+  /** Takes over a changed project (new name, description) in the sidebar and the overview. */
+  updateProject(project: Project): void {
+    this.contextSignal.update((current) =>
+      current.kind === "loaded" && current.workspaceId === project.workspaceId
+        ? { ...current, projects: sortProjects(current.projects.map((entry) => (entry.id === project.id ? project : entry))) }
+        : current,
+    );
+  }
+
   /** Removes a deleted project from the sidebar and the overview. */
   removeProject(workspaceId: string, projectId: string): void {
     this.contextSignal.update((current) =>

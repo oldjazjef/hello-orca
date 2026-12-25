@@ -472,6 +472,8 @@
   "settingsOnlyManagers": "Nur Owner und Admins können das ändern.",
   "loadFailed": "Konnte nicht geladen werden.",
   "saveFailed": "Konnte nicht gespeichert werden.",
+  "sectionGeneral": "Allgemein",
+  "sectionGeneralHint": "Name und Beschreibung",
   "sectionTeams": "Teams & Agenten",
   "sectionTeamsHint": "Teams und Agents, die du im Chat mit @ ansprichst",
   "sectionRepositories": "Repositories",

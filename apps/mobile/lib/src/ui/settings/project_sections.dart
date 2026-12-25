@@ -52,6 +52,95 @@ List<Widget> sectionNotes(
     SettingsNote(text: l10n.settingsOnlyManagers),
 ];
 
+// ------------------------------------------------------------------ General
+
+/// Name and description of the project (owners and admins).
+class GeneralScreen extends StatefulWidget {
+  const GeneralScreen({
+    required this.settings,
+    required this.onChanged,
+    super.key,
+  });
+
+  final ProjectSettingsContext settings;
+  final ValueChanged<Project> onChanged;
+
+  @override
+  State<GeneralScreen> createState() => _GeneralScreenState();
+}
+
+class _GeneralScreenState extends State<GeneralScreen> {
+  ProjectSettingsContext get _s => widget.settings;
+  late final _name = TextEditingController(text: _s.project.name);
+  late final _description = TextEditingController(text: _s.project.description);
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final l10n = AppLocalizations.of(context);
+    final project = await runBusy(
+      this,
+      (busy) => setState(() => _busy = busy),
+      () => _s.api.updateProject(
+        _s.workspaceId,
+        _s.projectId,
+        name: _name.text,
+        description: _description.text,
+      ),
+      failure: l10n.saveFailed,
+    );
+    if (project != null && mounted) {
+      widget.onChanged(project);
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.sectionGeneral)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        children: [
+          ...sectionNotes(l10n, _s),
+          TextField(
+            key: const Key('project-name'),
+            controller: _name,
+            enabled: _s.canManage,
+            maxLength: 100,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: l10n.newProjectName),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('project-description'),
+            controller: _description,
+            enabled: _s.canManage,
+            maxLength: 2000,
+            minLines: 2,
+            maxLines: 5,
+            decoration: InputDecoration(labelText: l10n.newProjectDescription),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _busy || !_s.canManage || _name.text.trim().isEmpty
+                ? null
+                : _save,
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ------------------------------------------------------------------ Repositories
 
 class RepositoriesScreen extends StatefulWidget {

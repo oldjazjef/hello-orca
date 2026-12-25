@@ -2,7 +2,7 @@ import { JOB_LINKS, type JobLinks } from "../chat/job-links";
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, OnInit, output, signal, untracked } from "@angular/core";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router } from "@angular/router";
-import type { ProjectDetail } from "@orca/protocol";
+import type { Project, ProjectDetail } from "@orca/protocol";
 import { map } from "rxjs";
 import { BoardView } from "../board/board-view";
 import { ChatStore } from "../chat/chat-store";
@@ -89,6 +89,8 @@ type PanelKey = "job" | "boardChat" | "boardSide";
             [workspaceId]="workspaceId()"
             [projectId]="project().id"
             [projectName]="project().name"
+            [projectDescription]="project().description"
+            (projectChanged)="projectChanged.emit($event)"
             [repositories]="project().repositories"
             [remoteWorkAllowed]="project().remoteWorkAllowed"
             [section]="location().section"
@@ -227,6 +229,8 @@ export class ProjectBody implements OnInit {
   /** Board as a side panel next to the chat. */
   readonly boardSide = input(false);
   readonly closeBoardSide = output();
+  /** Name or description of the project were saved. */
+  readonly projectChanged = output<Project>();
   protected readonly closeBoard = (): void => {
     this.closeBoardSide.emit();
   };

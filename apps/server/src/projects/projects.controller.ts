@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, HttpCode, Param, Post, Put, UseGuards } from "@nestjs/common";
+import { Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, UseGuards } from "@nestjs/common";
 import {
   AddRepositoryRequest,
   CreateProjectRequest,
@@ -9,6 +9,7 @@ import {
   type ProjectListResponse,
   type Repository,
   type RepositoryListResponse,
+  UpdateProjectRequest,
   UpdateRemoteWorkRequest,
 } from "@orca/protocol";
 import { UuidPipe } from "../common/uuid.pipe.js";
@@ -38,6 +39,17 @@ export class ProjectsController {
   @Get(":projectId")
   get(@Membership() membership: WorkspaceMembership, @Param("projectId", UuidPipe) projectId: string): Promise<ProjectDetail> {
     return this.projects.get(membership.workspaceId, projectId);
+  }
+
+  /** Changes name and description of the project. Owners and admins only. */
+  @Patch(":projectId")
+  @RequireRole(...MANAGER_ROLES)
+  update(
+    @Membership() membership: WorkspaceMembership,
+    @Param("projectId", UuidPipe) projectId: string,
+    @ZodBody(UpdateProjectRequest) body: UpdateProjectRequest,
+  ): Promise<Project> {
+    return this.projects.update(membership.workspaceId, projectId, body);
   }
 
   /** Deletes the project permanently; the body must contain the project name as confirmation. */

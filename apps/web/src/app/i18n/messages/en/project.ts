@@ -25,6 +25,7 @@ export const project = {
   settings: {
     navLabel: "Settings",
     sections: {
+      general: "General",
       teams: "Teams & agents",
       repositories: "Repositories",
       runner: "Runner",
@@ -209,6 +210,17 @@ export const project = {
     invalid: "Please enter a whole number of at least 1.",
     saveFailed: "The limit could not be saved.",
     loadFailed: "The limit could not be loaded.",
+  },
+  general: {
+    heading: "General",
+    description: "Name and description of the project. Repositories, branches and chats stay as they are.",
+    nameLabel: "Project name",
+    descriptionLabel: "Description (optional)",
+    save: "Save",
+    saving: "Saving …",
+    saved: "Saved.",
+    nameRequired: "Please enter a project name.",
+    failed: "The project could not be saved.",
   },
   remoteWork: {
     heading: "Remote work",

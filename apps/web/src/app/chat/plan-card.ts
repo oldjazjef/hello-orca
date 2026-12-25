@@ -293,6 +293,7 @@ function eventValue(event: Event): string {
       min-inline-size: 0;
     }
     .key {
+      margin-inline-end: calc(var(--spacing) * 1);
       font-weight: 600;
     }
     .instruction {

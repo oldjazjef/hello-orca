@@ -124,6 +124,25 @@ void main() {
     expect(repositories.single.alias, 'b');
   });
 
+  test('updateProject sends the trimmed name and description', () async {
+    late http.Request seen;
+    final client = OrcaApiClient(
+      baseUrl: Uri.parse('https://orca.example.com'),
+      httpClient: MockClient((request) async {
+        seen = request;
+        return http.Response(jsonEncode(projectJson()), 200);
+      }),
+    );
+    await client.updateProject(
+      ws,
+      project,
+      name: ' Lumiona ',
+      description: 'Game',
+    );
+    expect(seen.method, 'PATCH');
+    expect(jsonDecode(seen.body), {'name': 'Lumiona', 'description': 'Game'});
+  });
+
   test('deleteProject sends the name as confirmation', () async {
     late http.Request seen;
     final client = OrcaApiClient(

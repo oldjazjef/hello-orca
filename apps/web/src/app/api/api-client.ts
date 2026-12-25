@@ -12,6 +12,7 @@ import {
   ModelProviderListResponse,
   type BoardOp,
   type DeleteProjectRequestInput,
+  type UpdateProjectRequestInput,
   type UpdateRemoteWorkRequest,
   BoardChangesResponse,
   BoardListResponse,
@@ -232,6 +233,11 @@ export class ApiClient {
     return this.http
       .get<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}`)
       .pipe(map((body) => ProjectDetail.parse(body)));
+  }
+
+  /** Changes name and description of the project (owners and admins only). */
+  updateProject(workspaceId: string, projectId: string, request: UpdateProjectRequestInput): Observable<Project> {
+    return this.http.patch<unknown>(`/api/workspaces/${workspaceId}/projects/${projectId}`, request).pipe(map((body) => Project.parse(body)));
   }
 
   /** Allows or forbids remote work (writes from the mobile app) for the project (owners and admins only). */

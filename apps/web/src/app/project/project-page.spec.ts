@@ -297,6 +297,7 @@ describe("ProjectPage (header, tabs, side panel)", () => {
     it("shows exactly one section and switches it through the URL (section)", async () => {
       await open("?tab=settings&section=teams");
       expect(Array.from(element("nav[aria-label=Settings]")?.querySelectorAll("a") ?? []).map((link) => link.textContent.trim())).toEqual([
+        "General",
         "Teams & agents",
         "Repositories",
         "Runner",

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from "@angular/core";
 import { takeUntilDestroyed, toSignal } from "@angular/core/rxjs-interop";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
-import type { ProjectDetail } from "@orca/protocol";
+import type { Project, ProjectDetail } from "@orca/protocol";
 import { catchError, filter, map, of, switchMap, tap } from "rxjs";
 import { ApiClient } from "../api/api-client";
 import { t } from "../i18n/i18n";
@@ -79,6 +79,7 @@ type PageState =
           [canAdmin]="canAdmin()"
           [boardSide]="boardSide()"
           (closeBoardSide)="toggleBoardSide()"
+          (projectChanged)="applyProject($event)"
         />
       }
     }
@@ -158,6 +159,12 @@ export class ProjectPage {
         this.state.set({ kind: "deleted", workspaceId: current.workspaceId, name: current.project.name });
       }
     });
+  }
+
+  /** Shows a saved name and description at once in the header and the sidebar. */
+  protected applyProject(project: Project): void {
+    this.state.update((current) => (current.kind === "loaded" && current.project.id === project.id ? { ...current, project: { ...current.project, ...project } } : current));
+    this.workspaceState.updateProject(project);
   }
 
   protected toggleBoardSide(): void {

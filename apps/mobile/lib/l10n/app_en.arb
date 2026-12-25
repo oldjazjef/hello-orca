@@ -670,6 +670,8 @@
   "settingsOnlyManagers": "Only owners and admins can change this.",
   "loadFailed": "Could not be loaded.",
   "saveFailed": "Could not be saved.",
+  "sectionGeneral": "General",
+  "sectionGeneralHint": "Name and description",
   "sectionTeams": "Teams & agents",
   "sectionTeamsHint": "Teams and agents that you address with @ in the chat",
   "sectionRepositories": "Repositories",

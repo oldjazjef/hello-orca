@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import type { AddRepositoryRequest, CreateProjectRequest, DeleteProjectRequest, OkResponse, Project, ProjectDetail, Repository } from "@orca/protocol";
+import type { AddRepositoryRequest, CreateProjectRequest, DeleteProjectRequest, OkResponse, Project, ProjectDetail, Repository, UpdateProjectRequest } from "@orca/protocol";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { AuditService } from "../audit/audit.service.js";
 import { isUniqueViolation } from "../common/db-errors.js";
@@ -52,6 +52,19 @@ export class ProjectsService {
   async get(workspaceId: string, projectId: string): Promise<ProjectDetail> {
     const project = await this.find(workspaceId, projectId);
     return { ...toProject(project), repositories: await this.listRepositories(workspaceId, projectId), plugins: await this.harness.enabledIds(projectId) };
+  }
+
+  /** Changes name and description; repositories, aliases and branches stay as they are. */
+  async update(workspaceId: string, projectId: string, request: UpdateProjectRequest): Promise<Project> {
+    const [row] = await this.db
+      .update(projects)
+      .set({ name: request.name, description: request.description })
+      .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
+      .returning();
+    if (row === undefined) {
+      throw new NotFoundException("Project not found.");
+    }
+    return toProject(row);
   }
 
   /** Turns remote work on or off and writes the change to the audit log. */
