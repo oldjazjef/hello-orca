@@ -15,46 +15,47 @@ final Uint8List _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
 );
 
-ProjectReference reference({List<Object?> images = const []}) => ProjectReference.fromJson({
-  'slug': 'mira',
-  'sheet': {
-    'version': 1,
-    'name': 'Mira',
-    'kind': 'character',
-    'description': 'A small cloud.',
-    'traits': ['Round white cloud'],
-    'palette': ['#7cc4f2', 'not-a-color'],
-    'promptTemplate': 'Mira, {mood}',
-    'context': 'Mascot of the weather app.',
-    'decisions': [
-      {
-        'at': '2026-01-02T03:04:05.000Z',
-        'by': 'Eme',
-        'decision': 'No rain drops',
-        'reason': 'Looked sad.',
+ProjectReference reference({List<Object?> images = const []}) =>
+    ProjectReference.fromJson({
+      'slug': 'mira',
+      'sheet': {
+        'version': 1,
+        'name': 'Mira',
+        'kind': 'character',
+        'description': 'A small cloud.',
+        'traits': ['Round white cloud'],
+        'palette': ['#7cc4f2', 'not-a-color'],
+        'promptTemplate': 'Mira, {mood}',
+        'context': 'Mascot of the weather app.',
+        'decisions': [
+          {
+            'at': '2026-01-02T03:04:05.000Z',
+            'by': 'Eme',
+            'decision': 'No rain drops',
+            'reason': 'Looked sad.',
+          },
+          {'broken': true},
+        ],
+        'history': [
+          {
+            'at': '2026-01-01T10:00:00.000Z',
+            'by': 'Eme',
+            'kind': 'created',
+            'text': 'Mira',
+          },
+          {
+            'at': '2026-01-02T10:00:00.000Z',
+            'by': 'Agent (job #3)',
+            'kind': 'edited',
+            'text': '',
+            'fields': ['description', 'palette'],
+          },
+        ],
       },
-      {'broken': true},
-    ],
-    'history': [
-      {
-        'at': '2026-01-01T10:00:00.000Z',
-        'by': 'Eme',
-        'kind': 'created',
-        'text': 'Mira',
-      },
-      {
-        'at': '2026-01-02T10:00:00.000Z',
-        'by': 'Agent (job #3)',
-        'kind': 'edited',
-        'text': '',
-        'fields': ['description', 'palette'],
-      },
-    ],
-  },
-  'problem': null,
-  'images': images,
-  'updatedAt': '2026-01-02T03:04:05.000Z',
-});
+      'problem': null,
+      'images': images,
+      'updatedAt': '2026-01-02T03:04:05.000Z',
+    });
 
 void main() {
   test('hexColor accepts only #rrggbb', () {

@@ -73,10 +73,8 @@ class _ProjectSettingsScreenState extends State<ProjectSettingsScreen> {
               Icons.tune,
               l10n.sectionGeneral,
               l10n.sectionGeneralHint,
-              (settings) => GeneralScreen(
-                settings: settings,
-                onChanged: _projectChanged,
-              ),
+              (settings) =>
+                  GeneralScreen(settings: settings, onChanged: _projectChanged),
             ),
           (
             'teams',
