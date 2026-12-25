@@ -45,6 +45,23 @@ describe.skipIf(databaseUrl === undefined)("Projects and repositories (with Post
     expect(row?.["created_by"]).toBe(mia.userId);
   });
 
+  it("renames a project (owners and admins only)", async () => {
+    const project = await createProject();
+    const mia = await registerMember(server, owner, workspaceId, "member", "mia@example.com");
+    const path = `${projectsPath()}/${project.id}`;
+    const body = { name: " Lumiona ", description: "Learning game" };
+    expect((await server.request("PATCH", path, { body, cookie: mia.cookie })).status).toBe(403);
+    expect((await server.request("PATCH", path, { body: { ...body, name: " " }, cookie: owner })).status).toBe(400);
+    const res = await server.request("PATCH", path, { body, cookie: owner });
+    expect(res.status).toBe(200);
+    expect(Project.parse(res.body)).toEqual({ ...project, name: "Lumiona", description: "Learning game" });
+    const detail = ProjectDetail.parse((await server.request("GET", path, { cookie: mia.cookie })).body);
+    expect(detail.name).toBe("Lumiona");
+    const loner = await server.request("POST", "/api/workspaces", { body: { name: "Other" }, cookie: owner });
+    const otherId = Project.pick({ id: true }).parse(loner.body).id;
+    expect((await server.request("PATCH", `${projectsPath(otherId)}/${project.id}`, { body, cookie: owner })).status).toBe(404);
+  });
+
   it("validates project bodies", async () => {
     expect((await server.request("POST", projectsPath(), { body: { name: "" }, cookie: owner })).status).toBe(400);
     expect((await server.request("POST", projectsPath(), { body: { name: "X", description: "y".repeat(2001) }, cookie: owner })).status).toBe(400);

@@ -24,6 +24,7 @@ export const project: Messages["project"] = {
   settings: {
     navLabel: "Einstellungen",
     sections: {
+      general: "Allgemein",
       teams: "Teams & Agenten",
       repositories: "Repositories",
       runner: "Runner",
@@ -208,6 +209,17 @@ export const project: Messages["project"] = {
     invalid: "Bitte eine ganze Zahl ab 1 eingeben.",
     saveFailed: "Das Limit konnte nicht gespeichert werden.",
     loadFailed: "Das Limit konnte nicht geladen werden.",
+  },
+  general: {
+    heading: "Allgemein",
+    description: "Name und Beschreibung des Projekts. Repositories, Branches und Chats bleiben unverändert.",
+    nameLabel: "Projektname",
+    descriptionLabel: "Beschreibung (optional)",
+    save: "Speichern",
+    saving: "Speichern …",
+    saved: "Gespeichert.",
+    nameRequired: "Bitte gib einen Projektnamen ein.",
+    failed: "Das Projekt konnte nicht gespeichert werden.",
   },
   remoteWork: {
     heading: "Remote-Arbeit",

@@ -133,6 +133,11 @@ export const CreateProjectRequest = z.object({
 export type CreateProjectRequest = z.infer<typeof CreateProjectRequest>;
 export type CreateProjectRequestInput = z.input<typeof CreateProjectRequest>;
 
+/** Body of `PATCH /api/workspaces/:id/projects/:projectId`: name and description. Owners and admins only. */
+export const UpdateProjectRequest = z.object({ name: ProjectName, description: CreateProjectRequest.shape.description });
+export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequest>;
+export type UpdateProjectRequestInput = z.input<typeof UpdateProjectRequest>;
+
 /**
  * Body of `DELETE /api/workspaces/:id/projects/:projectId`: for safety the project name must be sent exactly
  * as it is called (spaces at the edges do not count). Owners and admins only.

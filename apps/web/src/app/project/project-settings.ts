@@ -1,12 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, input } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
 import { RouterLink } from "@angular/router";
-import type { Repository } from "@orca/protocol";
+import type { Project, Repository } from "@orca/protocol";
 import { t } from "../i18n/i18n";
 import { RunnerSection } from "../host/runner-section";
 import { ProjectTeamsSection } from "../teams/project-teams-section";
 import { CoordinatorSettingsSection } from "./coordinator-settings-section";
 import { HarnessEditor } from "../harness/harness-editor";
 import { DeleteProjectSection } from "./delete-project-section";
+import { GeneralSettingsSection } from "./general-settings-section";
 import { KnowledgeSettingsSection } from "../knowledge/knowledge-settings-section";
 import { MergeSettingsSection } from "./merge-settings-section";
 import { type SettingsSection, visibleSections } from "./project-location";
@@ -21,7 +22,7 @@ import { SchedulesSection } from "../schedules/schedules-section";
  */
 @Component({
   selector: "orca-project-settings",
-  imports: [RouterLink, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, FilesQuotaSection, DeleteProjectSection, SchedulesSection, KnowledgeSettingsSection],
+  imports: [RouterLink, GeneralSettingsSection, ProjectTeamsSection, RepositoriesSection, RunnerSection, MergeSettingsSection, CoordinatorSettingsSection, HarnessEditor, RemoteWorkSection, FilesQuotaSection, DeleteProjectSection, SchedulesSection, KnowledgeSettingsSection],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="snav" [attr.aria-label]="t('project.settings.navLabel')">
@@ -42,6 +43,9 @@ import { SchedulesSection } from "../schedules/schedules-section";
     </nav>
     <div class="content" [attr.data-testid]="'settings-section-' + section()">
       @switch (section()) {
+        @case ("general") {
+          <orca-general-settings [workspaceId]="workspaceId()" [projectId]="projectId()" [name]="projectName()" [description]="projectDescription()" (changed)="projectChanged.emit($event)" />
+        }
         @case ("teams") {
           <orca-project-teams [workspaceId]="workspaceId()" [projectId]="projectId()" />
         }
@@ -152,10 +156,13 @@ export class ProjectSettings {
   readonly workspaceId = input.required<string>();
   readonly projectId = input.required<string>();
   readonly projectName = input("");
+  readonly projectDescription = input("");
   readonly repositories = input<readonly Repository[]>([]);
   readonly remoteWorkAllowed = input(true);
   readonly section = input.required<SettingsSection>();
   readonly canAdmin = input(true);
+  /** Name or description were saved. */
+  readonly projectChanged = output<Project>();
 
   protected readonly t = t;
   protected readonly sections = computed(() => visibleSections(this.canAdmin()));

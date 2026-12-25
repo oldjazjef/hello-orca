@@ -67,6 +67,15 @@ class _ProjectSettingsScreenState extends State<ProjectSettingsScreen> {
             Widget Function(ProjectSettingsContext),
           )
         >[
+          if (s.canAdmin)
+            (
+              'general',
+              Icons.tune,
+              l10n.sectionGeneral,
+              l10n.sectionGeneralHint,
+              (settings) =>
+                  GeneralScreen(settings: settings, onChanged: _projectChanged),
+            ),
           (
             'teams',
             Icons.groups_outlined,

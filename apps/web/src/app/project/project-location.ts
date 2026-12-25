@@ -27,6 +27,7 @@ export function projectTabs(): readonly ProjectTabItem[] {
 
 /** The settings sections; `id` appears in the URL as `?section=…`. */
 export const SETTINGS_SECTIONS = [
+  { id: "general", labelKey: "project.settings.sections.general", adminOnly: true },
   { id: "teams", labelKey: "project.settings.sections.teams", adminOnly: false },
   { id: "repositories", labelKey: "project.settings.sections.repositories", adminOnly: false },
   { id: "runner", labelKey: "project.settings.sections.runner", adminOnly: false },

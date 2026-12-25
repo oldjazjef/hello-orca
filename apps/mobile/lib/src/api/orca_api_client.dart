@@ -550,6 +550,20 @@ class OrcaApiClient {
     );
   }
 
+  /// `PATCH .../projects/:projectId`: name and description (owners and admins).
+  Future<Project> updateProject(
+    String workspaceId,
+    String projectId, {
+    required String name,
+    required String description,
+  }) async => Project.fromJson(
+    (await _send(
+      'PATCH',
+      _project(workspaceId, projectId),
+      body: {'name': name.trim(), 'description': description.trim()},
+    )).json,
+  );
+
   /// `PUT .../remote-work` (owners and admins).
   Future<Project> setRemoteWork(
     String workspaceId,
