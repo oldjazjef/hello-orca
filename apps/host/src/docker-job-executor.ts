@@ -54,7 +54,7 @@ import {
   secretValues,
   toolGroupsOf,
 } from "./job-plan.js";
-import { addCacheWrites, detectVerifyCommand, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
+import { addCacheWrites, detectVerifyCommand, lateAnswerPrompt, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
@@ -289,12 +289,11 @@ export class DockerJobExecutor implements JobExecutor {
     await this.prepare(ctx);
     const resumeSessionId = adapter.resumesSessions && harness.resumeSessionId !== undefined ? await this.restoreSession(ctx, adapter, harness.resumeSessionId) : undefined;
     const tally = new UsageTally();
-    let cli = await this.runCli(ctx, adapter, paths, resumeSessionId === undefined ? {} : { resumeSessionId });
-    tally.add(cli);
+    const first = await this.runAnswered(ctx, adapter, paths, resumeSessionId === undefined ? {} : { resumeSessionId }, tally);
+    let cli = first.cli;
     const withFacts = (outcome: Outcome): Outcome => ({ ...outcome, ...tally.facts() });
-    const broken = this.interpret(ctx, adapter, cli);
-    if (broken !== undefined) {
-      return withFacts(broken);
+    if (first.broken !== undefined) {
+      return withFacts(first.broken);
     }
     // An agent with mode `read_only` never commits or pushes (FR-JOB-05): its worktree is only cleaned up.
     if (ctx.job.permissions.mode === "read_only") {
@@ -325,6 +324,30 @@ export class DockerJobExecutor implements JobExecutor {
       return withFacts(failed(`Publishing failed for: ${brokenRepositories.map((repository) => repository.alias).join(", ")}.`));
     }
     return withFacts({ status: "succeeded", error: undefined, summary, ...(verify === undefined ? {} : { verify }) });
+  }
+
+  /**
+   * Runs the CLI. If the agent ends successfully although its question or review to a human is still open, the job keeps
+   * waiting and the agent continues with the answer (same session, if the CLI can): otherwise successors and the merge
+   * would start without the human's decision.
+   */
+  private async runAnswered(ctx: JobContext, adapter: CliAdapter, paths: AgentPaths, first: LaunchOptions, tally: UsageTally): Promise<{ readonly cli: CliRun; readonly broken: Outcome | undefined }> {
+    let options = first;
+    for (;;) {
+      const cli = await this.runCli(ctx, adapter, paths, options);
+      tally.add(cli);
+      const broken = this.interpret(ctx, adapter, cli);
+      if (broken !== undefined) {
+        return { cli, broken };
+      }
+      const answer = await this.options.agents.lateAnswer?.(ctx.job.jobId, ctx.running.controller.signal);
+      if (answer === undefined) {
+        return { cli, broken: stoppedOutcome(ctx.running) };
+      }
+      ctx.batcher.add("status", "The answer has arrived after the agent had stopped waiting; it continues with it.");
+      const prompt = lateAnswerPrompt(answer);
+      options = adapter.resumesSessions && cli.sessionId !== undefined ? { resumeSessionId: cli.sessionId, prompt } : { prompt: `${buildPrompt(ctx.job)}\n\n${prompt}` };
+    }
   }
 
   /**
@@ -424,11 +447,10 @@ export class DockerJobExecutor implements JobExecutor {
       const prompt = repairPrompt(label, run.failure, rounds, config.maxRepairRounds);
       const options: LaunchOptions =
         adapter.resumesSessions && cli.sessionId !== undefined ? { resumeSessionId: cli.sessionId, prompt } : { prompt: `${buildPrompt(ctx.job)}\n\n${prompt}` };
-      cli = await this.runCli(ctx, adapter, paths, options);
-      tally.add(cli);
-      const broken = this.interpret(ctx, adapter, cli);
-      if (broken !== undefined) {
-        return { cli, report: { ok: false, repairRounds: rounds, output: run.failure.slice(-4000), command: label }, outcome: broken };
+      const repaired = await this.runAnswered(ctx, adapter, paths, options, tally);
+      cli = repaired.cli;
+      if (repaired.broken !== undefined) {
+        return { cli, report: { ok: false, repairRounds: rounds, output: run.failure.slice(-4000), command: label }, outcome: repaired.broken };
       }
     }
   }

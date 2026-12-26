@@ -25,6 +25,17 @@ export function repairPrompt(command: string, output: string, round: number, max
   ].join("\n");
 }
 
+/** The prompt after an answer that arrived when the agent had already ended its run. */
+export function lateAnswerPrompt(answer: string): string {
+  return [
+    "Your question or review was still open when you ended your run. A human has answered it now:",
+    "",
+    answer,
+    "",
+    "Continue your task with this answer. If images were rejected, rework them and request a new review. If nothing is left to do, finish with your summary. If you ask again, wait for the answer, however long it takes.",
+  ].join("\n");
+}
+
 // ---------------------------------------------------------------- Detecting the checks of a repository
 
 /** Files whose presence says which checks a repository has. */
