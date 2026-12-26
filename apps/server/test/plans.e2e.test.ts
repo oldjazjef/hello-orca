@@ -448,9 +448,10 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       await runJob(recovery);
       await finishJob(recovery, "succeeded");
       await expect.poll(async () => (await planOf(planId)).status, { timeout: 3000 }).toBe("failed");
-      const summary = (await threadOf(threadId)).find((message) => message.body.startsWith("Plan finished"));
-      expect(summary?.body).toContain("not all subtasks succeeded");
-      expect(summary?.body).toContain("not started");
+      // The summary is posted after the plan's status changes.
+      const summary = async () => (await threadOf(threadId)).find((message) => message.body.startsWith("Plan finished"))?.body ?? "";
+      await expect.poll(summary, { timeout: 3000 }).toContain("not all subtasks succeeded");
+      expect(await summary()).toContain("not started");
     });
 
     it("close_plan closes a failed plan including the waiting subtask without restarting anything", async () => {
