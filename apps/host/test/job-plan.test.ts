@@ -224,6 +224,7 @@ describe("Claude invocation", () => {
     });
     expect(browserOutputDir(142).startsWith(`${worktreePath(142, "app")}/`)).toBe(false);
     expect(buildPrompt(assignment())).toContain("mcp__browser__*");
+    expect(buildPrompt(assignment())).toContain("never a search over command lines");
   });
 
   it("passes the egress proxy to the browser if the runner has a network allowlist", () => {
