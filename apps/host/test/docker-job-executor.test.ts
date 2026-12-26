@@ -27,6 +27,8 @@ const CODEX_LINES = [
 
 /** Script for a run: git commands succeed, `claude` delivers `claude`, `gh` behavior and commit count are controllable. */
 interface Scenario {
+  /** A removed runner saved work of this job. */
+  readonly rescued?: boolean;
   readonly claude?: Script;
   /** Responses of Claude's runs in order; after that every run delivers `claude`. */
   readonly claudeSequence?: readonly Script[];
@@ -76,6 +78,9 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
       return { exitCode: 128, stderr: "fatal: could not read from remote repository" };
     }
     if (argv.includes("rev-parse") && argv.includes("--verify")) {
+      if (argv.some((arg) => arg.startsWith("refs/remotes/origin/orca/rescue/"))) {
+        return { exitCode: scenario.rescued === true ? 0 : 1 };
+      }
       const missing = [...(scenario.missingRemote ?? []), ...(scenario.branchPublished === true ? [] : ["orca/job-142"])];
       return { exitCode: missing.some((branch) => argv.includes(`refs/remotes/origin/${branch}`)) ? 1 : 0 };
     }
@@ -415,6 +420,22 @@ describe("DockerJobExecutor: cancellation and time limit (FR-JOB-08/09)", () => 
     expect(result.error).toBe("The job's time limit was exceeded.");
     expect(env.exec.calls.some((call) => call.argv[0] === "sh" && call.argv.at(-1) === "TERM")).toBe(true);
     expect(env.exec.callsWith("push")).toHaveLength(0);
+  });
+});
+
+describe("DockerJobExecutor: runner removed", () => {
+  it("ends the job without a result and keeps its worktree so that the work can be saved", async () => {
+    const env = setup({ claude: { hang: true } });
+    await env.executor.assign(assignment(), env.send);
+    await waitFor(() => env.exec.calls.some((call) => call.argv.includes("claude")));
+    await env.executor.abandon(RUNNER_A);
+    expect(env.sent.some((message) => message.type === "jobResult")).toBe(false);
+    expect(env.exec.calls.some((call) => call.argv.includes("worktree") && call.argv.includes("remove"))).toBe(false);
+  });
+
+  it("continues with the work saved from a removed runner", async () => {
+    const { exec } = await runJob({ rescued: true });
+    expect(exec.calls.find((call) => call.argv.includes("merge"))?.argv.at(-1)).toMatch(/^origin\/orca\/rescue\/[0-9a-f]{8}\/job-142$/);
   });
 });
 

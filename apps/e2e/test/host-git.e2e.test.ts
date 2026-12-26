@@ -1,5 +1,8 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFAULT_JOB_HARNESS, type RepositorySpec } from "@orca/protocol";
+import { runnerVolumes } from "../../host/src/docker.js";
 import { HostRig, outputOf } from "../src/host-rig.js";
 
 // The host's job executor with real git (worktrees, merges, pushes through the real sidecar script to a git server) and
@@ -110,6 +113,48 @@ describe("jobs on real git", () => {
     expect(rig.github.fileAt(repo, job.branch, "verified.txt")).toBe("fixed\n");
     // The repair prompt reached the model with the failing command.
     expect(rig.llm.callsOf("Make the check pass").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("saves the work of a running job when its runner is stopped, and the next runner continues with it", async () => {
+    const stopped = await rig.startRunner(repositories);
+    rig.llm.script({
+      match: "Interrupted task",
+      steps: [{ kind: "bash", command: "echo committed > committed.txt && git add -A && git commit -qm half && echo open > open.txt && sleep 60" }],
+    });
+    const job = rig.job(stopped, repositories, "Interrupted task");
+    const reports: Parameters<Parameters<typeof rig.jobs.assign>[1]>[0][] = [];
+    await rig.jobs.assign(job, (message) => reports.push(message));
+    const worktree = join(rig.docker.volumePath(runnerVolumes(stopped).work), `job-${String(job.jobNumber)}`, "app");
+    await vi.waitFor(
+      () => {
+        expect(existsSync(join(worktree, "open.txt"))).toBe(true);
+      },
+      { timeout: 60_000, interval: 200 },
+    );
+
+    await rig.manager.handleStop(stopped);
+
+    // No result: the server queued the job again itself. The volumes are gone, the work is on the rescue branch.
+    expect(reports.filter((message) => message.type === "jobResult")).toHaveLength(0);
+    expect(existsSync(worktree)).toBe(false);
+    const rescued = `orca/rescue/${rig.projectId.slice(0, 8)}/job-${String(job.jobNumber)}`;
+    expect(rig.github.fileAt(repo, rescued, "committed.txt"), rig.logger.lines.join("\n")).toBe("committed\n");
+    expect(rig.github.fileAt(repo, rescued, "open.txt")).toBe("open\n");
+
+    rig.llm.script({ match: "Interrupted task", steps: [{ kind: "bash", command: "cat committed.txt open.txt > done.txt" }] });
+    const again = await rig.run({ ...job, runnerId });
+    expect(again.result.status, `${again.result.error ?? ""}\n${outputOf(again.reports)}`).toBe("succeeded");
+    expect(rig.github.fileAt(repo, job.branch, "done.txt")).toBe("committed\nopen\n");
+  });
+
+  it("pushes nothing extra when a runner without unpublished work is stopped", async () => {
+    const idle = await rig.startRunner(repositories);
+    const job = rig.job(idle, repositories, "Published task");
+    rig.llm.script({ match: "Published task", steps: [{ kind: "bash", command: "echo p > published.txt" }] });
+    expect((await rig.run(job)).result.status).toBe("succeeded");
+    await rig.manager.handleStop(idle);
+    expect(rig.logger.lines.filter((line) => line.includes(`${idle}: unpublished`))).toEqual([]);
+    expect(existsSync(rig.docker.volumePath(runnerVolumes(idle).project))).toBe(false);
   });
 });
 

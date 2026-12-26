@@ -1,4 +1,5 @@
 import { isValidGitUrl, type RunnerLimitsMessage, type RunnerReport, type StartRunnerMessage } from "@orca/protocol";
+import { z } from "zod";
 import {
   type BindMount,
   type ContainerInfo,
@@ -11,6 +12,7 @@ import {
   LABEL_LAYOUT,
   LABEL_MANAGED,
   LABEL_PROJECT_ID,
+  LABEL_REPOSITORIES,
   LABEL_RUNNER_ID,
   proxyEnv,
   RUNNER_LAYOUT,
@@ -20,11 +22,21 @@ import { type DeniedHost, type EgressView, parseDeniedHosts } from "./egress.js"
 import { errorText } from "./errors.js";
 import { FALLBACK_IDENTITY, type GitIdentity, identityEnv } from "./git-identity.js";
 import type { GitSidecar } from "./git-sidecar.js";
-import { mirrorSyncArgv } from "./job-plan.js";
+import { mirrorSyncArgv, rescueArgv } from "./job-plan.js";
 
 export const CONTAINER_PREFIX = "orca-runner-";
 /** File that the runner image's entrypoint creates as soon as all repositories are cloned. */
 export const READY_FILE = "/tmp/orca-ready";
+/** How long saving unpublished work may take per repository before it counts as failed. */
+export const RESCUE_TIMEOUT_MS = 5 * 60 * 1000;
+
+const SourceRepositories = z.array(z.object({ alias: z.string(), url: z.string() }));
+
+/** Where the work of a runner can be saved to. */
+interface Source {
+  readonly projectId: string;
+  readonly repositories: z.infer<typeof SourceRepositories>;
+}
 
 export interface Logger {
   info(message: string): void;
@@ -50,6 +62,8 @@ export interface RunnerManagerOptions {
   readonly logger: Logger;
   /** Called on every state change of a runner (e.g. to send `runnerStatus`). */
   readonly onReport: (report: RunnerReport) => void;
+  /** Called before a runner's container is stopped: ends its jobs so that their worktrees stay as they are. */
+  readonly beforeStop?: (runnerId: string) => Promise<void>;
   /** Called after a runner's container was removed via `stopRunner` (cleaning up host folders). */
   readonly onRemoved?: (runnerId: string) => void;
   /** Initial value for the limit until the server announces the real limit via `welcome`. */
@@ -80,6 +94,7 @@ export class RunnerManager implements EgressView {
   private readonly launching = new Set<string>();
   /** Runners with a network allowlist: address of the egress proxy. Runners with an open network are not in it. */
   private readonly proxies = new Map<string, string>();
+  private readonly sources = new Map<string, Source>();
   /** Is a reconciliation running? A slow Docker (e.g. Rancher Desktop) must not let reconciliations overlap. */
   private polling = false;
   private maxRunners: number;
@@ -123,6 +138,10 @@ export class RunnerManager implements EgressView {
       const current = container.layout === RUNNER_LAYOUT;
       const usable = container.status === "running" || container.status === "created" || container.status === "restarting";
       // With an allowlist the proxy must still be running; otherwise the runner would have no way out and is restarted.
+      const source = sourceOf(container);
+      if (current && source !== undefined) {
+        this.sources.set(container.runnerId, source);
+      }
       const proxyOk = container.egress !== "allowlist" || (await this.proxyRunning(container.runnerId));
       if (current && usable && proxyOk) {
         this.runners.set(container.runnerId, { state: stateOf(container), error: undefined });
@@ -136,7 +155,8 @@ export class RunnerManager implements EgressView {
         }
         await this.options.docker.stopAndRemove(container.name);
         await this.removeEgress(container.runnerId);
-        await this.removeVolumes(container.runnerId);
+        // Containers from older versions have no usable clone to save from.
+        await (current ? this.discardVolumes(container.runnerId) : this.removeVolumes(container.runnerId));
       }
     }
     // Clean up proxy containers and networks without an adopted runner (e.g. after a crash in the middle of starting).
@@ -204,6 +224,7 @@ export class RunnerManager implements EgressView {
     }
     this.launching.add(message.runnerId);
     this.set(message.runnerId, { state: "starting", error: undefined });
+    this.sources.set(message.runnerId, { projectId: message.projectId, repositories: message.repositories.map(({ alias, url }) => ({ alias, url })) });
     try {
       if (!(await this.options.docker.imageExists(this.options.image))) {
         throw new Error(`The Docker image "${this.options.image}" does not exist. Please build it: ${imageBuildCommand(this.options.image)}`);
@@ -220,6 +241,7 @@ export class RunnerManager implements EgressView {
     } catch (error) {
       await this.removeEgress(message.runnerId);
       await this.removeVolumes(message.runnerId);
+      this.sources.delete(message.runnerId);
       this.fail(message.runnerId, errorText(error));
     } finally {
       this.launching.delete(message.runnerId);
@@ -238,6 +260,9 @@ export class RunnerManager implements EgressView {
 
   /** Stops and removes the container; reports `stopped` even if it did not (or no longer) exist. */
   async handleStop(runnerId: string): Promise<void> {
+    await this.options.beforeStop?.(runnerId).catch((error: unknown) => {
+      this.options.logger.warn(`Runner ${runnerId}: jobs not ended before stopping (${errorText(error)}).`);
+    });
     try {
       await this.options.docker.stopAndRemove(containerName(runnerId));
     } catch (error) {
@@ -246,7 +271,7 @@ export class RunnerManager implements EgressView {
       return;
     }
     await this.removeEgress(runnerId);
-    await this.removeVolumes(runnerId);
+    await this.discardVolumes(runnerId);
     this.set(runnerId, { state: "stopped", error: undefined });
     try {
       this.options.onRemoved?.(runnerId);
@@ -290,7 +315,7 @@ export class RunnerManager implements EgressView {
     if (container === undefined) {
       this.set(runnerId, { state: "stopped", error: undefined });
       await this.removeEgress(runnerId);
-      await this.removeVolumes(runnerId);
+      await this.discardVolumes(runnerId);
     } else if (container.status === "running") {
       const next = stateOf(container);
       if (next !== tracked.state) {
@@ -304,6 +329,8 @@ export class RunnerManager implements EgressView {
   private async finish(runnerId: string, container: ContainerInfo): Promise<void> {
     // The runner is no longer running: the proxy is no longer needed.
     await this.removeEgress(runnerId);
+    // The volumes stay, but nothing reads them again: publish what is only there.
+    await this.rescue(runnerId);
     if (container.exitCode === 0) {
       this.set(runnerId, { state: "stopped", error: undefined });
       return;
@@ -333,6 +360,48 @@ export class RunnerManager implements EgressView {
     }
   }
 
+  /** Removes the volumes once the work on them is saved; otherwise they stay so that nothing is lost. */
+  private async discardVolumes(runnerId: string): Promise<void> {
+    if (await this.rescue(runnerId)) {
+      this.sources.delete(runnerId);
+      await this.removeVolumes(runnerId);
+      return;
+    }
+    const volumes = runnerVolumes(runnerId);
+    this.options.logger.warn(`Runner ${runnerId}: unpublished work may remain, volumes kept (${volumes.project}, ${volumes.work}, ${volumes.mirror}).`);
+  }
+
+  /** Pushes unpublished work to rescue branches; `false` if that is not certain to have happened. */
+  private async rescue(runnerId: string): Promise<boolean> {
+    const source = this.sources.get(runnerId);
+    if (source === undefined) {
+      return false;
+    }
+    let saved = true;
+    for (const repository of source.repositories) {
+      try {
+        const proc = this.options.git.start(runnerId, rescueArgv(repository.alias, repository.url, source.projectId));
+        const timer = setTimeout(() => {
+          proc.kill();
+        }, RESCUE_TIMEOUT_MS);
+        const result = await proc.finished.finally(() => {
+          clearTimeout(timer);
+        });
+        for (const line of result.stdout.split("\n").filter((line) => line.startsWith("saved "))) {
+          this.options.logger.info(`Runner ${runnerId}: unpublished work of "${repository.alias}" saved to the branch ${line.slice(6)}.`);
+        }
+        if (result.exitCode !== 0) {
+          saved = false;
+          this.options.logger.warn(`Runner ${runnerId}: work of "${repository.alias}" not saved (${result.stderr.trim().slice(-500)}).`);
+        }
+      } catch (error) {
+        saved = false;
+        this.options.logger.warn(`Runner ${runnerId}: work of "${repository.alias}" not saved (${errorText(error)}).`);
+      }
+    }
+    return saved;
+  }
+
   /** Removes a runner's Docker volumes (mirror, clones, worktrees); errors are only logged. */
   private async removeVolumes(runnerId: string): Promise<void> {
     const volumes = runnerVolumes(runnerId);
@@ -350,7 +419,7 @@ export class RunnerManager implements EgressView {
     return {
       name: containerName(message.runnerId),
       image: this.options.image,
-      labels: { [LABEL_MANAGED]: "true", [LABEL_RUNNER_ID]: message.runnerId, [LABEL_PROJECT_ID]: message.projectId, [LABEL_LAYOUT]: RUNNER_LAYOUT, [LABEL_EGRESS]: message.network.mode },
+      labels: { [LABEL_MANAGED]: "true", [LABEL_RUNNER_ID]: message.runnerId, [LABEL_PROJECT_ID]: message.projectId, [LABEL_LAYOUT]: RUNNER_LAYOUT, [LABEL_EGRESS]: message.network.mode, [LABEL_REPOSITORIES]: JSON.stringify(this.sources.get(message.runnerId)?.repositories ?? []) },
       env: {
         ORCA_RUNNER_ID: message.runnerId,
         ORCA_PROJECT_ID: message.projectId,
@@ -386,6 +455,18 @@ export class RunnerManager implements EgressView {
   private set(runnerId: string, next: Tracked): void {
     this.runners.set(runnerId, next);
     this.options.onReport(toReport(runnerId, next));
+  }
+}
+
+function sourceOf(container: ContainerInfo): Source | undefined {
+  if (container.projectId === undefined || container.repositories === undefined) {
+    return undefined;
+  }
+  try {
+    const repositories = SourceRepositories.safeParse(JSON.parse(container.repositories));
+    return repositories.success ? { projectId: container.projectId, repositories: repositories.data } : undefined;
+  } catch {
+    return undefined;
   }
 }
 

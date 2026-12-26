@@ -50,6 +50,8 @@ export class TestLogger implements Logger {
  * the server would send.
  */
 export class HostRig {
+  /** One project for the rig's runners and jobs. */
+  readonly projectId = randomUUID();
   readonly root = mkdtempSync("/tmp/oe2e-");
   readonly github = new FakeGitHub();
   readonly llm = new MockLlm();
@@ -71,6 +73,8 @@ export class HostRig {
     user: undefined,
     logger: this.logger,
     onReport: () => undefined,
+    beforeStop: (runnerId) => this.jobs.abandon(runnerId),
+    maxRunners: 4,
   });
   readonly jobs = new DockerJobExecutor({
     exec: this.exec,
@@ -117,7 +121,7 @@ export class HostRig {
     await this.manager.handleStart({
       type: "startRunner",
       runnerId,
-      projectId: randomUUID(),
+      projectId: this.projectId,
       repositories: [...repositories],
       network: { mode: "open" },
     });
@@ -145,7 +149,7 @@ export class HostRig {
       type: "assignJob",
       jobId: randomUUID(),
       jobNumber: this.jobNumber,
-      projectId: randomUUID(),
+      projectId: this.projectId,
       runnerId,
       branch: `orca/job-${String(this.jobNumber)}`,
       repositories: [...repositories],

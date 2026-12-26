@@ -731,6 +731,26 @@ export function pushArgv(jobNumber: number, alias: string, url: string, branch: 
   return ["push", String(jobNumber), alias, url, branch];
 }
 
+/** Short form of the project in rescue branches: job numbers are only unique within a project. */
+export function rescueKey(projectId: string): string {
+  return projectId.slice(0, 8).toLowerCase();
+}
+
+/** Branch with the work a job had on a runner that was removed before the job published it (see `orca-git rescue`). */
+export function rescueBranchName(projectId: string, jobNumber: number): string {
+  return `orca/rescue/${rescueKey(projectId)}/job-${String(jobNumber)}`;
+}
+
+/** Pushes all unpublished work on the runner's volumes for one repository, before the volumes are removed. */
+export function rescueArgv(alias: string, url: string, projectId: string): string[] {
+  return ["rescue", alias, url, rescueKey(projectId)];
+}
+
+/** Remembers in the clone that the job's `HEAD` needs no rescue. */
+export function markPublishedArgv(worktree: string, jobNumber: number): string[] {
+  return ["git", "-C", worktree, "update-ref", `refs/orca/published/job-${String(jobNumber)}`, "HEAD"];
+}
+
 /** Rejected push because `origin/<branch>` has moved on in the meantime (parallel job of the same plan). */
 export function isPushRejected(stderr: string): boolean {
   return /\[rejected\]|non-fast-forward|fetch first|failed to push some refs/i.test(stderr);
