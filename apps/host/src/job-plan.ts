@@ -426,6 +426,7 @@ export function orcaNote(job: AssignJobMessage): string {
   lines.push(`- Humans can write in this thread while you work, and you are not notified. After each larger step and before you finish, read new messages with ${mcpToolName("read_messages")} (scope "thread"), answer questions and take new instructions into account.`);
   if (job.coordinator !== true) {
     lines.push(`- ${mcpToolName("request_job")} assigns a task to another team or agent of the project as its own job. Use it only if you really need another team for a subtask.`);
+    lines.push(`- If you cannot do your task (something it builds on is missing or not merged, an access or input is not there), call ${mcpToolName("report_blocked")} with the reason instead of just saying so: otherwise the job counts as successful and the following steps start.`);
   }
   const harness = harnessOf(job);
   if (harness.scratchpad) {

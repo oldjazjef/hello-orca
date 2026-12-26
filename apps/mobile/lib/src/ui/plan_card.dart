@@ -140,6 +140,14 @@ class _PlanCardState extends State<PlanCard> {
           Text(plan.summary),
           const SizedBox(height: 4),
           Text(_requestedText(l10n, plan), style: muted),
+          if (plan.startAfter.isNotEmpty)
+            Text(
+              l10n.planStartsAfter(
+                plan.startAfter.map((number) => '#$number').join(', '),
+              ),
+              key: const Key('plan-start-after'),
+              style: muted,
+            ),
           const SizedBox(height: 12),
           for (final (index, task) in plan.tasks.indexed)
             Padding(

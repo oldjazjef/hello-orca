@@ -146,11 +146,15 @@ export class PlansService {
     if (!checked.ok) {
       return { ...base, outcome: failure(checked.error) };
     }
+    const unknownWork = await this.unknownWork(tx, job, input.startAfter ?? []);
+    if (unknownWork !== undefined) {
+      return { ...base, outcome: failure(unknownWork) };
+    }
     const [project] = await tx.select({ required: projects.planApprovalRequired }).from(projects).where(eq(projects.id, job.projectId)).limit(1);
     const approvalRequired = project?.required ?? true;
     const [plan] = await tx
       .insert(plans)
-      .values({ projectId: job.projectId, coordinatorJobId: job.id, status: "proposed", summary: input.summary })
+      .values({ projectId: job.projectId, coordinatorJobId: job.id, status: "proposed", summary: input.summary, startAfter: [...new Set(input.startAfter ?? [])] })
       .returning();
     if (plan === undefined) {
       throw new Error("Plan not created.");
@@ -188,6 +192,20 @@ export class PlansService {
     }
     const result: ProposePlanResult = { tool: "propose_plan", planId: plan.id, status };
     return { projectId: job.projectId, outcome: { ok: true, result }, notes, updatedMessageIds: [], jobIds };
+  }
+
+  /** Error for a `startAfter` number that is not an earlier job of the project. */
+  private async unknownWork(tx: Transaction, job: PlanningJob, numbers: readonly number[]): Promise<string | undefined> {
+    for (const number of numbers) {
+      if (number === job.number) {
+        return "A plan cannot wait for itself (startAfter).";
+      }
+      const [known] = await tx.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.projectId, job.projectId), eq(jobs.number, number))).limit(1);
+      if (known === undefined) {
+        return `There is no job or plan #${String(number)} in this project (startAfter).`;
+      }
+    }
+    return undefined;
   }
 
   /** A view of the plan for a user (buttons depending on rights). */
@@ -289,7 +307,7 @@ export class PlansService {
         })),
       );
       if (plan.messageId !== null) {
-        await tx.update(chatMessages).set({ body: renderPlanBody({ summary: plan.summary, tasks: request.tasks }) }).where(eq(chatMessages.id, plan.messageId));
+        await tx.update(chatMessages).set({ body: renderPlanBody({ summary: plan.summary, tasks: request.tasks, startAfter: plan.startAfter }) }).where(eq(chatMessages.id, plan.messageId));
       }
       await this.audit.record(tx, {
         workspaceId: membership.workspaceId,
@@ -527,6 +545,7 @@ export class PlansService {
       closeReason: plan.closeReason,
       createdAt: toIso(plan.createdAt),
       tasks,
+      startAfter: plan.startAfter,
       canEdit: membership !== undefined && open && mayChangePlan(membership, coordinator.createdByUserId),
       canApprove: membership !== undefined && open,
     };
@@ -557,8 +576,11 @@ function topologicalKeys(tasks: readonly { key: string; dependsOn: string[] }[])
 }
 
 /** The text of the plan in the thread: summary and per subtask target, task, repository and predecessors. */
-export function renderPlanBody(plan: { readonly summary: string; readonly tasks: readonly PlanTaskInput[] }): string {
+export function renderPlanBody(plan: { readonly summary: string; readonly tasks: readonly PlanTaskInput[]; readonly startAfter?: readonly number[] | undefined }): string {
   const lines = [`Plan: ${plan.summary}`, ""];
+  if (plan.startAfter !== undefined && plan.startAfter.length > 0) {
+    lines.push(`Starts only after ${plan.startAfter.map((number) => `#${String(number)}`).join(", ")} is merged.`, "");
+  }
   for (const task of plan.tasks) {
     const repos = task.repositories.length === 0 ? "" : ` [Repositories: ${task.repositories.join(", ")}]`;
     const after = task.dependsOn.length === 0 ? "" : ` (after: ${task.dependsOn.join(", ")})`;

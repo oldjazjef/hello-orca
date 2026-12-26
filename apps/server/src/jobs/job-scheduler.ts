@@ -5,10 +5,11 @@ import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { hosts, type JobRow, jobDependencies, jobs, projects, runners, usageLimits, users } from "../db/schema.js";
+import { hosts, type JobRow, jobDependencies, jobs, planTasks, plans, projects, runners, usageLimits, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { formatUtcClock } from "../common/time.js";
 import { HarnessService } from "../harness/harness.service.js";
+import { startGateReason } from "../plans/start-gate.js";
 import { chainHoldReason, chainLimitReached, chainMembers, chainUsageOf } from "./chain-guard.js";
 import {
   type ActiveUsageLimits,
@@ -118,6 +119,26 @@ export class JobScheduler {
       .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
       .where(inArray(jobDependencies.jobId, queued.map((job) => job.id)))
       .orderBy(asc(jobs.number));
+    // Plans that wait for earlier work to be merged (`startAfter`) hold back all their tasks.
+    const gatedRows = await tx
+      .select({ jobId: planTasks.jobId, planId: plans.id, startAfter: plans.startAfter })
+      .from(planTasks)
+      .innerJoin(plans, eq(plans.id, planTasks.planId))
+      .where(inArray(planTasks.jobId, queued.map((job) => job.id)));
+    const gateByPlan = new Map<string, string | undefined>();
+    const gateByJob = new Map<string, string>();
+    for (const row of gatedRows) {
+      if (row.jobId === null || row.startAfter.length === 0) {
+        continue;
+      }
+      if (!gateByPlan.has(row.planId)) {
+        gateByPlan.set(row.planId, await startGateReason(tx, projectId, row.startAfter));
+      }
+      const reason = gateByPlan.get(row.planId);
+      if (reason !== undefined) {
+        gateByJob.set(row.jobId, reason);
+      }
+    }
     const candidates = await tx
       .select({
         runner: runners,
@@ -187,6 +208,16 @@ export class JobScheduler {
           await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
             notices.push({ job, body: `Job #${String(job.number)}: ${reason}.` });
+          }
+        }
+        continue;
+      }
+      const gate = gateByJob.get(job.id);
+      if (gate !== undefined) {
+        if (job.queueReason !== gate || job.usageLimitUntil !== null || job.waitingForLogin !== null) {
+          await tx.update(jobs).set({ queueReason: gate, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
+          if (job.queueReason !== gate) {
+            notices.push({ job, body: `Job #${String(job.number)}: ${gate}.` });
           }
         }
         continue;

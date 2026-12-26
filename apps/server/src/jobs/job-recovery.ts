@@ -28,6 +28,9 @@ export interface RecoveryCandidate {
  */
 export type RecoveryDecision = "restart" | "start" | "give_up" | "skip";
 
+/** Start of the error of a job whose agent called `report_blocked`. */
+export const BLOCKED_ERROR_PREFIX = "Blocked: ";
+
 /** Errors that say nothing about the task: dropped connection, overloaded API, vanished host or container. */
 const TEMPORARY_ERROR =
   /the host reported no result|\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EPIPE)\b|socket hang up|connection (?:error|reset|closed|dropped|lost)|network (?:error|timeout)|fetch failed|overloaded|(?:API Error|status(?: code)?|HTTP)[: ]+(?:500|502|503|504|529)\b|no such container|container \S+ is (?:not running|restarting)/i;
@@ -37,7 +40,7 @@ const TEMPORARY_ERROR =
  * from the project's own tests.
  */
 export function isTemporaryError(error: string | null): boolean {
-  return error !== null && !error.startsWith("The checks \"") && TEMPORARY_ERROR.test(error);
+  return error !== null && !error.startsWith("The checks \"") && !error.startsWith(BLOCKED_ERROR_PREFIX) && TEMPORARY_ERROR.test(error);
 }
 
 /**
@@ -118,6 +121,7 @@ export function recoveryInstruction(facts: FailedJobFacts): string {
 export function recoveryTeamPrompt(teams: readonly TeamOverview[], failedJobNumber: number): string {
   const lines = [
     "You are the coordinator of this project and take care of a failed job so that the plan or the waiting jobs keep running. You change no files and commit nothing. Do not propose a plan.",
+    "If the error starts with \"Blocked:\", the agent could not do the task. Retry only once what it names is there; otherwise say what is missing and ask a human with ask_human.",
     "",
     "Procedure:",
     "1. As the very first thing, call mcp__orca__post_message with one short sentence saying what you are doing.",
