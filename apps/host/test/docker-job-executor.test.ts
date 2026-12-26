@@ -27,6 +27,8 @@ const CODEX_LINES = [
 
 /** Script for a run: git commands succeed, `claude` delivers `claude`, `gh` behavior and commit count are controllable. */
 interface Scenario {
+  /** An earlier run left work behind (a ref in the clone). */
+  readonly wip?: boolean;
   /** A removed runner saved work of this job. */
   readonly rescued?: boolean;
   readonly claude?: Script;
@@ -77,7 +79,13 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
     if ((argv.includes("fetch") || argv[0] === "mirror-sync") && scenario.failFetch === true) {
       return { exitCode: 128, stderr: "fatal: could not read from remote repository" };
     }
+    if (argv[0] === "test") {
+      return { exitCode: 1 };
+    }
     if (argv.includes("rev-parse") && argv.includes("--verify")) {
+      if (argv.some((arg) => arg.startsWith("refs/orca/wip/"))) {
+        return { exitCode: scenario.wip === true ? 0 : 1 };
+      }
       if (argv.some((arg) => arg.startsWith("refs/remotes/origin/orca/rescue/"))) {
         return { exitCode: scenario.rescued === true ? 0 : 1 };
       }
@@ -295,7 +303,8 @@ describe("DockerJobExecutor: expired login", () => {
     expect(result.loginRequired).toEqual({ provider: "claude" });
     expect(result.error).toContain("no longer signed in");
     expect(calls).toContain("reject claude: Failed to authenticate: OAuth session expired and could not be refreshed");
-    expect(exec.callsWith("commit")).toHaveLength(0);
+    // Only the unfinished work is kept; nothing is committed for publishing.
+    expect(exec.callsWith("commit").every((call) => call.argv.includes("--no-verify"))).toBe(true);
 
     const again: JobReportMessage[] = [];
     await executor.assign(assignment(), (message) => again.push(message));
@@ -311,7 +320,8 @@ describe("DockerJobExecutor: error cases", () => {
     expect(result.status).toBe("failed");
     expect(result.error).toContain("Claude exited with code 1");
     expect(result.error).toContain("last line");
-    expect(exec.callsWith("commit")).toHaveLength(0);
+    // Only the unfinished work is kept; nothing is committed for publishing.
+    expect(exec.callsWith("commit").every((call) => call.argv.includes("--no-verify"))).toBe(true);
     expect(exec.callsWith("remove").length).toBe(1);
   });
 
@@ -333,7 +343,8 @@ describe("DockerJobExecutor: error cases", () => {
     const { exec, sent } = await runJob({ claude: { exitCode: 1, lines } });
     const result = resultOf(sent);
     expect(result.usageLimit).toEqual({ resetsAt: new Date(1767000000 * 1000).toISOString() });
-    expect(exec.callsWith("commit")).toHaveLength(0);
+    // Only the unfinished work is kept; nothing is committed for publishing.
+    expect(exec.callsWith("commit").every((call) => call.argv.includes("--no-verify"))).toBe(true);
   });
 
   it("a rejected limit after which Claude continues successfully is not a usage limit", async () => {
@@ -436,6 +447,33 @@ describe("DockerJobExecutor: runner removed", () => {
   it("continues with the work saved from a removed runner", async () => {
     const { exec } = await runJob({ rescued: true });
     expect(exec.calls.find((call) => call.argv.includes("merge"))?.argv.at(-1)).toMatch(/^origin\/orca\/rescue\/[0-9a-f]{8}\/job-142$/);
+  });
+});
+
+describe("DockerJobExecutor: interrupted runs", () => {
+  const limit: Script = { exitCode: 1, lines: [JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1900000000" })] };
+
+  it("commits and pushes the unfinished work before the worktree is removed", async () => {
+    const env = await runJob({ claude: limit });
+    expect(resultOf(env.sent).usageLimit).toBeDefined();
+    const calls = env.exec.calls.map((call) => call.argv);
+    const committed = calls.findIndex((argv) => argv.includes("--no-verify"));
+    const removed = calls.findIndex((argv) => argv.includes("worktree") && argv.includes("remove"));
+    expect(committed).toBeGreaterThan(-1);
+    expect(removed).toBeGreaterThan(committed);
+    expect(env.git.callsOf("push")[0]?.argv.at(-1)).toMatch(/^orca\/rescue\/[0-9a-f]{8}\/job-142$/);
+  });
+
+  it("runs again when the job is assigned again after the usage limit", async () => {
+    const env = await runJob({ claude: limit });
+    await env.executor.assign(assignment(), env.send);
+    await env.executor.drain();
+    expect(env.exec.calls.filter((call) => call.argv.includes("claude"))).toHaveLength(2);
+  });
+
+  it("continues with the work of the earlier run", async () => {
+    const { exec } = await runJob({ wip: true });
+    expect(exec.calls.some((call) => call.argv.includes("merge") && call.argv.includes("refs/orca/wip/job-142"))).toBe(true);
   });
 });
 
@@ -682,7 +720,8 @@ describe("DockerJobExecutor: continue an existing branch (plan, follow-up task, 
   it("reports a conflict with the parallel job as a push error", async () => {
     const rejected = { exitCode: 1, stderr: " ! [rejected]        HEAD -> orca/plan-3 (fetch first)" };
     const { exec, git, sent } = await runJob({ pushSequence: [rejected], mergeConflict: true }, { branch: "orca/plan-3" });
-    expect(git.callsOf("push")).toHaveLength(1);
+    // The job branch once, then the unfinished work to the rescue branch.
+    expect(git.callsOf("push").map((call) => call.argv.at(-1)?.startsWith("orca/rescue/"))).toEqual([false, true]);
     expect(exec.calls.some((call) => call.argv.includes("--abort"))).toBe(true);
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
