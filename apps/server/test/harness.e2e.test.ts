@@ -245,6 +245,32 @@ describe.skipIf(databaseUrl === undefined)("Harness as a plugin system (with Pos
       expect(extensions[0]?.chain_extensions).toBe(1);
     });
 
+    it.each([
+      { name: "does not count the time a job waited for an answer as run time", questions: [["470 minutes", "10 minutes"]], held: false },
+      { name: "counts overlapping questions only once", questions: [["400 minutes", "310 minutes"], ["400 minutes", "310 minutes"]], held: true },
+    ])("$name", async ({ questions, held }) => {
+      // Default limit: 6 h run time. The first job took 8 h from start to end.
+      await startJob();
+      const rootId = jobId;
+      await server.sql`UPDATE projects SET max_parallel_jobs = 1 WHERE id = ${projectId}`;
+      socket.send({ type: "jobStatus", jobId: rootId, status: "running" });
+      const next = String((await postMessage(server, owner, workspaceId, projectId, "@dev next step")).jobId);
+      const view = async (id: string) => Job.parse((await server.request("GET", `/api/workspaces/${workspaceId}/projects/${projectId}/jobs/${id}`, { cookie: owner })).body);
+      await expect.poll(async () => (await view(rootId)).status, { timeout: 3000 }).toBe("running");
+      await server.sql`UPDATE jobs SET chain_root_job_id = ${rootId} WHERE id = ${next}`;
+      await server.sql`UPDATE jobs SET started_at = now() - interval '8 hours' WHERE id = ${rootId}`;
+      for (const [index, [asked, answered]] of questions.entries()) {
+        await server.sql`INSERT INTO agent_questions (job_id, request_id, message_id, created_at, answered_at)
+          SELECT id, gen_random_uuid(), (SELECT id FROM chat_messages ORDER BY created_at, id OFFSET ${index} LIMIT 1), now() - ${asked ?? ""}::text::interval, now() - ${answered ?? ""}::text::interval FROM jobs WHERE id = ${rootId}`;
+      }
+      socket.send({ type: "jobResult", jobId: rootId, status: "succeeded", repositories: [] });
+      if (held) {
+        await expect.poll(async () => (await view(next)).queueReason, { timeout: 3000 }).toContain("6 h run time");
+      } else {
+        await expect.poll(async () => (await view(next)).status, { timeout: 3000 }).toBe("assigned");
+      }
+    });
+
     it("stops a held chain: waiting jobs of the chain are cancelled", async () => {
       await update("limits", { config: { maxJobs: 2 } });
       await startJob();

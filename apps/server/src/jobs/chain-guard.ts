@@ -12,7 +12,7 @@ import { type JobRow, jobs } from "../db/schema.js";
 export interface ChainUsage {
   /** Position of the job in its chain (1 = the root). */
   readonly jobs: number;
-  /** Minutes that the chain's jobs have run (start to end, or until now). */
+  /** Minutes that the chain's jobs have worked (start to end, or until now), without the time they waited for a human's answer. */
   readonly runtimeMinutes: number;
   readonly costUsd: number;
   /** Input and output tokens (without cache). */
@@ -64,7 +64,8 @@ function formatMinutes(minutes: number): string {
 
 /**
  * Usage of the chain of `job` (which must belong to a chain): its position among the chain's jobs by creation, the run
- * time, costs and tokens of all jobs of the chain.
+ * time, costs and tokens of all jobs of the chain. Time in which a job waited for a human's answer does not count: a
+ * question left open overnight is no endless loop.
  */
 export async function chainUsageOf(db: Database | Transaction, job: Pick<JobRow, "id" | "chainRootJobId" | "number" | "attempt">, now: Date): Promise<ChainUsage> {
   const root = job.chainRootJobId ?? job.id;
@@ -72,10 +73,20 @@ export async function chainUsageOf(db: Database | Transaction, job: Pick<JobRow,
   // The creation time from the database itself: JavaScript dates lose the microseconds.
   const createdAt = sql`(select j.created_at from jobs j where j.id = ${job.id})`;
   const before = sql`(${jobs.createdAt} < ${createdAt} or (${jobs.createdAt} = ${createdAt} and (${jobs.number}, ${jobs.attempt}) <= (${job.number}, ${job.attempt})))`;
+  const nowSql = sql`${now.toISOString()}::timestamptz`;
+  const ended = sql`coalesce(jobs.finished_at, ${nowSql})`;
+  // Overlapping questions of a job count once (range_agg merges them).
+  const waitedSeconds = sql`coalesce((
+    select sum(extract(epoch from (upper(w) - lower(w))))
+    from unnest((
+      select range_agg(tstzrange(q.created_at, greatest(q.created_at, least(coalesce(q.answered_at, q.closed_at, ${nowSql}), ${ended}))))
+      from agent_questions q where q.job_id = jobs.id
+    )) w
+  ), 0)`;
   const [row] = await db
     .select({
       position: sql<number>`count(*) filter (where ${before})`.mapWith(Number),
-      runtimeSeconds: sql<number>`coalesce(sum(extract(epoch from (coalesce(${jobs.finishedAt}, ${now.toISOString()}::timestamptz) - ${jobs.startedAt}))) filter (where ${jobs.startedAt} is not null), 0)`.mapWith(Number),
+      runtimeSeconds: sql<number>`coalesce(sum(extract(epoch from (${ended} - ${jobs.startedAt})) - ${waitedSeconds}) filter (where ${jobs.startedAt} is not null), 0)`.mapWith(Number),
       costUsd: sql<number>`coalesce(sum(${jobs.costUsd}), 0)`.mapWith(Number),
       tokens: sql<number>`coalesce(sum(coalesce(${jobs.inputTokens}, 0) + coalesce(${jobs.outputTokens}, 0)), 0)`.mapWith(Number),
     })
