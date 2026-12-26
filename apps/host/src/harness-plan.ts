@@ -36,6 +36,16 @@ export function lateAnswerPrompt(answer: string): string {
   ].join("\n");
 }
 
+/** Prompt for the one continuation after the round limit: finish what is started instead of losing it. */
+export function roundLimitPrompt(maxTurns: number): string {
+  return [
+    `You have reached the limit of ${String(maxTurns)} rounds for this job. Your work is still in the working folder, and you get one last continuation.`,
+    "",
+    "Start nothing new. Bring what you have begun into a working state, run the most important checks once, and commit it if your task includes changes. Combine several commands into one call.",
+    "Then finish with your summary and say clearly what is done, what is missing and what you did not check.",
+  ].join("\n");
+}
+
 // ---------------------------------------------------------------- Detecting the checks of a repository
 
 /** Files whose presence says which checks a repository has. */

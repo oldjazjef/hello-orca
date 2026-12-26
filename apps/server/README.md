@@ -34,7 +34,7 @@ The variables are validated once at start with Zod (`src/config/env.ts`). Empty 
 | `ORCA_HOST_OFFLINE_TIMEOUT_MS` | no | `45000` | without a heartbeat in this time, a host counts as offline and its runners as stopped (at least 50) |
 | `ORCA_HOST_SWEEP_INTERVAL_MS` | no | `5000` | Interval of the offline check (at least 50) |
 | `ORCA_JOB_TIMEOUT_MS` | no | `3600000` | Time limit per job, adopted when the job is created (60000 to 86400000) |
-| `ORCA_JOB_MAX_TURNS` | no | `100` | Turn limit per job, sent to the host in `assignJob` (1 to 1000) |
+| `ORCA_JOB_MAX_TURNS` | no | `100` | Turn limit per job, sent to the host in `assignJob` (1 to 1000). An agent whose CLI stops at the limit (Claude) gets one continuation in the same session to wrap up and commit its work |
 | `ORCA_JOB_WATCHDOG_GRACE_MS` | no | `60000` | Grace period after the time limit before a job without a result counts as failed (at least 0) |
 | `ORCA_JOB_WATCHDOG_INTERVAL_MS` | no | `5000` | Interval of the time limit check (at least 50) |
 | `ORCA_USAGE_LIMIT_FALLBACK_MS` | no | `1800000` | Wait time of a job when the CLI reports its usage limit without naming the reset (at least 1000) |
