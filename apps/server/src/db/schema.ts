@@ -640,6 +640,11 @@ export const jobs = pgTable(
     status: jobStatusEnum("status").notNull().default("queued"),
     runnerId: uuid("runner_id").references(() => runners.id, { onDelete: "set null" }),
     queueReason: text("queue_reason"),
+    /**
+     * The request of an answered question or review whose answer is held back until the runner has a free slot; the job
+     * stays `waiting_for_input` and is shown as waiting in the queue. `null` otherwise.
+     */
+    resumeRequestId: uuid("resume_request_id"),
     /** The job is waiting because the CLI on this host is signed out; set on deferral, cleared on the next assignment. */
     waitingForLogin: jsonb("waiting_for_login").$type<{ hostId: string; hostName: string; provider: LoginProvider }>(),
     /** The job waits for usage until this time; `null` if it is not waiting because of a usage limit. */
@@ -861,6 +866,8 @@ export const agentQuestions = pgTable(
     answeredAt: timestamptz("answered_at"),
     /** Set if the job ends or is cancelled before an answer. */
     closedAt: timestamptz("closed_at"),
+    /** When the answer reached the agent (after waiting for a free slot); basis for the time limit. */
+    resumedAt: timestamptz("resumed_at"),
     /** Predefined answers (2 to 4); empty for a question without options. */
     options: jsonb("options").$type<QuestionOption[]>().notNull().default([]),
     /** Index of the recommended option. */

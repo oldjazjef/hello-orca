@@ -172,6 +172,7 @@ export class MessagesService {
     }
     if (result.answer !== undefined) {
       await this.agentTools.announceAnswer(result.answer);
+      await this.scheduler.schedule(projectId);
     }
     if (result.job?.coordinator === true && proactive !== undefined) {
       // The card goes in before the coordinator starts, so that it stands under the request.
@@ -249,6 +250,7 @@ export class MessagesService {
     });
     await this.chat.announce([result.message]);
     await this.agentTools.announceAnswer(result.answer);
+    await this.scheduler.schedule(projectId);
     const stored = await this.chat.get(result.message.id);
     if (stored === undefined) {
       throw new NotFoundException("Message not found.");
@@ -311,6 +313,7 @@ export class MessagesService {
     });
     await this.chat.announce([result.message]);
     await this.agentTools.announceAnswer(result.answer);
+    await this.scheduler.schedule(projectId);
     const stored = await this.chat.get(result.message.id);
     if (stored === undefined) {
       throw new NotFoundException("Message not found.");

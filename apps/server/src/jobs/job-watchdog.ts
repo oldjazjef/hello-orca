@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type BeforeApplicationShutdown, type OnApplicationBootstrap } from "@nestjs/common";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
+import { JobScheduler } from "./job-scheduler.js";
 import { JobsService } from "./jobs.service.js";
 
 /**
@@ -15,6 +16,7 @@ export class JobWatchdog implements OnApplicationBootstrap, BeforeApplicationShu
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly jobs: JobsService,
+    private readonly scheduler: JobScheduler,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -24,6 +26,9 @@ export class JobWatchdog implements OnApplicationBootstrap, BeforeApplicationShu
       });
       this.jobs.releaseUsageLimits().catch((error: unknown) => {
         this.logger.error(`Release of the usage limits failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      this.scheduler.scheduleResumes().catch((error: unknown) => {
+        this.logger.error(`Continuing answered jobs failed: ${error instanceof Error ? error.message : String(error)}`);
       });
     }, this.config.jobWatchdogIntervalMs);
     this.timer.unref();

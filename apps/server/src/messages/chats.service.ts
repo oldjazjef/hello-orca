@@ -11,6 +11,7 @@ import { DATABASE, type Database } from "../db/database.module.js";
 import { changeSets, type ChatMessageRow, chatMessages, jobs, plans, type ProjectChatRow, projectChats, projects } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import type { WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
+import { waitsForSlot } from "../jobs/job-scheduler.js";
 
 /** Title of a new chat until the first message gives it one. */
 export const NEW_CHAT_TITLE = "New chat";
@@ -48,7 +49,7 @@ export class ChatsService {
   async activity(workspaceId: string): Promise<ChatActivityResponse> {
     const workspaceProjects = this.db.select({ id: projects.id }).from(projects).where(eq(projects.workspaceId, workspaceId));
     const openJobs = await this.db
-      .select({ projectId: jobs.projectId, chatId: jobs.chatId, status: jobs.status, waitingForLogin: jobs.waitingForLogin })
+      .select({ projectId: jobs.projectId, chatId: jobs.chatId, status: jobs.status, resumeRequestId: jobs.resumeRequestId, waitingForLogin: jobs.waitingForLogin })
       .from(jobs)
       .where(and(inArray(jobs.projectId, workspaceProjects), inArray(jobs.status, [...ACTIVE_JOB_STATUSES]), isNull(jobs.closedAt)));
     const proposed = await this.db
@@ -83,7 +84,7 @@ export class ChatsService {
     for (const job of openJobs) {
       const chat = entry(job.projectId, job.chatId);
       chat.working = true;
-      if (job.status === "waiting_for_input") {
+      if (job.status === "waiting_for_input" && !waitsForSlot(job)) {
         chat.reasons.add("question");
       }
       if (job.waitingForLogin !== null) {
