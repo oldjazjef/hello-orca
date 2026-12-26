@@ -19,6 +19,8 @@ export const RUNNER_LAYOUT = "3";
  * which are not adopted.
  */
 export const LABEL_EGRESS = "orca.egress";
+/** Label on the runner container: JSON with alias and URL of the repositories (see `ContainerInfo.repositories`). */
+export const LABEL_REPOSITORIES = "orca.repositories";
 /** Label on egress proxy containers and networks; the runner ID is in `orca.runner-id`. These containers never carry `orca.managed`. */
 export const LABEL_EGRESS_PROXY = "orca.egress-proxy";
 export const LABEL_EGRESS_NETWORK = "orca.egress-network";
@@ -183,6 +185,10 @@ export interface ContainerInfo {
   readonly layout: string | undefined;
   /** Value of the label `orca.egress` (`allowlist` or `open`); `undefined` for containers from older versions. */
   readonly egress: string | undefined;
+  /** Label `orca.project-id`. */
+  readonly projectId?: string | undefined;
+  /** Label `orca.repositories`: JSON of alias and URL, needed to save work before the volumes are removed. */
+  readonly repositories?: string | undefined;
 }
 
 /** Narrow interface to Docker; the production implementation calls the `docker` CLI, tests use a fake. */
@@ -422,6 +428,8 @@ export function parseInspect(stdout: string): ContainerInfo | undefined {
     exitCode: parsed.data.State.ExitCode,
     layout: parsed.data.Config.Labels?.[LABEL_LAYOUT],
     egress: parsed.data.Config.Labels?.[LABEL_EGRESS],
+    projectId: parsed.data.Config.Labels?.[LABEL_PROJECT_ID],
+    repositories: parsed.data.Config.Labels?.[LABEL_REPOSITORIES],
   };
 }
 

@@ -188,6 +188,7 @@ export async function runCommand(context: CommandContext, options: { readonly se
   gitSidecarRef.current = gitSidecar;
 
   const clientRef: { current: HostClient | undefined } = { current: undefined };
+  const executorRef: { current: DockerJobExecutor | undefined } = { current: undefined };
   const manager = new RunnerManager({
     docker: context.docker,
     image: instance.runnerImage,
@@ -203,6 +204,9 @@ export async function runCommand(context: CommandContext, options: { readonly se
     user: runnerUser,
     securityOpts: instance.runnerSecurityOpts,
     logger,
+    beforeStop: async (runnerId) => {
+      await executorRef.current?.abandon(runnerId);
+    },
     onRemoved: (runnerId) => {
       agents.removeRunner(runnerId);
     },
@@ -211,21 +215,23 @@ export async function runCommand(context: CommandContext, options: { readonly se
       writeState();
     },
   });
+  const jobs = new DockerJobExecutor({
+    exec: jobExec,
+    git: gitSidecar,
+    config: DEFAULT_JOB_EXECUTOR_CONFIG,
+    logger,
+    agents,
+    logins: new RunnerLoginSync(loginStore, jobExec, logger, () => loginStaging.refresh()),
+    egress: manager,
+  });
+  executorRef.current = jobs;
   const client = new HostClient({
     serverUrl: instance.serverUrl,
     hostId: instance.hostId,
     hostToken: instance.hostToken,
     version: readHostVersion(),
     manager,
-    jobs: new DockerJobExecutor({
-      exec: jobExec,
-      git: gitSidecar,
-      config: DEFAULT_JOB_EXECUTOR_CONFIG,
-      logger,
-      agents,
-      logins: new RunnerLoginSync(loginStore, jobExec, logger, () => loginStaging.refresh()),
-      egress: manager,
-    }),
+    jobs,
     changeSets: new ChangeSetExecutor({ git: gitSidecar, logger }),
     agents,
     logins: { store: loginStore, flows: loginFlows },

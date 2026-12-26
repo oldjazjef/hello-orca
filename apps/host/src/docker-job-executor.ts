@@ -27,6 +27,7 @@ import {
   launchArgv,
   localBranchOf,
   mergeAbortArgv,
+  markPublishedArgv,
   mergeBaseBranchArgv,
   mirrorSyncArgv,
   mkdirArgv,
@@ -38,6 +39,7 @@ import {
   prCreateArgv,
   pruneArgv,
   pushArgv,
+  rescueBranchName,
   remoteBranchExistsArgv,
   removeTreeArgv,
   repoPath,
@@ -62,10 +64,13 @@ import { detectLoginFailure, type JobLogins } from "./login-sync.js";
 import { JobOutputBatcher } from "./output-batcher.js";
 import { type FinalResult, LineSplitter, type UsageDelta } from "./stream-json.js";
 
-type AbortKind = "cancel" | "timeout" | "turns";
+type AbortKind = "cancel" | "timeout" | "turns" | "abandon";
 
 /** State of a running job; `abortKind` is set as soon as cancellation, time limit or round limit was triggered. */
 interface RunningJob {
+  readonly runnerId: string;
+  /** Resolves when the job's execution has ended. */
+  done?: Promise<void>;
   readonly controller: AbortController;
   readonly maxTurns: number;
   abortKind: AbortKind | undefined;
@@ -139,7 +144,7 @@ const STDERR_TAIL_LINES = 5;
  */
 export class DockerJobExecutor implements JobExecutor {
   private readonly running = new Map<string, RunningJob>();
-  private readonly completed = new Map<string, JobResultMessage>();
+  private readonly completed = new Map<string, { runnerId: string; result: JobResultMessage }>();
   private readonly tasks = new Set<Promise<void>>();
 
   /** Serializes git commands on the shared repository (fetch, add/remove worktree, prune): otherwise parallel jobs collide on `.git/*.lock`. */
@@ -157,8 +162,9 @@ export class DockerJobExecutor implements JobExecutor {
   assign(job: AssignJobMessage, send: JobSender): Promise<void> {
     // After a reconnect the server reassigns jobs not yet acknowledged: results are sent again, nothing runs twice.
     const done = this.completed.get(job.jobId);
-    if (done !== undefined) {
-      send(done);
+    // A result from another runner is from an earlier attempt: the server queued the job again, it runs anew.
+    if (done?.runnerId === job.runnerId) {
+      send(done.result);
       return Promise.resolve();
     }
     if (this.running.has(job.jobId)) {
@@ -166,10 +172,10 @@ export class DockerJobExecutor implements JobExecutor {
     }
     const invalid = validateJob(job);
     if (invalid !== undefined) {
-      this.complete(job.jobId, send, { type: "jobResult", jobId: job.jobId, status: "failed", error: invalid, repositories: [] });
+      this.complete(job, send, { type: "jobResult", jobId: job.jobId, status: "failed", error: invalid, repositories: [] });
       return Promise.resolve();
     }
-    const running: RunningJob = { controller: new AbortController(), maxTurns: job.limits.maxTurns, abortKind: undefined };
+    const running: RunningJob = { runnerId: job.runnerId, controller: new AbortController(), maxTurns: job.limits.maxTurns, abortKind: undefined };
     this.running.set(job.jobId, running);
     this.options.logger.info(`Job #${String(job.jobNumber)} is running (runner ${job.runnerId}).`);
     // An unexpected error must not end the daemon: it is logged, the job is then finished.
@@ -177,6 +183,7 @@ export class DockerJobExecutor implements JobExecutor {
       this.options.logger.error(`Job #${String(job.jobNumber)} aborted unexpectedly: ${errorText(error)}`);
       this.running.delete(job.jobId);
     });
+    running.done = task;
     this.tasks.add(task);
     void task.then(() => {
       this.tasks.delete(task);
@@ -187,6 +194,21 @@ export class DockerJobExecutor implements JobExecutor {
   cancel(message: CancelJobMessage): Promise<void> {
     this.abort(message.jobId, "cancel");
     return Promise.resolve();
+  }
+
+  /**
+   * The runner is about to be removed: ends its jobs without a result (the server has already queued them again) and
+   * leaves the worktrees of writing jobs in place, so that their work can be saved.
+   */
+  async abandon(runnerId: string): Promise<void> {
+    const ending: Promise<void>[] = [];
+    for (const [jobId, running] of this.running) {
+      if (running.runnerId === runnerId) {
+        this.abort(jobId, "abandon");
+        ending.push(running.done ?? Promise.resolve());
+      }
+    }
+    await Promise.all(ending);
   }
 
   private abort(jobId: string, kind: AbortKind): void {
@@ -237,7 +259,10 @@ export class DockerJobExecutor implements JobExecutor {
     const outcome = await this.runSafely(ctx);
     clearTimeout(timer);
     await this.options.logins?.collect(ctx.container);
-    await this.cleanup(ctx);
+    const abandoned = running.abortKind === "abandon";
+    if (!abandoned || job.permissions.mode === "read_only" || job.coordinator === true) {
+      await this.cleanup(ctx);
+    }
     await this.options.agents.close(job.jobId).catch((error: unknown) => {
       this.options.logger.warn(`Job #${String(job.jobNumber)}: tool channel not completely closed (${errorText(error)}).`);
     });
@@ -252,8 +277,12 @@ export class DockerJobExecutor implements JobExecutor {
     batcher.flush();
 
     this.running.delete(job.jobId);
+    if (abandoned) {
+      this.options.logger.info(`Job #${String(job.jobNumber)} ended: its runner is being removed.`);
+      return;
+    }
     this.options.logger.info(`Job #${String(job.jobNumber)} finished: ${outcome.status}.`);
-    this.complete(job.jobId, send, {
+    this.complete(job, send, {
       type: "jobResult",
       jobId: job.jobId,
       status: outcome.status,
@@ -297,6 +326,7 @@ export class DockerJobExecutor implements JobExecutor {
     }
     // An agent with mode `read_only` never commits or pushes (FR-JOB-05): its worktree is only cleaned up.
     if (ctx.job.permissions.mode === "read_only") {
+      await this.markPublished(ctx);
       return withFacts({ status: "succeeded", error: undefined, summary: summaryOf(cli) });
     }
     let verify: Outcome["verify"];
@@ -577,7 +607,24 @@ export class DockerJobExecutor implements JobExecutor {
         throw new Error(`The start point of "${repository.alias}" is not a valid commit.`);
       }
       ctx.startCommits.set(repository.alias, head.data);
+      // After the start point, so that the saved commits count as the job's own and get published.
+      await this.mergeRescued(ctx, repo, worktree, repository.alias);
     }
+  }
+
+  /** Continues with the work a removed runner saved for this job; a conflict leaves the branch for a human or the agent. */
+  private async mergeRescued(ctx: JobContext, repo: string, worktree: string, alias: string): Promise<void> {
+    const branch = rescueBranchName(ctx.job.projectId, ctx.job.jobNumber);
+    if (!(await this.remoteBranchExists(ctx, repo, branch))) {
+      return;
+    }
+    const merge = await this.start(ctx.container, mergeBaseBranchArgv(worktree, branch), {}, ctx.running.controller.signal);
+    if (merge.exitCode === 0) {
+      ctx.batcher.add("status", `Continuing with the work saved from a removed runner ("${alias}").`);
+      return;
+    }
+    await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
+    ctx.batcher.add("status", `Work saved from a removed runner is on the branch "${branch}" ("${alias}"); it could not be merged.`);
   }
 
   private async remoteBranchExists(ctx: JobContext, repo: string, branch: string): Promise<boolean> {
@@ -747,6 +794,7 @@ export class DockerJobExecutor implements JobExecutor {
         }
         commitCount = counted.data;
         if (commitCount === 0) {
+          await this.markPublished(ctx, worktree);
           repositories[index] = toEntry(repository.alias, job.branch, false, 0, undefined, undefined, undefined);
           continue;
         }
@@ -756,6 +804,7 @@ export class DockerJobExecutor implements JobExecutor {
           continue;
         }
         pushed = true;
+        await this.markPublished(ctx, worktree);
         let pullRequestUrl: string | undefined;
         let prError: string | undefined;
         if (isGithubRemote(repository)) {
@@ -771,6 +820,14 @@ export class DockerJobExecutor implements JobExecutor {
       } catch (error: unknown) {
         repositories[index] = toEntry(repository.alias, job.branch, pushed, commitCount, undefined, undefined, errorText(error));
       }
+    }
+  }
+
+  /** Best effort: without the mark the work is at most saved once more when the runner is removed. */
+  private async markPublished(ctx: JobContext, only?: string): Promise<void> {
+    const worktrees = only === undefined ? ctx.job.repositories.map((repository) => worktreePath(ctx.job.jobNumber, repository.alias)) : [only];
+    for (const worktree of worktrees) {
+      await this.start(ctx.container, markPublishedArgv(worktree, ctx.job.jobNumber), {}, undefined).catch(() => undefined);
     }
   }
 
@@ -893,13 +950,13 @@ export class DockerJobExecutor implements JobExecutor {
     });
   }
 
-  private complete(jobId: string, send: JobSender, result: JobResultMessage): void {
+  private complete(job: AssignJobMessage, send: JobSender, result: JobResultMessage): void {
     // If the job waits for a sign-in, the server reassigns it afterwards: then it should really run again.
     if (result.loginRequired !== undefined) {
       send(result);
       return;
     }
-    this.completed.set(jobId, result);
+    this.completed.set(job.jobId, { runnerId: job.runnerId, result });
     if (this.completed.size > this.options.config.completedMemory) {
       const oldest = this.completed.keys().next();
       if (oldest.done !== true) {
@@ -954,6 +1011,7 @@ function stoppedOutcome(running: RunningJob): Outcome | undefined {
   switch (running.abortKind) {
     case undefined:
       return undefined;
+    case "abandon":
     case "cancel":
       return { status: "cancelled", error: undefined, summary: undefined };
     case "timeout":

@@ -13,6 +13,9 @@
 #   push <job-number> <alias> <url> <branch>      Fetch the commit of the worktree /work/job-<job-number>/<alias> into the mirror and from there
 #                                                 push it hardened to <url>. Never a git command with credentials in a repository
 #                                                 that the agent can influence (repo config, hooks, insteadOf, pushurl, sshCommand).
+#   rescue <alias> <url> <project-key>            Before a runner's volumes are removed: push every job's work that is not on
+#                                                 <url> yet (commits, and uncommitted changes of a worktree) to
+#                                                 orca/rescue/<project-key>/job-<n>; prints "saved <branch>" per branch
 #   gh <auth status|pr list|pr view|pr create|pr merge> …   GitHub CLI without a checkout (the host passes --repo)
 set -eu
 
@@ -20,6 +23,7 @@ set -eu
 # point them elsewhere. The host never sets these variables for the sidecar.
 MIRROR_DIR="${ORCA_GIT_MIRROR_DIR:-/orca/mirror}"
 WORK_DIR="${ORCA_GIT_WORK_DIR:-/work}"
+PROJECT_DIR="${ORCA_GIT_PROJECT_DIR:-/project}"
 LOGIN_DIR="${ORCA_GIT_LOGIN_DIR:-/orca/host-login}"
 
 die() {
@@ -162,6 +166,85 @@ cmd_push() {
   exit "$rc"
 }
 
+# Git on local files only (the agent's clone and worktrees): no network, no credentials, no hooks.
+local_git() {
+  git --git-dir="$dir" -c core.bare=false -c core.hooksPath=/dev/null -c core.fsmonitor=false -c safe.directory='*' \
+    -c protocol.allow=never -c protocol.file.allow=always "$@"
+}
+
+# Commits what is not committed in the worktree $1 on top of $2 into the mirror, with a temporary index (the worktree
+# itself is mounted read-only and stays untouched). Prints the commit to publish.
+snapshot() {
+  index="$HOME/rescue-index"
+  rm -f "$index"
+  GIT_INDEX_FILE="$index" local_git --work-tree="$1" read-tree "$2" || return 1
+  GIT_INDEX_FILE="$index" local_git --work-tree="$1" add -A >&2 || return 1
+  tree="$(GIT_INDEX_FILE="$index" local_git write-tree)" || return 1
+  rm -f "$index"
+  if [ "$tree" = "$(local_git rev-parse "$2^{tree}")" ]; then
+    local_git rev-parse "$2"
+    return 0
+  fi
+  GIT_AUTHOR_NAME=hello-orca GIT_AUTHOR_EMAIL=noreply@hello-orca.invalid \
+    GIT_COMMITTER_NAME=hello-orca GIT_COMMITTER_EMAIL=noreply@hello-orca.invalid \
+    local_git commit-tree "$tree" -p "$2" -m "WIP: uncommitted work, saved before the runner was removed"
+}
+
+# Pushes the work of job $1 (ref $2, worktree $3 if it still exists) unless it is published already.
+rescue_job() {
+  commit="$(local_git rev-parse "$2")" || return 1
+  if [ -e "$3/.git" ]; then
+    commit="$(snapshot "$3" "$commit")" || return 1
+  fi
+  # Already on a branch of the remote, or published by hello-orca (its branch may have been squash-merged and deleted).
+  [ -n "$(local_git rev-list -n 1 "$commit" --not --branches)" ] || return 0
+  if local_git merge-base --is-ancestor "$commit" "refs/orca/rescue-published/job-$1" 2>/dev/null; then
+    return 0
+  fi
+  branch="orca/rescue/$key/job-$1"
+  # An earlier rescue of this job that the new one does not contain stays: then a second branch.
+  if ! net_git --git-dir="$dir" push --quiet -- "$url" "$commit:refs/heads/$branch"; then
+    branch="$branch-$(printf %.8s "$commit")"
+    net_git --git-dir="$dir" push --quiet -- "$url" "$commit:refs/heads/$branch" || return 1
+  fi
+  echo "saved $branch"
+}
+
+cmd_rescue() {
+  [ "$#" -eq 3 ] || die "rescue <alias> <url> <project-key>"
+  safe_alias "$1" || die "invalid alias"
+  safe_url "$2" || die "invalid URL"
+  safe_alias "$3" || die "invalid project key"
+  alias="$1"
+  url="$2"
+  key="$3"
+  dir="$MIRROR_DIR/$alias.git"
+  clone="$PROJECT_DIR/$alias"
+  # Never cloned: there is no work.
+  [ -d "$dir" ] && [ -e "$clone/.git" ] || exit 0
+  prepare_credentials
+  # What the remote has by now; without it, everything unknown to the mirror counts as unpublished.
+  net_git --git-dir="$dir" fetch --quiet --prune --no-tags --no-recurse-submodules -- "$url" '+refs/heads/*:refs/heads/*' ||
+    echo "orca-git: remote not reachable for \"$alias\"" >&2
+  local_git fetch --quiet --prune --no-tags --no-recurse-submodules -- "$clone" \
+    '+refs/heads/orca/job-*:refs/orca/rescue-src/job-*' '+refs/orca/published/*:refs/orca/rescue-published/*'
+  # A worktree's HEAD counts, even if the agent left its job branch.
+  for worktree in "$WORK_DIR"/job-*/"$alias"; do
+    [ -e "$worktree/.git" ] || continue
+    number="${worktree%/*}"
+    number="${number##*/job-}"
+    safe_num "$number" || continue
+    local_git fetch --quiet --no-tags --no-recurse-submodules -- "$worktree" "+HEAD:refs/orca/rescue-src/job-$number"
+  done
+  rc=0
+  for ref in $(local_git for-each-ref --format='%(refname)' refs/orca/rescue-src); do
+    number="${ref##*/job-}"
+    safe_num "$number" || continue
+    rescue_job "$number" "$ref" "$WORK_DIR/job-$number/$alias" || rc=1
+  done
+  exit "$rc"
+}
+
 cmd_gh() {
   case "${1:-} ${2:-}" in
     "auth status" | "pr list" | "pr view" | "pr create" | "pr merge" | "pr close") ;;
@@ -173,12 +256,13 @@ cmd_gh() {
   exit "$rc"
 }
 
-[ "$#" -ge 1 ] || die "command missing (mirror-sync, push, gh)"
+[ "$#" -ge 1 ] || die "command missing (mirror-sync, push, rescue, gh)"
 command="$1"
 shift
 case "$command" in
   mirror-sync) cmd_mirror_sync "$@" ;;
   push) cmd_push "$@" ;;
+  rescue) cmd_rescue "$@" ;;
   gh) cmd_gh "$@" ;;
   *) die "unknown command \"$command\"" ;;
 esac
