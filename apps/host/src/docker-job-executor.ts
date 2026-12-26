@@ -34,6 +34,7 @@ import {
   saveWipArgv,
   mergeWipArgv,
   dropWipArgv,
+  endLeftoversArgv,
   mergeBaseBranchArgv,
   mirrorSyncArgv,
   mkdirArgv,
@@ -979,7 +980,7 @@ export class DockerJobExecutor implements JobExecutor {
     return url === undefined ? { url: undefined, error: "gh did not output a pull request address." } : { url, error: undefined };
   }
 
-  /** Cleans up the worktrees; the branch stays (FR-JOB-05). Runs even after cancellation, hence without an abort signal. */
+  /** Ends leftover processes and cleans up the worktrees; the branch stays (FR-JOB-05). Runs even after cancellation, hence without an abort signal. */
   private async cleanup(ctx: JobContext): Promise<void> {
     const { job, container } = ctx;
     const runLogged = async (argv: readonly string[]): Promise<void> => {
@@ -988,6 +989,7 @@ export class DockerJobExecutor implements JobExecutor {
         this.options.logger.warn(`Job #${String(job.jobNumber)}: cleanup incomplete (${argv.slice(0, 4).join(" ")}).`);
       }
     };
+    await runLogged(endLeftoversArgv(jobWorkDir(job.jobNumber)));
     for (const repository of job.repositories) {
       await this.withRepoLock(ctx, repository.alias, async () => {
         await runLogged(worktreeRemoveArgv(repoPath(repository.alias), worktreePath(job.jobNumber, repository.alias)));

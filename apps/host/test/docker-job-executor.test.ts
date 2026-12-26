@@ -181,7 +181,11 @@ describe("DockerJobExecutor: success with changes", () => {
     expect(git.callsOf("push")).toEqual([{ runnerId: RUNNER_A, argv: ["push", "142", "app", "https://github.com/owner/app.git", "orca/job-142"] }]);
     expect(exec.callsWith("push")).toHaveLength(0);
     expect(exec.callsWith("fetch")[0]?.argv).toEqual(["env", "GIT_TERMINAL_PROMPT=0", "git", "-C", "/project/app", "fetch", "origin"]);
-    // Cleanup: worktree removed, branch stays (no branch -D).
+    // Cleanup: leftover processes ended first, then worktree removed, branch stays (no branch -D).
+    const calls = exec.calls.map((call) => call.argv);
+    const ended = calls.findIndex((argv) => argv[2]?.includes("leftovers") === true && argv.at(-1) === "/work/job-142");
+    expect(ended).toBeGreaterThan(-1);
+    expect(calls.findIndex((argv) => argv.includes("remove"))).toBeGreaterThan(ended);
     expect(exec.callsWith("remove").length).toBe(1);
     expect(exec.calls.some((call) => call.argv.includes("-D"))).toBe(false);
   });

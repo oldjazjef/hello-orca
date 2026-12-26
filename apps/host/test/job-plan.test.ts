@@ -1,3 +1,7 @@
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assignment } from "./fakes-job.js";
 import {
@@ -14,6 +18,7 @@ import {
   commitSubject,
   compareUrlFor,
   CountOutput,
+  endLeftoversArgv,
   fetchArgv,
   ghAuthArgv,
   ghRepoOf,
@@ -259,6 +264,30 @@ describe("Claude invocation", () => {
     expect(signal.slice(0, 2)).toEqual(["sh", "-c"]);
     expect(signal.slice(3)).toEqual(["/tmp/p.pid", "TERM"]);
     expect(signal[2]).toContain('-- "-$pid"');
+  });
+
+  it.runIf(process.platform === "linux")("ends what still runs in the job's folder, and nothing of a job with a similar number", async () => {
+    const root = mkdtempSync(join(tmpdir(), "orca-leftovers-"));
+    const start = (folder: string) => {
+      mkdirSync(join(root, folder), { recursive: true });
+      return spawn("sleep", ["60"], { cwd: join(root, folder), detached: true, stdio: "ignore" });
+    };
+    const left = start("job-14/app");
+    const other = start("job-142/app");
+    try {
+      const leftEnded = new Promise((resolve) => left.once("exit", resolve));
+      const [command = "", ...args] = endLeftoversArgv(join(root, "job-14"));
+      const code = await new Promise((resolve) => spawn(command, args, { stdio: "ignore" }).once("exit", resolve));
+      expect(code).toBe(0);
+      await leftEnded;
+      expect(left.signalCode).toBe("SIGTERM");
+      expect(other.exitCode).toBeNull();
+      expect(other.signalCode).toBeNull();
+    } finally {
+      left.kill("SIGKILL");
+      other.kill("SIGKILL");
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
