@@ -134,15 +134,17 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   /**
-   * FR-RUN-06: hosts without a heartbeat within the timeout become `offline`, their runners `stopped`
-   * (rescheduling running jobs comes with the jobs). Runs purely via the database and is therefore
-   * idempotent even with multiple replicas.
+   * FR-RUN-06: hosts without a heartbeat within the offline timeout become `offline` and get no new jobs. Their
+   * runners keep working in the meantime and the host buffers their messages, so runners only become `stopped` and
+   * their running jobs are only rescheduled once the host has been silent for the (much longer) release timeout.
+   * Otherwise a short outage would throw away work that is still going on. Runs purely via the database and is
+   * therefore idempotent even with multiple replicas.
    */
   async sweep(now: Date = new Date()): Promise<void> {
-    const cutoff = new Date(now.getTime() - this.config.hostOfflineTimeoutMs);
-    const stale = or(isNull(hosts.lastSeenAt), lt(hosts.lastSeenAt, cutoff));
-    await this.db.update(hosts).set({ status: "offline" }).where(and(eq(hosts.status, "online"), stale));
-    const affected = and(inArray(runners.state, ACTIVE_STATES), inArray(runners.hostId, this.db.select({ id: hosts.id }).from(hosts).where(stale)));
+    const silentFor = (timeoutMs: number) => or(isNull(hosts.lastSeenAt), lt(hosts.lastSeenAt, new Date(now.getTime() - timeoutMs)));
+    await this.db.update(hosts).set({ status: "offline" }).where(and(eq(hosts.status, "online"), silentFor(this.config.hostOfflineTimeoutMs)));
+    const gone = this.db.select({ id: hosts.id }).from(hosts).where(silentFor(this.config.hostReleaseTimeoutMs));
+    const affected = and(inArray(runners.state, ACTIVE_STATES), inArray(runners.hostId, gone));
     const stopped = await this.db.select({ id: runners.id, projectId: runners.projectId }).from(runners).where(affected);
     await this.db.update(runners).set({ state: "stopped", stoppedAt: now, error: "Host no longer reachable." }).where(affected);
     for (const runner of stopped) {
@@ -420,13 +422,18 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
   private async handleHeartbeat(hostId: string, heartbeat: HeartbeatMessage): Promise<void> {
     const now = new Date();
     // A paused host stays `paused`; otherwise a host that was set `offline` in the meantime becomes `online` again.
-    await this.db
+    const returned = await this.db
       .update(hosts)
       .set({ lastSeenAt: now, status: "online" })
-      .where(and(eq(hosts.id, hostId), isNull(hosts.revokedAt), inArray(hosts.status, ["online", "offline"])));
-    await this.db.update(hosts).set({ lastSeenAt: now }).where(and(eq(hosts.id, hostId), eq(hosts.status, "paused")));
+      .where(and(eq(hosts.id, hostId), isNull(hosts.revokedAt), eq(hosts.status, "offline")))
+      .returning({ id: hosts.id });
+    await this.db.update(hosts).set({ lastSeenAt: now }).where(and(eq(hosts.id, hostId), inArray(hosts.status, ["online", "paused"])));
     for (const report of heartbeat.runners) {
       await this.applyReport(hostId, report);
+    }
+    // Its runners were kept while it was offline: jobs queued in the meantime can start now.
+    if (returned.length > 0) {
+      await this.jobs.onHostOnline(hostId);
     }
     this.connections.send(hostId, { type: "heartbeatAck" });
   }

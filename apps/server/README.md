@@ -31,7 +31,8 @@ The variables are validated once at start with Zod (`src/config/env.ts`). Empty 
 | `NODE_ENV` | no | `development` | `development`, `production`, or `test`; only in `production` does the session cookie get the `Secure` attribute |
 | `ORCA_LOGIN_RATE_LIMIT` | no | `10` | allowed login attempts per IP and minute |
 | `ORCA_HOST_HEARTBEAT_INTERVAL_MS` | no | `15000` | Heartbeat interval the server tells the hosts in `welcome` (at least 50) |
-| `ORCA_HOST_OFFLINE_TIMEOUT_MS` | no | `45000` | without a heartbeat in this time, a host counts as offline and its runners as stopped (at least 50). After a standstill of the server itself (computer asleep), hosts get this time once more |
+| `ORCA_HOST_OFFLINE_TIMEOUT_MS` | no | `45000` | without a heartbeat in this time, a host counts as offline and gets no new jobs (at least 50). After a standstill of the server itself (computer asleep), hosts get this time once more |
+| `ORCA_HOST_RELEASE_TIMEOUT_MS` | no | `600000` | without a heartbeat in this time, the runners of a host count as stopped and their running jobs are rescheduled. Until then they keep working and the host delivers their messages after reconnecting (at least 50, never shorter than the offline timeout) |
 | `ORCA_HOST_SWEEP_INTERVAL_MS` | no | `5000` | Interval of the offline check (at least 50) |
 | `ORCA_JOB_TIMEOUT_MS` | no | `3600000` | Time limit per job, adopted when the job is created (60000 to 86400000) |
 | `ORCA_JOB_MAX_TURNS` | no | `100` | Turn limit per job, sent to the host in `assignJob` (1 to 1000). An agent whose CLI stops at the limit (Claude) gets one continuation in the same session to wrap up and commit its work |
