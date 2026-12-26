@@ -59,6 +59,9 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
   private readonly logger = new Logger("HostGateway");
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
   private sweeper: NodeJS.Timeout | undefined;
+  /** Last scheduled offline check and, after a standstill of the server itself, the time until which none is made. */
+  private lastSweepAt = Date.now();
+  private sweepPausedUntil = 0;
   private unsubscribe: (() => void) | undefined;
 
   constructor(
@@ -86,8 +89,9 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     });
     // Assignments and cancellations go to the replica that holds the host's socket (FR-SRV-04b).
     this.unsubscribe = this.pubsub.subscribe((event) => this.onPubSub(event));
+    this.lastSweepAt = Date.now();
     this.sweeper = setInterval(() => {
-      this.sweep().catch((error: unknown) => {
+      this.scheduledSweep().catch((error: unknown) => {
         this.logger.error(`Offline check failed: ${errorText(error)}`);
       });
     }, this.config.hostSweepIntervalMs);
@@ -109,6 +113,24 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       }
     }, SHUTDOWN_GRACE_MS);
     stragglers.unref();
+  }
+
+  /**
+   * After a standstill of the server itself (computer asleep, virtual machine paused) every host looks silent,
+   * because nobody could receive its heartbeats. The hosts then get one full timeout to report again, instead of
+   * losing their runners and running jobs right at the wake-up.
+   */
+  async scheduledSweep(now: Date = new Date()): Promise<void> {
+    const gap = now.getTime() - this.lastSweepAt;
+    this.lastSweepAt = now.getTime();
+    if (gap > this.config.hostSweepIntervalMs + this.config.hostOfflineTimeoutMs / 2) {
+      this.sweepPausedUntil = now.getTime() + this.config.hostOfflineTimeoutMs;
+      this.logger.warn(`The server stood still for about ${String(Math.round(gap / 1000))} s. Hosts get time to report again.`);
+    }
+    if (now.getTime() < this.sweepPausedUntil) {
+      return;
+    }
+    await this.sweep(now);
   }
 
   /**
