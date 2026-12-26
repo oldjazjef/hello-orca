@@ -54,7 +54,7 @@ import {
   secretValues,
   toolGroupsOf,
 } from "./job-plan.js";
-import { addCacheWrites, detectVerifyCommand, lateAnswerPrompt, maskSecrets, parseVerifyProbe, repairPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
+import { addCacheWrites, detectVerifyCommand, lateAnswerPrompt, maskSecrets, parseVerifyProbe, repairPrompt, roundLimitPrompt, UsageTally, verifyArgv, verifyCommandLabel, verifyProbeArgv } from "./harness-plan.js";
 import { containerName, type Logger } from "./runner-manager.js";
 import { parseGhJson } from "./change-set-plan.js";
 import { KeyedMutex } from "./keyed-mutex.js";
@@ -330,14 +330,25 @@ export class DockerJobExecutor implements JobExecutor {
    * Runs the CLI. If the agent ends successfully although its question or review to a human is still open, the job keeps
    * waiting and the agent continues with the answer (same session, if the CLI can): otherwise successors and the merge
    * would start without the human's decision.
+   *
+   * If the CLI stops at its round limit, the same session continues once with the task to wrap up: otherwise everything
+   * the agent has not finished would be lost with the worktree.
    */
   private async runAnswered(ctx: JobContext, adapter: CliAdapter, paths: AgentPaths, first: LaunchOptions, tally: UsageTally): Promise<{ readonly cli: CliRun; readonly broken: Outcome | undefined }> {
     let options = first;
+    let wrappedUp = false;
     for (;;) {
       const cli = await this.runCli(ctx, adapter, paths, options);
       tally.add(cli);
       const broken = this.interpret(ctx, adapter, cli);
       if (broken !== undefined) {
+        const atRoundLimit = cli.final?.subtype === "error_max_turns" && ctx.running.abortKind === undefined && broken.usageLimit === undefined && broken.loginRequired === undefined;
+        if (atRoundLimit && !wrappedUp && adapter.resumesSessions && cli.sessionId !== undefined) {
+          wrappedUp = true;
+          ctx.batcher.add("status", `The round limit of ${String(ctx.job.limits.maxTurns)} rounds was reached; the agent gets one continuation to wrap up its work.`);
+          options = { resumeSessionId: cli.sessionId, prompt: roundLimitPrompt(ctx.job.limits.maxTurns) };
+          continue;
+        }
         return { cli, broken };
       }
       const answer = await this.options.agents.lateAnswer?.(ctx.job.jobId, ctx.running.controller.signal);
