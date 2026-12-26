@@ -6,6 +6,7 @@ import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer }
 process.env["ORCA_LOGIN_RATE_LIMIT"] = "1000";
 // Short times so that the heartbeat timeout takes effect quickly in the test.
 process.env["ORCA_HOST_OFFLINE_TIMEOUT_MS"] = "800";
+process.env["ORCA_HOST_RELEASE_TIMEOUT_MS"] = "3000";
 process.env["ORCA_HOST_SWEEP_INTERVAL_MS"] = "100";
 process.env["ORCA_HOST_HEARTBEAT_INTERVAL_MS"] = "200";
 
@@ -196,7 +197,7 @@ describe.skipIf(databaseUrl === undefined)("Hosts and runners (with Postgres)", 
       await fresh.waitFor("heartbeatAck");
     });
 
-    it("marks hosts without a heartbeat as offline and stops their runners; heartbeats keep them online", async () => {
+    it("marks hosts without a heartbeat as offline and stops their runners after a longer silence; heartbeats keep them online", async () => {
       const host = await enrollHost(server, owner, workspaceId);
       const socket = await connected(host);
       const projectId = await createProject();
@@ -211,15 +212,42 @@ describe.skipIf(databaseUrl === undefined)("Hosts and runners (with Postgres)", 
       }
       expect((await hostsOf())[0]?.status).toBe("online");
 
-      // Without a heartbeat: offline, runner stopped.
+      const runnerOf = async () => RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners[0];
+      // Without a heartbeat: offline, but the runner is kept, because the host may only be unreachable for a moment.
       await expect.poll(async () => (await hostsOf())[0]?.status, { timeout: 4000, interval: 100 }).toBe("offline");
-      const runners = RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners;
-      expect(runners[0]).toMatchObject({ state: "stopped" });
-      expect(runners[0]?.stoppedAt).not.toBeNull();
+      expect((await runnerOf())?.state).toBe("starting");
+
+      // Only after the longer silence is the runner given up.
+      await expect.poll(async () => (await runnerOf())?.state, { timeout: 6000, interval: 100 }).toBe("stopped");
+      expect((await runnerOf())?.stoppedAt).not.toBeNull();
 
       // A new heartbeat makes the host online again.
       socket.send({ type: "heartbeat" });
       await expect.poll(async () => (await hostsOf())[0]?.status, { timeout: 2000, interval: 50 }).toBe("online");
+    });
+
+    it("does not stop the running container of a host that reports again after a short outage", async () => {
+      const host = await enrollHost(server, owner, workspaceId);
+      const socket = await connected(host);
+      const projectId = await createProject();
+      const started = await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner });
+      const runnerId = Runner.parse(started.body).id;
+      await socket.waitFor("startRunner");
+      socket.send({ type: "heartbeat", runners: [{ runnerId, state: "running" }] });
+      await socket.waitFor("heartbeatAck");
+
+      await expect.poll(async () => (await hostsOf())[0]?.status, { timeout: 4000, interval: 100 }).toBe("offline");
+      const back = await TestHostSocket.connect(server.baseUrl);
+      sockets.push(back);
+      back.send(helloFor(host, { runners: [{ runnerId, state: "running" }] }));
+      await back.waitFor("welcome");
+      back.send({ type: "heartbeat", runners: [{ runnerId, state: "running" }] });
+      await back.waitFor("heartbeatAck");
+
+      expect((await hostsOf())[0]?.status).toBe("online");
+      const runners = RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners;
+      expect(runners[0]).toMatchObject({ id: runnerId, state: "running" });
+      expect(back.messages.some((message) => message.type === "stopRunner")).toBe(false);
     });
 
     it("keeps hosts and runners when the server itself stood still, for example with the computer asleep", async () => {

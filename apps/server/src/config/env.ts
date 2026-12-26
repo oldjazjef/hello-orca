@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_FILE_MAX_BYTES, DEFAULT_UPDATE_REPOSITORY, DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS, DEFAULT_JOB_LIMITS, DEFAULT_PROJECT_FILES_MAX_BYTES } from "@orca/protocol";
+import { DEFAULT_FILE_MAX_BYTES, DEFAULT_UPDATE_REPOSITORY, DEFAULT_HEARTBEAT_INTERVAL_MS, DEFAULT_HOST_OFFLINE_TIMEOUT_MS, DEFAULT_HOST_RELEASE_TIMEOUT_MS, DEFAULT_JOB_LIMITS, DEFAULT_PROJECT_FILES_MAX_BYTES } from "@orca/protocol";
 import { z } from "zod";
 
 /** Package root of the server (`apps/server`, `/app` in the Docker image), independent of `src/` or `dist/`. */
@@ -50,6 +50,8 @@ const envSchema = z
     ORCA_MCP_RATE_LIMIT: z.coerce.number().int().min(1).default(300),
     ORCA_HOST_HEARTBEAT_INTERVAL_MS: intervalMs(DEFAULT_HEARTBEAT_INTERVAL_MS),
     ORCA_HOST_OFFLINE_TIMEOUT_MS: intervalMs(DEFAULT_HOST_OFFLINE_TIMEOUT_MS),
+    /** How long a host may stay silent before its runners and running jobs are given up. */
+    ORCA_HOST_RELEASE_TIMEOUT_MS: intervalMs(DEFAULT_HOST_RELEASE_TIMEOUT_MS),
     ORCA_HOST_SWEEP_INTERVAL_MS: intervalMs(5_000),
     /** How long the last check of session and membership of an open browser stream stays valid before it is repeated ahead of the next delivery. */
     ORCA_STREAM_REVALIDATE_MS: intervalMs(30_000),
@@ -95,6 +97,8 @@ const envSchema = z
     mcpRateLimit: env.ORCA_MCP_RATE_LIMIT,
     hostHeartbeatIntervalMs: env.ORCA_HOST_HEARTBEAT_INTERVAL_MS,
     hostOfflineTimeoutMs: env.ORCA_HOST_OFFLINE_TIMEOUT_MS,
+    // Never shorter than the offline timeout: runners are not given up while their host still counts as online.
+    hostReleaseTimeoutMs: Math.max(env.ORCA_HOST_RELEASE_TIMEOUT_MS, env.ORCA_HOST_OFFLINE_TIMEOUT_MS),
     hostSweepIntervalMs: env.ORCA_HOST_SWEEP_INTERVAL_MS,
     streamRevalidateMs: env.ORCA_STREAM_REVALIDATE_MS,
     /** Concurrent jobs per runner (FR-JOB-03, free capacity). */
