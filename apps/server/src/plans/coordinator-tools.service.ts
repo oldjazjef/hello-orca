@@ -552,7 +552,8 @@ export class CoordinatorToolsService {
       projectId: job.projectId,
       notes,
       updatedMessageIds: planMessageIds(plan),
-      jobIds: closedIds,
+      // The proposing job is announced too: it carries the plan's status ("waits on you").
+      jobIds: [...closedIds, plan.coordinatorJobId],
       cancelledJobIds: cancelledIds,
       outcome: { ok: true, result: { tool: "close_plan", plan: input.plan, closedJobs: closedNumbers } },
     };
