@@ -24,6 +24,8 @@ import type {
 import {
   LABEL_EGRESS,
   LABEL_LAYOUT,
+  LABEL_PROJECT_ID,
+  LABEL_REPOSITORIES,
   LABEL_RUNNER_ID,
   runnerVolumes,
 } from "../../host/src/docker.js";
@@ -343,6 +345,8 @@ export class LocalDocker implements DockerAdapter {
         exitCode: 0,
         layout: spec.labels[LABEL_LAYOUT],
         egress: spec.labels[LABEL_EGRESS],
+        projectId: spec.labels[LABEL_PROJECT_ID],
+        repositories: spec.labels[LABEL_REPOSITORIES],
       },
       mappings,
       env,
@@ -544,6 +548,7 @@ export class LocalGitSidecar implements GitSidecar {
         : {
             ORCA_GIT_MIRROR_DIR: this.docker.volumePath(volumes.mirror),
             ORCA_GIT_WORK_DIR: this.docker.volumePath(volumes.work),
+            ORCA_GIT_PROJECT_DIR: this.docker.volumePath(volumes.project),
           }),
       // Trust the local git server's certificate (a real sidecar trusts github.com's).
       GIT_SSL_CAINFO: this.github.caFile,

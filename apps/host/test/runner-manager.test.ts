@@ -204,7 +204,7 @@ describe("RunnerManager", () => {
   it("adopts existing containers on daemon start and cleans up finished ones together with volumes", async () => {
     const { docker, manager } = setup();
     docker.containers.set(`orca-runner-${RUNNER_A}`, { name: `orca-runner-${RUNNER_A}`, runnerId: RUNNER_A, status: "running", health: "healthy", exitCode: 0, layout: "3", egress: "open" });
-    docker.containers.set(`orca-runner-${RUNNER_B}`, { name: `orca-runner-${RUNNER_B}`, runnerId: RUNNER_B, status: "exited", health: "none", exitCode: 1, layout: "3", egress: "open" });
+    docker.containers.set(`orca-runner-${RUNNER_B}`, { name: `orca-runner-${RUNNER_B}`, runnerId: RUNNER_B, status: "exited", health: "none", exitCode: 1, layout: "3", egress: "open", projectId: PROJECT, repositories: "[]" });
     await manager.adoptExisting();
     expect(manager.reports()).toEqual([{ runnerId: RUNNER_A, state: "running" }]);
     expect(docker.removed).toEqual([`orca-runner-${RUNNER_B}`]);
@@ -321,5 +321,33 @@ describe("RunnerManager: network allowlist", () => {
     // Ohne Proxy gibt es nichts zu lesen.
     expect(await manager.mark(RUNNER_B)).toBeUndefined();
     expect(await manager.deniedSince(RUNNER_B, new Date())).toEqual([]);
+  });
+
+  it("saves unpublished work before it removes the volumes", async () => {
+    const { docker, git, manager } = setup();
+    await manager.handleStart(start(RUNNER_A));
+    await manager.handleStop(RUNNER_A);
+    expect(git.calls.at(-1)).toEqual({ runnerId: RUNNER_A, argv: ["rescue", "hello", "https://github.com/octocat/Hello-World.git", PROJECT.slice(0, 8)] });
+    expect(docker.removedVolumes).toContain(`orca-project-${RUNNER_A}`);
+  });
+
+  it("keeps the volumes if the work cannot be saved", async () => {
+    const git = new FakeGit((argv) => (argv[0] === "rescue" ? { exitCode: 1, stderr: "remote unreachable" } : {}));
+    const { docker, manager, reports } = setup(2, git);
+    await manager.handleStart(start(RUNNER_A));
+    await manager.handleStop(RUNNER_A);
+    expect(reports.at(-1)).toEqual({ runnerId: RUNNER_A, state: "stopped" });
+    expect(docker.removedVolumes).toEqual([]);
+  });
+
+  it("saves to the repositories from the container labels after a restart of the daemon", async () => {
+    const first = setup();
+    await first.manager.handleStart(start(RUNNER_A));
+    const git = new FakeGit();
+    const restarted = new RunnerManager({ docker: first.docker, image: "orca-runner", mounts: () => [], git, user: undefined, logger: silentLogger(), onReport: () => undefined });
+    await restarted.adoptExisting();
+    await restarted.handleStop(RUNNER_A);
+    expect(git.calls.map((call) => call.argv[0])).toEqual(["rescue"]);
+    expect(first.docker.removedVolumes).toContain(`orca-work-${RUNNER_A}`);
   });
 });

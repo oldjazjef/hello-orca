@@ -50,6 +50,8 @@ export class FakeDocker implements DockerAdapter {
       exitCode: 0,
       layout: spec.labels["orca.layout"],
       egress: spec.labels["orca.egress"],
+      projectId: spec.labels["orca.project-id"],
+      repositories: spec.labels["orca.repositories"],
     });
   }
 
