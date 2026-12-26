@@ -45,6 +45,7 @@ const ORCA_TOOLS = [
   "mcp__orca__board_edit",
   "mcp__orca__board_create",
   "mcp__browser",
+  "Read(//work/job-142/.browser/**)",
   "WebSearch",
   "WebFetch",
   "Agent",
