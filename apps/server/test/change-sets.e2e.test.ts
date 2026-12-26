@@ -422,9 +422,10 @@ describe.skipIf(databaseUrl === undefined)("Change sets: approval, merge and PR 
       expect(detail.changeSet?.mergedAt).not.toBeNull();
       expect(detail.repositories.every((row) => row.prState === "merged" && row.mergeCommitSha === sha)).toBe(true);
 
-      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(thread.messages.some((message) => message.body.includes("Merge \"hello\": merged"))).toBe(true);
-      expect(thread.messages.some((message) => message.body === "Change set #1: fully merged.")).toBe(true);
+      // The messages are written after the status, so the status alone does not mean they are there yet.
+      const bodies = async (): Promise<string[]> => (await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`)).messages.map((message) => message.body);
+      await expect.poll(bodies, { timeout: 2000 }).toContain("Change set #1: fully merged.");
+      expect((await bodies()).some((body) => body.includes("Merge \"hello\": merged"))).toBe(true);
 
       const audit = AuditRow.parse((await server.request("GET", `/api/workspaces/${workspaceId}/audit`, { cookie: owner })).body);
       expect(audit.entries.map((entry) => entry.action)).toEqual(expect.arrayContaining(["change_set.approved", "change_set.merged"]));

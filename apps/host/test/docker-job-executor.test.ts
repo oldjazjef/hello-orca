@@ -687,6 +687,35 @@ describe("DockerJobExecutor: network allowlist", () => {
   });
 });
 
+describe("DockerJobExecutor: question still open when the agent ends", () => {
+  const cliRuns = (exec: FakeExec, name: string) => exec.calls.filter((call) => call.argv.includes(name));
+
+  it.each(["claude", "codex"] as const)("continues %s with the answer in the same session before it publishes", async (capability) => {
+    const env = setup();
+    env.agents.lateAnswers.push("Verdicts from Eme:\nImage 1: rejected");
+    await env.executor.assign(assignment({ capability }), env.send);
+    await env.executor.drain();
+    const runs = cliRuns(env.exec, capability);
+    expect(runs).toHaveLength(2);
+    const second = runs[1]?.argv.join(" ") ?? "";
+    expect(second).toContain("Image 1: rejected");
+    expect(second).toContain("resume");
+    expect(resultOf(env.sent).status).toBe("succeeded");
+  });
+
+  it("does not finish while the answer is missing, and can be cancelled", async () => {
+    const env = setup();
+    env.agents.lateAnswers.push("never");
+    await env.executor.assign(assignment(), env.send);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(env.sent.some((message) => message.type === "jobResult")).toBe(false);
+    await env.executor.cancel({ type: "cancelJob", jobId: JOB_ID, runnerId: RUNNER_A });
+    await env.executor.drain();
+    expect(resultOf(env.sent).status).toBe("cancelled");
+    expect(cliRuns(env.exec, "claude")).toHaveLength(1);
+  });
+});
+
 describe("DockerJobExecutor: verify loop", () => {
   const VERIFY = { maxRepairRounds: 2, failIfRed: false, timeoutSec: 60 };
   const harness = (command: string | null, extra: Partial<typeof VERIFY> = {}) => ({
