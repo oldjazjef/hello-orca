@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -155,6 +156,20 @@ describe("jobs on real git", () => {
     await rig.manager.handleStop(idle);
     expect(rig.logger.lines.filter((line) => line.includes(`${idle}: unpublished`))).toEqual([]);
     expect(existsSync(rig.docker.volumePath(runnerVolumes(idle).project))).toBe(false);
+  });
+
+  it("keeps the uncommitted work of a failed run and continues with it when the job runs again", async () => {
+    rig.llm.script({ match: "Broken run", steps: [{ kind: "bash", command: "echo half > half.txt" }] });
+    const job = rig.job(runnerId, repositories, "Broken run", { harness: { ...DEFAULT_JOB_HARNESS, verify: { command: "false", timeoutSec: 30, maxRepairRounds: 0, failIfRed: true } } });
+    const first = await rig.run(job);
+    expect(first.result.status).toBe("failed");
+    const rescued = `orca/rescue/${rig.projectId.slice(0, 8)}/job-${String(job.jobNumber)}`;
+    expect(rig.github.fileAt(repo, rescued, "half.txt"), outputOf(first.reports)).toBe("half\n");
+
+    rig.llm.script({ match: "Broken run", steps: [{ kind: "bash", command: "cat half.txt > whole.txt" }] });
+    const again = await rig.run({ ...job, jobId: randomUUID(), harness: DEFAULT_JOB_HARNESS });
+    expect(again.result.status, `${again.result.error ?? ""}\n${outputOf(again.reports)}`).toBe("succeeded");
+    expect(rig.github.fileAt(repo, job.branch, "whole.txt")).toBe("half\n");
   });
 });
 

@@ -28,6 +28,12 @@ import {
   localBranchOf,
   mergeAbortArgv,
   markPublishedArgv,
+  worktreeExistsArgv,
+  wipExistsArgv,
+  wipCommitArgv,
+  saveWipArgv,
+  mergeWipArgv,
+  dropWipArgv,
   mergeBaseBranchArgv,
   mirrorSyncArgv,
   mkdirArgv,
@@ -261,6 +267,10 @@ export class DockerJobExecutor implements JobExecutor {
     await this.options.logins?.collect(ctx.container);
     const abandoned = running.abortKind === "abandon";
     if (!abandoned || job.permissions.mode === "read_only" || job.coordinator === true) {
+      // Cleaning up removes the worktree: keep what an unsuccessful run has made.
+      if (!abandoned && outcome.status !== "succeeded" && keepsWork(job)) {
+        await this.preserve(ctx, outcome.status !== "cancelled");
+      }
       await this.cleanup(ctx);
     }
     await this.options.agents.close(job.jobId).catch((error: unknown) => {
@@ -566,6 +576,18 @@ export class DockerJobExecutor implements JobExecutor {
    */
   private async prepare(ctx: JobContext): Promise<void> {
     const { job } = ctx;
+    // A worktree left behind (e.g. the host daemon ended during the run) may hold work: commit it before removing it.
+    if (keepsWork(job)) {
+      for (const repository of job.repositories) {
+        const worktree = worktreePath(job.jobNumber, repository.alias);
+        const leftover = await this.start(ctx.container, worktreeExistsArgv(worktree), {}, ctx.running.controller.signal);
+        if (leftover.exitCode === 0) {
+          await this.commitWip(ctx, worktree).catch((error: unknown) => {
+            this.options.logger.warn(`Job #${String(job.jobNumber)}: leftover work not saved (${errorText(error)}).`);
+          });
+        }
+      }
+    }
     // Remove leftovers of an earlier, aborted run, otherwise `-B` fails on an occupied branch.
     await this.mustRun(ctx, removeTreeArgv(jobWorkDir(job.jobNumber)), "Cleanup");
     for (const repository of job.repositories) {
@@ -609,6 +631,7 @@ export class DockerJobExecutor implements JobExecutor {
       ctx.startCommits.set(repository.alias, head.data);
       // After the start point, so that the saved commits count as the job's own and get published.
       await this.mergeRescued(ctx, repo, worktree, repository.alias);
+      await this.mergeWip(ctx, repo, worktree, repository.alias);
     }
   }
 
@@ -625,6 +648,73 @@ export class DockerJobExecutor implements JobExecutor {
     }
     await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
     ctx.batcher.add("status", `Work saved from a removed runner is on the branch "${branch}" ("${alias}"); it could not be merged.`);
+  }
+
+  /** Continues with what an earlier run of this job on this runner had done. */
+  private async mergeWip(ctx: JobContext, repo: string, worktree: string, alias: string): Promise<void> {
+    const { jobNumber } = ctx.job;
+    const found = await this.start(ctx.container, wipExistsArgv(repo, jobNumber), {}, ctx.running.controller.signal);
+    if (found.exitCode !== 0) {
+      return;
+    }
+    const merge = await this.start(ctx.container, mergeWipArgv(worktree, jobNumber), {}, ctx.running.controller.signal);
+    if (merge.exitCode === 0) {
+      ctx.batcher.add("status", `Continuing with the work of the interrupted run ("${alias}").`);
+      return;
+    }
+    await this.start(ctx.container, mergeAbortArgv(worktree), {}, undefined).catch(() => undefined);
+    ctx.batcher.add("status", `The work of the interrupted run could not be merged ("${alias}").`);
+  }
+
+  /** Commits everything in the worktree and remembers it for the next run. */
+  private async commitWip(ctx: JobContext, worktree: string): Promise<void> {
+    const run = async (argv: readonly string[]): Promise<ExecResult> => {
+      const result = await this.start(ctx.container, argv, {}, undefined);
+      if (result.exitCode !== 0) {
+        throw new Error(`${argv.slice(3, 5).join(" ")} failed${detail(result)}`);
+      }
+      return result;
+    };
+    if ((await run(statusArgv(worktree))).stdout.trim() !== "") {
+      await run(addAllArgv(worktree));
+      await run(wipCommitArgv(worktree, ctx.job.commitTrailer));
+    }
+    await run(saveWipArgv(worktree, ctx.job.jobNumber));
+  }
+
+  /**
+   * The run ends without publishing: commits its work for the next run on this runner and, unless cancelled, pushes it
+   * to the rescue branch so that a run on another runner gets it too and a human can reach it.
+   */
+  private async preserve(ctx: JobContext, push: boolean): Promise<void> {
+    const { job } = ctx;
+    for (const [index, repository] of job.repositories.entries()) {
+      const start = ctx.startCommits.get(repository.alias);
+      if (start === undefined || ctx.repositories[index]?.pushed === true) {
+        continue;
+      }
+      const worktree = worktreePath(job.jobNumber, repository.alias);
+      try {
+        const dirty = (await this.start(ctx.container, statusArgv(worktree), {}, undefined)).stdout.trim() !== "";
+        const count = CountOutput.safeParse((await this.start(ctx.container, ownCommitCountArgv(worktree, start), {}, undefined)).stdout);
+        if (!dirty && count.success && count.data === 0) {
+          continue;
+        }
+        await this.commitWip(ctx, worktree);
+        if (!push) {
+          continue;
+        }
+        const branch = rescueBranchName(job.projectId, job.jobNumber);
+        const result = await this.options.git.start(job.runnerId, pushArgv(job.jobNumber, repository.alias, repository.url, branch)).finished;
+        if (result.exitCode === 0) {
+          ctx.batcher.add("status", `The unfinished work is saved on the branch "${branch}" ("${repository.alias}").`);
+        } else {
+          this.options.logger.warn(`Job #${String(job.jobNumber)}: unfinished work of "${repository.alias}" not pushed${detail(result)}`);
+        }
+      } catch (error: unknown) {
+        this.options.logger.warn(`Job #${String(job.jobNumber)}: unfinished work of "${repository.alias}" not saved (${errorText(error)}).`);
+      }
+    }
   }
 
   private async remoteBranchExists(ctx: JobContext, repo: string, branch: string): Promise<boolean> {
@@ -828,6 +918,7 @@ export class DockerJobExecutor implements JobExecutor {
     const worktrees = only === undefined ? ctx.job.repositories.map((repository) => worktreePath(ctx.job.jobNumber, repository.alias)) : [only];
     for (const worktree of worktrees) {
       await this.start(ctx.container, markPublishedArgv(worktree, ctx.job.jobNumber), {}, undefined).catch(() => undefined);
+      await this.start(ctx.container, dropWipArgv(worktree, ctx.job.jobNumber), {}, undefined).catch(() => undefined);
     }
   }
 
@@ -951,8 +1042,8 @@ export class DockerJobExecutor implements JobExecutor {
   }
 
   private complete(job: AssignJobMessage, send: JobSender, result: JobResultMessage): void {
-    // If the job waits for a sign-in, the server reassigns it afterwards: then it should really run again.
-    if (result.loginRequired !== undefined) {
+    // If the job waits for a sign-in or the usage limit, the server reassigns it afterwards: then it should really run again.
+    if (result.loginRequired !== undefined || result.usageLimit !== undefined) {
       send(result);
       return;
     }
@@ -965,6 +1056,11 @@ export class DockerJobExecutor implements JobExecutor {
     }
     send(result);
   }
+}
+
+/** Whether the job's changes are meant to be published (agents that only read and the coordinator never commit). */
+function keepsWork(job: AssignJobMessage): boolean {
+  return job.permissions.mode !== "read_only" && job.coordinator !== true;
 }
 
 function toEntry(

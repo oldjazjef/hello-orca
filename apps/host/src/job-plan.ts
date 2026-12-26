@@ -751,6 +751,37 @@ export function markPublishedArgv(worktree: string, jobNumber: number): string[]
   return ["git", "-C", worktree, "update-ref", `refs/orca/published/job-${String(jobNumber)}`, "HEAD"];
 }
 
+/** Ref in the clone that holds the work of a job's earlier run which was not published (usage limit, failure, …). */
+export function wipRef(jobNumber: number): string {
+  return `refs/orca/wip/job-${String(jobNumber)}`;
+}
+
+/** Is there a worktree of an earlier run? */
+export function worktreeExistsArgv(worktree: string): string[] {
+  return ["test", "-e", `${worktree}/.git`];
+}
+
+/** Commits what an interrupted run left uncommitted; the repository's hooks must not stop it. */
+export function wipCommitArgv(worktree: string, trailer: string): string[] {
+  return ["git", "-C", worktree, "commit", "--no-verify", "-m", "WIP: uncommitted work of an interrupted run", "-m", trailer];
+}
+
+export function saveWipArgv(worktree: string, jobNumber: number): string[] {
+  return ["git", "-C", worktree, "update-ref", wipRef(jobNumber), "HEAD"];
+}
+
+export function wipExistsArgv(repo: string, jobNumber: number): string[] {
+  return ["git", "-C", repo, "rev-parse", "--verify", "--quiet", wipRef(jobNumber)];
+}
+
+export function mergeWipArgv(worktree: string, jobNumber: number): string[] {
+  return ["git", "-C", worktree, "merge", "--no-edit", wipRef(jobNumber)];
+}
+
+export function dropWipArgv(worktree: string, jobNumber: number): string[] {
+  return ["git", "-C", worktree, "update-ref", "-d", wipRef(jobNumber)];
+}
+
 /** Rejected push because `origin/<branch>` has moved on in the meantime (parallel job of the same plan). */
 export function isPushRejected(stderr: string): boolean {
   return /\[rejected\]|non-fast-forward|fetch first|failed to push some refs/i.test(stderr);
