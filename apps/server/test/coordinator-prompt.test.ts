@@ -47,6 +47,10 @@ describe("Role prompt of the coordinator", () => {
     expect(prompt).toContain("in the notes from hello-orca");
   });
 
+  it("says that only dependsOn holds a subtask back, not a sentence in its instruction", () => {
+    expect(coordinatorTeamPrompt([], ["app"], 1)).toContain("in the instruction holds nothing back");
+  });
+
   it("stays short: every coordinator run pays for it", () => {
     expect(coordinatorTeamPrompt([], ["app"], 1).length).toBeLessThan(8000);
   });
