@@ -328,6 +328,9 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
             : await this.agents.handle(state.hostId, message);
         if (response !== undefined) {
           this.connections.send(state.hostId, response);
+        } else {
+          // The job now waits for a human and has given up its slot.
+          await this.scheduler.scheduleForJob(message.jobId);
         }
         return;
       }
