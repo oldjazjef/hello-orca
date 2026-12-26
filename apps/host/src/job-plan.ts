@@ -208,8 +208,13 @@ export function bashRuleFor(prefix: string): string {
   return `Bash(${prefix}:*)`;
 }
 
+/** Rule for `--allowedTools` that allows reading everything below an absolute folder, e.g. `Read(//work/job-1/.browser/**)`. */
+export function readRuleFor(folder: string): string {
+  return `Read(/${folder}/**)`;
+}
+
 /** What Claude needs to know about a job's permissions: the agent's mode and whether it is a coordinator run. */
-export type PermissionContext = Pick<AssignJobMessage, "permissions" | "coordinator" | "harness">;
+export type PermissionContext = Pick<AssignJobMessage, "permissions" | "coordinator" | "harness" | "jobNumber">;
 
 /**
  * Flags with which Claude enforces the agent's permission mode (FR-TEAM-02). No shell, every element is one
@@ -240,7 +245,8 @@ export function claudePermissionArgs(job: PermissionContext): string[] {
 
 /**
  * Tools Claude may use without asking: the hello-orca tools, all tools of the browser (a rule without a
- * tool name applies to the whole MCP server), the helper tools (web, subagents, task list) and, in mode
+ * tool name applies to the whole MCP server) and reading its screenshots (their folder lies outside the working
+ * directory, where Claude otherwise asks), the helper tools (web, subagents, task list) and, in mode
  * `edit` the whole shell and in `edit_and_run` the approved commands. Browser and helper tools are allowed in every mode, also in `read_only`: they change
  * no files in the repository and run isolated in the runner container.
  */
@@ -250,7 +256,7 @@ export function claudeAllowedTools(job: PermissionContext): string[] {
   const harness = harnessOf(job);
   return [
     ...orcaToolsOf(job).map(mcpToolName),
-    ...(harness.browser ? [`mcp__${BROWSER_MCP_SERVER}`] : []),
+    ...(harness.browser ? [`mcp__${BROWSER_MCP_SERVER}`, readRuleFor(browserOutputDir(job.jobNumber))] : []),
     ...harness.mcpServers.map((server) => `mcp__${server.name}`),
     ...CLAUDE_HELPER_TOOLS,
     ...commands,
