@@ -247,6 +247,32 @@ describe.skipIf(databaseUrl === undefined)("Tools of the runner MCP (with Postgr
   });
 
   describe("ask_human (FR-MCP-03)", () => {
+    it("holds an answer back while the runner has no free slot and hands it out when a job ends", async () => {
+      await server.sql`UPDATE projects SET max_parallel_jobs = 1 WHERE id = ${projectId}`;
+      const first = await startJob("@code-reviewer one");
+      const requestId = callTool(first.jobId, { tool: "ask_human", input: { question: "Which one?" } });
+      await expect.poll(async () => (await jobOf(first.jobId)).status, { timeout: 2000 }).toBe("waiting_for_input");
+      // The waiting job gives up its slot, so the second one starts.
+      const second = String((await postMessage(server, owner, workspaceId, projectId, "@code-reviewer two")).jobId);
+      await expect.poll(async () => (await jobOf(second)).status, { timeout: 2000 }).toBe("assigned");
+      socket.send({ type: "jobStatus", jobId: second, status: "running" });
+
+      await postMessage(server, owner, workspaceId, projectId, "The first one.", first.threadId);
+      await expectNoResponse(requestId);
+      const heldJob = await jobOf(first.jobId);
+      expect(heldJob.status).toBe("queued");
+      expect(heldJob.queueReason).toMatch(/^Waiting for a free slot/);
+      expect((await threadOf(first.threadId)).map((message) => message.body)).toContain("Answer received: job #1 continues as soon as a slot is free.");
+
+      // A retry of the request (after a reconnect) does not get the held answer either.
+      callTool(first.jobId, { tool: "ask_human", input: { question: "Which one?" } }, socket, requestId);
+      await expectNoResponse(requestId);
+
+      socket.send({ type: "jobStatus", jobId: second, status: "succeeded" });
+      expect(await awaitOutcome(requestId)).toMatchObject({ ok: true, result: { tool: "ask_human", answer: "The first one." } });
+      expect(await jobOf(first.jobId)).toMatchObject({ status: "running", queueReason: null });
+    });
+
     it("sets the job to \"Waiting for answer\", shows the question in the thread and answers it with the first reply in the thread", async () => {
       const { jobId, threadId } = await startJob();
       const requestId = callTool(jobId, { tool: "ask_human", input: { question: "Which file should I change?" } });

@@ -64,9 +64,6 @@ export interface AnswerEffects {
   /** The question in the thread and its copy in the main chat. */
   readonly questionMessageIds: readonly string[];
   readonly requestId: string;
-  /** The runner's host; `undefined` if the job is not currently assigned to a runner. */
-  readonly hostId: string | undefined;
-  readonly notes: readonly ChatMessageRow[];
   /** For a review against a reference: the entry for the reference's history, written after the commit. */
   readonly referenceHistory?: { readonly slug: ReferenceSlug; readonly entry: ReferenceHistoryEntry } | undefined;
   /** For a rejection with a reason: what the knowledge base learns from it (a proposed rule), recorded after the commit. */
@@ -232,10 +229,9 @@ export class AgentToolsService {
     },
   ): Promise<AnswerEffects | { readonly ambiguous: readonly WaitingJob[] } | undefined> {
     const rows = await tx
-      .select({ question: agentQuestions, job: jobs, hostId: runners.hostId })
+      .select({ question: agentQuestions, job: jobs })
       .from(agentQuestions)
       .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
-      .leftJoin(runners, eq(runners.id, jobs.runnerId))
       .leftJoin(chatMessages, eq(chatMessages.id, jobs.threadRootMessageId))
       .where(
         and(
@@ -272,10 +268,9 @@ export class AgentToolsService {
     input: AnswerInput,
   ): Promise<AnswerEffects | undefined> {
     const [row] = await tx
-      .select({ question: agentQuestions, job: jobs, hostId: runners.hostId })
+      .select({ question: agentQuestions, job: jobs })
       .from(agentQuestions)
       .innerJoin(jobs, eq(jobs.id, agentQuestions.jobId))
-      .leftJoin(runners, eq(runners.id, jobs.runnerId))
       .where(and(eq(agentQuestions.id, questionId), isNull(agentQuestions.answeredAt), isNull(agentQuestions.closedAt)))
       .limit(1);
     return row === undefined ? undefined : this.applyAnswer(tx, row, input);
@@ -284,7 +279,7 @@ export class AgentToolsService {
   /** Marks the question as answered, stores the result for the agent, and lets the job continue. */
   private async applyAnswer(
     tx: Transaction,
-    row: { readonly question: AgentQuestionRow; readonly job: JobRow; readonly hostId: string | null },
+    row: { readonly question: AgentQuestionRow; readonly job: JobRow },
     input: AnswerInput,
   ): Promise<AnswerEffects | undefined> {
     const answered = await tx
@@ -329,25 +324,17 @@ export class AgentToolsService {
       .set({ outcome, completedAt: new Date() })
       .where(and(eq(agentRequests.jobId, row.job.id), eq(agentRequests.requestId, row.question.requestId)));
 
+    // The agent gets the answer only once its runner has a free slot: the scheduler releases it (`JobScheduler`).
     await tx
       .update(jobs)
-      .set({ status: "running" })
+      .set({ resumeRequestId: row.question.requestId })
       .where(and(eq(jobs.id, row.job.id), eq(jobs.status, "waiting_for_input")));
-    const note = await this.chat.insert(tx, {
-      projectId: row.job.projectId,
-      threadId: row.job.threadRootMessageId,
-      kind: "job_status",
-      body: `Answer received: job #${String(row.job.number)} continues.`,
-      jobId: row.job.id,
-    });
     return {
       projectId: row.job.projectId,
       jobId: row.job.id,
       jobNumber: row.job.number,
       questionMessageIds: questionMessageIdsOf(row.question),
       requestId: row.question.requestId,
-      hostId: row.hostId ?? undefined,
-      notes: [note],
       feedback: review === null || input.verdicts === null ? undefined : reviewFeedback(row.job, row.question.id, review, input),
       referenceHistory:
         review?.reference === null || review?.reference === undefined
@@ -356,7 +343,10 @@ export class AgentToolsService {
     };
   }
 
-  /** After committing an answer: report messages, show the question again (thread and main chat), notify the job and the host. */
+  /**
+   * After committing an answer: record it, show the question again (thread and main chat) and announce the job. The
+   * caller then runs the `JobScheduler`, which hands the answer to the host once the runner has a free slot.
+   */
   async announceAnswer(effects: AnswerEffects): Promise<void> {
     if (effects.referenceHistory !== undefined) {
       await this.references.addHistory(effects.projectId, effects.referenceHistory.slug, effects.referenceHistory.entry, { kind: "agent", jobId: effects.jobId });
@@ -364,12 +354,8 @@ export class AgentToolsService {
     if (effects.feedback !== undefined) {
       await this.feedback.record(effects.feedback);
     }
-    await this.chat.announce(effects.notes);
     await this.chat.announceUpdated(effects.questionMessageIds.map((id) => ({ id, projectId: effects.projectId })));
     await this.pubsub.publish({ type: "jobUpdated", projectId: effects.projectId, jobId: effects.jobId });
-    if (effects.hostId !== undefined) {
-      await this.pubsub.publish({ type: "hostAgentResponse", hostId: effects.hostId, jobId: effects.jobId, requestId: effects.requestId });
-    }
   }
 
   /**
@@ -718,6 +704,11 @@ export class AgentToolsService {
       .limit(1);
     if (row === undefined) {
       return undefined;
+    }
+    const [job] = await this.db.select({ status: jobs.status, resumeRequestId: jobs.resumeRequestId }).from(jobs).where(eq(jobs.id, jobId)).limit(1);
+    // An answer that waits for a free slot is not handed out yet, also not to a retry after a reconnect.
+    if (job?.status === "waiting_for_input" && job.resumeRequestId === requestId) {
+      return { outcome: undefined };
     }
     return { outcome: row.outcome === null ? undefined : AgentOutcome.parse(row.outcome) };
   }

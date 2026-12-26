@@ -5,7 +5,7 @@ import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { hosts, type JobRow, jobDependencies, jobs, planTasks, plans, projects, runners, usageLimits, users } from "../db/schema.js";
+import { agentQuestions, hosts, type JobRow, jobDependencies, jobs, planTasks, plans, projects, runners, usageLimits, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { formatUtcClock } from "../common/time.js";
 import { HarnessService } from "../harness/harness.service.js";
@@ -30,6 +30,14 @@ const NO_USAGE_LIMITS: ActiveUsageLimits = new Map();
 /** Upper limit for jobs that one pass touches; the rest follows at the next trigger. */
 const PASS_LIMIT = 50;
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
+
+/** Queue reason of an answered job that waits to continue. Starts with "Waiting" so that clients show it as it is. */
+export const WAITING_FOR_SLOT_REASON = "Waiting for a free slot (answered, continues when a running job ends)";
+
+/** An answered job whose answer is held back until its runner has a free slot; shown to humans as queued. */
+export function waitsForSlot(job: Pick<JobRow, "status" | "resumeRequestId">): boolean {
+  return job.status === "waiting_for_input" && job.resumeRequestId !== null;
+}
 
 /** Capacity of a runner: project setting, limited by the instance's upper limit (at least 1). */
 export function runnerCapacity(projectMaxParallelJobs: number | undefined, instanceMax: number): number {
@@ -68,7 +76,15 @@ export interface Assignment {
   readonly hostId: string;
 }
 
+/** The answer of a waiting job that goes to its host after the commit: the job works again. */
+export interface Resume {
+  readonly job: JobRow;
+  readonly hostId: string | null;
+  readonly requestId: string;
+}
+
 interface PassOutcome {
+  readonly resumes: Resume[];
   readonly scanned: number;
   readonly assignments: Assignment[];
   /** Job status messages after the commit (reason for waiting, assignment). */
@@ -103,6 +119,17 @@ export class JobScheduler {
     }
   }
 
+  /** Projects with answered jobs that wait for a slot: a safety net, should a trigger have been lost (watchdog). */
+  async scheduleResumes(): Promise<void> {
+    const rows = await this.db
+      .selectDistinct({ projectId: jobs.projectId })
+      .from(jobs)
+      .where(and(eq(jobs.status, "waiting_for_input"), isNotNull(jobs.resumeRequestId)));
+    for (const row of rows) {
+      await this.schedule(row.projectId);
+    }
+  }
+
   /** Schedules the project's waiting jobs. Called after every trigger (schedule trigger, see module). */
   async schedule(projectId: string): Promise<void> {
     for (;;) {
@@ -115,6 +142,12 @@ export class JobScheduler {
       for (const notice of outcome.notices) {
         await this.chat.post({ projectId, threadId: notice.job.threadRootMessageId, kind: "job_status", body: notice.body, jobId: notice.job.id });
         await this.pubsub.publish({ type: "jobUpdated", projectId, jobId: notice.job.id });
+      }
+      for (const { job, hostId, requestId } of outcome.resumes) {
+        await this.pubsub.publish({ type: "jobUpdated", projectId, jobId: job.id });
+        if (hostId !== null) {
+          await this.pubsub.publish({ type: "hostAgentResponse", hostId, jobId: job.id, requestId });
+        }
       }
       for (const assignment of outcome.assignments) {
         await this.pubsub.publish({ type: "jobUpdated", projectId, jobId: assignment.jobId });
@@ -129,6 +162,13 @@ export class JobScheduler {
 
   /** One pass: assign waiting jobs to the runners or record the reason for waiting. */
   private async pass(tx: Transaction, projectId: string, chainLimits: ChainLimitsConfig | undefined): Promise<PassOutcome> {
+    // Answered jobs that wait to continue come first: their session is open and their work half done.
+    const held = await tx
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.projectId, projectId), eq(jobs.status, "waiting_for_input"), isNotNull(jobs.resumeRequestId)))
+      .orderBy(desc(jobs.priority), asc(jobs.number))
+      .for("update", { skipLocked: true });
     const queued = await tx
       .select()
       .from(jobs)
@@ -136,8 +176,8 @@ export class JobScheduler {
       .orderBy(desc(jobs.priority), asc(jobs.number))
       .limit(PASS_LIMIT)
       .for("update", { skipLocked: true });
-    if (queued.length === 0) {
-      return { scanned: 0, assignments: [], notices: [], chatNotices: [] };
+    if (queued.length === 0 && held.length === 0) {
+      return { scanned: 0, resumes: [], assignments: [], notices: [], chatNotices: [] };
     }
     // Dependencies (FR-JOB-12): a job waits until all predecessors have succeeded; a failed predecessor
     // keeps it in the queue permanently until the predecessor is restarted or the job is redistributed.
@@ -230,6 +270,33 @@ export class JobScheduler {
     const chatNotices: { job: JobRow; body: string }[] = [];
     // Chains already reported as held in this pass (one main chat notice per chain).
     const reportedChains = new Set<string>();
+    const resumes: Resume[] = [];
+    for (const job of held) {
+      const requestId = job.resumeRequestId;
+      if (requestId === null) {
+        continue;
+      }
+      const slots = job.coordinator ? coordinatorLoad : load;
+      const limit = job.coordinator ? COORDINATOR_SLOTS_PER_RUNNER : capacity;
+      const current = job.runnerId === null ? NO_LOAD : (slots.get(job.runnerId) ?? NO_LOAD);
+      // The job is already open on its runner, so only the working jobs count.
+      if (current.working >= limit) {
+        if (job.queueReason !== WAITING_FOR_SLOT_REASON) {
+          await tx.update(jobs).set({ queueReason: WAITING_FOR_SLOT_REASON }).where(eq(jobs.id, job.id));
+          notices.push({ job, body: `Answer received: job #${String(job.number)} continues as soon as a slot is free.` });
+        }
+        continue;
+      }
+      await tx.update(jobs).set({ status: "running", resumeRequestId: null, queueReason: null }).where(eq(jobs.id, job.id));
+      await tx.update(agentQuestions).set({ resumedAt: now }).where(and(eq(agentQuestions.jobId, job.id), eq(agentQuestions.requestId, requestId)));
+      if (job.runnerId !== null) {
+        slots.set(job.runnerId, { working: current.working + 1, open: current.open });
+      }
+      const runner = candidates.find((candidate) => candidate.runner.id === job.runnerId);
+      const hostId = runner?.runner.hostId ?? (job.runnerId === null ? null : await this.hostOf(tx, job.runnerId));
+      resumes.push({ job, hostId, requestId });
+      notices.push({ job, body: `Answer received: job #${String(job.number)} continues.` });
+    }
     for (const job of queued) {
       const waitingFor = blockers.filter((blocker) => blocker.jobId === job.id && blocker.status !== "succeeded");
       const firstWaiting = waitingFor[0];
@@ -306,7 +373,7 @@ export class JobScheduler {
       }
       const updated = await tx
         .update(jobs)
-        .set({ status: "assigned", runnerId: target.id, queueReason: null, waitingForLogin: null, usageLimitUntil: null, chainHeldAt: null, assignedAt: new Date() })
+        .set({ status: "assigned", runnerId: target.id, resumeRequestId: null, queueReason: null, waitingForLogin: null, usageLimitUntil: null, chainHeldAt: null, assignedAt: new Date() })
         .where(and(eq(jobs.id, job.id), eq(jobs.status, "queued")))
         .returning({ id: jobs.id });
       if (updated.length === 0) {
@@ -317,7 +384,12 @@ export class JobScheduler {
       assignments.push({ jobId: job.id, hostId: target.hostId });
       notices.push({ job, body: `Job #${String(job.number)} assigned to the runner of ${target.ownerName} on host ${target.hostName}.` });
     }
-    return { scanned: queued.length, assignments, notices, chatNotices };
+    return { scanned: queued.length, resumes, assignments, notices, chatNotices };
+  }
+
+  private async hostOf(tx: Transaction, runnerId: string): Promise<string | null> {
+    const [runner] = await tx.select({ hostId: runners.hostId }).from(runners).where(eq(runners.id, runnerId)).limit(1);
+    return runner?.hostId ?? null;
   }
 
   /**

@@ -2,6 +2,7 @@ import type { ChangeSetStatus, ChecksState, JobStatus, PlanStatus, PullRequestSt
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { HandleExecutor } from "../common/project-handles.js";
 import { changeSets, jobRepositories, jobs, plans, planTasks, projectSchedules, projects } from "../db/schema.js";
+import { waitsForSlot } from "../jobs/job-scheduler.js";
 
 // Project state for the coordinator: jobs, plans, pull requests and change sets from hello-orca's data. The coordinator
 // should answer questions like "Are all jobs done?" with it instead of guessing in the code. The state is only built on assignment
@@ -149,7 +150,7 @@ export async function loadProjectStatus(db: HandleExecutor, projectId: string, o
     number: job.number,
     agentHandle: job.agentHandle,
     coordinator: job.coordinator,
-    status: job.status,
+    status: waitsForSlot(job) ? "queued" : job.status,
     instruction: job.instruction,
     queueReason: job.queueReason,
     activity: job.activity,

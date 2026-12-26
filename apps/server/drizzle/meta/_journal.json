@@ -337,6 +337,13 @@
       "when": 1798284796228,
       "tag": "0047_great_chameleon",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798307266119,
+      "tag": "0048_jazzy_garia",
+      "breakpoints": true
     }
   ]
 }

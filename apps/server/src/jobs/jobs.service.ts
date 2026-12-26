@@ -88,7 +88,7 @@ import { approvalInstruction, CONTINUABLE_STATUSES, continuationInstruction, con
 import { mayManageJob } from "./job-permissions.js";
 import { allTasksSettled, type ReportedTask, reportBackInstruction, reportBackRootText, taskTitle } from "./report-back.js";
 import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
-import { JobScheduler } from "./job-scheduler.js";
+import { JobScheduler, waitsForSlot } from "./job-scheduler.js";
 import { chainMembers, chainRootOf } from "./chain-guard.js";
 import { capabilityLabel, usageLimitReason } from "./scheduling.js";
 import { coordinatorAgentOf, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "../plans/coordinator.js";
@@ -2021,10 +2021,15 @@ export class JobsService {
   /** How long the job has waited for humans so far (all its questions and reviews, an open one until `now`). */
   private async humanWaitMs(jobId: string, now: Date): Promise<number> {
     const questions = await this.db
-      .select({ createdAt: agentQuestions.createdAt, answeredAt: agentQuestions.answeredAt, closedAt: agentQuestions.closedAt })
+      .select({ requestId: agentQuestions.requestId, createdAt: agentQuestions.createdAt, answeredAt: agentQuestions.answeredAt, resumedAt: agentQuestions.resumedAt, closedAt: agentQuestions.closedAt })
       .from(agentQuestions)
       .where(eq(agentQuestions.jobId, jobId));
-    return humanWaitMs(questions, now);
+    const [job] = await this.db.select({ resumeRequestId: jobs.resumeRequestId }).from(jobs).where(eq(jobs.id, jobId)).limit(1);
+    // Waiting for a free slot after the answer does not count either: until then the agent still waits.
+    return humanWaitMs(
+      questions.map((question) => ({ ...question, answeredAt: question.requestId === job?.resumeRequestId ? null : (question.resumedAt ?? question.answeredAt) })),
+      now,
+    );
   }
 
   /**
@@ -2036,7 +2041,7 @@ export class JobsService {
     }
     const released = await this.db
       .update(jobs)
-      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, queueReason: null, usageLimitUntil: null })
+      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, queueReason: null, usageLimitUntil: null, resumeRequestId: null })
       .where(and(inArray(jobs.runnerId, [...runnerIds]), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
       .returning();
     const projectIds = new Set<string>();
@@ -2302,7 +2307,7 @@ export function toJob(row: {
     createdById: job.createdByUserId,
     createdByName: row.createdByName,
     priority: job.priority,
-    status: job.status,
+    status: waitsForSlot(job) ? "queued" : job.status,
     runnerId: job.runnerId,
     hostName: row.hostName,
     runnerOwnerName: row.runnerOwnerName,
@@ -2431,10 +2436,10 @@ export function humanWaitMs(questions: readonly { readonly createdAt: Date; read
 /** Last sentence of the state answer; also how the server recognizes it. */
 const RUNNING_STATE_MARKER = "Your message stays here; the agent reads new messages between its steps. Once it is done, a reply here continues the work.";
 
-export function runningStateText(job: Pick<JobRow, "number" | "agentHandle" | "status" | "activity" | "startedAt" | "assignedAt">, lastOutput: string | undefined, now: Date): string {
+export function runningStateText(job: Pick<JobRow, "number" | "agentHandle" | "status" | "resumeRequestId" | "activity" | "startedAt" | "assignedAt">, lastOutput: string | undefined, now: Date): string {
   const since = job.startedAt ?? job.assignedAt;
   const minutes = since === null ? undefined : Math.max(0, Math.round((now.getTime() - since.getTime()) / 60_000));
-  const state = job.status === "waiting_for_input" ? "is waiting for an answer" : job.status === "assigned" ? "is starting" : "is still running";
+  const state = waitsForSlot(job) ? "is waiting for a free slot" : job.status === "waiting_for_input" ? "is waiting for an answer" : job.status === "assigned" ? "is starting" : "is still running";
   const lines = [`#${String(job.number)} (@${job.agentHandle}) ${state}${minutes === undefined ? "" : ` (${minutes === 0 ? "just started" : `for ${String(minutes)} min`})`}.`];
   if (job.activity !== null && job.activity !== "") {
     lines.push(`Now: ${job.activity.replace(/[.…]$/, "")}.`);

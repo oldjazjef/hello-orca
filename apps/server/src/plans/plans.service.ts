@@ -40,6 +40,7 @@ import { JobsService } from "../jobs/jobs.service.js";
 import { JobScheduler } from "../jobs/job-scheduler.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { coordinatorAgentOf, coordinatorTeamPrompt, effectiveCoordinatorPrompt, mayChangePlan, type ResolvedTarget, resolveTarget, teamOverviews } from "./coordinator.js";
+import { waitsForSlot } from "../jobs/job-scheduler.js";
 
 /** An action from a tool or endpoint: result for the agent plus what is to be reported after the commit. */
 export interface ActionEffects {
@@ -525,7 +526,7 @@ export class PlansService {
         dependsOn: row.task.dependsOn,
         jobId: row.job?.id ?? null,
         jobNumber: row.job?.number ?? null,
-        jobStatus: row.job?.status ?? null,
+        jobStatus: row.job === null ? null : waitsForSlot(row.job) ? "queued" : row.job.status,
         changeSetStatus: row.changeSetStatus,
         queueReason: row.job?.queueReason ?? null,
       });
