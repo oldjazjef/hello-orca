@@ -221,6 +221,27 @@ describe.skipIf(databaseUrl === undefined)("Hosts and runners (with Postgres)", 
       socket.send({ type: "heartbeat" });
       await expect.poll(async () => (await hostsOf())[0]?.status, { timeout: 2000, interval: 50 }).toBe("online");
     });
+
+    it("keeps hosts and runners when the server itself stood still, for example with the computer asleep", async () => {
+      const host = await enrollHost(server, owner, workspaceId);
+      const socket = await connected(host);
+      const projectId = await createProject();
+      await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner });
+      await socket.waitFor("startRunner");
+
+      // Blocks the whole process longer than the offline timeout: the offline check is due before any heartbeat arrives.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      socket.send({ type: "heartbeat" });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect((await hostsOf())[0]?.status).toBe("online");
+      const runners = RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners;
+      expect(runners[0]?.state).not.toBe("stopped");
+
+      // A host that stays silent afterwards still goes offline.
+      await expect.poll(async () => (await hostsOf())[0]?.status, { timeout: 5000, interval: 100 }).toBe("offline");
+    });
   });
 
   describe("Runner list", () => {
