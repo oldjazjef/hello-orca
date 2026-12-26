@@ -22,6 +22,7 @@ import {
   type KnowledgeFlagInput,
   type KnowledgeLinkInput,
   type KnowledgeProposeInput,
+  type ReportBlockedInput,
   type RequestReviewInput,
   type ReviewVerdict,
   isCoordinatorCall,
@@ -178,6 +179,9 @@ export class AgentToolsService {
     }
     if (call.tool === "post_image") {
       return this.guarded(job, request, () => this.postImage(job, request.requestId, call.input));
+    }
+    if (call.tool === "report_blocked") {
+      return this.guarded(job, request, () => this.reportBlocked(job, request.requestId, call.input));
     }
     if (call.tool === "request_review") {
       return this.guarded(job, request, () => this.requestReview(job, request.requestId, call.input));
@@ -533,6 +537,19 @@ export class AgentToolsService {
   private async askHuman(job: OwnedJob, requestId: string, input: AskHumanInput): Promise<Reply> {
     const body = input.mention === undefined ? input.question : `@${input.mention} ${input.question}`;
     return this.openQuestion(job, requestId, "ask_human", body, { options: input.options ?? [], recommended: input.recommended ?? null, review: null });
+  }
+
+  /** `report_blocked`: remembers the reason; the run then ends as failed (`JobsService`). */
+  private async reportBlocked(job: OwnedJob, requestId: string, input: ReportBlockedInput): Promise<Reply> {
+    return this.db.transaction(async (tx) => {
+      if (!(await this.claim(tx, job, requestId, "report_blocked"))) {
+        return undefined;
+      }
+      await tx.update(jobs).set({ blockedReason: input.reason }).where(eq(jobs.id, job.id));
+      const outcome: AgentOutcome = { ok: true, result: { tool: "report_blocked" } };
+      await this.complete(tx, job.id, requestId, outcome);
+      return outcome;
+    });
   }
 
   /**

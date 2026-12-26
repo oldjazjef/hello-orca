@@ -207,6 +207,7 @@ export const chat = {
     removeSubtask: "Remove subtask",
     details: "Details",
     after: "after {keys}",
+    startsAfter: "Starts only after {jobs} is merged.",
     repositories: "Repositories: {repositories}",
     edit: "Adjust",
     reject: "Reject",

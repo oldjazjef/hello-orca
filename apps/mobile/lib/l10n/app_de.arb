@@ -144,6 +144,7 @@
   "planRequestedByMember": "Angefragt von einem Mitglied",
   "planRequestedByApprovedBy": "{requested} · freigegeben von {name}",
   "planAfter": "nach {tasks}",
+  "planStartsAfter": "Startet erst, wenn {jobs} gemergt ist.",
   "planRepositories": "Repositories: {repositories}",
   "planTaskNotStarted": "Noch nicht gestartet",
   "reject": "Ablehnen",

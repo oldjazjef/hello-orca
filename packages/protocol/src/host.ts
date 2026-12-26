@@ -93,6 +93,8 @@ export const HOST_CONNECT_PATH = "/api/hosts/connect";
 export const DEFAULT_HEARTBEAT_INTERVAL_MS = 15_000;
 /** Default: without a heartbeat in this time a host counts as offline (FR-RUN-06). */
 export const DEFAULT_HOST_OFFLINE_TIMEOUT_MS = 45_000;
+/** Default: a host that stays silent this long loses its runners and running jobs (FR-RUN-06). Shorter outages leave them alone. */
+export const DEFAULT_HOST_RELEASE_TIMEOUT_MS = 600_000;
 
 /** The server closes connections that do not send a `hello` within this time. */
 export const HELLO_TIMEOUT_MS = 10_000;

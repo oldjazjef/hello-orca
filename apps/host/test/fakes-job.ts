@@ -8,6 +8,20 @@ import { PROJECT, RUNNER_A } from "./fakes.js";
 export class FakeAgents implements AgentChannel {
   readonly opened: { jobId: string; runnerId: string }[] = [];
   readonly closed: string[] = [];
+  /** Answers that arrive after the agent's run has ended, in order; `"never"` waits until the job is aborted. */
+  readonly lateAnswers: string[] = [];
+
+  lateAnswer(_jobId: string, signal: AbortSignal): Promise<string | undefined> {
+    const next = this.lateAnswers.shift();
+    if (next !== "never") {
+      return Promise.resolve(next);
+    }
+    return new Promise((resolve) => {
+      signal.addEventListener("abort", () => {
+        resolve(undefined);
+      }, { once: true });
+    });
+  }
 
   open(jobId: string, runnerId: string): Promise<AgentPaths> {
     this.opened.push({ jobId, runnerId });

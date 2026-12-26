@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, BoardOpsResponse, ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, ProjectTeamListResponse } from "@orca/protocol";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, BoardOpsResponse, ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, PROJECT_STREAM_PATH, ProjectServerMessage, ProjectTeamListResponse, parseWireMessage } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 import { connectHost, enrollHost, type EnrolledHost, TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { agentBody, createProject, createTemplate, instantiate, listMessages, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
@@ -115,6 +116,33 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
     const res = await server.request("GET", `${base()}/plans/${planId}`, { cookie });
     expect(res.status).toBe(200);
     return Plan.parse(res.body);
+  }
+
+  /** Follows the project like a browser: the plan status of each job as last announced live. */
+  async function livePlanStatus(): Promise<{ readonly byJob: Map<string, string | undefined>; close(): void }> {
+    const byJob = new Map<string, string | undefined>();
+    const ws = new WebSocket(`${server.baseUrl.replace(/^http/, "ws")}${PROJECT_STREAM_PATH}`, { headers: { cookie: owner } });
+    let subscribed = false;
+    ws.on("message", (data) => {
+      const message = parseWireMessage(ProjectServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
+      if (message?.type === "subscribed") {
+        subscribed = true;
+      } else if (message?.type === "jobUpdated") {
+        byJob.set(message.job.id, message.job.plan?.status);
+      }
+    });
+    await new Promise((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+    ws.send(JSON.stringify({ type: "subscribe", projectIds: [projectId] }));
+    await expect.poll(() => subscribed, { timeout: 3000 }).toBe(true);
+    return {
+      byJob,
+      close: () => {
+        ws.close();
+      },
+    };
   }
 
   async function threadOf(threadId: string): Promise<ChatMessage[]> {
@@ -331,6 +359,56 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       const waiting = await jobOf(String(code?.jobId));
       expect(waiting).toMatchObject({ status: "queued", queueReason: `Waiting for #${String(sprite?.jobNumber)}`, createdByName: "Ada Admin" });
       expect(socket.messages.some((message) => message.type === "assignJob" && message.jobId === code?.jobId)).toBe(false);
+    });
+
+    it("holds an approved plan with startAfter until the awaited plan is done and its pull request merged", async () => {
+      const first = await proposeViaCoordinator([task("sprite", "graphics")]);
+      await finishJob(first.jobId, "succeeded");
+      const firstNumber = (await jobOf(first.jobId)).number;
+      const sprite = String(Plan.parse((await server.request("POST", `${base()}/plans/${first.planId}/approve`, { body: {}, cookie: owner })).body).tasks[0]?.jobId);
+      await runJob(sprite);
+
+      const message = await postMessage(server, owner, workspaceId, projectId, "@koordinator Use the sprites");
+      const coordinator = String(message.jobId);
+      await runJob(coordinator);
+      const unknown = callTool(coordinator, { tool: "propose_plan", input: { summary: "x", tasks: [task("code", "code")], startAfter: [999] } });
+      expect(await outcomeOf(unknown)).toMatchObject({ ok: false });
+      const outcome = await outcomeOf(callTool(coordinator, { tool: "propose_plan", input: { summary: "Menu", tasks: [task("code", "code")], startAfter: [firstNumber] } }));
+      if (!outcome.ok || outcome.result.tool !== "propose_plan") {
+        throw new Error("Plan rejected");
+      }
+      await finishJob(coordinator, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${outcome.result.planId}/approve`, { body: {}, cookie: owner })).body);
+      expect(approved.startAfter).toEqual([firstNumber]);
+      const code = String(approved.tasks[0]?.jobId);
+      await expect.poll(async () => (await jobOf(code)).queueReason).toBe(`Waiting for #${String(firstNumber)} to be merged`);
+
+      const branch = `orca/plan-${String(firstNumber)}`;
+      socket.send({ type: "jobResult", jobId: sprite, status: "succeeded", summary: "Done.", repositories: [{ alias: "hello", branch, pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/octocat/Hello-World/pull/7" }] });
+      await expect.poll(async () => (await planOf(first.planId)).status, { timeout: 3000 }).toBe("done");
+      // Done, but the pull request is still open.
+      expect((await jobOf(code)).status).toBe("queued");
+
+      await server.sql`UPDATE job_repositories SET pr_state = 'merged' WHERE job_id = ${sprite}`;
+      // Any scheduler pass picks the merge up; here the end of another job triggers it.
+      const other = await postMessage(server, owner, workspaceId, projectId, "@koordinator Status?");
+      await runJob(String(other.jobId));
+      await finishJob(String(other.jobId), "succeeded");
+      await assignedTo(code);
+    });
+
+    it("ends a job that reported itself blocked as failed, so that the successor does not start", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "graphics"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      const code = String(approved.tasks.find((row) => row.key === "code")?.jobId);
+      await runJob(sprite);
+      expect(await outcomeOf(callTool(sprite, { tool: "report_blocked", input: { reason: "The images are not on main yet." } }))).toMatchObject({ ok: true });
+      socket.send({ type: "jobResult", jobId: sprite, status: "succeeded", summary: "Blocked.", repositories: [] });
+      await expect.poll(async () => (await jobOf(sprite)).status, { timeout: 3000 }).toBe("failed");
+      expect((await jobOf(sprite)).error).toBe("Blocked: The images are not on main yet.");
+      await expect.poll(async () => (await jobOf(code)).queueReason).toContain("(failed)");
     });
 
     it("starts the next step after the predecessor succeeds and reports completion in the coordinator thread", async () => {
@@ -756,6 +834,30 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       expect(res.status).toBe(409);
       const again = await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
       expect(again.status).toBe(409);
+    });
+
+    it("announces the proposing job live when its plan is approved, rejected or closed", async () => {
+      const approved = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(approved.jobId, "succeeded");
+      const rejected = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(rejected.jobId, "succeeded");
+      const closed = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(closed.jobId, "succeeded");
+      const cleanUp = String((await postMessage(server, owner, workspaceId, projectId, "@koordinator clean up")).jobId);
+      await runJob(cleanUp);
+      const closedNumber = (await jobOf(closed.jobId)).number;
+
+      const live = await livePlanStatus();
+      try {
+        expect((await server.request("POST", `${base()}/plans/${rejected.planId}/reject`, { body: {}, cookie: owner })).status).toBeLessThan(300);
+        await expect.poll(() => live.byJob.get(rejected.jobId), { timeout: 3000 }).toBe("rejected");
+        expect(await outcomeOf(callTool(cleanUp, { tool: "close_plan", input: { plan: closedNumber, reason: "Replaced." } }))).toMatchObject({ ok: true });
+        await expect.poll(() => live.byJob.get(closed.jobId), { timeout: 3000 }).toBe("rejected");
+        expect((await server.request("POST", `${base()}/plans/${approved.planId}/approve`, { body: {}, cookie: owner })).status).toBeLessThan(300);
+        await expect.poll(() => live.byJob.get(approved.jobId), { timeout: 3000 }).toBe("executing");
+      } finally {
+        live.close();
+      }
     });
 
     it("rejecting ends the plan without jobs and leaves a notice in the thread", async () => {

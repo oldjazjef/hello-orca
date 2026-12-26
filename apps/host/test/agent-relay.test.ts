@@ -248,6 +248,31 @@ describe("AgentRelay", () => {
       expect(relay.humanWaitMs(OTHER_JOB)).toBe(0);
     });
 
+    it("hands the answer to the job if the agent has stopped waiting for its question", async () => {
+      const { client } = await connectJob(JOB_ID);
+      const signal = new AbortController().signal;
+      client.send({ requestId: REQUEST_TWO, call: callPostMessage("Hello") });
+      await waitUntil(() => sent.length === 1);
+      expect(await relay.lateAnswer(JOB_ID, signal)).toBeUndefined();
+      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Which colour?" } } });
+      await waitUntil(() => sent.length === 2);
+      client.socket.destroy();
+      const answer = relay.lateAnswer(JOB_ID, signal);
+      relay.deliver({ type: "agentResponse", jobId: JOB_ID, requestId: REQUEST, outcome: { ok: true, result: { tool: "ask_human", messageId: randomUUID(), answer: "Red", author: "Eme", choice: null } } });
+      expect(await answer).toBe("Answer from Eme:\nRed");
+      expect(await relay.lateAnswer(JOB_ID, signal)).toBeUndefined();
+    });
+
+    it("stops waiting for a late answer when the job is aborted", async () => {
+      const { client } = await connectJob(JOB_ID);
+      client.send({ requestId: REQUEST, call: { tool: "ask_human", input: { question: "Which colour?" } } });
+      await waitUntil(() => sent.length === 1);
+      const controller = new AbortController();
+      const answer = relay.lateAnswer(JOB_ID, controller.signal);
+      controller.abort();
+      expect(await answer).toBeUndefined();
+    });
+
     it("ignores responses to unknown requests and to other jobs", async () => {
       const { client } = await connectJob(JOB_ID);
       client.send({ requestId: REQUEST, call: callPostMessage("Hello") });

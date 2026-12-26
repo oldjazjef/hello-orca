@@ -141,7 +141,7 @@ Every requirement below has a priority: **M** = Must (MVP), **S** = Should, **C*
 | FR-RUN-03 | The host's CLI logins are made available to the runner read-only. | M |
 | FR-RUN-04 | The runner registers with the project and takes over the host's capabilities. | M |
 | FR-RUN-05 | The owner sets a usage policy **per runner**: `own jobs only`, `with owner approval`, or `everyone in the project`. Default: `own jobs only`. The policy can be changed at any time and is visible to everyone in the project. Of ended runners, the list only shows the latest one per host, and only until a new one runs there. | M |
-| FR-RUN-06 | Runners send heartbeats. If a runner fails, it counts as offline and its running jobs are rescheduled. | M |
+| FR-RUN-06 | Runners send heartbeats. If a host stays silent for a short time, it counts as offline and gets no new jobs, but its runners keep working. If it stays silent for longer or a runner fails, the running jobs are rescheduled. | M |
 | FR-RUN-07 | Runners can be stopped manually. After a configurable idle time, the host stops them automatically. | S |
 | FR-RUN-08 | Several runners (also on different hosts) can be active in a project at the same time. | S |
 | FR-RUN-09 | If a CLI reaches its usage limit, the runner reports this together with the reset time (Claude: `rate_limit_event`, Codex: "try again at ..."). The job does not fail but waits in the queue with the same number ("Waiting for usage"); the capability is blocked on this host until the reset (30 minutes if no time is given), other capabilities keep running. Afterwards, the server starts the waiting jobs itself. | S |

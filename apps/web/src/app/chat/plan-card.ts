@@ -175,6 +175,9 @@ function eventValue(event: Event): string {
             · {{ t("chat.plan.approvedBy", { name: current.approvedByName }) }}
           }
         </p>
+        @if (current.startAfter.length > 0) {
+          <p class="hint" data-testid="plan-start-after">{{ t("chat.plan.startsAfter", { jobs: jobList(current.startAfter) }) }}</p>
+        }
         @if (current.closedAt !== null) {
           <p class="hint" data-testid="plan-closed">{{ current.closeReason === null ? t("chat.plan.closed") : t("chat.plan.closedWithReason", { reason: current.closeReason }) }}</p>
         }
@@ -375,6 +378,10 @@ export class PlanCard {
 
   protected statusVariant(plan: Pick<Plan, "status" | "closedAt">): PillVariant {
     return plan.closedAt === null ? planStatusVariant(plan.status) : "neutral";
+  }
+
+  protected jobList(numbers: readonly number[]): string {
+    return numbers.map((number) => `#${String(number)}`).join(", ");
   }
 
   protected taskStatus(task: PlanTaskView): string {

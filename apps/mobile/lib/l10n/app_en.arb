@@ -225,6 +225,10 @@
     "description": "Dependencies of a plan task: it runs after the listed tasks.",
     "placeholders": {"tasks": {"type": "String", "example": "1, 2"}}
   },
+  "planStartsAfter": "Starts only after {jobs} is merged.",
+  "@planStartsAfter": {
+    "placeholders": {"jobs": {"type": "String", "example": "#12"}}
+  },
   "planRepositories": "Repositories: {repositories}",
   "@planRepositories": {
     "placeholders": {"repositories": {"type": "String", "example": "api, web"}}

@@ -1,14 +1,15 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type ChainLimitsConfig, type JobStatus } from "@orca/protocol";
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { ChatService } from "../chat/chat.service.js";
 import { CONFIG } from "../config/config.module.js";
 import type { AppConfig } from "../config/env.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
-import { hosts, type JobRow, jobDependencies, jobs, projects, runners, usageLimits, users } from "../db/schema.js";
+import { hosts, type JobRow, jobDependencies, jobs, planTasks, plans, projects, runners, usageLimits, users } from "../db/schema.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { formatUtcClock } from "../common/time.js";
 import { HarnessService } from "../harness/harness.service.js";
+import { startGateReason } from "../plans/start-gate.js";
 import { chainHoldReason, chainLimitReached, chainMembers, chainUsageOf } from "./chain-guard.js";
 import {
   type ActiveUsageLimits,
@@ -40,6 +41,26 @@ export function runnerCapacity(projectMaxParallelJobs: number | undefined, insta
  * files and are short; a question like "Are all jobs done?" should not wait until a work job is finished.
  */
 export const COORDINATOR_SLOTS_PER_RUNNER = 2;
+
+/**
+ * Jobs that wait for a human (question, image review) do not use a slot: their CLI is idle, and a review can take
+ * hours. So that a runner does not collect any number of open sessions, all its jobs together, waiting ones
+ * included, stay below this multiple of its slots.
+ */
+export const OPEN_JOBS_PER_SLOT = 2;
+
+/** Jobs of a runner: those that work, and all that are open including those that wait for a human. */
+interface RunnerLoad {
+  readonly working: number;
+  readonly open: number;
+}
+
+const NO_LOAD: RunnerLoad = { working: 0, open: 0 };
+
+/** Whether a runner with this load takes another job. */
+export function hasFreeSlot(load: RunnerLoad, limit: number): boolean {
+  return load.working < limit && load.open < limit * OPEN_JOBS_PER_SLOT;
+}
 
 /** An assignment that goes to the host after the commit. */
 export interface Assignment {
@@ -73,6 +94,14 @@ export class JobScheduler {
     private readonly chat: ChatService,
     private readonly harness: HarnessService,
   ) {}
+
+  /** Schedules the project of a job whose slot has become free although the job goes on (it waits for a human). */
+  async scheduleForJob(jobId: string): Promise<void> {
+    const [job] = await this.db.select({ projectId: jobs.projectId }).from(jobs).where(eq(jobs.id, jobId)).limit(1);
+    if (job !== undefined) {
+      await this.schedule(job.projectId);
+    }
+  }
 
   /** Schedules the project's waiting jobs. Called after every trigger (schedule trigger, see module). */
   async schedule(projectId: string): Promise<void> {
@@ -118,6 +147,26 @@ export class JobScheduler {
       .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
       .where(inArray(jobDependencies.jobId, queued.map((job) => job.id)))
       .orderBy(asc(jobs.number));
+    // Plans that wait for earlier work to be merged (`startAfter`) hold back all their tasks.
+    const gatedRows = await tx
+      .select({ jobId: planTasks.jobId, planId: plans.id, startAfter: plans.startAfter })
+      .from(planTasks)
+      .innerJoin(plans, eq(plans.id, planTasks.planId))
+      .where(inArray(planTasks.jobId, queued.map((job) => job.id)));
+    const gateByPlan = new Map<string, string | undefined>();
+    const gateByJob = new Map<string, string>();
+    for (const row of gatedRows) {
+      if (row.jobId === null || row.startAfter.length === 0) {
+        continue;
+      }
+      if (!gateByPlan.has(row.planId)) {
+        gateByPlan.set(row.planId, await startGateReason(tx, projectId, row.startAfter));
+      }
+      const reason = gateByPlan.get(row.planId);
+      if (reason !== undefined) {
+        gateByJob.set(row.jobId, reason);
+      }
+    }
     const candidates = await tx
       .select({
         runner: runners,
@@ -134,7 +183,12 @@ export class JobScheduler {
       .orderBy(asc(runners.createdAt), asc(runners.id))
       .for("update", { of: runners });
     const busy = await tx
-      .select({ runnerId: jobs.runnerId, coordinator: jobs.coordinator, active: count() })
+      .select({
+        runnerId: jobs.runnerId,
+        coordinator: jobs.coordinator,
+        open: count(),
+        working: sql<number>`count(*) filter (where ${jobs.status} <> 'waiting_for_input')`.mapWith(Number),
+      })
       .from(jobs)
       .where(and(eq(jobs.projectId, projectId), inArray(jobs.status, ACTIVE_JOB_STATUSES)))
       .groupBy(jobs.runnerId, jobs.coordinator);
@@ -153,11 +207,11 @@ export class JobScheduler {
         logins: candidate.hostLogins,
       }));
     // Work jobs and coordinator runs are counted separately (see COORDINATOR_SLOTS_PER_RUNNER).
-    const load = new Map<string, number>();
-    const coordinatorLoad = new Map<string, number>();
+    const load = new Map<string, RunnerLoad>();
+    const coordinatorLoad = new Map<string, RunnerLoad>();
     for (const row of busy) {
       if (row.runnerId !== null) {
-        (row.coordinator ? coordinatorLoad : load).set(row.runnerId, row.active);
+        (row.coordinator ? coordinatorLoad : load).set(row.runnerId, { working: row.working, open: row.open });
       }
     }
     const [project] = await tx.select({ maxParallelJobs: projects.maxParallelJobs }).from(projects).where(eq(projects.id, projectId)).limit(1);
@@ -187,6 +241,16 @@ export class JobScheduler {
           await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
           if (job.queueReason !== reason) {
             notices.push({ job, body: `Job #${String(job.number)}: ${reason}.` });
+          }
+        }
+        continue;
+      }
+      const gate = gateByJob.get(job.id);
+      if (gate !== undefined) {
+        if (job.queueReason !== gate || job.usageLimitUntil !== null || job.waitingForLogin !== null) {
+          await tx.update(jobs).set({ queueReason: gate, usageLimitUntil: null, waitingForLogin: null }).where(eq(jobs.id, job.id));
+          if (job.queueReason !== gate) {
+            notices.push({ job, body: `Job #${String(job.number)}: ${gate}.` });
           }
         }
         continue;
@@ -227,7 +291,7 @@ export class JobScheduler {
         }
         continue;
       }
-      const target = usable.find((runner) => (slots.get(runner.id) ?? 0) < limit);
+      const target = usable.find((runner) => hasFreeSlot(slots.get(runner.id) ?? NO_LOAD, limit));
       if (target === undefined) {
         const blocked = usesProvider ? undefined : loginBlock(job.capability, capable, signedIn, job.createdByUserId);
         const reason = blocked?.reason ?? reasonFor(job.capability, capable, allowed);
@@ -248,7 +312,8 @@ export class JobScheduler {
       if (updated.length === 0) {
         continue;
       }
-      slots.set(target.id, (slots.get(target.id) ?? 0) + 1);
+      const before = slots.get(target.id) ?? NO_LOAD;
+      slots.set(target.id, { working: before.working + 1, open: before.open + 1 });
       assignments.push({ jobId: job.id, hostId: target.hostId });
       notices.push({ job, body: `Job #${String(job.number)} assigned to the runner of ${target.ownerName} on host ${target.hostName}.` });
     }

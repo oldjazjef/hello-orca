@@ -19,6 +19,11 @@ export interface AgentChannel {
   close(jobId: string): Promise<void>;
   /** How long the job has waited for humans (questions, reviews); this time does not count towards its time limit. */
   humanWaitMs?(jobId: string): number;
+  /**
+   * The agent has ended its run although a question or review is still open: waits for the answer and returns it as text
+   * for the agent. `undefined` if nothing is open or the job was aborted.
+   */
+  lateAnswer?(jobId: string, signal: AbortSignal): Promise<string | undefined>;
 }
 
 /**

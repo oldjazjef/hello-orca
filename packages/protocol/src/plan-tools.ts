@@ -12,6 +12,9 @@ export const REQUEST_JOB_MAX_PER_JOB = 10;
 /** Maximum depth of a chain of `request_job` tasks: a task of depth 3 may not post another. */
 export const REQUEST_JOB_MAX_DEPTH = 3;
 
+/** Maximum number of earlier works a plan may wait for (`startAfter`). */
+export const PLAN_MAX_START_AFTER = 5;
+
 /** Maximum length of the title of a task. */
 export const TASK_TITLE_MAX_LENGTH = 80;
 
@@ -106,6 +109,14 @@ export const ProposePlanInput = z
       .array(PlanTaskInput)
       .min(1, { error: "A plan needs at least one task." })
       .max(PLAN_MAX_TASKS, { error: `At most ${String(PLAN_MAX_TASKS)} tasks allowed.` }),
+    /**
+     * Numbers of earlier jobs or plans (a plan has the number of its coordinator job) that must be merged before any
+     * task of this plan starts. The approved plan waits until then.
+     */
+    startAfter: z
+      .array(z.number().int().min(1))
+      .max(PLAN_MAX_START_AFTER, { error: `A plan waits for at most ${String(PLAN_MAX_START_AFTER)} earlier works.` })
+      .optional(),
   })
   .superRefine((plan, context) => {
     const problem = planGraphProblem(plan.tasks);
@@ -147,6 +158,17 @@ export const RequestJobResult = z.object({
   jobNumber: z.number().int().min(1),
 });
 export type RequestJobResult = z.infer<typeof RequestJobResult>;
+
+/** Input of `report_blocked`: an agent ends its job without success because it cannot do the task. */
+export const ReportBlockedInput = z.object({
+  /** One or two sentences for humans: what is missing. */
+  reason: z.string().trim().min(1, { error: "The reason is empty." }).max(500, { error: "At most 500 characters allowed." }),
+});
+export type ReportBlockedInput = z.output<typeof ReportBlockedInput>;
+
+/** Result of `report_blocked`: the job will end as failed; jobs waiting for it do not start. */
+export const ReportBlockedResult = z.object({ tool: z.literal("report_blocked") });
+export type ReportBlockedResult = z.infer<typeof ReportBlockedResult>;
 
 /**
  * Maximum number of automatic repair attempts per failed task: this is how often the coordinator, after a

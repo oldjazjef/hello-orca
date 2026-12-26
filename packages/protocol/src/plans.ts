@@ -52,6 +52,8 @@ export const Plan = z.object({
   closeReason: z.string().nullable(),
   createdAt: IsoTimestamp,
   tasks: z.array(PlanTaskView),
+  /** Numbers of earlier jobs or plans that must be merged before the tasks start; empty = starts right away. */
+  startAfter: z.array(z.number().int().min(1)).default([]),
   canEdit: z.boolean(),
   canApprove: z.boolean(),
 });

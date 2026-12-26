@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
+  type AgentOutcome,
   type AgentRequestMessage,
   type AgentResponseMessage,
   type AgentSocketOutcome,
@@ -16,6 +17,7 @@ import {
   parseWireMessage,
   type PullRequestToolCall,
   PullRequestToolName,
+  reviewTextForAgent,
 } from "@orca/protocol";
 import type { BindMount } from "./docker.js";
 import { CONTAINER_FILES_DIR } from "./file-bridge.js";
@@ -57,6 +59,8 @@ interface PendingRequest {
   connection: Socket | undefined;
   /** For a question or review to a human: when it was asked (the job's time limit pauses while it waits). */
   readonly humanSince: number | undefined;
+  /** Set once the agent's run has ended without the answer: the job itself waits for it (see `lateAnswer`). */
+  onOutcome?: ((outcome: AgentOutcome) => void) | undefined;
 }
 
 /** Tools that wait for a human; their waiting time does not count towards the job's time limit. */
@@ -121,6 +125,29 @@ export class AgentRelay implements AgentChannel {
       }
     }
     return total;
+  }
+
+  /**
+   * An agent can end its run while its question is still open (Codex calls tools from a script and may stop waiting).
+   * The request stays pending, so the answer still arrives here; the job then continues with it instead of ending
+   * unreviewed.
+   */
+  lateAnswer(jobId: string, signal: AbortSignal): Promise<string | undefined> {
+    const entry = [...this.pending.values()].find((candidate) => candidate.jobId === jobId && candidate.humanSince !== undefined);
+    if (entry === undefined || signal.aborted) {
+      return Promise.resolve(undefined);
+    }
+    return new Promise((resolve) => {
+      const onAbort = (): void => {
+        entry.onOutcome = undefined;
+        resolve(undefined);
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      entry.onOutcome = (outcome) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(answerText(outcome));
+      };
+    });
   }
 
   /** The client that sends requests to the server (set when the client is created). */
@@ -242,6 +269,7 @@ export class AgentRelay implements AgentChannel {
     if (entry.humanSince !== undefined) {
       this.waited.set(entry.jobId, (this.waited.get(entry.jobId) ?? 0) + Math.max(0, this.now() - entry.humanSince));
     }
+    entry.onOutcome?.(response.outcome);
     if (entry.connection === undefined || entry.connection.destroyed) {
       return;
     }
@@ -338,6 +366,23 @@ export class AgentRelay implements AgentChannel {
     const line: AgentSocketResponse = { requestId, outcome };
     connection.write(`${JSON.stringify(line)}\n`);
   }
+}
+
+/** The answer to a question or review as text for the agent's next run. */
+function answerText(outcome: AgentOutcome): string {
+  if (!outcome.ok) {
+    return `No answer: ${outcome.error}`;
+  }
+  const { result } = outcome;
+  if (result.tool === "ask_human") {
+    return `Answer from ${result.author ?? "a human"}:\n${result.answer}`;
+  }
+  if (result.tool === "request_review") {
+    return result.images === null
+      ? `Answer from ${result.author ?? "a human"} (no verdicts per image):\n${result.comment ?? ""}`
+      : `Verdicts from ${result.author ?? "a human"}:\n${reviewTextForAgent(result.images, result.comment)}`;
+  }
+  return "The question was answered; read the thread with read_messages.";
 }
 
 function listen(server: Server, path: string): Promise<void> {

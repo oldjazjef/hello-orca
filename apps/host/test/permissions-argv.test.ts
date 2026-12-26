@@ -23,6 +23,7 @@ const ORCA_TOOLS = [
   "mcp__orca__save_schedule",
   "mcp__orca__delete_schedule",
   "mcp__orca__continue_work",
+  "mcp__orca__report_blocked",
   "mcp__orca__knowledge_search",
   "mcp__orca__knowledge_get",
   "mcp__orca__knowledge_related",

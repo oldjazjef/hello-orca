@@ -25,6 +25,27 @@ export function repairPrompt(command: string, output: string, round: number, max
   ].join("\n");
 }
 
+/** The prompt after an answer that arrived when the agent had already ended its run. */
+export function lateAnswerPrompt(answer: string): string {
+  return [
+    "Your question or review was still open when you ended your run. A human has answered it now:",
+    "",
+    answer,
+    "",
+    "Continue your task with this answer. If images were rejected, rework them and request a new review. If nothing is left to do, finish with your summary. If you ask again, wait for the answer, however long it takes.",
+  ].join("\n");
+}
+
+/** Prompt for the one continuation after the round limit: finish what is started instead of losing it. */
+export function roundLimitPrompt(maxTurns: number): string {
+  return [
+    `You have reached the limit of ${String(maxTurns)} rounds for this job. Your work is still in the working folder, and you get one last continuation.`,
+    "",
+    "Start nothing new. Bring what you have begun into a working state, run the most important checks once, and commit it if your task includes changes. Combine several commands into one call.",
+    "Then finish with your summary and say clearly what is done, what is missing and what you did not check.",
+  ].join("\n");
+}
+
 // ---------------------------------------------------------------- Detecting the checks of a repository
 
 /** Files whose presence says which checks a repository has. */

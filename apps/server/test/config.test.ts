@@ -25,6 +25,7 @@ describe("parseConfig", () => {
       mcpRateLimit: 300,
       hostHeartbeatIntervalMs: 15_000,
       hostOfflineTimeoutMs: 45_000,
+      hostReleaseTimeoutMs: 600_000,
       hostSweepIntervalMs: 5_000,
       streamRevalidateMs: 30_000,
       runnerMaxConcurrentJobs: 8,
@@ -63,6 +64,8 @@ describe("parseConfig", () => {
     const config = parseConfig({ ...validEnv, ORCA_HOST_HEARTBEAT_INTERVAL_MS: "200", ORCA_HOST_OFFLINE_TIMEOUT_MS: "900", ORCA_HOST_SWEEP_INTERVAL_MS: "100" });
     expect([config.hostHeartbeatIntervalMs, config.hostOfflineTimeoutMs, config.hostSweepIntervalMs]).toEqual([200, 900, 100]);
     expect(() => parseConfig({ ...validEnv, ORCA_HOST_OFFLINE_TIMEOUT_MS: "1" })).toThrow(ConfigError);
+    // Runners are never given up before their host counts as offline.
+    expect(parseConfig({ ...validEnv, ORCA_HOST_OFFLINE_TIMEOUT_MS: "900", ORCA_HOST_RELEASE_TIMEOUT_MS: "100" }).hostReleaseTimeoutMs).toBe(900);
   });
 
   it("reads ORCA_SETUP_TOKEN trimmed, treats empty as not set and requires at least 16 characters", () => {

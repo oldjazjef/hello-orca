@@ -206,6 +206,7 @@ export const chat: Messages["chat"] = {
     removeSubtask: "Teilaufgabe entfernen",
     details: "Details",
     after: "nach {keys}",
+    startsAfter: "Startet erst, wenn {jobs} gemergt ist.",
     repositories: "Repositories: {repositories}",
     edit: "Anpassen",
     reject: "Ablehnen",

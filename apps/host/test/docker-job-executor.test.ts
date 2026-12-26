@@ -30,6 +30,8 @@ interface Scenario {
   /** A removed runner saved work of this job. */
   readonly rescued?: boolean;
   readonly claude?: Script;
+  /** Responses of Claude's runs in order; after that every run delivers `claude`. */
+  readonly claudeSequence?: readonly Script[];
   readonly codex?: Script;
   readonly dirty?: boolean;
   readonly ahead?: string;
@@ -58,6 +60,7 @@ const START = "1".repeat(40);
 function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
   const pushes = [...(scenario.pushSequence ?? [])];
   const checks = [...(scenario.verifySequence ?? [])];
+  const claudeRuns = [...(scenario.claudeSequence ?? [])];
   return (argv) => {
     if (argv[0] === "timeout") {
       return checks.shift() ?? { exitCode: 0 };
@@ -66,7 +69,7 @@ function scriptFor(scenario: Scenario): (argv: readonly string[]) => Script {
       return { stdout: scenario.probe ?? "" };
     }
     if (argv.includes("claude")) {
-      return scenario.claude ?? { lines: SUCCESS_LINES };
+      return claudeRuns.shift() ?? scenario.claude ?? { lines: SUCCESS_LINES };
     }
     if (argv.includes("codex")) {
       return scenario.codex ?? { lines: CODEX_LINES };
@@ -348,6 +351,31 @@ describe("DockerJobExecutor: error cases", () => {
     const lines = ['{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}'];
     const { sent } = await runJob({ claude: { exitCode: 0, lines } }, { limits: { timeoutMs: 60_000, maxTurns: 3 } });
     expect(resultOf(sent).error).toBe("The round limit of 3 rounds was reached.");
+  });
+
+  describe("round limit with a session", () => {
+    const LIMIT_LINES = ['{"type":"system","subtype":"init","session_id":"s-limit"}', '{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}'];
+    const LIMITS = { limits: { timeoutMs: 60_000, maxTurns: 3 } };
+
+    it("continues the same session once so that the work is published", async () => {
+      const { exec, sent } = await runJob({ claudeSequence: [{ exitCode: 1, lines: LIMIT_LINES }] }, LIMITS);
+      const runs = exec.callsWith("claude");
+      expect(runs).toHaveLength(2);
+      const second = runs[1]?.argv.join(" ") ?? "";
+      expect(second).toContain("--resume");
+      expect(second).toContain("s-limit");
+      expect(second).toContain("Start nothing new");
+      const result = resultOf(sent);
+      expect(result.status).toBe("succeeded");
+      expect(result.repositories[0]?.pushed).toBe(true);
+    });
+
+    it("fails when the continuation reaches the limit as well", async () => {
+      const { exec, sent } = await runJob({ claude: { exitCode: 1, lines: LIMIT_LINES } }, LIMITS);
+      expect(exec.callsWith("claude")).toHaveLength(2);
+      expect(resultOf(sent).status).toBe("failed");
+      expect(resultOf(sent).error).toBe("The round limit of 3 rounds was reached.");
+    });
   });
 
   it("aborts with failed if a git step fails", async () => {
@@ -705,6 +733,35 @@ describe("DockerJobExecutor: network allowlist", () => {
     const claude = env.exec.callsWith("claude")[0];
     expect(claude?.argv.join("\n")).toContain("--proxy-server");
     expect(claude?.argv.join("\n")).toContain("http://orca-proxy-x:3128");
+  });
+});
+
+describe("DockerJobExecutor: question still open when the agent ends", () => {
+  const cliRuns = (exec: FakeExec, name: string) => exec.calls.filter((call) => call.argv.includes(name));
+
+  it.each(["claude", "codex"] as const)("continues %s with the answer in the same session before it publishes", async (capability) => {
+    const env = setup();
+    env.agents.lateAnswers.push("Verdicts from Eme:\nImage 1: rejected");
+    await env.executor.assign(assignment({ capability }), env.send);
+    await env.executor.drain();
+    const runs = cliRuns(env.exec, capability);
+    expect(runs).toHaveLength(2);
+    const second = runs[1]?.argv.join(" ") ?? "";
+    expect(second).toContain("Image 1: rejected");
+    expect(second).toContain("resume");
+    expect(resultOf(env.sent).status).toBe("succeeded");
+  });
+
+  it("does not finish while the answer is missing, and can be cancelled", async () => {
+    const env = setup();
+    env.agents.lateAnswers.push("never");
+    await env.executor.assign(assignment(), env.send);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(env.sent.some((message) => message.type === "jobResult")).toBe(false);
+    await env.executor.cancel({ type: "cancelJob", jobId: JOB_ID, runnerId: RUNNER_A });
+    await env.executor.drain();
+    expect(resultOf(env.sent).status).toBe("cancelled");
+    expect(cliRuns(env.exec, "claude")).toHaveLength(1);
   });
 });
 
