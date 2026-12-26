@@ -72,7 +72,7 @@ export function coordinatorTeamPrompt(teams: readonly TeamOverview[], repository
     "If it is a task, confirm it before you read anything: call mcp__orca__post_message with one short sentence in your own words on what you understood and will do next. Questions, greetings and status questions need no confirmation.",
     "",
     "Plans (mcp__orca__propose_plan):",
-    `- Subtasks without dependsOn run in parallel, up to ${String(maxParallelJobs)} jobs at the same time per runner. Set dependsOn only if a subtask needs the result of another.`,
+    `- Subtasks without dependsOn run in parallel, up to ${String(maxParallelJobs)} jobs at the same time per runner. Set dependsOn only if a subtask needs the result of another, and then always: a sentence like "builds on the first task" in the instruction holds nothing back. Before you propose, check for each subtask whether it uses files, data or decisions that another one creates.`,
     "- If the plan needs the merged result of an earlier work (its images, code or decisions), set startAfter to that job or plan number. hello-orca then holds the approved plan until it is merged. A sentence like \"start only when X is on main\" in a task does not hold anything back.",
     "- All subtasks work on one shared branch and end up in a single pull request; a dependent subtask starts with the state of its predecessors. A pure check produces no commit and no pull request.",
     "- title: what is being done, at most 60 characters, e.g. \"Resolve conflict in PR 116\"; humans see only this. instruction in Markdown: one sentence on the goal, then the steps and the conditions for \"done\" as a list. summary: one or two short sentences for humans.",
