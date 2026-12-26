@@ -93,6 +93,7 @@ class Plan {
     required this.approvedAt,
     required this.createdAt,
     required this.tasks,
+    this.startAfter = const <int>[],
     required this.canEdit,
     required this.canApprove,
   });
@@ -134,6 +135,7 @@ class Plan {
         approvedAt: approvedAt == null ? null : parseIsoTimestamp(approvedAt),
         createdAt: parseIsoTimestamp(createdAt),
         tasks: tasks.map(PlanTaskView.fromJson).toList(),
+        startAfter: _startAfterOf(json),
         canEdit: canEdit,
         canApprove: canApprove,
       ),
@@ -152,8 +154,25 @@ class Plan {
   final DateTime? approvedAt;
   final DateTime createdAt;
   final List<PlanTaskView> tasks;
+
+  /// Numbers of earlier jobs or plans that must be merged before the tasks start.
+  final List<int> startAfter;
   final bool canEdit;
   final bool canApprove;
+
+  /// `startAfter` is optional so that older servers still work.
+  static List<int> _startAfterOf(Object? json) =>
+      switch (json is Map ? json['startAfter'] : null) {
+        null => const <int>[],
+        List<Object?> numbers => [
+          for (final number in numbers)
+            switch (number) {
+              int value => value,
+              _ => throw ApiFormatException.shape('Plan.startAfter'),
+            },
+        ],
+        _ => throw ApiFormatException.shape('Plan.startAfter'),
+      };
 }
 
 String _stringOf(Object? value) => switch (value) {

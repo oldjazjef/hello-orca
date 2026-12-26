@@ -330,6 +330,13 @@
       "when": 1797926164656,
       "tag": "0046_knowledge_silent_default",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798284796228,
+      "tag": "0047_great_chameleon",
+      "breakpoints": true
     }
   ]
 }

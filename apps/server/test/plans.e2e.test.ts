@@ -333,6 +333,56 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       expect(socket.messages.some((message) => message.type === "assignJob" && message.jobId === code?.jobId)).toBe(false);
     });
 
+    it("holds an approved plan with startAfter until the awaited plan is done and its pull request merged", async () => {
+      const first = await proposeViaCoordinator([task("sprite", "graphics")]);
+      await finishJob(first.jobId, "succeeded");
+      const firstNumber = (await jobOf(first.jobId)).number;
+      const sprite = String(Plan.parse((await server.request("POST", `${base()}/plans/${first.planId}/approve`, { body: {}, cookie: owner })).body).tasks[0]?.jobId);
+      await runJob(sprite);
+
+      const message = await postMessage(server, owner, workspaceId, projectId, "@koordinator Use the sprites");
+      const coordinator = String(message.jobId);
+      await runJob(coordinator);
+      const unknown = callTool(coordinator, { tool: "propose_plan", input: { summary: "x", tasks: [task("code", "code")], startAfter: [999] } });
+      expect(await outcomeOf(unknown)).toMatchObject({ ok: false });
+      const outcome = await outcomeOf(callTool(coordinator, { tool: "propose_plan", input: { summary: "Menu", tasks: [task("code", "code")], startAfter: [firstNumber] } }));
+      if (!outcome.ok || outcome.result.tool !== "propose_plan") {
+        throw new Error("Plan rejected");
+      }
+      await finishJob(coordinator, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${outcome.result.planId}/approve`, { body: {}, cookie: owner })).body);
+      expect(approved.startAfter).toEqual([firstNumber]);
+      const code = String(approved.tasks[0]?.jobId);
+      await expect.poll(async () => (await jobOf(code)).queueReason).toBe(`Waiting for #${String(firstNumber)} to be merged`);
+
+      const branch = `orca/plan-${String(firstNumber)}`;
+      socket.send({ type: "jobResult", jobId: sprite, status: "succeeded", summary: "Done.", repositories: [{ alias: "hello", branch, pushed: true, commitCount: 1, pullRequestUrl: "https://github.com/octocat/Hello-World/pull/7" }] });
+      await expect.poll(async () => (await planOf(first.planId)).status, { timeout: 3000 }).toBe("done");
+      // Done, but the pull request is still open.
+      expect((await jobOf(code)).status).toBe("queued");
+
+      await server.sql`UPDATE job_repositories SET pr_state = 'merged' WHERE job_id = ${sprite}`;
+      // Any scheduler pass picks the merge up; here the end of another job triggers it.
+      const other = await postMessage(server, owner, workspaceId, projectId, "@koordinator Status?");
+      await runJob(String(other.jobId));
+      await finishJob(String(other.jobId), "succeeded");
+      await assignedTo(code);
+    });
+
+    it("ends a job that reported itself blocked as failed, so that the successor does not start", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "graphics"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      const code = String(approved.tasks.find((row) => row.key === "code")?.jobId);
+      await runJob(sprite);
+      expect(await outcomeOf(callTool(sprite, { tool: "report_blocked", input: { reason: "The images are not on main yet." } }))).toMatchObject({ ok: true });
+      socket.send({ type: "jobResult", jobId: sprite, status: "succeeded", summary: "Blocked.", repositories: [] });
+      await expect.poll(async () => (await jobOf(sprite)).status, { timeout: 3000 }).toBe("failed");
+      expect((await jobOf(sprite)).error).toBe("Blocked: The images are not on main yet.");
+      await expect.poll(async () => (await jobOf(code)).queueReason).toContain("(failed)");
+    });
+
     it("starts the next step after the predecessor succeeds and reports completion in the coordinator thread", async () => {
       const { planId, jobId, threadId } = await proposeViaCoordinator([task("sprite", "graphics"), task("code", "code", ["sprite"])]);
       await finishJob(jobId, "succeeded");

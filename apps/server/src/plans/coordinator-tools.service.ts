@@ -365,7 +365,18 @@ export class CoordinatorToolsService {
         return { ...base, outcome: failure(`Job #${String(replacement.number)} cannot be the replacement.`) };
       }
     }
-    if (released.length === 0 && replacement === undefined) {
+    // A plan's `startAfter` can be released the same way, only by naming the number.
+    const [gate] = await tx
+      .select({ planId: plans.id, startAfter: plans.startAfter })
+      .from(planTasks)
+      .innerJoin(plans, eq(plans.id, planTasks.planId))
+      .where(eq(planTasks.jobId, waiting.id))
+      .limit(1);
+    const ungated = gate !== undefined && input.from !== undefined && gate.startAfter.includes(input.from) ? gate : undefined;
+    if (ungated !== undefined) {
+      await tx.update(plans).set({ startAfter: ungated.startAfter.filter((number) => number !== input.from) }).where(eq(plans.id, ungated.planId));
+    }
+    if (released.length === 0 && replacement === undefined && ungated === undefined) {
       const which = input.from === undefined ? "a failed predecessor" : `#${String(input.from)} (or it has already succeeded)`;
       return { ...base, outcome: failure(`Job #${String(waiting.number)} is not waiting for ${which}.`) };
     }
@@ -378,6 +389,9 @@ export class CoordinatorToolsService {
     // The reason for waiting has to be determined anew; the scheduler sets it on the next pass.
     await tx.update(jobs).set({ queueReason: null }).where(eq(jobs.id, waiting.id));
     const parts: string[] = [];
+    if (ungated !== undefined && released.length === 0) {
+      parts.push(`(and its plan) no longer waits for #${String(input.from)} to be merged`);
+    }
     if (released.length > 0) {
       parts.push(`no longer waits for ${released.map((row) => `#${String(row.number)}`).join(", ")}`);
     }
