@@ -107,6 +107,27 @@ export const MCP_TOOL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const LAUNCH_SCRIPT = 'echo $$ > "$0" && exec "$@"';
 /** Sends the signal `$1` to the whole process group from the PID file `$0` (incl. child processes); if it is missing, that is not an error. */
 const SIGNAL_SCRIPT = 'pid="$(cat "$0")" && kill -s "$1" -- "-$pid" 2>/dev/null; exit 0';
+/**
+ * Ends every process whose working folder is `$0` or below it: TERM, then KILL for those still there two seconds later.
+ * An agent's dev server runs in its own process group and therefore survives the end of the agent. The script itself
+ * runs in `/`, so it never meets itself. Already ended processes and foreign users are not an error.
+ */
+const END_LEFTOVERS_SCRIPT = [
+  "cd /",
+  "leftovers() {",
+  '  for entry in /proc/[0-9]*; do',
+  '    folder="$(readlink "$entry/cwd" 2>/dev/null)" || continue',
+  '    case "$folder" in "$1" | "$1/"* | "$1 (deleted)") echo "${entry#/proc/}" ;; esac',
+  "  done",
+  "}",
+  'pids="$(leftovers "$0")"',
+  '[ -n "$pids" ] || exit 0',
+  "kill -s TERM $pids 2>/dev/null",
+  "sleep 2",
+  'pids="$(leftovers "$0")"',
+  '[ -z "$pids" ] || kill -s KILL $pids 2>/dev/null',
+  "exit 0",
+].join("\n");
 
 /** Git refs and branch names passed as an argument: no leading hyphen, no spaces, no `..`. */
 const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
@@ -617,6 +638,11 @@ export function launchArgv(pidFile: string, command: readonly string[]): string[
 /** Sends `signal` (e.g. `TERM`, `KILL`) to the process group from `pidFile`. */
 export function signalArgv(pidFile: string, signal: "TERM" | "KILL"): string[] {
   return ["sh", "-c", SIGNAL_SCRIPT, pidFile, signal];
+}
+
+/** Ends what is still running in the working folder `path` (e.g. a dev server the agent left behind). */
+export function endLeftoversArgv(path: string): string[] {
+  return ["sh", "-c", END_LEFTOVERS_SCRIPT, path];
 }
 
 export function mkdirArgv(path: string): string[] {
