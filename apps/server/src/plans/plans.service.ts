@@ -260,7 +260,7 @@ export class PlansService {
         action: "plan.rejected",
         target: { planId, projectId, number: job?.number ?? 0 },
       });
-      return { messageIds: planMessageIds(plan), job, text: `Plan rejected by ${rejecter ?? "a member"}.` };
+      return { messageIds: planMessageIds(plan), coordinatorJobId: plan.coordinatorJobId, job, text: `Plan rejected by ${rejecter ?? "a member"}.` };
     });
     if (note.job !== undefined) {
       const posted = await this.chat.insert(this.db, {
@@ -272,6 +272,8 @@ export class PlansService {
       await this.chat.announce([posted]);
     }
     await this.chat.announceUpdated(note.messageIds.map((id) => ({ id, projectId })));
+    // The proposing job carries the plan's status ("waits on you"): clients need its new version too.
+    await this.jobs.announce(projectId, note.coordinatorJobId);
     return this.get(membership, projectId, planId);
   }
 
@@ -427,7 +429,8 @@ export class PlansService {
         : `Plan approved by ${approval.name}: ${String(jobIds.length)} tasks created.`;
     notes.push(await this.chat.insert(tx, { projectId: plan.projectId, threadId: coordinator.threadRootMessageId, kind: "job_status", body: text, jobId: coordinator.id }));
     const updated = planMessageIds(plan);
-    return { outcome: { ok: true, result: { tool: "propose_plan", planId: plan.id, status: "executing" } }, projectId: plan.projectId, notes, updatedMessageIds: updated, jobIds };
+    // The proposing job is announced too: it carries the plan's status ("waits on you").
+    return { outcome: { ok: true, result: { tool: "propose_plan", planId: plan.id, status: "executing" } }, projectId: plan.projectId, notes, updatedMessageIds: updated, jobIds: [...jobIds, coordinator.id] };
   }
 
   /** Checks targets and repositories of all subtasks; the message is meant for Claude or the endpoint. */

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, BoardOpsResponse, ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, ProjectTeamListResponse } from "@orca/protocol";
+import { type AgentOutcome, type AgentRequestMessage, type AgentResponseMessage, type AgentToolCall, type AssignJobMessage, BoardOpsResponse, ChatMessage, ChatMessageListResponse, CoordinatorSettings, Job, JobListResponse, Plan, PROJECT_STREAM_PATH, ProjectServerMessage, ProjectTeamListResponse, parseWireMessage } from "@orca/protocol";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 import { connectHost, enrollHost, type EnrolledHost, TestHostSocket } from "./host-client.js";
 import { databaseUrl, registerMember, setupAdmin, startServer, type TestServer } from "./helpers.js";
 import { agentBody, createProject, createTemplate, instantiate, listMessages, postMessage, startRunningRunner, teamBody } from "./work-helpers.js";
@@ -115,6 +116,33 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
     const res = await server.request("GET", `${base()}/plans/${planId}`, { cookie });
     expect(res.status).toBe(200);
     return Plan.parse(res.body);
+  }
+
+  /** Follows the project like a browser: the plan status of each job as last announced live. */
+  async function livePlanStatus(): Promise<{ readonly byJob: Map<string, string | undefined>; close(): void }> {
+    const byJob = new Map<string, string | undefined>();
+    const ws = new WebSocket(`${server.baseUrl.replace(/^http/, "ws")}${PROJECT_STREAM_PATH}`, { headers: { cookie: owner } });
+    let subscribed = false;
+    ws.on("message", (data) => {
+      const message = parseWireMessage(ProjectServerMessage, Buffer.isBuffer(data) ? data.toString("utf8") : "");
+      if (message?.type === "subscribed") {
+        subscribed = true;
+      } else if (message?.type === "jobUpdated") {
+        byJob.set(message.job.id, message.job.plan?.status);
+      }
+    });
+    await new Promise((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+    ws.send(JSON.stringify({ type: "subscribe", projectIds: [projectId] }));
+    await expect.poll(() => subscribed, { timeout: 3000 }).toBe(true);
+    return {
+      byJob,
+      close: () => {
+        ws.close();
+      },
+    };
   }
 
   async function threadOf(threadId: string): Promise<ChatMessage[]> {
@@ -806,6 +834,30 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       expect(res.status).toBe(409);
       const again = await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner });
       expect(again.status).toBe(409);
+    });
+
+    it("announces the proposing job live when its plan is approved, rejected or closed", async () => {
+      const approved = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(approved.jobId, "succeeded");
+      const rejected = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(rejected.jobId, "succeeded");
+      const closed = await proposeViaCoordinator([task("a", "code")]);
+      await finishJob(closed.jobId, "succeeded");
+      const cleanUp = String((await postMessage(server, owner, workspaceId, projectId, "@koordinator clean up")).jobId);
+      await runJob(cleanUp);
+      const closedNumber = (await jobOf(closed.jobId)).number;
+
+      const live = await livePlanStatus();
+      try {
+        expect((await server.request("POST", `${base()}/plans/${rejected.planId}/reject`, { body: {}, cookie: owner })).status).toBeLessThan(300);
+        await expect.poll(() => live.byJob.get(rejected.jobId), { timeout: 3000 }).toBe("rejected");
+        expect(await outcomeOf(callTool(cleanUp, { tool: "close_plan", input: { plan: closedNumber, reason: "Replaced." } }))).toMatchObject({ ok: true });
+        await expect.poll(() => live.byJob.get(closed.jobId), { timeout: 3000 }).toBe("rejected");
+        expect((await server.request("POST", `${base()}/plans/${approved.planId}/approve`, { body: {}, cookie: owner })).status).toBeLessThan(300);
+        await expect.poll(() => live.byJob.get(approved.jobId), { timeout: 3000 }).toBe("executing");
+      } finally {
+        live.close();
+      }
     });
 
     it("rejecting ends the plan without jobs and leaves a notice in the thread", async () => {
