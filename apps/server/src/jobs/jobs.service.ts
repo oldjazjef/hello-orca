@@ -84,7 +84,7 @@ import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { handoverText } from "./handover.js";
 import { activityOf } from "./job-activity.js";
-import { approvalInstruction, CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, isApprovalText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt } from "./job-recovery.js";
+import { approvalInstruction, CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, isApprovalText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt, BLOCKED_ERROR_PREFIX } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
 import { allTasksSettled, type ReportedTask, reportBackInstruction, reportBackRootText, taskTitle } from "./report-back.js";
 import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
@@ -1600,18 +1600,23 @@ export class JobsService {
     if (row === undefined) {
       return;
     }
-    const next = nextStatus(row.job.status, message.status);
+    let next = nextStatus(row.job.status, message.status);
     if (next === undefined) {
       return;
     }
     const now = new Date();
     const terminal = isTerminal(next);
+    const blocked = next === "succeeded" ? blockedError(row.job.blockedReason) : undefined;
+    if (blocked !== undefined) {
+      next = "failed";
+    }
+    const reportedError = blocked ?? message.error;
     const updated = await this.db
       .update(jobs)
       .set({
         status: next,
         ...(next === "running" ? { startedAt: now } : {}),
-        ...(terminal ? { finishedAt: now, error: next === "failed" ? (message.error ?? null) : null } : {}),
+        ...(terminal ? { finishedAt: now, error: next === "failed" ? (reportedError ?? null) : null } : {}),
       })
       .where(and(eq(jobs.id, row.job.id), eq(jobs.status, row.job.status)))
       .returning({ id: jobs.id });
@@ -1622,7 +1627,7 @@ export class JobsService {
       projectId: row.job.projectId,
       threadId: row.job.threadRootMessageId,
       kind: "job_status",
-      body: statusText(row.job.number, next, message.error),
+      body: statusText(row.job.number, next, reportedError),
       jobId: row.job.id,
     });
     await this.announce(row.job.projectId, row.job.id);
@@ -1706,12 +1711,15 @@ export class JobsService {
       await this.requeueForUsageLimit(hostId, job, message.usageLimit?.resetsAt ?? null);
       return;
     }
-    const error = message.status === "failed" ? (message.error ?? null) : null;
+    // An agent that reported itself blocked has not succeeded, whatever the CLI says.
+    const blocked = message.status === "succeeded" ? blockedError(job.blockedReason) : undefined;
+    const status = blocked === undefined ? message.status : "failed";
+    const error = blocked ?? (message.status === "failed" ? (message.error ?? null) : null);
     const applied = await this.db.transaction(async (tx) => {
       const updated = await tx
         .update(jobs)
         .set({
-          status: message.status,
+          status,
           finishedAt: new Date(),
           error,
           summary: message.summary ?? null,
@@ -1776,7 +1784,7 @@ export class JobsService {
       projectId: job.projectId,
       threadId: job.threadRootMessageId,
       kind: "job_status",
-      body: resultText(job.number, message.status, error ?? undefined, repositories),
+      body: resultText(job.number, status, error ?? undefined, repositories),
       jobId: job.id,
     });
     await this.announce(job.projectId, job.id);
@@ -2350,6 +2358,10 @@ export function nextStatus(current: JobStatus, reported: HostJobStatus): JobStat
     case "cancelled":
       return RUNNER_BOUND_STATUSES.includes(current) ? reported : undefined;
   }
+}
+
+function blockedError(reason: string | null): string | undefined {
+  return reason === null ? undefined : `${BLOCKED_ERROR_PREFIX}${reason}`;
 }
 
 function statusText(number: number, status: JobStatus, error: string | undefined): string {

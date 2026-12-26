@@ -647,6 +647,8 @@ export const jobs = pgTable(
     /** What the job is currently working on ("Reading README.md"), from the live output; `null` before the first output block. */
     activity: text("activity"),
     error: text("error"),
+    /** Set by `report_blocked`: the run then ends as failed with this reason instead of as succeeded. */
+    blockedReason: text("blocked_reason"),
     threadRootMessageId: uuid("thread_root_message_id")
       .notNull()
       .references((): AnyPgColumn => chatMessages.id, { onDelete: "cascade" }),
@@ -924,6 +926,8 @@ export const plans = pgTable(
     pointerMessageId: uuid("pointer_message_id").references((): AnyPgColumn => chatMessages.id, { onDelete: "set null" }),
     status: planStatusEnum("status").notNull().default("proposed"),
     summary: text("summary").notNull(),
+    /** Numbers of jobs or plans that must be merged before the tasks start (`plans/start-gate.ts`). */
+    startAfter: jsonb("start_after").$type<number[]>().notNull().default([]),
     approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
     approvedAt: timestamptz("approved_at"),
     /** Closed by the coordinator (`close_plan`) because the work was done otherwise or became obsolete. */

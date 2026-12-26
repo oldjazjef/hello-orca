@@ -43,6 +43,7 @@ import {
   ProposePlanInput,
   ReadMessagesInput,
   RequestJobInput,
+  ReportBlockedInput,
   ClosePlanInput,
   ContinueWorkInput,
   DeleteScheduleInput,
@@ -301,11 +302,22 @@ export function createRunnerMcpServer(caller: AgentCaller, options: RunnerMcpOpt
   );
 
   server.registerTool(
+    "report_blocked",
+    {
+      title: "End as blocked",
+      description:
+        "Call this when you cannot do your task, for example because something it builds on is missing or not merged yet, or an access or input is not there. Your job then ends as failed with your reason, and jobs and plan steps waiting for it do not start. Do not use it when the task is done, or when a human can unblock you right now (ask_human). Finish your answer right after the call.",
+      inputSchema: ReportBlockedInput.shape,
+    },
+    async (input) => toToolResult(await caller.call({ tool: "report_blocked", input })),
+  );
+
+  server.registerTool(
     "propose_plan",
     {
       title: "Propose plan",
       description:
-        "Coordinator only: proposes a plan to the project. tasks are 1 to 20 tasks with a unique key, target (handle of a team or agent), title (short title for humans, at most 60 characters), instruction (structured in Markdown), optional repositories and dependsOn (keys of the predecessors, without cycles). The plan is shown in the chat and executed after a human approves it.",
+        "Coordinator only: proposes a plan to the project. tasks are 1 to 20 tasks with a unique key, target (handle of a team or agent), title (short title for humans, at most 60 characters), instruction (structured in Markdown), optional repositories and dependsOn (keys of the predecessors, without cycles). startAfter (optional) lists numbers of earlier jobs or plans that must be merged before this plan starts; the approved plan waits until then, so never write such a condition only into a task text. The plan is shown in the chat and executed after a human approves it.",
       inputSchema: ProposePlanInput.shape,
     },
     async (input) => {
@@ -950,6 +962,8 @@ export function describeResult(result: AgentSocketResult): string {
       return result.created ? `Linked ${result.kind} ${result.ref} to entry ${result.entryId}.` : `Entry ${result.entryId} already has ${result.kind} ${result.ref}.`;
     case "request_job":
       return `Task #${String(result.jobNumber)} created (ID ${result.jobId}).`;
+    case "report_blocked":
+      return "Recorded: this job ends as blocked. Say briefly what is missing and finish.";
     case "propose_plan":
       return result.status === "proposed"
         ? `Plan saved (ID ${result.planId}). It is waiting for approval by a human in the chat.`

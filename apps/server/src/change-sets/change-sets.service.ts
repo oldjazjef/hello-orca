@@ -18,6 +18,7 @@ import { ChatService } from "../chat/chat.service.js";
 import { requireProject } from "../common/project-lookup.js";
 import { DATABASE, type Database, type Transaction } from "../db/database.module.js";
 import { type ChangeSetRow, changeSets, chatMessages, jobRepositories, type JobRepositoryRow, type JobRow, jobs, projectRepositories, projects, users, workspaceMembers } from "../db/schema.js";
+import { JobScheduler } from "../jobs/job-scheduler.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { mayApproveChangeSet } from "../jobs/job-permissions.js";
 import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
@@ -69,6 +70,7 @@ export class ChangeSetsService {
     private readonly chat: ChatService,
     private readonly audit: AuditService,
     private readonly jobs: JobsService,
+    private readonly scheduler: JobScheduler,
   ) {}
 
   /** After a final result (FR-MERGE-02): create a change set if a pushed repository has a PR; then query the PR state once. */
@@ -171,6 +173,10 @@ export class ChangeSetsService {
       await this.requestApproval(context, changeSet, members);
     }
     await this.jobs.announce(context.project.id, context.job.id);
+    // A plan may be waiting for this merge (`startAfter`).
+    if (status === "merged") {
+      await this.scheduler.schedule(context.project.id);
+    }
   }
 
   /**
@@ -384,6 +390,8 @@ export class ChangeSetsService {
       await this.noticeAutoMerge(context, changeSet, conflictReason(alias), true);
     }
     await this.jobs.announce(context.project.id, context.job.id);
+    // A plan may be waiting for this merge (`startAfter`).
+    await this.scheduler.schedule(context.project.id);
   }
 
   /** The `mergeChangeSet` message for the host; `undefined` if the change set should not (or no longer) be merged. */

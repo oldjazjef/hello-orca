@@ -57,6 +57,8 @@ export function toolActivity(text: string): string {
         const target = field(input, "target");
         return target === undefined ? "Assigns a task to a team" : `Assigns a task to @${target}`;
       }
+      case "report_blocked":
+        return "Reports that it is blocked";
       case "propose_plan":
         return "Writes the plan";
       case "retry_job": {
