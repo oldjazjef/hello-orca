@@ -10,7 +10,7 @@ const SHA = "c".repeat(40);
 
 /** Responses of `gh` per PR number; missing entries count as merged or successful. */
 interface Fixture {
-  readonly views?: Record<number, string | Script>;
+  readonly views?: Record<number, string | Script | (() => string)>;
   readonly mergeExit?: Record<number, Script>;
   readonly mergedView?: Record<number, string>;
 }
@@ -33,16 +33,22 @@ function scriptFor(fixture: Fixture): (argv: readonly string[]) => Script {
       const merged = fixture.mergedView?.[prNumber];
       return { exitCode: merged === undefined ? 1 : 0, stdout: merged ?? "" };
     }
-    const view = fixture.views?.[prNumber] ?? ghView("OPEN", "MERGEABLE");
+    const entry = fixture.views?.[prNumber] ?? ghView("OPEN", "MERGEABLE");
+    const view = typeof entry === "function" ? entry() : entry;
     return typeof view === "string" ? { exitCode: 0, stdout: view } : view;
   };
 }
 
 function setup(fixture: Fixture = {}) {
   const git = new FakeGit(scriptFor(fixture));
-  const executor = new ChangeSetExecutor({ git, logger: silentLogger() });
+  const waits: number[] = [];
+  const wait = (ms: number) => {
+    waits.push(ms);
+    return Promise.resolve();
+  };
+  const executor = new ChangeSetExecutor({ git, logger: silentLogger(), wait });
   const sent: JobReportMessage[] = [];
-  return { git, executor, sent, send: (message: JobReportMessage) => sent.push(message) };
+  return { git, executor, sent, waits, send: (message: JobReportMessage) => sent.push(message) };
 }
 
 const SPECS = [
@@ -112,6 +118,35 @@ describe("ChangeSetExecutor: Merge (FR-MERGE-03/04)", () => {
     const result = resultOf(sent);
     expect(result.status).toBe("failed");
     expect(result.error).toContain("\"assets\" is blocked by GitHub (BLOCKED)");
+  });
+
+  it("waits while GitHub is still computing the mergeability, then merges", async () => {
+    let queries = 0;
+    const { git, executor, sent, waits, send } = setup({
+      views: {
+        7: () => {
+          queries += 1;
+          return queries < 3 ? ghView("OPEN", "UNKNOWN", "UNKNOWN") : ghView("OPEN", "MERGEABLE");
+        },
+      },
+    });
+    await executor.merge(mergeMessage(), send);
+
+    expect(queries).toBe(3);
+    expect(waits).toHaveLength(2);
+    expect(mergedPrs(git)).toEqual([8, 7]);
+    expect(resultOf(sent).status).toBe("merged");
+  });
+
+  it("gives up if the mergeability stays unknown, without merging anything", async () => {
+    const { git, executor, sent, waits, send } = setup({ views: { 7: ghView("OPEN", "UNKNOWN", "UNKNOWN") } });
+    await executor.merge(mergeMessage(), send);
+
+    expect(waits).toHaveLength(5);
+    expect(mergedPrs(git)).toEqual([]);
+    const result = resultOf(sent);
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("is not mergeable yet");
   });
 
   it("reports partially_merged if a merge after the first one fails, and stops there", async () => {

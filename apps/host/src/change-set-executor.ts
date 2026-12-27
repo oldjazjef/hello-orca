@@ -15,11 +15,19 @@ import { type PrCheck, classifyPr, ghRepoOfPullRequest, GhMergedPrView, GhPrView
 import type { Logger } from "./runner-manager.js";
 
 const MAX_ERROR = 2000;
+/**
+ * GitHub computes the mergeability in the background, again after every push to the base branch (e.g. another change set was
+ * merged a moment ago). Until then it answers "unknown"; the merge asks again this often before it gives up.
+ */
+const MERGEABILITY_RETRIES = 5;
+const MERGEABILITY_RETRY_MS = 3000;
 
 export interface ChangeSetExecutorOptions {
   /** Git sidecar: `gh` runs there with the host owner's login, without checkout and never in the agent's container. */
   readonly git: GitSidecar;
   readonly logger: Logger;
+  /** Pause between two queries of an unknown mergeability; tests pass their own. */
+  readonly wait?: (ms: number) => Promise<void>;
 }
 
 /** Result of querying a PR: the classification or the error from `gh`. */
@@ -57,7 +65,7 @@ export class ChangeSetExecutor {
    */
   async merge(message: MergeChangeSetMessage, send: JobSender): Promise<void> {
     const ordered = [...message.repositories].sort((a, b) => a.mergeOrder - b.mergeOrder);
-    const views = await this.viewAll(ordered);
+    const views = await this.viewAllDecided(ordered);
 
     const conflicts = views.filter((view) => view.check?.conflict === true);
     if (conflicts.length > 0) {
@@ -105,6 +113,21 @@ export class ChangeSetExecutor {
     return views;
   }
 
+  /** Like `viewAll`, but waits a moment for PRs whose mergeability GitHub is still computing. */
+  private async viewAllDecided(repositories: readonly MergeRepositorySpec[]): Promise<PrView[]> {
+    const wait = this.options.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const views = await this.viewAll(repositories);
+    for (let retry = 0; retry < MERGEABILITY_RETRIES && views.some(undecided); retry += 1) {
+      await wait(MERGEABILITY_RETRY_MS);
+      for (const [index, view] of views.entries()) {
+        if (undecided(view)) {
+          views[index] = await this.viewOf(view.spec);
+        }
+      }
+    }
+    return views;
+  }
+
   private async viewOf(spec: MergeRepositorySpec): Promise<PrView> {
     try {
       const result = await this.run(spec, (repo) => prViewArgv(repo, spec.prNumber));
@@ -145,6 +168,11 @@ export class ChangeSetExecutor {
     }
     return this.options.git.start(undefined, argv(repo)).finished;
   }
+}
+
+/** The PR is open, but GitHub has not computed its mergeability yet. */
+function undecided(view: PrView): boolean {
+  return view.check?.prState === "open" && view.check.mergeable === null;
 }
 
 /** State of a repository as a report; errors and conflicts are flagged. */
