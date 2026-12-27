@@ -411,6 +411,24 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       await expect.poll(async () => (await jobOf(code)).queueReason).toContain("(failed)");
     });
 
+    it("forgets a blocked report once the awaited answer arrives", async () => {
+      const { planId, jobId } = await proposeViaCoordinator([task("sprite", "graphics"), task("code", "code", ["sprite"])]);
+      await finishJob(jobId, "succeeded");
+      const approved = Plan.parse((await server.request("POST", `${base()}/plans/${planId}/approve`, { body: {}, cookie: owner })).body);
+      const sprite = String(approved.tasks.find((row) => row.key === "sprite")?.jobId);
+      const code = String(approved.tasks.find((row) => row.key === "code")?.jobId);
+      await runJob(sprite);
+      const question = callTool(sprite, { tool: "ask_human", input: { question: "May I use the images?" } });
+      await expect.poll(async () => (await jobOf(sprite)).status).toBe("waiting_for_input");
+      // The agent gives up waiting and reports itself blocked; the answer comes later.
+      expect(await outcomeOf(callTool(sprite, { tool: "report_blocked", input: { reason: "No answer yet." } }))).toMatchObject({ ok: true });
+      await postMessage(server, owner, workspaceId, projectId, "Yes.", (await jobOf(sprite)).threadRootMessageId);
+      expect(await outcomeOf(question)).toMatchObject({ ok: true });
+      await finishJob(sprite, "succeeded");
+      expect((await jobOf(sprite)).status).toBe("succeeded");
+      await assignedTo(code);
+    });
+
     it("starts the next step after the predecessor succeeds and reports completion in the coordinator thread", async () => {
       const { planId, jobId, threadId } = await proposeViaCoordinator([task("sprite", "graphics"), task("code", "code", ["sprite"])]);
       await finishJob(jobId, "succeeded");

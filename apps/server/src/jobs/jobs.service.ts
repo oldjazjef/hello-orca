@@ -2051,7 +2051,7 @@ export class JobsService {
     }
     const released = await this.db
       .update(jobs)
-      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, queueReason: null, usageLimitUntil: null, resumeRequestId: null })
+      .set({ status: "queued", runnerId: null, startedAt: null, assignedAt: null, queueReason: null, usageLimitUntil: null, resumeRequestId: null, blockedReason: null })
       .where(and(inArray(jobs.runnerId, [...runnerIds]), inArray(jobs.status, RUNNER_BOUND_STATUSES)))
       .returning();
     const projectIds = new Set<string>();
