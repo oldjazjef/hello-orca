@@ -101,6 +101,11 @@ export function customMcpServers(job: Pick<AssignJobMessage, "harness">): { name
  */
 export const MCP_TOOL_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 /**
+ * Upper limit for a single call to the built-in browser. Nobody is waiting for a human there, so the 24 hours above would
+ * only let a script that hangs in the page eat the job's whole time limit.
+ */
+export const BROWSER_TOOL_TIMEOUT_MS = 5 * 60 * 1000;
+/**
  * Start template within `setsid`: the command is then the leader of its own process group. Its PID is in
  * `$0` and is at the same time the group ID; then replaces itself with the command `$@` (no shell parsing of user data).
  */
@@ -314,9 +319,13 @@ export function browserMcpArgs(jobNumber: number, proxyUrl?: string): string[] {
   ];
 }
 
-/** MCP configuration of the browser as a JSON string; `claude --mcp-config` takes files and JSON strings. */
+/**
+ * MCP configuration of the browser as a JSON string; `claude --mcp-config` takes files and JSON strings. `timeout` applies to
+ * this server only and overrides `MCP_TOOL_TIMEOUT`.
+ */
 export function browserMcpConfigText(jobNumber: number, proxyUrl?: string): string {
-  return JSON.stringify({ mcpServers: { [BROWSER_MCP_SERVER]: { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(jobNumber, proxyUrl) } } });
+  const server = { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(jobNumber, proxyUrl), timeout: BROWSER_TOOL_TIMEOUT_MS };
+  return JSON.stringify({ mcpServers: { [BROWSER_MCP_SERVER]: server } });
 }
 
 /**
@@ -349,9 +358,9 @@ export function mcpConfigText(socketPath: string, groups?: readonly ToolGroup[],
  * `undefined` if both are missing.
  */
 export function extraMcpConfigText(job: Pick<AssignJobMessage, "harness" | "jobNumber">, proxyUrl?: string): string | undefined {
-  const servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }> = {};
+  const servers: Record<string, { command: string; args: string[]; env?: Record<string, string>; timeout?: number }> = {};
   if (harnessOf(job).browser) {
-    servers[BROWSER_MCP_SERVER] = { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(job.jobNumber, proxyUrl) };
+    servers[BROWSER_MCP_SERVER] = { command: BROWSER_MCP_COMMAND, args: browserMcpArgs(job.jobNumber, proxyUrl), timeout: BROWSER_TOOL_TIMEOUT_MS };
   }
   for (const server of customMcpServers(job)) {
     servers[server.name] = { command: server.command, args: server.args, ...(Object.keys(server.env).length === 0 ? {} : { env: server.env }) };
@@ -461,7 +470,7 @@ export function orcaNote(job: AssignJobMessage): string {
     lines.push(`- Boards: the project's shared canvases (by topic). Read and view them whenever it helps (${mcpToolName("board_read")}, ${mcpToolName("board_view")}). Change a board (${mcpToolName("board_edit")}, ${mcpToolName("board_create")}) only when a human explicitly asks for it (e.g. "put it on the board"); otherwise ask with ${mcpToolName("ask_human")} first, and never put the same image on a board twice.${harness.scratchpad ? " Images go into Files first, then onto the board with add_image." : ""}`);
   }
   if (harness.browser) {
-    lines.push(`- Built-in browser: mcp__${BROWSER_MCP_SERVER}__* control a headless Chromium in your container. A server you start there in the background (e.g. \`npx vite --host 127.0.0.1 --port 5173 &\`) is reachable at http://localhost:<port> or http://127.0.0.1:<port>, not under the container's IP or hostname; other private addresses are blocked. What you leave running is ended with the job. To end a server earlier use its PID (\`$!\`), never a search over command lines: your own command line contains this task and would match. Give no file name for a screenshot or an absolute path in ${browserOutputDir(job.jobNumber)}: a relative one ends up in the repository. To resize or combine images use \`sharp\` (Node, preinstalled); there is no Python.`);
+    lines.push(`- Built-in browser: mcp__${BROWSER_MCP_SERVER}__* control a headless Chromium in your container. A server you start there in the background (e.g. \`npx vite --host 127.0.0.1 --port 5173 &\`) is reachable at http://localhost:<port> or http://127.0.0.1:<port>, not under the container's IP or hostname; other private addresses are blocked. A single browser call ends after 5 minutes, so play longer flows in several short scripts. What you leave running is ended with the job. To end a server earlier use its PID (\`$!\`), never a search over command lines: your own command line contains this task and would match. Give no file name for a screenshot or an absolute path in ${browserOutputDir(job.jobNumber)}: a relative one ends up in the repository. To resize or combine images use \`sharp\` (Node, preinstalled); there is no Python.`);
   }
   if (harness.mcpServers.length > 0) {
     lines.push(`- Further MCP servers of this project: ${harness.mcpServers.map((server) => `mcp__${server.name}__*`).join(", ")}. Use them if the task requires it.`);

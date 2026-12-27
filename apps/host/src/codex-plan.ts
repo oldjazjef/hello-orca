@@ -7,6 +7,7 @@ import {
   harnessOf,
   toolGroupsOf,
   type ToolGroup,
+  BROWSER_TOOL_TIMEOUT_MS,
   MCP_TOOL_TIMEOUT_MS,
   ORCA_MCP_ENTRY,
   ORCA_MCP_SERVER,
@@ -103,6 +104,8 @@ export function codexBrowserOverrides(jobNumber: number, proxyUrl?: string): str
     `${server}.command=${tomlString(BROWSER_MCP_COMMAND)}`,
     "-c",
     `${server}.args=[${args}]`,
+    "-c",
+    `${server}.tool_timeout_sec=${String(Math.ceil(BROWSER_TOOL_TIMEOUT_MS / 1000))}`,
     "-c",
     `${server}.default_tools_approval_mode="approve"`,
   ];

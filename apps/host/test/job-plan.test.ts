@@ -219,6 +219,8 @@ describe("Claude invocation", () => {
         browser: {
           command: "playwright-mcp",
           args: ["--headless", "--isolated", "--no-sandbox", "--executable-path", "/usr/local/bin/orca-headless-shell", "--output-dir", "/work/job-142/.browser"],
+          // A hanging page script must not eat the job's time limit; MCP_TOOL_TIMEOUT stays long for questions to people.
+          timeout: 300_000,
         },
       },
     });
