@@ -683,6 +683,7 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
       const assign = await assignedTo(coordinatorId);
       expect(assign.prompt.instruction).toContain(`A human writes in the thread of job #${String(waiting.number)}`);
       expect(assign.prompt.instruction).toContain(`Predecessors: #${String(failed.number)} (failed).`);
+      expect(assign.prompt.instruction).toContain(`already added this message to the task of #${String(waiting.number)}`);
       expect(assign.prompt.team).toContain("mcp__orca__release_job");
       socket.send({ type: "jobStatus", jobId: coordinatorId, status: "running" });
       await expect.poll(async () => (await jobOf(coordinatorId)).status, { timeout: 2000 }).toBe("running");
@@ -698,6 +699,8 @@ describe.skipIf(databaseUrl === undefined)("Coordinator, plans, dependencies and
 
       const next = await assignedTo(waiting.id);
       expect(next.baseBranches).toEqual([fix.branch]);
+      // What the human wrote while the job was waiting reaches the agent, after the original task.
+      expect(next.prompt.instruction).toMatch(/^Add images\n\nA human added in the thread before the start[^]*Where do we stand here\?/);
     });
 
     it("release_job only for the coordinator and only for waiting jobs", async () => {

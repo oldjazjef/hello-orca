@@ -84,7 +84,7 @@ import { PUBSUB, type PubSub } from "../realtime/pubsub.js";
 import { type WorkspaceMembership } from "../workspaces/workspace-access.guard.js";
 import { handoverText } from "./handover.js";
 import { activityOf } from "./job-activity.js";
-import { approvalInstruction, CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, isApprovalText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt, BLOCKED_ERROR_PREFIX } from "./job-recovery.js";
+import { addedToTaskNote, approvalInstruction, CONTINUABLE_STATUSES, continuationInstruction, continuationRootText, giveUpText, instructionWithReply, isApprovalText, recoveryDecision, recoveryFailedText, recoveryInstruction, recoveryRootText, recoveryTeamPrompt, threadReplyInstruction, threadReplyRootText, threadReplyTeamPrompt, BLOCKED_ERROR_PREFIX } from "./job-recovery.js";
 import { mayManageJob } from "./job-permissions.js";
 import { allTasksSettled, type ReportedTask, reportBackInstruction, reportBackRootText, taskTitle } from "./report-back.js";
 import { type ReviewFacts, reviewFailedText, reviewInstruction, reviewRootText, reviewTeamPrompt } from "../change-sets/change-set-review.js";
@@ -1073,6 +1073,16 @@ export class JobsService {
       .innerJoin(jobs, eq(jobs.id, jobDependencies.dependsOnJobId))
       .where(eq(jobDependencies.jobId, origin.id))
       .orderBy(asc(jobs.number));
+    // A waiting job never sees its thread. So that a hint does not get lost, it becomes part of the task; the status in the
+    // condition keeps it out of a job the scheduler has assigned in the meantime.
+    const added =
+      !approves && origin.status === "queued"
+        ? await tx
+            .update(jobs)
+            .set({ instruction: instructionWithReply(origin.instruction, input.message.body) })
+            .where(and(eq(jobs.id, origin.id), eq(jobs.status, "queued")))
+            .returning({ id: jobs.id })
+        : [];
     const recent = await this.recentThreadMessages(tx, input.threadRootId, input.message.id);
     const root = await this.chat.insert(tx, { projectId: input.projectId, threadId: input.threadRootId, kind: "system", body: threadReplyRootText(origin.number) });
     const repositories = (await tx.select({ alias: projectRepositories.alias }).from(projectRepositories).where(eq(projectRepositories.projectId, input.projectId)).orderBy(asc(projectRepositories.alias))).map((row) => row.alias);
@@ -1080,7 +1090,7 @@ export class JobsService {
       projectId: input.projectId,
       agent,
       team,
-      instruction: `${approves ? `${approvalInstruction(origin.number)}\n\n` : ""}${threadReplyInstruction(input.message.body, {
+      instruction: `${approves ? `${approvalInstruction(origin.number)}\n\n` : ""}${added.length > 0 ? `${addedToTaskNote(origin.number)}\n\n` : ""}${threadReplyInstruction(input.message.body, {
         number: origin.number,
         attempt: origin.attempt,
         agentHandle: origin.agentHandle,
