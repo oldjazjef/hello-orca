@@ -211,6 +211,8 @@ describe("Built-in browser for Codex", () => {
       "-c",
       'mcp_servers.browser.args=["--headless", "--isolated", "--no-sandbox", "--executable-path", "/usr/local/bin/orca-headless-shell", "--output-dir", "/work/job-142/.browser"]',
       "-c",
+      "mcp_servers.browser.tool_timeout_sec=300",
+      "-c",
       'mcp_servers.browser.default_tools_approval_mode="approve"',
     ]);
     expect(codexBrowserOverrides(142, "http://orca-proxy-r:3128")[3]).toContain('"--proxy-server", "http://orca-proxy-r:3128", "--proxy-bypass", "localhost,127.0.0.1,[::1]"]');
