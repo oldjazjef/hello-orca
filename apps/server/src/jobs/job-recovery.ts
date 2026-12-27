@@ -179,6 +179,16 @@ export function approvalInstruction(number: number): string {
   return `Change set #${String(number)} is open and waits for approval; the message approves it. Merge it with mcp__orca__merge_change_set (job: ${String(number)}) and say briefly what is being merged. If the tool refuses, say why and what is to be done.`;
 }
 
+/** The task of a job that has not started yet, with a message a human wrote in its thread meanwhile. */
+export function instructionWithReply(instruction: string, message: string): string {
+  return `${instruction}\n\nA human added in the thread before the start (this counts where it differs from the task above):\n${message}`;
+}
+
+/** Addition to `threadReplyInstruction` when the message was added to the waiting job's task. */
+export function addedToTaskNote(number: number): string {
+  return `hello-orca has already added this message to the task of #${String(number)}; the agent reads it when it starts. Do not restart the job to pass it on. If the message is only such a hint, confirm in one sentence that it is in the task and change nothing.`;
+}
+
 /** The coordinator's task: the human's message and the job's state. */
 export function threadReplyInstruction(message: string, facts: ThreadJobFacts): string {
   const lines = [
