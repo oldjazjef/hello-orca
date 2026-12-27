@@ -268,6 +268,11 @@ describe.skipIf(databaseUrl === undefined)("Tools of the runner MCP (with Postgr
       callTool(first.jobId, { tool: "ask_human", input: { question: "Which one?" } }, socket, requestId);
       await expectNoResponse(requestId);
 
+      // A new question in the meantime is refused with the reason, not with a server error.
+      const tooEarly = callTool(first.jobId, { tool: "ask_human", input: { question: "And now?" } });
+      const refused = await awaitOutcome(tooEarly);
+      expect(refused.ok ? "" : refused.error).toMatch(/still waits for a free slot/);
+
       socket.send({ type: "jobStatus", jobId: second, status: "succeeded" });
       expect(await awaitOutcome(requestId)).toMatchObject({ ok: true, result: { tool: "ask_human", answer: "The first one." } });
       expect(await jobOf(first.jobId)).toMatchObject({ status: "running", queueReason: null });
