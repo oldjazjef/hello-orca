@@ -295,7 +295,8 @@ export class JobScheduler {
         }
         continue;
       }
-      await tx.update(jobs).set({ status: "running", resumeRequestId: null, queueReason: null }).where(eq(jobs.id, job.id));
+      // An agent that reported itself blocked while it waited has its answer now: the old reason no longer applies.
+      await tx.update(jobs).set({ status: "running", resumeRequestId: null, queueReason: null, blockedReason: null }).where(eq(jobs.id, job.id));
       await tx.update(agentQuestions).set({ resumedAt: now }).where(and(eq(agentQuestions.jobId, job.id), eq(agentQuestions.requestId, requestId)));
       if (job.runnerId !== null) {
         slots.set(job.runnerId, { working: current.working + 1, open: current.open });
