@@ -31,6 +31,9 @@ const NO_USAGE_LIMITS: ActiveUsageLimits = new Map();
 const PASS_LIMIT = 50;
 const ACTIVE_JOB_STATUSES: readonly JobStatus[] = ["assigned", "running", "waiting_for_input"];
 
+/** Queue reason of a job for which a slot is free, but too many jobs of the runner wait for a human (see OPEN_JOBS_PER_SLOT). */
+export const TOO_MANY_WAITING_REASON = "Too many jobs wait for an answer or a review. This job starts when one of them has ended.";
+
 /** Queue reason of an answered job that waits to continue. Starts with "Waiting" so that clients show it as it is. */
 export const WAITING_FOR_SLOT_REASON = "Waiting for a free slot (answered, continues when a running job ends)";
 
@@ -53,9 +56,9 @@ export const COORDINATOR_SLOTS_PER_RUNNER = 2;
 /**
  * Jobs that wait for a human (question, image review) do not use a slot: their CLI is idle, and a review can take
  * hours. So that a runner does not collect any number of open sessions, all its jobs together, waiting ones
- * included, stay below this multiple of its slots.
+ * included, stay below this multiple of its slots. An idle session holds about 200 MB of memory.
  */
-export const OPEN_JOBS_PER_SLOT = 2;
+export const OPEN_JOBS_PER_SLOT = 3;
 
 /** Jobs of a runner: those that work, and all that are open including those that wait for a human. */
 interface RunnerLoad {
@@ -68,6 +71,11 @@ const NO_LOAD: RunnerLoad = { working: 0, open: 0 };
 /** Whether a runner with this load takes another job. */
 export function hasFreeSlot(load: RunnerLoad, limit: number): boolean {
   return load.working < limit && load.open < limit * OPEN_JOBS_PER_SLOT;
+}
+
+/** Whether a runner has a free slot, but takes no more jobs because too many of its jobs wait for a human. */
+export function heldByWaitingJobs(load: RunnerLoad, limit: number): boolean {
+  return load.working < limit && !hasFreeSlot(load, limit);
 }
 
 /** An assignment that goes to the host after the commit. */
@@ -361,7 +369,8 @@ export class JobScheduler {
       const target = usable.find((runner) => hasFreeSlot(slots.get(runner.id) ?? NO_LOAD, limit));
       if (target === undefined) {
         const blocked = usesProvider ? undefined : loginBlock(job.capability, capable, signedIn, job.createdByUserId);
-        const reason = blocked?.reason ?? reasonFor(job.capability, capable, allowed);
+        const held = usable.some((runner) => heldByWaitingJobs(slots.get(runner.id) ?? NO_LOAD, limit));
+        const reason = blocked?.reason ?? (held ? TOO_MANY_WAITING_REASON : reasonFor(job.capability, capable, allowed));
         const waiting = blocked?.waiting ?? null;
         if (job.queueReason !== reason || job.usageLimitUntil !== null || (job.waitingForLogin === null) !== (waiting === null)) {
           await tx.update(jobs).set({ queueReason: reason, usageLimitUntil: null, waitingForLogin: waiting }).where(eq(jobs.id, job.id));

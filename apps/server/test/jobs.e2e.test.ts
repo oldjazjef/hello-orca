@@ -222,7 +222,7 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
       expect((await jobByNumber(3)).status).toBe("queued");
     });
 
-    it("gives the slot of a job that waits for a human to the next job, up to twice the slots", async () => {
+    it("gives the slot of a job that waits for a human to the next job, up to three times the slots", async () => {
       const { socket } = await hostWithRunner();
       const ask = async (number: number) => {
         const job = await jobByNumber(number);
@@ -234,16 +234,21 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
       await postMessage(server, owner, workspaceId, projectId, "@code-reviewer one");
       await postMessage(server, owner, workspaceId, projectId, "@code-reviewer two");
       await postMessage(server, owner, workspaceId, projectId, "@code-reviewer three");
+      await postMessage(server, owner, workspaceId, projectId, "@code-reviewer four");
       expect((await jobByNumber(2)).status).toBe("queued");
 
       await ask(1);
       await expect.poll(async () => (await jobByNumber(2)).status, { timeout: 2000 }).toBe("assigned");
       await ask(2);
-      // Two open jobs on one slot: the third waits until one of them has ended.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      expect((await jobByNumber(3)).status).toBe("queued");
-      socket.send({ type: "jobStatus", jobId: (await jobByNumber(1)).id, status: "succeeded" });
       await expect.poll(async () => (await jobByNumber(3)).status, { timeout: 2000 }).toBe("assigned");
+      await ask(3);
+      // Three open jobs on one slot: the fourth waits until one of them has ended, and says so.
+      await expect
+        .poll(async () => (await jobByNumber(4)).queueReason, { timeout: 2000 })
+        .toBe("Too many jobs wait for an answer or a review. This job starts when one of them has ended.");
+      expect((await jobByNumber(4)).status).toBe("queued");
+      socket.send({ type: "jobStatus", jobId: (await jobByNumber(1)).id, status: "succeeded" });
+      await expect.poll(async () => (await jobByNumber(4)).status, { timeout: 2000 }).toBe("assigned");
     });
 
     it("does not release a runner with the approval policy (approval) yet, with a clear reason", async () => {
