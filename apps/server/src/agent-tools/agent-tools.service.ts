@@ -27,7 +27,7 @@ import {
   type ReviewVerdict,
   isCoordinatorCall,
 } from "@orca/protocol";
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, or } from "drizzle-orm";
 import { KnowledgeDocumentsService } from "../knowledge/knowledge-documents.service.js";
 import { KnowledgeAgentService, type KnowledgeToolOutcome } from "../knowledge/knowledge-agent.service.js";
 import { type KnowledgeFeedback, KnowledgeFeedbackService } from "../knowledge/knowledge-feedback.service.js";
@@ -592,6 +592,20 @@ export class AgentToolsService {
         .limit(1);
       if (open !== undefined) {
         const blocked = failure("A question is already waiting for an answer. Please wait until it is answered.");
+        await this.complete(tx, job.id, requestId, blocked);
+        return { notes: [], blocked };
+      }
+      // The last question is answered, but the answer is held back until the runner has a free slot. An agent that read
+      // the answer in the thread may already be asking the next question.
+      const [held] = await tx
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(and(eq(jobs.id, job.id), eq(jobs.status, "waiting_for_input"), isNotNull(jobs.resumeRequestId)))
+        .limit(1);
+      if (held !== undefined) {
+        const blocked = failure(
+          "Your last question is answered, but this job still waits for a free slot because other jobs are running. This is not a server error. Wait until the waiting call returns the answer, then ask again; do not ask in the thread instead.",
+        );
         await this.complete(tx, job.id, requestId, blocked);
         return { notes: [], blocked };
       }
