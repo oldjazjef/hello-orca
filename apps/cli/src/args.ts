@@ -10,6 +10,8 @@ export interface Flags {
   readonly title: string | undefined;
   readonly after: string | undefined;
   readonly out: string | undefined;
+  /** Read the task, goal or reply from this file. */
+  readonly file: string | undefined;
   readonly email: string | undefined;
   readonly choice: number | undefined;
   /** Seconds. */
@@ -26,6 +28,7 @@ export function parse(argv: readonly string[]): { words: string[]; flags: Flags 
     title: { type: "string" },
     after: { type: "string" },
     out: { type: "string" },
+    file: { type: "string" },
     email: { type: "string" },
     choice: { type: "string" },
     timeout: { type: "string" },
@@ -58,6 +61,7 @@ export function parse(argv: readonly string[]): { words: string[]; flags: Flags 
       title: values.title,
       after: values.after,
       out: values.out,
+      file: values.file,
       email: values.email,
       choice: numeric(values.choice, "choice"),
       timeout: numeric(values.timeout, "timeout"),

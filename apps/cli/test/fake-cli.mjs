@@ -16,6 +16,7 @@ appendFileSync(process.env.FAKE_CALLS, `${JSON.stringify({ name, args, prompt, c
 // Only plain file names: a later prompt quotes the earlier task's title.
 const write = /WRITE ([\w.]+)/.exec(prompt);
 if (write) writeFileSync(write[1], `${prompt.length}\n`);
+if (prompt.includes("SLEEP")) writeFileSync(`${process.env.FAKE_CALLS}.sleeper`, String(process.pid));
 if (prompt.includes("SLEEP")) await new Promise((resolve) => setTimeout(resolve, 60_000));
 
 const plan = JSON.stringify({

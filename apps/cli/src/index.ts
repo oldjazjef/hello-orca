@@ -22,7 +22,8 @@ On this machine (Claude Code and Codex CLI):
 Against a hello-orca server:
   server help
 
-Every command takes --json. Exit codes: 0 ok, 1 failed, 2 usage, 3 still running, 4 waiting for you.`;
+Every command takes --json. delegate, plan and reply also take --file <path> instead of the text.
+ Exit codes: 0 ok, 1 failed, 2 usage, 3 still running, 4 waiting for you.`;
 
 async function main(argv: readonly string[]): Promise<number> {
   // The background runner gets its follow-up text after `--`, whatever it looks like.

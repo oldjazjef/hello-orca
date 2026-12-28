@@ -66,6 +66,10 @@ hello-orca skill     # writes .claude/skills/hello-orca/SKILL.md into the reposi
 hello-orca guide     # the same instructions, for any other agent
 ```
 
+On Windows, pass anything longer than one plain line with `--file task.md`: the `.cmd` shims in between cut arguments
+at the first line break. Node managed by Volta also turns every error code into 126, so scripts should read the status
+from `--json`.
+
 Then ask Claude Code, for example: "Use the hello-orca team to add the export feature." Every command takes `--json`.
 Exit codes: `0` ok, `1` failed, `2` usage, `3` still running, `4` waiting for a decision or an answer (server).
 
