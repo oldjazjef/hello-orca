@@ -13,7 +13,7 @@ const ENTRY = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const FAKE = fileURLToPath(new URL("fake-cli.mjs", import.meta.url));
 
 const Call = z.object({ name: z.string(), args: z.array(z.string()), prompt: z.string(), cwd: z.string(), depth: z.string() });
-const Tasks = z.object({ tasks: z.array(z.looseObject({ id: z.number(), status: z.string(), result: z.string().optional(), error: z.string().optional() })) });
+const Tasks = z.object({ tasks: z.array(z.looseObject({ id: z.number(), pid: z.number().optional(), status: z.string(), result: z.string().optional(), error: z.string().optional() })) });
 
 let base: string;
 let repo: string;
@@ -31,6 +31,20 @@ function cli(args: string[], extra: NodeJS.ProcessEnv = {}): Promise<Run> {
       resolve({ code: typeof error?.code === "number" ? error.code : error === null ? 0 : 1, stdout, stderr });
     });
   });
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Waits until a process has ended; on Windows it also keeps its working directory locked until then. */
+async function ended(pid: number): Promise<void> {
+  await expect.poll(() => alive(pid), { timeout: 20_000 }).toBe(false);
 }
 
 async function tasks(args: string[]): Promise<{ code: number; tasks: z.infer<typeof Tasks>["tasks"] }> {
@@ -126,9 +140,15 @@ describe("hello-orca", () => {
     expect((await cli(["delegate", "scout", "SLEEP", "--background"])).code).toBe(0);
     expect((await cli(["wait", "1", "--timeout", "1"])).code).toBe(3);
     expect((await cli(["cancel", "1"])).code).toBe(0);
-    expect(await tasks(["wait", "1"])).toMatchObject({ code: 1, tasks: [{ status: "cancelled" }] });
+    const cancelled = await tasks(["wait", "1"]);
+    expect(cancelled).toMatchObject({ code: 1, tasks: [{ status: "cancelled" }] });
+    // Cancelling really ends the agent, and then the process that ran it.
+    await ended(Number(readFileSync(join(base, "calls.jsonl.sleeper"), "utf8")));
+    await ended(cancelled.tasks[0]?.pid ?? 0);
     expect((await cli(["delegate", "scout", "quick", "--background"])).code).toBe(0);
-    expect(await tasks(["wait", "2"])).toMatchObject({ code: 0, tasks: [{ status: "done" }] });
+    const quick = await tasks(["wait", "2"]);
+    expect(quick).toMatchObject({ code: 0, tasks: [{ status: "done" }] });
+    await ended(quick.tasks[0]?.pid ?? 0);
   });
 
   it("fails what depends on a failed task and refuses delegation by a delegated agent", async () => {
