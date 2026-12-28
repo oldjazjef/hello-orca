@@ -220,11 +220,15 @@ describe.skipIf(databaseUrl === undefined)("Output, result and change set (with 
       expect(rows).toHaveLength(2);
       expect(rows[1]?.pull_request_url).toBe("https://github.com/octocat/Hello-World/pull/7");
 
-      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      // The status message follows shortly after the job's new status.
+      const threadNow = () => listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      await expect
+        .poll(async () => (await threadNow()).messages.filter((message) => message.kind === "job_status").at(-1)?.body, { timeout: 2000 })
+        .toContain("Job #1 finished successfully.");
+      const thread = await threadNow();
       const agentMessages = thread.messages.filter((message) => message.kind === "agent");
       expect(agentMessages.map((message) => message.body)).toEqual(["Module checked, one bug fixed."]);
       const status = thread.messages.filter((message) => message.kind === "job_status").at(-1);
-      expect(status?.body).toContain("Job #1 finished successfully.");
       expect(status?.body).toContain("- hello: PR: https://github.com/octocat/Hello-World/pull/7");
       expect(status?.body).toContain("- docs: no changes");
 
@@ -282,8 +286,13 @@ describe.skipIf(databaseUrl === undefined)("Output, result and change set (with 
       // Reset time plus one minute of grace.
       expect(new Date(detail.usageLimitUntil ?? "").getTime()).toBe(resetsAt.getTime() + 60_000);
 
-      const thread = await listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
-      expect(thread.messages.filter((message) => message.kind === "job_status").some((message) => message.body.startsWith(`Usage allowance of Claude used up. Job #${String(number)} is waiting`))).toBe(true);
+      // The status message follows shortly after the job's new status.
+      const threadNow = () => listMessages(server, owner, workspaceId, projectId, `?threadId=${threadId}`);
+      const notice = `Usage allowance of Claude used up. Job #${String(number)} is waiting`;
+      await expect
+        .poll(async () => (await threadNow()).messages.some((message) => message.kind === "job_status" && message.body.startsWith(notice)), { timeout: 2000 })
+        .toBe(true);
+      const thread = await threadNow();
       expect(thread.messages.some((message) => message.body.includes("- hello:"))).toBe(false);
       expect(await server.sql`SELECT 1 FROM job_repositories WHERE job_id = ${jobId}`).toHaveLength(0);
 

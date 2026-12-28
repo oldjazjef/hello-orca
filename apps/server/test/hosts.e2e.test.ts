@@ -426,5 +426,45 @@ describe.skipIf(databaseUrl === undefined)("Hosts and runners (with Postgres)", 
       expect((await second.waitFor("startRunner")).runnerId).toBe(runner.id);
       expect(await second.waitFor("stopRunner")).toEqual({ type: "stopRunner", runnerId: stray });
     });
+
+    it("starts a runner again when its container is gone after a restart of the host", async () => {
+      const host = await enrollHost(server, owner, workspaceId);
+      const first = await connected(host);
+      const projectId = await createProject();
+      const runner = Runner.parse((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner })).body);
+      await first.waitFor("startRunner");
+      first.send({ type: "heartbeat", runners: [{ runnerId: runner.id, state: "running" }] });
+      await first.waitFor("heartbeatAck");
+      first.close();
+      await first.waitForClose();
+
+      const second = await connected(host);
+      expect((await second.waitFor("startRunner")).runnerId).toBe(runner.id);
+      const list = RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners;
+      expect(list).toMatchObject([{ id: runner.id, state: "starting", error: null, stoppedAt: null }]);
+    });
+
+    it("starts runners given up during a long outage again, but not the ones someone stopped", async () => {
+      const host = await enrollHost(server, owner, workspaceId);
+      const first = await connected(host);
+      const lostProject = await createProject();
+      const stoppedProject = await createProject();
+      const start = async (projectId: string) =>
+        Runner.parse((await server.request("POST", runnersPath(projectId), { body: { hostId: host.hostId }, cookie: owner })).body);
+      const lost = await start(lostProject);
+      const stopped = await start(stoppedProject);
+      await server.request("POST", `${runnersPath(stoppedProject)}/${stopped.id}/stop`, { cookie: owner });
+      const runnerOf = async (projectId: string) =>
+        RunnerListResponse.parse((await server.request("GET", runnersPath(projectId), { cookie: owner })).body).runners[0];
+      first.close();
+      await first.waitForClose();
+      await expect.poll(async () => (await runnerOf(lostProject))?.state, { timeout: 6000, interval: 100 }).toBe("stopped");
+
+      const second = await connected(host);
+      expect((await second.waitFor("startRunner")).runnerId).toBe(lost.id);
+      expect(await runnerOf(lostProject)).toMatchObject({ id: lost.id, state: "starting", error: null, stoppedAt: null });
+      expect((await runnerOf(stoppedProject))?.state).toBe("stopped");
+      expect(second.messages.filter((message) => message.type === "startRunner")).toHaveLength(1);
+    });
   });
 });
