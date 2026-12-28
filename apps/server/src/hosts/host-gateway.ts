@@ -16,7 +16,7 @@ import {
   type RunnerReport,
   isCoordinatorToolName,
 } from "@orca/protocol";
-import { and, eq, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import { WebSocket, WebSocketServer } from "ws";
 import { hashToken } from "../auth/session.service.js";
 import { CONFIG } from "../config/config.module.js";
@@ -37,6 +37,8 @@ import { HostLoginsService } from "./host-logins.service.js";
 import { RunnersService } from "./runners.service.js";
 
 const ACTIVE_STATES = ["starting", "running"] as const;
+/** Error of runners given up because their host was silent; it also marks the ones that come back with the host. */
+const HOST_LOST_ERROR = "Host no longer reachable.";
 /** Largest accepted message; hello and heartbeats are small. */
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 const SHUTDOWN_GRACE_MS = 2000;
@@ -146,7 +148,7 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
     const gone = this.db.select({ id: hosts.id }).from(hosts).where(silentFor(this.config.hostReleaseTimeoutMs));
     const affected = and(inArray(runners.state, ACTIVE_STATES), inArray(runners.hostId, gone));
     const stopped = await this.db.select({ id: runners.id, projectId: runners.projectId }).from(runners).where(affected);
-    await this.db.update(runners).set({ state: "stopped", stoppedAt: now, error: "Host no longer reachable." }).where(affected);
+    await this.db.update(runners).set({ state: "stopped", stoppedAt: now, error: HOST_LOST_ERROR }).where(affected);
     for (const runner of stopped) {
       await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
     }
@@ -439,11 +441,13 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
   }
 
   /**
-   * Reconciliation after connecting: what the host reports applies to known runners; missing running runners count as
-   * stopped, lost start orders are sent again, unknown or already stopped containers are stopped.
+   * Reconciliation after connecting: what the host reports applies to known runners; runners whose container is gone
+   * (for example after a restart of Docker) and lost start orders are started again, unknown or stopped containers are
+   * stopped. Nobody stopped the runners that ended only because the host was away, so they come back as well.
    */
   private async reconcile(hostId: string, reports: readonly RunnerReport[]): Promise<void> {
     const reported = new Map(reports.map((report) => [report.runnerId, report]));
+    await this.reviveLostRunners(hostId);
     const known = await this.db
       .select()
       .from(runners)
@@ -452,17 +456,46 @@ export class HostGateway implements OnApplicationBootstrap, BeforeApplicationShu
       if (reported.has(runner.id)) {
         continue;
       }
-      if (runner.state === "starting") {
-        this.connections.send(hostId, await this.runnersService.startMessage(runner));
-      } else {
-        const reason = "The container no longer exists on the host.";
-        await this.db.update(runners).set({ state: "stopped", stoppedAt: new Date(), error: reason }).where(eq(runners.id, runner.id));
+      if (runner.state === "running") {
+        await this.db.update(runners).set({ state: "starting", error: null }).where(eq(runners.id, runner.id));
         await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
-        await this.jobs.releaseRunners([runner.id], reason);
+        await this.jobs.releaseRunners([runner.id], "The container no longer exists on the host.");
       }
+      this.connections.send(hostId, await this.runnersService.startMessage(runner));
     }
     for (const report of reports) {
       await this.applyReport(hostId, report);
+    }
+  }
+
+  /**
+   * Sets the runners that were given up during the host's silence back to `starting`: per project only the latest one,
+   * none on a paused host and no more than the host's limit.
+   */
+  private async reviveLostRunners(hostId: string): Promise<void> {
+    const revived = await this.db.transaction(async (tx) => {
+      // Same row lock as for a manual start, so that both together do not exceed the limit.
+      const [host] = await tx.select().from(hosts).where(eq(hosts.id, hostId)).for("update");
+      if (host?.status !== "online") {
+        return [];
+      }
+      const latest = await tx
+        .selectDistinctOn([runners.projectId])
+        .from(runners)
+        .where(eq(runners.hostId, hostId))
+        .orderBy(runners.projectId, desc(runners.createdAt), desc(runners.id));
+      const active = latest.filter((runner) => runner.state === "starting" || runner.state === "running").length;
+      const lost = latest
+        .filter((runner) => runner.state === "stopped" && runner.error === HOST_LOST_ERROR)
+        .slice(0, Math.max(0, host.maxRunners - active));
+      if (lost.length > 0) {
+        const ids = lost.map((runner) => runner.id);
+        await tx.update(runners).set({ state: "starting", stoppedAt: null, error: null }).where(inArray(runners.id, ids));
+      }
+      return lost;
+    });
+    for (const runner of revived) {
+      await this.pubsub.publish({ type: "runnerUpdated", projectId: runner.projectId, runnerId: runner.id });
     }
   }
 
