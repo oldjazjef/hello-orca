@@ -13,7 +13,8 @@ let prompt = "";
 for await (const chunk of process.stdin) prompt += chunk;
 appendFileSync(process.env.FAKE_CALLS, `${JSON.stringify({ name, args, prompt, cwd: process.cwd(), depth: process.env.HELLO_ORCA_DEPTH })}\n`);
 
-const write = /WRITE (\S+)/.exec(prompt);
+// Only plain file names: a later prompt quotes the earlier task's title.
+const write = /WRITE ([\w.]+)/.exec(prompt);
 if (write) writeFileSync(write[1], `${prompt.length}\n`);
 if (prompt.includes("SLEEP")) await new Promise((resolve) => setTimeout(resolve, 60_000));
 
