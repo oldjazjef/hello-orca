@@ -108,6 +108,13 @@ describe("hello-orca", () => {
     expect(existsSync(join(repo, "a.txt")) && existsSync(join(repo, "b.txt"))).toBe(true);
   });
 
+  it("takes a task of several lines from a file", async () => {
+    writeFileSync(join(base, "task.md"), 'first line\nsecond "quoted" %PATH%\n');
+    expect((await tasks(["delegate", "scout", "--file", join(base, "task.md")])).code).toBe(0);
+    expect(calls().at(-1)?.prompt).toContain('first line\nsecond "quoted" %PATH%');
+    expect((await cli(["delegate", "scout", "also", "--file", join(base, "task.md")])).code).toBe(2);
+  });
+
   it("plans a goal with an added specialist and runs it in dependency order", async () => {
     expect((await cli(["plan", "two files", "--out", "plan.json"])).code).toBe(0);
     const run = await tasks(["run", "plan.json"]);

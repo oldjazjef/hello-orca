@@ -47,9 +47,20 @@ function number(value: string | undefined, what: string): number {
   return Number(value);
 }
 
-/** The text of a task: the arguments, or stdin for `-`. */
-async function textArgument(words: readonly string[], what: string): Promise<string> {
+/**
+ * The text of a task: the arguments, the file of `--file`, or stdin for `-`. Longer texts belong in a file: Windows'
+ * `.cmd` shims cut arguments at the first line break and change quotes and `%NAME%`.
+ */
+async function textArgument(words: readonly string[], what: string, file: string | undefined): Promise<string> {
   let text = words.join(" ");
+  if (file !== undefined) {
+    if (text !== "") {
+      throw new CliError(`${what} comes either from --file or from the arguments, not both.`);
+    }
+    text = await readFile(resolve(file), "utf8").catch(() => {
+      throw new CliError(`Cannot read ${file}.`);
+    });
+  }
   if (text === "-") {
     process.stdin.setEncoding("utf8");
     text = "";
@@ -126,7 +137,7 @@ const COMMANDS: Record<string, (context: Context, args: string[]) => Promise<num
       throw new CliError('Usage: hello-orca delegate <member> "<task>"');
     }
     const member = memberOf(config.members, name);
-    const instruction = await textArgument(words, "The task");
+    const instruction = await textArgument(words, "The task", flags.file);
     const dependsOn = flags.after === undefined ? [] : flags.after.split(",").map((value) => number(value, "--after"));
     for (const id of dependsOn) {
       await store.get(id);
@@ -141,7 +152,7 @@ const COMMANDS: Record<string, (context: Context, args: string[]) => Promise<num
     assertMayDelegate(process.env);
     const { io, flags, store } = context;
     const config = await loadConfig(store.root);
-    const goal = await textArgument(words, "The goal");
+    const goal = await textArgument(words, "The goal", flags.file);
     await headCommit(store.root);
     await excludeStateDir(store.root);
     const planner = memberOf(config.members, config.planner);
@@ -186,13 +197,13 @@ const COMMANDS: Record<string, (context: Context, args: string[]) => Promise<num
 
   async reply(context, [id, ...words]) {
     assertMayDelegate(process.env);
-    const { store } = context;
+    const { flags, store } = context;
     const config = await loadConfig(store.root);
     const task = await store.get(number(id, "reply"));
     if (!isFinished(task) || task.sessionId === undefined) {
       throw new CliError(`Task ${String(task.id)} ${isFinished(task) ? "has no session to continue" : `is still ${task.status}`}.`);
     }
-    return execute(context, config, [task.id], await textArgument(words, "The reply"));
+    return execute(context, config, [task.id], await textArgument(words, "The reply", flags.file));
   },
 
   async status({ io, store }, [id]) {

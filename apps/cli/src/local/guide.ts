@@ -11,11 +11,13 @@ Add \`--json\` to any command for machine-readable output.
 - \`hello-orca delegate <member> "<task>" --title "<short>" --background\` prints the task number.
   The member sees only your task text: state goal, files, constraints and how to check the result.
 - \`--after 1,2\` builds on earlier tasks: their results and commits are passed on. Use it for reviews and fixes.
-- Long task texts: \`hello-orca delegate coder - < task.md\`.
+- Anything longer than one plain line: write it to a file and use \`--file task.md\` (also for \`plan\` and \`reply\`).
+  On Windows, arguments are otherwise silently cut at the first line break and quotes get lost.
 - Run independent tasks in parallel; tasks that edit the same files must be chained with \`--after\`.
 
 ## Follow
 - \`hello-orca wait 1 2 --timeout 540\` blocks until they finish (exit 0 all done, 1 one failed, 3 still running: call again).
+  With \`--json\`, decide by each task's \`status\`: some Windows shims (Volta) replace every error code with 126.
 - \`hello-orca result 1\`, \`hello-orca logs 1\`, \`hello-orca status\`, \`hello-orca cancel 1\`.
 - \`hello-orca reply 1 "<feedback>" --background\` continues the same session in the same worktree.
 
