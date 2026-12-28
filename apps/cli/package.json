@@ -1,0 +1,33 @@
+{
+  "name": "@orca/cli",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "bin": {
+    "hello-orca": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "pnpm --filter @orca/protocol build && tsc -p tsconfig.build.json",
+    "typecheck": "pnpm --filter @orca/protocol build && tsc -p tsconfig.json --noEmit",
+    "lint": "pnpm --filter @orca/protocol build && eslint .",
+    "test": "pnpm --filter @orca/protocol build && pnpm build && vitest run"
+  },
+  "dependencies": {
+    "@orca/protocol": "workspace:*",
+    "cross-spawn": "^7.0.6",
+    "zod": "^4.6.0"
+  },
+  "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^22",
+    "typescript": "~5.9",
+    "vitest": "^5.1.2"
+  }
+}

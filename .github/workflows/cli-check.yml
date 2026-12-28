@@ -1,0 +1,39 @@
+# The command line (apps/cli) starts Claude Code, Codex and git as processes; on Windows that works differently
+# (.cmd shims, ending process trees), so its tests also run there when it changes. The Linux run is part of "PR checks".
+name: CLI check
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["apps/cli/**", ".github/workflows/cli-check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: CLI tests on Windows
+    # Only the repository owner may run this workflow (also when re-run by someone else).
+    if: github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        shell: bash
+
+      - name: Tests
+        run: pnpm --filter @orca/cli test
+        shell: bash
