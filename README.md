@@ -20,6 +20,7 @@ hello-orca is a self-hosted web app where people and AI agents (Claude Code CLI,
 - **Hosts and sign-ins:** Your own machines connect outbound. The Claude, Codex, and GitHub logins can be renewed directly in hello-orca; the credentials stay on the host.
 - **Accounts and roles:** Local accounts, workspaces with Owner, Admin, and Member, invite links as the only way to register, audit log, server status for admins. Projects can be deleted permanently.
 - **Clients:** Angular web app (served by the server), desktop app for Windows and macOS (Electron), and mobile app (Flutter, Android APK in the release).
+- **Command line:** `hello-orca` puts together a team of Claude and Codex agents and delegates work to it, on its own machine without a server or against a running instance; an agent such as Claude Code can use it to coordinate. See [apps/cli](apps/cli/README.md).
 - **Languages:** The client apps (web, desktop, mobile) support English and German; see [docs/translations.md](docs/translations.md).
 
 Still open: push notifications and QR scan in the mobile app, an iOS build, and a thorough run with all real sign-ins (see [apps/mobile](apps/mobile/README.md) and [images/runner](images/runner/README.md)). The architecture below describes the target picture from [docs/functional-requirements.md](docs/functional-requirements.md).
@@ -153,6 +154,7 @@ hello-orca/
 │   ├── server/      NestJS server: chat, host connections, API
 │   ├── web/         Angular frontend (build served by the server)
 │   ├── host/        orca-host daemon: connects to the instance, starts runners
+│   ├── cli/         hello-orca command line: model team and delegation, with or without a server
 │   ├── desktop/     hello-orca Desktop: Windows/macOS app (Electron) wrapping the server
 │   ├── runner-mcp/  hello-orca MCP server in the runner: tools for agents (stdio)
 │   └── mobile/      Flutter app (last phase): workspaces, projects, chats, approvals

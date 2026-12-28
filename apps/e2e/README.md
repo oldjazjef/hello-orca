@@ -18,6 +18,7 @@ What is replaced (see `src/local-runtime.ts`): Docker. A runner is a set of fold
 | --- | --- |
 | `test/host-git.e2e.test.ts` | Job → commit → push → PR; predecessor branches; conflict; follow-up on an existing branch; parallel plan jobs on one branch; verify command with a repair round; Codex on an OpenAI-compatible endpoint (the Ollama path) |
 | `test/stack-merge.e2e.test.ts` | Chat → job → PR; auto-merge waits for pending checks, merges when green, does not merge red checks |
+| `test/cli.e2e.test.ts` | The `hello-orca` CLI: local Claude and Codex (worktree, review, reply, merge); against the server (delegate, wait, result, merge) |
 | `test/stack-board.e2e.test.ts` | An agent reads, renders and edits the project board through the runner MCP server |
 | `test/stack-continue.e2e.test.ts` | A reply in a finished job's thread resumes the Claude session on the same branch and PR |
 | `test/stack-plan.e2e.test.ts` | The coordinator proposes a plan; dependent plan jobs on one branch; one PR merged when the plan is done |
@@ -26,7 +27,7 @@ What is replaced (see `src/local-runtime.ts`): Docker. A runner is a set of fold
 
 ```sh
 pnpm install
-pnpm --filter @orca/server --filter @orca/runner-mcp build
+pnpm --filter @orca/server --filter @orca/runner-mcp --filter @orca/cli build
 apps/e2e/scripts/install-clis.sh          # Claude Code + Codex in the runner image versions, into apps/e2e/.clis
 DATABASE_URL=postgres://orca:orca@localhost:5432/orca pnpm --filter @orca/e2e test:e2e
 ```
