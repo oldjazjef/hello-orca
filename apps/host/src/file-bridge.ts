@@ -94,7 +94,7 @@ export class FileBridge {
           return { ok: true, result: { tool: "read_file", file, staged } };
         }
         case "delete_file": {
-          await this.request(jobId, `/content?path=${encodeURIComponent(call.input.path)}`, "DELETE");
+          await this.request(jobId, `/content?path=${encodeURIComponent(call.input.path)}`, "DELETE", { "content-type": "application/json" });
           return { ok: true, result: { tool: "delete_file", path: call.input.path } };
         }
         case "write_file": {
