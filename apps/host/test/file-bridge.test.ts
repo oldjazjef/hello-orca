@@ -72,6 +72,17 @@ function fakeServer(store: Map<string, Buffer>, seen: IncomingMessage[]): Server
       response.end(bytes);
       return;
     }
+    if (request.method === "DELETE" && url.pathname === `${base}/content`) {
+      // Like the server's JsonOnlyGuard: modifying requests need this content type even without a body.
+      if (request.headers["content-type"] !== "application/json") {
+        json(415, { message: "Modifying requests must use Content-Type application/json." });
+        return;
+      }
+      store.delete(path);
+      response.writeHead(204);
+      response.end();
+      return;
+    }
     if (request.method === "PUT" && url.pathname === `${base}/content`) {
       const chunks: Buffer[] = [];
       request.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -141,6 +152,13 @@ describe("FileBridge", () => {
     }
     expect(outcome.result.file.path).toBe("notes.md");
     expect(readFileSync(join(staging, outcome.result.staged), "utf8")).toBe("# Hello");
+  });
+
+  it("deletes a file from Files", async () => {
+    store.set("drafts/old.png", Buffer.from("old"));
+    const outcome = await bridge.handle(JOB_ID, staging, { tool: "delete_file", input: { path: "drafts/old.png" } });
+    expect(outcome).toEqual({ ok: true, result: { tool: "delete_file", path: "drafts/old.png" } });
+    expect(store.has("drafts/old.png")).toBe(false);
   });
 
   it("lists with a prefix and reports server errors in English", async () => {
