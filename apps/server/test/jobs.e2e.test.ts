@@ -284,7 +284,8 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
       expect(stopped.status).toBe(200);
       expect(await socket.waitFor("stopRunner")).toEqual({ type: "stopRunner", runnerId });
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("queued");
-      expect(await threadStatuses(message.id)).toContain("Runner no longer available (Runner stopped): job #1 will be rescheduled.");
+      // The server saves the status first and posts the message right after it.
+      await expect.poll(() => threadStatuses(message.id), { timeout: 2000 }).toContain("Runner no longer available (Runner stopped): job #1 will be rescheduled.");
       expect((await jobByNumber(1)).queueReason).toBe("No runner with capability claude available.");
       expect((await runnersOf(server, owner, workspaceId, projectId))[0]?.state).toBe("stopped");
     });
@@ -331,7 +332,8 @@ describe.skipIf(databaseUrl === undefined)("Jobs and scheduling (with Postgres)"
       socket.send({ type: "jobStatus", jobId: job.id, status: "failed", error: "CLI ended with code 1" });
       await expect.poll(async () => (await jobByNumber(1)).status, { timeout: 2000 }).toBe("failed");
       expect((await jobByNumber(1)).error).toBe("CLI ended with code 1");
-      expect(await threadStatuses(message.id)).toContain("Job #1 failed: CLI ended with code 1");
+      // The server saves the status first and posts the message right after it.
+      await expect.poll(() => threadStatuses(message.id), { timeout: 2000 }).toContain("Job #1 failed: CLI ended with code 1");
     });
   });
 

@@ -75,11 +75,16 @@ RUN npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" \
     && rm -rf /var/lib/apt/lists/* \
     && npm cache clean --force
 
-# Image tool for agents (collages, resizing screenshots): `sharp` (Node, prebuilt libvips), global, found via NODE_PATH. The runner
-# has no Python.
+# Image tool for agents (collages, resizing screenshots): `sharp` (Node, prebuilt libvips), global, found via NODE_PATH.
 ENV NODE_PATH=/usr/local/lib/node_modules
 RUN npm install -g "sharp@${SHARP_VERSION}" \
     && npm cache clean --force
+
+# Python 3 with Pillow and `cwebp` for asset scripts of projects (Debian packages, so they follow its security updates).
+# Further packages go into a virtual environment per job; `--system-site-packages` keeps Pillow available there.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip python3-venv python3-pil webp \
+    && rm -rf /var/lib/apt/lists/*
 
 # Non-root user. The host additionally starts the container with its own uid:gid (docker run --user) so that the
 # read-only mounted CLI logins are readable. That is why /project, /work, /orca/mirror (volumes or mount points; Docker

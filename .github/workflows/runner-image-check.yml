@@ -37,6 +37,15 @@ jobs:
           fi
           docker run --rm --entrypoint sh orca-runner:check -c 'command -v orca-git && command -v gh && command -v ssh && command -v git'
 
+      - name: Check Python, Pillow and cwebp
+        run: |
+          docker run --rm --user 12345:12345 --entrypoint sh orca-runner:check -euc '
+            python3 -c "from PIL import Image; Image.new(\"RGBA\", (8, 8), (255, 0, 0, 128)).save(\"/tmp/a.png\")"
+            cwebp -quiet -lossless /tmp/a.png -o /tmp/a.webp
+            python3 -c "from PIL import Image; assert Image.open(\"/tmp/a.webp\").size == (8, 8)"
+            python3 -m venv --system-site-packages /tmp/venv
+            /tmp/venv/bin/python -c "import PIL"'
+
       - name: Check the egress proxy (disallowed hosts and IP addresses are rejected with 403)
         run: |
           set -eu
