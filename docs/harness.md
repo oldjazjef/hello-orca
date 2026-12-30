@@ -27,5 +27,5 @@ Recurring jobs used to be the plugin "Scheduled jobs"; they are now schedules of
 - **The sandbox does not limit network access;** the "Network" plugin handles that. Its allowlist does not protect against exfiltration to allowed hosts (e.g. Anthropic, GitHub, or an approved host), and the tunnel is not decrypted.
 - **Only Claude reports costs.** Codex provides tokens only.
 - **The loop protection counts run time and costs only of finished or running jobs;** a job that starts just below a limit runs to its end (its own time limit still applies).
-- **Detected checks need the tools in the runner.** The runner image has Node.js with npm and Corepack (pnpm, yarn); for Rust, Go, Python or Flutter set your own command or extend the image. If nothing is detected, the job is not checked and says so in its output.
+- **Detected checks need the tools in the runner.** The runner image has Node.js with npm and Corepack (pnpm, yarn) and Python 3 with pip, but no `pytest`; for Rust, Go, Python tests or Flutter set your own command or extend the image. If nothing is detected, the job is not checked and says so in its output.
 - **Hosts must be updated.** The host protocol is now at version 15 (reasoning effort, short prompt for resumed sessions, token saver; version 14 added the verify loop with detected checks).

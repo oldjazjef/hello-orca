@@ -4,6 +4,8 @@ Container image in which the agents run. It is based on `node:22-bookworm-slim` 
 
 **Built-in browser:** [Playwright MCP](https://github.com/microsoft/playwright-mcp) (`@playwright/mcp`, version via `--build-arg PLAYWRIGHT_MCP_VERSION=...`, default `0.0.86`, global as `playwright-mcp`) and, for it, only the **Chromium headless shell** with system libraries (`playwright-mcp install-browser --with-deps --only-shell chromium`), not a full Chromium. The browsers live under `/opt/orca/browsers` (`PLAYWRIGHT_BROWSERS_PATH`); `/usr/local/bin/orca-headless-shell` points fixedly to the headless shell so that the host knows its path without the Playwright revision and architecture. The host starts its own browser per job (see [apps/host](../../apps/host/README.md)). This makes the image about 300 MB larger (estimate, not measured). The download comes from `cdn.playwright.dev`.
 
+**Python:** Python 3 with `pip`, `venv` and Pillow, plus `cwebp` (Debian packages `python3`, `python3-pip`, `python3-venv`, `python3-pil`, `webp`), for asset scripts of projects. Debian blocks `pip install` into the system, so further packages go into a virtual environment outside the repository: `python3 -m venv --system-site-packages /tmp/venv && /tmp/venv/bin/pip install numpy`. PyPI is on the built-in network allowlist.
+
 **`gh`** comes from the official GitHub apt repository (`cli.github.com/packages`, signed with its key). It installs the repository's current version; a fixed version would be `apt-get install gh=<version>` (package version with Debian suffix, e.g. `2.x.y-1`). The Claude CLI, by contrast, is pinned to `2.1.337`. `gh` exists only for pull requests and runs exclusively in the Git sidecar (see below), never in the agent's container.
 
 ```bash
